@@ -603,18 +603,23 @@ describe("app tool discovery", () => {
           expect(read).toEqual(
             [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
           );
-          for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const miss = yield* call(
-              name,
-              name === "agent_native_tool_search"
-                ? { query: "archive absent" }
-                : { app: "calendar", query: "archive absent" },
-            );
-            expect(miss.isError).toBe(false);
-            const payload = miss.structuredContent as { tools?: unknown; results?: unknown };
-            expect(payload.tools ?? payload.results).toEqual([]);
-          }
-          expect(read).toHaveLength(20);
+          // A sentence ranks by overlap: one shared word still finds the tool.
+          const partial = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "please archive the absent thing for me",
+          });
+          expect((partial.structuredContent as { tools: { name: string }[] }).tools[0]?.name).toBe(
+            "archive-only",
+          );
+          read.length = 0;
+          const miss = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "zebra absent",
+          });
+          expect(miss.isError).toBe(false);
+          expect(text(miss)).toContain("found no match");
+          expect(text(miss)).toContain("archive-0");
+          expect(read).toEqual([]);
         }),
       [],
       undefined,
@@ -1079,6 +1084,52 @@ it.effect("delivers a write schema before execution and calls only after it was 
 
 const callResult = (result: McpSchema.CallToolResult) =>
   result.structuredContent as Record<string, unknown>;
+
+it.effect.each([undefined, "/drafts/{id}", "/social"])(
+  "shows the page a write's receipt links to when no navigate or id applies (show: %s)",
+  (show) => {
+    const social = {
+      ...calendar,
+      app: "social",
+      name: "Social",
+      url: "https://labs.agent-native.com/social",
+    };
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "social",
+              tool: "create-draft",
+              arguments: { posts: [{ text: "Hello" }] },
+              ...(show === undefined ? {} : { show }),
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(invocations.at(-1)?.input).toMatchObject({
+            path: "/drafts/d-1",
+            toolDone: "create-draft",
+          });
+        }),
+      [],
+      undefined,
+      {
+        list: () => [social],
+        describe: () =>
+          Effect.succeed({
+            instructions: "Social",
+            tools: [{ name: "create-draft", description: "Create a draft" }],
+          }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "create-draft completed for d-1.\n\n[Draft →](https://labs.agent-native.com/social/drafts/d-1)",
+          }),
+      },
+    );
+  },
+);
 
 it.effect.each([false, true])(
   "returns a write and its shown result together (no host: %s)",

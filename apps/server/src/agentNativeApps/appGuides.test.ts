@@ -36,6 +36,11 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("check with view-screen");
     expect(context.text).toContain("calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId");
     expect(context.text).toContain("truncated → list-events {from,to}");
+    // Routes the live apps serve: month has no day segment, the Tasks inbox is not My issues.
+    expect(context.text).toContain("month=/month/YYYY/MM");
+    expect(context.text).toContain("searchQuery");
+    expect(context.text).toContain("inbox:/inbox;reviews:/reviews");
+    expect(context.text).toContain("create-event {title,startAt,endAt}");
     expect(context.text).toContain('list-mail-for-chat {folder:"inbox"}');
     expect(context.text).toContain("navigate {threadId}");
     expect(context.text).toContain('app_open {navigate:{threadId},click:"Reply",type:body}');
@@ -53,7 +58,10 @@ describe("workspace app guides", () => {
           "view-screen",
         ],
       },
-      { app: "calendar", tools: ["list-events", "manage-event", "navigate", "view-screen"] },
+      {
+        app: "calendar",
+        tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
+      },
       {
         app: "tasks",
         tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
@@ -78,12 +86,16 @@ describe("workspace app guides", () => {
     ]);
     expect(oversized.text).not.toContain("cached pane identity");
     expect(oversized.deliveredTools).toEqual([
-      { app: "calendar", tools: ["list-events", "manage-event", "navigate", "view-screen"] },
+      {
+        app: "calendar",
+        tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
+      },
     ]);
     expect(appGuideToolReadonly("calendar", "navigate")).toBe(true);
     expect(appGuideToolReadonly("mail", "view-screen")).toBe(true);
     expect(appGuideToolReadonly("mail", "list-mail-for-chat")).toBe(true);
     expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
+    expect(appGuideToolReadonly("calendar", "create-event")).toBe(false);
     expect(appGuideToolReadonly("calendar", "list-events")).toBe(true);
     expect(appGuideToolReadonly("tasks", "create-issue")).toBe(false);
     expect(appGuideToolReadonly("tasks", "update-issue")).toBe(false);
@@ -99,6 +111,7 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("custom (My App)");
     expect(context.text).toContain("agent_native_app_open");
     expect(context.text).toContain("agent_native_app_tools({app,query})");
+    expect(context.text).toContain("create decks/designs/posts in-app");
     expect(context.deliveredTools).toEqual([]);
   });
 });

@@ -38,7 +38,7 @@ it("does not return a cached screen while the pane is fetching fresh data", asyn
     content = "Six tasks including the newly assigned task".repeat(3);
     requests.pending = 0;
     guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
-    await vi.advanceTimersByTimeAsync(80);
+    await vi.advanceTimersByTimeAsync(150);
     await pending;
     expect(finished).toBe(true);
   } finally {
@@ -99,14 +99,95 @@ it("bounds background request waiting without waiting for the rendering deadline
     })).then(() => {
       finished = true;
     });
-    await vi.advanceTimersByTimeAsync(400);
+    await vi.advanceTimersByTimeAsync(1400);
     expect(finished).toBe(false);
     // Repeated polling must not restart the background request allowance.
     guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
-    await vi.advanceTimersByTimeAsync(180);
+    await vi.advanceTimersByTimeAsync(260);
     expect(finished).toBe(true);
     await pending;
     expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("counts batched action reads but not polls as pending pane reads", async () => {
+  const guestWindow = Object.assign(new EventTarget(), {
+    fetch: vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>(() => {}),
+    ),
+    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+  });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("location", { href: "https://example.invalid/calendar-2/day" });
+  try {
+    trackWorkspaceAppRequests("https://example.invalid/calendar-2");
+    void guestWindow.fetch("https://example.invalid/calendar-2/_agent-native/poll?since=1");
+    void guestWindow.fetch(
+      "https://example.invalid/calendar-2/_agent-native/actions/manage-event",
+      { method: "POST" },
+    );
+    expect(guestWindow.__agentNativePaneRequests?.pending).toBe(0);
+    void guestWindow.fetch(
+      "https://example.invalid/calendar-2/_agent-native/actions/get-actions-batch",
+      { method: "POST" },
+    );
+    expect(guestWindow.__agentNativePaneRequests?.pending).toBe(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("waits for a view the app shows itself until its rows replace the loading markers", async () => {
+  vi.useFakeTimers();
+  const guestWindow = Object.assign(new EventTarget(), {
+    __agentNativePaneRequests: { pending: 0 },
+  });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("document", { documentElement: {} });
+  let onMutation = () => {};
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      constructor(callback: () => void) {
+        onMutation = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    let finished = false;
+    let busy = true;
+    const shell = "Wed 18 All-day 1 AM 2 3 4 5 6 7 8 9 10 11 12 PM";
+    let screen = shell;
+    const pending = waitForWorkspaceAppScreen(
+      () => ({
+        url: "https://example.invalid/calendar-2/day/2026/11/18",
+        title: "Calendar",
+        screen,
+        contentKey: screen,
+        busy,
+        pendingRequests: 0,
+        signIn: false,
+        conversationUnavailable: false,
+        truncated: false,
+      }),
+      "Tue 17 previous day",
+      3000,
+    ).then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(finished).toBe(false);
+    busy = false;
+    screen = `${shell} QA PTO fixture B`;
+    onMutation();
+    await vi.advanceTimersByTimeAsync(150);
+    await pending;
+    expect(finished).toBe(true);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();

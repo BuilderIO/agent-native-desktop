@@ -11,7 +11,7 @@ const USER_TURN_TOOL_META_KEY = "agent-native/userTurn";
 
 // Only for apps whose tool listing carries no userTurn metadata; remove one release after every app ships it.
 const LEGACY_TURN_GRANT_TOOLS: Record<string, ReadonlyArray<string>> = {
-  calendar: ["list-events", "manage-event"],
+  calendar: ["list-events", "manage-event", "create-event"],
   mail: [
     "manage-gmail-draft",
     "manage-gmail-thread",

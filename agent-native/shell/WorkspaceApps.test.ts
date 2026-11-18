@@ -1033,6 +1033,9 @@ it.each([
   ["Unread thread", false, false, "true", undefined, false],
   ["Loading…", true, true, undefined, undefined, false],
   ["Checking Gmail connection", false, true, undefined, undefined, false],
+  ["Loading events…", false, true, undefined, undefined, false],
+  // A day grid whose event rows are still skeleton blocks.
+  ["Wed 18 All-day 1 AM 2 3 4 skeleton", false, true, undefined, undefined, false],
   [
     "November 2026. 8 AM 9 AM 10 AM 11 AM 12 PM",
     false,
@@ -1109,7 +1112,8 @@ it.each([
     vi.stubGlobal("document", {
       body: new Element(),
       title: "Calendar",
-      querySelectorAll: () => [],
+      querySelectorAll: (selector: string) =>
+        text.endsWith("skeleton") && selector.includes("skeleton") ? [new Element()] : [],
       querySelector: (selector: string) =>
         (selector === "[data-inbox-shell]" && inbox) ||
         (selector === "#agent-native-auth-root" && auth)
@@ -1438,7 +1442,9 @@ describe("slow app pages", () => {
   });
 
   it.each([
-    ["busy page with the route up", "Loading", true, ok, false, "ready"],
+    ["idle page with the route up", "", false, ok, false, "ready"],
+    ["busy page with the route up", "Loading", true, ok, false, "wait"],
+    ["busy page at the budget", "Loading", true, ok, true, "partial"],
     ["other page before the budget", rows, false, { ...ok, locationMatches: false }, false, "wait"],
     ["other page at the budget", rows, false, { ...ok, locationMatches: false }, true, "partial"],
     ["another app selected", rows, false, { ...ok, selected: false }, false, "failed"],
@@ -1533,8 +1539,7 @@ describe("slow app pages", () => {
       expect(result).toMatchObject({ screen: rows });
       expect(settles.length).toBeGreaterThan(0);
       for (const timeout of settles) expect(timeout).toBeLessThanOrEqual(budget);
-      if (show) expect(result).not.toHaveProperty("note");
-      else expect(result).toHaveProperty("note", WORKSPACE_APP_PARTIAL_NOTE);
+      expect(result).toHaveProperty("note", WORKSPACE_APP_PARTIAL_NOTE);
     }
   });
 

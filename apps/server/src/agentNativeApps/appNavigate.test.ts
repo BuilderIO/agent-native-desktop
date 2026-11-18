@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { navigateArgsForWrite, schemaPropertyNames, writeResultId } from "./appNavigate.ts";
+import {
+  navigateArgsForWrite,
+  writeResultPath,
+  schemaPropertyNames,
+  writeResultId,
+} from "./appNavigate.ts";
 
 describe("what a write shows", () => {
   it("reads the object id from structured data or the receipt", () => {
@@ -64,12 +69,30 @@ describe("what a write shows", () => {
     expect(show("create-document", ["path", "documentId", "databaseId"])).toEqual({
       documentId: "x1",
     });
+    expect(show("create-draft", ["view", "id"])).toEqual({ id: "x1" });
     // No unique match, no guess.
     expect(show("save-thing", ["issueId", "deckId"])).toBeUndefined();
+    expect(show("save-thing", ["issueId", "id"])).toBeUndefined();
     expect(show("create-issue", ["issueId", "issueTaskId"])).toBeUndefined();
     expect(
       navigateArgsForWrite({ app: "tasks", tool: "create-issue", args: {}, id: "x" }),
     ).toBeUndefined();
+  });
+
+  it("finds the in-app page a write's receipt links to", () => {
+    const base = "https://labs.example.invalid/social";
+    expect(writeResultPath("Saved. https://labs.example.invalid/social/drafts/d1 done", base)).toBe(
+      "/drafts/d1",
+    );
+    expect(
+      writeResultPath(
+        "[Deck →](https://labs.example.invalid/social/_agent-native/open?app=x&to=%2Fdocs%2Fd2&deckId=d2)",
+        base,
+      ),
+    ).toBe("/docs/d2");
+    expect(writeResultPath("https://other.example.invalid/social/drafts/d1", base)).toBeUndefined();
+    expect(writeResultPath("https://labs.example.invalid/socialx/drafts/d1", base)).toBeUndefined();
+    expect(writeResultPath("no link", base)).toBeUndefined();
   });
 
   it("lists a tool schema's properties", () => {

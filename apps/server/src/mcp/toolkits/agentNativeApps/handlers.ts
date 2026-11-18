@@ -15,7 +15,9 @@ import {
   EXPLICIT_NAVIGATE_APPS,
   PANE_TAB_TOOLS,
   schemaPropertyNames,
+  writeRemovesObject,
   writeResultId,
+  writeResultPath,
 } from "../../../agentNativeApps/appNavigate.ts";
 import {
   summarizeDescription,
@@ -187,7 +189,10 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
     typeof args === "object" && args !== null && "startAt" in args ? args.startAt : undefined;
   // A pane the app already navigated stays where it is; the refresh only reloads its data.
   const day =
-    !navigated && entry.app === "calendar" && tool === "manage-event" && typeof startAt === "string"
+    !navigated &&
+    entry.app === "calendar" &&
+    (tool === "manage-event" || tool === "create-event") &&
+    typeof startAt === "string"
       ? startAt.match(/^(\d{4})-(\d{2})-(\d{2})T/)
       : undefined;
   const refreshPath = day ? `/day/${day[1]}/${day[2]}/${day[3]}` : undefined;
@@ -333,6 +338,24 @@ const HELD_RETRY_DELAY = Duration.millis(1200);
 /** A fan-out search must not outlive the caller's budget. */
 const APP_TOOL_SEARCH_TIMEOUT = Duration.seconds(8);
 const CATALOG_SEARCH_LIMIT = 10;
+const CATALOG_STOPWORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "about",
+  "our",
+  "your",
+  "my",
+  "this",
+  "that",
+  "please",
+  "can",
+  "you",
+  "some",
+  "into",
+  "from",
+]);
 
 type SearchTool = { name: string; description?: string; inputSchema?: unknown };
 
@@ -460,23 +483,31 @@ const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
         code: "provider_unavailable",
         message: `${entry.name} (${entry.url}): app tool search returned an invalid response.`,
       });
-    return { matches, catalogFallback: false };
+    return matches;
   }
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return {
-    matches: described.tools
-      .filter((tool) => {
-        const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
-        return words.every((word) => text.includes(word));
-      })
-      .slice(0, CATALOG_SEARCH_LIMIT)
-      .map(({ name, description, inputSchema }) => ({
-        name,
-        ...(description === undefined ? {} : { description }),
-        ...(inputSchema === undefined ? {} : { inputSchema }),
-      })),
-    catalogFallback: true,
-  };
+  // Queries are the user's words ("make a 5 slide deck about…"), so rank by overlap, not all-words.
+  const words = [
+    ...new Set(
+      query
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((word) => word.length > 2 && !CATALOG_STOPWORDS.has(word))
+        .map((word) => (word.length > 4 ? word.replace(/s$/, "") : word)),
+    ),
+  ];
+  return described.tools
+    .map((tool, index) => {
+      const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
+      return { tool, index, score: words.filter((word) => text.includes(word)).length };
+    })
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, CATALOG_SEARCH_LIMIT)
+    .map(({ tool: { name, description, inputSchema } }) => ({
+      name,
+      ...(description === undefined ? {} : { description }),
+      ...(inputSchema === undefined ? {} : { inputSchema }),
+    }));
 });
 
 const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
@@ -528,7 +559,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         if (state.approval) return state.approval;
         if (query !== undefined && query.trim().length > 0) {
           const scope = yield* callerScope;
-          const { matches, catalogFallback } = yield* searchTools(
+          const matches = yield* searchTools(
             state.entry,
             state.connection,
             query,
@@ -538,7 +569,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
             }),
           );
-          if (matches.length > 0 || catalogFallback) {
+          if (matches.length > 0) {
             for (const tool of matches)
               if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
             return { status: "connected" as const, tools: matches };
@@ -596,13 +627,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         const connection = yield* apps.storedConnection(entry);
         if (Option.isNone(connection))
           return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
-        const { matches, catalogFallback } = yield* searchTools(
-          entry,
-          connection.value,
-          query,
-          caller,
-        );
-        if (matches.length > 0 || catalogFallback)
+        const matches = yield* searchTools(entry, connection.value, query, caller);
+        if (matches.length > 0)
           return {
             matches: matches.map((tool) => ({ app: entry.app, ...tool })),
             candidates: [],
@@ -864,6 +890,15 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               return yield* openInPane(state.entry, moved.path);
             }
           }
+          // No navigate fits: the receipt's own in-app link is the object the write made; show is the fallback.
+          const linked =
+            isWrite &&
+            !EXPLICIT_NAVIGATE_APPS.has(state.entry.app) &&
+            !writeRemovesObject(tool, args ?? {})
+              ? writeResultPath(result.text, state.entry.url)
+              : undefined;
+          if (linked !== undefined)
+            return yield* openInPane(state.entry, linked, undefined, undefined, tool);
           if (show === undefined) return yield* notifyAppToolDone(state.entry, tool, args);
           if (show.includes("{id}") && !id)
             return {

@@ -33,6 +33,9 @@ describe("classifyAppIntent", () => {
     ["calendar last week", "calendar", "week", "/week/2026/11/01"],
     ["calendar yesterday", "calendar", "day", "/day/2026/11/13"],
     ["schedule 2026-12-31", "calendar", "day", "/day/2026/12/31"],
+    ["calendar next month", "calendar", "month", "/month/2026/12"],
+    ["my schedule last month", "calendar", "month", "/month/2026/10"],
+    ["whats in my tasks inbox", "tasks", "inbox", "/inbox"],
     ["what's in my inbox", "mail", "inbox", "/home"],
     ["check my in box", "mail", "inbox", "/home"],
     [
@@ -126,6 +129,13 @@ describe("classifyAppIntent", () => {
     ["draft a reply to this email saying thanks, I'll look tomorrow", "mail", null],
     ["reply to it: sounds good", "mail", null],
     ["draft a reply to Sarah", "mail", "/home?folder=drafts"],
+    ["show me next month", "calendar", "/month/2026/12"],
+    ["month view", "calendar", "/month/2026/11"],
+    ["what's coming up in december", "calendar", "/month/2026/12"],
+    ["what's coming up in february", "calendar", "/month/2027/02"],
+    ["show me next month", "mail", null],
+    ["what's in my inbox", "tasks", "/home"],
+    ["any new notifications?", "tasks", "/inbox"],
   ])("scopes follow-up %s to %s", (message, current, path) => {
     expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);
   });

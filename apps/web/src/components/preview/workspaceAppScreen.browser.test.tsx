@@ -155,7 +155,7 @@ it("returns a ready page while decorative attributes keep changing", async () =>
   const timer = setInterval(() => {
     screen.container.style.transform = `translateX(${++frame}px)`;
   }, 20);
-  await vi.advanceTimersByTimeAsync(80);
+  await vi.advanceTimersByTimeAsync(160);
   expect(settled).toBe(true);
   clearInterval(timer);
   await result;

@@ -23,6 +23,32 @@ export function writeResultId(structured: unknown, receipt: string): string | un
   return fromStructured ?? receipt.match(/^[^\n]* \(([^()\s]+)\) is ready\./)?.[1];
 }
 
+/**
+ * The app-relative page a write's receipt links to, for apps whose `navigate` is not exposed:
+ * the first link inside the app, unwrapping the framework's `/_agent-native/open?to=` hop.
+ */
+export function writeResultPath(receipt: string, baseUrl: string): string | undefined {
+  const base = new URL(baseUrl);
+  const mount = base.pathname.replace(/\/$/, "");
+  for (const match of receipt.matchAll(/https?:\/\/[^\s)\]"'<>]+/g)) {
+    let url: URL;
+    try {
+      url = new URL(match[0]);
+    } catch {
+      continue;
+    }
+    if (url.origin !== base.origin || !url.pathname.startsWith(`${mount}/`)) continue;
+    const path = url.pathname.slice(mount.length);
+    if (path === "/_agent-native/open") {
+      const to = url.searchParams.get("to");
+      if (to?.startsWith("/") && !to.startsWith("//")) return to;
+      continue;
+    }
+    if (!path.startsWith("/_agent-native/")) return `${path}${url.search}`;
+  }
+  return undefined;
+}
+
 const tokens = (name: string) =>
   name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -34,6 +60,12 @@ const tokens = (name: string) =>
 /** Pass-through verbs: after these the object is gone or the person is mid-review elsewhere. */
 const GONE = /^(delete|remove|archive|trash|destroy|purge|cancel|unshare|revoke)\b/;
 const GONE_OPERATION = new Set(["delete", "archive", "trash", "remove"]);
+
+/** Deletes, archives and the like leave nothing to show. */
+export function writeRemovesObject(tool: string, args: Args): boolean {
+  const operation = text(args.operation);
+  return GONE.test(tool) || (operation !== undefined && GONE_OPERATION.has(operation));
+}
 
 /**
  * The `navigate` arguments that show what a write just made, or undefined when nothing is worth
@@ -49,10 +81,8 @@ export function navigateArgsForWrite(input: {
   readonly navigateProperties?: ReadonlyArray<string> | undefined;
 }): Record<string, unknown> | undefined {
   const { app, tool, args, id } = input;
-  if (GONE.test(tool)) return undefined;
-  const operation = text(args.operation);
-  if (operation !== undefined && GONE_OPERATION.has(operation)) return undefined;
-  if (app === "calendar" && tool === "manage-event") {
+  if (writeRemovesObject(tool, args)) return undefined;
+  if (app === "calendar" && (tool === "manage-event" || tool === "create-event")) {
     const eventId = id ?? text(args.eventId);
     if (eventId === undefined) return undefined;
     const day = text(args.startAt)?.match(/^(\d{4}-\d{2}-\d{2})T/)?.[1];
@@ -81,6 +111,13 @@ export function navigateArgsForWrite(input: {
       tied = false;
     } else if (score === best.score) tied = true;
   }
+  // An app whose navigate selects its one object kind by a bare `id` (Social's drafts).
+  if (
+    best === undefined &&
+    input.navigateProperties.includes("id") &&
+    !input.navigateProperties.some((property) => /Id$/.test(property))
+  )
+    return { id: subject };
   return best === undefined || tied ? undefined : { [best.property]: subject };
 }
 
