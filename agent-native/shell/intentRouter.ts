@@ -6,13 +6,31 @@ export type IntentAppId =
   | "analytics"
   | "slides"
   | "meeting-notes"
-  | "content";
+  | "content"
+  | "voice";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
   readonly view: string;
   /** App-relative path; resolve against the catalog entry, never a hard-coded host. */
   readonly deepLink: string;
+  /** A deterministic match the hosted route must not override (it picks Design for "design review"). */
+  readonly firm?: boolean;
+}
+
+/** "What apps do I have": answered in chat; no app owns the workspace app list. */
+export function isAppsListRequest(message: string): boolean {
+  const text = message.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!text || text.length > 200) return false;
+  return (
+    /\b(?:what|which) (?:\w+ )?apps\b.*\b(?:do i have|have i got|are (?:there|installed|available|in)|is there)\b/.test(
+      text,
+    ) ||
+    /\b(?:show|list|see|view|open) (?:me )?(?:all )?(?:of )?(?:my|the|our|all)(?: [\w-]+){0,2} apps\b(?! (?:script|store|router))/.test(
+      text,
+    ) ||
+    /^(?:list|show|my) apps\b/.test(text)
+  );
 }
 
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -68,11 +86,22 @@ export function classifyAppIntent(
     )
   )
     return null;
-  const intent = (appId: IntentAppId, view: string, deepLink: string): AppIntent => ({
+  const intent = (appId: IntentAppId, view: string, deepLink: string, firm?: true): AppIntent => ({
     appId,
     view,
     deepLink,
+    ...(firm ? { firm } : {}),
   });
+
+  if (/\b(?:voice|audio) (?:notes?|memos?|recordings?)\b|\bdictations?\b/.test(text))
+    return intent("voice", "history", "/history", true);
+  if (
+    /^dictionary\b/.test(text) ||
+    /\b(?:add|remove|new|my|custom|personal|private|open|show)\b[\w\s-]{0,30}\bdictionary\b/.test(
+      text,
+    )
+  )
+    return intent("voice", "dictionary", "/dictionary", true);
 
   const mailFilter = currentApp === "mail" ? text.match(/^filter for (.+?)[?.!]*$/)?.[1] : null;
   if (mailFilter) return intent("mail", "search", `/search/${encodeURIComponent(mailFilter)}`);
@@ -88,6 +117,8 @@ export function classifyAppIntent(
     !/\b(?:deck of cards|patio|wooden deck|slide tackle)\b/.test(text)
   )
     return intent("slides", "decks", "/");
+  // Notebooks are Analytics projects; the hosted pick reads "notes" into them.
+  if (/\bnotebooks?\b/.test(text)) return intent("analytics", "dashboard", "/home", true);
   if (
     /\b(?:analytics|dashboard|signups?|sign-ups|conversion|retention|churn|pageviews?|revenue trends?|traffic metrics)\b/.test(
       text,
@@ -150,6 +181,18 @@ export function classifyAppIntent(
     }
     return intent("mail", "inbox", "/home");
   }
+
+  // Bare "notes" is a meeting note unless another app or sense of the word owns it.
+  if (
+    (/\b(?:design|sprint|product|planning|weekly|quarterly|project|team) (?:review|retro|sync)s?\b/.test(
+      text,
+    ) ||
+      /\bnotes?\b/.test(text)) &&
+    !/\b(?:release|patch|sticky|speaker|cover|liner|foot|end|side|study|lecture|apple|keep|notion) ?notes?\b|\bnotes? (?:app|taking)\b|\btake (?:a )?notes?\b|\bnote to self\b|\b(?:calendar|schedule|agenda|events?|invites?)\b/.test(
+      text,
+    )
+  )
+    return intent("meeting-notes", "my-notes", "/my-notes", true);
 
   // Calendar's month route has no day segment: /month/YYYY/MM.
   const monthName = text.match(

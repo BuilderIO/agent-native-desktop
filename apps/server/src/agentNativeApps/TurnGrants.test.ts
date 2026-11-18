@@ -674,7 +674,18 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
                     }),
                 }),
               ),
-              Layer.provide(Layer.mock(Broker.PreviewAutomationBroker)({})),
+              // A read brings its app forward; this one has no pane to show it in.
+              Layer.provide(
+                Layer.mock(Broker.PreviewAutomationBroker)({
+                  invoke: () =>
+                    Effect.succeed({
+                      app: "calendar",
+                      status: "error",
+                      code: "pane_not_available",
+                      message: "No pane here.",
+                    } as never),
+                }),
+              ),
               Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "turn-grant-codec-" })),
               Layer.provide(NodeServices.layer),
             ),

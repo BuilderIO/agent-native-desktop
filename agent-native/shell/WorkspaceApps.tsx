@@ -1354,6 +1354,9 @@ export async function showWorkspaceAppBesideChat(
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
 
+/** Longer than a search box's debounce, so typed queries are read with their results. */
+const TYPED_SETTLE_QUIET_MS = 700;
+
 const CALENDAR_TRUNCATED_NOTE =
   'The screen was cut off. For a complete answer call agent_native_app_call {app:"calendar",tool:"list-events",arguments:{from,to}} for the shown range, then list events by day with times.';
 
@@ -1501,6 +1504,22 @@ export async function readWorkspaceAppPane(
       }
     } catch {}
   }
+  const onScreen = entry !== undefined && selectedWorkspaceAppKey() === shellAppKey(entry);
+  // A read made elsewhere leaves an app already showing that route alone, without reading it.
+  if (entry && input.follow && onScreen && desktopNative()) {
+    const url = guestFor(entry)?.getURL?.();
+    try {
+      if (
+        url &&
+        (input.path === undefined ||
+          workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, input.path), url))
+      )
+        return { app: input.app, url, title: entry.displayName, screen: "", unchanged: true };
+    } catch {}
+  }
+  // A write to an app that is not on screen brings it forward instead of refreshing it unseen.
+  if (input.toolDone && input.path === undefined && !onScreen && input.refreshPath !== undefined)
+    input = { ...input, path: input.refreshPath };
   if (input.path !== undefined) appNavigationRequest += 1;
   if (!entry || !desktopNative())
     return fail(
@@ -1517,7 +1536,7 @@ export async function readWorkspaceAppPane(
       return fail("pane_not_available", "The Calendar guest identity could not be read.");
     }
   }
-  if (input.toolDone && input.path === undefined) {
+  if (input.toolDone && input.path === undefined && onScreen) {
     const guest = guestFor(entry);
     if (!guest?.executeJavaScript)
       return fail(
@@ -1582,9 +1601,9 @@ export async function readWorkspaceAppPane(
   const budgetMs = input.show ? WORKSPACE_APP_SHOW_SETTLE_MS : WORKSPACE_APP_LOAD_WAIT_MS;
   let budgetEnd = performance.now() + budgetMs;
   const remainingMs = () => Math.max(1, budgetEnd - performance.now());
-  const settle = (previousContent?: string, timeoutMs?: number) =>
+  const settle = (previousContent?: string, timeoutMs?: number, quietMs?: number) =>
     guest.executeJavaScript!(
-      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(timeoutMs ?? 2500, remainingMs()))})`,
+      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(timeoutMs ?? 2500, remainingMs()))}${quietMs === undefined ? "" : `, ${quietMs}`})`,
     );
   try {
     await guest.executeJavaScript(
@@ -1635,7 +1654,11 @@ export async function readWorkspaceAppPane(
       if (!interaction.ok) return fail("invalid_request", interaction.message);
       interactionNote = "note" in interaction ? interaction.note : null;
       budgetEnd = performance.now() + budgetMs;
-      await settle();
+      await settle(
+        undefined,
+        undefined,
+        input.type === undefined ? undefined : TYPED_SETTLE_QUIET_MS,
+      );
       current = await snapshot();
     }
     if (current.signIn)

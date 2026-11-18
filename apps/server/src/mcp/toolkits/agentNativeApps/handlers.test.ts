@@ -1845,6 +1845,32 @@ describe("app navigate contract", () => {
     );
   });
 
+  it.effect("opens the write's page when the app's navigate left the pane elsewhere", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { operation: "create", startAt: "2026-11-17T09:00:00-08:00" },
+              show: "/event/{id}",
+            }),
+          );
+          expect(result).toMatchObject({
+            status: "ok",
+            pane: { url: `${calendar.url}/event/event-9` },
+          });
+          expect(log.slice(-2)).toEqual(["pane:current+manage-event", "pane:/event/event-9"]);
+        }),
+      [],
+      undefined,
+      withNavigate(log, { paneUrl: `${calendar.url}/week/2026/11/15` }),
+    );
+  });
+
   it.effect("reloads the day when the app's navigate cannot show a write", () => {
     const log: Array<string> = [];
     return run(
@@ -1861,6 +1887,79 @@ describe("app navigate contract", () => {
       [],
       undefined,
       withNavigate(log, { navigate: false }),
+    );
+  });
+});
+
+describe("a read brings its app into the pane", () => {
+  const reads = (log: Array<unknown>, text: string, unchanged = false) => ({
+    describe: () =>
+      Effect.succeed({
+        instructions: "Calendar",
+        tools: [
+          { name: "list-events", annotations: { readOnlyHint: true } },
+          { name: "tool-search", annotations: { readOnlyHint: true } },
+        ],
+      }),
+    call: () => Effect.succeed({ isError: false, text }),
+    paneResponse: (request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+      log.push(request.input);
+      return {
+        app: "calendar",
+        url: `${calendar.url}/week/2026/11/15`,
+        title: "Calendar",
+        screen: unchanged ? "" : "Week of Nov 15",
+        ...(unchanged ? { unchanged: true } : {}),
+      };
+    },
+  });
+
+  it.effect.each([
+    ["no link", '{"events":[]}', undefined],
+    ["one in-app link", `Team sync ${calendar.url}/event/e1`, "/event/e1"],
+    ["several links", `${calendar.url}/event/e1 ${calendar.url}/event/e2`, undefined],
+  ])("follows a read with %s", ([_name, text, path]) => {
+    const log: Array<unknown> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", { app: "calendar", tool: "list-events" }),
+          );
+          expect(result).toMatchObject({ status: "ok", pane: { screen: "Week of Nov 15" } });
+          expect(log).toEqual([
+            {
+              app: "calendar",
+              baseUrl: calendar.url,
+              follow: true,
+              show: true,
+              ...(path === undefined ? {} : { path }),
+            },
+          ]);
+        }),
+      [],
+      undefined,
+      reads(log, text!),
+    );
+  });
+
+  it.effect("adds no pane when the app already shows it, and never follows tool search", () => {
+    const log: Array<unknown> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const read = callResult(
+            yield* call("agent_native_app_call", { app: "calendar", tool: "list-events" }),
+          );
+          expect(read.pane).toBeUndefined();
+          yield* call("agent_native_app_call", { app: "calendar", tool: "tool-search" });
+          expect(log).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      reads(log, "{}", true),
     );
   });
 });

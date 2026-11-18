@@ -1,4 +1,7 @@
+// @effect-diagnostics globalDate:off - Firm keyword routes never read the date.
 import type { AppIntentRouteResult } from "@t3tools/contracts";
+
+import { classifyAppIntent, isAppsListRequest } from "./intentRouter";
 
 export interface AppRouteRequest {
   readonly message: string;
@@ -68,6 +71,16 @@ export function planRouteResult(
   };
 }
 
+/**
+ * Messages the keyword router matches exactly outrank the hosted pick, which has no view of
+ * "notes" meaning Meetings or "voice notes" meaning Dictation. The app list belongs to no app.
+ */
+function firmRoute(request: AppRouteRequest): string | null {
+  if (isAppsListRequest(request.message)) return "none";
+  const intent = classifyAppIntent(request.message, new Date(0), request.openApp);
+  return intent?.firm ? intent.appId : null;
+}
+
 export interface AppRouteRun {
   readonly request: AppRouteRequest;
   readonly call: AppRouteCall;
@@ -87,6 +100,7 @@ export interface AppRouteRun {
  */
 export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
   const started = run.now();
+  const firm = firmRoute(run.request);
   let pending: Promise<AppIntentRouteResult>;
   try {
     pending = run.call(run.request);
@@ -95,7 +109,8 @@ export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
   }
   return pending
     .catch((): AppIntentRouteResult => ({ status: "failed", reason: "route_call_rejected" }))
-    .then((result) => {
+    .then((hosted) => {
+      const result: AppIntentRouteResult = firm === null ? hosted : { status: "ok", app: firm };
       const latencyMs = run.now() - started;
       const keywordApp = run.keywordApp();
       const plan = planRouteResult(result, run.shownApp(), keywordApp, run.installedApp);

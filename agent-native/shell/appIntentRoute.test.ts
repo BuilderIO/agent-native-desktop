@@ -139,6 +139,38 @@ describe("switch on disagreement", () => {
   });
 });
 
+describe("firm keyword routes", () => {
+  it.each([
+    ["open my design review notes", "design", "meeting-notes"],
+    ["search my notes for pricing", "content-2", "meeting-notes"],
+    ["pull up my voice notes", "clips", "voice"],
+    ["dictionary add Kubernetes", "content-2", "voice"],
+  ])("%s outranks the hosted pick %s", async (message, hosted, app) => {
+    const { open, promise } = run(
+      { status: "ok", app: hosted },
+      {
+        request: { message },
+        installedApp: (id) => ({ [hosted]: hosted, [app]: app })[id] ?? null,
+        shownApp: () => "crm",
+      },
+    );
+    expect((await promise).route).toBe(app);
+    expect(open).toHaveBeenCalledExactlyOnceWith(app);
+  });
+
+  it.each(["what apps do I have", "show my apps", "list the apps in this workspace"])(
+    "%s stays in chat even when the hosted pick is CRM",
+    async (message) => {
+      const { open, promise } = run(
+        { status: "ok", app: "crm" },
+        { request: { message }, installedApp: (id) => id },
+      );
+      expect((await promise).disposition).toEqual({ kind: "chat_only" });
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("previousTurnText", () => {
   it("pairs the last reply with the message before it", () => {
     expect(

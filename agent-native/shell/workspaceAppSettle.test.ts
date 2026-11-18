@@ -262,3 +262,49 @@ it.each(["loading", "unchanged"])("keeps the rendering deadline for a %s screen"
     vi.unstubAllGlobals();
   }
 });
+
+it("waits out a search box's debounce before reading typed results", async () => {
+  vi.useFakeTimers();
+  const requests = { pending: 0 };
+  const guestWindow = Object.assign(new EventTarget(), { __agentNativePaneRequests: requests });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("document", { documentElement: {} });
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  try {
+    let content = "Search your workspace: revenue | No results found".repeat(2);
+    const screen = () => ({
+      url: "https://example.invalid/analytics/home",
+      title: "Home",
+      screen: content,
+      contentKey: content,
+      busy: false,
+      pendingRequests: requests.pending,
+      signIn: false,
+      conversationUnavailable: false,
+      truncated: false,
+    });
+    let read = "";
+    const pending = waitForWorkspaceAppScreen(screen, undefined, 2500, 700).then(() => {
+      read = screen().screen;
+    });
+    await vi.advanceTimersByTimeAsync(300);
+    requests.pending = 1;
+    guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+    await vi.advanceTimersByTimeAsync(200);
+    content = "Search your workspace: revenue | QA monthly revenue trend | Revenue overview";
+    requests.pending = 0;
+    guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+    await vi.advanceTimersByTimeAsync(700);
+    await pending;
+    expect(read).toContain("Revenue overview");
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

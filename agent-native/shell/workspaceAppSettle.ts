@@ -37,10 +37,12 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
 // Serialized into the guest; animation attributes must not delay a semantically ready page.
 // Ready means the content changed (when a previous key is given), no reads are pending, no
 // loading markers show, and the DOM then stays quiet briefly; the deadline returns what is there.
+// Typed text waits longer: search boxes debounce before their first request.
 export function waitForWorkspaceAppScreen(
   snapshot: () => ReturnType<typeof workspaceAppScreen>,
   previousContent?: string,
   timeoutMs = 2500,
+  quietMs = 150,
 ) {
   return new Promise<void>((resolve) => {
     let quiet: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +75,7 @@ export function waitForWorkspaceAppScreen(
       if (quiet !== undefined && current.contentKey === readyContent) return;
       clearTimeout(quiet);
       readyContent = current.contentKey;
-      quiet = setTimeout(finish, 150);
+      quiet = setTimeout(finish, quietMs);
     };
     const observer = new MutationObserver(ready);
     const deadline = setTimeout(finish, timeoutMs);

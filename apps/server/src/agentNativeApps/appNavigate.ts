@@ -28,9 +28,15 @@ export function writeResultId(structured: unknown, receipt: string): string | un
  * the first link inside the app, unwrapping the framework's `/_agent-native/open?to=` hop.
  */
 export function writeResultPath(receipt: string, baseUrl: string): string | undefined {
+  return resultPaths(receipt, baseUrl)[0];
+}
+
+/** Every distinct app-relative page a result links to, in order. */
+function resultPaths(receipt: string, baseUrl: string): ReadonlyArray<string> {
   const base = new URL(baseUrl);
   const mount = base.pathname.replace(/\/$/, "");
-  for (const match of receipt.matchAll(/https?:\/\/[^\s)\]"'<>]+/g)) {
+  const paths: Array<string> = [];
+  for (const match of receipt.matchAll(/https?:\/\/[^\s)\]"'<>\\]+/g)) {
     let url: URL;
     try {
       url = new URL(match[0]);
@@ -39,14 +45,31 @@ export function writeResultPath(receipt: string, baseUrl: string): string | unde
     }
     if (url.origin !== base.origin || !url.pathname.startsWith(`${mount}/`)) continue;
     const path = url.pathname.slice(mount.length);
+    let found: string | undefined;
     if (path === "/_agent-native/open") {
       const to = url.searchParams.get("to");
-      if (to?.startsWith("/") && !to.startsWith("//")) return to;
-      continue;
-    }
-    if (!path.startsWith("/_agent-native/")) return `${path}${url.search}`;
+      if (to?.startsWith("/") && !to.startsWith("//")) found = to;
+    } else if (!path.startsWith("/_agent-native/")) found = `${path}${url.search}`;
+    if (found !== undefined && !paths.includes(found)) paths.push(found);
   }
-  return undefined;
+  return paths;
+}
+
+/** Tools that only discover or inspect the pane; their reads show nothing new. */
+const PANE_NEUTRAL_READS: ReadonlySet<string> = new Set([...PANE_TAB_TOOLS, "tool-search"]);
+
+/**
+ * The pane follows a read into its app: to the one page the result links to, else to wherever
+ * that app's pane already is. Undefined means the read shows nothing worth moving for.
+ */
+export function readFollowPath(
+  tool: string,
+  resultText: string,
+  baseUrl: string,
+): { readonly path: string | undefined } | undefined {
+  if (PANE_NEUTRAL_READS.has(tool)) return undefined;
+  const paths = resultPaths(resultText, baseUrl);
+  return { path: paths.length === 1 ? paths[0] : undefined };
 }
 
 const tokens = (name: string) =>

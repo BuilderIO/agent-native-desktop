@@ -160,3 +160,104 @@ it("returns a ready page while decorative attributes keep changing", async () =>
   clearInterval(timer);
   await result;
 });
+
+it("dates week-grid items by column header, including ones scrolled below the fold", async () => {
+  const days = ["2026-11-17", "2026-11-18", "2026-11-19"];
+  const event = (title: string, top: number) => (
+    <button style={{ position: "absolute", top, left: 0, width: 90, height: 40 }}>{title}</button>
+  );
+  await using _screen = await render(
+    <main>
+      <h1>November 2026</h1>
+      <div role="grid" aria-label="Week" style={{ width: 300 }}>
+        <div role="row" style={{ display: "flex" }}>
+          {days.map((day) => (
+            <div role="columnheader" key={day} style={{ width: 100 }}>
+              <time dateTime={day}>{day.slice(-2)}</time>
+            </div>
+          ))}
+        </div>
+        <div style={{ height: 200, overflow: "auto" }}>
+          <div style={{ display: "flex", height: 1200 }}>
+            <div style={{ position: "relative", width: 100 }}>{event("Standup", 20)}</div>
+            <div style={{ position: "relative", width: 100 }} />
+            <div style={{ position: "relative", width: 100 }}>
+              {event("Company All-Hands", 1000)}
+              {event("QA unanswered invite fixture", 1100)}
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>,
+  );
+  const full = workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT);
+  expect(full.screen).toContain("button [2026-11-17]: Standup");
+  expect(full.screen).toContain("button [2026-11-19]: Company All-Hands");
+  expect(full.screen).toContain("button [2026-11-19]: QA unanswered invite fixture");
+  expect(full.truncated).toBe(false);
+  // Over budget, offscreen rows go first and the read says it is incomplete.
+  const tight = workspaceAppScreen(location.origin, 130);
+  expect(tight.screen).toContain("button [2026-11-17]: Standup");
+  expect(tight.screen).not.toContain("QA unanswered invite fixture");
+  expect(tight.screen).toContain("[offscreen content omitted]");
+  expect(tight.truncated).toBe(true);
+});
+
+it("dates month-grid items by their cell and reads a multi-day event once as a range", async () => {
+  await using screen = await render(
+    <main>
+      <div role="grid" aria-label="November 2026">
+        <div role="row">
+          <div role="columnheader">Tue</div>
+          <div role="columnheader">Wed</div>
+          <div role="columnheader">Thu</div>
+        </div>
+        <div role="row">
+          <div role="gridcell" aria-label="Tuesday, November 17">
+            <span>17</span>
+            <button>QA PTO fixture A</button>
+          </div>
+          <div role="gridcell" aria-label="Wednesday, November 18">
+            <span>18</span>
+            <button data-event-id="pto-b">QA PTO fixture B</button>
+          </div>
+          <div role="gridcell" aria-label="Thursday, November 19">
+            <span>19</span>
+            <button data-event-id="pto-b" aria-label="QA PTO fixture B" />
+            <button>5 PM Company All-Hands</button>
+            <button>10 PM QA unanswered invite fixture</button>
+          </div>
+        </div>
+      </div>
+    </main>,
+  );
+  const month = workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT).screen;
+  expect(month).toContain("button [Tuesday, November 17]: QA PTO fixture A");
+  expect(month).toContain(
+    "button [Wednesday, November 18–Thursday, November 19]: QA PTO fixture B",
+  );
+  expect(month).toContain("button [Thursday, November 19]: 5 PM Company All-Hands");
+  expect(month).toContain("button [Thursday, November 19]: 10 PM QA unanswered invite fixture");
+  expect(month).not.toContain("button [Thursday, November 19]: QA PTO fixture B");
+  await screen.rerender(
+    <main>
+      <div data-day="2026-11-18">
+        <button>Wednesday, November 18</button>
+        <button data-event-id="pto-b" data-day="2026-11-18">
+          QA PTO fixture B
+        </button>
+      </div>
+      <div data-day="2026-11-19">
+        <button>Thursday, November 19</button>
+        <button data-event-id="pto-b" data-day="2026-11-19" aria-label="QA PTO fixture B" />
+        <button data-event-id="all-hands" data-day="2026-11-19">
+          5 PM Company All-Hands
+        </button>
+      </div>
+    </main>,
+  );
+  const tagged = workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT).screen;
+  expect(tagged).toContain("button [2026-11-18–2026-11-19]: QA PTO fixture B");
+  expect(tagged).toContain("button [2026-11-19]: 5 PM Company All-Hands");
+  expect(tagged).toContain("button: Thursday, November 19");
+});
