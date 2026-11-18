@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { workspaceAppInteract } from "@agent-native/shell";
 import { render } from "../../../test/render";
@@ -242,4 +242,68 @@ it("opens a list row clicked by its text through the row's own open control", as
     ok: true,
   });
   await expect.element(screen.getByRole("heading", { name: "Thread open" })).toBeVisible();
+});
+
+function Note() {
+  const chat = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState("");
+  return (
+    <>
+      <button
+        onClick={() => {
+          setValue("Write a follow-up email");
+          chat.current?.focus();
+        }}
+      >
+        Write follow up email
+      </button>
+      <input
+        ref={chat}
+        aria-label="Ask anything"
+        placeholder="Ask anything"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <article>
+        <h2>Follow-up</h2>
+        <div role="textbox" contentEditable suppressContentEditableWarning>
+          Original follow-up
+        </div>
+      </article>
+      <textarea aria-label="Notes" onFocus={() => chat.current?.focus()} />
+    </>
+  );
+}
+
+it("refuses app chat inputs and reports the actual editable Follow-up field", async () => {
+  // This fixture exercises guest DOM focus and typing without application routing.
+  await using screen = await render(<Note />, { router: false });
+  const chat = screen.getByRole("textbox", { name: "Ask anything" });
+  const redirected = await workspaceAppInteract(
+    location.origin,
+    "Write follow up email",
+    "Follow-up draft",
+  );
+  expect(redirected.ok).toBe(false);
+  await expect.element(chat).toHaveValue("Write a follow-up email");
+  expect((await workspaceAppInteract(location.origin, "Ask anything", "Follow-up draft")).ok).toBe(
+    false,
+  );
+  expect((await workspaceAppInteract(location.origin, undefined, "Follow-up draft")).ok).toBe(
+    false,
+  );
+  expect((await workspaceAppInteract(location.origin, "Notes", "Follow-up draft")).ok).toBe(false);
+  await expect.element(chat).toHaveValue("Write a follow-up email");
+  const result = await workspaceAppInteract(
+    location.origin,
+    "Follow-up",
+    "Subject: review\n\nReview the receipt tomorrow.",
+  );
+  const editor = screen.getByRole("textbox", { name: "", exact: true }).element() as HTMLElement;
+  expect(result).toMatchObject({
+    ok: true,
+    field: { tag: "div", label: "Follow-up", value: editor.innerText },
+  });
+  expect(editor.innerText).toContain("Review the receipt tomorrow.");
+  expect(result).toMatchObject({ note: expect.stringContaining('"label":"Follow-up"') });
 });

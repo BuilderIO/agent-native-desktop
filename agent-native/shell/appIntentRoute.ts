@@ -73,13 +73,15 @@ export function planRouteResult(
 
 /**
  * Messages the keyword router matches exactly outrank the hosted pick, which has no view of
- * "notes" meaning Meetings or "voice notes" meaning Dictation. The app list belongs to no app.
+ * "notes" meaning Meetings or "voice notes" meaning Clips. The app list belongs to no app.
  */
 function firmRoute(request: AppRouteRequest): string | null {
   if (isAppsListRequest(request.message)) return "none";
-  if (keepsWorkspaceAppContext(request.message, request.openApp)) return request.openApp ?? "none";
   const intent = classifyAppIntent(request.message, new Date(0), request.openApp);
-  return intent?.firm ? intent.appId : null;
+  if (intent?.firm) return intent.appId;
+  return keepsWorkspaceAppContext(request.message, request.openApp)
+    ? (request.openApp ?? "none")
+    : null;
 }
 
 export interface AppRouteRun {
