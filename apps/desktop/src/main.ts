@@ -1,3 +1,4 @@
+import * as CustomAppLocalSession from "./preview/CustomAppLocalSession.ts";
 import * as DesktopUpdateSafety from "./updates/DesktopUpdateSafety.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
@@ -189,7 +190,7 @@ const layerDesktopPreview = PreviewManager.layer.pipe(
   Layer.provideMerge(DesktopNativeChannel.layer),
   // IPC needs both services on the same BrowserSession.
   Layer.provideMerge(BrowserImport.layer.pipe(Layer.provide(LinuxBrowserSecret.layer))),
-  Layer.provideMerge(BrowserSession.layer),
+  Layer.provideMerge(BrowserSession.layer.pipe(Layer.provideMerge(CustomAppLocalSession.layer))),
   Layer.provideMerge(PreviewPasskeys.layer),
   Layer.provideMerge(layerDesktopFoundation),
 );

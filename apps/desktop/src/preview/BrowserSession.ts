@@ -1,4 +1,10 @@
-import { customAppNavigationAllowed, prepareCustomAppRequest } from "./customAppOrigin.ts";
+import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
+import {
+  customAppNavigationAllowed,
+  prepareCustomAppRequest,
+  localAppOrigin,
+  localAppRequestHeaders,
+} from "./customAppOrigin.ts";
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
@@ -396,6 +402,9 @@ const previewHostWindow = (guest: WebContents | null): BrowserWindow | undefined
 
 /** @public */
 export const make = Effect.gen(function* BrowserSessionMake() {
+  const localSessions = yield* CustomAppLocalSession.CustomAppLocalSession;
+  const context = yield* Effect.context<never>();
+  const allowsLocal = (url: string) => Effect.runPromiseWith(context)(localSessions.allows(url));
   const crypto = yield* Digest.Digest;
   const electronApp = yield* ElectronApp.ElectronApp;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
@@ -752,7 +761,10 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
-              if (prepareCustomAppRequest(browserSession, appOrigin, request, callback)) return;
+              if (
+                prepareCustomAppRequest(browserSession, appOrigin, request, callback, allowsLocal)
+              )
+                return;
               const navigation =
                 request.resourceType === "mainFrame" || request.resourceType === "subFrame";
               const leavingApp = navigation && !customAppNavigationAllowed(request.url, appOrigin);
@@ -1102,8 +1114,20 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             );
           }
           browserSession.webRequest.onBeforeSendHeaders(
-            { urls: TEAMS_URL_PATTERNS },
-            ({ requestHeaders }, callback) => {
+            {
+              urls:
+                appOrigin === "https://labs.agent-native.com"
+                  ? [...TEAMS_URL_PATTERNS, "http://127.0.0.1:*/*"]
+                  : TEAMS_URL_PATTERNS,
+            },
+            ({ url, requestHeaders }, callback) => {
+              if (appOrigin === "https://labs.agent-native.com" && localAppOrigin(url)) {
+                void localAppRequestHeaders(browserSession, url, requestHeaders, allowsLocal).then(
+                  (headers) => callback({ requestHeaders: headers }),
+                  () => callback({ cancel: true }),
+                );
+                return;
+              }
               const userAgent = Object.entries(requestHeaders).find(
                 ([name]) => name.toLowerCase() === "user-agent",
               );

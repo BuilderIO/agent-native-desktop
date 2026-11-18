@@ -1,10 +1,12 @@
+import { isElectron } from "~/env";
 import { useWorkspaceAppEntries, type ShellAppEntry } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { useEnvironmentQuery } from "~/state/query";
 import { CustomAppMenu } from "./CustomAppMenu";
-import { customAppUrl } from "./customApp.logic";
+import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
+import { customAppUrl, localPreviewAvailable } from "./customApp.logic";
 import { customAppsState } from "./customAppsState";
 
 interface Props {
@@ -25,7 +27,12 @@ function AppPreviewMenu({ app, appId, ...props }: Props & { app: ShellAppEntry; 
   const state = useEnvironmentQuery(
     customAppsState({ environmentId: props.environmentId, input: {} }),
   );
-  const target = state.isSuccess ? customAppUrl(app.url, state.data?.apps[appId]) : null;
+  const primaryId = usePrimaryEnvironmentId();
+  const localConnection = localPreviewAvailable(useEnvironmentHttpBaseUrl(props.environmentId));
+  const allowLocal = isElectron && props.environmentId === primaryId && localConnection;
+  const target = state.isSuccess
+    ? customAppUrl(app.url, state.data?.apps[appId], allowLocal)
+    : null;
   const navigate = useEffectEvent((url: string) => {
     if (URL.canParse(props.url) && new URL(props.url).origin === new URL(url).origin) return;
     void props.navigate(url).catch((error: unknown) => {

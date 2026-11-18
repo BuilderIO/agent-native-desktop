@@ -321,6 +321,8 @@ it.effect(
       const registry = yield* setup;
       registry.set(sessions(env), AsyncResult.success(grant(true)));
       for (const method of [
+        WS_METHODS.customAppsPrepare,
+        WS_METHODS.customAppsStop,
         WS_METHODS.customAppsSelect,
         WS_METHODS.customAppsResync,
         WS_METHODS.customAppsRevert,
@@ -346,6 +348,8 @@ it.effect(
       );
       yield* git.authorize(registry, env);
       for (const method of [
+        WS_METHODS.customAppsPrepare,
+        WS_METHODS.customAppsStop,
         WS_METHODS.customAppsSelect,
         WS_METHODS.customAppsResync,
         WS_METHODS.customAppsRevert,

@@ -6,6 +6,7 @@ import {
   customAppCookie,
   customAppNavigationAllowed,
   customAppOrigin,
+  localAppRequestHeaders,
   prepareCustomAppRequest,
 } from "./customAppOrigin.ts";
 
@@ -43,6 +44,23 @@ describe("custom app origins", () => {
     expect(customAppNavigationAllowed(LABS_ORIGIN + "/mail-2", LABS_ORIGIN)).toBe(true);
     expect(customAppNavigationAllowed(origin, "http://127.0.0.1:4173")).toBe(false);
     expect(customAppNavigationAllowed("https://example.com", LABS_ORIGIN)).toBe(false);
+  });
+
+  it("forwards the guest Labs session only to a registered app preview without storing local cookies", async () => {
+    const get = vi.fn().mockResolvedValue([cookie]);
+    const set = vi.fn();
+    const browserSession = { cookies: { get, set } } as unknown as Pick<Session, "cookies">;
+    const headers = { Cookie: "other=identity", "x-agent-native-labs-session": "forged" };
+    const url = "http://127.0.0.1:4321/mail-2/_agent-native/session";
+    expect(await localAppRequestHeaders(browserSession, url, headers, async () => false)).toEqual(
+      {},
+    );
+    expect(get).not.toHaveBeenCalled();
+    expect(await localAppRequestHeaders(browserSession, url, headers, async () => true)).toEqual({
+      "x-agent-native-labs-session": `${cookie.name}=${cookie.value}`,
+    });
+    expect(get).toHaveBeenCalledWith({ url: LABS_ORIGIN + "/mail-2/_agent-native/session" });
+    expect(set).not.toHaveBeenCalled();
   });
 
   it("preserves cookie attributes while removing the source domain", () => {

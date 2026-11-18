@@ -1,3 +1,4 @@
+import { isElectron } from "~/env";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -23,9 +24,12 @@ import { toastManager } from "~/components/ui/toast";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { customAppMenuState } from "./customApp.logic";
+import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
+import { customAppMenuState, localPreviewAvailable } from "./customApp.logic";
 import {
   customAppsState,
+  prepareCustomApp,
+  stopCustomApp,
   selectCustomApp,
   resyncCustomApp,
   revertCustomApp,
@@ -54,9 +58,16 @@ export function CustomAppMenu({
   const state = useEnvironmentQuery(customAppsState({ environmentId, input: {} }));
   const record = state.data?.apps[appId];
   const menu = customAppMenuState(record);
+  const primaryId = usePrimaryEnvironmentId();
+  const localConnection = localPreviewAvailable(useEnvironmentHttpBaseUrl(environmentId));
+  const allowLocal = isElectron && environmentId === primaryId && localConnection;
   const canSelect = useAtomValue(selectCustomApp.permissionAtom(environmentId));
   const canResync = useAtomValue(resyncCustomApp.permissionAtom(environmentId));
   const canRevert = useAtomValue(revertCustomApp.permissionAtom(environmentId));
+  const canPrepare = useAtomValue(prepareCustomApp.permissionAtom(environmentId));
+  const canStop = useAtomValue(stopCustomApp.permissionAtom(environmentId));
+  const prepare = useAtomCommand(prepareCustomApp);
+  const stop = useAtomCommand(stopCustomApp);
   const select = useAtomCommand(selectCustomApp);
   const resync = useAtomCommand(resyncCustomApp);
   const revert = useAtomCommand(revertCustomApp);
@@ -98,6 +109,16 @@ export function CustomAppMenu({
     if (!confirmed) return;
     setBusy(true);
     const result = await revert({ environmentId, input: { appId } });
+    reportFailure(result);
+    setBusy(false);
+  };
+
+  const localEditing = async () => {
+    if (unavailable || (record?.localPreview ? !canStop : !canPrepare)) return;
+    setBusy(true);
+    const result = record?.localPreview
+      ? await stop({ environmentId, input: { appId } })
+      : await prepare({ environmentId, input: { appId } });
     reportFailure(result);
     setBusy(false);
   };
@@ -145,6 +166,15 @@ export function CustomAppMenu({
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
+        <MenuItem
+          disabled={unavailable || !allowLocal || (record?.localPreview ? !canStop : !canPrepare)}
+          title={
+            !allowLocal ? "Local editing requires this desktop’s primary environment" : undefined
+          }
+          onClick={() => void localEditing()}
+        >
+          {record?.localPreview ? "Stop local editing" : "Prepare local editing"}
+        </MenuItem>
         <MenuItem
           disabled={unavailable || resyncReason !== null}
           title={resyncReason ?? undefined}
