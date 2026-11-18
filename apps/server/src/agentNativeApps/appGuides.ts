@@ -56,7 +56,7 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Shared concepts:visible app;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview. No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Shared concepts:visible app only if it owns the concept;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview. No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
@@ -64,10 +64,20 @@ export function buildAppGuideContext(
     );
   if (apps.some(({ app }) => app === "meeting-notes"))
     sections.push(
-      "meeting-notes:todos/follow-ups:list-meeting-action-items;open /action-items. Folder:list-meeting-lists;get-meeting-list {id};/list/<id>.",
+      "meeting-notes:todos/follow-ups:list-meeting-action-items;/action-items. Named folder (even Customer calls):list-meeting-lists {search:title};match title;get-meeting-list {id};/list/<id>. /view/customer-calls is an overview, not a folder;never guess ids. If redirected,report it.",
     );
   if (apps.some(({ app }) => app === "crm"))
     sections.push("crm:my tasks/to-dos:list-tasks;/tasks.");
+  if (apps.some(({ app }) => app === "clips"))
+    sections.push(
+      "clips:voice notes=list-dictations;/dictate;stay in Clips unless Voice is named. Past:list-meetings {view:past};get-meeting {id};/meetings/<id>. Library redirect means Meetings lab disabled;report gate. Player:get-recording-player-data {recordingId};/r/<id>?panel=transcript (never /recording/<id>).",
+    );
+  if (apps.some(({ app }) => app === "brain"))
+    sections.push("brain:indexing=get-indexing-overview;/admin/indexing-status, not /app.");
+  if (apps.some(({ app }) => app === "product-analytics"))
+    sections.push(
+      "product-analytics:saved insights=list-insights;/insights?tab=all (saved list;bare /insights is overview);CRM Reports has no insights.",
+    );
   const identities: string[] = [];
   for (const { app, context } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
@@ -86,7 +96,7 @@ export function buildAppGuideContext(
   for (const identity of identities) {
     if (
       new TextEncoder().encode([...sections, identity, "</workspace_apps>"].join("\n"))
-        .byteLength <= 2048
+        .byteLength <= 3072
     )
       sections.push(identity);
   }

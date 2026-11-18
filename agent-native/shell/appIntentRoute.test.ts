@@ -148,6 +148,8 @@ describe("firm keyword routes", () => {
     ["what meetings did i have", "calendar", "clips"],
     ["show what i dictated", "voice", "clips"],
     ["show my automations", "analytics", "automations"],
+    ["how's indexing going", "automations", "brain"],
+    ["show my saved insights", "crm", "product-analytics"],
   ])("%s outranks the hosted pick %s", async (message, hosted, app) => {
     const { open, promise } = run(
       { status: "ok", app: hosted },
@@ -189,6 +191,8 @@ describe("follow-up context", () => {
     ["which meeting is this", "meeting-notes", "meeting-notes"],
     ["tell me about this meeting", "calendar", "calendar"],
     ["my tasks", "crm", "crm"],
+    ["recent voice notes", "clips", "clips"],
+    ["show my saved insights", "clips", "clips"],
     ["show my recent projects", "analytics", "analytics"],
     ["open the schedule", "social", "social"],
     ["followup draft pls", "mail", "mail"],
@@ -208,6 +212,8 @@ describe("follow-up context", () => {
   });
   it.each([
     ["open Voice history", "clips", "voice"],
+    ["show me my saved insights", "crm", "product-analytics"],
+    ["how's indexing going", "automations", "brain"],
     ["open Clips dictations", "voice", "clips"],
     ["open Tasks", "crm", "tasks"],
     ["open my mail inbox", "social", "mail"],

@@ -1,7 +1,12 @@
 import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
-import { workspaceAppInteract } from "./workspaceAppInteraction";
+import {
+  searchWorkspaceAppDecks,
+  workspaceAppDecksQuery,
+  workspaceAppInteract,
+  workspaceAppNavigationUrl,
+} from "./workspaceAppInteraction";
 import { claimWorkspaceAppTab } from "./workspaceAppTabClaim";
 import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
@@ -1220,13 +1225,15 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
   const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
   if (!entry) return null;
   const url = resolveWorkspaceAppPath(entry.url, intent.deepLink);
+  const search =
+    intent.search ?? (intent.appId === "slides" ? workspaceAppDecksQuery(message) : undefined);
   void showWorkspaceAppBesideChat(entry, url)
     .then(async (shown) => {
-      if (shown && intent.search)
+      if (shown && search)
         await readWorkspaceAppPane({
           app: entry.appId,
           baseUrl: entry.url,
-          search: intent.search,
+          search,
           show: true,
         });
     })
@@ -1388,10 +1395,11 @@ export async function showWorkspaceAppBesideChat(
         return true;
       if (/\/(?:sign-in|sign-up|login)(?:\/|$)/.test(page.pathname)) return true;
       if (sameAppView(current, targetUrl)) return true;
-      const destination = new URL(targetUrl);
+      const destination = new URL(workspaceAppNavigationUrl(entry.url, current, targetUrl));
       const account = page.searchParams.get("account");
       if (account && !destination.searchParams.has("account"))
         destination.searchParams.set("account", account);
+      if (sameAppView(current, destination.href)) return true;
       // These apps use React Router, so the page changes in place.
       await guest.executeJavaScript?.(
         `(async () => {
@@ -1609,7 +1617,13 @@ export async function readWorkspaceAppPane(
       let refreshTarget: string | null = null;
       if (input.refreshPath !== undefined) {
         const current = new URL(guest.getURL?.() || entry.url);
-        const target = new URL(resolveWorkspaceAppPath(entry.url, input.refreshPath));
+        const target = new URL(
+          workspaceAppNavigationUrl(
+            entry.url,
+            current.href,
+            resolveWorkspaceAppPath(entry.url, input.refreshPath),
+          ),
+        );
         const account = current.searchParams.get("account");
         if (account) target.searchParams.set("account", account);
         if (!sameAppView(current.href, target.href)) refreshTarget = target.href;
@@ -1705,6 +1719,8 @@ export async function readWorkspaceAppPane(
       );
       input = { ...input, path: target };
     }
+    if (input.path !== undefined)
+      target = workspaceAppNavigationUrl(entry.url, current.url, target);
     const account = new URL(current.url).searchParams.get("account");
     if (input.path !== undefined && account && !new URL(target).searchParams.has("account")) {
       const scoped = new URL(target);
@@ -1742,7 +1758,9 @@ export async function readWorkspaceAppPane(
         await settle();
       }
       const searched = await guest.executeJavaScript(
-        `(${searchWorkspaceAppContent.toString()})(${JSON.stringify(input.search)}, ${JSON.stringify(entry.url)})`,
+        input.app === "slides"
+          ? `(${searchWorkspaceAppDecks.toString()})(${JSON.stringify(input.search)})`
+          : `(${searchWorkspaceAppContent.toString()})(${JSON.stringify(input.search)}, ${JSON.stringify(entry.url)})`,
       );
       if (!searched) return fail("navigation_failed", "The app could not open its search view.");
       await settle(undefined, undefined, TYPED_SETTLE_QUIET_MS);

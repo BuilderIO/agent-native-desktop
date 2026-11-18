@@ -220,7 +220,20 @@ export function searchResultView(
     return { path: `/list/${encodeURIComponent(String(args.id))}` };
   if (app === "clips" && tool === "list-meetings" && args.view === "past")
     return { path: "/meetings?tab=past" };
+  if (app === "clips" && tool === "get-meeting" && text(args.id))
+    return { path: `/meetings/${encodeURIComponent(String(args.id))}` };
+  if (app === "clips" && tool === "get-recording-player-data" && text(args.recordingId))
+    return { path: `/r/${encodeURIComponent(String(args.recordingId))}` };
   if (app === "clips" && tool === "list-dictations") return { path: "/dictate" };
+  if (app === "product-analytics" && tool === "list-insights")
+    return {
+      path:
+        typeof args.projectId === "number" &&
+        Number.isSafeInteger(args.projectId) &&
+        args.projectId > 0
+          ? `/project/${args.projectId}/insights?tab=all`
+          : "/insights?tab=all",
+    };
   if (app === "crm" && tool === "list-tasks") return { path: "/tasks" };
   if (
     app === "brain" &&
