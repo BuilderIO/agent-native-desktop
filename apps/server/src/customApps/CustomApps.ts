@@ -383,6 +383,7 @@ const make = Effect.gen(function* () {
       ...record,
       ...(record.build.state === "success" ? { deployedUrl: record.url } : {}),
       autoSelect: true,
+      conflicts: [],
       build: { sha, state: "pending" as const, updatedAt: yield* timestamp },
     };
     yield* save({ ...state.apps, [appId]: next });
@@ -435,7 +436,10 @@ const make = Effect.gen(function* () {
     yield* checkBranch(appId, record.branch);
     const path = worktree(appId);
     const unresolved = yield* conflicts(appId);
-    if (unresolved.length) return { conflicts: unresolved };
+    if (unresolved.length) {
+      yield* save({ ...state.apps, [appId]: { ...record, conflicts: unresolved } });
+      return { conflicts: unresolved };
+    }
     if ((yield* git(["status", "--porcelain"], path, "read worktree status")).stdout.trim())
       return yield* new CustomAppError({ operation: "resync", reason: "dirty" });
     yield* git(
@@ -451,7 +455,10 @@ const make = Effect.gen(function* () {
     );
     if (merged.code !== 0) {
       const paths = yield* conflicts(appId);
-      if (paths.length) return { conflicts: paths };
+      if (paths.length) {
+        yield* save({ ...state.apps, [appId]: { ...record, conflicts: paths } });
+        return { conflicts: paths };
+      }
       return yield* new CustomAppError({
         operation: "merge prod",
         reason: "command",

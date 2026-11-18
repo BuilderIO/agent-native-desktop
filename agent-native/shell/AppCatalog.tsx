@@ -57,7 +57,7 @@ export function AppCatalog({
           const isSelected = selectedKey === shellAppKey(entry);
           const action = renderAction?.(entry);
           return (
-            <li key={shellAppKey(entry)} className="group/app-row relative">
+            <li key={shellAppKey(entry)} className="group/app-row relative flex items-center">
               <button
                 type="button"
                 data-app-id={entry.catalogId ?? entry.appId}
@@ -65,7 +65,7 @@ export function AppCatalog({
                 aria-current={isSelected ? "page" : undefined}
                 onClick={() => onOpen(entry)}
                 className={[
-                  "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   isSelected ? "bg-sidebar-row-active" : null,
                 ]
                   .filter(Boolean)
@@ -77,9 +77,7 @@ export function AppCatalog({
                 <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
               </button>
               {action ? (
-                <div className="absolute inset-y-0 right-1 flex items-center opacity-0 group-focus-within/app-row:opacity-100 group-hover/app-row:opacity-100 has-[[data-popup-open]]:opacity-100">
-                  {action}
-                </div>
+                <div className="flex shrink-0 items-center gap-1 pr-1">{action}</div>
               ) : null}
             </li>
           );

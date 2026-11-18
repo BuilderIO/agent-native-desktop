@@ -17,6 +17,7 @@ export const CustomAppRecord = Schema.Struct({
   deployedUrl: Schema.optionalKey(Schema.String),
   mode: CustomAppMode,
   build: CustomAppBuild,
+  conflicts: Schema.optionalKey(Schema.Array(Schema.String)),
   localPreview: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
 });
 export type CustomAppRecord = typeof CustomAppRecord.Type;

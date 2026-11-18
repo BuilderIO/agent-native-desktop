@@ -21,12 +21,17 @@ export function customAppUrl(
 }
 
 export function customAppMenuState(record: CustomAppRecord | undefined) {
-  const missingReason = "Ask the AI to change this app to create one";
+  const missingReason = "Ask the AI to change this app";
   const ready =
     record?.build.state === "success" ||
     Boolean(record?.deployedUrl) ||
     Boolean(record?.localPreview);
+  const conflicts = record?.conflicts ?? [];
   return {
+    conflicts,
+    showSwitchToProduction: record?.mode === "custom",
+    rowStatus:
+      record?.build.state === "pending" ? "Updating…" : conflicts.length ? "Conflicts" : null,
     status: !record
       ? "No custom version"
       : `My version · ${
