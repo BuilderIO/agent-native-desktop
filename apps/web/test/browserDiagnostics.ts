@@ -101,6 +101,7 @@ type ServerSocket = {
 };
 
 const tracedServers = new WeakSet();
+const tracedBrowsers = new WeakSet();
 
 export function diagnosticPlaywright() {
   const netLogPath = `${NodeOS.tmpdir()}/vitest-netlog-${process.pid}.json`;
@@ -185,6 +186,13 @@ export function diagnosticPlaywright() {
     const open = internal.openBrowserPage.bind(provider);
     internal.openBrowserPage = async (sessionId, options) => {
       const page = await open(sessionId, options);
+      traceMethod(page, "close", { sessionId, owner: "Playwright page" });
+      traceMethod(page.context(), "close", { sessionId, owner: "Playwright context" });
+      const browser = page.context().browser();
+      if (browser && !tracedBrowsers.has(browser)) {
+        tracedBrowsers.add(browser);
+        traceMethod(browser, "close", { sessionId, owner: "Playwright browser" });
+      }
       const frames = () =>
         page.frames().map((frame) => ({
           name: frame.name(),
