@@ -1,4 +1,9 @@
-import { appOriginForProfile, appNavigationAllowed } from "./appProfile";
+import {
+  appOriginForProfile,
+  appNavigationAllowed,
+  appSessionProfileId,
+  parseDispatchCatalog,
+} from "./appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -300,4 +305,93 @@ it("maps all twelve apps onto the shared Labs origin with stable app identities"
   expect(checkAppOrigin("https://beta.clips.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
     false,
   );
+});
+
+describe("Dispatch catalog", () => {
+  // Trimmed from a live `list-workspace-apps` answer for the QA workspace.
+  const dispatch = [
+    { id: "dispatch", name: "Dispatch", path: "/dispatch", isDispatch: true, status: "ready" },
+    { id: "mail-2", name: "Mail", path: "/mail-2", status: "ready", url: "https://evil.example/x" },
+    { id: "decks-2", name: "Decks", path: "/decks-2", status: "ready" },
+    { id: "crm-2", icon: "users", name: "CRM", path: "/crm-2", status: "ready" },
+    { id: "forms-2", icon: "forms", name: "Forms", path: "/forms-2", status: "ready" },
+    { id: "social", name: "Social", path: "/social", status: "ready" },
+    { id: "gtm-2", name: "GTM", path: "/gtm-2", status: "pending" },
+    { id: "old-2", name: "Old", path: "/old-2", status: "ready", archived: true },
+    { id: "bad", name: "Bad", path: "/../escape", status: "ready" },
+  ];
+
+  it("lists Dispatch's ready apps on the Labs origin, keeping known app ids", () => {
+    const workspace = parseDispatchCatalog(dispatch);
+    const { entries, rejected } = resolveWorkspaceApps([workspace!], DESKTOP_ORIGIN_ALLOWLIST);
+    expect(rejected).toEqual([]);
+    expect(
+      entries.map(({ appId, catalogId, displayName, icon, url }) => ({
+        appId,
+        catalogId,
+        displayName,
+        icon,
+        url,
+      })),
+    ).toEqual([
+      {
+        appId: "mail",
+        catalogId: "mail-2",
+        displayName: "Mail",
+        icon: "mail",
+        url: "https://labs.agent-native.com/mail-2",
+      },
+      {
+        appId: "slides",
+        catalogId: "decks-2",
+        displayName: "Decks",
+        icon: "presentation",
+        url: "https://labs.agent-native.com/decks-2",
+      },
+      {
+        appId: "crm",
+        catalogId: "crm-2",
+        displayName: "CRM",
+        icon: "users",
+        url: "https://labs.agent-native.com/crm-2",
+      },
+      {
+        appId: "forms",
+        catalogId: "forms-2",
+        displayName: "Forms",
+        icon: "forms",
+        url: "https://labs.agent-native.com/forms-2",
+      },
+      {
+        appId: "social",
+        catalogId: "social",
+        displayName: "Social",
+        icon: "share",
+        url: "https://labs.agent-native.com/social",
+      },
+    ]);
+    // An app Dispatch adds later still gets a Labs session and origin from its profile alone.
+    const forms = entries.find((entry) => entry.appId === "forms")!;
+    expect(appOriginForProfile(forms.profileId)).toBe("https://labs.agent-native.com");
+    expect(appSessionProfileId(forms.profileId)).toBe(appSessionProfileId(entries[0]!.profileId));
+  });
+
+  it("rejects answers that are not a usable list, so the last good list stays", () => {
+    for (const value of [null, "x", {}, { error: "Unauthenticated" }, [], [dispatch[0]]])
+      expect(parseDispatchCatalog(value)).toBeNull();
+    expect(parseDispatchCatalog({ apps: [dispatch[1]] })?.apps).toHaveLength(1);
+  });
+
+  it("never gives two apps the same id", () => {
+    const workspace = parseDispatchCatalog([
+      { name: "Mail", path: "/mail-2" },
+      { name: "Mail classic", path: "/mail" },
+      { name: "Forms", path: "/forms-2" },
+      { name: "Forms classic", path: "/forms" },
+    ]);
+    expect(workspace?.apps.map((app) => [app.appId, app.catalogId])).toEqual([
+      ["mail", "mail-2"],
+      ["forms", "forms-2"],
+    ]);
+  });
 });

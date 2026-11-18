@@ -849,6 +849,47 @@ export async function readWorkspaceAppView(): Promise<WorkspaceAppView | null> {
   }
 }
 
+const guestReadyListeners = new Set<(entry: ShellAppEntry) => void>();
+
+/** Called each time an app page finishes loading in a pane. */
+export function onWorkspaceAppGuestReady(listener: (entry: ShellAppEntry) => void): () => void {
+  guestReadyListeners.add(listener);
+  return () => guestReadyListeners.delete(listener);
+}
+
+const DISPATCH_CATALOG_PATH =
+  "/dispatch/_agent-native/actions/list-workspace-apps?includeAgentCards=false&audience=all";
+
+/**
+ * Dispatch's installed-app list for the person signed in to `entry`'s pane. The read runs inside the
+ * app's own page so Dispatch sees that session; null when the pane cannot answer or is signed out.
+ */
+export async function readDispatchCatalog(entry: ShellAppEntry): Promise<unknown> {
+  const guest = guestFor(entry);
+  if (!guest?.getURL || !guest.executeJavaScript) return null;
+  if (new URL(guest.getURL()).origin !== new URL(entry.url).origin) return null;
+  return guest.executeJavaScript(
+    `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((response) => response.ok ? response.json() : null, () => null)`,
+  );
+}
+
+/**
+ * The agent's first call to an app it is not connected to: approve the request this server made with
+ * the signed-in pane, opening the app beside the chat first when no page of its site is loaded.
+ */
+export async function approveWorkspaceAppDevicePane(
+  input: WorkspaceAppPaneInput,
+  threadVisible: boolean,
+): Promise<{ readonly approved: boolean }> {
+  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  if (!entry || input.approvalUrl === undefined) return { approved: false };
+  if (await authorizeWorkspaceAppDevice(entry, input.approvalUrl)) return { approved: true };
+  if (!threadVisible || guestFor(entry)) return { approved: false };
+  const opened = await readWorkspaceAppPane({ app: input.app, baseUrl: input.baseUrl, show: true });
+  if ("status" in opened) return { approved: false };
+  return { approved: await authorizeWorkspaceAppDevice(entry, input.approvalUrl) };
+}
+
 const DEVICE_USER_CODE = /^[A-Za-z0-9-]{4,32}$/;
 
 /**
@@ -1886,11 +1927,15 @@ function useRegisterGuest(
         // The guest is not attached yet; dom-ready will try again.
       }
     };
+    const ready = () => {
+      register();
+      for (const listener of guestReadyListeners) listener(entry);
+    };
     register();
-    guest.addEventListener("dom-ready", register);
+    guest.addEventListener("dom-ready", ready);
     guest.addEventListener("did-navigate", register);
     return () => {
-      guest.removeEventListener("dom-ready", register);
+      guest.removeEventListener("dom-ready", ready);
       guest.removeEventListener("did-navigate", register);
     };
   }, [entry, guestRef, partition]);

@@ -89,12 +89,35 @@ const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: stri
   return { apps, entry };
 });
 
+/**
+ * Approves this server's own access request with the person's signed-in session in the desktop
+ * (the same consent the pane sign-in already gave), and only shows the app's approval page when
+ * no signed-in page of the app could answer it.
+ */
 const openApprovalInPane = Effect.fn("AgentNativeAppsToolkit.openApprovalInPane")(function* (
   url: string,
+  profileId: string,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Connecting an app");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const apps = yield* AgentNativeApps.AgentNativeApps;
+  const entry = apps.list().find((candidate) => candidate.profileId === profileId);
+  const approved =
+    entry !== undefined &&
+    (yield* broker
+      .invoke<{ readonly approved?: boolean }>({
+        scope,
+        operation: "workspaceApp",
+        input: { app: entry.app, baseUrl: entry.url, operation: "approveDevice", approvalUrl: url },
+        updateCurrentTab: false,
+        timeoutMs: 8000,
+      })
+      .pipe(
+        Effect.map((result) => typeof result === "object" && result?.approved === true),
+        Effect.orElseSucceed(() => false),
+      ));
+  if (approved) return true;
   yield* broker.invoke({
     scope,
     operation: "open",
