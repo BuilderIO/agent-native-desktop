@@ -704,6 +704,9 @@ describe("revealing the chat beside an app", () => {
 describe("held app decisions", () => {
   it.each([
     ["exact path", "/mcp/approvals/", "", true],
+    ["framework route", "/_agent-native/mcp/approvals/", "", true],
+    ["framework route above base", "/_agent-native/mcp/approvals/", "", false],
+    ["other framework prefix", "/_other/mcp/approvals/", "", false],
     ["extra prefix", "/other/mcp/approvals/", "", false],
     ["extra suffix", "/mcp/approvals/", "/extra", false],
     ["query", "/mcp/approvals/", "?decision=approve", false],
@@ -737,6 +740,8 @@ describe("held app decisions", () => {
     if (name === "userinfo") url = url.replace("://", "://person:password@");
     if (name === "empty userinfo") url = url.replace("://", "://@");
     if (name === "different port") url = url.replace(new URL(url).host, `${new URL(url).host}:444`);
+    if (name === "framework route above base")
+      url = `${new URL(appUrl).origin}${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
     if (name === "wrong base")
       url = `${new URL(appUrl).origin}/other${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
     if (name === "encoded base slash") url = url.replace("/mcp/", "%2f/mcp/");

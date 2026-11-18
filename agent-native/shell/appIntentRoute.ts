@@ -51,21 +51,20 @@ export function planRouteResult(
   result: AppIntentRouteResult,
   shownApp: string | null,
   keywordApp: string | null,
-  isInstalled: (app: string) => boolean,
+  installedApp: (app: string) => string | null,
 ): { readonly open: string | null; readonly disposition: RouteDisposition } {
   if (result.status !== "ok")
     return { open: null, disposition: { kind: "skipped", reason: result.status } };
   if (result.app === "none") return { open: null, disposition: { kind: "chat_only" } };
-  if (!isInstalled(result.app))
-    return { open: null, disposition: { kind: "skipped", reason: "unknown_app" } };
-  if (result.app === shownApp)
-    return { open: null, disposition: { kind: "kept", app: result.app } };
+  const app = installedApp(result.app);
+  if (app === null) return { open: null, disposition: { kind: "skipped", reason: "unknown_app" } };
+  if (app === shownApp) return { open: null, disposition: { kind: "kept", app } };
   return {
-    open: result.app,
+    open: app,
     disposition:
       keywordApp === null
-        ? { kind: "opened", app: result.app }
-        : { kind: "switched", from: keywordApp, to: result.app },
+        ? { kind: "opened", app }
+        : { kind: "switched", from: keywordApp, to: app },
   };
 }
 
@@ -74,7 +73,8 @@ export interface AppRouteRun {
   readonly call: AppRouteCall;
   readonly keywordApp: () => string | null;
   readonly shownApp: () => string | null;
-  readonly isInstalled: (app: string) => boolean;
+  /** The installed app id a routed id names; Dispatch names Labs apps by catalog id (`content-2`). */
+  readonly installedApp: (app: string) => string | null;
   /** False once the agent, the person or a newer send has changed the pane. */
   readonly isCurrent: () => boolean;
   readonly open: (app: string) => void;
@@ -98,7 +98,7 @@ export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
     .then((result) => {
       const latencyMs = run.now() - started;
       const keywordApp = run.keywordApp();
-      const plan = planRouteResult(result, run.shownApp(), keywordApp, run.isInstalled);
+      const plan = planRouteResult(result, run.shownApp(), keywordApp, run.installedApp);
       const stale = plan.open !== null && !run.isCurrent();
       if (plan.open !== null && !stale) run.open(plan.open);
       return {

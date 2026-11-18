@@ -10,7 +10,8 @@ import {
   type AppRouteRun,
 } from "./appIntentRoute";
 
-const installed = (app: string) => ["mail", "calendar", "tasks"].includes(app);
+const installed = (app: string) =>
+  ({ mail: "mail", calendar: "calendar", tasks: "tasks", "content-2": "content" })[app] ?? null;
 
 const run = (
   result: AppIntentRouteResult | Promise<AppIntentRouteResult>,
@@ -23,7 +24,7 @@ const run = (
     call,
     keywordApp: () => null,
     shownApp: () => null,
-    isInstalled: installed,
+    installedApp: installed,
     isCurrent: () => true,
     open,
     now: () => 0,
@@ -39,6 +40,7 @@ describe("route outcomes", () => {
     ["not_configured", { status: "not_configured", reason: "x" }, null, "skipped"],
     ["failed", { status: "failed", reason: "x" }, null, "skipped"],
     ["an app that is not installed", { status: "ok", app: "crm-2" }, null, "skipped"],
+    ["a Labs catalog id", { status: "ok", app: "content-2" }, "content", "opened"],
   ] as const)("%s", async (_name, result, opened, kind) => {
     const { open, promise } = run(result);
     const record = await promise;
@@ -60,7 +62,7 @@ describe("route outcomes", () => {
       call: () => Promise.reject(new Error("socket closed")),
       keywordApp: () => null,
       shownApp: () => null,
-      isInstalled: installed,
+      installedApp: installed,
       isCurrent: () => true,
       open,
       now: () => 0,

@@ -1,5 +1,12 @@
 // @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
-export type IntentAppId = "tasks" | "calendar" | "mail" | "analytics" | "slides" | "meeting-notes";
+export type IntentAppId =
+  | "tasks"
+  | "calendar"
+  | "mail"
+  | "analytics"
+  | "slides"
+  | "meeting-notes"
+  | "content";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -98,6 +105,19 @@ export function classifyAppIntent(
     !/\b(?:task runner|event loop|multitask)\b/.test(text)
   )
     return intent("tasks", "my-list", "/my-issues");
+
+  const doc = String.raw`(?:docs?|documents?|pages?)`;
+  if (
+    !/\b(?:readme|docstrings?|jsdoc|changelog|doc ?comments?|landing pages?|web ?pages?)\b/.test(
+      text,
+    ) &&
+    (new RegExp(String.raw`\b(?:my|recent|latest) (?:[\w-]+ ){0,3}${doc}\b`).test(text) ||
+      /\b(?:open|pull up|find|search|draft|write up|new|create)\b(?: (?:me|a|an|the|for))* (?:[\w-]+ ){0,3}docs?\b/.test(
+        text,
+      ) ||
+      /\bpages? about\b|\bnotion (?:pages?|specs?|docs?)\b|\b(?:from|in) notion\b/.test(text))
+  )
+    return intent("content", "home", "/home");
 
   const mail =
     /\b(?:e-?mails?|inbox|in box|mail|gmail|compose|reply)\b/.test(text) ||

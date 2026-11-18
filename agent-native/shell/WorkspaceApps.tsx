@@ -1218,7 +1218,9 @@ export function beginWorkspaceAppRouting(
     call: withDispatchApproval(route.call, authorizeDispatchDevice),
     keywordApp: () => view?.appId ?? null,
     shownApp: () => selected?.appId ?? null,
-    isInstalled: (app) => workspaceAppEntries().some((entry) => entry.appId === app),
+    installedApp: (app) =>
+      workspaceAppEntries().find((entry) => entry.appId === app || entry.catalogId === app)
+        ?.appId ?? null,
     isCurrent: () =>
       generation === appRouteGeneration &&
       cacheEnvironment === environmentId &&
