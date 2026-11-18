@@ -111,7 +111,19 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
     const rows = candidates.length === 0 ? rowMatches(click) : [];
     // Every expanded message in a thread has its own Reply button; the newest is the last in DOM order.
     const newestReply = candidates.length > 1 && /^reply$/i.test(clean(click));
-    const matches = newestReply ? [candidates.at(-1)!] : candidates.length > 0 ? candidates : rows;
+    // Tasks exposes the same unsaved composer from its sidebar and issue list.
+    const newIssue =
+      /^new issue$/i.test(clean(click)) &&
+      new URL(baseUrl).pathname.replace(/\/$/, "").endsWith("/tasks-2") &&
+      candidates.length > 1 &&
+      candidates.every((element) => element instanceof HTMLButtonElement);
+    const matches = newestReply
+      ? [candidates.at(-1)!]
+      : newIssue
+        ? [candidates[0]!]
+        : candidates.length > 0
+          ? candidates
+          : rows;
     if (matches.length !== 1)
       return fail(
         matches.length > 1
