@@ -9,6 +9,7 @@
       "types": "./index.ts",
       "import": "./index.ts"
     },
+    "./layoutPreferences": "./layoutPreferences.ts",
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
     "./appShortcuts": "./appShortcuts.ts",

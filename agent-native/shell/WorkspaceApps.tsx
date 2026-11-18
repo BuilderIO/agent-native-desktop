@@ -1,3 +1,4 @@
+import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
 import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
@@ -289,7 +290,7 @@ function lookup(key: string | null) {
 }
 let pendingRestoredSelectionKey = (() => {
   try {
-    return typeof window === "undefined" ? null : window.localStorage.getItem(storageKey);
+    return typeof window === "undefined" ? null : layoutStorage.getItem(storageKey);
   } catch (cause) {
     throw new Error("Unable to read saved workspace app selection", { cause });
   }
@@ -305,90 +306,35 @@ export function setOpenAppChatHandler(handler: ((appKey: string) => void) | null
   openAppChatHandler = handler;
 }
 
-/**
- * The person's saved layout choice, read once before the shell paints. First run has no saved value: the chat column is
- * open, and that first choice is written so every later launch restores it (Steve 11-10: "remember what state it was last
- * in when i closed and default to that").
- */
 const storedAppMode = (): WorkspaceAppMode | null => {
   try {
-    if (typeof window === "undefined") return null;
-    const saved = window.localStorage.getItem(APP_MODE_STORAGE_KEY);
+    const saved = layoutStorage.getItem(APP_MODE_STORAGE_KEY);
     return saved === "panel" || saved === "fullPage" ? saved : null;
   } catch {
     return null;
   }
 };
-const bootMode: WorkspaceAppMode = storedAppMode() ?? "panel";
-let appMode: WorkspaceAppMode = bootMode;
-/**
- * True once a person has chosen the layout in this launch. Until then the saved choice is authoritative: a reveal that a
- * launch path runs on its own (restoring a draft, re-selecting an app) must not overwrite what the person left behind.
- */
-let modeChosenByUser = false;
+let appMode: WorkspaceAppMode = storedAppMode() ?? "panel";
 
-/** Change the layout for this session only. A programmatic reveal must not rewrite the saved choice. */
 export function applyWorkspaceAppMode(mode: WorkspaceAppMode) {
   if (appMode === mode) return;
   appMode = mode;
   notify();
 }
 
-/** Change the layout and remember it. Only a control the person uses may call this. */
 export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
-  modeChosenByUser = true;
-  if (appMode === mode) {
-    // The value can already match (opening an app in the saved layout): still record the choice, so the launch-time
-    // restore below cannot pull the person back to a value they just replaced.
-    try {
-      window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
-    } catch {
-      // A private or full storage area must not break switching apps.
-    }
-    return;
-  }
-  appMode = mode;
   try {
-    window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
+    layoutStorage.setItem(APP_MODE_STORAGE_KEY, mode);
   } catch {
-    // A private or full storage area must not break switching apps.
+    // Unavailable storage must not prevent changing the layout.
   }
-  notify();
+  applyWorkspaceAppMode(mode);
 }
 
-/**
- * Launch window. For a couple of seconds after the shell starts, the layout the person saved is what renders, whatever
- * a launch path (restoring a draft, re-selecting the app, a host activation) tries to reveal. After that window the live
- * mode is authoritative again, so a click that reveals the chat for a new thread still works (QA-zero row 53).
- */
-const LAUNCH_LAYOUT_WINDOW_MS = 2000;
-const launchStartedAt = typeof performance !== "undefined" ? performance.now() : 0;
-const inLaunchWindow = () =>
-  !modeChosenByUser &&
-  (typeof performance === "undefined" ||
-    performance.now() - launchStartedAt < LAUNCH_LAYOUT_WINDOW_MS);
-
-/** What the shell renders: the saved layout during launch, the live layout afterwards. */
 export function effectiveWorkspaceAppMode(): WorkspaceAppMode {
-  return inLaunchWindow() ? bootMode : appMode;
+  return appMode;
 }
 
-/**
- * Record the first-run choice once, so a launch with no saved value still opens the same way next time. Runs off the
- * boot task, never gated on the launch window.
- */
-if (typeof window !== "undefined" && storedAppMode() === null) {
-  const remember = () => {
-    if (storedAppMode() !== null) return;
-    try {
-      window.localStorage.setItem(APP_MODE_STORAGE_KEY, bootMode);
-    } catch {
-      // Persistence is best-effort; the opening layout still applies.
-    }
-  };
-  if (typeof queueMicrotask === "function") queueMicrotask(remember);
-  if (typeof window.setTimeout === "function") window.setTimeout(remember, 0);
-}
 export function currentWorkspaceAppMode(): WorkspaceAppMode {
   return appMode;
 }
@@ -539,8 +485,8 @@ function setSelected(entry: ShellAppEntry | null, persistSelection = true) {
   // non-null select of the same entry stays write-free.
   if (persistSelection && (changed || entry === null)) {
     try {
-      if (entry) window.localStorage.setItem(storageKey, shellAppKey(entry));
-      else window.localStorage.removeItem(storageKey);
+      if (entry) layoutStorage.setItem(storageKey, shellAppKey(entry));
+      else layoutStorage.removeItem(storageKey);
     } catch (cause) {
       throw new Error("Unable to save workspace app selection", { cause });
     }
@@ -1148,11 +1094,34 @@ const initialAppUrls = new Map<string, string>();
 // These apps answer their bare base URL with a redirect, a second full document; start at home.
 const COLD_START_PATHS: Readonly<Record<string, string>> = { mail: "/home", content: "/home" };
 
-export function coldStartUrl(entry: Pick<ShellAppEntry, "appId" | "url">): string {
+export function coldStartUrl(
+  entry: Pick<ShellAppEntry, "appId" | "url"> & Partial<Pick<ShellAppEntry, "workspaceId">>,
+): string {
+  if (entry.workspaceId) {
+    try {
+      const saved = savedAppPage(
+        layoutStorage.getItem(appPageKey(JSON.stringify([entry.workspaceId, entry.appId]))),
+        entry.url,
+      );
+      if (saved) return saved;
+    } catch {
+      /* Missing storage uses the app's default page. */
+    }
+  }
   const path = Object.hasOwn(COLD_START_PATHS, entry.appId)
     ? COLD_START_PATHS[entry.appId]
     : undefined;
   return path ? resolveWorkspaceAppPath(entry.url, path) : entry.url;
+}
+
+export function rememberWorkspaceAppPage(entry: ShellAppEntry, url: string) {
+  try {
+    if (new URL(url).origin !== new URL(entry.url).origin) return;
+    const page = savedAppPage(url, entry.url);
+    if (page) layoutStorage.setItem(appPageKey(shellAppKey(entry)), page);
+  } catch {
+    // Foreign sign-in pages and unavailable storage cannot replace the last app page.
+  }
 }
 
 export function urlOnDeployment(saved: string | undefined, entryUrl: string): string {
@@ -1974,7 +1943,12 @@ subscribeWorkspaceApps(() => {
   // A preserved key for an app the catalog later revokes is intentionally left
   // in storage: lookup() rejects entries outside the live catalog on restore, so
   // deleting it here would add a dynamic restoration path for no security gain.
-  if (selected) setSelected(lookup(shellAppKey(selected)));
+  if (selected) {
+    const key = shellAppKey(selected);
+    const entry = lookup(key);
+    if (!entry) pendingRestoredSelectionKey = key;
+    setSelected(entry, false);
+  }
   cachedApps = cachedApps.map((app) => {
     if (app.environmentId !== undefined && app.environmentId !== cacheEnvironment) return app;
     const entry = lookup(shellAppKey(app.entry));
@@ -2137,7 +2111,16 @@ export function WorkspaceAppSurface({
   const [settingsState, setSettingsState] = useState<{
     readonly open: boolean;
     readonly generation: number | null;
-  }>({ open: false, generation: null });
+  }>(() => {
+    try {
+      return {
+        open: layoutStorage.getItem(`agent-native.app-settings:${shellAppKey(entry)}`) === "true",
+        generation: null,
+      };
+    } catch {
+      return { open: false, generation: null };
+    }
+  });
   const settingsOpen =
     settingsState.open &&
     (settingsState.generation === null || settingsState.generation === selectionRequest);
@@ -2454,6 +2437,17 @@ export function WorkspaceAppSurface({
     guest.addEventListener("did-fail-load", failed);
     guest.addEventListener("did-start-navigation", navigationStarted);
     guest.addEventListener("did-stop-loading", stoppedLoading);
+    const rememberPage = (event: Event) => {
+      const details = event as Event & {
+        url?: string;
+        isMainFrame?: boolean;
+        httpResponseCode?: number;
+      };
+      if (details.isMainFrame === false || (details.httpResponseCode ?? 200) >= 400) return;
+      rememberWorkspaceAppPage(entry, details.url ?? "");
+    };
+    guest.addEventListener("did-navigate", rememberPage);
+    guest.addEventListener("did-navigate-in-page", rememberPage);
     guest.addEventListener("did-navigate", navigated);
     window.addEventListener("agent-native-app-navigation-error", blocked);
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
@@ -2470,7 +2464,7 @@ export function WorkspaceAppSurface({
       }
     };
     const initialUrl = urlOnDeployment(
-      initialAppUrls.get(appKey) ?? coldStartUrl({ appId: entry.appId, url: entry.url }),
+      initialAppUrls.get(appKey) ?? coldStartUrl(entry),
       entry.url,
     );
     initialAppUrls.delete(appKey);
@@ -2495,11 +2489,13 @@ export function WorkspaceAppSurface({
       guest.removeEventListener("did-fail-load", failed);
       guest.removeEventListener("did-start-navigation", navigationStarted);
       guest.removeEventListener("did-stop-loading", stoppedLoading);
+      guest.removeEventListener("did-navigate", rememberPage);
+      guest.removeEventListener("did-navigate-in-page", rememberPage);
       guest.removeEventListener("did-navigate", navigated);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, appKey, current?.partition, entry.appId, entry.displayName, entry.url]);
+  }, [key, appKey, current?.partition, entry]);
   // Returning means loading the app's own entry again: the provider page is not a
   // document the app can navigate back through on its own. Prefer the webview's own
   // loadURL, because setting src to the value it already holds need not navigate.
@@ -2611,6 +2607,14 @@ export function WorkspaceAppSurface({
                     aria-pressed={settingsOpen}
                     onClick={() => {
                       consumeWorkspaceAppSettingsRequest(settingsRequest?.token ?? -1);
+                      try {
+                        layoutStorage.setItem(
+                          `agent-native.app-settings:${shellAppKey(entry)}`,
+                          String(!settingsOpen),
+                        );
+                      } catch {
+                        // Settings remain usable when storage is unavailable.
+                      }
                       setSettingsState({ open: !settingsOpen, generation: null });
                     }}
                     className={`${headerButton}${settingsOpen ? " bg-accent text-foreground" : ""}`}
@@ -2854,7 +2858,7 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
   const storageKey = chatPaneWidthKey(typeof window === "undefined" ? "" : window.name);
   const [preferredWidth, setPreferredWidth] = useState<number | null>(() => {
     try {
-      const saved = window.localStorage.getItem(storageKey);
+      const saved = layoutStorage.getItem(storageKey);
       return saved === null ? null : Number(saved);
     } catch {
       return null;
@@ -2876,8 +2880,8 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
   const save = (next: number | null) => {
     setPreferredWidth(next);
     try {
-      if (next === null) window.localStorage.removeItem(storageKey);
-      else window.localStorage.setItem(storageKey, String(next));
+      if (next === null) layoutStorage.removeItem(storageKey);
+      else layoutStorage.setItem(storageKey, String(next));
     } catch {
       // Resizing remains available when local persistence is unavailable.
     }

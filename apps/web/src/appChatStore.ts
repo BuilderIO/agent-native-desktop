@@ -1,3 +1,4 @@
+import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -46,7 +47,7 @@ const useAppChatStore = create<AppChatStoreState>()(
     }),
     {
       name: "agent-native:app-chats:v1",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => layoutStorage),
       partialize: (state) => ({
         currentByApp: state.currentByApp,
         lastAppByThread: state.lastAppByThread,

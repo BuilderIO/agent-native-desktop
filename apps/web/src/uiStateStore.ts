@@ -1,3 +1,4 @@
+import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { Debouncer } from "@tanstack/react-pacer";
 import { PullRequestMergeMethod } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -171,10 +172,10 @@ function readPersistedState(): UiState {
     return initialState;
   }
   try {
-    const raw = window.localStorage.getItem(PERSISTED_STATE_KEY);
+    const raw = layoutStorage.getItem(PERSISTED_STATE_KEY);
     if (!raw) {
       for (const legacyKey of LEGACY_PERSISTED_STATE_KEYS) {
-        const legacyRaw = window.localStorage.getItem(legacyKey);
+        const legacyRaw = layoutStorage.getItem(legacyKey);
         if (!legacyRaw) {
           continue;
         }
@@ -221,7 +222,7 @@ export function persistState(state: UiState): void {
     return;
   }
   try {
-    window.localStorage.setItem(
+    layoutStorage.setItem(
       PERSISTED_STATE_KEY,
       JSON.stringify({
         projectExpandedById: state.projectExpandedById,
@@ -243,7 +244,7 @@ export function persistState(state: UiState): void {
     if (!legacyKeysCleanedUp) {
       legacyKeysCleanedUp = true;
       for (const legacyKey of LEGACY_PERSISTED_STATE_KEYS) {
-        window.localStorage.removeItem(legacyKey);
+        layoutStorage.removeItem(legacyKey);
       }
     }
   } catch {}
@@ -474,7 +475,15 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     ),
 }));
 
-useUiStateStore.subscribe((state) => debouncedPersistState.maybeExecute(state));
+useUiStateStore.subscribe((state, previous) => {
+  if (state.appsSectionCollapsed !== previous.appsSectionCollapsed) {
+    debouncedPersistState.cancel();
+    debouncedPersistState.reset();
+    persistState(state);
+  } else {
+    debouncedPersistState.maybeExecute(state);
+  }
+});
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("beforeunload", () => {

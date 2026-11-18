@@ -62,7 +62,8 @@ async function setup(
   );
   const apps = await import("./WorkspaceApps");
   const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
-  const selection = () => stored.get("agent-native.workspace-app");
+  const { layoutStorage } = await import("./layoutPreferences");
+  const selection = () => layoutStorage.getItem("agent-native.workspace-app") ?? undefined;
   return { ...apps, entries, selection };
 }
 
@@ -636,10 +637,14 @@ it("retains vetoed dynamic guests when the catalog is temporarily unavailable", 
   await Promise.resolve();
   await Promise.resolve();
   expect(app.useWorkspaceApp()).toBeNull();
+  expect(app.selection()).toBe(shellAppKey(dynamic));
   expect(
     app.useWorkspaceAppCache().find((cached) => cached.entry.appId === "local-app")?.guestId,
   ).toBe(7);
   expect(closeGuest).toHaveBeenCalledExactlyOnceWith(7);
+  rows = [...defaults, dynamic];
+  changed();
+  expect(app.useWorkspaceApp()?.appId).toBe("local-app");
 });
 
 it("restores a persisted dynamic selection when its catalog arrives", async () => {
@@ -1734,4 +1739,29 @@ it("a current-screen read cancels a delayed reveal of an earlier Design object",
   expect(
     guest.executeJavaScript.mock.calls.some(([script]) => script.includes("history.pushState")),
   ).toBe(false);
+});
+
+it("restores a saved app page on the current deployment and ignores foreign sign-in navigation", async () => {
+  const entry = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries[0]!;
+  const page = new URL(entry.url);
+  page.pathname = page.pathname.replace(/\/$/, "") + "/saved-page";
+  const app = await setup(undefined, {
+    key: "agent-native:layout-preferences",
+    value: JSON.stringify({
+      version: 1,
+      entries: {
+        [`agent-native.app-page:${shellAppKey(entry)}`]: page.toString(),
+      },
+    }),
+  });
+  expect(app.coldStartUrl(entry)).toBe(page.toString());
+  app.rememberWorkspaceAppPage(entry, "https://accounts.google.com/signin");
+  expect(app.coldStartUrl(entry)).toBe(page.toString());
+  const updated = {
+    ...entry,
+    url: entry.url.replace(new URL(entry.url).origin, "https://updated.example"),
+  };
+  expect(app.coldStartUrl(updated)).toBe(
+    page.toString().replace(page.origin, "https://updated.example"),
+  );
 });
