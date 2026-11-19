@@ -70,6 +70,15 @@ export function setShowLabsApps(enabled: boolean): void {
   setWorkspaceAppUrlOverrides(urlOverrides);
 }
 
+/** The entry for a server-addressed URL. A custom app's pane runs at its override, but the server still names it by
+ * its production URL. */
+export function workspaceAppEntryFor(baseUrl: string): ShellAppEntry | undefined {
+  const direct = entries.find((entry) => entry.url === baseUrl);
+  if (direct) return direct;
+  const base = baseEntries.find((entry) => entry.url === baseUrl);
+  return base && entries.find((entry) => entry.profileId === base.profileId);
+}
+
 export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {
   urlOverrides = overrides;
   entries = baseEntries.map((entry) => {
