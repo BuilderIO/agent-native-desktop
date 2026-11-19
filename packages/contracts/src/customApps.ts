@@ -73,6 +73,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "github_not_signed_in",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
+  /** Last lines of the failed command's output, so the person and agent see the real reason. */
+  detail: Schema.optionalKey(Schema.String),
 }) {
   override get message(): string {
     switch (this.reason) {
@@ -91,7 +93,9 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
       case "github_not_signed_in":
         return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
       case "command":
-        return `Custom app ${this.operation} failed. Check git/gh authentication, repository access and the worktree; retry without force pushing.`;
+        return this.detail
+          ? `Custom app ${this.operation} failed: ${this.detail}`
+          : `Custom app ${this.operation} failed. Check git/gh authentication, repository access and the worktree; retry without force pushing.`;
       case "io":
         return `Could not ${this.operation} custom app state.`;
     }
