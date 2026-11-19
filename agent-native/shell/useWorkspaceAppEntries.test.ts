@@ -6,6 +6,7 @@ import {
   setShowLabsApps,
   setWorkspaceAppUrlOverrides,
   workspaceAppEntries,
+  workspaceAppEntryFor,
 } from "./useWorkspaceAppEntries";
 
 it("keeps the full catalog for server sync and restores Labs apps without losing URL overrides", () => {
@@ -19,6 +20,8 @@ it("keeps the full catalog for server sync and restores Labs apps without losing
     applyDispatchCatalog(rows);
     const mail = workspaceAppEntries()[0]!;
     setWorkspaceAppUrlOverrides(new Map([[mail.profileId, "http://127.0.0.1:4173/mail"]]));
+    expect(workspaceAppEntryFor(mail.url)?.url).toBe("http://127.0.0.1:4173/mail");
+    expect(workspaceAppEntryFor("http://127.0.0.1:4173/mail")?.profileId).toBe(mail.profileId);
     for (const enabled of [false, true, false, true]) {
       setShowLabsApps(enabled);
       expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(

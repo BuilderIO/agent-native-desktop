@@ -78,7 +78,11 @@ import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guest
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
 import "./workspaceLayout.css";
 
-import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
+import {
+  workspaceAppEntries,
+  workspaceAppEntryFor,
+  subscribeWorkspaceApps,
+} from "./useWorkspaceAppEntries";
 import {
   appFocusBlock,
   createChromeClickArm,
@@ -881,7 +885,7 @@ export async function approveWorkspaceAppDevicePane(
   input: WorkspaceAppPaneInput,
   threadVisible: boolean,
 ): Promise<{ readonly approved: boolean }> {
-  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  const entry = workspaceAppEntryFor(input.baseUrl);
   if (!entry || input.approvalUrl === undefined) return { approved: false };
   if (await authorizeWorkspaceAppDevice(entry, input.approvalUrl)) return { approved: true };
   if (!threadVisible || guestFor(entry)) return { approved: false };
@@ -1399,7 +1403,7 @@ const CALENDAR_TRUNCATED_NOTE =
 export async function mintWorkspaceAppPaneTurnGrant(
   input: WorkspaceAppPaneInput,
 ): Promise<WorkspaceAppTurnGrantResult> {
-  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  const entry = workspaceAppEntryFor(input.baseUrl);
   if (!entry || !desktopNative()) return { code: "pane_not_available" };
   try {
     if (!guestFor(entry)) {
@@ -1422,7 +1426,7 @@ export async function mintWorkspaceAppPaneTurnGrant(
 export async function claimWorkspaceAppPaneTab(
   input: WorkspaceAppPaneInput,
 ): Promise<WorkspaceAppTabClaimResult> {
-  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  const entry = workspaceAppEntryFor(input.baseUrl);
   if (!entry || !desktopNative()) return { code: "pane_not_available" };
   try {
     // Only a visible, mounted pane can take the claim; opening one here would hide a failed show.
@@ -1520,7 +1524,7 @@ async function readWorkspaceAppIdentity(
 export async function readWorkspaceAppPane(
   input: WorkspaceAppPaneInput,
 ): Promise<WorkspaceAppPaneResult> {
-  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  const entry = workspaceAppEntryFor(input.baseUrl);
   const fail = (
     code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
     message: string,
