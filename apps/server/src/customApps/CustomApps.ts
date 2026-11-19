@@ -62,6 +62,7 @@ const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
 const decodeStatuses = Schema.decodeEffect(Schema.fromJsonString(StatusPages));
 const repository = "https://github.com/BuilderIO/agent-native-labs.git";
 const api = "repos/BuilderIO/agent-native-labs";
+const PROD_BRANCH = "main";
 const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
 const tokenVariables = ["GH_TOKEN", "GITHUB_TOKEN"] as const;
 
@@ -369,7 +370,7 @@ const make = Effect.gen(function* () {
       );
     }
     yield* git(
-      ["fetch", "origin", "+refs/heads/integrate:refs/remotes/origin/integrate"],
+      ["fetch", "origin", `+refs/heads/${PROD_BRANCH}:refs/remotes/origin/${PROD_BRANCH}`],
       clone,
       "fetch prod",
     );
@@ -411,7 +412,7 @@ const make = Effect.gen(function* () {
               "-b",
               branch,
               path,
-              sha ? `origin/${branch}` : "origin/integrate",
+              sha ? `origin/${branch}` : `origin/${PROD_BRANCH}`,
             ],
         clone,
         "create worktree",
@@ -535,12 +536,12 @@ const make = Effect.gen(function* () {
     if ((yield* git(["status", "--porcelain"], path, "read worktree status")).stdout.trim())
       return yield* new CustomAppError({ operation: "resync", reason: "dirty" });
     yield* git(
-      ["fetch", "origin", "+refs/heads/integrate:refs/remotes/origin/integrate"],
+      ["fetch", "origin", `+refs/heads/${PROD_BRANCH}:refs/remotes/origin/${PROD_BRANCH}`],
       clone,
       "fetch prod",
     );
     const merged = yield* git(
-      ["merge", "--no-edit", "origin/integrate"],
+      ["merge", "--no-edit", `origin/${PROD_BRANCH}`],
       path,
       "merge prod",
       [0, 1],

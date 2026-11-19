@@ -69,7 +69,7 @@ export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_resync", {
     ...shared,
     description:
-      "Merge latest prod (origin/integrate) into the custom app and push to rebuild. Requires a clean worktree. If conflicts are returned, resolve and stage those files, then custom_app_publish. Poll custom_app_status until success before saying it is live.",
+      "Merge latest prod (origin/main) into the custom app and push to rebuild. Requires a clean worktree. If conflicts are returned, resolve and stage those files, then custom_app_publish. Poll custom_app_status until success before saying it is live.",
     parameters: CustomAppInput,
     success: CustomAppResyncResult,
   }),
