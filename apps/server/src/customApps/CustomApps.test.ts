@@ -19,6 +19,29 @@ const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const branch = "custom/octocat/mail-2";
 const sha = "a".repeat(40);
 const updatedAt = "2026-01-01T00:00:00.000Z";
+const snapshotEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
+const applyEnv = (overrides: Record<string, string | undefined>) => {
+  for (const [name, value] of Object.entries(overrides)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+};
+const restoreEnv = (saved: NodeJS.ProcessEnv, names: ReadonlyArray<string>) => {
+  for (const name of names) {
+    if (saved[name] === undefined) delete process.env[name];
+    else process.env[name] = saved[name];
+  }
+};
+const withEnv = <A, E, R>(
+  overrides: Record<string, string | undefined>,
+  effect: Effect.Effect<A, E, R>,
+) => {
+  const saved = snapshotEnv();
+  return Effect.sync(() => applyEnv(overrides)).pipe(
+    Effect.andThen(effect),
+    Effect.ensuring(Effect.sync(() => restoreEnv(saved, Object.keys(overrides)))),
+  );
+};
 const setup = Effect.fn("CustomAppsTest.setup")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const base = yield* fs.makeTempDirectoryScoped({ prefix: "t3-custom-apps-" });
@@ -32,6 +55,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     sha,
     targetUrl: "https://custom.example/mail-2",
   };
+  const auth = { signedIn: true };
   const local = {
     exists: false,
     branch,
@@ -47,7 +71,18 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
       const args = input.args;
       let stdout = "";
       let code = 0;
-      if (input.command === "python3" || input.command === "pnpm") {
+      let stderr = "";
+      if (input.command === "gh" && args[0] === "auth") {
+        if (args[1] === "login") {
+          auth.signedIn = true;
+          input.onStderrChunk?.(
+            new TextEncoder().encode("! First copy your one-time code: ABCD-1234\n"),
+          );
+        } else if (!auth.signedIn && !input.env?.GH_TOKEN) {
+          code = 1;
+          stderr = "You are not logged into any GitHub hosts.";
+        } else stderr = "Logged in to github.com account octocat";
+      } else if (input.command === "python3" || input.command === "pnpm") {
         stdout = "";
       } else if (input.command === "gh") {
         stdout =
@@ -131,7 +166,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
       if (local.fail && args.includes(local.fail)) code = 128;
       return {
         stdout,
-        stderr: code ? "fixture command failure" : "",
+        stderr: stderr || (code ? "fixture command failure" : ""),
         code: ChildProcessSpawner.ExitCode(code),
         timedOut: false,
         stdoutTruncated: false,
@@ -162,7 +197,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     Layer.provide(runner),
     Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
   );
-  return { layer, root, path, calls, remote, local, fs, urls, previewEvents };
+  return { layer, root, path, calls, remote, local, fs, urls, previewEvents, auth };
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (it) => {
@@ -398,5 +433,73 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
           expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("none");
         }).pipe(Effect.provide(fixture.layer));
       }),
+  );
+
+  it.effect("checks GitHub sign-in before touching the repository when signed in", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect(yield* apps.githubAuth).toEqual({
+          signedIn: true,
+          host: "github.com",
+          login: "octocat",
+        });
+        yield* apps.fork("mail-2");
+        expect(fixture.calls[1]?.args.slice(0, 2)).toEqual(["auth", "status"]);
+        expect(fixture.calls.find((call) => call.args.includes("user"))).toBeDefined();
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("returns github_not_signed_in without cloning, then forks after sign-in", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.auth.signedIn = false;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect((yield* apps.githubAuth).signedIn).toBe(false);
+        const error = yield* apps.fork("mail-2").pipe(Effect.flip);
+        expect(error.reason).toBe("github_not_signed_in");
+        expect(error.message).toContain("Sign in to GitHub to make your own version");
+        expect(fixture.calls.every((call) => call.command === "gh")).toBe(true);
+        expect(yield* apps.githubSignIn).toEqual({
+          code: "ABCD-1234",
+          url: "https://github.com/login/device",
+        });
+        expect((yield* apps.githubAuth).signedIn).toBe(true);
+        expect((yield* apps.fork("mail-2")).branch).toBe(branch);
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+    }),
+  );
+
+  it.effect("forks with GH_TOKEN, GH_HOST and GH_CONFIG_DIR from the server environment", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.auth.signedIn = false;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect((yield* apps.fork("mail-2")).branch).toBe(branch);
+        const gh = fixture.calls.find((call) => call.command === "gh");
+        expect(gh?.env).toMatchObject({
+          GH_TOKEN: "fixture-token",
+          GH_HOST: "github.com",
+          GH_CONFIG_DIR: "/tmp/fixture-gh",
+        });
+        const git = fixture.calls.find((call) => call.command === "git");
+        const index = Number(git?.env?.GIT_CONFIG_COUNT) - 1;
+        expect(git?.env).toMatchObject({
+          [`GIT_CONFIG_KEY_${index}`]: "credential.https://github.com.helper",
+          [`GIT_CONFIG_VALUE_${index}`]: "!gh auth git-credential",
+        });
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv(
+          { GH_TOKEN: "fixture-token", GH_HOST: "github.com", GH_CONFIG_DIR: "/tmp/fixture-gh" },
+          effect,
+        ),
+      );
+    }),
   );
 });

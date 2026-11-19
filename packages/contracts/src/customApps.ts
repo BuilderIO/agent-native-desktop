@@ -49,6 +49,15 @@ export const CustomAppResyncResult = Schema.Struct({
 });
 export type CustomAppResyncResult = typeof CustomAppResyncResult.Type;
 export const CustomAppRevertResult = CustomAppInput;
+export const CustomAppGithubAuth = Schema.Struct({
+  signedIn: Schema.Boolean,
+  host: Schema.String,
+  login: Schema.optionalKey(Schema.String),
+});
+export type CustomAppGithubAuth = typeof CustomAppGithubAuth.Type;
+export const CustomAppGithubSignIn = Schema.Struct({ code: Schema.String, url: Schema.String });
+export type CustomAppGithubSignIn = typeof CustomAppGithubSignIn.Type;
+export const CUSTOM_APP_SIGN_IN_PROMPT = "Sign in to GitHub to make your own version";
 
 export class CustomAppError extends Schema.TaggedError<CustomAppError>()("CustomAppError", {
   operation: Schema.String,
@@ -61,6 +70,7 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "conflicts",
     "build_not_ready",
     "wrong_branch",
+    "github_not_signed_in",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {
@@ -78,6 +88,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return "The custom app has no successful build yet. Check custom_app_status after publishing.";
       case "wrong_branch":
         return "The app worktree is on a different branch. Check out its custom branch before publishing.";
+      case "github_not_signed_in":
+        return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
       case "command":
         return `Custom app ${this.operation} failed. Check git/gh authentication, repository access and the worktree; retry without force pushing.`;
       case "io":
@@ -95,4 +107,6 @@ export const CUSTOM_APPS_WS_METHODS = {
   customAppsResync: "customApps.resync",
   customAppsRevert: "customApps.revert",
   customAppsPublish: "customApps.publish",
+  customAppsGithubAuth: "customApps.githubAuth",
+  customAppsGithubSignIn: "customApps.githubSignIn",
 } as const;

@@ -27,6 +27,14 @@ export const revertCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime
   label: "custom-apps:revert",
   tag: CUSTOM_APPS_WS_METHODS.customAppsRevert,
 });
+export const customAppsGithubAuth = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:github-auth",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsGithubAuth,
+});
+export const customAppsGithubSignIn = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:github-sign-in",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsGithubSignIn,
+});
 
 export const prepareCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "custom-apps:prepare",

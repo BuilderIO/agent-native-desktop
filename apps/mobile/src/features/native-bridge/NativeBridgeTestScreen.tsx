@@ -14,7 +14,7 @@ import { useNativeBridge } from "./useNativeBridge";
 /** Development only: serves a local fixture page under a hosted app's origin so every call can be tried. */
 export function NativeBridgeTestScreen() {
   const [evaluator] = useState(() => createWebViewEvaluator());
-  const bridge = useNativeBridge(NATIVE_BRIDGE_TEST_BASE_URL, 0, evaluator);
+  const bridge = useNativeBridge(NATIVE_BRIDGE_TEST_BASE_URL, 0, evaluator, true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the isolated dev fixture owns the native splash instead of the normal app coordinator
   useEffect(() => {
     void SplashScreen.hideAsync();

@@ -5,9 +5,14 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  CUSTOM_APP_SIGN_IN_PROMPT,
+  type CustomAppGithubAuth,
+  type CustomAppGithubSignIn,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -26,9 +31,12 @@ import { toastManager } from "~/components/ui/toast";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { ensureLocalApi } from "~/localApi";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
 import { customAppMenuState, localPreviewAvailable } from "./customApp.logic";
 import {
+  customAppsGithubAuth,
+  customAppsGithubSignIn,
   customAppsState,
   prepareCustomApp,
   stopCustomApp,
@@ -103,7 +111,37 @@ export function CustomAppMenu({
   const select = useAtomCommand(selectCustomApp);
   const resync = useAtomCommand(resyncCustomApp);
   const revert = useAtomCommand(revertCustomApp);
+  const checkGithub = useAtomCommand(customAppsGithubAuth);
+  const startGithubSignIn = useAtomCommand(customAppsGithubSignIn);
+  const canSignIn = useAtomValue(customAppsGithubSignIn.permissionAtom(environmentId));
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [github, setGithub] = useState<CustomAppGithubAuth | null>(null);
+  const [deviceCode, setDeviceCode] = useState<CustomAppGithubSignIn | null>(null);
+  const awaitingSignIn = open && deviceCode !== null && github?.signedIn !== true;
+  const refreshGithub = useEffectEvent(async () => {
+    const result = await checkGithub({ environmentId, input: {} });
+    if (result._tag === "Success") {
+      setGithub(result.value);
+      if (result.value.signedIn) setDeviceCode(null);
+    } else reportFailure(result);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls gh until the browser sign-in finishes
+  useEffect(() => {
+    if (!awaitingSignIn) return;
+    const timer = setInterval(() => void refreshGithub(), 3000);
+    return () => clearInterval(timer);
+  }, [awaitingSignIn]);
+  const signIn = async () => {
+    const result = await startGithubSignIn({ environmentId, input: {} });
+    if (result._tag !== "Success") return reportFailure(result);
+    setDeviceCode(result.value);
+    try {
+      await ensureLocalApi().shell.openExternal(result.value.url);
+    } catch {
+      // The code and link stay visible in the menu for manual use.
+    }
+  };
   const unavailable = busy || !state.isSuccess;
   const permissionReason = "This connection does not have permission to change custom apps";
   const selectReason = !canSelect ? permissionReason : menu.customDisabledReason;
@@ -162,7 +200,13 @@ export function CustomAppMenu({
           {menu.rowStatus}
         </Badge>
       ) : null}
-      <Menu>
+      <Menu
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) void refreshGithub();
+        }}
+      >
         <MenuTrigger
           render={<Button variant="ghost" size="icon-xs" aria-label={`${appName} versions`} />}
         >
@@ -204,6 +248,25 @@ export function CustomAppMenu({
             </MenuRadioGroup>
           </MenuGroup>
           <MenuSeparator />
+          {github && !github.signedIn ? (
+            <>
+              {deviceCode ? (
+                <p role="status" className="max-w-64 px-2 py-1.5 text-xs">
+                  Enter <span className="font-mono font-medium">{deviceCode.code}</span> at{" "}
+                  {deviceCode.url.replace("https://", "")}
+                </p>
+              ) : null}
+              <MenuItem
+                closeOnClick={false}
+                disabled={!canSignIn}
+                title={!canSignIn ? permissionReason : undefined}
+                onClick={() => void signIn()}
+              >
+                {CUSTOM_APP_SIGN_IN_PROMPT}
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
           {!record && state.isSuccess ? (
             <MenuItem disabled>Ask the AI to change this app</MenuItem>
           ) : null}

@@ -5,7 +5,13 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { CustomAppsToolkit } from "./tools.ts";
 
 const failure = (error: CustomAppError) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
+  new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message:
+      error.reason === "github_not_signed_in"
+        ? `github_not_signed_in: ${error.message}`
+        : error.message,
+  });
 export const layer = McpToolAccess.toLayer(CustomAppsToolkit, {
   custom_app_prepare: McpToolAccess.writesEnvironment(({ appId }) =>
     Effect.flatMap(CustomApps.CustomApps, (apps) => apps.prepare(appId)).pipe(

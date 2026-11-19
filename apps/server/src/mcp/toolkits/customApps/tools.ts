@@ -49,7 +49,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }).annotate(Tool.Readonly, true),
   Tool.make("custom_app_fork", {
     ...shared,
-    description: `Prepare an editable custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. ${flow}`,
+    description: `Prepare an editable custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. If it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. ${flow}`,
     parameters: CustomAppInput,
     success: CustomAppForkResult,
   }),
