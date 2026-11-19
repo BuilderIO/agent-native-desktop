@@ -951,14 +951,19 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           Stream.map(threadStreamEventItem),
           coalesceThreadLiveStream,
           // Server-side hand-off to the subscription; client receipt and paint are not observed.
-          Stream.tap((item) =>
-            toolTiming.enabled &&
-            item.kind === "event" &&
-            item.event.type === "turn-item.updated" &&
-            !isOrchestrationV2WorkActive(item.event.payload.status)
-              ? toolTiming.mark(String(item.event.payload.id), "streamed")
-              : Effect.void,
-          ),
+          // Only attached when enabled: a tap re-chunks the stream and inflates WebSocket message counts.
+          (stream) =>
+            toolTiming.enabled
+              ? stream.pipe(
+                  Stream.tap((item) =>
+                    item.kind === "event" &&
+                    item.event.type === "turn-item.updated" &&
+                    !isOrchestrationV2WorkActive(item.event.payload.status)
+                      ? toolTiming.mark(String(item.event.payload.id), "streamed")
+                      : Effect.void,
+                  ),
+                )
+              : stream,
           Stream.mapError(
             (cause) =>
               new OrchestrationV2GetThreadProjectionError({
