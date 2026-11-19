@@ -347,8 +347,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
         yield* apps.fork("mail-2");
+        expect(fixture.calls.map((call) => call.args.join(" "))).toEqual(
+          expect.arrayContaining([
+            "fetch origin +refs/heads/main:refs/remotes/origin/main",
+            expect.stringMatching(/^worktree add --no-checkout -b \S+ \S+ origin\/main$/),
+          ]),
+        );
         fixture.local.mergeConflict = true;
         expect(yield* apps.resync("mail-2")).toEqual({ conflicts: ["templates/mail-2/app.tsx"] });
+        expect(
+          fixture.calls.some((call) => call.args.join(" ") === "merge --no-edit origin/main"),
+        ).toBe(true);
         expect((yield* apps.status()).apps["mail-2"]).toHaveProperty(
           "conflicts",
           fixture.local.conflicts,
