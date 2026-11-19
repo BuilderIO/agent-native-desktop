@@ -56,7 +56,7 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Concepts:visible app must own it;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Concepts:visible app must own it;named app switches. Keep unsent composers. Add feature:custom_app_prepare;no ask_app.Apps:agent_native_apps;all apps incl disconnected in chat.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
@@ -66,6 +66,7 @@ export function buildAppGuideContext(
     sections.push(
       "meeting-notes:todos/follow-ups:list-meeting-action-items;/action-items. Named folder (even Customer calls):list-meeting-lists {search:title};match title;get-meeting-list {id};/list/<id>. /view/customer-calls is an overview, not a folder;never guess ids. If redirected,report it.",
     );
+  if (apps.some(({ app }) => app === "automations")) sections.push("automations:/overview.");
   if (apps.some(({ app }) => app === "crm"))
     sections.push("crm:my tasks/to-dos:list-tasks;/tasks.");
   if (apps.some(({ app }) => app === "clips"))
