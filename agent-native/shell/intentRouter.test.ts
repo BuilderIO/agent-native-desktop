@@ -75,6 +75,25 @@ describe("classifyAppIntent", () => {
     ["meeting recap please", "meeting-notes", "my-notes", "/my-notes"],
     ["what decisions did we make in the meeting", "meeting-notes", "my-notes", "/my-notes"],
     ["  WHAT’S IN MY INBOX?  ", "mail", "inbox", "/home"],
+    ["show my open action items", "meeting-notes", "action-items", "/action-items"],
+    ["pull up the customer calls list", "meeting-notes", "my-notes", "/my-notes"],
+    ["search for issues about billing", "tasks", "search", "/search?q=billing"],
+    ["file an issue: export button is broken", "tasks", "my-list", "/my-issues"],
+    ["anything in my reviews?", "tasks", "reviews", "/reviews"],
+    ["open my pricing doc", "content", "home", "/home"],
+    ["write a document on hiring", "content", "home", "/home"],
+    ["show the synced notion pages", "content", "home", "/home"],
+    ["add 'Postgres' to the dictionary", "voice", "dictionary", "/dictionary"],
+    ["show my dictation stats for the month", "voice", "insights", "/insights"],
+    ["open dictation history", "voice", "history", "/history"],
+    ["change my writing style", "voice", "style", "/style"],
+    ["show my recordings", "clips", "library", "/library"],
+    ["open the demo clip", "clips", "library", "/library"],
+    ["list companies in the crm", "crm", "home", "/"],
+    ["find my notebooks about churn", "analytics", "dashboard", "/home"],
+    ["browse tables", "analytics", "dashboard", "/home"],
+    ["make a deck from my pricing doc", "slides", "decks", "/"],
+    ["turn the standup action items into tasks", "tasks", "my-list", "/my-issues"],
   ])("%s → %s/%s", (message, appId, view, deepLink) => {
     expect(classifyAppIntent(message, now)).toEqual({ appId, view, deepLink });
   });
@@ -109,6 +128,19 @@ describe("classifyAppIntent", () => {
     "https://example.com/mail",
     "schedule 2026-02-30",
     "schedule 2026-13-01",
+    "turn my notes doc into a slide deck and an email",
+    "write a tweet thread from my board deck",
+    "turn my draft into a thread of 5 posts",
+    "draft a follow-up email for the review",
+    "write a follow up for the sync",
+    "what meetings did i have last week",
+    "show my past meetings",
+    "open my voice notes",
+    "chart revenue by month and draft an email with the totals",
+    "what's my first meeting tomorrow and draft a note to everyone",
+    "make a landing page for a bakery",
+    "show my saved insights",
+    "compare the deck with the doc",
   ])("leaves the pane alone: %s", (message) => {
     expect(classifyAppIntent(message, now)).toBeNull();
   });
@@ -123,6 +155,10 @@ describe("classifyAppIntent", () => {
     ["filter for Sarah Jones", "mail", "/search/sarah%20jones"],
     ["filter for GitHub", "calendar", null],
     ["what should I cook tomorrow?", "calendar", null],
+    ["which deck is this", "slides", null],
+    ["summarize this clip", "clips", null],
+    ["tell me about this meeting", "calendar", null],
+    ["turn this into a deck", "content", "/"],
   ])("scopes follow-up %s to %s", (message, current, path) => {
     expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);
   });

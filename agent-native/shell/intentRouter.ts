@@ -1,5 +1,15 @@
 // @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
-export type IntentAppId = "tasks" | "calendar" | "mail" | "analytics" | "slides" | "meeting-notes";
+export type IntentAppId =
+  | "tasks"
+  | "calendar"
+  | "mail"
+  | "analytics"
+  | "slides"
+  | "meeting-notes"
+  | "content"
+  | "voice"
+  | "clips"
+  | "crm";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -41,6 +51,36 @@ function calendarDate(text: string, now: Date): Date | null {
   return date;
 }
 
+/**
+ * Words that name one app's objects. A message naming objects of two apps is ambiguous, so it opens
+ * nothing; apps without a pane here still count, because opening the other app would be wrong.
+ */
+const APP_MARKERS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["slides", /\b(?:decks?|slides|slide deck|presentations?)\b/],
+  ["content", /\b(?:docs?|documents?|notion|wiki)\b/],
+  ["mail", /\b(?:e-?mails?|inbox|in box|gmail|compose)\b/],
+  ["calendar", /\b(?:calendar|calender|agenda|appointments?|am i free|am i busy)\b/],
+  ["tasks", /\b(?:todo|to-do|to do list|tasks?|issues?|on my plate)\b/],
+  ["meeting-notes", /\b(?:meeting notes?|action items?|standup note|customer calls)\b/],
+  [
+    "analytics",
+    /\b(?:analytics|dashboard|signups?|sign-ups|notebooks?|run a query|browse tables|charts?)\b/,
+  ],
+  ["voice", /\b(?:dictionary|dictation (?:history|stats)|writing style)\b/],
+  ["clips", /\b(?:clips?|recordings?)\b/],
+  ["crm", /\b(?:crm|companies|deals?|pipeline)\b/],
+  ["social", /\b(?:tweets?|x thread|x posts?|linkedin posts?|posts)\b/],
+  ["design", /\b(?:landing page|mockups?|wireframes?|prototypes?)\b/],
+  ["insights", /\binsights?\b/],
+];
+
+/** Phrases several apps answer: past meetings, follow-ups and voice notes. */
+const AMBIGUOUS =
+  /\b(?:follow[- ]?ups?|(?:past|previous|recent) meetings|meetings? did i have|voice notes?)\b/;
+
+/** Points at what is already on screen; the agent, not the router, decides what moves. */
+const DEICTIC = /\b(?:this|that|these|those|it|i'm on|im on|the one)\b/;
+
 /** Bounded local routing; context is used only for explicit, short navigation follow-ups. */
 export function classifyAppIntent(
   message: string,
@@ -61,6 +101,25 @@ export function classifyAppIntent(
     )
   )
     return null;
+  if (AMBIGUOUS.test(text)) return null;
+  // Two requests in one message cross apps more often than not ("find X and draft Y").
+  if (/\band (?:then )?(?:draft|write|send|email|make|create|add)\b/.test(text)) return null;
+  // "turn X into Y" ends on Y; "make Y from my X" starts on Y. The source app is not the destination.
+  const into = text.match(/\b(?:turn|convert|make)\b.+?\binto\b (.+)$/)?.[1];
+  const source = text.match(/\bfrom (?:my|the|our|this|that) [^.!?;]*?(?=\band\b|$)/)?.[0];
+  const namesApp = (value: string) => APP_MARKERS.some(([, pattern]) => pattern.test(value));
+  const scoped = into ?? (source && namesApp(source) ? text.replace(source, "") : text);
+  const named = new Set(
+    APP_MARKERS.filter(([, pattern]) => pattern.test(scoped)).map(([id]) => id),
+  );
+  if (named.size > 1) return null;
+  const intent = routeText(scoped, now, currentApp);
+  if (!intent || (named.size === 1 && !named.has(intent.appId))) return null;
+  if (currentApp === intent.appId && DEICTIC.test(text)) return null;
+  return intent;
+}
+
+function routeText(text: string, now: Date, currentApp?: string | null): AppIntent | null {
   const intent = (appId: IntentAppId, view: string, deepLink: string): AppIntent => ({
     appId,
     view,
@@ -76,13 +135,17 @@ export function classifyAppIntent(
     )
   )
     return intent("meeting-notes", "my-notes", "/my-notes");
+  if (/\baction items?\b/.test(text))
+    return intent("meeting-notes", "action-items", "/action-items");
+  if (/\b(?:standup note|customer calls)\b/.test(text))
+    return intent("meeting-notes", "my-notes", "/my-notes");
   if (
     /\b(?:decks?|slides|slide deck|presentations?)\b/.test(text) &&
     !/\b(?:deck of cards|patio|wooden deck|slide tackle)\b/.test(text)
   )
     return intent("slides", "decks", "/");
   if (
-    /\b(?:analytics|dashboard|signups?|sign-ups|conversion|retention|churn|pageviews?|revenue trends?|traffic metrics)\b/.test(
+    /\b(?:analytics|dashboard|signups?|sign-ups|conversion|retention|churn|pageviews?|revenue trends?|traffic metrics|notebooks?|run a query|browse tables|charts?)\b/.test(
       text,
     )
   )
@@ -93,6 +156,25 @@ export function classifyAppIntent(
     !/\b(?:task runner|event loop|multitask)\b/.test(text)
   )
     return intent("tasks", "my-list", "/my-issues");
+  if (/\b(?:my reviews|reviews? waiting|need to review)\b/.test(text))
+    return intent("tasks", "reviews", "/reviews");
+  const issueQuery = text.match(
+    /\b(?:find|search(?: for)?|look for)\b (?:my |the )?issues? (?:about|for|with|on|mentioning) ([^?.!;]+)/,
+  )?.[1];
+  if (issueQuery)
+    return intent("tasks", "search", `/search?q=${encodeURIComponent(issueQuery.trim())}`);
+  if (/\b(?:draft|create|new|file|open)\b (?:a |an |the )?issues?\b/.test(text))
+    return intent("tasks", "my-list", "/my-issues");
+  if (/\b(?:docs?|documents?|notion|wiki)\b/.test(text) && !/\bdocs? (?:site|folder)\b/.test(text))
+    return intent("content", "home", "/home");
+  if (/\bdictionary\b/.test(text)) return intent("voice", "dictionary", "/dictionary");
+  if (/\b(?:dictation (?:stats|insights)|how much (?:have i|did i) dictate)/.test(text))
+    return intent("voice", "insights", "/insights");
+  if (/\bdictation history\b/.test(text)) return intent("voice", "history", "/history");
+  if (/\bwriting style\b/.test(text)) return intent("voice", "style", "/style");
+  if (/\b(?:clips?|recordings?)\b/.test(text) && !/\bscreen recordings? of\b/.test(text))
+    return intent("clips", "library", "/library");
+  if (/\b(?:crm|companies|deals?|pipeline)\b/.test(text)) return intent("crm", "home", "/");
 
   const mail =
     /\b(?:e-?mails?|inbox|in box|mail|gmail|compose|reply)\b/.test(text) ||

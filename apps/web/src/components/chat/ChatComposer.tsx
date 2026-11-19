@@ -286,6 +286,7 @@ import {
   countPreparingComposerImages,
   usePreparingComposerImages,
 } from "./preparingComposerImages";
+import { prefetchWorkspaceAppIntent } from "@agent-native/shell";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { usePromptSuggestion } from "./usePromptSuggestion";
@@ -681,6 +682,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }, []);
   const questionPreparations = useQuestionAttachmentPreparation((state) => state.counts);
   const prompt = composerDraft.prompt;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- debounces warming the hidden app guest the draft will open on send
+  useEffect(() => {
+    if (prompt.trim().length < 4) return;
+    const timer = window.setTimeout(() => prefetchWorkspaceAppIntent(prompt, environmentId), 250);
+    return () => window.clearTimeout(timer);
+  }, [prompt, environmentId]);
   const composerImages = attachmentDraft.images;
   const composerFiles = attachmentDraft.files;
   const inlineFileIdSet = (() => {
