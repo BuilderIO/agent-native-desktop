@@ -190,6 +190,23 @@ const make = Effect.gen(function* () {
         : {}),
     };
   };
+  const commandError = (operation: string, result: ProcessRunner.ProcessRunOutput) => {
+    const detail = (
+      result.timedOut ? "timed out after 10 minutes" : `${result.stderr}\n${result.stdout}`
+    )
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .slice(-3)
+      .join(" / ")
+      .slice(-400);
+    return new CustomAppError({
+      operation,
+      reason: "command",
+      cause: result,
+      ...(detail ? { detail } : {}),
+    });
+  };
   const run = Effect.fn("CustomApps.run")(function* (
     command: "git" | "gh" | "python3" | "pnpm",
     args: ReadonlyArray<string>,
@@ -209,7 +226,7 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => new CustomAppError({ operation, reason: "command", cause })),
       );
     if (result.code === null || !allowedCodes.includes(result.code)) {
-      return yield* new CustomAppError({ operation, reason: "command", cause: result });
+      return yield* commandError(operation, result);
     }
     return result;
   });
@@ -651,12 +668,22 @@ const make = Effect.gen(function* () {
         ? yield* io("read dependency marker", fs.readFileString(marker))
         : "";
       if (previous !== stamp) {
-        yield* run(
-          "pnpm",
-          ["--filter", `${appId}...`, "install", "--frozen-lockfile", "--ignore-scripts"],
-          result.path,
-          "install local frontend",
-        );
+        const install = (frozen: string) =>
+          run(
+            "pnpm",
+            ["--filter", `${appId}...`, "install", frozen, "--ignore-scripts"],
+            result.path,
+            "install local frontend",
+            frozen === "--frozen-lockfile" ? [0, 1] : [0],
+          );
+        const frozen = yield* install("--frozen-lockfile");
+        // Labs' lockfile can lag a template's package.json; preview anyway, but never publish that drift.
+        if (frozen.code !== 0) {
+          if (!`${frozen.stdout}${frozen.stderr}`.includes("ERR_PNPM_OUTDATED_LOCKFILE"))
+            return yield* commandError("install local frontend", frozen);
+          yield* install("--no-frozen-lockfile");
+          yield* git(["checkout", "--", "pnpm-lock.yaml"], result.path, "restore lockfile");
+        }
         yield* run(
           "pnpm",
           ["--filter", `${appId}^...`, "--if-present", "run", "build"],

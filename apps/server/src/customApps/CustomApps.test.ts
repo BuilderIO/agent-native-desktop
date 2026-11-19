@@ -61,6 +61,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
   const install = {
     gate: undefined as Deferred.Deferred<void> | undefined,
     started: yield* Deferred.make<void>(),
+    frozenStderr: "",
   };
   const local = {
     exists: false,
@@ -93,7 +94,10 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
           yield* Deferred.succeed(install.started, undefined);
           yield* Deferred.await(install.gate);
         }
-        stdout = "";
+        if (install.frozenStderr && args.includes("--frozen-lockfile")) {
+          code = 1;
+          stderr = install.frozenStderr;
+        }
       } else if (input.command === "gh") {
         stdout =
           args[1] === "user"
@@ -451,10 +455,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
           );
           fixture.local.branch = branch;
           fixture.local.fail = "push";
-          expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).reason).toBe(
-            "command",
+          expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).message).toBe(
+            "Custom app push custom branch failed: fixture command failure",
           );
           expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("none");
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect(
+    "previews past a stale Labs lockfile without keeping the drift, and names other install errors",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          fixture.install.frozenStderr = "ERR_PNPM_EAI_AGAIN  getaddrinfo registry.npmjs.org";
+          expect((yield* apps.prepare("mail-2").pipe(Effect.flip)).message).toBe(
+            "Custom app install local frontend failed: ERR_PNPM_EAI_AGAIN  getaddrinfo registry.npmjs.org",
+          );
+          fixture.install.frozenStderr =
+            "ERR_PNPM_OUTDATED_LOCKFILE  pnpm-lock.yaml is not up to date";
+          yield* apps.prepare("mail-2");
+          const commands = fixture.calls.map((call) => `${call.command} ${call.args.join(" ")}`);
+          const fallback = commands.indexOf(
+            "pnpm --filter mail-2... install --no-frozen-lockfile --ignore-scripts",
+          );
+          expect(fallback).toBeGreaterThan(-1);
+          expect(commands.indexOf("git checkout -- pnpm-lock.yaml")).toBeGreaterThan(fallback);
         }).pipe(Effect.provide(fixture.layer));
       }),
   );
