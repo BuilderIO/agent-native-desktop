@@ -30,7 +30,7 @@ const shared = {
 export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_prepare", {
     ...shared,
-    description: `Prepare local frontend editing, preserving the user's live Labs data and identity. Use a Labs catalog id such as mail-2 or social. ${flow}`,
+    description: `Prepare local frontend editing, preserving the user's live Labs data and identity. Use a Labs catalog id such as mail-2 or social. Use it when the user wants an app to work differently or gain a view, sort, setting or screen it lacks; never hand that to the app's ask_app. After editing, open the changed screen with agent_native_app_open. ${flow}`,
     parameters: CustomAppInput,
     success: CustomAppPrepareResult,
   }),
