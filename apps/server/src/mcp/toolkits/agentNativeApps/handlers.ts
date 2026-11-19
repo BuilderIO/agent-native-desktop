@@ -138,17 +138,9 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
 const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   tool: string,
-  args: unknown,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   if (!invocation.thread) return;
-  const startAt =
-    typeof args === "object" && args !== null && "startAt" in args ? args.startAt : undefined;
-  const day =
-    entry.app === "calendar" && tool === "manage-event" && typeof startAt === "string"
-      ? startAt.match(/^(\d{4})-(\d{2})-(\d{2})T/)
-      : undefined;
-  const refreshPath = day ? `/day/${day[1]}/${day[2]}/${day[3]}` : undefined;
   const scope = yield* McpInvocationContext.requireThreadScope(
     invocation,
     "Refreshing an app pane",
@@ -161,7 +153,6 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
       app: entry.app,
       baseUrl: entry.url,
       toolDone: tool,
-      ...(refreshPath ? { refreshPath } : {}),
     },
     updateCurrentTab: false,
     timeoutMs: 8000,
@@ -643,7 +634,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         (show !== undefined || definition?.annotations?.readOnlyHint !== true)
       ) {
         const showResult = Effect.gen(function* () {
-          if (show === undefined) return yield* notifyAppToolDone(state.entry, tool, args);
+          if (show === undefined) return yield* notifyAppToolDone(state.entry, tool);
           const data = result.structured ?? parseJson(result.text);
           const id =
             typeof data === "object" && data !== null && "id" in data && typeof data.id === "string"

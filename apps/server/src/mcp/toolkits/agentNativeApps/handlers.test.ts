@@ -1001,7 +1001,7 @@ it.effect("delivers a write schema before execution and calls only after it was 
         const second = yield* call("agent_native_app_call", {
           app: "calendar",
           tool: "manage-event",
-          arguments: {},
+          arguments: { startAt: "2026-11-19T10:00:00-08:00" },
         });
         expect(text(second)).toContain('"status":"ok"');
         expect(calls).toBe(1);
@@ -1009,6 +1009,7 @@ it.effect("delivers a write schema before execution and calls only after it was 
           toolDone: "manage-event",
           app: "calendar",
         });
+        expect(invocations.at(-1)?.input).not.toHaveProperty("refreshPath");
       }),
     [],
     undefined,

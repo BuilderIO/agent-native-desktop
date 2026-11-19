@@ -32,12 +32,25 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
     expect(context.text).toContain("show?,suggest?");
+    expect(context.text).toContain("omit show to keep view");
     expect(context.text).toContain("/week/YYYY/MM/DD");
-    expect(context.text).toContain("today/tomorrow/date");
-    expect(context.text).toContain("truncated → list-events {from,to}");
-    expect(context.text).toContain("Read inbox/search from pane");
+    expect(context.text).toContain("Writes keep view mode");
+    expect(context.text).toContain("list-events {from,to}");
+    expect(context.text).toContain("list-mail-for-chat");
+    expect(context.text).toContain("read-mail-thread");
+    expect(context.text).toContain("never flip /thread/<id> to read");
+    expect(context.text).toContain("keep list (no show)");
+    expect(context.text).not.toContain('show:"/issue/<issueId>"');
     expect(context.deliveredTools).toEqual([
-      { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft"] },
+      {
+        app: "mail",
+        tools: [
+          "list-mail-for-chat",
+          "read-mail-thread",
+          "manage-gmail-thread",
+          "manage-gmail-draft",
+        ],
+      },
       { app: "calendar", tools: ["list-events", "manage-event"] },
       { app: "tasks", tools: ["create-issue", "update-issue", "list-workspace-data"] },
     ]);
@@ -62,6 +75,10 @@ describe("workspace app guides", () => {
     expect(oversized.deliveredTools).toEqual([
       { app: "calendar", tools: ["list-events", "manage-event"] },
     ]);
+    expect(appGuideToolReadonly("mail", "list-mail-for-chat")).toBe(true);
+    expect(appGuideToolReadonly("mail", "read-mail-thread")).toBe(true);
+    expect(appGuideToolReadonly("mail", "manage-gmail-thread")).toBe(false);
+    expect(appGuideToolReadonly("mail", "manage-gmail-draft")).toBe(false);
     expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
     expect(appGuideToolReadonly("calendar", "list-events")).toBe(true);
     expect(appGuideToolReadonly("tasks", "create-issue")).toBe(false);
