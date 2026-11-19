@@ -2186,7 +2186,7 @@ export function WorkspaceAppSurface({
   // A provider sign-in (Google, and anything else the auth policy allows) takes
   // the guest off the app's own origin. The pane then has no way back on its own,
   // so it names the host and offers one.
-  const [foreignSignIn, setForeignSignIn] = useState<{ key: string; host: string } | null>(null);
+  const [foreignSignInKey, setForeignSignInKey] = useState<string | null>(null);
   // The effect cleanup cancels the latest request, including a manual Retry,
   // so a late response cannot replace the next app or environment session.
   const cancelConfig = useRef<() => void>(() => {});
@@ -2400,9 +2400,9 @@ export function WorkspaceAppSurface({
         }
       })();
       const leftApp = host !== null && appOrigin !== null && `https://${host}` !== appOrigin;
-      setForeignSignIn((current) => {
-        if (leftApp && host !== null) return { key, host };
-        return current?.key === key ? null : current;
+      setForeignSignInKey((current) => {
+        if (leftApp) return key;
+        return current === key ? null : current;
       });
     };
     const blocked = (event: Event) => {
@@ -2505,7 +2505,7 @@ export function WorkspaceAppSurface({
   // loadURL, because setting src to the value it already holds need not navigate.
   const backToApp = useCallback(() => {
     const guest = guestRef.current;
-    setForeignSignIn((current) => (current?.key === key ? null : current));
+    setForeignSignInKey((current) => (current === key ? null : current));
     setWarning((current) => (current?.key === key ? null : current));
     setViewError((error) => (error?.key === key ? null : error));
     if (!guest) return;
@@ -2589,7 +2589,7 @@ export function WorkspaceAppSurface({
           <span className="min-w-0 truncate font-medium">{entry.displayName}</span>
           <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
             {appHeaderAction?.(entry, environmentId)}
-            {foreignSignIn?.key === key
+            {foreignSignInKey === key
               ? tooltip(
                   `Back to ${entry.displayName}`,
                   <button
@@ -2656,18 +2656,6 @@ export function WorkspaceAppSurface({
             )}
           </div>
         </header>
-      ) : null}
-      {active && foreignSignIn?.key === key ? (
-        <div
-          data-workspace-app-foreign-signin
-          aria-live="polite"
-          className="flex shrink-0 items-center border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
-        >
-          <span className="min-w-0 truncate">
-            Signing in with {foreignSignIn.host} — Back returns to {entry.displayName} to change
-            your account.
-          </span>
-        </div>
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {!environmentId ? (

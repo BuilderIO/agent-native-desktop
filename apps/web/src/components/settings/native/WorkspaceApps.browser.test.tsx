@@ -817,7 +817,7 @@ it("ignores a blank dom-ready and keeps the honest status until real readiness",
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
 
-it("names an external sign-in host and offers one way back to the app", async () => {
+it("offers a header back button during external sign-in without rendering a sign-in bar", async () => {
   installBridge();
   const entry = entries[0]!;
   await using screen = await render(
@@ -832,16 +832,17 @@ it("names an external sign-in host and offers one way back to the app", async ()
   expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
   expect(surface.querySelector(`button[aria-label="Back to ${entry.displayName}"]`)).toBeNull();
 
-  // A provider takes the guest off the app's origin; the pane must say where it
-  // went and how to get back, because a webview has no navigation chrome.
+  // A provider takes the guest off the app's origin; the pane header offers a
+  // back button to return to the app without rendering a sign-in notice bar.
   const provider = "https://accounts.google.com/v3/signin/identifier";
   Object.defineProperty(guest, "getURL", { configurable: true, value: () => provider });
   await act(async () => {
     dispatchNavigation(guest, provider);
   });
-  const notice = surface.querySelector("[data-workspace-app-foreign-signin]");
-  expect(notice?.textContent).toContain("accounts.google.com");
-  expect(notice?.textContent).toContain(entry.displayName);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  expect(surface.textContent).not.toContain("Signing in with");
+  expect(surface.textContent).not.toContain("Back returns to");
+  expect(surface.textContent).not.toContain("change your account");
   const back = surface.querySelector<HTMLButtonElement>(
     `button[aria-label="Back to ${entry.displayName}"]`,
   );
@@ -853,6 +854,7 @@ it("names an external sign-in host and offers one way back to the app", async ()
   });
   expect(setAttribute).toHaveBeenCalledWith("src", entry.url);
   expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  expect(surface.querySelector(`button[aria-label="Back to ${entry.displayName}"]`)).toBeNull();
   setAttribute.mockRestore();
 
   // The webview's own loadURL is preferred when it exists: setting src to the value
@@ -862,6 +864,7 @@ it("names an external sign-in host and offers one way back to the app", async ()
   await act(async () => {
     dispatchNavigation(guest, provider);
   });
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
   await act(async () => {
     surface
       .querySelector<HTMLButtonElement>(`button[aria-label="Back to ${entry.displayName}"]`)!
@@ -869,6 +872,7 @@ it("names an external sign-in host and offers one way back to the app", async ()
   });
   expect(loadURL).toHaveBeenCalledWith(entry.url);
   expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  expect(surface.querySelector(`button[aria-label="Back to ${entry.displayName}"]`)).toBeNull();
 });
 
 it("keeps the app's own navigation free of the external sign-in notice", async () => {
