@@ -3,6 +3,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -56,6 +58,10 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     targetUrl: "https://custom.example/mail-2",
   };
   const auth = { signedIn: true };
+  const install = {
+    gate: undefined as Deferred.Deferred<void> | undefined,
+    started: yield* Deferred.make<void>(),
+  };
   const local = {
     exists: false,
     branch,
@@ -83,6 +89,10 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
           stderr = "You are not logged into any GitHub hosts.";
         } else stderr = "Logged in to github.com account octocat";
       } else if (input.command === "python3" || input.command === "pnpm") {
+        if (input.command === "pnpm" && args.includes("install") && install.gate) {
+          yield* Deferred.succeed(install.started, undefined);
+          yield* Deferred.await(install.gate);
+        }
         stdout = "";
       } else if (input.command === "gh") {
         stdout =
@@ -197,7 +207,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     Layer.provide(runner),
     Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
   );
-  return { layer, root, path, calls, remote, local, fs, urls, previewEvents, auth };
+  return { layer, root, path, calls, remote, local, fs, urls, previewEvents, auth, install };
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (it) => {
@@ -208,7 +218,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          const prepared = yield* apps.prepare("mail-2");
+          fixture.install.gate = yield* Deferred.make<void>();
+          const preparing = yield* apps.prepare("mail-2").pipe(Effect.forkChild);
+          yield* Deferred.await(fixture.install.started);
+          expect((yield* apps.status("mail-2")).apps).toHaveProperty("mail-2");
+          yield* Deferred.succeed(fixture.install.gate, undefined);
+          const prepared = yield* Fiber.join(preparing);
           expect(prepared.record).toMatchObject({
             mode: "custom",
             localPreview: { url: "http://127.0.0.1:4321/mail-2" },

@@ -228,7 +228,7 @@ const make = Effect.gen(function* () {
     return result.stdout.trim().split(/\s+/)[0] ?? "";
   });
   const timestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
-  const refresh = Effect.fn("CustomApps.status")(function* (
+  const refreshUnlocked = Effect.fnUntraced(function* (
     appId: string | undefined,
     pendingOnly: boolean,
   ) {
@@ -285,10 +285,19 @@ const make = Effect.gen(function* () {
       };
     }
     yield* save(apps);
-    return appId === undefined
+    return current(appId);
+  });
+  const current = (appId: string | undefined): CustomAppStatusResult =>
+    appId === undefined
       ? snapshot(state)
       : { apps: recordFor(appId) ? { [appId]: snapshot(state).apps[appId]! } : {} };
-  }, lock.withPermit);
+  const refresh = Effect.fn("CustomApps.status")(refreshUnlocked, lock.withPermit);
+  // A prepare can hold the lock for minutes (cold install); status answers from memory meanwhile.
+  const status = Effect.fn("CustomApps.list")(function* (appId: string | undefined) {
+    if (appId !== undefined) yield* validate(appId);
+    const fresh = yield* refreshUnlocked(appId, false).pipe(lock.withPermitsIfAvailable(1));
+    return Option.getOrElse(fresh, () => current(appId));
+  });
   const githubAuth = Effect.fn("CustomApps.githubAuth")(function* () {
     const host = githubHost();
     const status = yield* run(
@@ -698,7 +707,7 @@ const make = Effect.gen(function* () {
     ),
   ).pipe(Effect.forkIn(scope));
   return CustomApps.of({
-    status: Effect.fn("CustomApps.list")((appId) => refresh(appId, false)),
+    status,
     fork,
     githubAuth: githubAuth(),
     githubSignIn: githubSignIn(),
