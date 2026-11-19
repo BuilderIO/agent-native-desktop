@@ -2100,18 +2100,6 @@ export function WorkspaceAppSurface({
           </div>
         </header>
       ) : null}
-      {active && foreignSignIn?.key === key ? (
-        <div
-          data-workspace-app-foreign-signin
-          aria-live="polite"
-          className="flex shrink-0 items-center border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
-        >
-          <span className="min-w-0 truncate">
-            Signing in with {foreignSignIn.host} — Back returns to {entry.displayName} to change
-            your account.
-          </span>
-        </div>
-      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {!environmentId ? (
           <div className="p-4 text-sm text-muted-foreground">Desktop connection unavailable.</div>
