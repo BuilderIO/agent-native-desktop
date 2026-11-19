@@ -175,9 +175,7 @@ function WorkspaceRootContent() {
           }}
         />
         <SafeAreaInsetsContext
-          value={
-            bottomRow ? { ...insets, top: 0 } : compactTabs ? { ...insets, bottom: 0 } : insets
-          }
+          value={compactTabs && !bottomRow ? { ...insets, bottom: 0 } : insets}
         >
           {/* Usage draws its own header, and skips its body itself. */}
           {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (

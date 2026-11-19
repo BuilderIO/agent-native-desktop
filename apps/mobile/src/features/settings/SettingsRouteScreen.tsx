@@ -36,6 +36,7 @@ import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { useGT } from "gt-react-native";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { CompactBrandTitle } from "../../components/CompactBrandTitle";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -45,10 +46,20 @@ export function SettingsRouteScreen() {
 /** The Settings list inside a workspace shell that draws its bar, title and search itself. */
 export function WorkspaceSettingsList(props: { readonly inlineSearch?: boolean }) {
   const list = useSettingsListPlacement();
+  const insets = useSafeAreaInsets();
   return (
     <SettingsSidebarContext value={list.sidebar ? { selected: list.selected } : null}>
-      <View className="flex-1 bg-screen">
+      <View
+        className="flex-1 bg-screen"
+        style={props.inlineSearch ? { paddingTop: insets.top } : undefined}
+      >
         <I18nProvider>
+          {props.inlineSearch ? (
+            // The shell has no header; the build's name shows here only.
+            <View className="h-11 flex-row items-center px-4">
+              <CompactBrandTitle accessibilityLabel="Agent-Native, Settings" fit />
+            </View>
+          ) : null}
           {props.inlineSearch ? <WorkspaceSettingsSearch /> : null}
           <SettingsListContent />
         </I18nProvider>

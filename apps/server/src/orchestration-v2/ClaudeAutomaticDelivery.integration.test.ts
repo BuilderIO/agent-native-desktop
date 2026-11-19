@@ -21,10 +21,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -45,6 +47,7 @@ import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ToolDeliveryTiming from "./ToolDeliveryTiming.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 const sessionId = "automatic-delivery-session";
@@ -1020,6 +1023,183 @@ it.effect("offers a continuation for a later wake after a queued continuation is
           { name: "claude-cancelled-continuation" },
           registry,
           { runEffectWorker: false, runContinuationWorker: true },
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        McpProviderSessions.layer,
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    ),
+  ),
+);
+
+it.effect("reports a trivial read's wait through the real pipeline as overlap, not host time", () =>
+  Effect.gen(function* () {
+    const timing = yield* Queue.unbounded<{
+      readonly name: string;
+      readonly data: Record<string, any>;
+    }>();
+    const logger = Logger.make(({ message }) => {
+      const [name, data] = Array.isArray(message) ? message : [message];
+      if (typeof name === "string" && name.startsWith("tool_timing.")) {
+        Queue.offerUnsafe(timing, { name, data: data ?? {} });
+      }
+    });
+    const cwd = yield* checkpointWorkspace("claude-tool-timing");
+    const sdkMessages = yield* Queue.unbounded<SDKMessage>();
+    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+      instanceId: modelSelection.instanceId,
+      settings,
+      environment: {},
+      attachmentsDir: cwd,
+      fileSystem: yield* FileSystem.FileSystem,
+      path: yield* Path.Path,
+      random: yield* SecureRandom.SecureRandom,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      queryRunner: {
+        allocateSessionId: Effect.succeed(sessionId),
+        open: () =>
+          Effect.succeed({
+            messages: Stream.fromQueue(sdkMessages),
+            offer: () => Effect.void,
+            setModel: () => Effect.void,
+            applyFlagSettings: () => Effect.void,
+            setPermissionMode: () => Effect.void,
+            renameSession: () => Effect.void,
+            backgroundTasks: () => Effect.succeed(false),
+            mcpServerStatus: Effect.succeed([]),
+            readMcpResource: () => Effect.die("unexpected MCP resource read"),
+            callMcpTool: () => Effect.die("unexpected MCP tool call"),
+            listPermissionRules: Effect.die("unexpected permission rules read"),
+            stopTask: () => Effect.void,
+            interrupt: Effect.void,
+            close: Effect.void,
+          }),
+        forkSession: () => Effect.die("unused"),
+        subagentLaunchToolUseId: () => Effect.succeed(null),
+        subagentModel: () => Effect.succeed(null),
+        assertComplete: Effect.void,
+      },
+    });
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make("thread:tool-timing");
+      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+        orchestrator.streamDomainEvents.pipe(
+          Stream.filter(predicate),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make("project:tool-timing"),
+        title: "Tool timing",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const running = yield* watch(
+        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("first"),
+        threadId,
+        messageId: MessageId.make("first"),
+        text: "Read and build.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      yield* Fiber.join(running);
+
+      const settled = (id: string) =>
+        watch(
+          (event) =>
+            event.type === "turn-item.updated" &&
+            event.payload.nativeItemRef?.nativeId === id &&
+            event.payload.status === "completed",
+        );
+      const readSettled = yield* settled("read");
+      const buildSettled = yield* settled("slow-build");
+      yield* Queue.offer(
+        sdkMessages,
+        frame({
+          type: "assistant",
+          uuid: "timing-batch",
+          session_id: sessionId,
+          parent_tool_use_id: null,
+          message: {
+            id: "timing-batch",
+            role: "assistant",
+            type: "message",
+            model: modelSelection.model,
+            content: [
+              { type: "tool_use", id: "read", name: "Read", input: { file_path: "a.ts" } },
+              { type: "tool_use", id: "slow-build", name: "Bash", input: { command: "make" } },
+            ],
+            stop_reason: "tool_use",
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          },
+        }),
+      );
+      yield* TestClock.adjust("46 seconds");
+      yield* Queue.offer(sdkMessages, toolResult("slow-build", false));
+      yield* Fiber.join(buildSettled);
+      yield* TestClock.adjust("5 seconds");
+      yield* Queue.offer(sdkMessages, toolResult("read", false));
+      yield* Fiber.join(readSettled);
+      yield* Queue.offer(sdkMessages, result("timing-result", false));
+      yield* worker.drain();
+
+      const records: Array<{ readonly name: string; readonly data: Record<string, any> }> = [];
+      while (records.at(-1)?.name !== "tool_timing.turn") records.push(yield* Queue.take(timing));
+      const turn = records.at(-1)!.data;
+      const calls = records.filter((record) => record.name === "tool_timing.call");
+      assert.equal(calls.length, 2);
+      assert.equal(turn.toolCalls.unionMs, 51_000);
+      assert.equal(turn.toolCalls.overlapMs, 46_000);
+      assert.equal(turn.toolCalls.peak, 2);
+      const read = calls.find((record) => record.data.key.endsWith("read"))!.data;
+      assert.equal(read.callToResult.ms, 51_000);
+      // The pump and commit stamps come from the real session manager and event sink.
+      assert.equal(read.host.queue.status, "measured");
+      assert.equal(read.host.commit.status, "measured");
+      // No subscriber is attached, so delivery to a UI is unknown rather than zero.
+      assert.equal(read.host.stream.status, "unavailable");
+      assert.equal(turn.unavailableHostPhases.queue, 0);
+      assert.equal(turn.unavailableHostPhases.commit, 0);
+      assert.equal(turn.unavailableHostPhases.stream, 2);
+      assert.isBelow(turn.provenHostMs.total, 1_000);
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "claude-tool-timing" },
+          ProviderAdapterRegistry.layerSingle(adapter),
+          { runEffectWorker: false },
+        ).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              ToolDeliveryTiming.layerEnabled,
+              Logger.layer([logger], { mergeWithExisting: false }),
+            ),
+          ),
         ),
       ),
     );

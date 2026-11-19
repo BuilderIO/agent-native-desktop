@@ -52,18 +52,24 @@ export function hostedWorkspaceChecks(
     readonly kind: "app" | "grid" | "chat" | "settings";
     readonly page?: HostedPageSample;
     readonly backgroundPagesHidden?: boolean;
+    /** The device's top safe-area inset; the app must start right under it. */
+    readonly safeTop?: number;
   },
 ): Check[] {
+  const topLimit = (input.safeTop ?? 56) + 4;
   const native = (node: SnapshotNode) =>
     !ancestors(node, snapshot).some((parent) => parent.type === "WebView");
   const web = snapshot.nodes.filter(
     (node) => node.type === "WebView" && node.rect && area(node.rect) > 0,
   );
+  // The shell draws no header: the build's name shows only inside Settings.
   const header =
     snapshot.nodes.find((node) => node.identifier === "workspace-shell-header") ??
-    snapshot.nodes.find(
-      (node) => native(node) && /^Agent-Native,/.test(node.label ?? "") && node.rect,
-    );
+    (input.kind === "settings"
+      ? undefined
+      : snapshot.nodes.find(
+          (node) => native(node) && /^Agent-Native,/.test(node.label ?? "") && node.rect,
+        ));
   const composers = snapshot.nodes.filter(
     (node) => native(node) && node.label === "Ask anything" && node.rect,
   );
@@ -74,44 +80,112 @@ export function hostedWorkspaceChecks(
       ["Chats", "Apps", "Settings"].includes(node.label ?? "") &&
       node.rect,
   );
+  const appControls = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.type === "Button" &&
+      ["Back to apps", "Reload", "Chat"].includes(node.label ?? "") &&
+      node.rect,
+  );
   const overlaps = (a: Rect, b: Rect) => intersection(a, b) > 1;
+  const { height } = snapshot.viewport;
+  const landscape = snapshot.viewport.width > height;
+  const shownWeb = web.find((node) => node.rect!.width > 100 && node.rect!.height > 100);
+  // An app beside the chat (landscape split) starts right of the chat column.
+  const split =
+    input.kind !== "grid" && input.kind !== "settings" && landscape && shownWeb
+      ? shownWeb.rect!.x > 200
+      : false;
+  const bottomTabs = tabs.filter((node) => node.rect!.y + node.rect!.height / 2 > height / 2);
   const result = [
-    check(
-      "persistent shell header",
-      Boolean(header?.rect) && !web.some((node) => overlaps(header!.rect!, node.rect!)),
-      "header absent or covered by app",
-    ),
+    check("no shell header", header === undefined, `header at ${describeRect(header?.rect)}`),
     check("persistent shell composer", composers.length > 0, "no native prompt"),
-    check(
-      "all workspace tabs available",
-      new Set(tabs.map((node) => node.label)).size === 3,
-      "expected Chats, Apps and Settings",
-    ),
-    check(
-      "prompt beside tabs",
-      composers.some(
-        (composer) =>
-          tabs.length === 3 &&
-          tabs.every(
-            (tab) =>
-              tab.rect!.x + tab.rect!.width <= composer.rect!.x + 1 &&
+  ];
+  if (input.kind === "app" && !split)
+    result.push(
+      check(
+        "one compact bottom bar under the app",
+        new Set(appControls.map((node) => node.label)).size === 3 && bottomTabs.length === 0,
+        "expected the app's Back/Reload/Chat beside the prompt and no tab bar",
+      ),
+      check(
+        "app controls beside prompt",
+        composers.some((composer) =>
+          appControls.every(
+            (control) =>
+              control.rect!.x + control.rect!.width <= composer.rect!.x + 1 &&
               Math.abs(
-                tab.rect!.y + tab.rect!.height / 2 - composer.rect!.y - composer.rect!.height / 2,
+                control.rect!.y +
+                  control.rect!.height / 2 -
+                  composer.rect!.y -
+                  composer.rect!.height / 2,
               ) < 28,
           ),
+        ),
+        "app controls must share the prompt's row on its left",
       ),
-      "prompt must share the tabs' row on their right",
-    ),
+    );
+  else
+    result.push(
+      check(
+        "all workspace tabs available",
+        new Set(tabs.map((node) => node.label)).size === 3,
+        "expected Chats, Apps and Settings",
+      ),
+    );
+  if (split)
+    result.push(
+      check(
+        "full-height app beside chat",
+        shownWeb!.rect!.y <= topLimit && shownWeb!.rect!.y + shownWeb!.rect!.height >= height - 40,
+        `app at ${describeRect(shownWeb?.rect)}`,
+      ),
+      check(
+        "chat bar only in chat column",
+        composers.length > 0 &&
+          composers.every(
+            (composer) => composer.rect!.x + composer.rect!.width <= shownWeb!.rect!.x + 1,
+          ),
+        "prompt reaches under the app",
+      ),
+    );
+  else if (!(input.kind === "app"))
+    result.push(
+      check(
+        "prompt beside tabs",
+        composers.some(
+          (composer) =>
+            bottomTabs.length === 3 &&
+            bottomTabs.every(
+              (tab) =>
+                tab.rect!.x + tab.rect!.width <= composer.rect!.x + 1 &&
+                Math.abs(
+                  tab.rect!.y + tab.rect!.height / 2 - composer.rect!.y - composer.rect!.height / 2,
+                ) < 28,
+            ),
+        ),
+        "prompt must share the tabs' row on their right",
+      ),
+    );
+  if (input.kind === "app" && shownWeb)
+    result.push(
+      check(
+        "app starts at the top safe area",
+        shownWeb.rect!.y <= topLimit,
+        `app top at ${Math.round(shownWeb.rect!.y)}, safe area ${input.safeTop ?? "unknown"}`,
+      ),
+    );
+  result.push(
     check(
       "app clear of shell controls",
       !web.some((node) =>
-        [...composers, ...tabs, ...(header ? [header] : [])].some((control) =>
+        [...composers, ...tabs, ...appControls].some((control) =>
           overlaps(node.rect!, control.rect!),
         ),
       ),
-      "app intersects header, tabs or prompt",
+      "app intersects tabs, app controls or prompt",
     ),
-  ];
+  );
   const nativeLabels = new Set(snapshot.nodes.filter(native).map((node) => node.label));
   if (input.kind === "grid")
     result.push(
@@ -151,7 +225,9 @@ export function hostedWorkspaceChecks(
     check(
       "native fields clear of shell controls",
       !nativeInputs.some((node) =>
-        [...composers, ...tabs].some((control) => overlaps(node.rect!, control.rect!)),
+        [...composers, ...tabs, ...appControls].some((control) =>
+          overlaps(node.rect!, control.rect!),
+        ),
       ),
       "native search/input overlaps tabs or prompt",
     ),

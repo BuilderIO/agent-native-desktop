@@ -1,5 +1,6 @@
 import {
   CommandId,
+  isOrchestrationV2WorkActive,
   type OrchestrationV2Run,
   OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
@@ -38,6 +39,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ToolDeliveryTiming from "./ToolDeliveryTiming.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
@@ -278,6 +280,7 @@ const layerBase: Layer.Layer<
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
     const eventStore = yield* EventStore.EventStoreV2;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const toolTiming = yield* ToolDeliveryTiming.ToolDeliveryTiming;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
@@ -302,27 +305,38 @@ const layerBase: Layer.Layer<
         .getThread(threadId)
         .pipe(Effect.map((thread) => thread.lineage.relationshipToParent === "subagent")),
     );
+    const stampCommitted = (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
+      toolTiming.enabled
+        ? Effect.forEach(
+            events,
+            (stored) =>
+              stored.event.type === "turn-item.updated" &&
+              !isOrchestrationV2WorkActive(stored.event.payload.status)
+                ? toolTiming.mark(String(stored.event.payload.id), "committed")
+                : Effect.void,
+            { discard: true },
+          )
+        : Effect.void;
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
     const publishStoredEvents = (
       events: ReadonlyArray<OrchestrationV2StoredEvent>,
       outcomes: ReadonlyArray<RunOutcome>,
     ) =>
-      runOutcomes
-        .record(outcomes)
-        .pipe(
-          Effect.andThen(
-            Effect.forEach(
-              events,
-              (stored) =>
-                stored.event.type === "thread.deleted"
-                  ? appApprovals.remove(stored.event.threadId)
-                  : Effect.void,
-              { discard: true },
-            ),
+      stampCommitted(events).pipe(
+        Effect.andThen(runOutcomes.record(outcomes)),
+        Effect.andThen(
+          Effect.forEach(
+            events,
+            (stored) =>
+              stored.event.type === "thread.deleted"
+                ? appApprovals.remove(stored.event.threadId)
+                : Effect.void,
+            { discard: true },
           ),
-          Effect.andThen(eventStore.publishCommitted(events)),
-          Effect.andThen(publishLiveEvents(events)),
-        );
+        ),
+        Effect.andThen(eventStore.publishCommitted(events)),
+        Effect.andThen(publishLiveEvents(events)),
+      );
 
     // Serialize commit and publish; reordered publication makes clients drop earlier sequences.
     const publishLane = yield* Semaphore.make(1);
