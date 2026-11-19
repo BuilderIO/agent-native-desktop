@@ -173,7 +173,7 @@ const make = Effect.gen(function* () {
   // GH_TOKEN, GH_HOST and GH_CONFIG_DIR pass through from the server environment so a
   // proof profile or test account can use its own identity. git has no gh credential
   // helper unless the user ran `gh auth setup-git`, so wire it in for github.com.
-  const commandEnv = (command: "git" | "gh"): NodeJS.ProcessEnv => {
+  const commandEnv = (command: "git" | "gh" | "python3" | "pnpm"): NodeJS.ProcessEnv => {
     const index = Number(process.env.GIT_CONFIG_COUNT) || 0;
     return {
       ...process.env,
