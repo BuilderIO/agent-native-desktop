@@ -284,21 +284,25 @@ export function CustomAppMenu({
           >
             {record?.localPreview ? "Stop local editing" : "Prepare local editing"}
           </MenuItem>
-          <MenuItem
-            disabled={unavailable || resyncReason !== null}
-            title={resyncReason ?? undefined}
-            onClick={() => void sync()}
-          >
-            Sync latest production updates
-          </MenuItem>
-          <MenuItem
-            variant="destructive"
-            disabled={unavailable || revertReason !== null}
-            title={revertReason ?? undefined}
-            onClick={() => void reset()}
-          >
-            Revert to prod
-          </MenuItem>
+          {record ? (
+            <>
+              <MenuItem
+                disabled={unavailable || resyncReason !== null}
+                title={resyncReason ?? undefined}
+                onClick={() => void sync()}
+              >
+                Sync latest production updates
+              </MenuItem>
+              <MenuItem
+                variant="destructive"
+                disabled={unavailable || revertReason !== null}
+                title={revertReason ?? undefined}
+                onClick={() => void reset()}
+              >
+                Revert to prod
+              </MenuItem>
+            </>
+          ) : null}
           {menu.conflicts.length > 0 ? (
             <MenuGroup>
               <MenuSeparator />
