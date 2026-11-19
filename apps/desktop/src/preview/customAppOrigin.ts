@@ -41,6 +41,60 @@ export async function localAppRequestHeaders(
   };
 }
 
+const LABS_SET_COOKIE = "x-agent-native-labs-set-cookie";
+// Only Labs' short-lived UI capability may be written back; a preview must not replace the session.
+const STORABLE_LABS_COOKIE = /^agent-native-ui-capability(?:$|[-_])/;
+const SAME_SITE = { lax: "lax", strict: "strict", none: "no_restriction" } as const;
+
+// Expiry is left to the server, which signs a short lifetime into the capability itself.
+function labsSetCookie(header: string): CookiesSetDetails | null {
+  const [pair = "", ...attributes] = header.split(";");
+  const split = pair.indexOf("=");
+  const name = pair.slice(0, split).trim();
+  if (split < 1 || !STORABLE_LABS_COOKIE.test(name)) return null;
+  const details: CookiesSetDetails = {
+    url: LABS_ORIGIN,
+    name,
+    value: pair.slice(split + 1).trim(),
+    path: "/",
+  };
+  for (const attribute of attributes) {
+    const [rawKey = "", ...rest] = attribute.split("=");
+    const key = rawKey.trim().toLowerCase();
+    const value = rest.join("=").trim();
+    if (key === "path" && value.startsWith("/")) details.path = value;
+    else if (key === "secure") details.secure = true;
+    else if (key === "httponly") details.httpOnly = true;
+    else if (key === "samesite") {
+      const sameSite = SAME_SITE[value.toLowerCase() as keyof typeof SAME_SITE];
+      if (sameSite) details.sameSite = sameSite;
+    }
+  }
+  return details;
+}
+
+export async function localAppResponseHeaders(
+  browserSession: Pick<Session, "cookies">,
+  url: string,
+  responseHeaders: Record<string, string[]>,
+  allows: (url: string) => Promise<boolean>,
+): Promise<Record<string, string[]>> {
+  const forwarded = Object.entries(responseHeaders)
+    .filter(([name]) => name.toLowerCase() === LABS_SET_COOKIE)
+    .flatMap(([, values]) => values);
+  const headers = Object.fromEntries(
+    Object.entries(responseHeaders).filter(([name]) => name.toLowerCase() !== LABS_SET_COOKIE),
+  );
+  if (forwarded.length === 0 || !localAppOrigin(url) || !(await allows(url))) return headers;
+  await Promise.all(
+    forwarded
+      .map(labsSetCookie)
+      .filter((cookie) => cookie !== null)
+      .map((cookie) => browserSession.cookies.set(cookie)),
+  );
+  return headers;
+}
+
 export function customAppOrigin(url: string): string | null {
   try {
     const parsed = new URL(url);

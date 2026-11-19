@@ -4,6 +4,7 @@ import {
   prepareCustomAppRequest,
   localAppOrigin,
   localAppRequestHeaders,
+  localAppResponseHeaders,
 } from "./customAppOrigin.ts";
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
@@ -1141,6 +1142,22 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               });
             },
           );
+          if (appOrigin === "https://labs.agent-native.com") {
+            browserSession.webRequest.onHeadersReceived(
+              { urls: ["http://127.0.0.1:*/*"] },
+              ({ url, responseHeaders }, callback) => {
+                void localAppResponseHeaders(
+                  browserSession,
+                  url,
+                  responseHeaders ?? {},
+                  allowsLocal,
+                ).then(
+                  (headers) => callback({ responseHeaders: headers }),
+                  () => callback({ cancel: true }),
+                );
+              },
+            );
+          }
           return browserSession;
         },
         catch: (cause) =>
