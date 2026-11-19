@@ -1,6 +1,7 @@
 import { nativeBridgeGuestScript } from "@agent-native/shell/nativeBridge";
+import { surfaceVisibilityScript } from "@agent-native/shell/surfaceVisibility";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo } from "react";
 import { AppState } from "react-native";
 import type { WebView, WebViewMessageEvent } from "react-native-webview";
 
@@ -25,7 +26,16 @@ function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebView
       );
     },
   });
+  let shown = false;
+  const applyVisibility = () => {
+    if (isHostedAppUrl(currentUrl, baseUrl))
+      node?.injectJavaScript(surfaceVisibilityScript(!shown) + ";true;");
+  };
   return {
+    setVisible(next: boolean) {
+      shown = next;
+      applyVisibility();
+    },
     start() {
       const listener = AppState.addEventListener("change", (appState) =>
         bridge.emit({ capability: "lifecycle", value: { appState } }),
@@ -51,7 +61,9 @@ function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebView
       },
       onNavigationStateChange: (navigation: { url: string }) => {
         currentUrl = navigation.url;
+        applyVisibility();
       },
+      onLoadEnd: applyVisibility,
       onMessage: (event: WebViewMessageEvent) => {
         if (evaluator.handleMessage(event.nativeEvent.data)) return;
         if (event.nativeEvent.url !== currentUrl) return;
@@ -61,12 +73,24 @@ function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebView
   };
 }
 
-export function useNativeBridge(baseUrl: string, loadId: number, evaluator: WebViewEvaluator) {
+export function useNativeBridge(
+  baseUrl: string,
+  loadId: number,
+  evaluator: WebViewEvaluator,
+  visible: boolean,
+) {
   const controller = useMemo(
     () => createWebViewBridge(baseUrl, loadId, evaluator),
     [baseUrl, loadId, evaluator],
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- WebKit keeps cached pages visible to document APIs; pause their reads when the host hides them
+  useLayoutEffect(() => controller.setVisible(visible), [controller, visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the WebView bridge to native lifecycle and releases document listeners
   useEffect(() => controller.start(), [controller]);
-  return controller.props;
+  return {
+    ...controller.props,
+    injectedJavaScriptBeforeContentLoaded:
+      surfaceVisibilityScript(!visible) + controller.props.injectedJavaScriptBeforeContentLoaded,
+    injectedJavaScript: surfaceVisibilityScript(!visible) + ";true;",
+  };
 }

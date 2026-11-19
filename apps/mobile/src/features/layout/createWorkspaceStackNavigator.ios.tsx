@@ -1,3 +1,4 @@
+import { useChatBackend } from "../agent-native-chat/chatBackend";
 import {
   createNavigatorFactory,
   NavigationContext,
@@ -530,6 +531,7 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const workspace = useWorkspaceTabs()!;
+  const hostedChat = useChatBackend() === "agent-native";
   // Native dismiss commits the route pop after the transition. Restore the dock
   // when the primary screen starts appearing, including interactive back gestures.
   const [primaryVisible, setPrimaryVisible] = useState(false);
@@ -552,7 +554,11 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
   const descriptors = props.descriptors;
   const baseRoute = { key: `${props.state.key}:workspace`, name: "Workspace" };
   const visibleRoute = projection.detail.at(-1) ?? primaryRoute;
-  const workspacePage = !workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen);
+  const workspacePage = !workspaceUsesColumns(
+    workspace.state.selectedTab,
+    workspace.settingsOpen,
+    hostedChat,
+  );
   const baseDescriptor: Descriptor = {
     ...primaryDescriptor,
     navigation: props.descriptors[visibleRoute.key]!.navigation,
@@ -587,7 +593,11 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
               ? { ...descriptors, [page.key]: props.describe(page, true) }
               : descriptors;
           return props.nativeColumns &&
-            workspaceUsesColumns(slotWorkspace.state.selectedTab, slotWorkspace.settingsOpen) ? (
+            workspaceUsesColumns(
+              slotWorkspace.state.selectedTab,
+              slotWorkspace.settingsOpen,
+              hostedChat,
+            ) ? (
             <WorkspaceColumns
               {...props}
               descriptors={slotDescriptors}

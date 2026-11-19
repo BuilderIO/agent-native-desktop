@@ -6,19 +6,12 @@ import Animated, {
   makeMutable,
   runOnJS,
   useAnimatedStyle,
-  useSharedValue,
   withSpring,
   type SharedValue,
 } from "react-native-reanimated";
 
-import {
-  pagerOffset,
-  swipeActivation,
-  swipeCommits,
-  swipeProgress,
-  transitionDirection,
-  type NavMode,
-} from "./appNavigation";
+import { pagerOffset, swipeActivation, swipeCommits, swipeProgress } from "./appNavigation";
+import { useCompanionSplit } from "./CompanionWorkspace";
 import { setCompanionMode, useCompanion } from "./companionStore";
 
 const SPRING = { damping: 32, stiffness: 320, mass: 1, overshootClamping: true } as const;
@@ -57,29 +50,31 @@ export function usePagerSync(key: string, chatShowing: boolean) {
 
 /** The app page slides right as the chat comes in from the left. */
 export function useAppPageStyle(key: string) {
+  const split = useCompanionSplit();
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: pagerOffset("app", progress.value, width) }],
+    transform: [{ translateX: split ? 0 : pagerOffset("app", progress.value, width) }],
   }));
 }
 
 const noProgress = makeMutable(0);
 
 /** A hosted page's layer: it follows the pager while it is the shown app, and sits still otherwise. */
-export function useHostedLayerStyle(key: string | null) {
+export function useHostedLayerStyle(key: string | null, split = false) {
   const progress = key === null ? noProgress : pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: pagerOffset("app", progress.value, width) }],
+    transform: [{ translateX: split ? 0 : pagerOffset("app", progress.value, width) }],
   }));
 }
 
 function useChatPageStyle(key: string) {
+  const split = useCompanionSplit();
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: pagerOffset("chat", progress.value, width) }],
+    transform: [{ translateX: split ? 0 : pagerOffset("chat", progress.value, width) }],
   }));
 }
 
@@ -93,9 +88,10 @@ export function PagerChatPage(props: {
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   const hasApp = useCompanion(key) !== null;
+  const split = useCompanionSplit();
   const style = useChatPageStyle(key);
   const gesture = usePanGesture({
-    enabled: hasApp,
+    enabled: hasApp && !split,
     activeOffsetX: swipeActivation("chat", 16),
     failOffsetY: [-12, 12],
     onUpdate: (event) => {
@@ -169,23 +165,4 @@ export function PagerEdgeStrips(props: { readonly companionKey: string; readonly
       />
     </GestureDetector>
   );
-}
-
-/** Native tab changes bypass the companion pager; give their incoming content the same side. */
-export function useTabPageStyle(tab: string, mode: NavMode | null, enabled: boolean) {
-  const previous = useRef({ tab, mode });
-  const offset = useSharedValue(0);
-  const { width } = useWindowDimensions();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates native tab selection, which does not pass through the companion pager
-  useLayoutEffect(() => {
-    const from = previous.current;
-    previous.current = { tab, mode };
-    if (from.tab === tab) return;
-    cancelAnimation(offset);
-    const side =
-      enabled && from.mode !== null && mode !== null ? transitionDirection(from.mode, mode) : 0;
-    offset.set(side * width);
-    if (side !== 0) offset.set(withSpring(0, SPRING));
-  }, [tab, mode, enabled, width, offset]);
-  return useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
 }

@@ -8,6 +8,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import Animated from "react-native-reanimated";
 
+import { useCompanionSplit } from "./CompanionWorkspace";
 import { AppGlyph } from "./AppGlyph";
 import { PagerChatOverlay, useAppPageStyle, usePagerSync } from "./appPager";
 import {
@@ -35,13 +36,11 @@ import { appViewPool, workspaceAppSnapshots } from "./warmRuntime";
 
 // The header toolbar swallows touches below its visible bounds, so controls sit this far under it.
 const HEADER_CLEARANCE = 56;
-// The chat shows its own controls at the top; the pill takes the row under them.
-const PILL_ROW_OFFSET = 52;
-const HEADER_HEIGHT = 44;
 
 /**
- * The phone's version of the desktop's app pane: the thread's app fills the screen under a normal
- * header and above the bottom row, like any full-screen app. The agent opens it by asking the
+ * The phone's version of the desktop's app pane: the thread's app fills the screen from the top
+ * safe area down to the chat bar (or to the bottom, beside the chat), with no shell header; its
+ * back, reload and chat controls live in the chat bar. The agent opens it by asking the
  * server for the app; the person can switch to the chat, which keeps the page alive, hidden.
  */
 export function WorkspaceAppCompanion(props: {
@@ -93,7 +92,9 @@ function CompanionPanel(props: {
   const { companionKey: key, companion } = props;
   const { baseUrl } = companion;
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const split = useCompanionSplit();
+  const windowHeight = window.height;
   const selectTab = useSelectWorkspaceTab();
   const bodyRef = useRef<ViewInstance>(null);
 
@@ -102,10 +103,14 @@ function CompanionPanel(props: {
     if (controls) controls.leave(action);
     else action();
   };
-  const onBackRef = useRef(() => {});
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the back action the published surface calls current
+  const actionsRef = useRef({ back: () => {}, reload: () => {}, chat: () => {} });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the actions the published surface calls current
   useLayoutEffect(() => {
-    onBackRef.current = () => leave(() => selectTab("apps"));
+    actionsRef.current = {
+      back: () => leave(() => selectTab("apps")),
+      reload: () => showCompanion(key, companion, { reload: true }),
+      chat: () => leave(() => setCompanionMode(key, "chat")),
+    };
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this thread's app with the pane host; the live page itself belongs to the app view host
@@ -144,7 +149,9 @@ function CompanionPanel(props: {
     logLaunch(baseUrl, "panel", { loaded: app !== undefined && isLoaded(app) });
   }, [baseUrl]);
 
-  const chatShowing = companion.mode === "chat";
+  const splitShowing = split !== null;
+  const chatShowing = !split && companion.mode === "chat";
+  const chatRight = split ? split.originX + split.chatWidth : undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app view host which app to put on screen, and takes it away when this panel goes
   useLayoutEffect(() => {
     publishAppSurface({
@@ -152,111 +159,88 @@ function CompanionPanel(props: {
       baseUrl,
       name: companion.name,
       interactive: !chatShowing,
+      split: splitShowing,
+      chatRight,
       latestReply: props.latestReply,
-      onBack: () => onBackRef.current(),
+      onBack: () => actionsRef.current.back(),
+      onReload: () => actionsRef.current.reload(),
+      onChat: () => actionsRef.current.chat(),
     });
     return () => withdrawAppSurface(key);
-  }, [key, baseUrl, companion.name, chatShowing, props.latestReply]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host where the app area is: its layer takes the body's place
-  useLayoutEffect(() => {
-    measureBody(bodyRef, windowHeight);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the reserve under the body and the top inset move it
-  }, [props.bottomReserve, insets.top, windowHeight]);
-
+  }, [key, baseUrl, companion.name, chatShowing, props.latestReply, splitShowing, chatRight]);
   usePagerSync(key, chatShowing);
   const pageStyle = useAppPageStyle(key);
   return (
     <>
       {chatShowing ? (
         <PagerChatOverlay companionKey={key}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Show ${companion.name}`}
-            onPress={() => setCompanionMode(key, "app")}
-            className="absolute left-4 z-20 h-9 flex-row items-center gap-2 rounded-full border border-border bg-sheet px-3.5"
-            style={{ top: insets.top + PILL_ROW_OFFSET }}
+          {/* Floats in the top row between the chat's corner controls, like a title pill. */}
+          <View
+            pointerEvents="box-none"
+            className="absolute inset-x-0 z-20 items-center"
+            style={{ top: insets.top + 8 }}
           >
-            <AppGlyph icon={findIcon(baseUrl)} size={14} />
-            <Text className="text-xs font-t3-bold text-foreground">Showing {companion.name}</Text>
-            <SymbolView
-              name="chevron.down"
-              size={12}
-              tintColorClassName="accent-icon"
-              type="monochrome"
-            />
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${companion.name}`}
+              onPress={() => setCompanionMode(key, "app")}
+              className="h-11 max-w-[60%] flex-row items-center gap-2 rounded-full border border-border bg-sheet px-3.5"
+            >
+              <AppGlyph icon={findIcon(baseUrl)} size={14} />
+              <Text className="text-xs font-t3-bold text-foreground" numberOfLines={1}>
+                Showing {companion.name}
+              </Text>
+              <SymbolView
+                name="chevron.down"
+                size={12}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+              />
+            </Pressable>
+          </View>
         </PagerChatOverlay>
       ) : null}
-      <Animated.View
+      <View
         pointerEvents={chatShowing ? "none" : "auto"}
-        className="absolute inset-x-0 top-0 z-10 bg-sheet-solid"
-        style={[{ bottom: props.bottomReserve }, pageStyle]}
+        className="absolute z-10"
+        style={{
+          // The app's own top bar sits right under the safe area; the shell draws no header.
+          top: insets.top,
+          // Beside the chat the app runs the full height; alone, it stops above the chat bar.
+          bottom: split ? insets.bottom : Math.max(insets.bottom, props.bottomReserve),
+          left: split?.appLeft ?? 0,
+          right: split ? undefined : 0,
+          width: split?.appWidth,
+        }}
       >
         <View
-          className="border-b border-border"
-          style={{ paddingTop: insets.top, height: insets.top + HEADER_HEIGHT }}
-        >
-          <View className="h-11 flex-row items-center gap-1 px-2">
-            <HeaderButton
-              label="Back to apps"
-              symbol="chevron.left"
-              onPress={() => onBackRef.current()}
-            />
-            <AppGlyph icon={findIcon(baseUrl)} size={18} />
-            <Text className="flex-1 text-base font-t3-bold text-foreground" numberOfLines={1}>
-              {companion.name}
-            </Text>
-            <HeaderButton
-              label="Reload"
-              symbol="arrow.clockwise"
-              onPress={() => showCompanion(key, companion, { reload: true })}
-            />
-            <HeaderButton
-              label="Chat"
-              symbol="bubble.left"
-              onPress={() => leave(() => setCompanionMode(key, "chat"))}
-            />
-          </View>
-        </View>
-        <View
           ref={bodyRef}
-          className="flex-1"
-          onLayout={() => measureBody(bodyRef, windowHeight)}
+          pointerEvents="none"
+          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
+          onLayout={() => measureBody(bodyRef, windowHeight, window.width)}
         />
-      </Animated.View>
+        <Animated.View className="flex-1 bg-sheet-solid" style={pageStyle} />
+      </View>
     </>
   );
 }
 
-const measureBody = (body: RefObject<ViewInstance | null>, windowHeight: number) =>
-  body.current?.measureInWindow((_x, y, _width, h) => {
-    if (h > 0) setSurfaceFrame({ top: y, bottom: Math.max(0, windowHeight - y - h) });
+const measureBody = (
+  body: RefObject<ViewInstance | null>,
+  windowHeight: number,
+  windowWidth: number,
+) =>
+  body.current?.measureInWindow((x, y, width, h) => {
+    if (h > 0 && width > 0 && x >= 0 && x < windowWidth && y < windowHeight)
+      setSurfaceFrame({
+        top: y,
+        bottom: Math.max(0, windowHeight - y - h),
+        left: x,
+        right: Math.max(0, windowWidth - x - width),
+      });
   });
 
 const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
-
-function HeaderButton(props: {
-  readonly label: string;
-  readonly symbol: "arrow.clockwise" | "bubble.left" | "chevron.left";
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={props.label}
-      hitSlop={6}
-      onPress={props.onPress}
-      className="size-10 items-center justify-center rounded-full"
-    >
-      <SymbolView
-        name={props.symbol}
-        size={14}
-        tintColorClassName="accent-icon"
-        type="monochrome"
-      />
-    </Pressable>
-  );
-}
 
 function AppPicker(props: { readonly companionKey: string; readonly top: number }) {
   const [open, setOpen] = useState(false);
