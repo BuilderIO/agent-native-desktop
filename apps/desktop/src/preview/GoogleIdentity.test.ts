@@ -70,6 +70,7 @@ function navigationFixture(origin: string) {
           handler = listener;
         },
         onBeforeSendHeaders: vi.fn(),
+        onHeadersReceived: vi.fn(),
       },
       storagePath: null,
       setPermissionRequestHandler: vi.fn(),
