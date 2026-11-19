@@ -167,6 +167,15 @@ summaries that retain routing identifiers, methods, status, and error fields. Tr
 before redaction and serialization, so logging a large response does not require several full
 copies. These limits apply to diagnostics; provider event handling is unchanged.
 
+`T3CODE_TOOL_TIMING=true` logs `tool_timing.call` and `tool_timing.turn` records for Claude tool
+calls, keyed by opaque ids with no command text, output, or paths
+([`ToolDeliveryTiming`](../../apps/server/src/orchestration-v2/ToolDeliveryTiming.ts)). Stamps are
+monotonic readings of when this server observed a boundary, not when a process started or exited.
+A phase the runner never exposes, such as execution of a foreground `Read`, is `unavailable`; never
+fill it from call-to-result, which also contains model, CLI, and queue time. Only `host` phases are
+time this server held a call, and `unattributedIdle` is not host time. Delivery stops at the
+server's hand-off to a subscription, not client receipt or paint.
+
 Codex resumes with metadata-only reads when it needs a thread's identity and update time. Its
 initialization capabilities opt out of `turn/diff/updated`: T3 derives diffs from checkpoints.
 The logger filters those notifications before traversal when an older provider still sends them.

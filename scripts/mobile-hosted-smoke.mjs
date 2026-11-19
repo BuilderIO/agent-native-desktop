@@ -10,6 +10,8 @@ import { evaluate as inspect } from "./mobile-e2e/hosted-inspector.mjs";
 const { values } = NodeUtil.parseArgs({
   options: {
     metro: { type: "string", default: "http://127.0.0.1:8091" },
+    "device-name": { type: "string", default: "iPhone Duo" },
+    poses: { type: "string", default: "closed,half_open,open,portrait" },
     session: { type: "string", default: "duo-smoke" },
     "state-dir": { type: "string" },
     output: { type: "string" },
@@ -28,11 +30,16 @@ const flags = [
   NodePath.resolve(values["state-dir"]),
   "--json",
 ];
-const evaluate = (expression) => inspect(expression, { metro: values.metro });
+const evaluate = (expression) =>
+  inspect(expression, { metro: values.metro, deviceName: values["device-name"] });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const module = (name) =>
   `__r(Array.from(__r.getModules()).find(([,m])=>m.verboseName===${JSON.stringify(name)})[0])`;
 const surface = module("src/features/workspace-apps/appViewSurface.ts");
+const poses = values.poses.split(",").filter(Boolean);
+if (poses.some((pose) => !["closed", "half_open", "open", "portrait"].includes(pose)))
+  throw Error("--poses takes closed, half_open, open and portrait");
+const expectedScreens = poses.length * 10;
 const results = [];
 let checkerError = false;
 async function device(...commands) {
@@ -56,15 +63,14 @@ async function device(...commands) {
 const snapshot = () => device("snapshot", "--force-full");
 async function tap(label, tab = false) {
   const s = await snapshot();
-  const target = s.nodes
-    .filter(
-      (n) =>
-        n.label === label &&
-        n.type === "Button" &&
-        n.hittable !== false &&
-        (!tab || n.rect?.y > s.viewport.height * 0.5),
-    )
-    .sort((a, b) => b.rect.y - a.rect.y)[0];
+  const candidates = s.nodes.filter(
+    (n) => n.label === label && n.type === "Button" && n.hittable !== false && n.rect,
+  );
+  // Tabs sit in the bottom row, or on the chat column's top rail beside a full-height app.
+  const bottom = candidates.filter((n) => n.rect.y > s.viewport.height * 0.5);
+  const target = (tab && bottom.length ? bottom : candidates).sort(
+    (a, b) => b.rect.y - a.rect.y,
+  )[0];
   if (!target) throw Error("No native navigation control: " + label);
   // Native tab accessibility activation can select the previous item; tap its observed frame.
   await device(
@@ -75,9 +81,14 @@ async function tap(label, tab = false) {
   );
 }
 async function grid() {
-  const s = await snapshot();
-  if (s.nodes.some((n) => n.label === "Back to apps")) await tap("Back to apps");
-  else await tap("Apps", true);
+  // A tap that lands while a screen is still settling can be dropped; confirm the grid opened.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const s = await snapshot();
+    if (s.nodes.some((n) => n.label === "Open Mail" && n.hittable !== false)) return;
+    if (s.nodes.some((n) => n.label === "Back to apps")) await tap("Back to apps");
+    else await tap("Apps", true);
+    await sleep(500);
+  }
 }
 const pageExpression = (baseUrl) => `(async()=>{
   const r=await fetch(${JSON.stringify(new URL(baseUrl).pathname + "/_agent-native/auth/session")});
@@ -97,12 +108,16 @@ const pageExpression = (baseUrl) => `(async()=>{
   const text=document.body.innerText;
   return {identity,width:innerWidth,height:innerHeight,textLength:text.trim().length,controls:document.querySelectorAll('button,a,input,[role="button"]').length,loadError:/couldn.t be loaded|failed to load|could not load|could not be fully loaded|error loading/i.test(text),login:/Sign in with Google|Sign in to continue/.test(text),overlaps};
 })()`;
+const metrics = module("src/native/native-layout-metrics.tsx");
 async function capture(pose, screen, kind, page, issue) {
   const s = await snapshot();
   await device("screenshot", NodePath.resolve(out, `${pose}-${screen}.png`));
-  const checks = hostedWorkspaceChecks(s, { kind, page });
+  const safeTop = await evaluate(`${metrics}.currentNativeLayoutMetrics()?.safeArea.top`).catch(
+    () => undefined,
+  );
+  const checks = hostedWorkspaceChecks(s, { kind, page, safeTop });
   if (issue) checks.push({ name: "native app navigation", pass: false, detail: issue });
-  const record = { pose, screen, viewport: s.viewport, page, checks };
+  const record = { pose, screen, viewport: s.viewport, safeTop, page, checks };
   NodeFS.writeFileSync(
     NodePath.resolve(out, `${pose}-${screen}.json`),
     JSON.stringify({ ...record, nodes: s.nodes }, null, 2),
@@ -126,7 +141,7 @@ try {
     catalog.find((a) => a.app === id),
   );
   if (apps.some((a) => !a)) throw Error("Six-app catalog incomplete");
-  for (const pose of ["closed", "half_open", "open", "portrait"]) {
+  for (const pose of poses) {
     const fold = pose === "half_open" ? "half-open" : pose === "closed" ? "closed" : "open";
     try {
       await device("fold", fold);
@@ -224,12 +239,12 @@ try {
         account: "qa-fleet@builder.io",
         checkerError,
         failed: failed.length,
-        expectedScreens: 40,
+        expectedScreens,
         results,
       },
       null,
       2,
     ),
   );
-  process.exitCode = checkerError ? 2 : failed.length || results.length !== 40 ? 1 : 0;
+  process.exitCode = checkerError ? 2 : failed.length || results.length !== expectedScreens ? 1 : 0;
 }

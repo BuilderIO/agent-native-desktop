@@ -76,6 +76,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Logger from "effect/Logger";
+import * as ToolDeliveryTiming from "../ToolDeliveryTiming.ts";
 import { Tool } from "effect/ai";
 import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeCompaction";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -13719,6 +13721,403 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  describe("tool delivery timing", () => {
+    const SECRET_COMMAND = "echo SECRET_COMMAND_TEXT /home/someone/private";
+    const SECRET_OUTPUT = "SECRET_TOOL_OUTPUT";
+
+    const captureTiming = () => {
+      const records: Array<{ readonly name: string; readonly data: Record<string, unknown> }> = [];
+      const logger = Logger.make(({ message }) => {
+        const [name, data] = Array.isArray(message) ? message : [message];
+        if (typeof name === "string" && name.startsWith("tool_timing.")) {
+          records.push({ name, data: (data ?? {}) as Record<string, unknown> });
+        }
+      });
+      return {
+        records,
+        layer: Layer.mergeAll(
+          ToolDeliveryTiming.layerEnabled,
+          Logger.layer([logger], { mergeWithExisting: false }),
+        ),
+      };
+    };
+    const turnRecord = (records: ReturnType<typeof captureTiming>["records"]) =>
+      records.find((record) => record.name === "tool_timing.turn")!.data as unknown as {
+        readonly calls: number;
+        readonly openCalls: number;
+        readonly runningTasks: number;
+        readonly toolCalls: Record<string, number>;
+        readonly taskExecution: Record<string, number>;
+        readonly provenHostMs: Record<string, number>;
+        readonly unavailableHostPhases: Record<string, number>;
+        readonly slowest: ReadonlyArray<Record<string, unknown>>;
+      };
+    const assistantToolUses = (
+      uuid: string,
+      uses: ReadonlyArray<{ id: string; name: string; input: unknown }>,
+    ) =>
+      claudeSdkFrame({
+        type: "assistant",
+        message: {
+          model: "claude-sonnet-4-6",
+          id: `msg_${uuid}`,
+          type: "message",
+          role: "assistant",
+          content: uses.map((use) => ({ type: "tool_use", ...use })),
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+        parent_tool_use_id: null,
+        uuid,
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const toolResult = (uuid: string, toolUseId: string, content: string) =>
+      claudeSdkFrame({
+        type: "user",
+        message: {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: toolUseId, content }],
+        },
+        parent_tool_use_id: null,
+        uuid,
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const taskStarted = (uuid: string, taskId: string, toolUseId: string, backgrounded: boolean) =>
+      claudeSdkFrame({
+        type: "system",
+        subtype: "task_started",
+        task_id: taskId,
+        tool_use_id: toolUseId,
+        description: SECRET_COMMAND,
+        is_backgrounded: backgrounded,
+        task_type: "local_bash",
+        uuid,
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const taskNotification = (
+      uuid: string,
+      taskId: string,
+      toolUseId: string,
+      status: "completed" | "failed",
+      durationMs: number,
+    ) =>
+      claudeSdkFrame({
+        type: "system",
+        subtype: "task_notification",
+        task_id: taskId,
+        tool_use_id: toolUseId,
+        status,
+        output_file: `/tmp/claude-replay/tasks/${taskId}.output`,
+        summary: `Background command "${taskId}" ${status}`,
+        usage: { total_tokens: 0, tool_uses: 0, duration_ms: durationMs },
+        uuid,
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const startedTurn = Effect.fnUntraced(function* (
+      harness: Effect.Success<typeof makeWakeHarness>,
+      attempt: string,
+    ) {
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make(attempt),
+          text: "Work.",
+          attachments: [],
+        }),
+      );
+    });
+    const layers = Layer.mergeAll(
+      IdAllocator.layer,
+      McpProviderSessions.layer,
+      NodeServices.layer,
+      NodeCrypto.layer,
+    );
+
+    // Replay of the measured shape: a trivial read finished 5 s after a 46 s tool it ran beside.
+    it.effect("attributes a trivial read's wait to overlap, not to the host", () => {
+      const capture = captureTiming();
+      return Effect.gen(function* () {
+        const timing = yield* ToolDeliveryTiming.ToolDeliveryTiming;
+        const harness = yield* makeWakeHarness;
+        yield* startedTurn(harness, "attempt-tool-timing-overlap");
+        yield* harness.offerAndWait(
+          assistantToolUses("00000000-0000-4000-8000-000000000b01", [
+            { id: "toolu_trivial_read", name: "Read", input: { file_path: "/home/someone/a.ts" } },
+            { id: "toolu_delayed_bash", name: "Bash", input: { command: SECRET_COMMAND } },
+          ]),
+        );
+        yield* harness.offerAndWait(
+          taskStarted(
+            "00000000-0000-4000-8000-000000000b02",
+            "task-delayed",
+            "toolu_delayed_bash",
+            false,
+          ),
+        );
+        yield* TestClock.adjust("46 seconds");
+        yield* harness.offerAndWait(
+          toolResult("00000000-0000-4000-8000-000000000b03", "toolu_delayed_bash", SECRET_OUTPUT),
+        );
+        yield* TestClock.adjust("5 seconds");
+        yield* harness.offerAndWait(
+          toolResult("00000000-0000-4000-8000-000000000b04", "toolu_trivial_read", SECRET_OUTPUT),
+        );
+        yield* harness.offerAndWait(
+          makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000b05", result: "Done." }),
+        );
+        yield* harness.awaitTerminal(1);
+        yield* timing.reportTurn(String(harness.terminalEvents()[0]!.providerTurnId));
+
+        const turn = turnRecord(capture.records);
+        assert.equal(turn.calls, 2);
+        assert.equal(turn.openCalls, 0);
+        assert.deepStrictEqual(turn.toolCalls, {
+          intervals: 2,
+          unionMs: 51_000,
+          sumMs: 97_000,
+          overlapMs: 46_000,
+          soloMs: 5_000,
+          multiMs: 46_000,
+          peak: 2,
+        });
+        const read = turn.slowest.find((call) => call.callToResultMs === 51_000);
+        assert.deepStrictEqual(
+          [read?.kind, read?.exclusiveMs, read?.overlappedMs, read?.hostMs],
+          ["dynamic_tool", 5_000, 46_000, 0],
+        );
+        // Receipt and handling were both observed, so zero host time is measured, not assumed.
+        assert.equal(turn.provenHostMs.total, 0);
+        // Nothing downstream of the adapter exists in this harness: unknown, never zero.
+        assert.equal(turn.unavailableHostPhases.queue, 2);
+        assert.equal(turn.unavailableHostPhases.commit, 2);
+        assert.equal(turn.unavailableHostPhases.stream, 2);
+
+        const bash = capture.records.find(
+          (record) => record.name === "tool_timing.call" && record.data.taskBacked === true,
+        )!.data as { readonly runner: Record<string, { readonly status: string }> };
+        assert.equal(bash.runner.execution?.status, "unavailable");
+
+        const serialized = JSON.stringify(capture.records);
+        for (const secret of [
+          SECRET_COMMAND,
+          "SECRET_COMMAND_TEXT",
+          SECRET_OUTPUT,
+          "/home/someone",
+        ]) {
+          assert.notInclude(serialized, secret);
+        }
+      }).pipe(Effect.provide(Layer.mergeAll(layers, capture.layer)));
+    });
+
+    // A handler that awaits the CLI (here a stalled MCP status request) holds every later frame.
+    it.effect("attributes a stalled message handler to host ingest and the sibling it held", () => {
+      const capture = captureTiming();
+      return Effect.gen(function* () {
+        const timing = yield* ToolDeliveryTiming.ToolDeliveryTiming;
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.sleep("19 seconds").pipe(Effect.as([])),
+            readMcpResource: () => Effect.die("unexpected MCP resource read"),
+            callMcpTool: () => Effect.die("unexpected MCP tool call"),
+          },
+        });
+        yield* startedTurn(harness, "attempt-tool-timing-stalled-handler");
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: "system",
+            subtype: "init",
+            capabilities: [
+              "mcp_tool_ui_meta_v1",
+              "mcp_read_resource_v1",
+              "mcp_call_result_not_for_model_v1",
+            ],
+            uuid: "00000000-0000-4000-8000-000000000d00",
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+        );
+        yield* harness.offerAndWait(
+          assistantToolUses("00000000-0000-4000-8000-000000000d01", [
+            { id: "toolu_mcp_browser", name: "mcp__browser__observe", input: {} },
+            { id: "toolu_quick_read", name: "Read", input: { file_path: "a.ts" } },
+          ]),
+        );
+        // Both results are already queued when the first handler starts awaiting the CLI.
+        for (const frame of [
+          toolResult("00000000-0000-4000-8000-000000000d02", "toolu_mcp_browser", "page"),
+          toolResult("00000000-0000-4000-8000-000000000d03", "toolu_quick_read", "file"),
+          makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000d04", result: "Done." }),
+        ]) {
+          yield* Queue.offer(harness.sdkMessages, frame);
+        }
+        yield* TestClock.adjust("19 seconds");
+        yield* harness.awaitTerminal(1);
+        yield* timing.reportTurn(String(harness.terminalEvents()[0]!.providerTurnId));
+
+        const calls = capture.records
+          .filter((record) => record.name === "tool_timing.call")
+          .map(
+            (record) =>
+              record.data as {
+                readonly key: string;
+                readonly host: Record<string, { readonly ms?: number }>;
+                readonly heldBehindHandlerMs: number | null;
+              },
+          );
+        const browser = calls.find((call) => call.key.endsWith("toolu_mcp_browser"))!;
+        const read = calls.find((call) => call.key.endsWith("toolu_quick_read"))!;
+        assert.equal(browser.host.ingest?.ms, 19_000);
+        assert.equal(read.host.ingest?.ms, 0);
+        assert.equal(read.heldBehindHandlerMs, 19_000);
+        assert.equal(turnRecord(capture.records).provenHostMs.ingest, 19_000);
+      }).pipe(Effect.provide(Layer.mergeAll(layers, capture.layer)));
+    });
+
+    it.effect(
+      "keeps independent background tasks running past the parent turn and delivers each outcome",
+      () => {
+        const capture = captureTiming();
+        return Effect.gen(function* () {
+          const timing = yield* ToolDeliveryTiming.ToolDeliveryTiming;
+          let closes = 0;
+          const stopped: Array<string> = [];
+          const harness = yield* makeWakeHarnessWithOptions({
+            close: (sdkMessages) =>
+              Effect.sync(() => {
+                closes++;
+              }).pipe(Effect.andThen(Queue.shutdown(sdkMessages))),
+            stopTask: (taskId) =>
+              Effect.sync(() => {
+                stopped.push(taskId);
+              }),
+          });
+          yield* startedTurn(harness, "attempt-tool-timing-background");
+          const ids = ["one", "two", "three"] as const;
+          yield* harness.offerAndWait(
+            assistantToolUses(
+              "00000000-0000-4000-8000-000000000c01",
+              ids.map((id) => ({
+                id: `toolu_bg_${id}`,
+                name: "Bash",
+                input: { command: SECRET_COMMAND, run_in_background: true },
+              })),
+            ),
+          );
+          for (const [index, id] of ids.entries()) {
+            yield* harness.offerAndWait(
+              taskStarted(
+                `00000000-0000-4000-8000-000000000c1${index}`,
+                `task-${id}`,
+                `toolu_bg_${id}`,
+                true,
+              ),
+            );
+            yield* harness.offerAndWait(
+              toolResult(
+                `00000000-0000-4000-8000-000000000c2${index}`,
+                `toolu_bg_${id}`,
+                "Command running in background",
+              ),
+            );
+          }
+          yield* harness.offerAndWait(
+            makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000c30", result: "Launched." }),
+          );
+          yield* harness.awaitTerminal(1);
+          assert.equal(harness.terminalEvents()[0]?.status, "completed");
+          assert.equal(
+            closes,
+            0,
+            "the parent turn ending must not close the CLI that owns the tasks",
+          );
+          assert.deepStrictEqual(stopped, []);
+          assert.deepStrictEqual(
+            providerThreadRosterEvents(harness.events)
+              .at(-1)
+              ?.providerThread.pendingBackgroundTasks?.map((task) => task.taskId)
+              .toSorted(),
+            ["task-one", "task-three", "task-two"],
+          );
+          assert.isTrue(yield* harness.hasPendingBackgroundWork);
+          yield* timing.reportTurn(String(harness.terminalEvents()[0]!.providerTurnId));
+          assert.equal(turnRecord(capture.records).runningTasks, 3);
+
+          // Tasks finish independently, one with a real failure, after the parent is idle.
+          yield* TestClock.adjust("30 seconds");
+          yield* harness.offerAndWait(
+            taskNotification(
+              "00000000-0000-4000-8000-000000000c40",
+              "task-two",
+              "toolu_bg_two",
+              "failed",
+              29_900,
+            ),
+          );
+          yield* harness.offerAndWait(
+            makeAssistantTextFrame({
+              uuid: "00000000-0000-4000-8000-000000000c50",
+              text: "task-two failed",
+            }),
+          );
+          assert.include(
+            harness.continuationRequests[0]?.detail ?? "",
+            'Background command "task-two" failed',
+          );
+          assert.deepStrictEqual(stopped, [], "a failed sibling must not stop the others");
+          assert.isTrue(yield* harness.hasPendingBackgroundWork);
+          assert.equal(closes, 0);
+
+          yield* TestClock.adjust("10 seconds");
+          yield* harness.offerAndWait(
+            taskNotification(
+              "00000000-0000-4000-8000-000000000c41",
+              "task-one",
+              "toolu_bg_one",
+              "completed",
+              39_900,
+            ),
+          );
+          yield* TestClock.adjust("50 seconds");
+          yield* harness.offerAndWait(
+            taskNotification(
+              "00000000-0000-4000-8000-000000000c42",
+              "task-three",
+              "toolu_bg_three",
+              "completed",
+              89_900,
+            ),
+          );
+          assert.deepStrictEqual(stopped, []);
+          assert.equal(closes, 0);
+
+          const ended = new Map(
+            capture.records
+              .filter((record) => record.name === "tool_timing.call")
+              .map((record) => {
+                const data = record.data as {
+                  readonly taskId: string;
+                  readonly final: boolean;
+                  readonly runner: { readonly execution: { readonly ms?: number } };
+                  readonly providerReported: {
+                    readonly taskDurationMs: number | null;
+                    readonly taskStatus: string | null;
+                  };
+                };
+                return [data.taskId, data] as const;
+              }),
+          );
+          assert.equal(ended.get("task-two")?.providerReported.taskStatus, "failed");
+          assert.equal(ended.get("task-two")?.runner.execution.ms, 30_000);
+          assert.equal(ended.get("task-two")?.providerReported.taskDurationMs, 29_900);
+          assert.equal(ended.get("task-one")?.runner.execution.ms, 40_000);
+          assert.equal(ended.get("task-three")?.runner.execution.ms, 90_000);
+          assert.isTrue([...ended.values()].every((call) => call.final));
+        }).pipe(Effect.provide(Layer.mergeAll(layers, capture.layer)));
+      },
+    );
+  });
   it.effect("lets the native SDK acknowledge Stop before closing its own query", () =>
     Effect.gen(function* () {
       let closes = 0;
@@ -24659,6 +25058,63 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           harness.events.some(
             (event) => event.type === "message.updated" && event.message.role === "assistant",
           ),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
+    it.effect("drops a goal the CLI clears after an unrecoverable error", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        const condition = "all tests pass";
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: {
+              ...harness.providerThread,
+              goal: { objective: condition, status: "active", checks: 1 },
+            },
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("goal-error-clear-attempt"),
+            text: "Continue.",
+            attachments: [],
+          }),
+        );
+        yield* Queue.offerAll(harness.sdkMessages, [
+          makeAssistantErrorFrame({
+            uuid: "goal-error-clear-api-error",
+            error: "invalid_request",
+            text: "Prompt is too long",
+          }),
+          claudeSdkFrame({
+            type: "system",
+            subtype: "informational",
+            content: `Goal cleared after an unrecoverable error (context limit reached): "${condition}". Run /goal again to continue.`,
+            level: "warning",
+            session_id: WAKE_NATIVE_SESSION,
+            uuid: "goal-error-clear-notice",
+          }),
+          makeResultFrame({
+            uuid: "goal-error-clear-result",
+            result: "Prompt is too long",
+            isError: true,
+            terminalReason: "prompt_too_long",
+          }),
+        ]);
+        const terminal = yield* Queue.take(harness.terminalReceipts);
+        assert.equal(terminal.status, "failed");
+        assert.isNull(
+          harness.events.findLast((event) => event.type === "provider_thread.updated")
+            ?.providerThread.goal,
         );
       }).pipe(
         Effect.scoped,
