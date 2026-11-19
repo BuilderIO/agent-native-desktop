@@ -65,6 +65,7 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ToolDeliveryTiming from "./ToolDeliveryTiming.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
@@ -433,6 +434,7 @@ export const layerWithOptions = (
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
+      const toolTiming = yield* ToolDeliveryTiming.ToolDeliveryTiming;
       const promptSuggestionStore = yield* SubscriptionRef.make<
         ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>
       >(new Map());
@@ -2783,7 +2785,17 @@ export const layerWithOptions = (
         let stoppedByProvider = false;
         let lastSessionStatus = entry.runtime.providerSession.status;
         const retryStalls = makeRetryStallWatch(entry);
-        return entry.runtime.events.pipe(
+        const events = toolTiming.enabled
+          ? entry.runtime.events.pipe(
+              Stream.tap((nativeEvent) =>
+                nativeEvent.type === "turn_item.updated" &&
+                !isOrchestrationV2WorkActive(nativeEvent.turnItem.status)
+                  ? toolTiming.mark(String(nativeEvent.turnItem.id), "dequeued")
+                  : Effect.void,
+              ),
+            )
+          : entry.runtime.events;
+        return events.pipe(
           Stream.runForEach((nativeEvent) => {
             if (shutdownSignal.received) return Effect.void;
             // Live output bypasses persistence and subscribers so floods cannot delay domain events.
@@ -2904,6 +2916,12 @@ export const layerWithOptions = (
                   yield* publishToSubscribers(entry.eventSubscribers, { type: "event", event });
                   yield* releaseLiveOutput;
                 }),
+              ),
+              // Items before the terminal are already ingested, so the report sees their commit stamps.
+              Effect.andThen(
+                event.type === "turn.terminal"
+                  ? toolTiming.reportTurn(String(event.providerTurnId))
+                  : Effect.void,
               ),
             );
           }),

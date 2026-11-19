@@ -7,6 +7,12 @@ import {
 } from "@t3tools/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
+import { claudeToolTimingStamps } from "./ClaudeToolTiming.ts";
+import {
+  ToolDeliveryTiming,
+  type ToolTimingFacts,
+  type ToolTimingPhase,
+} from "../ToolDeliveryTiming.ts";
 import {
   dynamicToolTitle,
   formatReadToolLabel,
@@ -926,6 +932,8 @@ const CLAUDE_MCP_APP_CAPABILITIES = [
 ] as const;
 // Captured inline, unlike Codex's shared app-server: a slow read delays only this session's stream, and only this long.
 const CLAUDE_MCP_APP_CAPTURE_TIMEOUT = "20 seconds";
+// Pulling an already-buffered SDK frame takes microseconds; a longer wait means the CLI had nothing to send.
+const SDK_PULL_IDLE_NS = 5_000_000n;
 
 function claudeSupportsMcpApps(capabilities: ReadonlySet<string>): boolean {
   return CLAUDE_MCP_APP_CAPABILITIES.every((capability) => capabilities.has(capability));
@@ -5822,6 +5830,89 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
           });
         const sdkMessageLock = yield* Semaphore.make(1);
+        const toolTiming = yield* ToolDeliveryTiming;
+        // The turn item id is what the commit and stream stages see, so one key spans every stage.
+        const toolTimingKey = (nativeItemId: string) =>
+          String(
+            idAllocator.derive.turnItemFromProviderItem({
+              driver: CLAUDE_PROVIDER,
+              nativeItemId,
+            }),
+          );
+        const markToolTiming = (
+          nativeItemId: string,
+          phase: ToolTimingPhase | null,
+          facts?: ToolTimingFacts,
+        ) =>
+          toolTiming.enabled
+            ? toolTiming.mark(
+                toolTimingKey(nativeItemId),
+                phase,
+                facts === undefined ? undefined : { facts },
+              )
+            : Effect.void;
+        let lastSdkHandler: { readonly endedNs: bigint; readonly ms: number } | undefined;
+        // The SDK buffers frames before this loop pulls them, so a result is only provably not held
+        // when the loop sat idle before pulling it; otherwise the previous handler may have held it.
+        const withSdkMessageLock = Effect.fnUntraced(function* <A, E, R>(
+          message: SDKMessage,
+          handle: Effect.Effect<A, E, R>,
+        ) {
+          if (!toolTiming.enabled) return yield* sdkMessageLock.withPermits(1)(handle);
+          const receivedNs = yield* toolTiming.now;
+          const heldBehindHandlerMs =
+            lastSdkHandler === undefined
+              ? undefined
+              : receivedNs - lastSdkHandler.endedNs > SDK_PULL_IDLE_NS
+                ? 0
+                : lastSdkHandler.ms;
+          const stamps = claudeToolTimingStamps(
+            message,
+            (toolName) => classifyClaudeNativeTool(toolName).itemType,
+          );
+          const turn = yield* Ref.get(activeTurn);
+          for (const stamp of stamps) {
+            yield* toolTiming.mark(toolTimingKey(stamp.nativeItemId), stamp.phase, {
+              atNs: receivedNs,
+              facts: {
+                ...(turn === null
+                  ? {}
+                  : {
+                      threadId: String(turn.input.threadId),
+                      turnId: String(turn.providerTurnId),
+                    }),
+                ...stamp.facts,
+                ...(stamp.phase === "result_received" && heldBehindHandlerMs !== undefined
+                  ? { heldBehindHandlerMs }
+                  : {}),
+              },
+            });
+          }
+          return yield* sdkMessageLock.withPermits(1)(
+            Effect.gen(function* () {
+              const handlingNs = yield* toolTiming.now;
+              for (const stamp of stamps) {
+                if (stamp.phase === "result_received") {
+                  yield* toolTiming.mark(toolTimingKey(stamp.nativeItemId), "result_handling", {
+                    atNs: handlingNs,
+                  });
+                }
+              }
+              return yield* handle.pipe(
+                Effect.ensuring(
+                  Effect.flatMap(toolTiming.now, (endNs) =>
+                    Effect.sync(() => {
+                      lastSdkHandler = {
+                        endedNs: endNs,
+                        ms: Number((endNs - handlingNs) / 1_000n) / 1000,
+                      };
+                    }),
+                  ),
+                ),
+              );
+            }),
+          );
+        });
         // Members can finish after the launching turn; retain state to emit each transition once.
         const workflowMemberStates = yield* Ref.make(
           new Map<
@@ -8721,6 +8812,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }),
           );
           input.registry.delete(toolCall.nativeItemId);
+          yield* markToolTiming(toolCall.nativeItemId, "settle_emitted");
         });
 
         const emitSubagentThinking = Effect.fnUntraced(function* (
@@ -12233,6 +12325,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ],
               { concurrency: 1 },
             );
+            yield* markToolTiming(nativeRequestId, "user_prompted");
             const resolvedAnswers = yield* awaitClaudeUserInputAnswers(
               answers,
               callbackOptions.signal,
@@ -12374,6 +12467,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             { concurrency: 1 },
           );
 
+          yield* markToolTiming(nativeRequestId, "user_prompted");
           const resolvedDecision = yield* awaitClaudeApprovalDecision(
             decision,
             callbackOptions.signal,
@@ -12400,8 +12494,30 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
         });
 
+        // The CLI waits on this callback before running the tool, so its time is host time.
+        const timedCanUseToolEffect = Effect.fnUntraced(function* (
+          toolName: Parameters<CanUseTool>[0],
+          toolInput: Parameters<CanUseTool>[1],
+          callbackOptions: Parameters<CanUseTool>[2],
+        ) {
+          const turn = yield* Ref.get(activeTurn);
+          yield* markToolTiming(callbackOptions.toolUseID, "callback_entered", {
+            kind: classifyClaudeNativeTool(toolName).itemType,
+            ...(turn === null
+              ? {}
+              : { threadId: String(turn.input.threadId), turnId: String(turn.providerTurnId) }),
+          });
+          const result = yield* canUseToolEffect(toolName, toolInput, callbackOptions);
+          yield* markToolTiming(callbackOptions.toolUseID, "callback_returned");
+          return result;
+        });
+
         const canUseTool: CanUseTool = (toolName, toolInput, callbackOptions) =>
-          runPromise(canUseToolEffect(toolName, toolInput, callbackOptions));
+          runPromise(
+            toolTiming.enabled
+              ? timedCanUseToolEffect(toolName, toolInput, callbackOptions)
+              : canUseToolEffect(toolName, toolInput, callbackOptions),
+          );
 
         const onElicitationEffect = Effect.fn("ClaudeAdapterV2.onElicitation")(function* (
           request: ElicitationRequest,
@@ -12978,7 +13094,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
           yield* querySession.messages.pipe(
             Stream.runForEach((message) =>
-              sdkMessageLock.withPermits(1)(
+              withSdkMessageLock(
+                message,
                 Effect.suspend(() => {
                   let firstInit = false;
                   if (
@@ -13099,6 +13216,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               nativeTurnId,
             });
             const providerTurnOrdinal = turnInput.providerTurnOrdinal;
+            yield* toolTiming.beginTurn(String(providerTurnId));
             const currentTurn = yield* Ref.get(activeTurn);
             if (currentTurn !== null) {
               return yield* new ProviderAdapter.ProviderAdapterProtocolError({
