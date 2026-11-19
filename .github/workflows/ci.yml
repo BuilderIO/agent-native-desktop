@@ -124,6 +124,11 @@ jobs:
       # production hosts until 11/6, so they are scanned here as source, with the same guard and the same rules.
       - name: Check deploy configs for another project's hosts
         run: node scripts/brand-url-guard.mjs apps/web/vercel.ts apps/marketing/vercel.ts
+      - name: Check generated Linear GraphQL operations
+        run: vp run --filter @t3tools/issue-tracker-linear generate --check
+
+      - name: Check i18n catalogs
+        run: vp run i18n:check
 
       - name: Check
         run: vp check
@@ -301,7 +306,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Manifest changes run every package. Native module transforms can keep the
+    # mobile suite active past 20 minutes on this runner; retain the full suite.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -351,7 +358,7 @@ jobs:
         run: python3 -B .github/scripts/stage-preview-bundle.test.py
 
       - name: Test release checks
-        run: node --test .github/scripts/check-nightly-release.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/mobile-preview-comment.test.cjs .github/scripts/test-delta.test.cjs
+        run: node --test .github/scripts/check-nightly-release.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/mobile-preview-comment.test.cjs .github/scripts/mobile-ios-preview-record.test.cjs .github/scripts/test-delta.test.cjs
 
       - name: Finish installing browser secret helper build libraries
         timeout-minutes: 5
@@ -391,11 +398,11 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -454,8 +461,21 @@ jobs:
           ) > "$diagnostics" 2>&1 &
           monitor_pid=$!
           set +e
-          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
-          result=$?
+          log="$RUNNER_TEMP/web-test-output.log"
+          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$log"
+          result=${PIPESTATUS[0]}
+          # Chromium sometimes drops the Vitest browser connection with every test passing
+          # (vitest-dev/vitest#11968, investigated in #486). Rerun the shard up to twice for
+          # exactly that signature; any failed test or file still fails the job.
+          for rerun in 1 2; do
+            if [ "$result" -eq 0 ] || ! grep -q VITEST_BROWSER_CONNECTION_CLOSED "$log" \
+              || grep -qE '(Tests|Test Files) +.*[0-9]+ failed' "$log"; then
+              break
+            fi
+            echo "::warning::Browser connection dropped with no failed tests; rerunning shard ($rerun/2, #486)"
+            vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$log"
+            result=${PIPESTATUS[0]}
+          done
           kill "$monitor_pid" 2>/dev/null
           wait "$monitor_pid" 2>/dev/null
           if [ "$result" -ne 0 ]; then cat "$diagnostics"; fi

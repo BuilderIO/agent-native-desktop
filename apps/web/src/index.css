@@ -152,8 +152,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant dark {
     --appearance-contrast-target: white;
-    --app-scrollbar-thumb: rgb(255 255 255 / 8%);
-    --app-scrollbar-thumb-hover: rgb(255 255 255 / 12%);
+    /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #000; 35% renders as gray 89, just under. */
+    --app-scrollbar-thumb: rgb(255 255 255 / 36%);
+    --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
     --glass-blur: 16px;
     --glass-saturation: 1.08;
   }
@@ -224,7 +225,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     linear-gradient(
       to top,
       transparent 0 var(--chat-composer-attachment-overlap),
-      rgb(0 0 0 / 18%) var(--chat-composer-attachment-overlap),
+      var(--chat-composer-attached-seam, rgb(0 0 0 / 18%)) var(--chat-composer-attachment-overlap),
       transparent calc(var(--chat-composer-attachment-overlap) + 10px)
     );
   --color-zinc-25: oklch(99.2% 0 0);
@@ -664,7 +665,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 @utility live-activity-focus-aligned {
   width: calc(100% - var(--live-activity-focus-width) - var(--live-activity-focus-width));
-  margin-left: var(--live-activity-focus-width);
+  margin-inline-start: var(--live-activity-focus-width);
 }
 
 @property --assistant-citation-highlight-opacity {
@@ -2037,6 +2038,14 @@ code {
   list-style-type: decimal;
 }
 
+/* Spaces a user typed at the start of a line, which Markdown would otherwise drop. pre-wrap, not
+   pre, so an indent wider than the bubble wraps instead of pushing the line's text out of view.
+   Not selectable, so a selection, a drag or a copy carries the text as it did before. */
+.chat-markdown.user-message-markdown [data-leading-whitespace] {
+  white-space: pre-wrap;
+  user-select: none;
+}
+
 .chat-markdown li + li {
   margin-top: 0.25rem;
 }
@@ -2660,14 +2669,9 @@ code {
     background-color: var(--shell-app-surface);
   }
 
-  /* The app-pane header sits directly on the adopted surface (it has no fill of its own), so in the user's own mode its
-     text can end up dark-on-dark: measured on 0.2.307 in light mode with a dark app open, the title painted rgb(38 38 38)
-     over rgb(10 10 10) - 1.31:1. Edge reads the surface's polarity once (agent-native/shell/guestSurface.ts) and the
-     header follows it; only this row and its controls change, the rest of the shell keeps the user's mode. */
-  [data-guest-surface] [data-workspace-app-header] {
-    --foreground: var(--shell-app-on-surface, var(--foreground));
-    --muted-foreground: var(--shell-app-on-surface-muted, var(--muted-foreground));
-    border-color: var(--shell-app-hairline, var(--border));
+  [data-workspace-app-header] {
+    background-color: var(--app-chrome-background);
+    border-color: var(--border);
     color: var(--foreground);
   }
   [data-app-split-chat] {

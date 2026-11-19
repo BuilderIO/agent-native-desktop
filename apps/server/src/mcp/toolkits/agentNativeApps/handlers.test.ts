@@ -118,6 +118,8 @@ const run = <A, E>(
     readonly lostConnection?: (app: string) => boolean;
     readonly connectionReadError?: (app: string) => boolean;
     readonly onConnect?: () => void;
+    /** Runs the real connect's approval step: the handler's `openApproval` with a device page. */
+    readonly approveOnConnect?: boolean;
     readonly onPaneContext?: (context: unknown) => void;
     /** Answers one pane request itself (a tab claim, say); undefined keeps the default page. */
     readonly paneResponse?: (
@@ -147,8 +149,16 @@ const run = <A, E>(
           : Option.some({} as never),
       );
     },
-    connect: (entry) => {
+    connect: (entry, openApproval) => {
       appsOverrides.onConnect?.();
+      if (appsOverrides.approveOnConnect)
+        return openApproval(
+          `${calendar.url}/_agent-native/mcp/connect?user_code=ABCD-1234`,
+          entry.profileId,
+        ).pipe(
+          Effect.orElseSucceed(() => false),
+          Effect.as({ status: "connected", connection: {} } as never),
+        );
       return Effect.succeed(
         (appsOverrides.lostConnection?.(entry.app)
           ? {
@@ -288,13 +298,13 @@ describe("agent_native_app_open", () => {
     ),
   );
 
-  it.effect("refuses a caller that did not sign in from a thread", () =>
+  it.effect("does not offer the tool to a caller that did not sign in from a thread", () =>
     run(
       [],
       (call) =>
         Effect.gen(function* () {
-          const result = yield* call("agent_native_app_open", { app: "calendar" });
-          expect(result.isError).toBe(true);
+          const failure = yield* Effect.flip(call("agent_native_app_open", { app: "calendar" }));
+          expect(failure.message).toContain("agent_native_app_open");
         }),
       [],
       outsideThread,
@@ -593,18 +603,23 @@ describe("app tool discovery", () => {
           expect(read).toEqual(
             [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
           );
-          for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const miss = yield* call(
-              name,
-              name === "agent_native_tool_search"
-                ? { query: "archive absent" }
-                : { app: "calendar", query: "archive absent" },
-            );
-            expect(miss.isError).toBe(false);
-            const payload = miss.structuredContent as { tools?: unknown; results?: unknown };
-            expect(payload.tools ?? payload.results).toEqual([]);
-          }
-          expect(read).toHaveLength(20);
+          // A sentence ranks by overlap: one shared word still finds the tool.
+          const partial = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "please archive the absent thing for me",
+          });
+          expect((partial.structuredContent as { tools: { name: string }[] }).tools[0]?.name).toBe(
+            "archive-only",
+          );
+          read.length = 0;
+          const miss = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "zebra absent",
+          });
+          expect(miss.isError).toBe(false);
+          expect(text(miss)).toContain("found no match");
+          expect(text(miss)).toContain("archive-0");
+          expect(read).toEqual([]);
         }),
       [],
       undefined,
@@ -1034,13 +1049,14 @@ it.effect("delivers a write schema before execution and calls only after it was 
         const second = yield* call("agent_native_app_call", {
           app: "calendar",
           tool: "manage-event",
-          arguments: {},
+          arguments: { title: "QA review" },
         });
         expect(text(second)).toContain('"status":"ok"');
         expect(calls).toBe(1);
         expect(invocations.at(-1)?.input).toMatchObject({
           toolDone: "manage-event",
           app: "calendar",
+          expectedFields: { title: "QA review" },
         });
       }),
     [],
@@ -1069,6 +1085,103 @@ it.effect("delivers a write schema before execution and calls only after it was 
 
 const callResult = (result: McpSchema.CallToolResult) =>
   result.structuredContent as Record<string, unknown>;
+
+it.effect.each([
+  ...[undefined, "/drafts/{id}", "/draft/{id}", "/social"].map((show) => ({
+    show,
+    linked: "/drafts/d-1",
+  })),
+  { show: "/drafts?draftId=old", linked: "/drafts?draftId=d-1" },
+])(
+  "shows the receipt's object instead of a guessed or stale show route ($show)",
+  ({ show, linked }) => {
+    const social = {
+      ...calendar,
+      app: "social",
+      name: "Social",
+      url: "https://labs.agent-native.com/social",
+    };
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "social",
+              tool: "create-draft",
+              arguments: { posts: [{ text: "Hello" }] },
+              ...(show === undefined ? {} : { show }),
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(invocations.at(-1)?.input).toMatchObject({
+            path: linked,
+            toolDone: "create-draft",
+          });
+        }),
+      [],
+      undefined,
+      {
+        list: () => [social],
+        describe: () =>
+          Effect.succeed({
+            instructions: "Social",
+            tools: [{ name: "create-draft", description: "Create a draft" }],
+          }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: `create-draft completed for d-1.\n\n[Draft →](https://labs.agent-native.com/social${linked})`,
+            structured: { id: "d-1" },
+          }),
+      },
+    );
+  },
+);
+
+it.effect.each([undefined, "/design/{id}"])(
+  "reveals the generated Design screen from its structured receipt (show: %s)",
+  (show) => {
+    const design = { ...calendar, app: "design", name: "Design", url: "https://apps.test/design" };
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "design",
+              tool: "generate-design",
+              arguments: { designId: "coffee", files: [] },
+              ...(show === undefined ? {} : { show }),
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(invocations.at(-1)?.input).toMatchObject({
+            path: "https://apps.test/design/design/coffee?editorView=overview&screen=home&generation_attempt_id=attempt",
+            toolDone: "generate-design",
+          });
+        }),
+      [],
+      undefined,
+      {
+        list: () => [design],
+        describe: () => Effect.succeed({ instructions: "", tools: [{ name: "generate-design" }] }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "generate-design completed.",
+            structured: {
+              designId: "coffee",
+              renderable: true,
+              urlPath:
+                "/design/coffee?editorView=overview&screen=home&generation_attempt_id=attempt",
+              savedFiles: [{ id: "home", filename: "index.html", fileType: "html" }],
+            },
+          }),
+      },
+    );
+  },
+);
 
 it.effect.each([false, true])(
   "returns a write and its shown result together (no host: %s)",
@@ -1612,6 +1725,65 @@ describe("app navigate contract", () => {
       }),
   );
 
+  it.effect.each([true, false])(
+    "uses Mail's reply navigation when supported (%s), otherwise clicks",
+    (supported) => {
+      const entry = { ...calendar, app: "mail", url: "https://apps.test/mail" };
+      const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+      const calls: Array<unknown> = [];
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            yield* call("agent_native_app_open", {
+              app: "mail",
+              navigate: { threadId: "t1" },
+              click: "Reply",
+              type: "Review tomorrow.",
+            });
+            expect(calls).toEqual([
+              supported
+                ? { threadId: "t1", compose: "reply", body: "Review tomorrow." }
+                : { threadId: "t1" },
+            ]);
+            const panes = requests.filter(
+              (request) => (request.input as { operation?: string }).operation !== "claimTab",
+            );
+            expect(panes).toHaveLength(supported ? 1 : 2);
+            if (supported)
+              expect(panes.some((request) => "click" in (request.input as object))).toBe(false);
+            else
+              expect(panes.at(-1)?.input).toMatchObject({
+                click: "Reply",
+                type: "Review tomorrow.",
+              });
+          }),
+        requests,
+        undefined,
+        {
+          list: () => [entry],
+          describe: () =>
+            Effect.succeed({
+              instructions: "",
+              tools: [
+                {
+                  name: "navigate",
+                  inputSchema: {
+                    properties: { threadId: {}, ...(supported ? { compose: {}, body: {} } : {}) },
+                  },
+                },
+              ],
+            }),
+          call: (_tool, args) => {
+            calls.push(args);
+            return Effect.succeed({ isError: false, text: "Opening Mail." });
+          },
+          paneResponse: claimed,
+        },
+      );
+    },
+  );
+
   it.effect("checks navigate's returned path for direct calls and after writes", () =>
     Effect.forEach(["navigate", "manage-event"], (tool) => {
       const log: Array<string> = [];
@@ -1784,6 +1956,206 @@ describe("app navigate contract", () => {
     );
   });
 
+  it.effect("opens the returned Gmail draft instead of a guessed show route", () => {
+    const entry = { ...calendar, app: "mail", url: "https://apps.test/mail" };
+    const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "mail",
+              tool: "manage-gmail-draft",
+              arguments: { operation: "create", accountEmail: "qa@example.test" },
+              show: "/draft/{id}",
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(requests.at(-1)?.input).toMatchObject({
+            path: "/home?draftId=d1&compose=1&account=qa%40example.test",
+            toolDone: "manage-gmail-draft",
+          });
+        }),
+      requests,
+      undefined,
+      {
+        list: () => [entry],
+        describe: () =>
+          Effect.succeed({ instructions: "", tools: [{ name: "manage-gmail-draft" }] }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: '{"shown":true,"draft":{"id":"d1","threadId":"t1"}}\nBrowser tab: recent',
+          }),
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "claimTab"
+            ? { code: "claim_refused" }
+            : undefined,
+      },
+    );
+  });
+
+  it.effect("refreshes a known result page without a redundant remote navigate", () => {
+    const entry = { ...calendar, app: "tasks", url: "https://apps.test/tasks" };
+    const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+    const calls: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "tasks",
+            tool: "update-issue",
+            arguments: { issueId: "issue1", status: "done", estimate: 3 },
+            show: "/issue/issue1",
+          });
+          expect(calls).toEqual(["update-issue"]);
+          expect(requests).toHaveLength(1);
+          expect(requests[0]?.input).toMatchObject({
+            path: "/issue/issue1",
+            toolDone: "update-issue",
+            expectedFields: { status: "done", estimate: "3" },
+          });
+        }),
+      requests,
+      undefined,
+      {
+        list: () => [entry],
+        describe: () =>
+          Effect.succeed({
+            instructions: "",
+            tools: [
+              { name: "update-issue" },
+              { name: "navigate", inputSchema: { properties: { issueId: {} } } },
+            ],
+          }),
+        call: (tool) => {
+          calls.push(tool);
+          return Effect.succeed({ isError: false, text: "Task (issue1) is ready." });
+        },
+      },
+    );
+  });
+
+  it.effect("keeps a requested card selection when the receipt links only to its deck", () => {
+    const entry = { ...calendar, app: "slides", url: "https://apps.test/decks" };
+    const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "slides",
+            tool: "patch-card",
+            arguments: { id: "deck1", cardId: "s2" },
+            show: "/docs/deck1?card=s2",
+          });
+          expect(requests.at(-1)?.input).toMatchObject({
+            path: "/docs/deck1?card=s2",
+            toolDone: "patch-card",
+          });
+        }),
+      requests,
+      undefined,
+      {
+        list: () => [entry],
+        describe: () => Effect.succeed({ instructions: "", tools: [{ name: "patch-card" }] }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "Deck (deck1) is ready. https://apps.test/decks/docs/deck1",
+          }),
+      },
+    );
+  });
+
+  it.effect.each(["arguments", "receipt"])(
+    "selects the appended card from %s even when show names only its deck",
+    (source) => {
+      const entry = { ...calendar, app: "slides", url: "https://apps.test/decks" };
+      const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            yield* call("agent_native_app_call", {
+              app: "slides",
+              tool: "update-deck",
+              arguments: {
+                id: "deck1",
+                expectedRevision: 1,
+                ...(source === "arguments" ? { cards: [{ id: "s1" }, { id: "s6" }] } : {}),
+              },
+              show: "/docs/{id}",
+            });
+            expect(requests.at(-1)?.input).toMatchObject({
+              path: "/docs/deck1?card=s6",
+              toolDone: "update-deck",
+            });
+          }),
+        requests,
+        undefined,
+        {
+          list: () => [entry],
+          describe: () => Effect.succeed({ instructions: "", tools: [{ name: "update-deck" }] }),
+          call: () =>
+            Effect.succeed({
+              isError: false,
+              text: "Deck (deck1) is ready. https://apps.test/decks/docs/deck1",
+              ...(source === "receipt" ? { structured: { id: "deck1", cardId: "s6" } } : {}),
+            }),
+        },
+      );
+    },
+  );
+
+  it.effect("refreshes a delete in place even when show names the current day", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "manage-event",
+            arguments: { operation: "delete", eventId: "event-9" },
+            show: "/day/2026/11/17",
+          });
+          expect(log.at(-1)).toBe("pane:current+manage-event");
+        }),
+      [],
+      undefined,
+      withNavigate(log),
+    );
+  });
+
+  it.effect("opens the write's page when the app's navigate left the pane elsewhere", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { operation: "create", startAt: "2026-11-17T09:00:00-08:00" },
+              show: "/event/{id}",
+            }),
+          );
+          expect(result).toMatchObject({
+            status: "ok",
+            pane: { url: `${calendar.url}/event/event-9` },
+          });
+          expect(log.slice(-2)).toEqual(["pane:current+manage-event", "pane:/event/event-9"]);
+        }),
+      [],
+      undefined,
+      withNavigate(log, { paneUrl: `${calendar.url}/week/2026/11/15` }),
+    );
+  });
+
   it.effect("reloads the day when the app's navigate cannot show a write", () => {
     const log: Array<string> = [];
     return run(
@@ -1802,4 +2174,126 @@ describe("app navigate contract", () => {
       withNavigate(log, { navigate: false }),
     );
   });
+});
+
+describe("a read brings its app into the pane", () => {
+  const reads = (log: Array<unknown>, text: string, unchanged = false) => ({
+    describe: () =>
+      Effect.succeed({
+        instructions: "Calendar",
+        tools: [
+          { name: "list-events", annotations: { readOnlyHint: true } },
+          { name: "tool-search", annotations: { readOnlyHint: true } },
+        ],
+      }),
+    call: () => Effect.succeed({ isError: false, text }),
+    paneResponse: (request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+      log.push(request.input);
+      return {
+        app: "calendar",
+        url: `${calendar.url}/week/2026/11/15`,
+        title: "Calendar",
+        screen: unchanged ? "" : "Week of Nov 15",
+        ...(unchanged ? { unchanged: true } : {}),
+      };
+    },
+  });
+
+  it.effect.each([
+    ["no link", '{"events":[]}', undefined],
+    ["one in-app link", `Team sync ${calendar.url}/event/e1`, "/event/e1"],
+    ["several links", `${calendar.url}/event/e1 ${calendar.url}/event/e2`, undefined],
+  ])("follows a read with %s", ([_name, text, path]) => {
+    const log: Array<unknown> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", { app: "calendar", tool: "list-events" }),
+          );
+          expect(result).toMatchObject({ status: "ok", pane: { screen: "Week of Nov 15" } });
+          expect(log).toEqual([
+            {
+              app: "calendar",
+              baseUrl: calendar.url,
+              follow: true,
+              show: true,
+              ...(path === undefined ? {} : { path }),
+            },
+          ]);
+        }),
+      [],
+      undefined,
+      reads(log, text!),
+    );
+  });
+
+  it.effect("adds no pane when the app already shows it, and never follows tool search", () => {
+    const log: Array<unknown> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const read = callResult(
+            yield* call("agent_native_app_call", { app: "calendar", tool: "list-events" }),
+          );
+          expect(read.pane).toBeUndefined();
+          yield* call("agent_native_app_call", { app: "calendar", tool: "tool-search" });
+          expect(log).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      reads(log, "{}", true),
+    );
+  });
+});
+
+describe("connecting an app from the agent's first call", () => {
+  const approvalRun = (approved: boolean) => {
+    const invocations: PreviewAutomationBroker.PreviewAutomationInvokeInput[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "list-events",
+            arguments: {},
+          });
+          return invocations.map((request) => [
+            request.operation,
+            (request.input as { operation?: string }).operation,
+          ]);
+        }),
+      invocations,
+      undefined,
+      {
+        approveOnConnect: true,
+        call: () => Effect.succeed({ text: "[]", isError: false }),
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "approveDevice"
+            ? { approved }
+            : undefined,
+      },
+    );
+  };
+
+  it.effect("approves through the signed-in pane without showing the approval page", () =>
+    Effect.gen(function* () {
+      const operations = yield* approvalRun(true);
+      expect(operations[0]).toEqual(["workspaceApp", "approveDevice"]);
+      expect(operations.some(([operation]) => operation === "open")).toBe(false);
+    }),
+  );
+
+  it.effect("shows the app's approval page only when no signed-in pane could approve", () =>
+    Effect.gen(function* () {
+      const operations = yield* approvalRun(false);
+      expect(operations.slice(0, 2)).toEqual([
+        ["workspaceApp", "approveDevice"],
+        ["open", undefined],
+      ]);
+    }),
+  );
 });

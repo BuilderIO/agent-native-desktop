@@ -136,8 +136,14 @@ export function createVoiceModelStore(options: {
         return file;
       }
       const disk = await NodeFSP.statfs(options.directory);
-      if (disk.bavail * disk.bsize - artifact.bytes < 15 * 1024 ** 3)
-        throw new Error("Not enough free disk space to download the local speech model");
+      const free = disk.bavail * disk.bsize;
+      const needed = artifact.bytes + 15 * 1024 ** 3;
+      if (free < needed) {
+        const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
+        throw new Error(
+          `Not enough free disk space to download the local speech model: it needs ${gb(needed)} GB free and ${gb(free)} GB is available. Free up space, or choose a smaller model or Cloud in Voice settings.`,
+        );
+      }
       const temporary = `${file}.${NodeCrypto.randomUUID()}.download`;
       try {
         options.onProgress?.(modelId, "downloading", {

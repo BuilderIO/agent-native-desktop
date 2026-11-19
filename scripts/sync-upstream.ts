@@ -31,6 +31,44 @@ export function decide(input: {
   return { kind: "clean" };
 }
 
+export type Landing = "land" | "wait" | "blocked";
+
+interface CheckEntry {
+  status?: string | null;
+  conclusion?: string | null;
+  state?: string | null;
+}
+
+/**
+ * Whether an open sync PR may be merged: only when it is mergeable and every check has
+ * finished green. Pending checks wait; a failing check or a conflict leaves it open.
+ * An empty rollup is "wait": no checks yet is not green.
+ */
+export function landing(input: {
+  mergeable: string;
+  isDraft: boolean;
+  checks: readonly CheckEntry[];
+}): Landing {
+  if (input.isDraft || input.mergeable === "CONFLICTING") return "blocked";
+  if (input.checks.length === 0) return "wait";
+  let pending = false;
+  for (const check of input.checks) {
+    if (check.state !== undefined && check.state !== null) {
+      if (check.state === "SUCCESS") continue;
+      if (check.state === "PENDING" || check.state === "EXPECTED") pending = true;
+      else return "blocked";
+      continue;
+    }
+    if (check.status !== "COMPLETED") {
+      pending = true;
+      continue;
+    }
+    if (!["SUCCESS", "SKIPPED", "NEUTRAL"].includes(check.conclusion ?? "")) return "blocked";
+  }
+  if (pending || input.mergeable !== "MERGEABLE") return "wait";
+  return "land";
+}
+
 /** Paths from `git ls-files -u -z` (one entry per conflict stage), deduplicated. */
 export function parseUnmerged(lsFilesZ: string): string[] {
   const paths = new Set<string>();
@@ -151,12 +189,17 @@ const GIT_CONFIG = [
 function run(
   cmd: string,
   args: string[],
-  opts: { allowFail?: boolean; input?: string | undefined } = {},
+  opts: {
+    allowFail?: boolean;
+    input?: string | undefined;
+    env?: NodeJS.ProcessEnv | undefined;
+  } = {},
 ) {
   try {
     const stdout = NodeChildProcess.execFileSync(cmd, args, {
       encoding: "utf8",
       input: opts.input,
+      env: opts.env,
       maxBuffer: 256 * 1024 * 1024,
       stdio: ["pipe", "pipe", "inherit"],
     });
@@ -171,6 +214,14 @@ function run(
 const git = (args: string[], opts?: { allowFail?: boolean }) =>
   run("git", [...GIT_CONFIG, ...args], opts);
 const gh = (args: string[], input?: string) => run("gh", args, { input }).stdout;
+// The app installation may lack issue access, so issue calls use the workflow token when it is passed.
+const ghIssue = (args: string[], input?: string) =>
+  run("gh", args, { input, env: issueEnv() }).stdout;
+
+function issueEnv(): NodeJS.ProcessEnv {
+  const token = process.env.GH_ISSUES_TOKEN;
+  return token ? { ...process.env, GH_TOKEN: token } : process.env;
+}
 
 function say(text: string) {
   console.log(text);
@@ -198,7 +249,7 @@ function openSyncPr(prefix: string, base: string) {
 
 function openTrackingIssue() {
   const issues = JSON.parse(
-    gh([
+    ghIssue([
       "issue",
       "list",
       "--state",
@@ -221,6 +272,58 @@ function remoteBranches(prefix: string): string[] {
     .filter((name): name is string => Boolean(name));
 }
 
+/** Keeps the open sync PR and tells people: the tracking issue lists the files to resolve. */
+function reportBaseConflict(
+  pr: { number: number; headRefName: string },
+  base: string,
+  files: string[],
+  runUrl: string | undefined,
+) {
+  const body = [
+    `Open sync PR #${pr.number} (\`${pr.headRefName}\`) no longer merges with \`${base}\` in **${files.length}** file(s). Nothing was merged or force-pushed; the PR stays open.`,
+    "",
+    "```",
+    ...files,
+    "```",
+    "",
+    `Resolve by merging \`${base}\` into \`${pr.headRefName}\` and pushing; the scheduled job then lands the PR once it is green.${runUrl ? ` ${runUrl}` : ""}`,
+    "",
+  ].join("\n");
+  const issue = openTrackingIssue();
+  if (issue) ghIssue(["issue", "edit", String(issue.number), "--body-file", "-"], body);
+  else ghIssue(["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"], body);
+}
+
+/** Merges the open sync PR with a merge commit once it is green. Returns whether it landed. */
+function landIfGreen(prNumber: number): boolean {
+  const view = JSON.parse(
+    gh([
+      "pr",
+      "view",
+      String(prNumber),
+      "--json",
+      "headRefOid,mergeable,isDraft,statusCheckRollup",
+    ]),
+  ) as {
+    headRefOid: string;
+    mergeable: string;
+    isDraft: boolean;
+    statusCheckRollup: CheckEntry[];
+  };
+  const verdict = landing({
+    mergeable: view.mergeable,
+    isDraft: view.isDraft,
+    checks: view.statusCheckRollup,
+  });
+  if (verdict !== "land") {
+    say(`Sync PR #${prNumber} is not landing yet (${verdict}); leaving it open.`);
+    return false;
+  }
+  gh(["pr", "merge", String(prNumber), "--merge", "--match-head-commit", view.headRefOid]);
+  say(`Merged sync PR #${prNumber} (${view.headRefOid.slice(0, 12)}) with a merge commit.`);
+  return true;
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2));
   const { base, prefix, dryRun } = options;
@@ -233,7 +336,11 @@ function main() {
     `+refs/heads/${options.upstreamBranch}:${upstreamRef}`,
   ]);
 
-  const pr = openSyncPr(prefix, base);
+  let pr = openSyncPr(prefix, base);
+  if (pr && !dryRun && landIfGreen(pr.number)) {
+    pr = undefined;
+    git(["fetch", "--no-tags", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`]);
+  }
   let target = `origin/${base}`;
   if (pr) {
     git([
@@ -277,7 +384,9 @@ function main() {
         { allowFail: true },
       );
       if (!caughtUp.ok) {
+        const stuck = parseUnmerged(git(["ls-files", "-u", "-z"]).stdout);
         git(["merge", "--abort"], { allowFail: true });
+        if (!dryRun) reportBaseConflict(pr, base, stuck, runUrl);
         throw new Error(
           `Open sync PR #${pr.number} (${pr.headRefName}) no longer merges with ${base}; resolve or close it.`,
         );
@@ -303,7 +412,7 @@ function main() {
     );
     const issue = !pr && openTrackingIssue();
     if (issue && !dryRun) {
-      gh([
+      ghIssue([
         "issue",
         "close",
         String(issue.number),
@@ -322,14 +431,25 @@ function main() {
     );
     say(["", "```", ...decision.files, "```"].join("\n"));
     if (dryRun) return;
-    const body = issueBody(range, decision.files, runUrl);
-    const issue = openTrackingIssue();
-    if (issue) {
-      gh(["issue", "edit", String(issue.number), "--body-file", "-"], body);
-      say(`Updated tracking issue #${issue.number}.`);
-    } else {
-      const url = gh(["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"], body).trim();
-      say(`Opened tracking issue ${url}.`);
+    try {
+      const body = issueBody(range, decision.files, runUrl);
+      const issue = openTrackingIssue();
+      if (issue) {
+        ghIssue(["issue", "edit", String(issue.number), "--body-file", "-"], body);
+        say(`Updated tracking issue #${issue.number}.`);
+      } else {
+        const url = ghIssue(
+          ["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"],
+          body,
+        ).trim();
+        say(`Opened tracking issue ${url}.`);
+      }
+    } catch (error) {
+      // The conflict list above is already in the run summary; say why no issue carries it.
+      say(
+        `::error::Could not file the conflict tracking issue; the conflicting files are listed above.`,
+      );
+      throw error;
     }
     return;
   }
@@ -372,7 +492,7 @@ function main() {
     }
     const issue = openTrackingIssue();
     if (issue)
-      gh([
+      ghIssue([
         "issue",
         "close",
         String(issue.number),

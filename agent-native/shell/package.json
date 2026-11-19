@@ -9,8 +9,10 @@
       "types": "./index.ts",
       "import": "./index.ts"
     },
+    "./layoutPreferences": "./layoutPreferences.ts",
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
+    "./surfaceVisibility": "./workspaceAppSurfaceVisibility.ts",
     "./appShortcuts": "./appShortcuts.ts",
     "./settings/appShortcuts": "./settings/AppShortcuts.tsx",
     "./authPolicy": "./authPolicy.ts",

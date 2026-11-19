@@ -1,3 +1,5 @@
+import { isElectron } from "~/env";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -6,7 +8,8 @@ import {
 } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { customAppUrl } from "./customApp.logic";
+import { readPreparedConnection } from "~/state/session";
+import { customAppUrl, localPreviewAvailable } from "./customApp.logic";
 import { listCustomApps } from "./customAppsState";
 
 const apps = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
@@ -19,5 +22,14 @@ export async function resolveCustomAppEntry(environmentId: EnvironmentId, entry:
     input: { appId: prod.catalogId },
   });
   const record = result._tag === "Success" ? result.value.apps[prod.catalogId] : undefined;
-  return { ...entry, url: customAppUrl(prod.url, record) };
+  return {
+    ...entry,
+    url: customAppUrl(
+      prod.url,
+      record,
+      isElectron &&
+        environmentId === readPrimaryEnvironmentId() &&
+        localPreviewAvailable(readPreparedConnection(environmentId)?.httpBaseUrl),
+    ),
+  };
 }

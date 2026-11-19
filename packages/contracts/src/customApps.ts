@@ -14,8 +14,11 @@ export const CustomAppBuild = Schema.Struct({
 export const CustomAppRecord = Schema.Struct({
   branch: Schema.String,
   url: Schema.String,
+  deployedUrl: Schema.optionalKey(Schema.String),
   mode: CustomAppMode,
   build: CustomAppBuild,
+  conflicts: Schema.optionalKey(Schema.Array(Schema.String)),
+  localPreview: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
 });
 export type CustomAppRecord = typeof CustomAppRecord.Type;
 export const CustomAppInput = Schema.Struct({ appId: CustomAppId });
@@ -30,6 +33,11 @@ export const CustomAppForkResult = Schema.Struct({
   branch: Schema.String,
 });
 export type CustomAppForkResult = typeof CustomAppForkResult.Type;
+export const CustomAppPrepareResult = Schema.Struct({
+  ...CustomAppForkResult.fields,
+  record: CustomAppRecord,
+});
+export type CustomAppPrepareResult = typeof CustomAppPrepareResult.Type;
 export const CustomAppPublishInput = Schema.Struct({
   appId: CustomAppId,
   summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -91,6 +99,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
 }
 
 export const CUSTOM_APPS_WS_METHODS = {
+  customAppsPrepare: "customApps.prepare",
+  customAppsStop: "customApps.stop",
   customAppsList: "customApps.list",
   customAppsSubscribe: "customApps.subscribe",
   customAppsSelect: "customApps.select",

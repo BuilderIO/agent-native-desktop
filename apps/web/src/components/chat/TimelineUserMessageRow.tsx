@@ -1,6 +1,8 @@
+import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { messageAppFromTurn } from "../../appChatStore";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import {
@@ -18,7 +20,7 @@ import {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -105,7 +107,7 @@ const MEDIA_EDGE_CLASS_NAME =
   "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-black/9 dark:after:ring-white/12";
 
 const BUBBLE_CHIP_CLASS_NAME =
-  "[&_[data-slot=context-chip]]:[--context-chip-ink:var(--context-chip-message,var(--context-chip-accent))]";
+  "[&_[data-slot=context-chip]]:[--context-chip-message-ink:var(--context-chip-message)]";
 
 function UserFileCard({
   file,
@@ -498,6 +500,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const appEntries = useWorkspaceAppEntries();
+  const projection = useQuietThreadProjection(ctx.threadRef)?.projection;
+  const turnApp = resolveOriginAppLabel(appEntries, messageAppFromTurn(projection, row.message.id));
+  const hasAppReference = collectComposerContextReferences(resolvedContext.text).some(
+    (reference) => reference.kind === "app-view",
+  );
   const previewImages = userImages.filter((image) => image.name.startsWith("preview-annotation-"));
   const revertTurnCount = row.revertTurnCount;
   const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
@@ -616,6 +624,25 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         });
   const copyText =
     resolvedContext.text || mediaCopyRecords.map(formatComposerContextReference).join("\n");
+  const copySnapshot = async (id: string) => {
+    const image = userImages.find((candidate) => candidate.id === id);
+    const record = resolvedContext.records
+      .map(asKnownContextRecord)
+      .find((candidate) => candidate?.kind === "image" && candidate.attachmentId === id);
+    if (!image?.previewUrl || record?.kind !== "image")
+      throw new Error("Snapshot is no longer available.");
+    const fragment = encodeComposerContextFragment({
+      version: 1,
+      source: { environmentId: ctx.activeThreadEnvironmentId, messageId: row.message.id },
+      records: [{ ...record, ...(image.source ? { source: image.source } : {}) }],
+    });
+    if (!fragment) throw new Error("The snapshot is too large to copy.");
+    await copySnapshotToClipboard(
+      image.previewUrl,
+      formatComposerContextReference(record),
+      fragment,
+    );
+  };
   const onBodyCopyCapture = (event: React.ClipboardEvent<HTMLDivElement>) => {
     if (resolvedContext.records.length === 0 || !event.clipboardData) return;
     const selection = window.getSelection();
@@ -672,16 +699,31 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         : record?.kind === "file"
           ? (userFiles.find((file) => file.id === record.attachmentId) ?? null)
           : null;
+    const rawRecord = resolvedContext.recordsById.get(reference.contextId);
+    const messageAppRecord =
+      reference.kind === "app-view" &&
+      turnApp &&
+      (!rawRecord || reference.label !== turnApp.displayName)
+        ? {
+            ...rawRecord,
+            label: turnApp.displayName,
+            payload: { app: turnApp.displayName, appId: turnApp.appId, url: turnApp.url },
+          }
+        : rawRecord;
     return (
       <span data-thread-find-ignore>
         <UserMessageContextReferenceChip
-          reference={reference}
+          reference={
+            reference.kind === "app-view" && turnApp
+              ? { ...reference, label: turnApp.displayName }
+              : reference
+          }
           record={record}
-          rawRecord={resolvedContext.recordsById.get(reference.contextId)}
+          rawRecord={messageAppRecord}
           annotationImage={annotationImage}
           attachment={attachment}
           onExpandImage={(image) => {
-            const preview = buildExpandedImagePreview(userImages, image.id);
+            const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot);
             if (preview) onImageExpand(preview);
           }}
           onOpenFile={onFileOpen}
@@ -757,7 +799,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 className="block h-full w-full cursor-zoom-in"
                 aria-label={`Preview ${image.name}`}
                 onClick={() => {
-                  const preview = buildExpandedImagePreview(regularImages, image.id);
+                  const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot);
                   if (!preview) return;
                   ctx.onImageExpand(preview);
                 }}
@@ -792,7 +834,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
               </div>
             )}
             {image.previewUrl && image.source?.kind === "snap-shot" ? (
-              <SnapShotAttachmentDetails source={image.source} />
+              <SnapShotAttachmentDetails
+                source={image.source}
+                onCopySnapshot={() => copySnapshot(image.id)}
+              />
             ) : null}
           </div>
         ))}
@@ -1056,6 +1101,13 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                   markdownCwd={ctx.markdownCwd}
                   collapsible={!folded}
                 />
+                {turnApp && !hasAppReference
+                  ? renderContextReference({
+                      kind: "app-view",
+                      contextId: row.message.id,
+                      label: turnApp.displayName,
+                    })
+                  : null}
               </div>
             )}
           </div>

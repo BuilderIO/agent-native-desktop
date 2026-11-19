@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { WORKSPACE_APP_STALE_WRITE_NOTE } from "./workspaceAppScreen";
 import {
   FIRST_PAINT_SCRIPT,
   FIRST_PAINT_TIMEOUT_MS,
@@ -9,6 +10,7 @@ import {
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  desktopWorkspaces,
   appSessionProfileId,
   encodeAppProfileId,
   resolveWorkspaceApps,
@@ -59,8 +61,9 @@ async function setup(
     native ? { native } : close ? { native: { closeWorkspaceApps: close } } : undefined,
   );
   const apps = await import("./WorkspaceApps");
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
-  const selection = () => stored.get("agent-native.workspace-app");
+  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const { layoutStorage } = await import("./layoutPreferences");
+  const selection = () => layoutStorage.getItem("agent-native.workspace-app") ?? undefined;
   return { ...apps, entries, selection };
 }
 
@@ -634,10 +637,14 @@ it("retains vetoed dynamic guests when the catalog is temporarily unavailable", 
   await Promise.resolve();
   await Promise.resolve();
   expect(app.useWorkspaceApp()).toBeNull();
+  expect(app.selection()).toBe(shellAppKey(dynamic));
   expect(
     app.useWorkspaceAppCache().find((cached) => cached.entry.appId === "local-app")?.guestId,
   ).toBe(7);
   expect(closeGuest).toHaveBeenCalledExactlyOnceWith(7);
+  rows = [...defaults, dynamic];
+  changed();
+  expect(app.useWorkspaceApp()?.appId).toBe("local-app");
 });
 
 it("restores a persisted dynamic selection when its catalog arrives", async () => {
@@ -704,6 +711,9 @@ describe("revealing the chat beside an app", () => {
 describe("held app decisions", () => {
   it.each([
     ["exact path", "/mcp/approvals/", "", true],
+    ["framework route", "/_agent-native/mcp/approvals/", "", true],
+    ["framework route above base", "/_agent-native/mcp/approvals/", "", false],
+    ["other framework prefix", "/_other/mcp/approvals/", "", false],
     ["extra prefix", "/other/mcp/approvals/", "", false],
     ["extra suffix", "/mcp/approvals/", "/extra", false],
     ["query", "/mcp/approvals/", "?decision=approve", false],
@@ -737,6 +747,8 @@ describe("held app decisions", () => {
     if (name === "userinfo") url = url.replace("://", "://person:password@");
     if (name === "empty userinfo") url = url.replace("://", "://@");
     if (name === "different port") url = url.replace(new URL(url).host, `${new URL(url).host}:444`);
+    if (name === "framework route above base")
+      url = `${new URL(appUrl).origin}${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
     if (name === "wrong base")
       url = `${new URL(appUrl).origin}/other${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
     if (name === "encoded base slash") url = url.replace("/mcp/", "%2f/mcp/");
@@ -1033,6 +1045,9 @@ it.each([
   ["Unread thread", false, false, "true", undefined, false],
   ["Loading…", true, true, undefined, undefined, false],
   ["Checking Gmail connection", false, true, undefined, undefined, false],
+  ["Loading events…", false, true, undefined, undefined, false],
+  // A day grid whose event rows are still skeleton blocks.
+  ["Wed 18 All-day 1 AM 2 3 4 skeleton", false, true, undefined, undefined, false],
   [
     "November 2026. 8 AM 9 AM 10 AM 11 AM 12 PM",
     false,
@@ -1109,7 +1124,8 @@ it.each([
     vi.stubGlobal("document", {
       body: new Element(),
       title: "Calendar",
-      querySelectorAll: () => [],
+      querySelectorAll: (selector: string) =>
+        text.endsWith("skeleton") && selector.includes("skeleton") ? [new Element()] : [],
       querySelector: (selector: string) =>
         (selector === "[data-inbox-shell]" && inbox) ||
         (selector === "#agent-native-auth-root" && auth)
@@ -1232,23 +1248,19 @@ it("starts the hosted route without waiting, then opens or switches the pane fro
   expect((await routing!.settled).disposition).toEqual({ kind: "opened", app: "mail" });
   await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("mail"));
 
-  // The keyword guess opens instantly; a different route answer replaces it.
+  // An explicitly named app opens instantly and outranks a different route answer.
   const second = app.beginWorkspaceAppRouting("show my tasks", environmentId, { call });
   expect(second?.view?.appId).toBe("tasks");
   await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("tasks"));
   answer({ status: "ok", app: "calendar" });
-  expect((await second!.settled).disposition).toEqual({
-    kind: "switched",
-    from: "tasks",
-    to: "calendar",
-  });
-  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("calendar"));
+  expect((await second!.settled).disposition).toEqual({ kind: "kept", app: "tasks" });
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
 
   // not_configured and none leave the pane alone.
   const third = app.beginWorkspaceAppRouting("tell me a joke", environmentId, { call });
   answer({ status: "ok", app: "none" } as never);
   expect((await third!.settled).disposition.kind).toBe("chat_only");
-  expect(app.useWorkspaceApp()?.appId).toBe("calendar");
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
 });
 
 it("retires the keyword pre-open when its flag is off", async () => {
@@ -1329,9 +1341,13 @@ it.each([false, true])(
   },
 );
 
-it.each([undefined, "/day/2026/11/16"])(
-  "reloads the Calendar after a write even in full-page mode (day: %s)",
-  async (refreshPath) => {
+it.each([
+  [undefined, undefined],
+  ["/day/2026/11/16", undefined],
+  [undefined, "/day/2026/11/15?account=user%40example.com"],
+])(
+  "refreshes the Calendar in place after a write even in full-page mode (day: %s)",
+  async (refreshPath, path) => {
     const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
     const entry = app.entries.find((entry) => entry.appId === "calendar")!;
     await app.openWorkspaceApp(entry, "fullPage");
@@ -1339,7 +1355,10 @@ it.each([undefined, "/day/2026/11/16"])(
     const guest = {
       getURL: () => current,
       loadURL: vi.fn(async () => {}),
-      executeJavaScript: vi.fn(async () => ({ app: "calendar", screen: "Fresh Calendar" })),
+      executeJavaScript: vi.fn(async (_script: string) => ({
+        app: "calendar",
+        screen: "Fresh Calendar",
+      })),
     };
     vi.stubGlobal("document", {
       querySelectorAll: () => [
@@ -1351,15 +1370,133 @@ it.each([undefined, "/day/2026/11/16"])(
         app: "calendar",
         baseUrl: entry.url,
         toolDone: "manage-event",
+        ...(path ? { path } : {}),
         refreshPath,
       }),
     ).toMatchObject({ screen: "Fresh Calendar" });
-    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(
-      refreshPath ? `${entry.url}${refreshPath}?account=user%40example.com` : current,
-    );
+    expect(guest.loadURL).not.toHaveBeenCalled();
+    const script = guest.executeJavaScript.mock.calls.at(-1)?.[0] ?? "";
+    expect(script).toContain('"agent-native:tool-done"');
+    expect(script.includes("history.pushState")).toBe(refreshPath !== undefined);
+    if (refreshPath)
+      expect(script).toContain(
+        JSON.stringify(`${entry.url}${refreshPath}?account=user%40example.com`),
+      );
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   },
 );
+
+it.each([undefined, "/drafts"])(
+  "a read elsewhere leaves the app already showing that route alone (path: %s)",
+  async (path) => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((entry) => entry.appId === "mail")!;
+    await app.openWorkspaceApp(entry, "panel");
+    const guest = { getURL: () => `${entry.url}/drafts`, executeJavaScript: vi.fn() };
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+    });
+    expect(
+      await app.readWorkspaceAppPane({
+        app: "mail",
+        baseUrl: entry.url,
+        follow: true,
+        show: true,
+        ...(path === undefined ? {} : { path }),
+      }),
+    ).toMatchObject({ unchanged: true, url: `${entry.url}/drafts` });
+    expect(guest.executeJavaScript).not.toHaveBeenCalled();
+  },
+);
+
+it("brings a written app forward instead of refreshing it unseen", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const mail = app.entries.find((entry) => entry.appId === "mail")!;
+  const calendar = app.entries.find((entry) => entry.appId === "calendar")!;
+  await app.openWorkspaceApp(mail, "panel");
+  const url = `${calendar.url}/day/2026/11/16`;
+  const guest = {
+    getURL: () => url,
+    getBoundingClientRect: () => ({ width: 800 }),
+    closest: () => null,
+    loadURL: vi.fn(async () => {}),
+    executeJavaScript: vi.fn(async () => ({
+      url,
+      title: "Calendar",
+      screen: "Monday, November 16 | Team sync 9:00 AM | Design review 11:00 AM | Lunch",
+      contentKey: "day",
+      busy: false,
+      pendingRequests: 0,
+    })),
+  };
+  vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(calendar) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  await app.readWorkspaceAppPane({
+    app: "calendar",
+    baseUrl: calendar.url,
+    toolDone: "manage-event",
+    refreshPath: "/day/2026/11/16",
+  });
+  expect(app.selectedWorkspaceAppKey()).toBe(shellAppKey(calendar));
+});
+
+it.each([
+  [
+    "rewrites the opened route's query",
+    "/home?split=important&selected=kyle",
+    "/home?split=important&selected=first",
+  ],
+  ["redirects a route it does not have", "/inbox", "/home?split=important"],
+  ["would redirect its bare root", "/", "/home?split=important&selected=old"],
+])("keeps the pane loaded when the app's router %s", async (_name, path, routed) => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((entry) => entry.appId === "mail")!;
+  await app.openWorkspaceApp(entry, "panel");
+  let url = `${entry.url}/home?split=important&selected=old`;
+  const guest = {
+    getURL: () => url,
+    getBoundingClientRect: () => ({ width: 800 }),
+    closest: () => null,
+    loadURL: vi.fn(async () => {}),
+    executeJavaScript: vi.fn(async (script: string) => {
+      // Mail keeps its own highlighted row instead of the one the agent named.
+      if (script.includes("history.pushState")) url = `${entry.url}${routed}`;
+      return {
+        url,
+        title: "Inbox",
+        screen: "Inbox | Kyle Fowler, Re: access key | Ketty, 30 day notice | Matt, Q2 update",
+        contentKey: "inbox",
+        busy: false,
+        pendingRequests: 0,
+      };
+    }),
+  };
+  vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  expect(
+    await app.readWorkspaceAppPane({
+      app: "mail",
+      baseUrl: entry.url,
+      path,
+    }),
+  ).toMatchObject({ app: "mail", title: "Inbox", url: `${entry.url}${routed}` });
+  expect(guest.loadURL).not.toHaveBeenCalled();
+  expect(guest.executeJavaScript.mock.calls.some(([script]) => script.includes("pushState"))).toBe(
+    true,
+  );
+});
 
 describe("slow app pages", () => {
   const rows = "Inbox | Steve, Weekly sync, 9:00 AM | Billing, Invoice due, 8:15 AM | Docs, Review";
@@ -1379,7 +1516,9 @@ describe("slow app pages", () => {
   });
 
   it.each([
-    ["busy page with the route up", "Loading", true, ok, false, "ready"],
+    ["idle page with the route up", "", false, ok, false, "ready"],
+    ["busy page with the route up", "Loading", true, ok, false, "wait"],
+    ["busy page at the budget", "Loading", true, ok, true, "partial"],
     ["other page before the budget", rows, false, { ...ok, locationMatches: false }, false, "wait"],
     ["other page at the budget", rows, false, { ...ok, locationMatches: false }, true, "partial"],
     ["another app selected", rows, false, { ...ok, selected: false }, false, "failed"],
@@ -1389,7 +1528,9 @@ describe("slow app pages", () => {
     );
   });
 
-  async function slowMail(screenAt: (elapsedMs: number) => { screen: string; busy: boolean }) {
+  async function slowMail(
+    screenAt: (elapsedMs: number) => { screen: string; busy: boolean; writePending?: boolean },
+  ) {
     vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
       ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
       workspaceAppCapabilitySettled: async () => {},
@@ -1452,6 +1593,25 @@ describe("slow app pages", () => {
     expect(app.useWorkspaceAppError()).toBeNull();
   });
 
+  it.each([true, false])(
+    "marks a snapshot that still predates its write at the cap (stale: %s)",
+    async (stale) => {
+      const { app, entry } = await slowMail((elapsed) => ({
+        screen: rows,
+        busy: false,
+        writePending: stale || elapsed === 0,
+      }));
+      const result = await app.readWorkspaceAppPane({
+        app: "mail",
+        baseUrl: entry.url,
+        expectedFields: { subject: "Weekly sync" },
+      });
+      expect(result).toMatchObject({ screen: rows });
+      if (stale) expect(result).toHaveProperty("note", WORKSPACE_APP_STALE_WRITE_NOTE);
+      else expect(result).not.toHaveProperty("note");
+    },
+  );
+
   it("bounds a read that never finishes to the read budget, and a show to the show budget", async () => {
     for (const [show, budget] of [
       [false, WORKSPACE_APP_LOAD_WAIT_MS],
@@ -1461,7 +1621,7 @@ describe("slow app pages", () => {
       const settles: number[] = [];
       const run = guest.executeJavaScript.getMockImplementation()!;
       guest.executeJavaScript.mockImplementation(async (script: string) => {
-        const timeout = script.match(/, (\d+)\)$/)?.[1];
+        const timeout = script.match(/, (\d+), \d+, (?:true|false)\)$/)?.[1];
         if (script.includes("function waitForWorkspaceAppScreen") && timeout !== undefined)
           settles.push(Number(timeout));
         return run(script);
@@ -1474,8 +1634,7 @@ describe("slow app pages", () => {
       expect(result).toMatchObject({ screen: rows });
       expect(settles.length).toBeGreaterThan(0);
       for (const timeout of settles) expect(timeout).toBeLessThanOrEqual(budget);
-      if (show) expect(result).not.toHaveProperty("note");
-      else expect(result).toHaveProperty("note", WORKSPACE_APP_PARTIAL_NOTE);
+      expect(result).toHaveProperty("note", WORKSPACE_APP_PARTIAL_NOTE);
     }
   });
 
@@ -1523,4 +1682,86 @@ describe("urlOnDeployment", () => {
   ])("%s", (_name, saved, entryUrl, expected) => {
     expect(urlOnDeployment(saved, entryUrl)).toBe(expected);
   });
+});
+
+it("a current-screen read cancels a delayed reveal of an earlier Design object", async () => {
+  let release!: () => void;
+  let waiting!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    waiting = resolve;
+  });
+  let calls = 0;
+  vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+    workspaceAppCapabilitySettled: () => {
+      if (++calls !== 1) return Promise.resolve();
+      waiting();
+      return gate;
+    },
+  }));
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "design")!;
+  await app.openWorkspaceApp(entry, "panel");
+  const url = `${entry.url}/home`;
+  const guest = {
+    getURL: () => url,
+    getBoundingClientRect: () => ({ width: 800 }),
+    closest: () => null,
+    executeJavaScript: vi.fn(async (_script: string) => ({
+      url,
+      title: "Design",
+      screen: "Recent checkout search: No designs match your search".repeat(2),
+      contentKey: "checkout",
+      busy: false,
+      pendingRequests: 0,
+    })),
+  };
+  vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  const oldReveal = app.showWorkspaceAppBesideChat(
+    entry,
+    `${entry.url}/design/coffee?editorView=overview`,
+  );
+  await started;
+  expect(await app.readWorkspaceAppPane({ app: "design", baseUrl: entry.url })).toMatchObject({
+    url,
+  });
+  release();
+  expect(await oldReveal).toBe(false);
+  expect(
+    guest.executeJavaScript.mock.calls.some(([script]) => script.includes("history.pushState")),
+  ).toBe(false);
+});
+
+it("restores a saved app page on the current deployment and ignores foreign sign-in navigation", async () => {
+  const entry = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries[0]!;
+  const page = new URL(entry.url);
+  page.pathname = page.pathname.replace(/\/$/, "") + "/saved-page";
+  const app = await setup(undefined, {
+    key: "agent-native:layout-preferences",
+    value: JSON.stringify({
+      version: 1,
+      entries: {
+        [`agent-native.app-page:${shellAppKey(entry)}`]: page.toString(),
+      },
+    }),
+  });
+  expect(app.coldStartUrl(entry)).toBe(page.toString());
+  app.rememberWorkspaceAppPage(entry, "https://accounts.google.com/signin");
+  expect(app.coldStartUrl(entry)).toBe(page.toString());
+  const updated = {
+    ...entry,
+    url: entry.url.replace(new URL(entry.url).origin, "https://updated.example"),
+  };
+  expect(app.coldStartUrl(updated)).toBe(
+    page.toString().replace(page.origin, "https://updated.example"),
+  );
 });

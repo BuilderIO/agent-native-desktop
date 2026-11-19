@@ -8,6 +8,7 @@ import {
   CustomAppGithubSignIn,
   CustomAppInput,
   CustomAppPublishInput,
+  CustomAppPrepareResult,
   CustomAppRecord,
   CustomAppResyncResult,
   CustomAppRevertResult,
@@ -18,6 +19,12 @@ import {
 
 const error = Schema.Union([CustomAppError, EnvironmentAuthorizationError]);
 export const customAppsRpcs = [
+  Rpc.make(methods.customAppsPrepare, {
+    payload: CustomAppInput,
+    success: CustomAppPrepareResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsStop, { payload: CustomAppInput, success: CustomAppRecord, error }),
   Rpc.make(methods.customAppsList, {
     payload: CustomAppStatusInput,
     success: CustomAppStatusResult,

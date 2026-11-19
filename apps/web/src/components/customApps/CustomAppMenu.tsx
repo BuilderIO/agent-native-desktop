@@ -1,3 +1,4 @@
+import { isElectron } from "~/env";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -12,6 +13,8 @@ import {
 } from "@t3tools/contracts";
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -29,11 +32,14 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ensureLocalApi } from "~/localApi";
-import { customAppMenuState } from "./customApp.logic";
+import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
+import { customAppMenuState, localPreviewAvailable } from "./customApp.logic";
 import {
   customAppsGithubAuth,
   customAppsGithubSignIn,
   customAppsState,
+  prepareCustomApp,
+  stopCustomApp,
   selectCustomApp,
   resyncCustomApp,
   revertCustomApp,
@@ -50,21 +56,58 @@ function reportFailure(result: AtomCommandResult<unknown, unknown>) {
   }
 }
 
+function ResolveConflictsItem({
+  environmentId,
+  appName,
+  disabled,
+}: {
+  environmentId: EnvironmentId;
+  appName: string;
+  disabled: boolean;
+}) {
+  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
+  const projectRef = defaultProjectRef?.environmentId === environmentId ? defaultProjectRef : null;
+  return (
+    <MenuItem
+      disabled={disabled || !projectRef}
+      title={!projectRef ? "Open a project in this environment to resolve conflicts" : undefined}
+      onClick={() => {
+        if (projectRef) {
+          void handleNewThread(projectRef, {
+            prompt: `Resolve the merge conflicts in my version of ${appName}, keeping my changes, then publish.`,
+          });
+        }
+      }}
+    >
+      Resolve conflicts with AI
+    </MenuItem>
+  );
+}
+
 export function CustomAppMenu({
   environmentId,
   appId,
   appName,
+  showRowStatus = false,
 }: {
   environmentId: EnvironmentId;
   appId: string;
   appName: string;
+  showRowStatus?: boolean;
 }) {
   const state = useEnvironmentQuery(customAppsState({ environmentId, input: {} }));
   const record = state.data?.apps[appId];
   const menu = customAppMenuState(record);
+  const primaryId = usePrimaryEnvironmentId();
+  const localConnection = localPreviewAvailable(useEnvironmentHttpBaseUrl(environmentId));
+  const allowLocal = isElectron && environmentId === primaryId && localConnection;
   const canSelect = useAtomValue(selectCustomApp.permissionAtom(environmentId));
   const canResync = useAtomValue(resyncCustomApp.permissionAtom(environmentId));
   const canRevert = useAtomValue(revertCustomApp.permissionAtom(environmentId));
+  const canPrepare = useAtomValue(prepareCustomApp.permissionAtom(environmentId));
+  const canStop = useAtomValue(stopCustomApp.permissionAtom(environmentId));
+  const prepare = useAtomCommand(prepareCustomApp);
+  const stop = useAtomCommand(stopCustomApp);
   const select = useAtomCommand(selectCustomApp);
   const resync = useAtomCommand(resyncCustomApp);
   const revert = useAtomCommand(revertCustomApp);
@@ -123,7 +166,7 @@ export function CustomAppMenu({
       toastManager.add({
         type: "error",
         title: "Sync needs conflict resolution",
-        description: "Ask the AI to resolve conflicts in your custom app, then publish again.",
+        description: `Conflicting files: ${result.value.conflicts.join(", ")}. Ask the AI to resolve them, then publish again.`,
       });
     }
   };
@@ -140,100 +183,147 @@ export function CustomAppMenu({
     setBusy(false);
   };
 
+  const localEditing = async () => {
+    if (unavailable || (record?.localPreview ? !canStop : !canPrepare)) return;
+    setBusy(true);
+    const result = record?.localPreview
+      ? await stop({ environmentId, input: { appId } })
+      : await prepare({ environmentId, input: { appId } });
+    reportFailure(result);
+    setBusy(false);
+  };
+
   return (
-    <Menu
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) void refreshGithub();
-      }}
-    >
-      <MenuTrigger
-        render={<Button variant="ghost" size="icon-xs" aria-label={`${appName} versions`} />}
+    <>
+      {showRowStatus && menu.rowStatus ? (
+        <Badge size="sm" variant={menu.rowStatus === "Conflicts" ? "warning" : "secondary"}>
+          {menu.rowStatus}
+        </Badge>
+      ) : null}
+      <Menu
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) void refreshGithub();
+        }}
       >
-        <MoreHorizontal />
-      </MenuTrigger>
-      <MenuPopup align="end">
-        <MenuGroup>
-          <MenuGroupLabel>
-            {state.error
-              ? "Custom version unavailable"
-              : !state.isSuccess
-                ? "Loading custom version…"
-                : menu.status}
-          </MenuGroupLabel>
-          <MenuRadioGroup
-            value={record?.mode ?? "prod"}
-            onValueChange={(value) => void changeMode(value)}
-          >
-            <MenuRadioItem
-              value="custom"
-              disabled={unavailable || selectReason !== null}
-              title={selectReason ?? undefined}
+        <MenuTrigger
+          render={<Button variant="ghost" size="icon-xs" aria-label={`${appName} versions`} />}
+        >
+          <MoreHorizontal />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuGroup>
+            <MenuGroupLabel>
+              {state.error
+                ? "Custom version unavailable"
+                : !state.isSuccess
+                  ? "Loading custom version…"
+                  : menu.status}
+            </MenuGroupLabel>
+            <MenuRadioGroup
+              value={record?.mode ?? "prod"}
+              onValueChange={(value) => void changeMode(value)}
             >
-              Use custom version
-            </MenuRadioItem>
-            <MenuRadioItem
-              value="prod"
-              disabled={unavailable || !record || !canSelect}
-              title={
-                !canSelect
-                  ? permissionReason
-                  : !record
-                    ? (menu.customDisabledReason ?? undefined)
-                    : undefined
-              }
-            >
-              Use prod version
-            </MenuRadioItem>
-          </MenuRadioGroup>
-        </MenuGroup>
-        <MenuSeparator />
-        {github && !github.signedIn ? (
-          <>
-            {deviceCode ? (
-              <p role="status" className="max-w-64 px-2 py-1.5 text-xs">
-                Enter <span className="font-mono font-medium">{deviceCode.code}</span> at{" "}
-                {deviceCode.url.replace("https://", "")}
-              </p>
-            ) : null}
-            <MenuItem
-              closeOnClick={false}
-              disabled={!canSignIn}
-              title={!canSignIn ? permissionReason : undefined}
-              onClick={() => void signIn()}
-            >
-              {CUSTOM_APP_SIGN_IN_PROMPT}
+              <MenuRadioItem
+                value="prod"
+                disabled={unavailable || !record || !canSelect}
+                title={
+                  !canSelect
+                    ? permissionReason
+                    : !record
+                      ? (menu.customDisabledReason ?? undefined)
+                      : undefined
+                }
+              >
+                Production
+              </MenuRadioItem>
+              <MenuRadioItem
+                value="custom"
+                disabled={unavailable || selectReason !== null}
+                title={selectReason ?? undefined}
+              >
+                My version
+              </MenuRadioItem>
+            </MenuRadioGroup>
+          </MenuGroup>
+          <MenuSeparator />
+          {github && !github.signedIn ? (
+            <>
+              {deviceCode ? (
+                <p role="status" className="max-w-64 px-2 py-1.5 text-xs">
+                  Enter <span className="font-mono font-medium">{deviceCode.code}</span> at{" "}
+                  {deviceCode.url.replace("https://", "")}
+                </p>
+              ) : null}
+              <MenuItem
+                closeOnClick={false}
+                disabled={!canSignIn}
+                title={!canSignIn ? permissionReason : undefined}
+                onClick={() => void signIn()}
+              >
+                {CUSTOM_APP_SIGN_IN_PROMPT}
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
+          {!record && state.isSuccess ? (
+            <MenuItem disabled>Ask the AI to change this app</MenuItem>
+          ) : null}
+          {menu.showSwitchToProduction ? (
+            <MenuItem disabled={unavailable || !canSelect} onClick={() => void changeMode("prod")}>
+              Switch to production app
             </MenuItem>
-            <MenuSeparator />
-          </>
-        ) : null}
-        <MenuItem
-          disabled={unavailable || resyncReason !== null}
-          title={resyncReason ?? undefined}
-          onClick={() => void sync()}
-        >
-          Sync latest from prod
-        </MenuItem>
-        <MenuItem
-          variant="destructive"
-          disabled={unavailable || revertReason !== null}
-          title={revertReason ?? undefined}
-          onClick={() => void reset()}
-        >
-          Revert to prod
-        </MenuItem>
-        {!record && state.isSuccess ? (
-          <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
-            {menu.customDisabledReason}
-          </p>
-        ) : null}
-        {state.error ? (
-          <p role="alert" className="max-w-64 px-2 py-1.5 text-xs text-destructive">
-            {state.error}
-          </p>
-        ) : null}
-      </MenuPopup>
-    </Menu>
+          ) : null}
+          <MenuItem
+            disabled={unavailable || !allowLocal || (record?.localPreview ? !canStop : !canPrepare)}
+            title={
+              !allowLocal ? "Local editing requires this desktop’s primary environment" : undefined
+            }
+            onClick={() => void localEditing()}
+          >
+            {record?.localPreview ? "Stop local editing" : "Prepare local editing"}
+          </MenuItem>
+          <MenuItem
+            disabled={unavailable || resyncReason !== null}
+            title={resyncReason ?? undefined}
+            onClick={() => void sync()}
+          >
+            Sync latest production updates
+          </MenuItem>
+          <MenuItem
+            variant="destructive"
+            disabled={unavailable || revertReason !== null}
+            title={revertReason ?? undefined}
+            onClick={() => void reset()}
+          >
+            Revert to prod
+          </MenuItem>
+          {menu.conflicts.length > 0 ? (
+            <MenuGroup>
+              <MenuSeparator />
+              <MenuGroupLabel>Conflicting files</MenuGroupLabel>
+              <ul className="max-w-72 px-2 py-1 text-xs text-muted-foreground">
+                {menu.conflicts.map((path) => (
+                  <li key={path} className="break-words">
+                    {path}
+                  </li>
+                ))}
+              </ul>
+              <ResolveConflictsItem
+                environmentId={environmentId}
+                appName={appName}
+                disabled={unavailable}
+              />
+            </MenuGroup>
+          ) : null}
+          {state.error ? (
+            <p role="alert" className="max-w-64 px-2 py-1.5 text-xs text-destructive">
+              {state.error}
+            </p>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+    </>
   );
 }

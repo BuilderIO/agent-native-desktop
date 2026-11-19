@@ -160,6 +160,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
 });
 
 export const workspaceApps = [
+  { app: "analytics", name: "Analytics" },
   { app: "mail", name: "Mail" },
   { app: "calendar", name: "Calendar" },
   { app: "tasks", name: "Tasks" },
@@ -188,6 +189,14 @@ Reply | Archive`;
 
 // The pane fixture models the agreed app_open contract while its implementation lands separately.
 export function workspaceAppResult(name: string, args: Record<string, unknown>) {
+  if (name === "agent_native_apps")
+    return {
+      apps: workspaceApps.map((app) => ({
+        ...app,
+        url: `https://apps.example.invalid/${app.app}`,
+        connected: true,
+      })),
+    };
   if (name === providerGmailTool.name || name === "emails")
     return { emails: [{ id: "provider-only", subject: "Provider connector mail" }] };
   if (name === "agent_native_apps") return workspaceApps;

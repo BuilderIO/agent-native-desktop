@@ -1,6 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - The main-process owner tracks session cookies and its runtime lifetime.
+// @effect-diagnostics globalTimers:off - The main-process owner tracks session cookies and its runtime lifetime.
 import * as Electron from "electron";
-import * as NodeCrypto from "node:crypto";
 
 // Scope comes from the registered main-owned session, not from the renderer.
 export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(options: {
@@ -37,8 +36,20 @@ export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(
       void retire(old.runtime);
     }
   };
+  const recheck = () => {
+    const current = active;
+    if (!current) return;
+    void scope(current.session)
+      .then((next) => {
+        if (active === current && next.key !== current.key) invalidate();
+      })
+      .catch(() => {
+        if (active === current) invalidate();
+      });
+  };
+  // Every app on the shared origin rolls httpOnly cookies; only a failed or different identity ends the runtime.
   const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
-    if (cookie.httpOnly) invalidate();
+    if (cookie.httpOnly) recheck();
   };
   async function scope(session: Electron.Session) {
     const before = generation;
@@ -68,21 +79,10 @@ export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(
       workspaceId.length > 512
     )
       throw new Error("Open an authenticated Voice workspace first");
-    const cookies = await session.cookies.get({ url: options.origin });
-    const epoch = NodeCrypto.createHash("sha256")
-      .update(
-        JSON.stringify(
-          cookies
-            .filter((c) => c.httpOnly)
-            .map((c) => [c.name, c.domain, c.path, c.value])
-            .sort(),
-        ),
-      )
-      .digest("hex");
     if (closed || before !== generation || options.session() !== session)
       throw new Error("Voice session changed");
     return {
-      key: JSON.stringify([options.origin, workspaceId, accountId, epoch]),
+      key: JSON.stringify([options.origin, workspaceId, accountId]),
       identity: { workspaceId, accountId },
     };
   }
@@ -137,17 +137,7 @@ export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(
         throw new Error("Voice session changed");
       }
       active = { runtime, key: identity.key, session };
-      timer = setInterval(() => {
-        const current = active;
-        if (!current) return;
-        void scope(current.session)
-          .then((next) => {
-            if (active === current && next.key !== current.key) invalidate();
-          })
-          .catch(() => {
-            if (active === current) invalidate();
-          });
-      }, 2000);
+      timer = setInterval(recheck, 2000);
       timer.unref();
       result = runtime;
     };

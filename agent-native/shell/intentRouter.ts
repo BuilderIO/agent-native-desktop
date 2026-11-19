@@ -1,15 +1,92 @@
 // @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
-export type IntentAppId = "tasks" | "calendar" | "mail" | "analytics" | "slides" | "meeting-notes";
+export type IntentAppId =
+  | "social"
+  | "tasks"
+  | "calendar"
+  | "mail"
+  | "analytics"
+  | "slides"
+  | "meeting-notes"
+  | "content"
+  | "crm"
+  | "clips"
+  | "automations"
+  | "voice"
+  | "brain"
+  | "product-analytics";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
   readonly view: string;
   /** App-relative path; resolve against the catalog entry, never a hard-coded host. */
   readonly deepLink: string;
+  readonly search?: string;
+}
+
+/** "What apps do I have": answered in chat; no app owns the workspace app list. */
+export function isAppsListRequest(message: string): boolean {
+  const text = message.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!text || text.length > 200) return false;
+  return (
+    /\b(?:what|which) (?:\w+ )?apps\b.*\b(?:do i have|have i got|are (?:there|installed|available|in)|is there)\b/.test(
+      text,
+    ) ||
+    /\b(?:show|list|see|view|open) (?:me )?(?:all )?(?:of )?(?:my|the|our|all)(?: [\w-]+){0,2} apps\b(?! (?:script|store|router))/.test(
+      text,
+    ) ||
+    /^(?:list|show|my) apps\b/.test(text)
+  );
 }
 
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+const appNames: ReadonlyArray<readonly [IntentAppId, string]> = [
+  ["mail", "mail|gmail|e-?mail"],
+  ["calendar", "calend[ae]r"],
+  ["product-analytics", "product analytics"],
+  ["analytics", "analytics"],
+  ["brain", "brain"],
+  ["meeting-notes", "meeting notes"],
+  ["social", "social"],
+  ["crm", "crm"],
+  ["clips", "clips"],
+  ["voice", "voice|dictation"],
+  ["automations", "automations"],
+  ["content", "docs|notion"],
+  ["slides", "decks|slides"],
+  ["tasks", "tasks"],
+];
+
+/** Only a named navigation destination or app scope can preempt the contextual decision. */
+function explicitlyNamedApp(message: string): IntentAppId | "ambiguous" | null {
+  const text = message
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (
+    text.length > 4000 ||
+    /https?:\/\/|```|\b(?:don't|do not|never) (?:open|show|switch|navigate)\b/.test(text)
+  )
+    return null;
+  const scopes = appNames.filter(([, names]) =>
+    new RegExp(`\\b(?:in|using) (?:${names})\\b`).test(text),
+  );
+  if (scopes.length > 1) return "ambiguous";
+  if (scopes.length === 1) return scopes[0]![0];
+  const matches = appNames.filter(([, names]) =>
+    new RegExp(
+      `\\b(?:open|show|launch|switch to|go to|navigate to|in|using) (?:me )?(?:(?:my|the|our) )?(?:${names})\\b`,
+    ).test(text),
+  );
+  if (!matches.length) return null;
+  const additional = appNames.filter(([, names]) =>
+    new RegExp(`\\band (?:open )?(?:${names})\\b`).test(text),
+  );
+  const destinations = new Set([...matches, ...additional].map(([app]) => app));
+  return destinations.size > 1 ? "ambiguous" : matches[0]![0];
+}
 
 function calendarDate(text: string, now: Date): Date | null {
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
@@ -41,106 +118,158 @@ function calendarDate(text: string, now: Date): Date | null {
   return date;
 }
 
-/** Bounded local routing; context is used only for explicit, short navigation follow-ups. */
+/** Follow-ups whose objects belong to the app already visible beside the chat. */
+export function keepsWorkspaceAppContext(message: string, currentApp?: string | null): boolean {
+  const text = message.trim().toLowerCase().replace(/\s+/g, " ");
+  if (text.length > 4000 || /https?:\/\/|```/.test(text)) return false;
+  const destination = explicitlyNamedApp(text);
+  if (destination === "ambiguous") return true;
+  if (destination !== null) return false;
+  if (/^(?:(?:ok(?:ay)?|thanks|thank you|great|sure|yes|no|done)[.!?, ]*)+$/.test(text))
+    return true;
+  if (
+    /\b(?:this|that|these|those|here|there|it)\b|\bwhat(?:'s| is) (?:open|on (?:my |the )?screen)|\b(?:current|visible) (?:screen|view|app)\b/.test(
+      text,
+    )
+  )
+    return true;
+  const concepts: Readonly<Record<string, RegExp>> = {
+    crm: /\b(?:tasks?|to-?dos?|task list|need to do|lists?|contacts?|companies|people)\b/,
+    social: /\b(?:schedule[d]?|queue|drafts?|posts?)\b/,
+    analytics: /\b(?:projects?|notebooks?|queries|charts?|data|tables?)\b/,
+    "meeting-notes": /\b(?:meetings?|action items?|to-?dos?|follow[ -]?ups?|folders?|lists?)\b/,
+    tasks: /\b(?:tasks?|issues?|projects?|inbox)\b/,
+    clips: /\b(?:meetings?|dictat\w*|voice notes?|audio notes?|insights?)\b/,
+    "product-analytics": /\b(?:insights?|dashboards?|funnels?|retention|replay|events?)\b/,
+    voice: /\b(?:dictat\w*|voice|audio|history|dictionary)\b/,
+  };
+  if (currentApp && concepts[currentApp]?.test(text)) return true;
+  if (
+    currentApp === "mail" &&
+    /\b(?:draft|e-?mail|reply|send|follow[ -]?up|followup)\b/.test(text) &&
+    !/\b(?:open|show|list|find|search|switch|go)\b.*\b(?:inbox|drafts|sent|trash)\b/.test(text)
+  )
+    return true;
+  if (currentApp === "tasks")
+    return /\b(?:task|issue)\b.*\b(?:called|named|title)\b|\b(?:rename|retitle) (?:it|this|that)\b/.test(
+      text,
+    );
+  if (currentApp === "mail")
+    return (
+      /\breply\b|\bwrite back\b/.test(text) &&
+      !/\b(?:social|post|comment|question|prompt)\b/.test(text)
+    );
+  if (currentApp === "content")
+    return (
+      /\b(?:write up|create|new|draft)\b/.test(text) &&
+      /\b(?:doc|document|page|launch plan)\b/.test(text) &&
+      !/\b(?:email|mail|calendar|deck|slide)\b/.test(text)
+    );
+  if (currentApp === "meeting-notes")
+    return (
+      /\b(?:last|latest|recent|previous)(?: few)? meetings?\b/.test(text) &&
+      !/\b(?:calendar|schedule|agenda)\b/.test(text)
+    );
+  if (currentApp === "crm")
+    return (
+      /\b(?:show|open|find|list|my)\b.*\blists\b/.test(text) &&
+      !/\b(?:task|todo|to-do|mail)\b/.test(text)
+    );
+  if (currentApp === "social")
+    return (
+      /\bdrafts?\b/.test(text) && !/\b(?:email|mail|gmail|reply|inbox|doc|document)\b/.test(text)
+    );
+  return false;
+}
+
+/** Resolve paths only after the person explicitly names the destination app. */
 export function classifyAppIntent(
   message: string,
   now: Date,
-  currentApp?: string | null,
+  _currentApp?: string | null,
 ): AppIntent | null {
-  if (message.length > 4000 || !Number.isFinite(now.getTime())) return null;
+  if (message.trim().startsWith("/") || !Number.isFinite(now.getTime())) return null;
+  const appId = explicitlyNamedApp(message);
+  if (!appId || appId === "ambiguous") return null;
   const text = message
-    .trim()
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/\s+/g, " ");
-  if (!text || text.startsWith("/") || /```|https?:\/\//.test(text)) return null;
-  if (/\b(?:don't|do not|never) (?:open|show|switch|navigate)\b/.test(text)) return null;
   if (
-    /\b(?:code|typescript|javascript|python|sql|rust|regex|unit tests?|api|component|function|algorithm|task scheduler)\b/.test(
+    /\b(?:code|typescript|javascript|python|sql|rust|regex|unit tests?|api|component|function|algorithm|parser|task scheduler)\b/.test(
       text,
     )
   )
     return null;
-  const intent = (appId: IntentAppId, view: string, deepLink: string): AppIntent => ({
-    appId,
-    view,
-    deepLink,
-  });
-
-  const mailFilter = currentApp === "mail" ? text.match(/^filter for (.+?)[?.!]*$/)?.[1] : null;
-  if (mailFilter) return intent("mail", "search", `/search/${encodeURIComponent(mailFilter)}`);
-
-  if (
-    /\b(?:meeting notes?|notes from (?:my |the |our )?(?:last |latest |previous )?meeting|(?:decide|decided|decisions|discuss|discussed)\b.*\b(?:standup|stand-up|meeting)|(?:standup|stand-up) notes|meeting (?:recap|summary|minutes)|summarize (?:my |the |our )?(?:last |latest )?meeting)\b/.test(
-      text,
-    )
-  )
-    return intent("meeting-notes", "my-notes", "/my-notes");
-  if (
-    /\b(?:decks?|slides|slide deck|presentations?)\b/.test(text) &&
-    !/\b(?:deck of cards|patio|wooden deck|slide tackle)\b/.test(text)
-  )
-    return intent("slides", "decks", "/");
-  if (
-    /\b(?:analytics|dashboard|signups?|sign-ups|conversion|retention|churn|pageviews?|revenue trends?|traffic metrics)\b/.test(
-      text,
-    )
-  )
-    return intent("analytics", "dashboard", "/home");
-  if (
-    (/\b(?:todo|to-do|to do list|tasks?|my issues|on my plate)\b/.test(text) ||
-      /\bwhat do i (?:need to do|have to get done)\b/.test(text)) &&
-    !/\b(?:task runner|event loop|multitask)\b/.test(text)
-  )
-    return intent("tasks", "my-list", "/my-issues");
-
-  const mail =
-    /\b(?:e-?mails?|inbox|in box|mail|gmail|compose|reply)\b/.test(text) ||
-    /\b(?:open|show|my) (?:me )?(?:the |my )?drafts?\b/.test(text);
-  if (
-    mail &&
-    !/\b(?:essay|poem|novel|blog|contract|proposal|reply to (?:this |the )?(?:question|prompt))\b/.test(
-      text,
-    )
-  ) {
-    const viewText = text.replace(/\b(?:don't|do not|never)\b[^.!?;—]*/g, "");
-    if (/\b(?:draft|drafts|reply)\b/.test(viewText))
-      return intent("mail", "drafts", "/home?folder=drafts");
-    if (/\b(?:compose|write|new|send)\b/.test(viewText))
-      return intent("mail", "compose", "/home?compose=1");
-    const sender = viewText
-      .match(/\bfrom\s+([\p{L}\p{N}@._+'-]+(?: [\p{L}'-]+){0,2})/u)?.[1]
-      ?.split(/\s+(?:about|regarding|in|this|last|today|yesterday|please)\b/)[0];
-    if (sender) {
-      const query = `from:${sender.includes(" ") ? JSON.stringify(sender) : sender}`;
-      return intent("mail", "search", `/search/${encodeURIComponent(query)}`);
+  const intent = (view: string, deepLink: string): AppIntent => ({ appId, view, deepLink });
+  switch (appId) {
+    case "tasks":
+      return /\binbox\b/.test(text) ? intent("inbox", "/inbox") : intent("my-list", "/my-issues");
+    case "crm":
+      return /\b(?:tasks?|to-?dos?|task list)\b/.test(text)
+        ? intent("tasks", "/tasks")
+        : intent("home", "/");
+    case "mail": {
+      if (/\bdrafts?\b/.test(text)) return intent("drafts", "/home?folder=drafts");
+      if (/\bcompose\b/.test(text)) return intent("compose", "/home?compose=1");
+      return intent("inbox", "/home");
     }
-    return intent("mail", "inbox", "/home");
+    case "calendar": {
+      const monthName = text.match(
+        /\b(?:in |for )(jan(?:uary)?|feb(?:ruary)?|march|apr(?:il)?|june|july|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?! \d)/,
+      )?.[1];
+      const relativeMonth = text.match(/\b(next|last|this) month\b/)?.[1];
+      if (relativeMonth || monthName || /\bmonth(?:ly)? view\b/.test(text)) {
+        const month = new Date(now.getFullYear(), now.getMonth(), 1, 12);
+        if (relativeMonth === "next") month.setMonth(month.getMonth() + 1);
+        else if (relativeMonth === "last") month.setMonth(month.getMonth() - 1);
+        else if (monthName) {
+          const index = months.indexOf(monthName.slice(0, 3));
+          month.setMonth(index < month.getMonth() ? index + 12 : index);
+        }
+        return intent(
+          "month",
+          `/month/${month.getFullYear()}/${String(month.getMonth() + 1).padStart(2, "0")}`,
+        );
+      }
+      const date = calendarDate(text, now);
+      if (!date) return null;
+      const view = /\bweek\b/.test(text) ? "week" : "day";
+      if (view === "week") date.setDate(date.getDate() - date.getDay());
+      return intent(
+        view,
+        `/${view}/${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}`,
+      );
+    }
+    case "meeting-notes":
+      return /\b(?:action items?|to-?dos?)\b/.test(text)
+        ? intent("action-items", "/action-items")
+        : intent("my-notes", "/my-notes");
+    case "voice":
+      return /\bdictionary\b/.test(text)
+        ? intent("dictionary", "/dictionary")
+        : intent("history", "/history");
+    case "clips":
+      return /\b(?:dictat\w*|voice notes?|audio notes?)\b/.test(text)
+        ? intent("dictate", "/dictate")
+        : intent("past-meetings", "/meetings?tab=past");
+    case "brain":
+      return /\bindexing\b/.test(text)
+        ? intent("indexing-status", "/admin/indexing-status")
+        : intent("home", "/");
+    case "automations":
+      return intent("overview", "/overview");
+    case "product-analytics":
+      return /\binsights?\b/.test(text)
+        ? intent("insights", "/insights?tab=all")
+        : intent("home", "/");
+    case "analytics":
+      return intent("dashboard", "/home");
+    case "content":
+      return intent("home", "/home");
+    case "slides":
+      return intent("decks", "/");
+    case "social":
+      return intent("drafts", "/");
   }
-
-  const calendar =
-    /\bwhat (?:does|will) my day look like\b/.test(text) ||
-    /\b(?:calendar|calender|schedule|agenda|appointments?|meetings?|am i free|am i busy)\b/.test(
-      text,
-    ) ||
-    /\b(?:what(?:'s| is| do i have)|anything)\b.*\b(?:going on|on today|on tomorrow|happening today|happening tomorrow)\b/.test(
-      text,
-    ) ||
-    (currentApp === "calendar" &&
-      /^(?:and |now |please )?(?:(?:show|open) (?:me )?)?(?:(?:my |the )?(?:day|week)(?: view)?(?: for )?)?(?:today|tomorrow|yesterday|this week|next week|last week|(?:next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})[?.!]*$/.test(
-        text,
-      ));
-  if (calendar) {
-    const date = calendarDate(text, now);
-    if (!date) return null;
-    const view = /\bweek\b/.test(text) ? "week" : "day";
-    if (view === "week") date.setDate(date.getDate() - date.getDay());
-    const path = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, "0"),
-      String(date.getDate()).padStart(2, "0"),
-    ].join("/");
-    return intent("calendar", view, `/${view}/${path}`);
-  }
-  return null;
 }

@@ -1,3 +1,4 @@
+import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
 import { LABS_ORIGIN, encodeAppProfileId } from "@agent-native/shell/appProfile";
 import type { Cookie, CookiesSetDetails, Session } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -107,7 +108,17 @@ function navigationFixture(origin: string) {
       );
     return { sharedCookies, appCookies, app, request, detach };
   }).pipe(
-    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, dialog, ElectronApp.layer)),
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
+          allows: () => Effect.succeed(false),
+        }),
+        NodeServices.layer,
+        NodeCrypto.layer,
+        dialog,
+        ElectronApp.layer,
+      ),
+    ),
   );
 }
 

@@ -378,7 +378,7 @@ export function VoiceOnboarding({
             disabled={
               state.busy ||
               (state.step === "practice"
-                ? !state.transcript || state.phase !== "ready"
+                ? !state.transcript || (state.phase !== "ready" && state.phase !== "error")
                 : state.step !== "complete" && !canContinue)
             }
             onClick={() => {

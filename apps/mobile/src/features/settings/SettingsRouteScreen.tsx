@@ -16,8 +16,9 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { use, type ComponentProps } from "react";
-import { Platform, View } from "react-native";
+import { use, useRef, type ComponentProps } from "react";
+import { Platform, View, type TextInputInstance } from "react-native";
+import { SearchField } from "../../components/ui/SearchField";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,9 +34,8 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
-import { I18nProvider, useGT, useLanguagePreference } from "../../i18n/I18nProvider";
-import { nativeLanguageName } from "@t3tools/client-runtime/locales";
-import { SUPPORTED_LOCALES } from "../../i18n/locales";
+import { useGT } from "gt-react-native";
+import { I18nProvider } from "../../i18n/I18nProvider";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -43,16 +43,36 @@ export function SettingsRouteScreen() {
 }
 
 /** The Settings list inside a workspace shell that draws its bar, title and search itself. */
-export function WorkspaceSettingsList() {
+export function WorkspaceSettingsList(props: { readonly inlineSearch?: boolean }) {
   const list = useSettingsListPlacement();
   return (
     <SettingsSidebarContext value={list.sidebar ? { selected: list.selected } : null}>
       <View className="flex-1 bg-screen">
         <I18nProvider>
+          {props.inlineSearch ? <WorkspaceSettingsSearch /> : null}
           <SettingsListContent />
         </I18nProvider>
       </View>
     </SettingsSidebarContext>
+  );
+}
+
+function WorkspaceSettingsSearch() {
+  const gt = useGT();
+  const workspace = useWorkspaceTabs()!;
+  const inputRef = useRef<TextInputInstance>(null);
+  return (
+    <View className="h-16 flex-row px-4 py-2">
+      <SearchField
+        inputRef={inputRef}
+        autoFocus={false}
+        accessibilityLabel={gt("Search settings")}
+        clearAccessibilityLabel={gt("Clear search")}
+        placeholder={gt("Search settings")}
+        value={workspace.state.tabs.settings.query}
+        onChangeText={(query) => workspace.dispatch({ type: "query", tab: "settings", query })}
+      />
+    </View>
   );
 }
 
@@ -241,7 +261,6 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 
 function useSettingsIndexSections(): SettingsListSection[] {
   const gt = useGT();
-  const language = useLanguagePreference();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
@@ -273,11 +292,6 @@ function useSettingsIndexSections(): SettingsListSection[] {
       rows: [
         page("SettingsOrganization", "gearshape", gt("General")),
         page("SettingsAppearance", "paintbrush", gt("Appearance")),
-        page("SettingsLanguage", "globe", gt("Language"), {
-          value: SUPPORTED_LOCALES.includes(language)
-            ? nativeLanguageName(language)
-            : gt("System default"),
-        }),
         page("SettingsFollowUp", "bubble.left.and.bubble.right", gt("Chat")),
         ...(navigationCustomizationAvailable()
           ? [page("SettingsNavigation", "line.3.horizontal", gt("Navigation tabs"))]
@@ -306,7 +320,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
         serverPage(
           "SettingsEnvironmentSourceControl",
           "arrow.triangle.branch",
-          gt("Source control"),
+          gt("Source control & issues"),
         ),
         serverPage("SettingsWorktrees", "square.on.square", gt("Worktrees")),
       ],

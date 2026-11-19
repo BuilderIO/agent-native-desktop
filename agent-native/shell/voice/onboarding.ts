@@ -364,15 +364,21 @@ export class VoiceOnboardingController {
         this.attempt = undefined;
         clearTimeout(this.transcriptTimer);
         const transcript = event.text.trim();
-        this.update({
-          transcript,
-          speakingWordsPerMinute:
-            transcript && this.recordingDuration >= 1000
-              ? Math.round((transcript.split(/\s+/u).length * 60000) / this.recordingDuration)
-              : null,
-          phase: transcript ? "ready" : "error",
-          error: transcript ? null : "No speech was detected. Hold the shortcut and try again.",
-        });
+        if (!transcript)
+          this.update({
+            phase: "error",
+            error: "No speech was detected. Hold the shortcut and try again.",
+          });
+        else
+          this.update({
+            transcript,
+            speakingWordsPerMinute:
+              this.recordingDuration >= 1000
+                ? Math.round((transcript.split(/\s+/u).length * 60000) / this.recordingDuration)
+                : null,
+            phase: "ready",
+            error: null,
+          });
       } else if (event.type === "error") {
         this.cancel();
         this.update({ phase: "error", error: event.message });
@@ -391,21 +397,12 @@ export class VoiceOnboardingController {
       if (event.phase === "down" && !this.attempt && !this.state.busy) {
         const attempt = crypto.randomUUID();
         this.attempt = attempt;
-        this.recordingStarted = undefined;
+        this.recordingStarted = this.now();
         this.recordingDuration = 0;
-        this.update({
-          keyHeld: true,
-          phase: "starting",
-          transcript: "",
-          speakingWordsPerMinute: null,
-          error: null,
-        });
+        this.update({ keyHeld: true, phase: "starting", error: null });
         this.starting = this.bounded((signal) => this.host.beginPractice(attempt, signal))
           .then(() => {
-            if (this.attempt === attempt && this.connected) {
-              if (this.state.keyHeld) this.recordingStarted = this.now();
-              this.update({ phase: "recording" });
-            }
+            if (this.attempt === attempt && this.connected) this.update({ phase: "recording" });
           })
           .catch((error: unknown) => {
             if (this.attempt !== attempt) return;

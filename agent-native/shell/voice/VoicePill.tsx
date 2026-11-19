@@ -16,6 +16,7 @@ export type VoicePillProps = {
   level?: number;
   locked?: boolean;
   actionUrls?: VoicePillActionUrls;
+  message?: string;
 };
 /**
  * The original's `TranscriptionError` status notification (main bundle
@@ -155,7 +156,13 @@ function VoicePillNoticeAction({
 }
 
 /** Shared by the desktop window document and renderer previews. No capture or focus actions. */
-export function VoicePill({ phase, level = 0, locked = false, actionUrls }: VoicePillProps) {
+export function VoicePill({
+  phase,
+  level = 0,
+  locked = false,
+  actionUrls,
+  message,
+}: VoicePillProps) {
   if (phase === "disabled") return null;
   const measured = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
   const listening = phase === "recording";
@@ -174,7 +181,9 @@ export function VoicePill({ phase, level = 0, locked = false, actionUrls }: Voic
                 <IconAlertCircle aria-hidden="true" />
                 <span className="voice-pill__notice-title">{voicePillErrorNotification.title}</span>
               </div>
-              <span className="voice-pill__notice-body">{voicePillErrorNotification.body}</span>
+              <span className="voice-pill__notice-body">
+                {message || voicePillErrorNotification.body}
+              </span>
               <div className="voice-pill__notice-actions">
                 {voicePillErrorNotification.actions.map(({ label, action }) => (
                   <VoicePillNoticeAction

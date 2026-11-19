@@ -203,7 +203,7 @@ NodeTest.test(
   async () => {
     const fake = new FakeWindow();
     let config: StatusWindowOptions | undefined;
-    const states: { phase: string; locked: boolean; level: number }[] = [];
+    const states: { phase: string; locked: boolean; level: number; message?: string }[] = [];
     const overlay = createStatusOverlay({
       createWindow: (options) => {
         config = options;
@@ -223,6 +223,10 @@ NodeTest.test(
     NodeAssert.match(decodeURIComponent(fake.urls.at(-1)!), /Recording meeting/);
     await overlay.setMeeting("ready");
     NodeAssert.equal(states.at(-1)?.phase, "ready");
+    await overlay.setVoice("error", "Paste was blocked");
+    NodeAssert.equal(states.at(-1)?.message, "Paste was blocked");
+    await overlay.setVoice("ready");
+    NodeAssert.equal(states.at(-1)?.message, undefined);
     NodeAssert.equal(fake.calls.includes("focusable:true"), false);
     await overlay.dispose();
   },

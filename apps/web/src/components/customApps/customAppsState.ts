@@ -35,3 +35,12 @@ export const customAppsGithubSignIn = createEnvironmentRpcCommand(connectionAtom
   label: "custom-apps:github-sign-in",
   tag: CUSTOM_APPS_WS_METHODS.customAppsGithubSignIn,
 });
+
+export const prepareCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:prepare",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsPrepare,
+});
+export const stopCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:stop",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsStop,
+});

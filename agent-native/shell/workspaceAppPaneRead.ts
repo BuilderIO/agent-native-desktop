@@ -4,8 +4,8 @@
  */
 export const WORKSPACE_APP_LOAD_WAIT_MS = 3000;
 
-/** How long showing a view waits for it to settle once the route is confirmed. */
-export const WORKSPACE_APP_SHOW_SETTLE_MS = 1500;
+/** How long showing a view waits for its content once the route is confirmed. */
+export const WORKSPACE_APP_SHOW_SETTLE_MS = 3000;
 
 /** Visible text shorter than this is an empty shell, not content. */
 export const WORKSPACE_APP_MIN_CONTENT_LENGTH = 60;
@@ -26,8 +26,9 @@ export function judgeWorkspaceAppRead(
   state: { selected: boolean; locationMatches: boolean; expired: boolean; show?: boolean },
 ): WorkspaceAppReadVerdict {
   if (!state.selected) return "failed";
-  // Showing a view is done once the right route is up; its content is not what the caller needs.
-  if (state.show && state.locationMatches) return "ready";
+  // A shown view needs no minimum text, but its rows must have landed: agents answer from it.
+  if (state.show && state.locationMatches)
+    return !current.busy ? "ready" : state.expired ? "partial" : "wait";
   const hasContent = current.screen.length >= WORKSPACE_APP_MIN_CONTENT_LENGTH;
   if (hasContent && state.locationMatches && !current.busy) return "ready";
   if (!state.expired) return "wait";

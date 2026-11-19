@@ -487,24 +487,22 @@ NodeTest.test("stale authorization failure cannot revoke a replacement owner", a
   await f.desktop.dispose();
 });
 
-NodeTest.test("old end authorization cannot prompt for a replacement recording", async () => {
+NodeTest.test("an old call-end grace period cannot stop a replacement recording", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture();
   await f.desktop.enable();
   f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
   await tick();
   await f.desktop.startRecording();
-  const b = barrier<Response>();
-  let count = 0;
-  f.setFetchHook((url) => {
-    if (url.includes("auth/session") && ++count === 2) return b.wait();
-  });
   f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
-  await b.entered;
+  await tick();
   await f.desktop.finish();
   await f.desktop.startRecording();
-  b.resolve(auth());
+  t.mock.timers.tick(5000);
   await tick();
   NodeAssert.equal(f.notices.includes("end"), false);
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+  NodeAssert.equal(f.desktop.recordingState().recording, true);
   await f.desktop.dispose();
 });
 
@@ -905,27 +903,31 @@ NodeTest.test("new-note creation never swallows a requested stop", async () => {
   await f.desktop.dispose();
 });
 
-NodeTest.test("temporary identity outage never revokes or discards active capture", async () => {
-  const f = fixture();
-  await f.desktop.enable();
-  await f.desktop.startRecording();
-  f.setFetchHook((url) =>
-    url.includes("auth/session")
-      ? Promise.resolve(new Response("unavailable", { status: 503 }))
-      : undefined,
-  );
-  await NodeAssert.rejects(f.desktop.finish(), /identity unavailable/i);
-  NodeAssert.equal(f.ownerCheck(), true);
-  NodeAssert.equal(f.calls.includes("cancel"), false);
-  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
-  await tick();
-  NodeAssert.equal(f.ownerCheck(), true);
-  NodeAssert.equal(f.calls.includes("cancel"), false);
-  f.setFetchHook(undefined);
-  await f.desktop.enable();
-  await f.desktop.finish();
-  await f.desktop.dispose();
-});
+NodeTest.test(
+  "a stop reaches local capture during an identity outage without revoking the owner",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    f.setFetchHook((url) =>
+      url.includes("auth/session")
+        ? Promise.resolve(new Response("unavailable", { status: 503 }))
+        : undefined,
+    );
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+    NodeAssert.equal(f.ownerCheck(), true);
+    NodeAssert.equal(f.calls.includes("cancel"), false);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.ownerCheck(), true);
+    NodeAssert.equal(f.calls.includes("cancel"), false);
+    f.setFetchHook(undefined);
+    await f.desktop.enable();
+    await f.desktop.finish();
+    await f.desktop.dispose();
+  },
+);
 
 NodeTest.test("replacement owner does not inherit an old parked operation", async () => {
   const f = fixture();
@@ -1411,8 +1413,9 @@ NodeTest.test(
 );
 
 NodeTest.test(
-  "a detected call ending alone does not invent a finish confirmation or stop",
-  async () => {
+  "a matching call end stops after a grace period, while another call end is ignored",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const f = fixture();
     await f.desktop.enable();
     f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
@@ -1421,12 +1424,19 @@ NodeTest.test(
     await f.desktop.startRecording();
     f.helper.emit("meetings.detect.ended", { source: "native", platform: "other" });
     await tick();
+    t.mock.timers.tick(5000);
+    await tick();
+    NodeAssert.equal(f.calls.includes("stop"), false);
     f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
     await tick();
     NodeAssert.equal(f.notices.includes("end"), false);
+    t.mock.timers.tick(4999);
+    await tick();
     NodeAssert.equal(f.calls.includes("stop"), false);
-    await f.desktop.finish();
+    t.mock.timers.tick(1);
+    await tick();
     NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    NodeAssert.equal(f.desktop.recordingState().recording, false);
     await f.desktop.dispose();
   },
 );
@@ -1458,22 +1468,55 @@ NodeTest.test(
     await f.desktop.dispose();
   },
 );
-NodeTest.test("call exit during startup does not enqueue an unsupported prompt", async () => {
+NodeTest.test(
+  "call exit during startup finishes after capture starts and the grace expires",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    const b = barrier<void>();
+    f.setStartHook(() => b.wait());
+    const starting = f.desktop.startRecording();
+    await b.entered;
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+    await tick();
+    b.resolve();
+    await starting;
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    t.mock.timers.tick(5000);
+    await tick();
+    NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+    NodeAssert.equal(f.desktop.recordingState().recording, false);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a call returning during the end grace period keeps recording", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture();
   await f.desktop.enable();
-  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  const call = { source: "native", platform: "zoom" };
+  f.helper.emit("meetings.detect.detected", call);
   await tick();
-  const b = barrier<void>();
-  f.setStartHook(() => b.wait());
-  const starting = f.desktop.startRecording();
-  await b.entered;
-  f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+  await f.desktop.startRecordingNote("qa-note");
+  f.helper.emit("meetings.detect.ended", call);
   await tick();
-  b.resolve();
-  await starting;
+  t.mock.timers.tick(4000);
+  f.helper.emit("meetings.detect.detected", call);
   await tick();
-  NodeAssert.equal(f.notices.includes("end"), false);
+  t.mock.timers.tick(1000);
+  await tick();
+  NodeAssert.equal(f.calls.includes("stop"), false);
   NodeAssert.equal(f.desktop.recordingState().recording, true);
+  f.helper.emit("meetings.detect.ended", call);
+  await tick();
+  t.mock.timers.tick(5000);
+  await tick();
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
   await f.desktop.dispose();
 });
 

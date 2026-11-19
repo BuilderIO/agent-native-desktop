@@ -8,6 +8,7 @@ import { createCompanionReturn, type ReturnedClip } from "@agent-native/native/c
 import { clipsAppBase, clipsUrlUnderBase, type CallerContext } from "@agent-native/runtime/core";
 
 import { companionWarnings } from "./CompanionWarnings.ts";
+import { navigateAppGuest } from "./NativeAppRoutes.ts";
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 interface CompanionIngressOptions {
@@ -200,5 +201,5 @@ export async function insertCompanionReturn(
     !clipsUrlUnderBase(guest.getURL(), appBase)
   )
     throw new Error("Companion scope revoked");
-  await guest.loadURL(clip.url);
+  await navigateAppGuest(guest, clip.url);
 }

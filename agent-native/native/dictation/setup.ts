@@ -154,12 +154,8 @@ export function createVoiceSetupHost(options: {
     },
     async beginPractice(id: string, input: AbortSignal) {
       const signal = signalFor(input);
-      await authorize(signal);
       if (!selected || active)
         throw new Error("Practice is unavailable. Register your shortcut again.");
-      const permissions = await grants(signal);
-      if (Object.values(permissions).some((state) => state !== "granted"))
-        throw new Error("Dictation permissions changed. Check access again.");
       if (!id || id.length > 100) throw new Error("Invalid practice attempt");
       const owner: Owner = {
         id,
@@ -167,7 +163,6 @@ export function createVoiceSetupHost(options: {
         flow: undefined,
         closing: undefined,
       };
-      dictated = false;
       active = owner;
       const practiceSignal = AbortSignal.any([signal, owner.abort.signal]);
       try {
@@ -181,7 +176,7 @@ export function createVoiceSetupHost(options: {
             ]);
             await authorize(deliverySignal);
             if (active !== owner) throw new Error("Practice was cancelled");
-            dictated = text.trim().length > 0;
+            if (text.trim()) dictated = true;
             emit({ type: "transcript", attempt: id, text });
           },
           practiceSignal,
@@ -190,10 +185,13 @@ export function createVoiceSetupHost(options: {
           },
         );
         owner.flow = flow;
-        await authorize(practiceSignal);
         if (active !== owner) throw new Error("Practice was cancelled");
+        // Pressed before the checks so the attempt keeps the words spoken while they run.
         await flow.down();
         await authorize(practiceSignal);
+        const permissions = await grants(practiceSignal);
+        if (Object.values(permissions).some((state) => state !== "granted"))
+          throw new Error("Dictation permissions changed. Check access again.");
       } catch (error) {
         if (active === owner) active = undefined;
         await cleanup(owner);

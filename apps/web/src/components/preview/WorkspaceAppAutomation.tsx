@@ -1,21 +1,38 @@
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext } from "@effect/atom-react";
 import {
+  applyDispatchCatalog,
+  approveWorkspaceAppDevicePane,
+  authorizeWorkspaceAppDevice,
   claimWorkspaceAppPaneTab,
+  createWorkspaceAppSync,
+  currentCatalogRows,
   mintWorkspaceAppPaneTurnGrant,
+  onWorkspaceAppGuestReady,
+  readDispatchCatalog,
   readWorkspaceAppPane,
+  setShowLabsApps,
 } from "@agent-native/shell";
 import { WorkspaceAppPaneInput, type EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useContext, useEffect } from "react";
 import { previewEnvironment } from "~/state/preview";
+import { useServerConfigs } from "~/state/entities";
 
 const decodeInput = Schema.decodeUnknownSync(WorkspaceAppPaneInput);
 
 export function WorkspaceAppAutomation({ environmentId }: { environmentId: EnvironmentId | null }) {
   const registry = useContext(RegistryContext);
+  const configs = useServerConfigs();
+  const showLabsApps =
+    environmentId !== null && configs.get(environmentId)?.settings.showLabsApps === true;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes server settings with the desktop catalog consumed outside React
+  useEffect(() => {
+    setShowLabsApps(showLabsApps);
+  }, [showLabsApps]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
     if (!window.desktopBridge || environmentId === null) return;
@@ -36,22 +53,24 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
             const input = decodeInput(request.input);
             const route = location.hash;
             response =
-              input.operation === "readContext" ||
-              input.operation === "claimTab" ||
-              (input.toolDone && input.path === undefined) ||
-              route.includes(request.threadId)
-                ? input.operation === "mintTurnGrant"
-                  ? await mintWorkspaceAppPaneTurnGrant(input)
-                  : input.operation === "claimTab"
-                    ? await claimWorkspaceAppPaneTab(input)
-                    : await readWorkspaceAppPane(input)
-                : {
-                    app: input.app,
-                    status: "error" as const,
-                    code: "pane_not_available" as const,
-                    message:
-                      "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
-                  };
+              input.operation === "approveDevice"
+                ? await approveWorkspaceAppDevicePane(input, route.includes(request.threadId))
+                : input.operation === "readContext" ||
+                    input.operation === "claimTab" ||
+                    (input.toolDone && input.path === undefined) ||
+                    route.includes(request.threadId)
+                  ? input.operation === "mintTurnGrant"
+                    ? await mintWorkspaceAppPaneTurnGrant(input)
+                    : input.operation === "claimTab"
+                      ? await claimWorkspaceAppPaneTab(input)
+                      : await readWorkspaceAppPane(input)
+                  : {
+                      app: input.app,
+                      status: "error" as const,
+                      code: "pane_not_available" as const,
+                      message:
+                        "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
+                    };
           } catch {
             response = {
               app: "app",
@@ -75,9 +94,37 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
       },
       { immediate: true },
     );
+    const stopSync = onWorkspaceAppGuestReady(
+      createWorkspaceAppSync({
+        readCatalog: readDispatchCatalog,
+        applyCatalog: (value) => (applyDispatchCatalog(value) ? currentCatalogRows() : null),
+        pushCatalog: async (rows) => {
+          await runAtomCommand(
+            registry,
+            serverEnvironment.setAppCatalog,
+            { environmentId, input: { apps: rows as ReturnType<typeof currentCatalogRows> } },
+            { reportFailure: false, reportDefect: false },
+          );
+        },
+        connect: async (app) => {
+          const result = await runAtomCommand(
+            registry,
+            serverEnvironment.connectApp,
+            { environmentId, input: { app } },
+            { reportFailure: false, reportDefect: false },
+          );
+          return result._tag === "Success"
+            ? result.value
+            : { status: "unavailable", reason: "request_failed" };
+        },
+        approve: authorizeWorkspaceAppDevice,
+        now: () => Date.now(),
+      }),
+    );
     return () => {
       disposed = true;
       unsubscribe();
+      stopSync();
     };
   }, [registry, environmentId]);
   return null;

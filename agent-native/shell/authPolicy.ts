@@ -1,10 +1,7 @@
-import { DESKTOP_WORKSPACES } from "./appProfile.ts";
+import { desktopWorkspaces, LABS_ORIGIN } from "./appProfile.ts";
 
 export const CRM_ORIGIN = "https://beta.crm-2.agent-native.com";
-const authOrigins = new Set([
-  CRM_ORIGIN,
-  ...DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
-]);
+const authOrigins = new Set([CRM_ORIGIN, LABS_ORIGIN]);
 
 /** Limits a popup that opened without a connect URL: it starts blank or on the app's own waiting page and may only
  * proceed to the app's connect page or a Builder.io connect host. Once it reaches a Builder host, the sign-in
@@ -86,7 +83,8 @@ function appBasePath(pageUrl: string, origin: string): string | undefined {
   try {
     const page = new URL(pageUrl);
     if (page.origin !== origin || page.username || page.password) return undefined;
-    return DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps)
+    return desktopWorkspaces()
+      .flatMap((workspace) => workspace.apps)
       .filter((app) => app.origin === origin && app.startPath !== "/")
       .map((app) => app.startPath)
       .find((base) => page.pathname === base || page.pathname.startsWith(`${base}/`));

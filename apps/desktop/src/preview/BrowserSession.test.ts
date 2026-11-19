@@ -1,3 +1,4 @@
+import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -105,6 +106,11 @@ const layerDialog = Layer.succeed(ElectronDialog.ElectronDialog, {
   showErrorBox: (title, content) => Effect.sync(() => showErrorBox(title, content)),
 });
 const layer = BrowserSession.layer.pipe(
+  Layer.provide(
+    Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
+      allows: () => Effect.succeed(false),
+    }),
+  ),
   Layer.provide(
     Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerDialog, ElectronApp.layer),
   ),
@@ -1565,6 +1571,11 @@ describe("BrowserSession", () => {
       showErrorBox: () => Effect.void,
     });
     const ownLayer = BrowserSession.layer.pipe(
+      Layer.provide(
+        Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
+          allows: () => Effect.succeed(false),
+        }),
+      ),
       Layer.provide(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, dialog, ElectronApp.layer),
       ),

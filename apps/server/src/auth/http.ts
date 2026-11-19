@@ -26,6 +26,7 @@ import { causeErrorTag } from "@t3tools/shared/observability";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Cookies from "effect/http/Cookies";
@@ -202,6 +203,21 @@ export const failEnvironmentInternal =
     return yield* new EnvironmentInternalError({ code: "internal_error", reason, traceId });
   });
 
+// Plaintext LAN servers still need the cookie; TLS arrives through a proxy that sets X-Forwarded-Proto.
+// A cross-site caller (the desktop renderer) needs SameSite=None; Secure or the browser drops the
+// cookie and the very next session check is still unauthenticated.
+const sessionCookieOptions = (request: HttpServerRequest.HttpServerRequest) => {
+  const attributes = resolveSessionCookieAttributes({
+    origin: request.headers.origin,
+    host: request.headers.host,
+  });
+  if (attributes.sameSite === "none") return attributes;
+  return {
+    ...attributes,
+    secure: Option.exists(requestUrl(request), (url) => url.protocol === "https:"),
+  };
+};
+
 const appendSessionCookie = (
   request: HttpServerRequest.HttpServerRequest,
   cookieName: string,
@@ -210,11 +226,8 @@ const appendSessionCookie = (
 ) =>
   Effect.fromResult(
     Cookies.set(Cookies.empty, cookieName, token, {
+      ...sessionCookieOptions(request),
       expires: DateTime.toDate(expiresAt),
-      ...resolveSessionCookieAttributes({
-        origin: request.headers.origin,
-        host: request.headers.host,
-      }),
     }),
   ).pipe(
     Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")),
@@ -329,21 +342,19 @@ export const layer = HttpApiBuilder.group(
                 : undefined,
             );
             const cookieName = result.cookieName ?? sessions.cookieName;
-            // Cross-site (the desktop renderer) needs SameSite=None; Secure or the browser drops the
-            // cookie and the very next session check is still unauthenticated.
-            const cookieAttributes = resolveSessionCookieAttributes({
-              origin: request.headers.origin,
-              host: request.headers.host,
-            });
             const selectedCookie = yield* Effect.fromResult(
               Cookies.set(Cookies.empty, cookieName, result.sessionToken, {
+                ...sessionCookieOptions(request),
                 expires: DateTime.toDate(result.response.expiresAt),
-                ...cookieAttributes,
               }),
             ).pipe(Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")));
             const sessionCookies = result.expireNormalCookie
               ? yield* Effect.fromResult(
-                  Cookies.expireCookie(selectedCookie, sessions.cookieName, cookieAttributes),
+                  Cookies.expireCookie(
+                    selectedCookie,
+                    sessions.cookieName,
+                    sessionCookieOptions(request),
+                  ),
                 ).pipe(Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")))
               : selectedCookie;
 

@@ -9,6 +9,7 @@ export interface AppSurface {
   readonly name: string;
   /** False while the chat is showing: the page is slid away and takes no touches. */
   readonly interactive: boolean;
+  readonly split?: boolean;
   readonly latestReply: string | null;
   readonly onBack: () => void;
 }
@@ -16,11 +17,13 @@ export interface AppSurface {
 export interface SurfaceFrame {
   readonly top: number;
   readonly bottom: number;
+  readonly left?: number;
+  readonly right?: number;
 }
 
 let surface: AppSurface | null = null;
 // The layer sits above every screen, and a screen that is not showing is frozen and cannot take
-// its surface away: whatever always stays live (the bottom row) says whether the chat's tab shows.
+// its surface away: the live workspace tab host says whether the chat's tab shows.
 let visible = true;
 let frame: SurfaceFrame | null = null;
 const listeners = new Set<() => void>();
@@ -44,7 +47,14 @@ export const withdrawAppSurface = (key: string) => {
 };
 /** The last known frame stays after the surface leaves, so hidden pages keep their size. */
 export const setSurfaceFrame = (next: SurfaceFrame) => {
-  if (frame && frame.top === next.top && frame.bottom === next.bottom) return;
+  if (
+    frame &&
+    frame.top === next.top &&
+    frame.bottom === next.bottom &&
+    frame.left === next.left &&
+    frame.right === next.right
+  )
+    return;
   frame = next;
   emit();
 };

@@ -41,7 +41,7 @@ type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote"> &
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
 export type DesktopMeetingOptions = Omit<
   FlowOptions,
-  "onState" | "onNoteCreated" | "onAudioLevels" | "onAudioLevelsCleared"
+  "onState" | "onNoteCreated" | "onAudioLevels" | "onAudioLevelsCleared" | "onSilence"
 > & {
   permissionGranted(sources?: { systemAudio: boolean }): Promise<boolean>;
   detectionPermissionGranted?(): Promise<boolean>;
@@ -207,6 +207,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let recording = false;
   let pendingFinish = false;
+  const activeCalls = new Set<string>();
+  let recordingCall: string | undefined;
+  let callEndTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearCallEnd = () => {
+    if (callEndTimer) clearTimeout(callEndTimer);
+    callEndTimer = undefined;
+  };
   let transcriptionWarning = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
   let inactivityStop: { minutes: number } | null = null;
@@ -350,6 +357,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const revoke = async () => {
     options.log?.("meetings: revoking surfaces and recording");
     clearInactivityState();
+    clearCallEnd();
+    activeCalls.clear();
+    recordingCall = undefined;
     epoch++;
     preferences = defaultMeetingPreferences();
     preferenceStore = undefined;
@@ -514,6 +524,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       )
         publishLevels(null);
     },
+    onSilence(id) {
+      if (!flowOwner || !current(flowOwner) || !recording || recordingId !== id) return;
+      options.log?.(
+        "meetings: stopping after five minutes of observed silence on both audio sources",
+      );
+      void finish(flowOwner, recordingEpoch).catch(report);
+    },
     onAudioLevels(levels) {
       if (
         !flowOwner ||
@@ -548,6 +565,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (flowOwner && current(flowOwner)) {
         pendingFinish = true;
         recording = false;
+        clearCallEnd();
+        clearInactivity();
         clearLive();
         void draw();
       }
@@ -564,6 +583,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       // A recording that has just started is activity: the quiet period counts from here.
       if (state === "recording") noteActivity();
       if (state === "stopping") {
+        clearCallEnd();
+        clearInactivity();
         if (liveTimer) clearTimeout(liveTimer);
         liveTimer = undefined;
         liveAbort?.abort();
@@ -572,6 +593,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         publishLevels(null);
       }
       if (state === "ready" || state === "disabled" || state === "error") {
+        clearCallEnd();
+        clearInactivity();
+        recordingCall = undefined;
         clearLive();
         recordingEpoch++;
         if (state !== "error") pendingFinish = false;
@@ -598,6 +622,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       options.createDetectionHelper ??
       (() => createDetectionHelper(options.executable, options.stateDir)),
     onNotice(notice) {
+      if (!current()) return;
+      if (notice.event.source !== "calendar") {
+        const key = sourceKey(notice.event);
+        if (key) {
+          activeCalls.add(key);
+          if (recording || captureStarting) recordingCall ??= key;
+          if (recordingCall === key) clearCallEnd();
+        }
+      }
       if (
         !current() ||
         !noticeAllowed(notice.event) ||
@@ -730,11 +763,26 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     },
     onEnd(notice) {
       if (!current()) return;
+      const key = sourceKey(notice.event);
+      if (key) activeCalls.delete(key);
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(notice.event)) {
         pendingNotice = undefined;
         clearCallNoticeTimer();
         surfaces?.hideNotice();
       }
+      if (!key || key !== recordingCall || (!recording && !captureStarting)) return;
+      clearCallEnd();
+      const run = owner;
+      const version = recordingEpoch;
+      callEndTimer = setTimeout(() => {
+        callEndTimer = undefined;
+        if (!current(run) || recordingEpoch !== version || recordingCall !== key) return;
+        options.log?.(
+          "meetings: the recorded call ended; stopping after the five-second grace period",
+        );
+        void finish(run, version).catch(report);
+      }, 5000);
+      callEndTimer.unref();
     },
     onAbstain(event) {
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(event)) {
@@ -744,6 +792,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
     },
     onClear(reason) {
+      activeCalls.clear();
+      clearCallEnd();
       pendingNotice = undefined;
       clearCallNoticeTimer();
       surfaces?.hideNotice();
@@ -785,6 +835,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       assertCurrent(run);
       if (notice && notice !== pendingNotice) throw new Error("Meeting notice expired");
       recordingEpoch++;
+      recordingCall =
+        notice?.event.source !== "calendar" && notice
+          ? sourceKey(notice.event)
+          : activeCalls.size === 1
+            ? activeCalls.values().next().value
+            : undefined;
 
       pendingNotice = undefined;
       clearCallNoticeTimer();
@@ -842,15 +898,22 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (current(run) && flowOwner === run) captureStarting = false;
       }
     });
-  const finish = (expected = owner) =>
+  const finish = (expected = owner, version?: number) =>
     single("finish", async () => {
-      const run = await authorize(expected);
+      const run = expected;
       assertCurrent(run);
+      if (version !== undefined && recordingEpoch !== version) return;
+      clearCallEnd();
+      clearInactivity();
       try {
         await flow.stop();
         pendingFinish = false;
         surfaces?.hideNotice();
       } catch (error) {
+        if (current(run) && error instanceof MeetingIdentityRevokedError) {
+          await revoke();
+          throw error;
+        }
         if (current(run)) {
           recording = false;
           pendingFinish = true;
@@ -1213,7 +1276,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (!flow.startForNote) throw new Error("Calendar capture unavailable");
 
       recordingEpoch++;
-
+      recordingCall = activeCalls.size === 1 ? activeCalls.values().next().value : undefined;
       pendingNotice = undefined;
       clearCallNoticeTimer();
       surfaces?.hideNotice();
@@ -1359,6 +1422,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     },
     async dispose() {
       if (disposed) return;
+      clearCallEnd();
+      clearInactivity();
       // Tear down windows and detection WITHOUT revoking: revocation discards the
       // recording spool and is for an account boundary only. Quit must leave an
       // unuploaded spool for recovery (oracle-change 11/4 05:30: native-qa saw it

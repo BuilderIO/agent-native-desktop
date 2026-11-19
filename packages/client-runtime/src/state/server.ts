@@ -747,8 +747,9 @@ export function resolveServerConfigValue(
 }
 
 /**
- * The provider-wide fields a workspace snapshot builds on. A live session, a sign-out, or a
- * /usage-limits change shows up here, so a snapshot fetched before it no longer applies.
+ * The provider-wide fields a workspace snapshot builds on. A live session, a sign-out, a
+ * /usage-limits change, or a server rescan that changed the skills shows up here, so a snapshot
+ * fetched before it no longer applies.
  */
 const snapshotBasis = (provider: ServerProviderEntry | undefined) =>
   provider && {
@@ -758,6 +759,9 @@ const snapshotBasis = (provider: ServerProviderEntry | undefined) =>
     ...(provider.catalogDigest === undefined
       ? { slashCommands: provider.slashCommands, skills: provider.skills }
       : { catalogDigest: provider.catalogDigest }),
+    ...(provider.workspaceRescannedAt === undefined
+      ? {}
+      : { workspaceRescannedAt: provider.workspaceRescannedAt }),
   };
 
 interface FetchedWorkspaceSnapshot {
@@ -1387,6 +1391,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:route-app-intent",
       tag: WS_METHODS.appIntentRoute,
     }),
+    setAppCatalog: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-app-catalog",
+      tag: WS_METHODS.appCatalogSet,
+    }),
+    connectApp: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:connect-app",
+      tag: WS_METHODS.appConnect,
+    }),
     decideAppActionApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:decide-app-action-approval",
       tag: WS_METHODS.appActionApprovalDecide,
@@ -1621,6 +1633,11 @@ export function createServerEnvironmentAtoms<R, E>(
     refreshProviders: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-providers",
       tag: WS_METHODS.serverRefreshProviders,
+      // A rescan during the request must leave the stored basis behind the new stamp.
+      onStart: ({ environmentId, input }, registry) =>
+        registry
+          .get(configValueAtom(environmentId))
+          ?.providers.find((provider) => provider.instanceId === input.instanceId),
       execute: (input, registry, environmentId) => {
         const { instanceId, cwd } = input;
         const provider =
@@ -1642,7 +1659,7 @@ export function createServerEnvironmentAtoms<R, E>(
             : {}),
         });
       },
-      onSuccess: ({ environmentId, input }, registry, result) =>
+      onSuccess: ({ environmentId, input }, registry, result, startedProvider) =>
         Effect.sync(() => {
           const { instanceId, cwd } = input;
           if (instanceId === undefined || cwd === undefined) return;
@@ -1664,9 +1681,7 @@ export function createServerEnvironmentAtoms<R, E>(
               current,
               { instanceId, cwd, fresh: input.fresh === true },
               result.providers,
-              registry
-                .get(configValueAtom(environmentId))
-                ?.providers.find((provider) => provider.instanceId === instanceId),
+              startedProvider,
             ),
           );
         }),

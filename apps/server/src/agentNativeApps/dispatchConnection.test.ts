@@ -111,3 +111,68 @@ describe("Dispatch connection for routing", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+describe("Labs app connection and catalog", () => {
+  it.effect(
+    "connects an app with one device code the desktop approves, then gives the agent its guide",
+    () =>
+      Effect.gen(function* () {
+        secrets.clear();
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const mail = apps.find("mail")!;
+        const started: string[] = [];
+        let approved = false;
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          const url = String(input);
+          if (url.endsWith("/connect/device/start")) {
+            started.push(url);
+            return json({
+              device_code: "device",
+              verification_uri_complete: `${new URL(url).origin}/mail-2/_agent-native/mcp/connect?user_code=ABCD-1234`,
+              expires_in: 600,
+            });
+          }
+          return approved
+            ? json({ status: "approved", token: "mail-token" })
+            : json({ status: "pending" });
+        });
+        expect(yield* apps.runtimeContext("thread")).not.toContain("<workspace_apps>");
+        const first = yield* apps.connectQuietly("mail");
+        expect(first).toEqual({
+          status: "needs_approval",
+          approvalUrl:
+            "https://labs.agent-native.com/mail-2/_agent-native/mcp/connect?user_code=ABCD-1234",
+        });
+        // Asked again before the pane approved: the same code, never a second one.
+        expect(yield* apps.connectQuietly("mail")).toEqual(first);
+        approved = true;
+        expect(yield* apps.connectQuietly("mail")).toEqual({ status: "connected" });
+        expect(started).toEqual([`${mail.mcpUrl}/connect/device/start`]);
+        expect(yield* apps.isConnected(mail)).toBe(true);
+        expect(yield* apps.runtimeContext("thread")).toContain("mail (Mail)");
+        expect(yield* apps.connectQuietly("nope")).toMatchObject({ status: "unavailable" });
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("adopts Dispatch's installed list for the agent and keeps it across restarts", () =>
+    Effect.gen(function* () {
+      secrets.clear();
+      const rows = [
+        { path: "/mail-2", name: "Mail" },
+        { path: "/recipes", name: "Recipes", icon: "book" },
+      ];
+      yield* Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        expect(apps.find("recipes")).toBeUndefined();
+        yield* apps.setCatalog({ apps: rows });
+        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
+        expect(apps.find("recipes")?.url).toBe("https://labs.agent-native.com/recipes");
+        // An unusable list leaves the last good one in place.
+        yield* apps.setCatalog({ apps: [] });
+        expect(apps.list()).toHaveLength(2);
+      }).pipe(Effect.provide(testLayer));
+      const restarted = yield* AgentNativeApps.AgentNativeApps.pipe(Effect.provide(testLayer));
+      expect(restarted.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
+    }),
+  );
+});

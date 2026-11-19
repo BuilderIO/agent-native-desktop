@@ -1,4 +1,7 @@
+// @effect-diagnostics globalDate:off - Explicit app routes use a fixed date to select only the app.
 import type { AppIntentRouteResult } from "@t3tools/contracts";
+
+import { classifyAppIntent, isAppsListRequest, keepsWorkspaceAppContext } from "./intentRouter";
 
 export interface AppRouteRequest {
   readonly message: string;
@@ -51,22 +54,34 @@ export function planRouteResult(
   result: AppIntentRouteResult,
   shownApp: string | null,
   keywordApp: string | null,
-  isInstalled: (app: string) => boolean,
+  installedApp: (app: string) => string | null,
 ): { readonly open: string | null; readonly disposition: RouteDisposition } {
   if (result.status !== "ok")
     return { open: null, disposition: { kind: "skipped", reason: result.status } };
   if (result.app === "none") return { open: null, disposition: { kind: "chat_only" } };
-  if (!isInstalled(result.app))
-    return { open: null, disposition: { kind: "skipped", reason: "unknown_app" } };
-  if (result.app === shownApp)
-    return { open: null, disposition: { kind: "kept", app: result.app } };
+  const app = installedApp(result.app);
+  if (app === null) return { open: null, disposition: { kind: "skipped", reason: "unknown_app" } };
+  if (app === shownApp) return { open: null, disposition: { kind: "kept", app } };
   return {
-    open: result.app,
+    open: app,
     disposition:
       keywordApp === null
-        ? { kind: "opened", app: result.app }
-        : { kind: "switched", from: keywordApp, to: result.app },
+        ? { kind: "opened", app }
+        : { kind: "switched", from: keywordApp, to: app },
   };
+}
+
+/**
+ * Only explicit destinations override Dispatch; follow-ups keep the pane until the agent acts.
+ * The app list belongs to no app.
+ */
+function localRoute(request: AppRouteRequest): string | null {
+  if (isAppsListRequest(request.message)) return "none";
+  const intent = classifyAppIntent(request.message, new Date(0), request.openApp);
+  if (intent) return intent.appId;
+  return keepsWorkspaceAppContext(request.message, request.openApp)
+    ? (request.openApp ?? "none")
+    : null;
 }
 
 export interface AppRouteRun {
@@ -74,7 +89,8 @@ export interface AppRouteRun {
   readonly call: AppRouteCall;
   readonly keywordApp: () => string | null;
   readonly shownApp: () => string | null;
-  readonly isInstalled: (app: string) => boolean;
+  /** The installed app id a routed id names; Dispatch names Labs apps by catalog id (`content-2`). */
+  readonly installedApp: (app: string) => string | null;
   /** False once the agent, the person or a newer send has changed the pane. */
   readonly isCurrent: () => boolean;
   readonly open: (app: string) => void;
@@ -87,18 +103,24 @@ export interface AppRouteRun {
  */
 export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
   const started = run.now();
+  const local = localRoute(run.request);
   let pending: Promise<AppIntentRouteResult>;
   try {
-    pending = run.call(run.request);
+    let request = run.request;
+    try {
+      request = withPaneContext(run.request);
+    } catch {}
+    pending = run.call(request);
   } catch (cause) {
     pending = Promise.reject(cause);
   }
   return pending
     .catch((): AppIntentRouteResult => ({ status: "failed", reason: "route_call_rejected" }))
-    .then((result) => {
+    .then((hosted) => {
+      const result: AppIntentRouteResult = local === null ? hosted : { status: "ok", app: local };
       const latencyMs = run.now() - started;
       const keywordApp = run.keywordApp();
-      const plan = planRouteResult(result, run.shownApp(), keywordApp, run.isInstalled);
+      const plan = planRouteResult(result, run.shownApp(), keywordApp, run.installedApp);
       const stale = plan.open !== null && !run.isCurrent();
       if (plan.open !== null && !stale) run.open(plan.open);
       return {
@@ -118,21 +140,53 @@ export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
     });
 }
 
-const TURN_TEXT_LIMIT = 800;
+const CONTEXT_LIMIT = 2000;
+const MESSAGE_TEXT_LIMIT = 230;
 
-/** The last exchange before this message, so a follow-up like "and tomorrow" keeps its app. */
+function withPaneContext(request: AppRouteRequest): AppRouteRequest {
+  if (typeof document === "undefined") return request;
+  const guest = document.querySelector<HTMLElement & { getURL?: () => string }>(
+    "[data-workspace-app]:not([inert]) webview",
+  );
+  try {
+    const address = guest?.getURL?.();
+    if (!address) return request;
+    const url = new URL(address);
+    const pane =
+      `Current pane: ${request.openApp ?? "unknown"}; route: ${url.pathname}${url.search}${url.hash}`.slice(
+        0,
+        450,
+      );
+    return {
+      ...request,
+      previousTurn: [pane, request.previousTurn].filter(Boolean).join("\n").slice(0, CONTEXT_LIMIT),
+    };
+  } catch {
+    return request;
+  }
+}
+
+/** Three recent exchanges include intervening review turns without losing the referenced app. */
 export function previousTurnText(
   messages: ReadonlyArray<{ readonly role: string; readonly text: string }>,
 ): string | undefined {
   const reply = messages.findLastIndex((message) => message.role === "assistant");
   if (reply < 0) return undefined;
-  const ask = messages.slice(0, reply).findLast((message) => message.role === "user");
-  const clip = (text: string) => text.trim().slice(0, TURN_TEXT_LIMIT);
-  const parts = [
-    ...(ask === undefined ? [] : [`User: ${clip(ask.text)}`]),
-    `Assistant: ${clip(messages[reply]!.text)}`,
-  ];
-  return parts.join("\n");
+  const turns: string[] = [];
+  let end = reply + 1;
+  while (end > 0 && turns.length < 3) {
+    const ask = messages.slice(0, end).findLastIndex((message) => message.role === "user");
+    const exchange = messages.slice(Math.max(ask, 0), end);
+    const answer = exchange.findLast((message) => message.role === "assistant");
+    const clip = (text: string) => text.trim().slice(0, MESSAGE_TEXT_LIMIT);
+    const parts = [
+      ...(ask < 0 ? [] : [`User: ${clip(messages[ask]!.text)}`]),
+      ...(answer === undefined ? [] : [`Assistant: ${clip(answer.text)}`]),
+    ];
+    if (parts.length) turns.unshift(parts.join("\n"));
+    end = ask;
+  }
+  return turns.length ? turns.join("\n").slice(0, 1500) : undefined;
 }
 
 /** A server that predates the route answers an unknown request tag; that is "not deployed", not a failure. */

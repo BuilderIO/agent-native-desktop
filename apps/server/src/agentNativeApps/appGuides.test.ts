@@ -10,8 +10,8 @@ describe("workspace app guides", () => {
       { app: "tasks", name: "Tasks" },
       { app: "meeting-notes", name: "Meeting Notes" },
     ]);
-    const allApps = buildAppGuideContext(
-      DESKTOP_WORKSPACES.flatMap(({ apps }) =>
+    const allApps = buildAppGuideContext([
+      ...DESKTOP_WORKSPACES.flatMap(({ apps }) =>
         apps.map(({ appId, displayName }) => ({
           app: appId,
           name: displayName,
@@ -26,8 +26,10 @@ describe("workspace app guides", () => {
             : {}),
         })),
       ),
-    );
-    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(2048);
+      { app: "brain", name: "Brain" },
+      { app: "product-analytics", name: "Product Analytics" },
+    ]);
+    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3072);
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
@@ -36,24 +38,25 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("check with view-screen");
     expect(context.text).toContain("calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId");
     expect(context.text).toContain("truncated → list-events {from,to}");
+    // Routes the live apps serve: month has no day segment, the Tasks inbox is not My issues.
+    expect(context.text).toContain("month=/month/YYYY/MM");
+    expect(context.text).toContain("searchQuery");
+    expect(context.text).toContain("inbox:/inbox;reviews:/reviews");
+    expect(context.text).toContain("create-event {title,startAt,endAt}");
     expect(context.text).toContain('list-mail-for-chat {folder:"inbox"}');
     expect(context.text).toContain("navigate {threadId}");
-    expect(context.text).toContain('app_open {navigate:{threadId},click:"Reply",type:body}');
-    expect(context.text).toContain("draft in pane, unsent");
+    expect(context.text).toContain('app_open {navigate:{threadId,compose:"reply",body}}');
+    expect(context.text).toContain("keep unsaved;never create-issue");
     expect(context.text).toContain("chat one line");
     expect(context.deliveredTools).toEqual([
       {
         app: "mail",
-        tools: [
-          "list-mail-for-chat",
-          "manage-gmail-thread",
-          "manage-gmail-draft",
-          "send-gmail-message",
-          "navigate",
-          "view-screen",
-        ],
+        tools: ["list-mail-for-chat", "manage-gmail-draft", "navigate", "view-screen"],
       },
-      { app: "calendar", tools: ["list-events", "manage-event", "navigate", "view-screen"] },
+      {
+        app: "calendar",
+        tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
+      },
       {
         app: "tasks",
         tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
@@ -78,12 +81,16 @@ describe("workspace app guides", () => {
     ]);
     expect(oversized.text).not.toContain("cached pane identity");
     expect(oversized.deliveredTools).toEqual([
-      { app: "calendar", tools: ["list-events", "manage-event", "navigate", "view-screen"] },
+      {
+        app: "calendar",
+        tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
+      },
     ]);
     expect(appGuideToolReadonly("calendar", "navigate")).toBe(true);
     expect(appGuideToolReadonly("mail", "view-screen")).toBe(true);
     expect(appGuideToolReadonly("mail", "list-mail-for-chat")).toBe(true);
     expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
+    expect(appGuideToolReadonly("calendar", "create-event")).toBe(false);
     expect(appGuideToolReadonly("calendar", "list-events")).toBe(true);
     expect(appGuideToolReadonly("tasks", "create-issue")).toBe(false);
     expect(appGuideToolReadonly("tasks", "update-issue")).toBe(false);
@@ -98,7 +105,8 @@ describe("workspace app guides", () => {
     const context = buildAppGuideContext([{ app: "custom", name: "My App" }]);
     expect(context.text).toContain("custom (My App)");
     expect(context.text).toContain("agent_native_app_open");
-    expect(context.text).toContain("agent_native_app_tools({app,query})");
+    expect(context.text).toContain("app_tools {app,query}");
+    expect(context.text).toContain("create decks/designs/posts in-app");
     expect(context.deliveredTools).toEqual([]);
   });
 });

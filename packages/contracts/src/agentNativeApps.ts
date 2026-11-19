@@ -11,7 +11,7 @@ const USER_TURN_TOOL_META_KEY = "agent-native/userTurn";
 
 // Only for apps whose tool listing carries no userTurn metadata; remove one release after every app ships it.
 const LEGACY_TURN_GRANT_TOOLS: Record<string, ReadonlyArray<string>> = {
-  calendar: ["list-events", "manage-event"],
+  calendar: ["list-events", "manage-event", "create-event"],
   mail: [
     "manage-gmail-draft",
     "manage-gmail-thread",
@@ -31,13 +31,15 @@ export function isTurnGrantApp(app: string, baseUrl?: string): boolean {
   return URL.canParse(baseUrl) && new URL(baseUrl).pathname.endsWith(policy.basePath);
 }
 
-const userTurnKind = (tool: { readonly _meta?: unknown }): "read" | "approval" | undefined => {
+const userTurnKind = (tool: {
+  readonly _meta?: unknown;
+}): "read" | "approval" | "direct" | undefined => {
   const meta = tool._meta;
   const kind =
     typeof meta === "object" && meta !== null
       ? (meta as Record<string, unknown>)[USER_TURN_TOOL_META_KEY]
       : undefined;
-  return kind === "read" || kind === "approval" ? kind : undefined;
+  return kind === "read" || kind === "approval" || kind === "direct" ? kind : undefined;
 };
 
 /**
@@ -62,7 +64,11 @@ export function isWorkspaceAppApprovalUrl(baseUrl: string, reviewUrl: string): b
     const review = new URL(reviewUrl);
     // Compare the raw path too: URL parsing removes dot segments and converts backslashes.
     const rawPath = /^https?:\/\/[^/?#\\@]+(\/[^?#\\]*)$/.exec(reviewUrl)?.[1];
-    const prefix = `${base.pathname.replace(/\/$/, "")}/mcp/approvals/`;
+    const root = base.pathname.replace(/\/$/, "");
+    // Turn-grant reviews open on the app's page route; every other hold uses the framework route.
+    const prefix = [`${root}/mcp/approvals/`, `${root}/_agent-native/mcp/approvals/`].find((path) =>
+      review.pathname.startsWith(path),
+    );
     return (
       (base.protocol === "https:" || base.protocol === "http:") &&
       review.origin === base.origin &&
@@ -72,7 +78,7 @@ export function isWorkspaceAppApprovalUrl(baseUrl: string, reviewUrl: string): b
       !base.password &&
       !/[\x00-\x20\x7f%?#]/.test(reviewUrl) &&
       rawPath === review.pathname &&
-      review.pathname.startsWith(prefix) &&
+      prefix !== undefined &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         review.pathname.slice(prefix.length),
       )
@@ -158,9 +164,17 @@ export const AppActionApprovalSummary = Schema.Struct({
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
 
 export const WorkspaceAppPaneInput = Schema.Struct({
-  operation: Schema.optional(Schema.Literals(["mintTurnGrant", "readContext", "claimTab"])),
+  operation: Schema.optional(
+    Schema.Literals(["mintTurnGrant", "readContext", "claimTab", "approveDevice"]),
+  ),
+  /** For `approveDevice`: the app's device page for an access request this desktop's server made. */
+  approvalUrl: Schema.optional(Schema.String),
   toolDone: Schema.optional(Schema.String),
+  expectedFields: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   refreshPath: Schema.optional(Schema.String),
+  removedId: Schema.optional(Schema.String),
+  revealId: Schema.optional(Schema.String),
+  search: Schema.optional(Schema.String),
   app: Schema.String,
   baseUrl: Schema.String,
   path: Schema.optional(Schema.String),
@@ -168,6 +182,8 @@ export const WorkspaceAppPaneInput = Schema.Struct({
   type: Schema.optional(Schema.String),
   /** The pane is only being shown: return once the route is confirmed, after a short settle. */
   show: Schema.optional(Schema.Boolean),
+  /** After a read elsewhere: bring this app forward, or answer `unchanged` without reading when it already shows the route. */
+  follow: Schema.optional(Schema.Boolean),
 });
 export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
 
@@ -208,6 +224,8 @@ export const WorkspaceAppPaneResult = Schema.Union([
     screen: Schema.String,
     note: Schema.optionalKey(Schema.String),
     context: Schema.optionalKey(WorkspaceAppPaneContext),
+    /** A follow found this app already on screen at that route, so nothing was read or moved. */
+    unchanged: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     app: Schema.String,
@@ -231,6 +249,30 @@ export const AppIntentRouteInput = Schema.Struct({
   previousTurn: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
 });
 export type AppIntentRouteInput = typeof AppIntentRouteInput.Type;
+
+/** One app of Dispatch's installed list, reduced to what the desktop catalog reads. */
+export const AppCatalogRow = Schema.Struct({
+  path: Schema.String.check(Schema.isMaxLength(32)),
+  name: Schema.String.check(Schema.isMaxLength(60)),
+  icon: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+});
+export const AppCatalogSetInput = Schema.Struct({
+  apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+});
+export type AppCatalogSetInput = typeof AppCatalogSetInput.Type;
+
+export const AppConnectInput = Schema.Struct({
+  app: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type AppConnectInput = typeof AppConnectInput.Type;
+
+/** `needs_approval` carries the app's own device page, for the desktop to approve with the person's session. */
+export const AppConnectResult = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("connected") }),
+  Schema.Struct({ status: Schema.Literal("needs_approval"), approvalUrl: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("unavailable"), reason: Schema.String }),
+]);
+export type AppConnectResult = typeof AppConnectResult.Type;
 
 /** `app` is an installed app id, or "none" when the message needs no app. */
 export const AppIntentRouteResult = Schema.Union([
