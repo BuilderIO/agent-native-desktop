@@ -23,6 +23,7 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly webRequest: {
         readonly onBeforeRequest: ReturnType<typeof vi.fn>;
         readonly onBeforeSendHeaders: ReturnType<typeof vi.fn>;
+        readonly onHeadersReceived: ReturnType<typeof vi.fn>;
       };
       readonly clearCache: ReturnType<typeof vi.fn>;
       readonly clearStorageData: ReturnType<typeof vi.fn>;
@@ -229,7 +230,11 @@ describe("BrowserSession", () => {
     fromFrame.mockImplementation(() => undefined);
     fromPartition.mockImplementation((partition: string) => {
       const browserSession = {
-        webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+        webRequest: {
+          onBeforeRequest: vi.fn(),
+          onBeforeSendHeaders: vi.fn(),
+          onHeadersReceived: vi.fn(),
+        },
         clearCache: vi.fn(() => Promise.resolve()),
         clearStorageData: vi.fn(() => Promise.resolve()),
         closeAllConnections: vi.fn(() => Promise.resolve()),
@@ -485,7 +490,11 @@ describe("BrowserSession", () => {
       fromPartition.mockImplementation((partition: string) => {
         let userAgent = nativeUserAgent;
         const browserSession = {
-          webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+          webRequest: {
+            onBeforeRequest: vi.fn(),
+            onBeforeSendHeaders: vi.fn(),
+            onHeadersReceived: vi.fn(),
+          },
           clearCache: vi.fn(() => Promise.resolve()),
           clearStorageData: vi.fn(() => Promise.resolve()),
           closeAllConnections: vi.fn(() => Promise.resolve()),

@@ -87,6 +87,7 @@ const proxy = {
       if (typeof session === "string") headers.cookie = session;
       const upstream = httpsRequest(target, { method: req.method, headers }, (response) => {
         const resultHeaders = { ...response.headers };
+        if (response.headers["set-cookie"]) resultHeaders["x-agent-native-labs-set-cookie"] = response.headers["set-cookie"];
         delete resultHeaders["set-cookie"];
         delete resultHeaders["content-security-policy"];
         delete resultHeaders["content-security-policy-report-only"];

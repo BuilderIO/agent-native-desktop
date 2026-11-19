@@ -7,6 +7,7 @@ import {
   customAppNavigationAllowed,
   customAppOrigin,
   localAppRequestHeaders,
+  localAppResponseHeaders,
   prepareCustomAppRequest,
 } from "./customAppOrigin.ts";
 
@@ -61,6 +62,39 @@ describe("custom app origins", () => {
     });
     expect(get).toHaveBeenCalledWith({ url: LABS_ORIGIN + "/mail-2/_agent-native/session" });
     expect(set).not.toHaveBeenCalled();
+  });
+
+  it("stores only the Labs UI capability a registered preview forwards", async () => {
+    const set = vi.fn().mockResolvedValue(undefined);
+    const browserSession = { cookies: { get: vi.fn(), set } } as unknown as Pick<
+      Session,
+      "cookies"
+    >;
+    const url = "http://127.0.0.1:4321/mail-2/_agent-native/ui-capability";
+    const headers = {
+      "Content-Type": ["application/json"],
+      "x-agent-native-labs-set-cookie": [
+        "agent-native-ui-capability=cap; Path=/mail-2/_agent-native/actions; Max-Age=600; HttpOnly; Secure; SameSite=Lax",
+        "an_sid=forged; Path=/",
+      ],
+    };
+    expect(await localAppResponseHeaders(browserSession, url, headers, async () => false)).toEqual({
+      "Content-Type": ["application/json"],
+    });
+    expect(set).not.toHaveBeenCalled();
+    expect(await localAppResponseHeaders(browserSession, url, headers, async () => true)).toEqual({
+      "Content-Type": ["application/json"],
+    });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith({
+      url: LABS_ORIGIN,
+      name: "agent-native-ui-capability",
+      value: "cap",
+      path: "/mail-2/_agent-native/actions",
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+    });
   });
 
   it("preserves cookie attributes while removing the source domain", () => {
