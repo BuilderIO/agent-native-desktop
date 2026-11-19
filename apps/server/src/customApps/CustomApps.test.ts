@@ -19,26 +19,27 @@ const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const branch = "custom/octocat/mail-2";
 const sha = "a".repeat(40);
 const updatedAt = "2026-01-01T00:00:00.000Z";
+const snapshotEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
+const applyEnv = (overrides: Record<string, string | undefined>) => {
+  for (const [name, value] of Object.entries(overrides)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+};
+const restoreEnv = (saved: NodeJS.ProcessEnv, names: ReadonlyArray<string>) => {
+  for (const name of names) {
+    if (saved[name] === undefined) delete process.env[name];
+    else process.env[name] = saved[name];
+  }
+};
 const withEnv = <A, E, R>(
   overrides: Record<string, string | undefined>,
   effect: Effect.Effect<A, E, R>,
 ) => {
-  const saved = { ...process.env };
-  return Effect.sync(() => {
-    for (const [name, value] of Object.entries(overrides)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  }).pipe(
+  const saved = snapshotEnv();
+  return Effect.sync(() => applyEnv(overrides)).pipe(
     Effect.andThen(effect),
-    Effect.ensuring(
-      Effect.sync(() => {
-        for (const name of Object.keys(overrides)) {
-          if (saved[name] === undefined) delete process.env[name];
-          else process.env[name] = saved[name];
-        }
-      }),
-    ),
+    Effect.ensuring(Effect.sync(() => restoreEnv(saved, Object.keys(overrides)))),
   );
 };
 const setup = Effect.fn("CustomAppsTest.setup")(function* () {
