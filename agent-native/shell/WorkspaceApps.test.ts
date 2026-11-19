@@ -1188,6 +1188,21 @@ it("routes only available apps in the pane's environment and preserves full-wind
   expect(unavailable.useWorkspaceApp()).toBeNull();
 });
 
+it("warms the app a draft names without showing it, and only in the pane's environment", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("intent-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  app.prefetchWorkspaceAppIntent("show my tasks", EnvironmentId.make("other-environment"));
+  app.prefetchWorkspaceAppIntent("tell me a joke", environmentId);
+  expect(app.useWorkspaceAppCache()).toHaveLength(0);
+  app.prefetchWorkspaceAppIntent("show my tasks", environmentId);
+  app.prefetchWorkspaceAppIntent("show my tasks please", environmentId);
+  expect(app.useWorkspaceAppCache().map((cached) => cached.entry.appId)).toEqual(["tasks"]);
+  expect(app.useWorkspaceApp()).toBeNull();
+});
+
 it("delivers a view requested while the retained guest is still attaching", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const entry = app.entries.find((candidate) => candidate.appId === "mail")!;

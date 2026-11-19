@@ -376,6 +376,37 @@ const retiringApps = new Map<string, Promise<boolean>>();
 let cacheClock = 0;
 let cancelAppPreload: (() => void) | null = null;
 
+/** Mounts a hidden guest at `url` so a later open shows a loaded page; never evicts a live one. */
+function warmWorkspaceAppGuest(
+  entry: ShellAppEntry,
+  url: string,
+  environment: EnvironmentId | null,
+): boolean {
+  const key = shellAppKey(entry);
+  if (
+    !lookup(key) ||
+    cachedApps.length >= APP_CACHE_LIMIT ||
+    cachedApps.some((app) => shellAppKey(app.entry) === key) ||
+    retiringApps.has(key)
+  )
+    return false;
+  initialAppUrls.set(key, url);
+  cachedApps = [{ entry, environmentId: environment, guestId: null, lastUsed: 0 }, ...cachedApps];
+  notify();
+  return true;
+}
+
+/** Warms the app a draft is heading for while the person is still typing it. */
+export function prefetchWorkspaceAppIntent(message: string, environmentId: EnvironmentId): void {
+  if (!hasPerGuestClose() || !desktopNative() || cacheEnvironment !== environmentId) return;
+  if (selected && effectiveWorkspaceAppMode() === "fullPage") return;
+  const intent = classifyAppIntent(message, new Date(), selected?.appId);
+  if (!intent || intent.appId === selected?.appId) return;
+  const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
+  if (!entry) return;
+  warmWorkspaceAppGuest(entry, resolveWorkspaceAppPath(entry.url, intent.deepLink), environmentId);
+}
+
 export function startWorkspaceAppPreload(): () => void {
   cancelAppPreload?.();
   if (!hasPerGuestClose() || typeof document === "undefined" || !window.requestIdleCallback)
@@ -423,21 +454,7 @@ export function startWorkspaceAppPreload(): () => void {
         }
         if (document.visibilityState !== "visible") return;
         const next = queue.shift();
-        const entry = next?.entry;
-        if (
-          entry &&
-          lookup(shellAppKey(entry)) &&
-          cachedApps.length < APP_CACHE_LIMIT &&
-          !cachedApps.some((app) => shellAppKey(app.entry) === shellAppKey(entry)) &&
-          !retiringApps.has(shellAppKey(entry))
-        ) {
-          initialAppUrls.set(shellAppKey(entry), next.url);
-          cachedApps = [
-            { entry, environmentId: environment, guestId: null, lastUsed: 0 },
-            ...cachedApps,
-          ];
-          notify();
-        }
+        if (next) warmWorkspaceAppGuest(next.entry, next.url, environment);
         schedule();
       });
     }, 1500);
