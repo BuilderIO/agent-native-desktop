@@ -2,6 +2,16 @@ import { describe, expect, it } from "vite-plus/test";
 import { surfaceVisibilityScript } from "./workspaceAppSurfaceVisibility";
 
 describe("pane surface visibility", () => {
+  it("can precede a hosted-page bootstrap without calling its boolean result", () => {
+    const target = new EventTarget() as EventTarget & Record<string, unknown>;
+    new Function(
+      "window",
+      surfaceVisibilityScript(true) + "\n(function(){window.bootstrapped = true;})();",
+    )(target);
+    expect(target.__agentNativeSurfaceHidden).toBe(true);
+    expect(target.bootstrapped).toBe(true);
+  });
+
   it("sets the core hidden flag and announces each change once", () => {
     const target = new EventTarget() as EventTarget & Record<string, unknown>;
     let events = 0;

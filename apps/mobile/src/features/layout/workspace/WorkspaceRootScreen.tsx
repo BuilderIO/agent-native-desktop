@@ -25,6 +25,7 @@ import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
+import { useChatBackend } from "../../agent-native-chat/chatBackend";
 import { ChatsTab } from "../../agent-native-chat/ChatsTab";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
@@ -101,6 +102,10 @@ function WorkspaceRootContent() {
   const bottomRowHeight = useBottomRowHeight();
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
+  const hostedChat =
+    useChatBackend() === "agent-native" &&
+    !workspace.settingsOpen &&
+    workspace.state.selectedTab === "threads";
   const { state } = workspace;
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
@@ -147,14 +152,18 @@ function WorkspaceRootContent() {
               : enabled.length
                 ? TAB_TITLES[state.selectedTab]
                 : "Navigation",
-            headerShown: true,
+            headerShown: !bottomRow,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,
             headerStyle: NATIVE_LIQUID_GLASS_SUPPORTED
               ? { backgroundColor: "transparent" }
               : undefined,
             contentStyle: undefined,
-            ...(enabled.length === 0
-              ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
+            ...(bottomRow || enabled.length === 0
+              ? {
+                  headerSearchBarOptions: undefined,
+                  unstable_headerToolbarItems: () => [],
+                  unstable_headerRightItems: () => [],
+                }
               : {}),
             unstable_headerLeftItems: () => [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
@@ -165,10 +174,12 @@ function WorkspaceRootContent() {
                 : undefined,
           }}
         />
-        <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
+        <SafeAreaInsetsContext
+          value={compactTabs && !bottomRow ? { ...insets, bottom: 0 } : insets}
+        >
           {/* Usage draws its own header, and skips its body itself. */}
           {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
-            <WorkspaceSettingsList />
+            <WorkspaceSettingsList inlineSearch={bottomRow} />
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
           ) : state.selectedTab === "threads" ? (
@@ -184,7 +195,7 @@ function WorkspaceRootContent() {
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceSidebarTabs />
         ) : null}
-        {enabled.length === 0 && !settingsOpen ? null : settingsOpen ||
+        {bottomRow || hostedChat || (enabled.length === 0 && !settingsOpen) ? null : settingsOpen ||
           state.selectedTab !== "usage" ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (

@@ -142,6 +142,7 @@ import { deviceEnvironment } from "../../state/device";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadDevicePreviews } from "../devices/threadDevicePreviews";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
 import { PagerChatPage } from "../workspace-apps/appPager";
 import { companionKey } from "../workspace-apps/companionStore";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
@@ -492,7 +493,17 @@ function ThreadDetailBody(
   const navigationHeaderHeight = useBarOverlap();
   const [screenMetrics, setScreenMetrics] = useState<NativeLayoutMetrics | null>(null);
   const columnMetrics = useNativeColumnLayoutMetrics();
-  const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
+  const companionSplit = useCompanionSplit();
+  const sourceMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
+  const nativeMetrics =
+    companionSplit && sourceMetrics
+      ? {
+          ...sourceMetrics,
+          width: companionSplit.chatWidth,
+          safeArea: { ...sourceMetrics.safeArea, left: 0, right: 0 },
+          reservedRegions: [],
+        }
+      : sourceMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
   const selectedThreadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const childThreadInputs = useChildThreadInputs({
@@ -1194,7 +1205,8 @@ function ThreadDetailBody(
   );
   // A native column resizes the screen before JS hears of it. The feed and the composer take the
   // measured width in one render, so they change size together rather than the composer first.
-  const columnWidth = usesNativeWorkspaceColumns && isSplitLayout ? screenWidth : null;
+  const columnWidth =
+    companionSplit?.chatWidth ?? (usesNativeWorkspaceColumns && isSplitLayout ? screenWidth : null);
   const columnComposerWidthStyle =
     columnWidth === null
       ? null
@@ -1412,7 +1424,12 @@ function ThreadDetailBody(
       ) : showContent ? (
         <PagerChatPage
           companionKey={companionKey(props.environmentId, props.selectedThread.id)}
-          style={{ flex: 1 }}
+          style={{
+            flex: 1,
+            paddingTop: companionSplit
+              ? Math.max(navigationHeaderHeight, nativeMetrics?.safeArea.top ?? 0) + 52
+              : 0,
+          }}
         >
           <View
             style={{ flex: 1 }}

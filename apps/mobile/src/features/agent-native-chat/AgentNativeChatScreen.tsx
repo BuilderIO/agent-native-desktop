@@ -5,7 +5,8 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { Linking, Pressable, View } from "react-native";
+import { useState } from "react";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -25,13 +26,18 @@ import {
   useBottomRowHeight,
   useBottomRowMetrics,
 } from "../bottom-row/bottomRow";
-import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
+import { CompanionWorkspace, useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
+import { FloatingIconButton, WorkspaceRail } from "../bottom-row/ShellControls";
 import { companionKey } from "../workspace-apps/companionStore";
-import { AGENT_NATIVE_ENVIRONMENT_ID, setChatBackend } from "./chatBackend";
+import {
+  AGENT_NATIVE_ENVIRONMENT_ID,
+  setChatBackend,
+  useActiveAgentNativeThread,
+} from "./chatBackend";
 import { NewChatScreen } from "./NewChatScreen";
-import { AI_SETUP_URL } from "./session";
+import { AI_SETUP_URL, listThreads, type ChatThreadSummary } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 import { useEmptyChat } from "./useEmptyChat";
 
@@ -45,53 +51,91 @@ const CREATED_AT = "2026-01-01T00:00:00.000Z";
 const noop = () => {};
 
 /** Switches the Chats tab to your own servers. */
-function ChatChips(props: {
-  readonly top: number;
-  readonly onNewChat?: () => void;
-  readonly onConnectAi?: () => void;
-}) {
+function YourServersChip() {
   return (
-    <View
-      pointerEvents="box-none"
-      className="absolute right-3 z-20 flex-row gap-2"
-      style={{ top: props.top }}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Use your own servers"
+      onPress={() => setChatBackend("servers")}
+      className="h-9 flex-row items-center self-start rounded-full border border-border bg-sheet px-3.5"
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Use your own servers"
-        onPress={() => setChatBackend("servers")}
-        className="h-9 flex-row items-center rounded-full border border-border bg-sheet px-3.5"
+      <Text className="text-xs font-t3-bold text-foreground">Your servers ›</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * The chat's floating top controls, over the conversation: the chat list on the left, a new chat
+ * on the right. Beside a full-height app the workspace rail joins them, since the bottom of the
+ * chat column holds only the chat bar.
+ */
+function ChatTopBar(props: {
+  readonly top: number;
+  readonly onNewChat: () => void;
+  readonly onConnectAi?: () => void;
+  readonly onToggleThreads: () => void;
+  readonly threadsOpen: boolean;
+}) {
+  const split = useCompanionSplit();
+  return (
+    <>
+      <View
+        pointerEvents="box-none"
+        className="absolute inset-x-3 z-20 flex-row items-center gap-2"
+        style={{ top: props.top }}
       >
-        <Text className="text-xs font-t3-bold text-foreground">Your servers ›</Text>
-      </Pressable>
+        <FloatingIconButton
+          label={props.threadsOpen ? "Hide chats" : "Show chats"}
+          symbol="sidebar.left"
+          expanded={props.threadsOpen}
+          onPress={props.onToggleThreads}
+        />
+        {split ? <WorkspaceRail /> : null}
+        <View pointerEvents="none" className="flex-1" />
+        <FloatingIconButton label="New chat" symbol="square.and.pencil" onPress={props.onNewChat} />
+      </View>
       {props.onConnectAi ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Connect Builder.io"
           onPress={props.onConnectAi}
-          className="h-9 flex-row items-center rounded-full bg-primary px-3.5"
+          className="absolute right-3 z-20 h-9 flex-row items-center rounded-full bg-primary px-3.5"
+          style={{ top: props.top + 52 }}
         >
           <Text className="text-xs font-t3-bold text-white">Connect Builder.io</Text>
         </Pressable>
       ) : null}
-      {props.onNewChat ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New chat"
-          onPress={props.onNewChat}
-          className="h-9 flex-row items-center rounded-full border border-border bg-sheet px-3.5"
-        >
-          <Text className="text-xs font-t3-bold text-foreground">New chat</Text>
-        </Pressable>
-      ) : null}
-    </View>
+    </>
   );
 }
 const noopAsync = async () => {};
 
 /** The native chat on Agent Native's hosted backend: the same thread screen, no server needed. */
 export function AgentNativeChatScreen() {
+  const threadId = useActiveAgentNativeThread();
+  return (
+    <CompanionWorkspace companionKey={companionKey(ENVIRONMENT_ID, threadId)}>
+      <AgentNativeChatContent />
+    </CompanionWorkspace>
+  );
+}
+
+function AgentNativeChatContent() {
   const chat = useAgentNativeChat();
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
+  const [loadingThreads, setLoadingThreads] = useState(false);
+  const [threadsError, setThreadsError] = useState<string | null>(null);
+  const refreshThreads = async () => {
+    setLoadingThreads(true);
+    setThreadsError(null);
+    try {
+      setThreads(await listThreads());
+    } catch {
+      setThreadsError("Could not load chats. Try again.");
+    }
+    setLoadingThreads(false);
+  };
   const insets = useSafeAreaInsets();
   // The tab bar's clearance already grows with the keyboard, and the composer lifts by it too,
   // so it only applies while the keyboard is closed.
@@ -125,8 +169,9 @@ export function AgentNativeChatScreen() {
           className="flex-1 items-center justify-center gap-4 px-8"
           style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}
         >
-          {bottomRow ? <SettingsCogOverlay /> : null}
-          <ChatChips top={insets.top + 8} />
+          <View className="absolute left-3 z-20" style={{ top: insets.top + 8 }}>
+            <YourServersChip />
+          </View>
           <Text
             className="text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
@@ -159,12 +204,59 @@ export function AgentNativeChatScreen() {
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
         <PagerChatOverlay companionKey={companionKey(ENVIRONMENT_ID, chat.threadId)}>
-          {bottomRow ? <SettingsCogOverlay /> : null}
-          <ChatChips
+          <ChatTopBar
             top={insets.top + 8}
             onNewChat={chat.newChat}
             onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
+            threadsOpen={threadsOpen}
+            onToggleThreads={() => {
+              setThreadsOpen(!threadsOpen);
+              if (!threadsOpen) void refreshThreads();
+            }}
           />
+          {threadsOpen ? (
+            <View
+              className="absolute inset-x-3 z-30 rounded-2xl border border-border bg-sheet-solid"
+              style={{ top: insets.top + 60, maxHeight: "60%" }}
+            >
+              <ScrollView>
+                <View className="border-b border-border p-3">
+                  <YourServersChip />
+                </View>
+                {loadingThreads ? (
+                  <Text className="p-4 text-foreground-muted">Loading chats…</Text>
+                ) : null}
+                {threadsError ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void refreshThreads()}
+                    className="min-h-11 justify-center p-4"
+                  >
+                    <Text className="text-foreground">{threadsError}</Text>
+                  </Pressable>
+                ) : null}
+                {!loadingThreads && !threadsError && threads.length === 0 ? (
+                  <Text className="p-4 text-foreground-muted">No chats yet</Text>
+                ) : null}
+                {threads.map((thread) => (
+                  <Pressable
+                    key={thread.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: thread.id === chat.threadId }}
+                    onPress={() => {
+                      chat.openThread(thread.id);
+                      setThreadsOpen(false);
+                    }}
+                    className="min-h-11 justify-center border-b border-border px-4 py-3"
+                  >
+                    <Text className="text-foreground" numberOfLines={2}>
+                      {thread.title}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
         </PagerChatOverlay>
         {newChatScreen ? (
           <NewChatScreen

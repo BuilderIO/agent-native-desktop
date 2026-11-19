@@ -85,12 +85,13 @@ export function createThreadPaneHost(
     show: async ({ app, name, baseUrl, url, wholeApp }) => {
       const current = getCompanion(key);
       const entry = guests.get(key);
-      if (
-        current?.baseUrl === baseUrl &&
-        entry &&
-        entry.loadedId >= current.loadId &&
-        sameLocation(current, String(await entry.guest.evaluate("location.href")), url, wholeApp)
-      ) {
+      if (current?.baseUrl === baseUrl && entry && entry.loadedId >= current.loadId) {
+        const href = String(await entry.guest.evaluate("location.href"));
+        if (!sameLocation(current, href, url, wholeApp)) {
+          await entry.guest.evaluate(
+            `(async () => { var target = ${JSON.stringify(url)}; if (new URL(target).pathname.endsWith("/_agent-native/open")) target = (await fetch(target)).url; history.pushState(null, "", target); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
+          );
+        }
         setCompanionMode(key, "app");
         return entry.guest;
       }

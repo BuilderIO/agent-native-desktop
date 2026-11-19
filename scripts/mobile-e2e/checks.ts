@@ -35,6 +35,253 @@ export interface Check {
   readonly detail: string;
 }
 
+export interface HostedPageSample {
+  readonly width: number;
+  readonly height: number;
+  readonly textLength: number;
+  readonly controls: number;
+  readonly loadError: boolean;
+  readonly login: boolean;
+  readonly overlaps: ReadonlyArray<unknown>;
+  readonly inlineDocumentsWork?: boolean;
+}
+
+export function hostedWorkspaceChecks(
+  snapshot: Snapshot,
+  input: {
+    readonly kind: "app" | "grid" | "chat" | "settings";
+    readonly page?: HostedPageSample;
+    readonly backgroundPagesHidden?: boolean;
+    /** The device's top safe-area inset; the app must start right under it. */
+    readonly safeTop?: number;
+  },
+): Check[] {
+  const topLimit = (input.safeTop ?? 56) + 4;
+  const native = (node: SnapshotNode) =>
+    !ancestors(node, snapshot).some((parent) => parent.type === "WebView");
+  const web = snapshot.nodes.filter(
+    (node) => node.type === "WebView" && node.rect && area(node.rect) > 0,
+  );
+  // The shell draws no header: the build's name shows only inside Settings.
+  const header =
+    snapshot.nodes.find((node) => node.identifier === "workspace-shell-header") ??
+    (input.kind === "settings"
+      ? undefined
+      : snapshot.nodes.find(
+          (node) => native(node) && /^Agent-Native,/.test(node.label ?? "") && node.rect,
+        ));
+  const composers = snapshot.nodes.filter(
+    (node) => native(node) && node.label === "Ask anything" && node.rect,
+  );
+  const tabs = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.type === "Button" &&
+      ["Chats", "Apps", "Settings"].includes(node.label ?? "") &&
+      node.rect,
+  );
+  const appControls = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.type === "Button" &&
+      ["Back to apps", "Reload", "Chat"].includes(node.label ?? "") &&
+      node.rect,
+  );
+  const overlaps = (a: Rect, b: Rect) => intersection(a, b) > 1;
+  const { height } = snapshot.viewport;
+  const landscape = snapshot.viewport.width > height;
+  const shownWeb = web.find((node) => node.rect!.width > 100 && node.rect!.height > 100);
+  // An app beside the chat (landscape split) starts right of the chat column.
+  const split =
+    input.kind !== "grid" && input.kind !== "settings" && landscape && shownWeb
+      ? shownWeb.rect!.x > 200
+      : false;
+  const bottomTabs = tabs.filter((node) => node.rect!.y + node.rect!.height / 2 > height / 2);
+  const result = [
+    check("no shell header", header === undefined, `header at ${describeRect(header?.rect)}`),
+    check("persistent shell composer", composers.length > 0, "no native prompt"),
+  ];
+  if (input.kind === "app" && !split)
+    result.push(
+      check(
+        "one compact bottom bar under the app",
+        new Set(appControls.map((node) => node.label)).size === 3 && bottomTabs.length === 0,
+        "expected the app's Back/Reload/Chat beside the prompt and no tab bar",
+      ),
+      check(
+        "app controls beside prompt",
+        composers.some((composer) =>
+          appControls.every(
+            (control) =>
+              control.rect!.x + control.rect!.width <= composer.rect!.x + 1 &&
+              Math.abs(
+                control.rect!.y +
+                  control.rect!.height / 2 -
+                  composer.rect!.y -
+                  composer.rect!.height / 2,
+              ) < 28,
+          ),
+        ),
+        "app controls must share the prompt's row on its left",
+      ),
+    );
+  else
+    result.push(
+      check(
+        "all workspace tabs available",
+        new Set(tabs.map((node) => node.label)).size === 3,
+        "expected Chats, Apps and Settings",
+      ),
+    );
+  if (split)
+    result.push(
+      check(
+        "full-height app beside chat",
+        shownWeb!.rect!.y <= topLimit && shownWeb!.rect!.y + shownWeb!.rect!.height >= height - 40,
+        `app at ${describeRect(shownWeb?.rect)}`,
+      ),
+      check(
+        "chat bar only in chat column",
+        composers.length > 0 &&
+          composers.every(
+            (composer) => composer.rect!.x + composer.rect!.width <= shownWeb!.rect!.x + 1,
+          ),
+        "prompt reaches under the app",
+      ),
+    );
+  else if (!(input.kind === "app"))
+    result.push(
+      check(
+        "prompt beside tabs",
+        composers.some(
+          (composer) =>
+            bottomTabs.length === 3 &&
+            bottomTabs.every(
+              (tab) =>
+                tab.rect!.x + tab.rect!.width <= composer.rect!.x + 1 &&
+                Math.abs(
+                  tab.rect!.y + tab.rect!.height / 2 - composer.rect!.y - composer.rect!.height / 2,
+                ) < 28,
+            ),
+        ),
+        "prompt must share the tabs' row on their right",
+      ),
+    );
+  if (input.kind === "app" && shownWeb)
+    result.push(
+      check(
+        "app starts at the top safe area",
+        shownWeb.rect!.y <= topLimit,
+        `app top at ${Math.round(shownWeb.rect!.y)}, safe area ${input.safeTop ?? "unknown"}`,
+      ),
+    );
+  result.push(
+    check(
+      "app clear of shell controls",
+      !web.some((node) =>
+        [...composers, ...tabs, ...appControls].some((control) =>
+          overlaps(node.rect!, control.rect!),
+        ),
+      ),
+      "app intersects tabs, app controls or prompt",
+    ),
+  );
+  const nativeLabels = new Set(snapshot.nodes.filter(native).map((node) => node.label));
+  if (input.kind === "grid")
+    result.push(
+      check(
+        "Apps grid opened",
+        nativeLabels.has("Open Mail") &&
+          nativeLabels.has("Open Calendar") &&
+          nativeLabels.has("Open Content"),
+        "app catalog controls absent",
+      ),
+    );
+  if (input.kind === "settings")
+    result.push(
+      check(
+        "Settings list opened",
+        nativeLabels.has("General") &&
+          [...nativeLabels].some((label) => label?.includes("Environments")),
+        "Settings destination absent",
+      ),
+    );
+  if (input.kind === "chat")
+    result.push(
+      check(
+        "Chats screen opened",
+        nativeLabels.has("New chat") && nativeLabels.has("Show chats"),
+        "chat destination absent",
+      ),
+    );
+  const nativeInputs = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.rect &&
+      (node.type === "SearchField" || node.editable === true) &&
+      node.label !== "Ask anything",
+  );
+  result.push(
+    check(
+      "native fields clear of shell controls",
+      !nativeInputs.some((node) =>
+        [...composers, ...tabs, ...appControls].some((control) =>
+          overlaps(node.rect!, control.rect!),
+        ),
+      ),
+      "native search/input overlaps tabs or prompt",
+    ),
+  );
+  if (input.kind === "grid" || input.kind === "settings")
+    result.push(
+      check(
+        "hosted page hidden outside Chats",
+        web.length === 0,
+        "retained page covers workspace tab",
+      ),
+    );
+  if (input.kind === "app") {
+    const page = input.page;
+    result.push(
+      check(
+        "nonblank hosted app",
+        Boolean(
+          page &&
+          page.width >= 200 &&
+          page.height >= 150 &&
+          page.textLength >= 40 &&
+          page.controls >= 2 &&
+          web.length,
+        ),
+        "app missing, unready or zero-sized",
+      ),
+      check(
+        "no hosted app load error",
+        Boolean(page && !page.loadError && !page.login),
+        "load failure or sign-in screen",
+      ),
+      check("no app content overlap", page?.overlaps.length === 0, "app landmarks overlap"),
+    );
+  }
+  if (input.page?.inlineDocumentsWork !== undefined)
+    result.push(
+      check(
+        "inline message documents render",
+        input.page.inlineDocumentsWork,
+        "native host blocked the inline message document",
+      ),
+    );
+  if (input.backgroundPagesHidden !== undefined)
+    result.push(
+      check(
+        "inactive apps pause foreground reads",
+        input.backgroundPagesHidden,
+        "inactive page has no host-hidden signal",
+      ),
+    );
+  return result;
+}
+
 export const check = (name: string, pass: boolean, detail: string): Check => ({
   name,
   pass,

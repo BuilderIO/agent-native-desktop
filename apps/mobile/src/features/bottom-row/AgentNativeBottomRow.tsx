@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
@@ -27,6 +27,8 @@ import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { WorkspaceSidebarTabs } from "../layout/workspace/WorkspaceSidebarTabs";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
+import { useAppSurface } from "../workspace-apps/appViewSurface";
+import { APP_CONTROLS_WIDTH, AppControls } from "./ShellControls";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
@@ -43,12 +45,15 @@ const TABS_HOST_INSET = 21;
 const TABS_HOST_LEFT = 8;
 const TABS_HOST_RIGHT = 12;
 const CONTROL_SIZE = 44;
+/** The chat bar's height under an open app: the app's own bottom nav sits right above it. */
+const COMPACT_ROW_HEIGHT = 48;
 const MAX_LINES = 5;
 const EXPAND_MS = 240;
 
 /**
- * One row along the bottom of every tab: the tab pill on the left and the chat bar filling the
- * rest. Focusing the chat bar lifts the row with the keyboard and widens the bar over the tabs.
+ * One bottom row: the tab pill, then the chat bar, which lifts and widens when focused. Over an
+ * open app the app's own controls replace the tabs in a compact row; beside a full-height app the
+ * row spans only the chat column and the tabs move to its top rail.
  */
 export function AgentNativeBottomRow() {
   const chat = useAgentNativeChat();
@@ -67,32 +72,49 @@ export function AgentNativeBottomRow() {
   if (focused && !liftsWithKeyboard) setLiftsWithKeyboard(true);
   if (!focused && !keyboardVisible && liftsWithKeyboard) setLiftsWithKeyboard(false);
   const [contentHeight, setContentHeight] = useState(0);
+  const { width: windowWidth } = useWindowDimensions();
+  const surface = useAppSurface();
+  const onChatTab = !workspace.settingsOpen && workspace.state.selectedTab === "threads";
+  const splitRight =
+    onChatTab && surface?.split && surface.chatRight !== undefined ? surface.chatRight : null;
+  const appSurface = onChatTab && surface && !surface.split && surface.interactive ? surface : null;
+  const leading = splitRight !== null ? "none" : appSurface ? "app" : "tabs";
+  const rowHeight = appSurface ? COMPACT_ROW_HEIGHT : BOTTOM_ROW_HEIGHT;
+  const leadingWidth =
+    leading === "none"
+      ? 0
+      : (leading === "app" ? APP_CONTROLS_WIDTH : BOTTOM_ROW_TABS_WIDTH) + BOTTOM_ROW_ITEM_GAP;
 
   const expand = useDerivedValue(() =>
     withTiming(focused ? 1 : 0, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );
   // The empty Chats screen has its own big prompt, so the bar steps aside there and the tabs stay.
   const emptyChat = useEmptyChat(chat);
-  const barHidden =
-    !workspace.settingsOpen && workspace.state.selectedTab === "threads" && emptyChat;
+  const barHidden = onChatTab && emptyChat && appSurface === null;
   const barVisible = useDerivedValue(() =>
     withTiming(barHidden ? 0 : 1, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );
   const barStyle = useAnimatedStyle(() => ({
     opacity: barVisible.value,
     transform: [{ translateY: 24 * (1 - barVisible.value) }],
-    marginLeft: interpolate(expand.value, [0, 1], [BOTTOM_ROW_TABS_WIDTH + BOTTOM_ROW_ITEM_GAP, 0]),
+    marginLeft: interpolate(expand.value, [0, 1], [leadingWidth, 0]),
+  }));
+  const tabsShown = leading === "tabs" ? 1 : 0;
+  const leadingStyle = useAnimatedStyle(() => ({
+    opacity: 1 - expand.value,
+    transform: [{ translateX: -24 * expand.value }],
   }));
   const tabsStyle = useAnimatedStyle(() => ({
-    opacity: 1 - expand.value,
+    opacity: tabsShown * (1 - expand.value),
     transform: [{ translateX: -24 * expand.value }],
   }));
 
   const signedIn = chat.auth === "signed-in";
   const hasText = text.trim().length > 0;
-  const inset = Math.round((CONTROL_SIZE - bodyText.lineHeight) / 2);
+  const controlSize = Math.min(CONTROL_SIZE, rowHeight - 4);
+  const inset = Math.round((controlSize - bodyText.lineHeight) / 2);
   const editorHeight = Math.max(
-    CONTROL_SIZE,
+    controlSize,
     Math.min(bodyText.lineHeight * MAX_LINES + 2 * inset, contentHeight + 2 * inset),
   );
 
@@ -116,10 +138,29 @@ export function AgentNativeBottomRow() {
       enabled={liftsWithKeyboard}
       offset={{ closed: 0, opened: keyboardOffset }}
       pointerEvents="box-none"
-      style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+      style={{
+        position: "absolute",
+        left: 0,
+        right: splitRight === null ? 0 : Math.max(0, windowWidth - splitRight),
+        bottom: 0,
+      }}
     >
+      {appSurface ? (
+        <Animated.View
+          pointerEvents={focused ? "none" : "box-none"}
+          style={[
+            { position: "absolute", bottom: gap, left: BOTTOM_ROW_SIDE_GAP, zIndex: 1 },
+            leadingStyle,
+          ]}
+        >
+          <AppControls surface={appSurface} height={rowHeight} />
+        </Animated.View>
+      ) : null}
+      {/* The native pill stays mounted while hidden, so coming back to it is instant. */}
       <Animated.View
-        pointerEvents={focused ? "none" : "box-none"}
+        pointerEvents={focused || leading !== "tabs" ? "none" : "box-none"}
+        accessibilityElementsHidden={leading !== "tabs"}
+        importantForAccessibility={leading !== "tabs" ? "no-hide-descendants" : "auto"}
         style={[
           {
             position: "absolute",
@@ -134,7 +175,6 @@ export function AgentNativeBottomRow() {
         <WorkspaceSidebarTabs
           compact
           reserveComposeSpace={false}
-          omitSettings
           selectedTab={workspace.settingsOpen ? undefined : navigation.selectedTab}
           onSelectTab={(tab) =>
             navigation.dispatch({ type: "tab", tab: tab === "threads" ? "chats" : "apps" })
@@ -158,11 +198,11 @@ export function AgentNativeBottomRow() {
             tintColor="transparent"
             fallbackClassName="border border-composer-border bg-composer-surface"
             style={{
-              borderRadius: BOTTOM_ROW_HEIGHT / 2,
+              borderRadius: rowHeight / 2,
               borderCurve: "continuous",
-              minHeight: BOTTOM_ROW_HEIGHT,
+              minHeight: rowHeight,
               justifyContent: "center",
-              paddingVertical: (BOTTOM_ROW_HEIGHT - CONTROL_SIZE) / 2,
+              paddingVertical: (rowHeight - controlSize) / 2,
             }}
           >
             <View className="flex-row items-end">
@@ -171,7 +211,8 @@ export function AgentNativeBottomRow() {
                 <Pressable
                   accessibilityLabel="Add attachment"
                   accessibilityRole="button"
-                  className="size-[44px] items-center justify-center rounded-full active:opacity-70"
+                  className="items-center justify-center rounded-full active:opacity-70"
+                  style={{ width: controlSize, height: controlSize }}
                 >
                   <SymbolView
                     name="plus"

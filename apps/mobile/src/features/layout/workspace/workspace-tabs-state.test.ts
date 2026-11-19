@@ -59,6 +59,10 @@ describe("workspace root navigation", () => {
     expect(workspaceUsesColumns("usage")).toBe(false);
     expect(workspaceUsesColumns("usage", true)).toBe(true);
     expect(workspaceUsesColumns("threads")).toBe(true);
+    expect(workspaceUsesColumns("threads", false, true)).toBe(false);
+    expect(workspaceUsesColumns("threads", true, true)).toBe(false);
+    expect(workspaceUsesColumns("builder")).toBe(false);
+    expect(workspaceUsesColumns("apps")).toBe(false);
     expect(workspaceUsesColumns("pullRequests")).toBe(true);
   });
 
@@ -244,6 +248,7 @@ vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("../adaptive-workspace-context", () => ({
   useAdaptiveWorkspaceLayout: () => ({ openWorkspaceTab: mocks.openWorkspaceTab }),
 }));
+vi.mock("../../agent-native-chat/chatBackend", () => ({ useChatBackend: () => "servers" }));
 vi.mock("./navigation-tabs", () => ({
   useEnabledNavigationTabs: () => ["threads", "pullRequests", "usage"],
 }));
