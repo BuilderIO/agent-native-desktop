@@ -1037,6 +1037,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["gmail google calendar workspace apps connectors prefer mail"],
   },
   {
+    id: "workspace-apps-no-approvals",
+    title: "No approvals",
+    to: "/settings/providers",
+    searchTerms: ["workspace apps approvals prompt skip gate no-approvals"],
+  },
+  {
     id: "scheduled-tasks",
     title: "Scheduled tasks",
     to: "/settings/scheduled-tasks",
