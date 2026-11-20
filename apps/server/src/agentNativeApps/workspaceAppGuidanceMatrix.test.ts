@@ -1194,8 +1194,9 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
         expect(yield* appsService.listActionApprovals({ threadId }, environmentId)).toEqual([]);
 
         if (tc.call.kind === "read-action" || tc.call.kind === "write-action") {
+          const expectedTool = tc.call.tool;
           expect(structured?.status).toBe("ok");
-          expect(fetchCalls.some((call) => call.tool === tc.call.tool)).toBe(true);
+          expect(fetchCalls.some((call) => call.tool === expectedTool)).toBe(true);
         }
 
         // Invariant 3 & 4: Pane moves only when expected; writes trigger in-place toolDone refresh.
