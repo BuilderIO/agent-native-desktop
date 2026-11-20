@@ -629,10 +629,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       const writeFinished = yield* Clock.currentTimeMillis;
       let pane: WorkspaceAppPaneResult | undefined;
-      if (
-        !result.isError &&
-        (show !== undefined || definition?.annotations?.readOnlyHint !== true)
-      ) {
+      if (!result.isError && definition?.annotations?.readOnlyHint !== true) {
         const showResult = Effect.gen(function* () {
           if (show === undefined) return yield* notifyAppToolDone(state.entry, tool);
           const data = result.structured ?? parseJson(result.text);

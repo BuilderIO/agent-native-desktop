@@ -81,6 +81,24 @@ const AMBIGUOUS =
 /** Points at what is already on screen; the agent, not the router, decides what moves. */
 const DEICTIC = /\b(?:this|that|these|those|it|i'm on|im on|the one)\b/;
 
+/** True only when the message explicitly asks to open, show, switch to, or filter a view. */
+export function isExplicitPaneNavigationRequest(message: string): boolean {
+  const text = message
+    .trim()
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ");
+  if (!text) return false;
+  if (
+    /^(?:please |now |can you |could you )?(?:open|show|pull up|go to|switch to|view|browse|filter (?:for|by|to))\b/.test(
+      text,
+    )
+  ) {
+    return true;
+  }
+  return /\b(?:open my|show me|pull up|go to|switch to)\b/.test(text);
+}
+
 /** Bounded local routing; context is used only for explicit, short navigation follow-ups. */
 export function classifyAppIntent(
   message: string,
