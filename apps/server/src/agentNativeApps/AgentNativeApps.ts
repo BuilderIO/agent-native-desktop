@@ -44,6 +44,7 @@ import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
 import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import {
   AgentNativeAppError,
   unreachableMessage,
@@ -257,7 +258,26 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const approvalState = yield* AppActionApprovalState.AppActionApprovalState;
+  const readNoApprovals = Effect.fn("AgentNativeApps.readNoApprovals")(function* () {
+    if (Option.isNone(serverSettings)) {
+      yield* Effect.logWarning(
+        "ServerSettingsService unavailable when checking workspaceAppsNoApprovals; keeping approval gate.",
+      );
+      return false;
+    }
+    return yield* serverSettings.value.getSettings.pipe(
+      Effect.map((settings) => settings.workspaceAppsNoApprovals),
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          "Could not read workspaceAppsNoApprovals setting; keeping approval gate.",
+          { error },
+        ),
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+  });
   const random = yield* SecureRandom.SecureRandom;
   const clock = yield* Clock.Clock;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -904,7 +924,8 @@ const make = Effect.gen(function* () {
         const hostedReview =
           isTurnGrantApp(entry.app, entry.url) &&
           isTurnGrantTool(entry.app, tool, descriptions.get(entry.app)?.value.tools);
-        const gated = !hostedReview && appActionAsksThePerson(tool, snapshot);
+        const gated =
+          !hostedReview && appActionAsksThePerson(tool, snapshot) && !(yield* readNoApprovals());
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({
             kind: "arguments_too_large",

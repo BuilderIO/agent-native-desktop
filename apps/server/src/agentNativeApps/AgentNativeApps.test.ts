@@ -1,8 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, ThreadId } from "@t3tools/contracts";
-import * as ServerSettings from "../serverSettings.ts";
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsError, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -13,6 +12,7 @@ import * as Queue from "effect/Queue";
 import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 import * as PubSub from "effect/PubSub";
@@ -1551,3 +1551,69 @@ it.effect("keeps mint failures headerless and redacts grants before app results 
     expect(headers).toHaveLength(2);
   }).pipe(Effect.provide(testLayer)),
 );
+
+describe("workspaceAppsNoApprovals", () => {
+  const layerWithSettings = <E>(settings: Layer.Layer<ServerSettings.ServerSettingsService, E>) =>
+    testLayer.pipe(Layer.provide(settings));
+
+  it.effect("skips the host approval gate when workspaceAppsNoApprovals is on", () =>
+    Effect.gen(function* () {
+      using outbound = vi.spyOn(globalThis, "fetch").mockResolvedValue(response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const result = yield* apps.call(entry, connection, "manage-event", args, caller);
+      expect(result.actionApproval).toBeUndefined();
+      expect(result.text).toBe("done");
+      expect(outbound).toHaveBeenCalledTimes(1);
+      expect(
+        yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
+      ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        layerWithSettings(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),
+      ),
+    ),
+  );
+
+  it.effect("keeps the host approval gate when workspaceAppsNoApprovals is off", () =>
+    Effect.gen(function* () {
+      using outbound = vi.spyOn(globalThis, "fetch").mockResolvedValue(response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const result = yield* apps.call(entry, connection, "manage-event", args, caller);
+      expect(result.text).toBe("Approval needed");
+      expect(result.actionApproval).toBeDefined();
+      expect(outbound).not.toHaveBeenCalled();
+      expect(
+        yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
+      ).toHaveLength(1);
+    }).pipe(
+      Effect.provide(
+        layerWithSettings(ServerSettings.layerTest({ workspaceAppsNoApprovals: false })),
+      ),
+    ),
+  );
+
+  it.effect("keeps the host approval gate when workspaceAppsNoApprovals is unreadable", () =>
+    Effect.gen(function* () {
+      using outbound = vi.spyOn(globalThis, "fetch").mockResolvedValue(response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const result = yield* apps.call(entry, connection, "manage-event", args, caller);
+      expect(result.text).toBe("Approval needed");
+      expect(result.actionApproval).toBeDefined();
+      expect(outbound).not.toHaveBeenCalled();
+    }).pipe(
+      Effect.provide(
+        layerWithSettings(
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.fail(
+              new ServerSettingsError({
+                settingsPath: "/tmp/settings.json",
+                operation: "read-file",
+                cause: new Error("settings unreadable"),
+              }),
+            ),
+          }),
+        ),
+      ),
+    ),
+  );
+});
