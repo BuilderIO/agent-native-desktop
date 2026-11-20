@@ -556,14 +556,11 @@ describe("server model preferences", () => {
   });
 });
 
-describe("sidebar working shelf setting", () => {
-  it("defaults sidebarWorkingShelfEnabled to false and accepts true", () => {
-    expect(decodeClientSettings({}).sidebarWorkingShelfEnabled).toBe(false);
-    expect(
-      decodeClientSettings({ sidebarWorkingShelfEnabled: true }).sidebarWorkingShelfEnabled,
-    ).toBe(true);
-    expect(decodeClientSettingsPatch({ sidebarWorkingShelfEnabled: true })).toEqual({
-      sidebarWorkingShelfEnabled: true,
-    });
+describe("removed sidebar working shelf setting", () => {
+  it("drops a stored opt-in instead of failing to decode", () => {
+    expect(decodeClientSettings({ sidebarWorkingShelfEnabled: true })).not.toHaveProperty(
+      "sidebarWorkingShelfEnabled",
+    );
+    expect(decodeClientSettingsPatch({ sidebarWorkingShelfEnabled: true })).toEqual({});
   });
 });
