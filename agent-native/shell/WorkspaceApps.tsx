@@ -41,7 +41,7 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
-import { classifyAppIntent } from "./intentRouter";
+import { classifyAppIntent, isExplicitPaneNavigationRequest } from "./intentRouter";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -980,7 +980,66 @@ function sameAppView(left: string, right: string): boolean {
   return canonical(left) === canonical(right);
 }
 
-/** Opens from a person's foreground send; app messages and unattended turns never call this. */
+function parseCivilDate(year: string, month: string, day: string): Date | null {
+  const y = Number(year);
+  const m = Number(month);
+  const d = Number(day);
+  const date = new Date(y, m - 1, d, 12);
+  return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d
+    ? date
+    : null;
+}
+
+function weekStartPath(date: Date): string {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay(), 12);
+  return [
+    start.getFullYear(),
+    String(start.getMonth() + 1).padStart(2, "0"),
+    String(start.getDate()).padStart(2, "0"),
+  ].join("/");
+}
+
+/** Keeps Calendar in week view on write-triggered navigation: stays put if on-screen, else moves in week mode. */
+function preserveViewModeOnWrite(currentUrl: string, targetUrl: string, baseUrl: string): string {
+  try {
+    const base = new URL(baseUrl);
+    const mount = base.pathname.replace(/\/$/, "");
+    const current = new URL(currentUrl);
+    const target = new URL(targetUrl);
+    if (current.origin !== base.origin || target.origin !== base.origin) return targetUrl;
+    const rel = (pathname: string) =>
+      pathname === mount
+        ? "/"
+        : pathname.startsWith(`${mount}/`)
+          ? pathname.slice(mount.length)
+          : pathname;
+    const targetDayMatch = rel(target.pathname).match(/^\/day\/(\d{4})\/(\d{2})\/(\d{2})(?:\/|$)/);
+    if (!targetDayMatch) return targetUrl;
+    const targetDate = parseCivilDate(targetDayMatch[1]!, targetDayMatch[2]!, targetDayMatch[3]!);
+    if (!targetDate) return targetUrl;
+    const currentWeekMatch =
+      rel(current.pathname).match(/^\/week\/(\d{4})\/(\d{2})\/(\d{2})(?:\/|$)/) ??
+      (current.searchParams.get("view") === "week"
+        ? current.searchParams.get("date")?.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+        : null);
+    if (!currentWeekMatch) return targetUrl;
+    const currentDate = parseCivilDate(
+      currentWeekMatch[1]!,
+      currentWeekMatch[2]!,
+      currentWeekMatch[3]!,
+    );
+    if (!currentDate) return targetUrl;
+    const targetWeek = weekStartPath(targetDate);
+    if (weekStartPath(currentDate) === targetWeek) return currentUrl;
+    const rewritten = new URL(targetUrl);
+    rewritten.pathname = `${mount}/week/${targetWeek}`;
+    return rewritten.href;
+  } catch {
+    return targetUrl;
+  }
+}
+
+/** Opens from a person's foreground send; keeps an already-open pane put unless explicitly asked to open/show/filter. */
 export function routeWorkspaceAppIntent(message: string, environmentId: EnvironmentId) {
   if (
     !desktopNative() ||
@@ -988,6 +1047,7 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     (selected && effectiveWorkspaceAppMode() === "fullPage")
   )
     return null;
+  if (selected && !isExplicitPaneNavigationRequest(message)) return null;
   const intent = classifyAppIntent(message, new Date(), selected?.appId);
   if (!intent) return null;
   const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
@@ -1316,6 +1376,9 @@ export async function readWorkspaceAppPane(
       `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
     );
     let current = await snapshot();
+    if (input.toolDone && input.path !== undefined) {
+      target = preserveViewModeOnWrite(current.url, target, entry.url);
+    }
     if (input.toolDone) {
       const previousContent = current.contentKey;
       await guest.executeJavaScript(
