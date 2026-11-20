@@ -1,5 +1,7 @@
-# Keep chats in place in the T3 app list
+# App row menu shows only on hover, inside the highlight
 
-- Change: `sidebarWorkingShelfEnabled` now defaults to false, so chats stay in place in the T3 app sidebar list.
-- Tests: contracts settings test and Sidebar browser test added.
-- PR: pending
+- Root cause: `AppCatalog.tsx` was not a Tailwind `@source`, so its hover/opacity classes were never generated (dots always visible), and the highlight was on the button, not the whole row.
+- Fix: highlight moved to the row `<li>`; action wrapper is `opacity-0` until row hover, focus-within, or open menu. Added `@source` for AppCatalog.
+- Working shelf: `sidebarWorkingShelfEnabled` defaults to false in `packages/contracts/src/settings.ts` on team-dmg (includes #514); no change needed.
+- PR: PR_LINK
+- Merge sha: MERGE_SHA
