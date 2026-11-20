@@ -8,6 +8,7 @@ import {
 } from "@agent-native/shell";
 import { showAppChat } from "../appChatStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
+import { CustomAppBadge } from "./customApps/CustomAppBadge";
 import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -3699,6 +3700,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}
+        renderBadge={(entry) =>
+          primaryEnvironmentId && entry.catalogId ? (
+            <CustomAppBadge environmentId={primaryEnvironmentId} appId={entry.catalogId} />
+          ) : null
+        }
         renderAction={(entry) =>
           primaryEnvironmentId && entry.catalogId ? (
             <CustomAppMenu

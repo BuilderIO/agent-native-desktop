@@ -57,3 +57,7 @@ export function customAppMenuState(record: CustomAppRecord | undefined) {
         : null,
   };
 }
+
+export function isCustomAppActive(record: CustomAppRecord | undefined): boolean {
+  return record?.mode === "custom";
+}

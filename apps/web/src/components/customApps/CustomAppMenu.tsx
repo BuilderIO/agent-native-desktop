@@ -11,8 +11,8 @@ import {
   type CustomAppGithubSignIn,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { MoreHorizontal } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { IconDots } from "@tabler/icons-react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -24,10 +24,12 @@ import {
   MenuGroupLabel,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuRadioItemIndicator,
   MenuItem,
   MenuSeparator,
 } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -44,6 +46,16 @@ import {
   resyncCustomApp,
   revertCustomApp,
 } from "./customAppsState";
+
+function DisabledReason({ reason, children }: { reason: string | null; children: ReactNode }) {
+  if (!reason) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="block" />}>{children}</TooltipTrigger>
+      <TooltipPopup side="left">{reason}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 function reportFailure(result: AtomCommandResult<unknown, unknown>) {
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -210,7 +222,7 @@ export function CustomAppMenu({
         <MenuTrigger
           render={<Button variant="ghost" size="icon-xs" aria-label={`${appName} versions`} />}
         >
-          <MoreHorizontal />
+          <IconDots className="size-4" />
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuGroup>
@@ -225,26 +237,24 @@ export function CustomAppMenu({
               value={record?.mode ?? "prod"}
               onValueChange={(value) => void changeMode(value)}
             >
-              <MenuRadioItem
-                value="prod"
-                disabled={unavailable || !record || !canSelect}
-                title={
-                  !canSelect
-                    ? permissionReason
-                    : !record
-                      ? (menu.customDisabledReason ?? undefined)
-                      : undefined
-                }
+              <DisabledReason
+                reason={!canSelect ? permissionReason : !record ? menu.customDisabledReason : null}
               >
-                Production
-              </MenuRadioItem>
-              <MenuRadioItem
-                value="custom"
-                disabled={unavailable || selectReason !== null}
-                title={selectReason ?? undefined}
-              >
-                My version
-              </MenuRadioItem>
+                <MenuRadioItem value="prod" disabled={unavailable || !record || !canSelect}>
+                  <span className="flex items-center justify-between gap-3">
+                    Production
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+              </DisabledReason>
+              <DisabledReason reason={selectReason}>
+                <MenuRadioItem value="custom" disabled={unavailable || selectReason !== null}>
+                  <span className="flex items-center justify-between gap-3">
+                    My version
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+              </DisabledReason>
             </MenuRadioGroup>
           </MenuGroup>
           <MenuSeparator />

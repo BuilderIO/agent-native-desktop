@@ -13,6 +13,7 @@ export interface AppCatalogProps {
   readonly onCollapsedChange?: (collapsed: boolean) => void;
   readonly className?: string;
   readonly renderAction?: (entry: ShellAppEntry) => ReactNode;
+  readonly renderBadge?: (entry: ShellAppEntry) => ReactNode;
 }
 
 export function AppCatalog({
@@ -23,6 +24,7 @@ export function AppCatalog({
   onCollapsedChange,
   className,
   renderAction,
+  renderBadge,
 }: AppCatalogProps) {
   const listId = useId();
   if (entries.length === 0) return null;
@@ -56,6 +58,7 @@ export function AppCatalog({
         {entries.map((entry) => {
           const isSelected = selectedKey === shellAppKey(entry);
           const action = renderAction?.(entry);
+          const badge = renderBadge?.(entry);
           return (
             <li
               key={shellAppKey(entry)}
@@ -84,6 +87,7 @@ export function AppCatalog({
                   <AppIcon entry={entry} />
                 </span>
                 <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
+                {badge}
               </button>
               {action ? (
                 <div

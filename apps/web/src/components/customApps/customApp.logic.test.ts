@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { CustomAppRecord } from "@t3tools/contracts";
-import { customAppMenuState, customAppUrl, localPreviewAvailable } from "./customApp.logic";
+import {
+  customAppMenuState,
+  customAppUrl,
+  localPreviewAvailable,
+  isCustomAppActive,
+} from "./customApp.logic";
 
 const prod = "https://labs.agent-native.com/mail-2";
 const custom = "https://c-012345abcdef--agent-native-labs-workspace.netlify.app/mail-2";
@@ -78,5 +83,10 @@ describe("custom app selection", () => {
     expect(state.showSwitchToProduction).toBe(false);
     expect(state.rowStatus).toBeNull();
     expect(state.conflicts).toEqual([]);
+  });
+  it("marks only custom mode as active", () => {
+    expect(isCustomAppActive(record)).toBe(true);
+    expect(isCustomAppActive({ ...record, mode: "prod" })).toBe(false);
+    expect(isCustomAppActive(undefined)).toBe(false);
   });
 });
