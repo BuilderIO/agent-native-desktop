@@ -6,7 +6,7 @@ const base = {
   kind: "notice" as const,
   title: "Meeting detected",
   links: [
-    ["start", "Join Meeting"],
+    ["start", "Launch Meeting and take notes"],
     ["dismiss", "Dismiss notification"],
   ] as [string, string][],
   canSubmit: false,
@@ -21,15 +21,22 @@ const base = {
   noticeCanJoin: true,
   noticeCalendar: true,
 };
-NodeTest.test("join notice uses its actual action label and app subtitle", () => {
+NodeTest.test("join notice uses Launch X and take notes without redundant subtitle", () => {
   const html = renderMeetingSurface(base);
-  NodeAssert.match(html, />Join Meeting</);
-  NodeAssert.match(html, /&amp; open Meeting Notes/);
+  NodeAssert.match(html, />Launch Meeting and take notes</);
+  NodeAssert.doesNotMatch(html, /&amp; open Meeting Notes/);
   NodeAssert.doesNotMatch(html, />Take notes</);
 });
-NodeTest.test("detected call has no calendar join subtitle", () => {
-  const html = renderMeetingSurface({ ...base, noticeCalendar: false });
-  NodeAssert.match(html, />Join Meeting</);
+NodeTest.test("detected call with join link uses Launch X and take notes", () => {
+  const html = renderMeetingSurface({
+    ...base,
+    noticeCalendar: false,
+    links: [
+      ["start", "Launch Zoom and take notes"],
+      ["dismiss", "Dismiss notification"],
+    ],
+  });
+  NodeAssert.match(html, />Launch Zoom and take notes</);
   NodeAssert.doesNotMatch(html, /open Meeting Notes/);
 });
 NodeTest.test("no link keeps the take-notes action and no open subtitle", () => {

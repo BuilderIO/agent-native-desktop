@@ -262,6 +262,98 @@ NodeTest.test("a successful upload clears the failure budget", async (t) => {
 });
 
 NodeTest.test(
+  "409 recording_in_progress retries instead of fatally ending capture, and 409 recording_stopped triggers onRemoteStop",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const timers = trackTimers(t);
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-upload-409-"));
+    const reports: unknown[] = [];
+    const warnings: boolean[] = [];
+    let remoteStops = 0;
+    let attempts = 0;
+    const recording = new MeetingChunkRecording(
+      { call: async () => ({ status: "ok" }) } as unknown as CaptureRouter,
+      () => context,
+      async (_url, init) => {
+        if (!(init.body instanceof FormData)) return Response.json({ status: "completed" });
+        attempts += 1;
+        if (attempts === 1) {
+          return Response.json(
+            {
+              error: {
+                code: "recording_in_progress",
+                message: "Chunk is already being transcribed.",
+              },
+            },
+            { status: 409 },
+          );
+        }
+        if (attempts === 2) {
+          return Response.json(
+            {
+              error: "Authentication required",
+              errorCode: "authentication_required",
+              retryable: false,
+            },
+            { status: 401 },
+          );
+        }
+        return Response.json(
+          { error: { code: "recording_stopped", message: "Recording was stopped." } },
+          { status: 409 },
+        );
+      },
+      root,
+      (error) => reports.push(error),
+      async () => {},
+      undefined,
+      { systemAudio: false },
+      () => {},
+      {
+        onRemoteStop: () => {
+          remoteStops += 1;
+        },
+        onUploadWarning: (warning) => warnings.push(warning),
+      },
+    );
+    try {
+      await recording.start("qa-note");
+      const id = recording.currentRecording()!.clientRecordingId;
+      const directory = NodePath.join(
+        root,
+        "capture-recordings",
+        NodeCrypto.createHash("sha256").update(context.app.id).digest("hex"),
+        id,
+      );
+      const chunk = NodePath.join(directory, "microphone-0-16000.wav");
+      await NodeFSP.writeFile(chunk, wav());
+
+      await timers.advance(0, 250);
+      NodeAssert.equal(attempts, 1, "first attempt saw 409 recording_in_progress");
+      NodeAssert.equal(reports.length, 0, "409 recording_in_progress is retryable, not fatal");
+
+      await timers.advance(250, 500);
+      NodeAssert.equal(attempts, 2, "second attempt saw 401 authentication_required");
+      NodeAssert.equal(
+        reports.length,
+        0,
+        "transient 401 with retryable:false still retries instead of killing capture",
+      );
+
+      await timers.advance(500, 1000);
+      NodeAssert.equal(attempts, 3, "third attempt saw 409 recording_stopped");
+      NodeAssert.equal(remoteStops, 1, "409 recording_stopped triggers onRemoteStop");
+      NodeAssert.equal(reports.length, 0, "remote stop is not an error");
+      NodeAssert.deepEqual(warnings, []);
+      await NodeAssert.rejects(NodeFSP.stat(chunk), /ENOENT/, "post-stop chunk marked uploaded");
+    } finally {
+      await recording.suspend();
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
   "an earlier journal that can never be recovered does not block recovery",
   async () => {
     const userData = await NodeFSP.mkdtemp(

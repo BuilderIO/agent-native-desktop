@@ -377,3 +377,27 @@ NodeTest.test("timing timeout is supplemental while owner abort remains an abort
     "Owner scoped",
   );
 });
+
+NodeTest.test(
+  "reports recordingStopRequested when server marked capture stopped while pending",
+  async () => {
+    const result = await readLiveMeetingNote({
+      origin: "https://example.invalid",
+      noteId: "note",
+      signal: new AbortController().signal,
+      session: {
+        async fetch(url: string) {
+          const pathname = new URL(url).pathname;
+          if (pathname.endsWith("get-meeting-note"))
+            return Response.json({
+              note: { id: "note", title: "Call" },
+              recordingActive: false,
+              transcriptionPending: true,
+            });
+          return Response.json({ segments: [], hasMore: false, nextOffset: null });
+        },
+      },
+    });
+    NodeAssert.equal(result.recordingStopRequested, true);
+  },
+);
