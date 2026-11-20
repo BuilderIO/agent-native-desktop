@@ -263,6 +263,20 @@ const followRead = Effect.fn("AgentNativeAppsToolkit.followRead")(function* (
   return pane !== undefined && !("status" in pane) && pane.unchanged === true ? undefined : pane;
 });
 
+/**
+ * How the pane refresh after a call ended, for the timing log: a refresh that spent its whole
+ * budget carries one of the renderer's notes, so a 3 s `paneMs` can be told from a slow app.
+ */
+export const paneSettleOutcome = (
+  pane: WorkspaceAppPaneResult | undefined,
+): "none" | "failed" | "stale" | "partial" | "settled" => {
+  if (pane === undefined) return "none";
+  if ("status" in pane) return "failed";
+  if (pane.note?.startsWith("Pane snapshot may predate the update.")) return "stale";
+  if (pane.note?.includes("Pane snapshot only;")) return "partial";
+  return "settled";
+};
+
 /** Object selection in the query is part of the requested view. */
 const paneOnPage = (
   entry: AgentNativeApps.AgentNativeAppEntry,
@@ -1158,6 +1172,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         preflightMs: callStarted - handlerStarted,
         remoteMs: writeFinished - callStarted,
         paneMs: paneFinished - writeFinished,
+        paneSettle: paneSettleOutcome(pane),
         success: !result.isError,
       });
       return {
