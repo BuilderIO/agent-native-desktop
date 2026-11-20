@@ -1612,7 +1612,6 @@ describe("workspaceAppsNoApprovals", () => {
                 cause: new Error("settings unreadable"),
               }),
             ),
-            subscribeChanges: Effect.succeed(Stream.empty),
           }),
         ),
       ),
