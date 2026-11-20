@@ -936,7 +936,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             ),
           )
         : undefined;
-      if (!result.isError && (show !== undefined || isWrite || tool === "navigate")) {
+      if (!result.isError && (isWrite || tool === "navigate")) {
         const data = result.structured ?? parseJson(result.text);
         const design =
           state.entry.app === "design" && typeof data === "object" && data !== null

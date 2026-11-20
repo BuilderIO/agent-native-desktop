@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
-import { appGuideToolReadonly, buildAppGuideContext } from "./appGuides.ts";
+import { appGuideHasDataTools, appGuideToolReadonly, buildAppGuideContext } from "./appGuides.ts";
 
 describe("workspace app guides", () => {
   it("bounds the full built-in context and includes only the supplied apps", () => {
@@ -33,29 +33,44 @@ describe("workspace app guides", () => {
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
-    expect(context.text).toContain("Read via list-*, not the pane (never mention it loading)");
-    expect(context.text).toContain("show with app_open {navigate:{…}}");
-    expect(context.text).toContain("check with view-screen");
+    expect(context.text).toContain("Read:list-*(no loading note)");
+    expect(context.text).toContain("show:app_open {navigate:{…}}");
+    expect(context.text).toContain("check:view-screen");
     expect(context.text).toContain("calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId");
-    expect(context.text).toContain("truncated → list-events {from,to}");
+    expect(context.text).toContain("list-events {from,to}");
+    expect(context.text).toContain("/week/YYYY/MM/DD");
     // Routes the live apps serve: month has no day segment, the Tasks inbox is not My issues.
     expect(context.text).toContain("month=/month/YYYY/MM");
     expect(context.text).toContain("searchQuery");
-    expect(context.text).toContain("inbox:/inbox;reviews:/reviews");
+    expect(context.text).toContain("/my-issues,/inbox,/reviews");
     expect(context.text).toContain("create-event {title,startAt,endAt}");
-    expect(context.text).toContain('list-mail-for-chat {folder:"inbox"}');
+    expect(context.text).toContain("list-mail-for-chat");
+    expect(context.text).toContain("read-mail-thread");
+    expect(context.text).toContain("aiPrompt");
     expect(context.text).toContain("navigate {threadId}");
     expect(context.text).toContain('app_open {navigate:{threadId,compose:"reply",body}}');
     expect(context.text).toContain("keep unsaved;never create-issue");
-    expect(context.text).toContain("chat one line");
-    // Reads and writes keep the user's view; a thread or issue opens only on request.
-    expect(context.text).toContain("Never flip /thread/<id> to read");
-    expect(context.text).toContain("Keep list;open only if asked.");
+    // Unified contract in runtimeInstructions replaces per-app view rules; never open /issue after every write.
+    expect(context.text).not.toContain('click:"Reply"');
+    expect(context.text).not.toContain("never flip /thread/<id>");
+    expect(context.text).not.toContain("keep list (no show)");
     expect(context.text).not.toContain("Show:navigate else /issue");
+    // Team-dmg app guardrails restored within the 3072-byte cap.
+    expect(allApps.text).toContain("never guess ids");
+    expect(allApps.text).toContain("never /recording/<id>");
+    expect(allApps.text).toContain("CRM Reports has no insights");
     expect(context.deliveredTools).toEqual([
       {
         app: "mail",
-        tools: ["list-mail-for-chat", "manage-gmail-draft", "navigate", "view-screen"],
+        tools: [
+          "list-mail-for-chat",
+          "read-mail-thread",
+          "get-mail-split-config",
+          "manage-gmail-thread",
+          "manage-gmail-draft",
+          "navigate",
+          "view-screen",
+        ],
       },
       {
         app: "calendar",
@@ -93,12 +108,18 @@ describe("workspace app guides", () => {
     expect(appGuideToolReadonly("calendar", "navigate")).toBe(true);
     expect(appGuideToolReadonly("mail", "view-screen")).toBe(true);
     expect(appGuideToolReadonly("mail", "list-mail-for-chat")).toBe(true);
+    expect(appGuideToolReadonly("mail", "read-mail-thread")).toBe(true);
+    expect(appGuideToolReadonly("mail", "get-mail-split-config")).toBe(true);
+    expect(appGuideToolReadonly("mail", "manage-gmail-thread")).toBe(false);
+    expect(appGuideToolReadonly("mail", "manage-gmail-draft")).toBe(false);
     expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
     expect(appGuideToolReadonly("calendar", "create-event")).toBe(false);
     expect(appGuideToolReadonly("calendar", "list-events")).toBe(true);
     expect(appGuideToolReadonly("tasks", "create-issue")).toBe(false);
     expect(appGuideToolReadonly("tasks", "update-issue")).toBe(false);
     expect(appGuideToolReadonly("tasks", "invented-tool")).toBeUndefined();
+    expect(appGuideHasDataTools("mail")).toBe(true);
+    expect(appGuideHasDataTools("custom")).toBe(false);
     const onlyMail = buildAppGuideContext([{ app: "mail", name: "Mail" }]);
     expect(onlyMail.text).not.toContain("manage-event");
     expect(onlyMail.text).not.toContain("Tasks");
