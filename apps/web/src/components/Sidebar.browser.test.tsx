@@ -6,6 +6,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
+  type ClientSettings,
   type LocalApi,
   ProjectId,
   ProviderInstanceId,
@@ -399,12 +400,16 @@ describe("sidebar settled pagination", () => {
   });
 });
 
-describe("sidebar working shelf default", () => {
-  it("keeps running threads in place with a working indicator by default, and groups them only when enabled", async () => {
+describe("sidebar running threads", () => {
+  it("keeps a running thread at its row index with no Working group, even with a stored shelf preference", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS });
+    // Settings saved before the shelf was removed still carry the old opt-in.
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: true,
+    } as ClientSettings);
 
     const activeProject = project("active");
     const baseThread = threadShell(activeProject.id, 0);
@@ -419,13 +424,14 @@ describe("sidebar working shelf default", () => {
         updatedAt: "2026-01-01T00:00:00.000Z",
       },
     };
-    const threads = [baseThread, runningThread];
+    const idleThread = threadShell(activeProject.id, 1);
+    const shells = { current: [baseThread, idleThread] };
     const routeThreadRef: ScopedThreadRef = {
       environmentId: activeProject.environmentId,
       threadId: baseThread.id,
     };
     vi.mocked(useProjects).mockReturnValue([activeProject]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useQuietThreadShells).mockImplementation(() => shells.current);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
@@ -446,19 +452,22 @@ describe("sidebar working shelf default", () => {
       </SidebarProvider>
     );
     await using screen = await render(tree());
+    const rowOrder = () =>
+      [...screen.container.querySelectorAll("[data-thread-item]")].map((row) =>
+        row.getAttribute("data-thread-item"),
+      );
 
     await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
-    expect(screen.container.querySelector('[data-sidebar-row="shelf:working"]')).toBeNull();
-    const row1 = screen.getByText("Thread 1").first().element().closest("[data-thread-item]");
-    expect(row1?.textContent).toContain("Working");
+    const idleOrder = rowOrder();
 
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      sidebarWorkingShelfEnabled: true,
-    });
+    shells.current = [baseThread, runningThread];
     await screen.rerender(tree());
-    await expect
-      .element(screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:working"]')!)
-      .toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(
+        screen.getByText("Thread 1").first().element().closest("[data-thread-item]")?.textContent,
+      ).toContain("Working"),
+    );
+    expect(screen.container.querySelector('[data-sidebar-row="shelf:working"]')).toBeNull();
+    expect(rowOrder()).toEqual(idleOrder);
   });
 });
