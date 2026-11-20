@@ -150,6 +150,7 @@ it.effect.each([
               path: { join: (...parts: string[]) => parts.join("/") },
             } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
             Layer.succeed(ElectronApp.ElectronApp, {
+              wasOpenedAtLogin: Effect.succeed(false),
               on: (event: string, listener: (...args: readonly unknown[]) => void) =>
                 Effect.sync(() => {
                   appListeners.set(event, listener);
@@ -243,6 +244,7 @@ it.effect("installs the build the update action downloaded, not the one it offer
               path: { join: (...parts: string[]) => parts.join("/") },
             } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
             Layer.succeed(ElectronApp.ElectronApp, {
+              wasOpenedAtLogin: Effect.succeed(false),
               on: () => Effect.void,
             } as unknown as ElectronApp.ElectronApp["Service"]),
             Layer.succeed(

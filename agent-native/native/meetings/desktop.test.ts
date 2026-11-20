@@ -2380,6 +2380,13 @@ NodeTest.test(
       { minutes: 2 },
       "and the toast says how long",
     );
+    f.actions().inactivityResume?.();
+    await tick();
+    NodeAssert.deepEqual(
+      f.calls.filter((call) => call.startsWith("start")),
+      ["start", "start-note"],
+      "Resume continues the stopped note instead of creating another",
+    );
     await f.desktop.dispose();
   },
 );
@@ -2412,5 +2419,81 @@ NodeTest.test(
     NodeAssert.equal(view?.transcriptionWarning, true, "the warning reaches the surfaces");
     NodeAssert.equal(view?.recording, false, "and the state itself says the recording stopped");
     await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "starting from an offer tied to a calendar event records into that event's note",
+  async (t) => {
+    const now = Date.UTC(2026, 10, 4, 17);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    const linked: string[] = [];
+    let linkFails = false;
+    const f = fixture({
+      calendarNoteFor: async (eventId) => {
+        linked.push(eventId);
+        if (linkFails) throw new Error("Meeting changed; refresh the menu");
+        return `note-for-${eventId}`;
+      },
+    });
+    await f.desktop.enable();
+    await f.desktop.updateCalendar([
+      {
+        notificationEligible: true,
+        id: "standup",
+        title: "Standup",
+        scheduledStart: new Date(now - 60_000).toISOString(),
+        scheduledEnd: new Date(now + 600_000).toISOString(),
+      },
+    ]);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.startRecording();
+    NodeAssert.deepEqual(linked, ["standup"]);
+    NodeAssert.deepEqual(
+      f.calls.filter((call) => call.startsWith("start")),
+      ["start-note"],
+    );
+    await f.desktop.finish();
+    linkFails = true;
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.startRecording();
+    NodeAssert.deepEqual(
+      f.startedTitles,
+      ["Standup"],
+      "an unreadable link still records, into a new note named for the event",
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("sleep stops an active recording and leaves an idle one alone", async () => {
+  const f = fixture({ testRecordingId: () => "recording-one" });
+  await f.desktop.enable();
+  await f.desktop.systemWillSleep();
+  NodeAssert.equal(f.calls.includes("stop"), false);
+  await f.desktop.startRecording();
+  await f.desktop.systemWillSleep();
+  NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "quitting keeps the teardown that follows from discarding a live recording",
+  async () => {
+    const f = fixture({ testRecordingId: () => "recording-one" });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    const quitting = f.desktop.dispose();
+    await f.desktop.revoke();
+    NodeAssert.equal(
+      f.desktop.dispose(),
+      quitting,
+      "the app's own shutdown waits for the same finish",
+    );
+    await quitting;
+    NodeAssert.equal(f.calls.includes("cancel"), false);
   },
 );
