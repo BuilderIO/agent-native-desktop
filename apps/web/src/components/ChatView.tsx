@@ -1,9 +1,14 @@
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
-import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
+import {
+  useWorkspaceApp,
+  useWorkspaceAppMode,
+  workspaceAppHoldsKeyboard,
+} from "@agent-native/shell";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { assistantTextLength, markTurnAssistantText } from "../lib/appRouteTrace";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
@@ -257,13 +262,7 @@ import {
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
-import {
-  AppsLauncher,
-  DESKTOP_ORIGIN_ALLOWLIST,
-  resolveWorkspaceApps,
-  openWorkspaceApp,
-  DESKTOP_WORKSPACES,
-} from "@agent-native/shell";
+import { AppsLauncher, openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQueryRefresh } from "../state/query";
@@ -1043,10 +1042,8 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
-  const shellAppEntries =
-    isElectron && isPreviewSupportedInRuntime()
-      ? resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries
-      : [];
+  const workspaceAppEntryList = useWorkspaceAppEntries();
+  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntryList : [];
 
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
@@ -1632,6 +1629,11 @@ export default function ChatView(props: ChatViewProps) {
     entry.kind === "message" ? [entry.message] : [],
   );
   const timelineEmpty = timelineEntries.length === 0 && !hasStreamedTimelineRows;
+  const assistantChars = assistantTextLength(timelineMessages);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the first streamed assistant text of a send to the client trace, which lives outside React
+  useEffect(() => {
+    markTurnAssistantText(routeThreadKey, assistantChars);
+  }, [assistantChars, routeThreadKey]);
   const displayedTimelineKey = activeThreadKey ?? routeThreadKey;
   const displayedThreadRef = parseScopedThreadKey(displayedTimelineKey);
   const {
@@ -2221,6 +2223,8 @@ export default function ChatView(props: ChatViewProps) {
         frame = window.requestAnimationFrame(() => {
           frame = null;
           if (document.querySelector("[data-mcp-app-fullscreen]") !== null) return;
+          // An open app owns the keyboard on window return unless the composer already had it.
+          if (workspaceAppHoldsKeyboard()) return;
           if (
             !isInSideChatPane(document.activeElement) &&
             shouldRefocusComposerOnWindowFocus(document.activeElement, document.getSelection())
@@ -2973,6 +2977,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectIsScratch,
     activeProjectDefaultModelSelection,
     activeMessageCount,
+    readTimelineMessages: () => timelineMessages,
     isServerThread,
     isLocalDraftThread,
     isGitRepo,

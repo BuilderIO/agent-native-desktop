@@ -55,6 +55,7 @@ import {
 } from "../preview/GuestProtocol.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
+import { registerAppSession } from "@agent-native/shell/authPolicy";
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -115,6 +116,7 @@ function makeFakeBrowserWindow() {
   let zoomLevel = 0;
   const webContents = {
     copyImageAt: vi.fn(),
+    executeJavaScript: vi.fn(() => Promise.resolve()),
     focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => "t3code-dev://app/"),
@@ -202,6 +204,7 @@ function makeFakeBrowserWindow() {
     allWindowListeners: windowListenerRegistry,
     webContentsListeners,
     webContentsOnce: webContents.once,
+    executeJavaScript: webContents.executeJavaScript,
     windowListeners,
   };
 }
@@ -1562,6 +1565,84 @@ describe("DesktopWindow", () => {
           assert.deepEqual(webPreferences.additionalArguments, expected);
         }).pipe(Effect.provide(layer));
       }),
+  );
+
+  it.effect("admits the Builder.io connect popup from a mounted Labs app and nothing else", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const openedExternalUrls: unknown[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        openedExternalUrls,
+      });
+      const labs = "https://labs.agent-native.com";
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const didAttach = fakeWindow.webContentsListeners.get("did-attach-webview");
+        if (!didAttach) return yield* Effect.die("did-attach-webview listener was not registered");
+
+        const attachGuest = (pageUrl: string, id: number) =>
+          Effect.promise(async () => {
+            const handlers: Array<(details: { url: string }) => { action: string }> = [];
+            let installed!: () => void;
+            const ready = new Promise<void>((resolve) => (installed = resolve));
+            const guestSession = {};
+            registerAppSession(guestSession, labs);
+            const guest = {
+              id,
+              hostWebContents: fakeWindow.window.webContents,
+              session: guestSession,
+              getType: () => "webview",
+              getURL: () => pageUrl,
+              isDestroyed: () => false,
+              on: vi.fn(),
+              once: vi.fn(),
+              off: vi.fn(),
+              setWindowOpenHandler: vi.fn(
+                (handler: (details: { url: string }) => { action: string }) => {
+                  handlers.push(handler);
+                  // The first handler denies everything until the guest is prepared; the second is the real one.
+                  if (handlers.length === 2) installed();
+                },
+              ),
+            };
+            didAttach({}, guest);
+            await ready;
+            return handlers[1]!;
+          });
+
+        const analytics = yield* attachGuest(`${labs}/analytics-2/settings`, 31);
+        // The exact URLs from the Analytics Builder.io connect flow.
+        assert.equal(analytics({ url: "about:blank" }).action, "allow");
+        assert.equal(
+          analytics({
+            url: `${labs}/analytics-2/_agent-native/oauth/popup?utm_source=agent-native&utm_medium=product`,
+          }).action,
+          "allow",
+        );
+        assert.deepEqual(openedExternalUrls, []);
+        // A connect URL is not a popup entry: it opens in the browser like any other link, never in a window.
+        const connect = "https://builder.io/cli-auth?client_id=x";
+        assert.equal(analytics({ url: connect }).action, "deny");
+        assert.deepEqual(openedExternalUrls, [connect]);
+
+        // A page that isn't a mounted workspace app gets no blank popup.
+        const unmounted = yield* attachGuest(`${labs}/`, 32);
+        assert.equal(unmounted({ url: "about:blank" }).action, "deny");
+        const other = yield* attachGuest(`${labs}/analytics-2/settings`, 33);
+        // Another app's waiting page is just a link: the browser opens it, never a window of ours.
+        const otherWaiting = `${labs}/mail-2/_agent-native/oauth/popup?x=1`;
+        assert.equal(other({ url: otherWaiting }).action, "deny");
+        assert.equal(other({ url: "javascript:void(0)" }).action, "deny");
+        assert.deepEqual(openedExternalUrls, [connect, otherWaiting]);
+        // The two refusals that went nowhere tell the guest's page; admitted popups and browser links don't.
+        assert.equal(fakeWindow.executeJavaScript.mock.calls.length, 2);
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>

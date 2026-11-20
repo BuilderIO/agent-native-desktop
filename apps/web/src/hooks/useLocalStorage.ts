@@ -1,3 +1,4 @@
+import { createLayoutStorage, LAYOUT_PREFERENCES_KEY } from "@agent-native/shell/layoutPreferences";
 import * as Schema from "effect/Schema";
 import * as Record from "effect/Record";
 import { useSyncExternalStore } from "react";
@@ -34,7 +35,7 @@ const getStorage = (): Storage =>
 
 const read = (key: string) => {
   try {
-    return getStorage().getItem(key);
+    return createLayoutStorage(getStorage()).getItem(key);
   } catch (cause) {
     throw new LocalStorageOperationError({ operation: "read", storageKey: key, cause });
   }
@@ -64,7 +65,7 @@ export const getLocalStorageItem = <T, E>(key: string, schema: Schema.Codec<T, E
 export const setLocalStorageItem = <T, E>(key: string, value: T, schema: Schema.Codec<T, E>) => {
   const valueToSet = encode(key, schema, value);
   try {
-    getStorage().setItem(key, valueToSet);
+    createLayoutStorage(getStorage()).setItem(key, valueToSet);
   } catch (cause) {
     throw new LocalStorageOperationError({ operation: "write", storageKey: key, cause });
   }
@@ -72,7 +73,7 @@ export const setLocalStorageItem = <T, E>(key: string, value: T, schema: Schema.
 
 export const removeLocalStorageItem = (key: string) => {
   try {
-    getStorage().removeItem(key);
+    createLayoutStorage(getStorage()).removeItem(key);
   } catch (cause) {
     throw new LocalStorageOperationError({ operation: "remove", storageKey: key, cause });
   }
@@ -134,7 +135,7 @@ export function readLocalStorageValue<T, E>(
 /** Fires on writes from this tab and from other tabs. */
 export function subscribeLocalStorageKey(key: string, onChange: () => void): () => void {
   const handleStorageChange = (event: StorageEvent) => {
-    if (event.key === key || event.key === null) {
+    if (event.key === key || event.key === LAYOUT_PREFERENCES_KEY || event.key === null) {
       onChange();
     }
   };

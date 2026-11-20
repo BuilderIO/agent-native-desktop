@@ -1,0 +1,46 @@
+import { CUSTOM_APPS_WS_METHODS } from "@t3tools/contracts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "@t3tools/client-runtime/state/runtime";
+import { connectionAtomRuntime } from "~/connection/runtime";
+
+export const customAppsState = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "custom-apps:state",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsSubscribe,
+});
+
+export const listCustomApps = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:list",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsList,
+});
+
+export const selectCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:select",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsSelect,
+});
+export const resyncCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:resync",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsResync,
+});
+export const revertCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:revert",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsRevert,
+});
+export const customAppsGithubAuth = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:github-auth",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsGithubAuth,
+});
+export const customAppsGithubSignIn = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:github-sign-in",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsGithubSignIn,
+});
+
+export const prepareCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:prepare",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsPrepare,
+});
+export const stopCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:stop",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsStop,
+});

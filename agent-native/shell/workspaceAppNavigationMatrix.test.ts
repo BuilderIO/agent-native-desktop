@@ -265,9 +265,8 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
     prompt: "open my drafts",
     openApp: "mail",
     initialRoute: "/home?split=important",
-    expectSendRoute: true,
-    expectedSendApp: "mail",
-    expectedSendPath: "/home?folder=drafts",
+    // Unnamed-app prompts defer to the hosted context-aware router; agent explicit-open moves the pane.
+    expectSendRoute: false,
     paneOp: { kind: "explicit-open", app: "mail", path: "/home?folder=drafts" },
     expectedFinalRoute: "/home?folder=drafts",
     expectToolDone: false,
@@ -278,9 +277,7 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
     prompt: "filter for GitHub",
     openApp: "mail",
     initialRoute: "/home?split=important",
-    expectSendRoute: true,
-    expectedSendApp: "mail",
-    expectedSendPath: "/search/github",
+    expectSendRoute: false,
     paneOp: { kind: "explicit-open", app: "mail", path: "/search/github" },
     expectedFinalRoute: "/search/github",
     expectToolDone: false,
@@ -291,9 +288,7 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
     prompt: "now show me tomorrow",
     openApp: "calendar",
     initialRoute: "/day/2026/11/19",
-    expectSendRoute: true,
-    expectedSendApp: "calendar",
-    expectedSendPath: "/day/2026/11/20",
+    expectSendRoute: false,
     paneOp: { kind: "explicit-open", app: "calendar", path: "/day/2026/11/20" },
     expectedFinalRoute: "/day/2026/11/20",
     expectToolDone: false,
@@ -304,9 +299,7 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
     prompt: "show me next week",
     openApp: "calendar",
     initialRoute: "/week/2026/11/15",
-    expectSendRoute: true,
-    expectedSendApp: "calendar",
-    expectedSendPath: "/week/2026/11/22",
+    expectSendRoute: false,
     paneOp: { kind: "explicit-open", app: "calendar", path: "/week/2026/11/22" },
     expectedFinalRoute: "/week/2026/11/22",
     expectToolDone: false,
@@ -328,9 +321,7 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
     prompt: "open the announcement task",
     openApp: "tasks",
     initialRoute: "/my-issues",
-    expectSendRoute: true,
-    expectedSendApp: "tasks",
-    expectedSendPath: "/my-issues",
+    expectSendRoute: false,
     paneOp: { kind: "explicit-open", app: "tasks", path: "/issue/issue-1" },
     expectedFinalRoute: "/issue/issue-1",
     expectToolDone: false,
@@ -354,9 +345,7 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
     prompt: "pull up my meeting notes",
     openApp: "tasks",
     initialRoute: "/my-issues",
-    expectSendRoute: true,
-    expectedSendApp: "meeting-notes",
-    expectedSendPath: "/my-notes",
+    expectSendRoute: false,
     paneOp: { kind: "explicit-open", app: "meeting-notes", path: "/my-notes" },
     expectedFinalRoute: "/my-notes",
     expectToolDone: false,
@@ -419,7 +408,8 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
       tool: "manage-event",
       path: "/day/2026/12/03",
     },
-    expectedFinalRoute: "/week/2026/11/29",
+    // workspaceAppNavigationUrl keeps Calendar's mounted query route in week mode.
+    expectedFinalRoute: "?view=week&date=2026-11-29",
     expectToolDone: true,
   },
   {
@@ -894,7 +884,7 @@ describe("workspace app pane & navigation 64-request matrix", () => {
             guestUrls.set(key, pushed);
             screenVersion += 1;
           }
-          if (script.includes('"agent-native:tool-done"')) {
+          if (script.includes('new CustomEvent("agent-native:tool-done"')) {
             toolDoneDispatched = true;
             screenVersion += 1;
           }

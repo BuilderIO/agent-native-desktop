@@ -1387,6 +1387,18 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       }),
     }),
+    routeAppIntent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:route-app-intent",
+      tag: WS_METHODS.appIntentRoute,
+    }),
+    setAppCatalog: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-app-catalog",
+      tag: WS_METHODS.appCatalogSet,
+    }),
+    connectApp: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:connect-app",
+      tag: WS_METHODS.appConnect,
+    }),
     decideAppActionApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:decide-app-action-approval",
       tag: WS_METHODS.appActionApprovalDecide,

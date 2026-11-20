@@ -2,6 +2,7 @@ import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { messageAppFromTurn } from "../../appChatStore";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import {
@@ -19,7 +20,7 @@ import {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -499,6 +500,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const appEntries = useWorkspaceAppEntries();
+  const projection = useQuietThreadProjection(ctx.threadRef)?.projection;
+  const turnApp = resolveOriginAppLabel(appEntries, messageAppFromTurn(projection, row.message.id));
+  const hasAppReference = collectComposerContextReferences(resolvedContext.text).some(
+    (reference) => reference.kind === "app-view",
+  );
   const previewImages = userImages.filter((image) => image.name.startsWith("preview-annotation-"));
   const revertTurnCount = row.revertTurnCount;
   const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
@@ -692,11 +699,27 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         : record?.kind === "file"
           ? (userFiles.find((file) => file.id === record.attachmentId) ?? null)
           : null;
+    const rawRecord = resolvedContext.recordsById.get(reference.contextId);
+    const messageAppRecord =
+      reference.kind === "app-view" &&
+      turnApp &&
+      (!rawRecord || reference.label !== turnApp.displayName)
+        ? {
+            ...rawRecord,
+            label: turnApp.displayName,
+            payload: { app: turnApp.displayName, appId: turnApp.appId, url: turnApp.url },
+          }
+        : rawRecord;
     return (
       <span data-thread-find-ignore>
         <UserMessageContextReferenceChip
-          reference={reference}
+          reference={
+            reference.kind === "app-view" && turnApp
+              ? { ...reference, label: turnApp.displayName }
+              : reference
+          }
           record={record}
+          rawRecord={messageAppRecord}
           annotationImage={annotationImage}
           attachment={attachment}
           onExpandImage={(image) => {
@@ -1078,6 +1101,13 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                   markdownCwd={ctx.markdownCwd}
                   collapsible={!folded}
                 />
+                {turnApp && !hasAppReference
+                  ? renderContextReference({
+                      kind: "app-view",
+                      contextId: row.message.id,
+                      label: turnApp.displayName,
+                    })
+                  : null}
               </div>
             )}
           </div>

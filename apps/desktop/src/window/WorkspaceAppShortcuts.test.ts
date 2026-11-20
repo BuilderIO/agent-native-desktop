@@ -5,53 +5,97 @@ import { expect, it, vi } from "vite-plus/test";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 
-it.each(["chat.new", "workspaceApp.toggleChat", "preview.refresh"] as const)(
-  "forwards only shell commands from an app guest: %s",
-  (command) => {
-    const guest = new NodeEvents.EventEmitter();
-    const owner = {
-      isDestroyed: () => false,
-      webContents: { focus: vi.fn(), send: vi.fn() },
-    };
-    const shortcut: PreviewForwardedShortcut = {
-      command,
-      shortcut: {
-        key: "n",
-        modKey: true,
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-      },
-    };
-    forwardWorkspaceAppShortcuts(
-      guest as unknown as WebContents,
-      owner as unknown as BrowserWindow,
-      () => [shortcut],
-      "darwin",
-    );
-    const event = { defaultPrevented: false, preventDefault: vi.fn() };
-    const input = {
-      type: "keyDown",
+it.each([
+  "chat.new",
+  "workspaceApp.toggleChat",
+  "workspaceApp.reload",
+  "sidebar.toggle",
+  "commandPalette.toggle",
+  "preview.refresh",
+] as const)("forwards only shell commands from an app guest: %s", (command) => {
+  const guest = new NodeEvents.EventEmitter();
+  const owner = {
+    isDestroyed: () => false,
+    webContents: { focus: vi.fn(), send: vi.fn() },
+  };
+  const shortcut: PreviewForwardedShortcut = {
+    command,
+    shortcut: {
       key: "n",
-      code: "KeyN",
-      meta: true,
-      control: false,
-      shift: false,
-      alt: false,
-      isComposing: false,
-      isAutoRepeat: false,
-    };
-    guest.emit("before-input-event", event, input);
-    if (command === "preview.refresh") {
-      expect(event.preventDefault).not.toHaveBeenCalled();
-      expect(owner.webContents.send).not.toHaveBeenCalled();
-    } else {
-      expect(event.preventDefault).toHaveBeenCalledOnce();
-      expect(owner.webContents.focus).toHaveBeenCalledOnce();
-      expect(owner.webContents.send).toHaveBeenCalledExactlyOnceWith(MENU_ACTION_CHANNEL, command);
-      guest.emit("before-input-event", event, { ...input, isAutoRepeat: true });
-      expect(owner.webContents.send).toHaveBeenCalledOnce();
-    }
-  },
-);
+      modKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    },
+  };
+  forwardWorkspaceAppShortcuts(
+    guest as unknown as WebContents,
+    owner as unknown as BrowserWindow,
+    () => [shortcut],
+    "darwin",
+  );
+  const event = { defaultPrevented: false, preventDefault: vi.fn() };
+  const input = {
+    type: "keyDown",
+    key: "n",
+    code: "KeyN",
+    meta: true,
+    control: false,
+    shift: false,
+    alt: false,
+    isComposing: false,
+    isAutoRepeat: false,
+  };
+  guest.emit("before-input-event", event, input);
+  if (command === "preview.refresh") {
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(owner.webContents.send).not.toHaveBeenCalled();
+  } else {
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(owner.webContents.focus).toHaveBeenCalledOnce();
+    expect(owner.webContents.send).toHaveBeenCalledExactlyOnceWith(MENU_ACTION_CHANNEL, command);
+    guest.emit("before-input-event", event, { ...input, isAutoRepeat: true });
+    expect(owner.webContents.send).toHaveBeenCalledOnce();
+  }
+});
+
+it("never takes keyboard focus from an app page for Escape", () => {
+  const guest = new NodeEvents.EventEmitter();
+  const owner = {
+    isDestroyed: () => false,
+    webContents: { focus: vi.fn(), send: vi.fn() },
+  };
+  const escape: PreviewForwardedShortcut = {
+    command: "commandPalette.toggle",
+    shortcut: {
+      key: "k",
+      modKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    },
+  };
+  forwardWorkspaceAppShortcuts(
+    guest as unknown as WebContents,
+    owner as unknown as BrowserWindow,
+    () => [escape],
+    "darwin",
+  );
+  const event = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "Escape",
+    code: "Escape",
+    meta: false,
+    control: false,
+    shift: false,
+    alt: false,
+    isComposing: false,
+    isAutoRepeat: false,
+  });
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  expect(owner.webContents.focus).not.toHaveBeenCalled();
+  expect(owner.webContents.send).not.toHaveBeenCalled();
+});

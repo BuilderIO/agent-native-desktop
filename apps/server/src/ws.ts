@@ -1,3 +1,4 @@
+import * as CustomApps from "./customApps/CustomApps.ts";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -1608,6 +1609,7 @@ export const layerWsRpc = (
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
       const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
+      const customApps = yield* CustomApps.CustomApps;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -2751,12 +2753,25 @@ export const layerWsRpc = (
         [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),
         [WS_METHODS.peerLinksUnlink]: ({ environmentId }) =>
           peerLinks.unlink(environmentId).pipe(Effect.map((removed) => ({ removed }))),
+        [WS_METHODS.customAppsPrepare]: ({ appId }) => customApps.prepare(appId),
+        [WS_METHODS.customAppsStop]: ({ appId }) => customApps.stop(appId),
+        [WS_METHODS.customAppsList]: ({ appId }) => customApps.status(appId),
+        [WS_METHODS.customAppsSubscribe]: () => customApps.changes,
+        [WS_METHODS.customAppsSelect]: ({ appId, mode }) => customApps.select(appId, mode),
+        [WS_METHODS.customAppsResync]: ({ appId }) => customApps.resync(appId),
+        [WS_METHODS.customAppsRevert]: ({ appId }) => customApps.revert(appId),
+        [WS_METHODS.customAppsPublish]: ({ appId, summary }) => customApps.publish(appId, summary),
+        [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
+        [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
         [WS_METHODS.appActionApprovalsList]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
             Effect.flatMap((environmentId) =>
               agentNativeApps.listActionApprovals(input, environmentId),
             ),
           ),
+        [WS_METHODS.appIntentRoute]: (input) => agentNativeApps.routeIntent(input),
+        [WS_METHODS.appCatalogSet]: (input) => agentNativeApps.setCatalog(input),
+        [WS_METHODS.appConnect]: ({ app }) => agentNativeApps.connectQuietly(app),
         [WS_METHODS.appActionApprovalDecide]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
             Effect.flatMap((environmentId) =>
@@ -3689,6 +3704,7 @@ export const layer = Layer.unwrap(
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
+    const customApps = yield* CustomApps.CustomApps;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3789,6 +3805,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(AgentNativeApps.AgentNativeApps, agentNativeApps)),
+              Layer.provide(Layer.succeed(CustomApps.CustomApps, customApps)),
               Layer.provide(
                 Layer.succeed(PreviewAutomationBroker.PreviewAutomationBroker, previewBroker),
               ),
