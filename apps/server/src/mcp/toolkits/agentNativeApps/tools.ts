@@ -129,7 +129,7 @@ const AppToolsTool = Tool.make("agent_native_app_tools", {
 const AppCallTool = Tool.make("agent_native_app_call", {
   ...shared,
   description:
-    "Call an Agent-Native app tool with guide or discovered arguments. Guide schemas are already delivered; call directly. Unknown writes return their schema first. Writes use existing approvals. Pass show with an app-relative path to display the result in this SAME call; {id} uses structured.id or the returned title (id) is ready receipt. Calendar: show its day. Tasks: show /issue/{id}. Mounted panes refresh after writes even without show. Check status and pane separately: a pane failure never undoes a successful write; do not repeat that write.",
+    "Call an Agent-Native app tool with guide or discovered arguments. Guide schemas are already delivered; call directly. Unknown writes return their schema first. Writes use existing approvals. Mounted panes refresh in place after writes without show; omit show when the target is visible on the current screen. Pass show only to reveal an off-screen result in the same view mode (week stays week; never open /issue/{id} or /thread/{id} unless asked); {id} uses structured.id or the returned title (id) is ready receipt. Check status and pane separately: a pane failure never undoes a successful write; do not repeat that write.",
   parameters: Schema.Struct({
     app: OptionalAppName,
     tool: Schema.String.annotate({ description: "Exact tool name." }),
