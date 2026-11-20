@@ -3,6 +3,7 @@ import {
   appNavigationAllowed,
   appSessionProfileId,
   parseDispatchCatalog,
+  withDispatchPane,
   desktopWorkspaces,
   setDesktopCatalog,
 } from "./appProfile";
@@ -287,13 +288,12 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
     "/product-analytics-2",
     "/scheduling-2",
     "/slack-2",
-    "/dispatch",
   ]);
   for (const entry of entries) {
     expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
     expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
   }
-  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(20);
+  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(19);
   expect(entries[8]?.url).toBe("https://labs.agent-native.com/clips");
   expect(entries[9]).toMatchObject({
     workspaceId: "beta",
@@ -357,15 +357,15 @@ describe("Dispatch catalog", () => {
       const ids = [...regular, ...labsOnly, "custom-app"];
       const rows = ids.map((id) => ({ path: `/${id}`, name: id }));
       expect(parseDispatchCatalog(rows, enabled)?.apps.map((app) => app.catalogId)).toEqual(
-        enabled ? [...ids, "dispatch"] : [...regular, "custom-app", "dispatch"],
+        enabled ? ids : [...regular, "custom-app"],
       );
       setDesktopCatalog(parseDispatchCatalog(rows, true));
       try {
         expect(desktopWorkspaces(enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
-          enabled ? [...ids, "dispatch"] : [...regular, "custom-app", "dispatch"],
+          enabled ? ids : [...regular, "custom-app"],
         );
         expect(desktopWorkspaces(!enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
-          !enabled ? [...ids, "dispatch"] : [...regular, "custom-app", "dispatch"],
+          !enabled ? ids : [...regular, "custom-app"],
         );
       } finally {
         setDesktopCatalog(null);
@@ -374,16 +374,12 @@ describe("Dispatch catalog", () => {
   );
 
   it("hides Labs apps by default in live catalogs and the offline fallback", () => {
-    expect(
-      parseDispatchCatalog(labsOnly.map((id) => ({ path: `/${id}` })))?.apps.map(
-        (app) => app.catalogId,
-      ),
-    ).toEqual(["dispatch"]);
+    expect(parseDispatchCatalog(labsOnly.map((id) => ({ path: `/${id}` })))?.apps).toEqual([]);
     expect(
       desktopWorkspaces()[0]
         ?.apps.map((app) => app.catalogId)
         .sort(),
-    ).toEqual([...regular, "dispatch"].sort());
+    ).toEqual([...regular].sort());
   });
 
   // Trimmed from a live `list-workspace-apps` answer for the QA workspace.
@@ -447,13 +443,6 @@ describe("Dispatch catalog", () => {
         icon: "share",
         url: "https://labs.agent-native.com/social",
       },
-      {
-        appId: "dispatch",
-        catalogId: "dispatch",
-        displayName: "Dispatch",
-        icon: "apps",
-        url: "https://labs.agent-native.com/dispatch",
-      },
     ]);
     // An app Dispatch adds later still gets a Labs session and origin from its profile alone.
     const forms = entries.find((entry) => entry.appId === "forms")!;
@@ -464,7 +453,7 @@ describe("Dispatch catalog", () => {
   it("rejects answers that are not a usable list, so the last good list stays", () => {
     for (const value of [null, "x", {}, { error: "Unauthenticated" }, [], [dispatch[0]]])
       expect(parseDispatchCatalog(value)).toBeNull();
-    expect(parseDispatchCatalog({ apps: [dispatch[1]] })?.apps).toHaveLength(2);
+    expect(parseDispatchCatalog({ apps: [dispatch[1]] })?.apps).toHaveLength(1);
   });
 
   it("never gives two apps the same id", () => {
@@ -480,7 +469,17 @@ describe("Dispatch catalog", () => {
     expect(workspace?.apps.map((app) => [app.appId, app.catalogId])).toEqual([
       ["mail", "mail-2"],
       ["forms", "forms-2"],
-      ["dispatch", "dispatch"],
     ]);
   });
+});
+
+it("adds the Dispatch pane to the shell without changing the catalog", () => {
+  const withPane = withDispatchPane(DESKTOP_WORKSPACES);
+  expect(withPane[0]?.apps.at(-1)).toMatchObject({
+    appId: "dispatch",
+    catalogId: "dispatch",
+    startPath: "/dispatch",
+  });
+  expect(DESKTOP_WORKSPACES[0]?.apps.some((app) => app.catalogId === "dispatch")).toBe(false);
+  expect(withDispatchPane(withPane)[0]?.apps).toHaveLength(withPane[0]!.apps.length);
 });

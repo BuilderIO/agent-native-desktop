@@ -4,6 +4,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   desktopWorkspaces,
   parseDispatchCatalog,
+  withDispatchPane,
   resolveWorkspaceApps,
   setDesktopCatalog,
   setDesktopLabsAppsEnabled,
@@ -15,13 +16,11 @@ const CATALOG_CACHE_KEY = "agent-native:dispatch-catalog:v1";
 
 /** Dispatch's rows reduced to what `parseDispatchCatalog` reads, so the cache goes through the same checks. */
 const cacheRows = (workspace: WorkspaceDescriptor) =>
-  workspace.apps
-    .filter((app) => app.catalogId !== "dispatch")
-    .map((app) => ({
-      path: app.startPath,
-      name: app.displayName,
-      ...(app.icon ? { icon: app.icon } : {}),
-    }));
+  workspace.apps.map((app) => ({
+    path: app.startPath,
+    name: app.displayName,
+    ...(app.icon ? { icon: app.icon } : {}),
+  }));
 
 function readCachedCatalog(): WorkspaceDescriptor | null {
   try {
@@ -34,7 +33,7 @@ function readCachedCatalog(): WorkspaceDescriptor | null {
 
 setDesktopCatalog(readCachedCatalog());
 const labsEntries = () =>
-  resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  resolveWorkspaceApps(withDispatchPane(desktopWorkspaces()), DESKTOP_ORIGIN_ALLOWLIST).entries;
 let defaults = labsEntries();
 let localEntries: readonly ShellAppEntry[] = [];
 let baseEntries: readonly ShellAppEntry[] = defaults;

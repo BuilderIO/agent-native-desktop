@@ -322,7 +322,6 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
   ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
   ["slack-2", "team-chat", "Team Chat", "messages"],
-  ["dispatch", "dispatch", "Dispatch", "apps"],
 ];
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",
@@ -360,6 +359,24 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
     ),
   },
 ];
+
+/**
+ * Dispatch never lists itself, but "show my apps" opens its /apps pane, so the shell adds it to the
+ * panes it can open. The agent's installed-app list stays Dispatch's own answer.
+ */
+export function withDispatchPane(
+  workspaces: ReadonlyArray<WorkspaceDescriptor>,
+): ReadonlyArray<WorkspaceDescriptor> {
+  return workspaces.map((workspace) =>
+    workspace.workspaceId !== LABS_WORKSPACE_ID ||
+    workspace.apps.some((app) => app.catalogId === "dispatch")
+      ? workspace
+      : {
+          ...workspace,
+          apps: [...workspace.apps, labsApp("dispatch", "dispatch", "Dispatch", "apps")],
+        },
+  );
+}
 
 const CATALOG_ID = /^[a-z0-9][a-z0-9-]{0,19}$/;
 
@@ -401,10 +418,6 @@ export function parseDispatchCatalog(
       match?.[3] ?? KNOWN_ICONS[catalogId] ?? (typeof app.icon === "string" ? app.icon : undefined);
     taken.add(appId);
     apps.push(labsApp(catalogId, appId, name || match?.[2] || catalogId, icon));
-  }
-  if (apps.length > 0) {
-    // Dispatch's rows never list Dispatch itself; "show my apps" opens its /apps pane.
-    apps.push(labsApp("dispatch", "dispatch", "Dispatch", "apps"));
   }
   return apps.length === 0
     ? null
