@@ -523,13 +523,15 @@ export class MeetingChunkRecording {
       const retryable =
         (response.status === 409 && errorCode === "recording_in_progress") ||
         response.status === 401 ||
-        response.status === 403 ||
         (detail &&
         typeof detail === "object" &&
         "retryable" in detail &&
         typeof detail.retryable === "boolean"
           ? detail.retryable
-          : response.status === 408 || response.status === 429 || response.status >= 500);
+          : response.status === 403 ||
+            response.status === 408 ||
+            response.status === 429 ||
+            response.status >= 500);
       throw new ChunkUploadError(message, retryable, response.status);
     }
     await response.arrayBuffer();
