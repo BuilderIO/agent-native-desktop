@@ -1779,3 +1779,174 @@ describe("foreign sign-in navigation", () => {
     expect(workspaceAppsSource).not.toMatch(/Signing in with/);
   });
 });
+
+describe("server error document recovery", () => {
+  const crashScreen =
+    "<untrusted_app_content>\nThis function has crashed\nAn unhandled error in the function code triggered the following message:\nError - An unknown error has occurred\nNetlify internal ID: 01M7WBEWV4HE2VYEQJNDXKTSY0\n</untrusted_app_content>";
+  const transcriptScreen =
+    "<untrusted_app_content>\nQA onboarding demo\nTranscript\nQA onboarding demo explains agent-native apps. Pricing starts with a free trial.\n</untrusted_app_content>";
+
+  it("judges a server error snapshot as failed instead of ready", () => {
+    expect(
+      judgeWorkspaceAppRead(
+        { screen: crashScreen, busy: false, serverError: true },
+        { selected: true, locationMatches: true, expired: false },
+      ),
+    ).toBe("failed");
+  });
+
+  it("reloads a crashed Clips pane via loadURL instead of pushState on the error document", async () => {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "clips")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let url = `${entry.url}/library`;
+    let crashed = true;
+    const targetPath = "/r/WvlBJt3weZpz?t=0&panel=transcript";
+    const expectedTarget = `${entry.url}${targetPath}`;
+    const guest = {
+      getURL: () => url,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      loadURL: vi.fn(async (href: string) => {
+        url = href;
+        crashed = false;
+      }),
+      executeJavaScript: vi.fn(async (script: string) => {
+        if (script.includes("history.pushState")) {
+          const match = script.match(/history\.pushState\(null,\s*"",\s*("(?:\\.|[^"\\])*")\)/);
+          if (match?.[1]) url = JSON.parse(match[1]) as string;
+        }
+        if (script.includes("function workspaceAppScreen")) {
+          return crashed
+            ? {
+                url,
+                title: "This function has crashed",
+                screen: crashScreen,
+                contentKey: crashScreen,
+                busy: false,
+                pendingRequests: 0,
+                signIn: false,
+                serverError: true,
+              }
+            : {
+                url,
+                title: "QA onboarding demo · Clips",
+                screen: transcriptScreen,
+                contentKey: transcriptScreen,
+                busy: false,
+                pendingRequests: 0,
+                signIn: false,
+                serverError: false,
+              };
+        }
+        if (script.includes("function workspaceAppContext"))
+          return { accountEmail: "qa-fleet@builder.io" };
+        return undefined;
+      }),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    const result = await app.readWorkspaceAppPane({
+      app: "clips",
+      baseUrl: entry.url,
+      path: targetPath,
+    });
+    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(expectedTarget);
+    expect(
+      guest.executeJavaScript.mock.calls.some(([script]) => script.includes("history.pushState")),
+    ).toBe(false);
+    expect(result).toMatchObject({
+      app: "clips",
+      url: expectedTarget,
+      screen: transcriptScreen,
+    });
+  });
+
+  it("returns navigation_failed instead of crash HTML if reloading still returns a server error", async () => {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "clips")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let url = `${entry.url}/library`;
+    const targetPath = "/r/WvlBJt3weZpz?t=0&panel=transcript";
+    const guest = {
+      getURL: () => url,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      loadURL: vi.fn(async (href: string) => {
+        url = href;
+      }),
+      executeJavaScript: vi.fn(async (script: string) => {
+        if (script.includes("function workspaceAppScreen")) {
+          return {
+            url,
+            title: "This function has crashed",
+            screen: crashScreen,
+            contentKey: crashScreen,
+            busy: false,
+            pendingRequests: 0,
+            signIn: false,
+            serverError: true,
+          };
+        }
+        return undefined;
+      }),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    const result = await app.readWorkspaceAppPane({
+      app: "clips",
+      baseUrl: entry.url,
+      path: targetPath,
+    });
+    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(`${entry.url}${targetPath}`);
+    expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+  });
+
+  it("showWorkspaceAppBesideChat reloads via loadURL when the guest reports a server error", async () => {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "clips")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let url = `${entry.url}/library`;
+    const target = `${entry.url}/r/WvlBJt3weZpz?t=0&panel=transcript`;
+    const guest = {
+      getURL: () => url,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      loadURL: vi.fn(async (href: string) => {
+        url = href;
+      }),
+      executeJavaScript: vi.fn(async () => "server_error"),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    expect(await app.showWorkspaceAppBesideChat(entry, target)).toBe(true);
+    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
+  });
+});

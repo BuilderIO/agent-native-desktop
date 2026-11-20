@@ -1075,6 +1075,32 @@ it("only clears a latched failure on a verified successful navigation", async ()
   expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
 });
 
+it("latches an error alert on an initial HTTP 502 navigation and clears it on HTTP 200 recovery", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  await act(async () => {
+    dispatchNavigation(guest, `${entry.url}/library`, 502);
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).not.toBeNull();
+
+  await act(async () => {
+    dispatchNavigation(guest, `${entry.url}/r/WvlBJt3weZpz?t=0&panel=transcript`, 200);
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+});
+
 it("rejects a chrome-error DOM readiness instead of claiming the page loaded", async () => {
   installBridge();
   const entry = entries[0]!;
