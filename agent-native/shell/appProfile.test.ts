@@ -302,6 +302,15 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
     url: "https://labs.agent-native.com/decks-2",
   });
   expect(entries[10]).toMatchObject({ appId: "design", catalogId: "design", icon: "palette" });
+  expect(entries[18]).toMatchObject({
+    workspaceId: "beta",
+    appId: "team-chat",
+    displayName: "Team Chat",
+    catalogId: "slack-2",
+    icon: "messages",
+    profileId: "anapp-4-beta-9-team-chat",
+    url: "https://labs.agent-native.com/slack-2",
+  });
   expect(checkAppOrigin("https://beta.slides.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
     false,
   );

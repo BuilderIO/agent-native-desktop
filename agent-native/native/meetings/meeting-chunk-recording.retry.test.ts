@@ -332,7 +332,7 @@ NodeTest.test(
       NodeAssert.equal(attempts, 1, "first attempt saw 409 recording_in_progress");
       NodeAssert.equal(reports.length, 0, "409 recording_in_progress is retryable, not fatal");
 
-      await timers.advance(250, 1000);
+      await timers.advance(250, 500);
       NodeAssert.equal(attempts, 2, "second attempt saw 401 authentication_required");
       NodeAssert.equal(
         reports.length,
@@ -340,7 +340,7 @@ NodeTest.test(
         "transient 401 with retryable:false still retries instead of killing capture",
       );
 
-      await timers.advance(1000, 1000);
+      await timers.advance(500, 1000);
       NodeAssert.equal(attempts, 3, "third attempt saw 409 recording_stopped");
       NodeAssert.equal(remoteStops, 1, "409 recording_stopped triggers onRemoteStop");
       NodeAssert.equal(reports.length, 0, "remote stop is not an error");
@@ -349,6 +349,44 @@ NodeTest.test(
     } finally {
       await recording.suspend();
       await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "an earlier journal that can never be recovered does not block recovery",
+  async () => {
+    const userData = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "meeting-recovery-skip-"),
+    );
+    const root = NodePath.join(
+      userData,
+      "capture-recordings",
+      NodeCrypto.createHash("sha256").update(context.app.id).digest("hex"),
+    );
+    const corrupt = NodePath.join(root, NodeCrypto.randomUUID());
+    const stray = NodePath.join(root, "not-a-recording");
+    await NodeFSP.mkdir(corrupt, { recursive: true });
+    await NodeFSP.mkdir(stray);
+    await NodeFSP.writeFile(NodePath.join(corrupt, "manifest.json"), "{");
+    const logs: string[] = [];
+    const recording = new MeetingChunkRecording(
+      { call: async () => ({ status: "ok" }) } as unknown as CaptureRouter,
+      () => context,
+      async () => Response.json({ status: "completed" }),
+      userData,
+      () => {},
+      async () => {},
+      undefined,
+      undefined,
+      (line) => logs.push(line),
+    );
+    try {
+      await recording.recover();
+      NodeAssert.equal(logs.filter((line) => line.includes("could not be recovered")).length, 2);
+      NodeAssert.ok((await NodeFSP.stat(corrupt)).isDirectory());
+    } finally {
+      await NodeFSP.rm(userData, { recursive: true, force: true });
     }
   },
 );

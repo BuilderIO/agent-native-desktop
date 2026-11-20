@@ -43,6 +43,29 @@ pub(crate) fn bundle_id_matches(bundle_id: &str, candidate: &str) -> bool {
             .unwrap_or(false)
 }
 
+fn browser_helper_matches(bundle_id: &str, browser: &str) -> bool {
+    BROWSER_CALL_APP_BUNDLE_IDS.contains(&browser)
+        && bundle_id
+            .strip_prefix(browser)
+            .is_some_and(|suffix| suffix == ".helper" || suffix.starts_with(".helper."))
+}
+
+#[cfg(target_os = "macos")]
+fn parent_pid(pid: i32) -> Option<i32> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    (read == size).then_some(info.pbi_ppid as i32)
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn call_app_uses_microphone(bundle_ids: &[String]) -> Option<bool> {
     call_matching_process_microphone(bundle_ids, None)
@@ -117,6 +140,8 @@ fn call_matching_process_microphone(
     let mut matched_bundle = false;
 
     for process in processes {
+        // Chromium browsers open the mic in a helper child, so a helper counts only for the browser that spawned it.
+        let mut browser_child = false;
         if let Some(expected_pid) = expected_pid {
             let mut pid_address = AudioObjectPropertyAddress {
                 mSelector: kAudioProcessPropertyPID,
@@ -140,7 +165,10 @@ fn call_matching_process_microphone(
                 continue;
             }
             if process_pid != expected_pid {
-                continue;
+                if parent_pid(process_pid) != Some(expected_pid) {
+                    continue;
+                }
+                browser_child = true;
             }
         }
 
@@ -162,7 +190,7 @@ fn call_matching_process_microphone(
             )
         };
         if bundle_status != kAudioHardwareNoError || bundle_ref.is_null() {
-            if expected_pid.is_some() {
+            if expected_pid.is_some() && !browser_child {
                 unreadable_target_bundle = true;
             }
             continue;
@@ -172,10 +200,13 @@ fn call_matching_process_microphone(
         }
         .to_string()
         .to_lowercase();
-        if !bundle_ids
-            .iter()
-            .any(|candidate| bundle_id_matches(&bundle_id, candidate))
-        {
+        if !bundle_ids.iter().any(|candidate| {
+            if browser_child {
+                browser_helper_matches(&bundle_id, candidate)
+            } else {
+                bundle_id_matches(&bundle_id, candidate)
+            }
+        }) {
             continue;
         }
         matched_bundle = true;
@@ -221,7 +252,10 @@ fn call_matching_process_microphone(
 
 #[cfg(test)]
 mod tests {
-    use super::{bundle_id_matches, supported_browser_bundle_id, BROWSER_CALL_APP_BUNDLE_IDS};
+    use super::{
+        browser_helper_matches, bundle_id_matches, supported_browser_bundle_id,
+        BROWSER_CALL_APP_BUNDLE_IDS,
+    };
 
     #[test]
     fn matches_native_helpers_but_only_exact_browser_processes() {
@@ -277,5 +311,26 @@ mod tests {
             Some("com.google.chrome")
         );
         assert_eq!(supported_browser_bundle_id("com.google.chromium"), None);
+    }
+
+    #[test]
+    fn a_browser_helper_speaks_only_for_its_own_browser() {
+        assert!(browser_helper_matches(
+            "com.google.chrome.helper",
+            "com.google.chrome"
+        ));
+        assert!(browser_helper_matches(
+            "company.thebrowser.browser.helper",
+            "company.thebrowser.browser"
+        ));
+        assert!(!browser_helper_matches(
+            "com.google.chrome",
+            "com.google.chrome"
+        ));
+        assert!(!browser_helper_matches(
+            "com.google.chrome.beta.helper",
+            "com.google.chrome"
+        ));
+        assert!(!browser_helper_matches("us.zoom.xos.helper", "us.zoom.xos"));
     }
 }

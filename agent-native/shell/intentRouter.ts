@@ -13,7 +13,8 @@ export type IntentAppId =
   | "automations"
   | "voice"
   | "brain"
-  | "product-analytics";
+  | "product-analytics"
+  | "team-chat";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -56,6 +57,7 @@ const appNames: ReadonlyArray<readonly [IntentAppId, string]> = [
   ["content", "docs|notion"],
   ["slides", "decks|slides"],
   ["tasks", "tasks"],
+  ["team-chat", "team chat"],
 ];
 
 /** Only a named navigation destination or app scope can preempt the contextual decision. */
@@ -142,6 +144,7 @@ export function keepsWorkspaceAppContext(message: string, currentApp?: string | 
     clips: /\b(?:meetings?|dictat\w*|voice notes?|audio notes?|insights?)\b/,
     "product-analytics": /\b(?:insights?|dashboards?|funnels?|retention|replay|events?)\b/,
     voice: /\b(?:dictat\w*|voice|audio|history|dictionary)\b/,
+    "team-chat": /\b(?:channels?|direct messages?|dms?|messages?|threads?)\b/,
   };
   if (currentApp && concepts[currentApp]?.test(text)) return true;
   if (
@@ -289,5 +292,7 @@ export function classifyAppIntent(
       return intent("decks", "/");
     case "social":
       return intent("drafts", "/");
+    case "team-chat":
+      return intent("home", "/home");
   }
 }

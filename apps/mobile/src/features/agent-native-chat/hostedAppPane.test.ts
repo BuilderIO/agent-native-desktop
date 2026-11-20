@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
+import { allApps, phoneApps } from "../workspace-apps/mobileApps";
 import { hostedAppTarget, hostedMessageText } from "./hostedAppPane";
 
 const base = "https://labs.agent-native.com/mail-2";
+const teamChatBase = "https://labs.agent-native.com/slack-2";
 
 describe("hosted app routes", () => {
   it("keeps live app context out of the visible user message", () => {
@@ -24,6 +26,21 @@ describe("hosted app routes", () => {
     });
     expect(hostedAppTarget({ url: `${base}/thread/one` })).toMatchObject({
       url: `${base}/thread/one`,
+    });
+    expect(hostedAppTarget({ url: `${teamChatBase}/home` })).toMatchObject({
+      app: "team-chat",
+      name: "Team Chat",
+      baseUrl: teamChatBase,
+      url: `${teamChatBase}/home`,
+      icon: "messages",
+    });
+    expect(phoneApps.some((app) => app.app === "team-chat")).toBe(true);
+    expect(allApps.find((app) => app.app === "team-chat")).toMatchObject({
+      app: "team-chat",
+      name: "Team Chat",
+      baseUrl: teamChatBase,
+      icon: "messages",
+      ready: true,
     });
   });
 

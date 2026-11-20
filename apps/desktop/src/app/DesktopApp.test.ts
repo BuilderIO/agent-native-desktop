@@ -98,6 +98,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           configure: stub.record("identity"),
         } as DesktopAppIdentity.DesktopAppIdentity["Service"]),
         Effect.provideService(ElectronApp.ElectronApp, {
+          wasOpenedAtLogin: Effect.succeed(false),
           setPath: () => Effect.void,
           whenReady: stub.record("ready"),
         } as unknown as ElectronApp.ElectronApp["Service"]),

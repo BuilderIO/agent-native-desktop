@@ -56,6 +56,7 @@ describe("classifyAppIntent", () => {
     ["show my decks", "slides", "/"],
     ["open Social", "social", "/"],
     ["switch to Social", "social", "/"],
+    ["open Team Chat", "team-chat", "/home"],
   ])("explicit destination %s → %s", (message, appId, deepLink) => {
     expect(classifyAppIntent(message, now, "tasks")).toMatchObject({ appId, deepLink });
   });
@@ -137,6 +138,7 @@ describe("classifyAppIntent", () => {
     "open Calendar and Mail",
     "open Calendar February 30",
     "open Calendar 2026-13-01",
+    "check my dms and draft an email",
   ])("defers keyword or ambiguous request to the context-aware route: %s", (message) => {
     expect(classifyAppIntent(message, now)).toBeNull();
   });

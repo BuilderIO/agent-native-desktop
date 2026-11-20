@@ -1,7 +1,11 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import { createMeetingMenuSession } from "./menubar-session.ts";
-import { MeetingIdentityRefusedError, MeetingIdentityRevokedError } from "./identity.ts";
+import {
+  MeetingIdentityRefusedError,
+  MeetingIdentityRevokedError,
+  MeetingIdentityUnavailableError,
+} from "./identity.ts";
 const now = new Date(2026, 10, 1, 12).getTime();
 NodeTest.test(
   "reads connected home action without a panel or toggle and enables default detection",
@@ -398,6 +402,56 @@ NodeTest.test(
     const count = states.length;
     await host.dispose();
     NodeAssert.equal(states.length, count);
+  },
+);
+NodeTest.test(
+  "an unavailable identity read keeps an established owner and a revoked one ends it",
+  async () => {
+    let read: () => Promise<string> = async () => "qa";
+    let revokes = 0;
+    const states: string[] = [];
+    const session = { fetch: async () => Response.json({}) };
+    const host = createMeetingMenuSession({
+      origin: "https://example.invalid",
+      session: () => session,
+      identity: () => read(),
+      readCalendar: async () => ({
+        events: [],
+        providerState: { connectionCount: 1, needsConnection: false, partial: false },
+        endAfter: new Date(now).toISOString(),
+        startBefore: new Date(now + 86400000).toISOString(),
+      }),
+      detection: {
+        permission: async () => "denied",
+        enable: async () => {},
+        revoke: async () => {
+          revokes++;
+        },
+        updateCalendar: async () => {},
+      },
+      publish: (s) => states.push(s.phase),
+      openNote() {},
+      onError() {},
+    });
+    await host.refresh();
+    NodeAssert.equal(states.at(-1), "ready");
+    read = async () => {
+      throw new MeetingIdentityUnavailableError();
+    };
+    await host.refresh();
+    NodeAssert.equal(revokes, 0);
+    NodeAssert.equal(states.at(-1), "unavailable");
+    read = async () => "qa";
+    await host.refresh();
+    NodeAssert.equal(revokes, 0);
+    NodeAssert.equal(states.at(-1), "ready");
+    read = async () => {
+      throw new MeetingIdentityRevokedError();
+    };
+    await host.refresh();
+    NodeAssert.ok(revokes > 0);
+    NodeAssert.equal(states.at(-1), "signed-out");
+    await host.dispose();
   },
 );
 NodeTest.test("hung identity expires and a later refresh can recover", async (t) => {

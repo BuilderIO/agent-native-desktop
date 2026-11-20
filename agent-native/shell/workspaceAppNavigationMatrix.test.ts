@@ -265,7 +265,7 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
     prompt: "open my drafts",
     openApp: "mail",
     initialRoute: "/home?split=important",
-    // team-dmg defers unnamed-app prompts to the hosted context-aware router; agent explicit-open moves the pane.
+    // Unnamed-app prompts defer to the hosted context-aware router; agent explicit-open moves the pane.
     expectSendRoute: false,
     paneOp: { kind: "explicit-open", app: "mail", path: "/home?folder=drafts" },
     expectedFinalRoute: "/home?folder=drafts",
@@ -408,7 +408,7 @@ const MATRIX: ReadonlyArray<NavigationMatrixCase> = [
       tool: "manage-event",
       path: "/day/2026/12/03",
     },
-    // team-dmg's workspaceAppNavigationUrl keeps Calendar's mounted query route in week mode.
+    // workspaceAppNavigationUrl keeps Calendar's mounted query route in week mode.
     expectedFinalRoute: "?view=week&date=2026-11-29",
     expectToolDone: true,
   },
