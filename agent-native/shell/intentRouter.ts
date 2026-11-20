@@ -9,7 +9,8 @@ export type IntentAppId =
   | "content"
   | "voice"
   | "clips"
-  | "crm";
+  | "crm"
+  | "team-chat";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -69,6 +70,7 @@ const APP_MARKERS: ReadonlyArray<readonly [string, RegExp]> = [
   ["voice", /\b(?:dictionary|dictation (?:history|stats)|writing style)\b/],
   ["clips", /\b(?:clips?|recordings?)\b/],
   ["crm", /\b(?:crm|companies|deals?|pipeline)\b/],
+  ["team-chat", /\b(?:team chat|channels?|direct messages?|dms?)\b/],
   ["social", /\b(?:tweets?|x thread|x posts?|linkedin posts?|posts)\b/],
   ["design", /\b(?:landing page|mockups?|wireframes?|prototypes?)\b/],
   ["insights", /\binsights?\b/],
@@ -175,6 +177,8 @@ function routeText(text: string, now: Date, currentApp?: string | null): AppInte
   if (/\b(?:clips?|recordings?)\b/.test(text) && !/\bscreen recordings? of\b/.test(text))
     return intent("clips", "library", "/library");
   if (/\b(?:crm|companies|deals?|pipeline)\b/.test(text)) return intent("crm", "home", "/");
+  if (/\b(?:team chat|channels?|direct messages?|dms?)\b/.test(text))
+    return intent("team-chat", "home", "/home");
 
   const mail =
     /\b(?:e-?mails?|inbox|in box|mail|gmail|compose|reply)\b/.test(text) ||

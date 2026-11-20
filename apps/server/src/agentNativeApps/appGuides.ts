@@ -4,7 +4,7 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: Read pane (no path) or list-mail-for-chat {folder?,split?,query?,limit?}, read-mail-thread {threadId}; never flip /thread/<id> to read. Show /home or /search/<encoded> if asked; /thread/<id> only if asked. Reply: app_open click:"Reply",type:body;replace draft;never send.
+    text: `mail: Read pane (no path) or list-mail-for-chat {folder?,split?,query?,limit?}, read-mail-thread {threadId}; never flip /thread/<id> to read. Show /home, /search/<encoded>, or /thread/<id> only if asked. Reply: app_open click:"Reply",type:body;replace draft;never send.
 manage-gmail-draft {operation:"create"|"update",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId,inReplyToRfc822Id,references}; known RFC822; opens compose.
 manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:"archive",threadIds:[id]}}; undo:type:"set-label",labelId:"INBOX",change:"add". Keep view.
 get/update-mail-split-config (keep settings+revision; query splits, show:"/home").`,

@@ -94,6 +94,10 @@ describe("classifyAppIntent", () => {
     ["browse tables", "analytics", "dashboard", "/home"],
     ["make a deck from my pricing doc", "slides", "decks", "/"],
     ["turn the standup action items into tasks", "tasks", "my-list", "/my-issues"],
+    ["open team chat", "team-chat", "home", "/home"],
+    ["check my direct messages", "team-chat", "home", "/home"],
+    ["show the engineering channel", "team-chat", "home", "/home"],
+    ["check my dms", "team-chat", "home", "/home"],
   ])("%s → %s/%s", (message, appId, view, deepLink) => {
     expect(classifyAppIntent(message, now)).toEqual({ appId, view, deepLink });
   });
@@ -141,6 +145,7 @@ describe("classifyAppIntent", () => {
     "make a landing page for a bakery",
     "show my saved insights",
     "compare the deck with the doc",
+    "check my dms and draft an email",
   ])("leaves the pane alone: %s", (message) => {
     expect(classifyAppIntent(message, now)).toBeNull();
   });
