@@ -260,3 +260,41 @@ NodeTest.test("a successful upload clears the failure budget", async (t) => {
     await run.stop();
   }
 });
+
+NodeTest.test(
+  "an earlier journal that can never be recovered does not block recovery",
+  async () => {
+    const userData = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "meeting-recovery-skip-"),
+    );
+    const root = NodePath.join(
+      userData,
+      "capture-recordings",
+      NodeCrypto.createHash("sha256").update(context.app.id).digest("hex"),
+    );
+    const corrupt = NodePath.join(root, NodeCrypto.randomUUID());
+    const stray = NodePath.join(root, "not-a-recording");
+    await NodeFSP.mkdir(corrupt, { recursive: true });
+    await NodeFSP.mkdir(stray);
+    await NodeFSP.writeFile(NodePath.join(corrupt, "manifest.json"), "{");
+    const logs: string[] = [];
+    const recording = new MeetingChunkRecording(
+      { call: async () => ({ status: "ok" }) } as unknown as CaptureRouter,
+      () => context,
+      async () => Response.json({ status: "completed" }),
+      userData,
+      () => {},
+      async () => {},
+      undefined,
+      undefined,
+      (line) => logs.push(line),
+    );
+    try {
+      await recording.recover();
+      NodeAssert.equal(logs.filter((line) => line.includes("could not be recovered")).length, 2);
+      NodeAssert.ok((await NodeFSP.stat(corrupt)).isDirectory());
+    } finally {
+      await NodeFSP.rm(userData, { recursive: true, force: true });
+    }
+  },
+);

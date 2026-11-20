@@ -173,6 +173,11 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
         id = await identity(session, controller.signal);
       } catch (error) {
         if (expected !== generation || disposed) return;
+        // Revoking here discards a running recording, so only a revoked identity may end an established owner.
+        if (owner && !(error instanceof MeetingIdentityRevokedError)) {
+          publish({ ...state, phase: "unavailable" });
+          return;
+        }
         invalidate();
         publish({
           phase: error instanceof MeetingIdentityRevokedError ? "signed-out" : "unavailable",
@@ -248,6 +253,27 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
     refreshing = work;
     return work;
   };
+  const calendarNote = (run: typeof owner, current: Snapshot, event: MenuBarEvent) =>
+    openCalendarMeetingNote({
+      session: options.session,
+      identity: async (session) => {
+        const authorized = await valid(run);
+        if (session !== authorized.session) throw new MeetingIdentityRevokedError();
+        return authorized.identity;
+      },
+      origin: options.origin,
+      eventId: event.id,
+      endAfter: current.endAfter,
+      startBefore: current.startBefore,
+    });
+  const noteForEvent = async (eventId: string) => {
+    const run = owner,
+      current = snapshot;
+    await valid(run);
+    const event = current?.events.find((candidate) => candidate.id === eventId);
+    if (!current || !event) throw new Error("Meeting changed; refresh the menu");
+    return calendarNote(run, current, event);
+  };
   const openMeeting = (event: MenuBarEvent, join: boolean) => {
     if (opening) return opening;
     const run = owner,
@@ -266,18 +292,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
         await valid(run);
         if (current !== snapshot) throw new Error("Meeting changed; refresh the menu");
       }
-      const id = await openCalendarMeetingNote({
-        session: options.session,
-        identity: async (session) => {
-          const authorized = await valid(run);
-          if (session !== authorized.session) throw new MeetingIdentityRevokedError();
-          return authorized.identity;
-        },
-        origin: options.origin,
-        eventId: event.id,
-        endAfter: current.endAfter,
-        startBefore: current.startBefore,
-      });
+      const id = await calendarNote(run, current, event);
       await valid(run);
       options.openNote(id);
       if (join) {
@@ -296,6 +311,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
     refresh,
     invalidate,
     openMeeting,
+    noteForEvent,
     start() {
       if (disposed) throw new Error("Meeting menu disposed");
       if (timer) return;

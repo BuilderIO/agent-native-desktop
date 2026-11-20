@@ -1045,8 +1045,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     captureStatuses().microphone === "granted" && captureStatuses()["system-audio"] === "granted";
   meeting = bootMeetingDesktopElectron({
     log: logMeeting,
-    // A call's end does not stop a recording; without these, the microphone records until someone stops it.
+    // A recording with no call end to stop it (a manual note, a call left open) runs until someone stops it without these.
     inactivityTimeouts: () => ({ warningMs: 10 * 60_000, autoStopMs: 15 * 60_000 }),
+    calendarNoteFor: async (eventId) => {
+      if (!menuSession) throw new Error("Meeting menu unavailable");
+      return menuSession.noteForEvent(eventId);
+    },
     // Notice times read the way the rest of the app reads them (app locale, not the process locale).
     locale: () => {
       try {

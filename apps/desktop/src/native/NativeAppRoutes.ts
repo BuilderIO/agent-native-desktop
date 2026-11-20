@@ -152,16 +152,18 @@ export function createNativeAppRoutes(
 
 /**
  * Moves a guest that is already on its app through the app's own router, so the page changes in
- * place. Only a guest that cannot run the script (crashed, or a different origin) is loaded again.
+ * place. Only a guest that cannot run the script or is showing a server/gateway error document
+ * (no SPA runtime mounted) is loaded again.
  */
 export async function navigateAppGuest(
   contents: Pick<Electron.WebContents, "executeJavaScript" | "loadURL">,
   href: string,
 ): Promise<void> {
   try {
-    await contents.executeJavaScript(
-      `history.pushState(null, "", ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent("popstate"));`,
+    const navigated = await contents.executeJavaScript(
+      `(() => { const hasApp = Boolean(window.__reactRouterDataRouter || window.__reactRouterContext || window.__AGENT_NATIVE_BUILD_ID__ || document.querySelector('script[type="module"]')); const text = document.body?.innerText ?? ""; if (location.protocol === "chrome-error:" || (!hasApp && /\\b(?:this function has crashed|an unhandled error in the function code|netlify internal id|502 bad gateway|503 service unavailable|504 gateway timeout)\\b/i.test(text))) return false; history.pushState(null, "", ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent("popstate")); return true; })()`,
     );
+    if (navigated === false) await contents.loadURL(href);
   } catch {
     await contents.loadURL(href);
   }
