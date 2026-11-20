@@ -78,15 +78,44 @@ target and advertise Live Activities unavailable. Audio remains supported there.
 Android advertises audio and Live Activities unavailable until native Android
 implementations exist. Web/desktop can adopt the same contract independently.
 
-## Other namespaces and later phases
+## Offline support: storage, network, lifecycle
 
-Haptics and local notification scheduling/cancellation are thin Expo wrappers.
-Lifecycle events and device foreground/network snapshots are available; device
-locked and battery values are nullable because background is not proof of lock.
-Push registration, share/files, durable app-scoped KV/SQLite, exact locked state,
-battery events, transcription, retry/token renewal for uploads, and remote ActivityKit
-push updates are reserved typed methods or fields and advertise unavailable until
-implemented. Storage must use a native per-app database, not WKWebView storage.
+The web layer owns inbox data, optimistic actions, the outbox and its service worker.
+The shell supplies what the page cannot: storage that outlives WKWebView eviction,
+and OS network and foreground signals.
+
+`storage.get/set/delete/list` is a string key-value store in a native SQLite database
+(`hosted-app-storage.db`), not WKWebView storage. Each app mount is its own namespace,
+keyed by exact origin and path, so an app sees only its own keys, and it is reachable
+only from that app's own hosted document like every other call. Keys are 1-256 chars; a
+value is at most 1 MiB of UTF-8 (`VALUE_TOO_LARGE`); an app holds at most 20 MiB of keys
+plus values (`QUOTA_EXCEEDED`, nothing is evicted). `list(prefix)` returns keys in order,
+at most 1000, with `truncated`. Limits are in `getCapabilities().storage.limits`. Only
+`storage.set` may exceed the 16 KiB message cap, up to 7 MiB for JSON escaping. Storage
+is not cleared at sign-out; apps delete their own keys.
+
+Events: `subscribe("lifecycle")` delivers `lifecycle.state` `{state:"foreground"|"background",
+appState}` on real transitions (iOS `inactive` is ignored). `subscribe("device")` delivers
+`device.network` `{online, type}` where type is `wifi|cellular|ethernet|bluetooth|vpn|other|none|unknown`;
+`device.getNetwork()` reads the same value. Each mounted page, including those kept hidden by
+the app pool, receives its own events if it subscribed, but a suspended process delivers them
+only once it resumes, so pages reconcile with `getNetwork()` on foreground. On iOS `online`
+means a usable path exists, not that the server is reachable.
+
+`backgroundSync.request({tag})` is reserved. The capability reports unsupported, so calls
+return `UNSUPPORTED`. A real version needs BGTaskScheduler (`expo-background-task`, a native
+rebuild) and a way to run the web layer's outbox, which lives in WKWebView IndexedDB that
+a headless task cannot reach. Until the web layer can sync from native-visible state,
+use the `lifecycle` foreground event.
+
+Haptics and local notification scheduling/cancellation are thin Expo wrappers. Device locked
+and battery values are nullable because background is not proof of lock. Push registration,
+share/files, exact locked state, battery events, transcription, upload retry/token renewal, and
+remote ActivityKit push updates are reserved typed methods or fields and advertise
+unavailable until implemented.
+
+Development fixture: launch with `EXPO_PUBLIC_NATIVE_BRIDGE_TEST=1` in a development build to open
+a local page under a dedicated fixture mount that exercises each call and logs events.
 
 References: [Expo SDK 58](https://expo.dev/changelog/sdk-58),
 [local modules](https://docs.expo.dev/modules/get-started/),

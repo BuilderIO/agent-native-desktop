@@ -16,7 +16,9 @@ import {
   forgetWorkspaceAppGuest,
   selectedWorkspaceAppKey,
   resolveWorkspaceApps,
+  coldStartUrl,
 } from "@agent-native/shell";
+import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../../../test/render";
@@ -68,6 +70,8 @@ async function flushFirstPaint() {
 }
 
 function installBridge() {
+  // Saved layout choices outlive a test; each test starts from a fresh record.
+  window.localStorage.removeItem(LAYOUT_PREFERENCES_KEY);
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
     value: {
@@ -283,6 +287,34 @@ function SelectedCatalog() {
   );
 }
 
+it("shows the app row action only on hover, inside the highlighted row", async () => {
+  await using screen = await render(
+    <AppCatalog
+      entries={entries}
+      onOpen={() => undefined}
+      selectedKey={shellAppKey(entries.find((e) => e.displayName === "Mail")!)}
+      renderAction={(entry) => <button type="button" aria-label={`${entry.displayName} menu`} />}
+    />,
+    { router: false },
+  );
+  const row = screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li")!;
+  const other = screen
+    .getByRole("button", { name: "Calendar", exact: true })
+    .element()
+    .closest("li")!;
+  const dots = row.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
+  const otherDots = other.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
+  expect(getComputedStyle(dots).opacity).toBe("0");
+  await screen.getByRole("button", { name: "Mail", exact: true }).hover();
+  await vi.waitFor(() => expect(getComputedStyle(dots).opacity).toBe("1"));
+  expect(getComputedStyle(otherDots).opacity).toBe("0");
+  const r = row.getBoundingClientRect();
+  const d = dots.getBoundingClientRect();
+  expect(d.left).toBeGreaterThanOrEqual(r.left);
+  expect(d.right).toBeLessThanOrEqual(r.right);
+  expect(row.className).toContain("bg-sidebar-row-active");
+});
+
 it("opens sidebar apps full-page and highlights clicks and host selection changes", async () => {
   installBridge();
   await openWorkspaceApp(entries[0]!, "panel");
@@ -291,7 +323,7 @@ it("opens sidebar apps full-page and highlights clicks and host selection change
   await mail.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(mail).toHaveClass("bg-sidebar-row-active");
+  await expect.element(mail.element().closest("li")).toHaveClass("bg-sidebar-row-active");
   const calendar = screen.getByRole("button", { name: "Calendar", exact: true });
   await calendar.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
@@ -342,7 +374,7 @@ it("keeps the loading status through DOM readiness and hides it only after first
         : Promise.resolve(true),
   });
   // The native guest keeps its real source; readiness never comes from the attribute alone.
-  expect(guest.getAttribute("src")).toBe(entry.url);
+  expect(guest.getAttribute("src")).toBe(coldStartUrl(entry));
   expect(
     appSurface(screen.container, entry).querySelector('[role="status"]')?.textContent,
   ).toContain(`Loading ${entry.displayName}`);
@@ -1254,7 +1286,7 @@ it("starts a new paint probe when a reused surface changes app and environment",
 
 it("keeps the saved selection when the native host destroys the selected guest", async () => {
   installObservableBridge();
-  window.localStorage.removeItem("agent-native.workspace-app");
+  layoutStorage.removeItem("agent-native.workspace-app");
   const mail = entries[0]!;
   await using screen = await render(
     <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
@@ -1274,7 +1306,7 @@ it("keeps the saved selection when the native host destroys the selected guest",
   });
   await flushFirstPaint();
   expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
   expect(closedListener).not.toBeNull();
 
   // The native host broadcasts guest destruction during teardown. The shell must
@@ -1288,12 +1320,12 @@ it("keeps the saved selection when the native host destroys the selected guest",
       (element) => element.dataset.workspaceApp === shellAppKey(mail),
     ),
   ).toBe(false);
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
 });
 
 it("clears the saved selection on explicit close even when the native callback fires first", async () => {
   installObservableBridge();
-  window.localStorage.removeItem("agent-native.workspace-app");
+  layoutStorage.removeItem("agent-native.workspace-app");
   const mail = entries[0]!;
   await using screen = await render(
     <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
@@ -1311,7 +1343,7 @@ it("clears the saved selection on explicit close even when the native callback f
   });
   await flushFirstPaint();
   expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
 
   // The native destroyed broadcast reaches the shell before the close promise
   // resolves, clearing the live selection while the close is still in flight.
@@ -1323,12 +1355,12 @@ it("clears the saved selection on explicit close even when the native callback f
     await closeSelectedWorkspaceApp();
   });
   expect(selectedWorkspaceAppKey()).toBeNull();
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBeNull();
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBeNull();
 });
 
 it("deletes the saved selection when an explicit close follows an unexpected guest teardown", async () => {
   installObservableBridge();
-  window.localStorage.removeItem("agent-native.workspace-app");
+  layoutStorage.removeItem("agent-native.workspace-app");
   const mail = entries[0]!;
   await using screen = await render(
     <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
@@ -1352,7 +1384,7 @@ it("deletes the saved selection when an explicit close follows an unexpected gue
     closedListener!(guestIdOf(guest));
   });
   expect(selectedWorkspaceAppKey()).toBeNull();
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
 
   // An explicit close/chat after that teardown must still delete the saved key,
   // otherwise the next launch reopens an app the user asked to leave.
@@ -1360,7 +1392,7 @@ it("deletes the saved selection when an explicit close follows an unexpected gue
     await closeSelectedWorkspaceApp();
   });
   expect(selectedWorkspaceAppKey()).toBeNull();
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBeNull();
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBeNull();
   expect(
     [...screen.container.querySelectorAll<HTMLElement>("[data-workspace-app]")].some(
       (element) => element.dataset.workspaceApp === shellAppKey(mail),
@@ -1370,7 +1402,7 @@ it("deletes the saved selection when an explicit close follows an unexpected gue
 
 it("invalidates an in-flight open when an explicit close has no live selection", async () => {
   installBridge();
-  window.localStorage.removeItem("agent-native.workspace-app");
+  layoutStorage.removeItem("agent-native.workspace-app");
   await using screen = await render(
     <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
     { router: false },
@@ -1393,7 +1425,7 @@ it("invalidates an in-flight open when an explicit close has no live selection",
     await pending;
   });
   expect(selectedWorkspaceAppKey()).toBeNull();
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBeNull();
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBeNull();
   expect(
     [...screen.container.querySelectorAll<HTMLElement>("[data-workspace-app]")].some(
       (element) => element.dataset.workspaceApp === shellAppKey(target),
@@ -1403,7 +1435,7 @@ it("invalidates an in-flight open when an explicit close has no live selection",
 
 it("keeps the selected guest and saved selection when the per-guest close vetoes", async () => {
   installBridge();
-  window.localStorage.removeItem("agent-native.workspace-app");
+  layoutStorage.removeItem("agent-native.workspace-app");
   const mail = entries[0]!;
   await using screen = await render(
     <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
@@ -1427,7 +1459,7 @@ it("keeps the selected guest and saved selection when the per-guest close vetoes
     await closeSelectedWorkspaceApp();
   });
   expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
-  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+  expect(layoutStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
   expect(loadedGuest(screen.container, mail).isSameNode(guest)).toBe(true);
 });
 

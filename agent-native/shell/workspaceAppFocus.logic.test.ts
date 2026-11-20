@@ -1,0 +1,253 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  appFocusBlock,
+  createChromeClickArm,
+  isShellChromeTarget,
+  keepAppKeyboardFocus,
+  type FocusDocument,
+  type FocusElement,
+} from "./workspaceAppFocus.logic";
+
+// A selector list names the thing an element is by one of its tokens.
+function element(...tokens: string[]): FocusElement {
+  const self: FocusElement = {
+    closest: (selector) => (tokens.some((token) => selector.includes(token)) ? self : null),
+  };
+  return self;
+}
+
+const composer = element("composer-editor", "textarea");
+const renameInput = element("textarea");
+const sidebarRow = element("sidebar-container");
+const webviewEl = element("webview");
+
+function fakeDocument(active: FocusElement | null, overlay = false) {
+  const listeners = new Map<string, Set<(event: { target: unknown }) => void>>();
+  const doc = {
+    activeElement: active,
+    visibilityState: "visible",
+    querySelector: (selector: string) => (overlay && selector.includes('role="menu"') ? {} : null),
+    addEventListener: (type: string, listener: (event: { target: unknown }) => void) => {
+      listeners.set(type, (listeners.get(type) ?? new Set()).add(listener));
+    },
+    removeEventListener: (type: string, listener: (event: { target: unknown }) => void) => {
+      listeners.get(type)?.delete(listener);
+    },
+    emit: (type: string, target: unknown = null) =>
+      listeners.get(type)?.forEach((listener) => listener({ target })),
+    listenerCount: () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
+  };
+  return doc satisfies FocusDocument & Record<string, unknown>;
+}
+
+describe("appFocusBlock", () => {
+  it("lets the app take focus from shell chrome and the app itself", () => {
+    expect(appFocusBlock(fakeDocument(null))).toBeNull();
+    expect(appFocusBlock(fakeDocument(sidebarRow))).toBeNull();
+    expect(appFocusBlock(fakeDocument(webviewEl))).toBeNull();
+  });
+
+  it("keeps focus in the composer, other text fields and open keyboard-driven overlays", () => {
+    expect(appFocusBlock(fakeDocument(composer))).toBe("composer");
+    expect(appFocusBlock(fakeDocument(renameInput))).toBe("typing");
+    expect(appFocusBlock(fakeDocument(sidebarRow, true))).toBe("overlay");
+  });
+
+  it("looks through open shadow roots", () => {
+    const host: FocusElement = { closest: () => null, shadowRoot: { activeElement: renameInput } };
+    expect(appFocusBlock(fakeDocument(host))).toBe("typing");
+  });
+});
+
+describe("isShellChromeTarget", () => {
+  it("covers sidebar rows, tabs, the app rail and the app header only", () => {
+    expect(isShellChromeTarget(sidebarRow)).toBe(true);
+    expect(isShellChromeTarget(element("tablist"))).toBe(true);
+    expect(isShellChromeTarget(element("collapsed-app-rail"))).toBe(true);
+    expect(isShellChromeTarget(element("data-workspace-app-header"))).toBe(true);
+    expect(isShellChromeTarget(element("data-opens-chat", "data-workspace-app-header"))).toBe(
+      false,
+    );
+    expect(isShellChromeTarget(composer)).toBe(false);
+    expect(isShellChromeTarget(null)).toBe(false);
+  });
+});
+
+describe("keepAppKeyboardFocus", () => {
+  function setup(active: FocusElement | null, overlay = false) {
+    const doc = fakeDocument(active, overlay);
+    const guestListeners = new Set<() => void>();
+    const guest = {
+      focus: vi.fn(),
+      addEventListener: (_type: "dom-ready", listener: () => void) => guestListeners.add(listener),
+      removeEventListener: (_type: "dom-ready", listener: () => void) =>
+        guestListeners.delete(listener),
+    };
+    const winListeners = new Set<() => void>();
+    const win = {
+      addEventListener: (_type: "focus", listener: () => void) => winListeners.add(listener),
+      removeEventListener: (_type: "focus", listener: () => void) => winListeners.delete(listener),
+    };
+    let queued: (() => void) | null = null;
+    const afterPaint = (run: () => void) => {
+      queued = run;
+      return () => {
+        if (queued === run) queued = null;
+      };
+    };
+    const paint = () => {
+      const run = queued;
+      queued = null;
+      run?.();
+    };
+    let timer: (() => void) | null = null;
+    const after = (run: () => void) => {
+      timer = run;
+      return () => {
+        if (timer === run) timer = null;
+      };
+    };
+    const expire = () => {
+      const run = timer;
+      timer = null;
+      run?.();
+    };
+    const arm = createChromeClickArm(after);
+    const stop = keepAppKeyboardFocus(guest, { doc, win, afterPaint, arm });
+    return { doc, guest, guestListeners, win, winListeners, paint, expire, stop, arm };
+  }
+
+  it("focuses the app when its pane opens", () => {
+    const t = setup(sidebarRow);
+    expect(t.guest.focus).not.toHaveBeenCalled();
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the composer alone when it holds focus", () => {
+    const t = setup(composer);
+    t.paint();
+    for (const listener of t.winListeners) listener();
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+  });
+
+  it("refocuses on window focus, guest load, and a tab becoming visible", () => {
+    const t = setup(webviewEl);
+    t.paint();
+    for (const listener of t.winListeners) listener();
+    t.paint();
+    for (const listener of t.guestListeners) listener();
+    t.paint();
+    t.doc.emit("visibilitychange");
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledTimes(4);
+  });
+
+  it("hands focus back after a shell chrome click but not after a click elsewhere", () => {
+    const t = setup(sidebarRow);
+    t.paint();
+    t.guest.focus.mockClear();
+    t.doc.emit("click", composer);
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+    t.doc.emit("click", sidebarRow);
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+  });
+
+  it("takes focus back from the composer after a shell chrome click, not after other events", () => {
+    const t = setup(composer);
+    t.doc.emit("click", sidebarRow);
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+    t.guest.focus.mockClear();
+    t.expire();
+    for (const listener of t.winListeners) listener();
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+  });
+
+  it("hands back the composer autofocus that lands after a chrome click, until the person acts", () => {
+    const t = setup(sidebarRow);
+    t.doc.emit("click", sidebarRow);
+    t.paint();
+    t.guest.focus.mockClear();
+    (t.doc as { activeElement: FocusElement | null }).activeElement = composer;
+    t.doc.emit("focusin", composer);
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+    t.guest.focus.mockClear();
+    t.doc.emit("pointerdown", composer);
+    t.doc.emit("focusin", composer);
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+  });
+
+  it("keeps handing back the composer after the click switched to another app's pane", () => {
+    const first = setup(sidebarRow);
+    first.doc.emit("click", sidebarRow);
+    first.stop();
+    const guest = { focus: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const doc = fakeDocument(composer);
+    const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    let queued: (() => void) | null = null;
+    keepAppKeyboardFocus(guest, {
+      doc,
+      win,
+      afterPaint: (run) => {
+        queued = run;
+        return () => {};
+      },
+      arm: first.arm,
+    });
+    (queued as (() => void) | null)?.();
+    expect(guest.focus).toHaveBeenCalledOnce();
+  });
+
+  it("stops handing back the composer when the arming window ends", () => {
+    const t = setup(sidebarRow);
+    t.doc.emit("click", sidebarRow);
+    t.paint();
+    t.expire();
+    t.guest.focus.mockClear();
+    (t.doc as { activeElement: FocusElement | null }).activeElement = composer;
+    t.doc.emit("focusin", composer);
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+  });
+
+  it("still keeps a text field focused after a shell chrome click", () => {
+    const t = setup(renameInput);
+    t.doc.emit("click", sidebarRow);
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+  });
+
+  it("does not take focus while a menu is open, then takes it when focus moves on", () => {
+    const t = setup(sidebarRow, true);
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+    (t.doc as { querySelector: (selector: string) => unknown }).querySelector = () => null;
+    t.doc.emit("focusin");
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+  });
+
+  it("does not defer to the next focus change when a text field holds focus", () => {
+    const t = setup(renameInput);
+    t.paint();
+    t.doc.emit("focusin");
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+  });
+
+  it("removes every listener when the pane is hidden", () => {
+    const t = setup(sidebarRow);
+    t.stop();
+    expect(t.doc.listenerCount()).toBe(0);
+    expect(t.guestListeners.size).toBe(0);
+    expect(t.winListeners.size).toBe(0);
+  });
+});

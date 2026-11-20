@@ -16,7 +16,8 @@ const caps: NativeCapabilities = {
     lifecycle: { supported: true, permission: "granted" },
     share: { supported: false, permission: "unavailable" },
     files: { supported: false, permission: "unavailable" },
-    storage: { supported: false, permission: "unavailable" },
+    storage: { supported: true, permission: "granted" },
+    backgroundSync: { supported: false, permission: "unavailable" },
   },
 };
 const message = (method = "getCapabilities", params: unknown = {}, extra = {}) =>
@@ -128,12 +129,13 @@ describe("hosted native bridge", () => {
   it("clears subscriptions and drops responses from a document that navigated away", async () => {
     const { bridge, send, execute } = setup();
     await bridge.handleMessage(message("events.subscribe", { capability: "lifecycle" }), baseUrl);
-    bridge.emit({ capability: "lifecycle", value: { appState: "background" } });
-    expect(send).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        event: { capability: "lifecycle", value: { appState: "background" } },
-      }),
-    );
+    const background = {
+      capability: "lifecycle",
+      name: "state",
+      value: { state: "background", appState: "background" },
+    } as const;
+    bridge.emit(background);
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ event: background }));
     const deferred = Promise.withResolvers<NativeResponse>();
     execute.mockReturnValueOnce(deferred.promise);
     const pending = bridge.handleMessage(
@@ -144,9 +146,78 @@ describe("hosted native bridge", () => {
     send.mockClear();
     deferred.resolve({ t: "an-native", version: 1, id: "2", ok: true, value: {} });
     await pending;
-    bridge.emit({ capability: "lifecycle", value: { appState: "active" } });
+    bridge.emit({
+      capability: "lifecycle",
+      name: "state",
+      value: { state: "foreground", appState: "active" },
+    });
     expect(send).not.toHaveBeenCalled();
     bridge.dispose();
     expect(await bridge.handleMessage(message(), baseUrl)).toBe(false);
+  });
+  describe("storage and background sync", () => {
+    const big = JSON.stringify("x".repeat(100_000));
+    const set = (value: string, extra = {}) => message("storage.set", { key: "k", value }, extra);
+
+    it("accepts a large storage.set only from the app's own document", async () => {
+      const { bridge, send, execute } = setup();
+      expect(await bridge.handleMessage(set(big), baseUrl)).toBe(true);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ ok: true }));
+      expect(
+        await bridge.handleMessage(set(big, { id: "2" }), "https://evil.test/meeting-notes"),
+      ).toBe(false);
+      expect(
+        await bridge.handleMessage(set(big, { id: "3" }), "https://labs.agent-native.com/mail"),
+      ).toBe(false);
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops oversized messages and large messages for any other method", async () => {
+      const { bridge, execute } = setup();
+      expect(await bridge.handleMessage("x".repeat(7 * 1024 * 1024 + 1), baseUrl)).toBe(false);
+      const padded = message("haptics.impact", { style: "light" }, { padding: "x".repeat(20_000) });
+      await bridge.handleMessage(padded, baseUrl);
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["storage.get", { key: "" }],
+      ["storage.get", { key: "k".repeat(257) }],
+      ["storage.set", { key: "k" }],
+      ["storage.list", { prefix: 1 }],
+      ["storage.remove", { key: "k" }],
+    ])("rejects invalid %s params", async (method, params) => {
+      const { bridge, send, execute } = setup();
+      await bridge.handleMessage(message(method, params), baseUrl);
+      expect(execute).not.toHaveBeenCalled();
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+    });
+
+    it("answers storage and network calls from the adapter and reports backgroundSync unsupported", async () => {
+      const { bridge, send, execute } = setup();
+      execute.mockResolvedValueOnce({ keys: ["a"], truncated: false });
+      await bridge.handleMessage(message("storage.list", { prefix: "a" }), baseUrl);
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ok: true, value: { keys: ["a"], truncated: false } }),
+      );
+      execute.mockResolvedValueOnce({ online: true, type: "wifi" });
+      await bridge.handleMessage(message("device.getNetwork", {}, { id: "2" }), baseUrl);
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ok: true, value: { online: true, type: "wifi" } }),
+      );
+      execute.mockClear();
+      await bridge.handleMessage(
+        message("backgroundSync.request", { tag: "mail" }, { id: "3" }),
+        baseUrl,
+      );
+      expect(execute).not.toHaveBeenCalled();
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          ok: false,
+          error: expect.objectContaining({ code: "UNSUPPORTED" }),
+        }),
+      );
+    });
   });
 });

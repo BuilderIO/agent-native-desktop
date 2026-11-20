@@ -1,32 +1,35 @@
 import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 
+import { PANE_TAB_TOOLS } from "./appNavigate.ts";
+
 export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: list-mail-for-chat {folder?,split?,query?,limit?}; read-mail-thread {threadId}.
-manage-gmail-draft {operation:"create"|"update"|"delete",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId?,inReplyToRfc822Id?,references?}; known RFC822 only; never send unless asked.
-manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive"|"trash"|"mark-read"|"set-label",threadIds:[id],labelId?,change?}}; unarchive: set-label INBOX add.
-get-mail-split-config / update-mail-split-config (keep settings+revision; supports query or aiPrompt splits). Routes: /home, /search/<encoded>, /thread/<id>.`,
+    text: `mail:list-mail-for-chat {folder?,split?,query?,limit?};read-mail-thread {threadId};navigate {threadId};/home,/search/<q>,/thread/<id>. Reply:app_open {navigate:{threadId,compose:"reply",body}}.
+manage-gmail-draft {operation:create|update|delete,id?,accountEmail,to,cc,bcc,subject,bodyText,threadId?,inReplyToRfc822Id?,references?};send:asked+approved.
+manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:archive|trash|mark-read|set-label,threadIds,labelId?,change?}}(unarchive:INBOX add). get/update-mail-split-config(settings+rev;query/aiPrompt).`,
     tools: [
       "list-mail-for-chat",
       "read-mail-thread",
       "get-mail-split-config",
       "manage-gmail-thread",
       "manage-gmail-draft",
+      "navigate",
+      "view-screen",
     ],
   },
   calendar: {
-    text: `calendar: list-events {from,to}. Own calendar: omit calendarId or use "workspace-own-calendar" (never email IDs).
-manage-event {operation:"create"|"update"|"delete",calendarId?,eventId?,title?,startAt?,endAt?,attendees?:[],sendUpdates?:"none"|"all"}; ISO offsets; update edits both startAt+endAt on same eventId; default own calendar, no guests, sendUpdates:"none".
-update-calendar-view-settings (keep prefs). Routes: /week/YYYY/MM/DD, /day/YYYY/MM/DD.`,
-    tools: ["list-events", "manage-event"],
+    text: `calendar:list-events {from,to};create-event {title,startAt,endAt};manage-event {operation:create|update|delete,eventId?,...}(ISO;own cal:omit/"workspace-own-calendar";no guests,sendUpdates:"none";update both times,same id);update-calendar-view-settings. navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery};/week/YYYY/MM/DD,/day/YYYY/MM/DD,month=/month/YYYY/MM.`,
+    tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
+  },
+  analytics: {
+    text: `analytics:search-workspace {text};get-project {projectId}. Charts/queries:edit notebook via app_tools,not html_render/chat.`,
+    tools: ["search-workspace", "get-project", "navigate", "view-screen"],
   },
   tasks: {
-    text: `tasks: list-workspace-data {} (for teamId/currentMemberId/issues).
-create-issue {teamId,title,description?,priority?,assigneeId:currentMemberId}; update-issue {issueId,title?,description?,priority?,status?} (high=2; status: todo|in_progress|done|canceled).
-manage-saved-view (filters+sort), manage-label, manage-custom-field. Routes: /my-issues, /issue/<id>, /view/<id>.`,
-    tools: ["create-issue", "update-issue", "list-workspace-data"],
+    text: `tasks:list-workspace-data {}(ids;no guesses). create-issue {teamId,title,assigneeId:currentMemberId};update-issue {issueId,title?,description?,priority?,status?}(high=2;todo|in_progress|done|canceled). Draft:app_open {path:"/my-issues",click:"New issue"}(keep unsaved;never create-issue). manage-saved-view,manage-label,manage-custom-field. /my-issues,/inbox,/reviews,/issue/<id>,/view/<id>.`,
+    tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
   },
 } as const;
 
@@ -34,11 +37,22 @@ export function appGuideToolReadonly(app: string, tool: string): boolean | undef
   const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
   if (!guide?.tools.some((name) => name === tool)) return undefined;
   return (
-    tool === "list-events" ||
-    tool === "list-workspace-data" ||
     tool === "list-mail-for-chat" ||
     tool === "read-mail-thread" ||
-    tool === "get-mail-split-config"
+    tool === "get-mail-split-config" ||
+    tool === "list-events" ||
+    tool === "list-workspace-data" ||
+    (app === "analytics" && (tool === "search-workspace" || tool === "get-project")) ||
+    PANE_TAB_TOOLS.has(tool)
+  );
+}
+
+/** Whether the app's content comes from its data tools, so its pane is only a visual. */
+export function appGuideHasDataTools(app: string): boolean {
+  const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
+  return (
+    guide?.tools.some((tool) => !PANE_TAB_TOOLS.has(tool) && appGuideToolReadonly(app, tool)) ??
+    false
   );
 }
 
@@ -48,11 +62,27 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nagent_native_app_call({app,tool,arguments,show?,suggest?}); {id}=receipt. agent_native_app_tools({app,query}) for unlisted actions. No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nRead:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:agent_native_apps(incl disconnected).`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
-      "Others: discover actions with agent_native_app_tools; read current screen with agent_native_app_open({app}).",
+      `Others:agent_native_app_open reads;app_tools {app,query} writes;create decks/designs/posts in-app;Deck>X:social draft via app_tools.`,
+    );
+  if (apps.some(({ app }) => app === "meeting-notes"))
+    sections.push(
+      "meeting-notes:todos:list-meeting-action-items;/action-items. Folder(incl Customer calls):list-meeting-lists {search};get-meeting-list {id};/list/<id>;never guess ids(/view/customer-calls=overview);report redirects.",
+    );
+  if (apps.some(({ app }) => app === "automations")) sections.push("automations:/overview.");
+  if (apps.some(({ app }) => app === "crm")) sections.push("crm:tasks:list-tasks;/tasks.");
+  if (apps.some(({ app }) => app === "clips"))
+    sections.push(
+      "clips:voice=list-dictations;/dictate(stay unless Voice named). Past:list-meetings {view:past};get-meeting {id};/meetings/<id>(Library redirect=Meetings lab off). Player:get-recording-player-data {recordingId};/r/<id>?panel=transcript(never /recording/<id>).",
+    );
+  if (apps.some(({ app }) => app === "brain"))
+    sections.push("brain:indexing=get-indexing-overview;/admin/indexing-status,not /app.");
+  if (apps.some(({ app }) => app === "product-analytics"))
+    sections.push(
+      "product-analytics:insights=list-insights;/insights?tab=all(bare /insights=overview);CRM Reports has no insights.",
     );
   const identities: string[] = [];
   for (const { app, context } of apps) {
@@ -72,7 +102,7 @@ export function buildAppGuideContext(
   for (const identity of identities) {
     if (
       new TextEncoder().encode([...sections, identity, "</workspace_apps>"].join("\n"))
-        .byteLength <= 2048
+        .byteLength <= 3072
     )
       sections.push(identity);
   }

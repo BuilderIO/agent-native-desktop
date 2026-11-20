@@ -2,6 +2,8 @@ import { DESKTOP_WORKSPACES } from "../shell/appProfile";
 import { describe, expect, it } from "vitest";
 import {
   allowGoogleNavigation,
+  appPopupGate,
+  gatePopupNavigation,
   CRM_ORIGIN,
   isInitialPopupUrl,
   isAuthAppSession,
@@ -180,4 +182,106 @@ it("does not grant hosted sign-in privileges to the retired Slides beta origin",
   expect(isAuthAppSession(session)).toBe(false);
   expect(isInitialPopupUrl(`${origin}/_agent-native/oauth/popup`, origin)).toBe(false);
   expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true })).toBe(false);
+});
+
+describe("Builder.io connect popup", () => {
+  const labs = "https://labs.agent-native.com";
+  const parent = `${labs}/analytics-2/settings`;
+  const waiting = `${labs}/analytics-2/_agent-native/oauth/popup?utm_source=agent-native&utm_medium=product`;
+  const appConnect = `${labs}/analytics-2/_agent-native/builder/connect?connectAttempt=a1&builderConnect=tok`;
+  const builderConnect = "https://builder.io/cli-auth?client_id=x&redirect_url=y";
+
+  function setup(url: string, parentUrl = parent) {
+    const session = {};
+    registerAppSession(session, labs);
+    const gate = appPopupGate(url, labs, parentUrl);
+    return { session, gate };
+  }
+
+  it("admits about:blank and the mounted waiting URL (query allowed) only for a mounted Labs app", () => {
+    expect(appPopupGate("about:blank", labs, parent)).toMatchObject({ basePath: "/analytics-2" });
+    expect(appPopupGate(waiting, labs, parent)).toMatchObject({ basePath: "/analytics-2" });
+    expect(appPopupGate("about:blank", labs, `${labs}/analytics-2`)).toBeDefined();
+    // A page that isn't a mounted workspace app, another origin, or another app's waiting URL gets nothing.
+    for (const badParent of [
+      `${labs}/`,
+      `${labs}/analytics-22/x`,
+      `${labs}/unknown-app/x`,
+      "https://beta.crm-2.agent-native.com/settings",
+      "https://evil.example/analytics-2/settings",
+      "https://user@labs.agent-native.com/analytics-2/settings",
+      "not a url",
+    ])
+      expect(appPopupGate("about:blank", labs, badParent)).toBeUndefined();
+    expect(
+      appPopupGate("about:blank", "https://beta.crm-2.agent-native.com", parent),
+    ).toBeUndefined();
+    expect(appPopupGate(`${labs}/mail-2/_agent-native/oauth/popup`, labs, parent)).toBeUndefined();
+    for (const url of [
+      builderConnect,
+      appConnect,
+      `${labs}/analytics-2/_agent-native/oauth/popup#x`,
+      `${labs}/analytics-2/_agent-native/oauth/popup/`,
+      "http://labs.agent-native.com/analytics-2/_agent-native/oauth/popup",
+      "https://user@labs.agent-native.com/analytics-2/_agent-native/oauth/popup",
+      "about:blank#x",
+      "javascript:void(0)",
+    ])
+      expect(appPopupGate(url, labs, parent)).toBeUndefined();
+  });
+
+  it("lets a blank popup proceed only to the app's connect pages or a Builder.io host", () => {
+    const { session, gate } = setup("about:blank");
+    expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true, gate })).toBe(
+      true,
+    );
+    expect(gatePopupNavigation(session, 2, "about:blank", true)).toBe("blank");
+    expect(gatePopupNavigation(session, 2, waiting, true)).toBe("default");
+    expect(gatePopupNavigation(session, 2, appConnect, true)).toBe("default");
+    for (const url of [
+      "https://evil.example/",
+      "https://accounts.google.com/o/oauth2/auth",
+      "https://builder.io.evil.example/cli-auth",
+      "https://evilbuilder.io/cli-auth",
+      "https://builder.io:8443/cli-auth",
+      "https://user@builder.io/cli-auth",
+      "http://builder.io/cli-auth",
+      `${labs}/mail-2/_agent-native/builder/connect`,
+      `${labs}/analytics-2/other`,
+      "file:///etc/hosts",
+    ])
+      expect(gatePopupNavigation(session, 2, url, true)).toBe("block");
+    // No frames before the popup reaches the connect flow, and the parent must still be valid.
+    expect(gatePopupNavigation(session, 2, builderConnect, false)).toBe("block");
+    expect(gatePopupNavigation(session, 2, "about:blank", false)).toBe("block");
+    expect(gatePopupNavigation(session, 2, builderConnect, true)).toBe("default");
+    // Past Builder, the ordinary popup rules (SSO providers, the return to the app) take over.
+    expect(gatePopupNavigation(session, 2, "https://idp.example/login", true)).toBe("default");
+  });
+
+  it("blocks everything once the parent is gone and ignores ungated popups and unknown windows", () => {
+    let valid = true;
+    const { session, gate } = setup(waiting);
+    registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => valid, gate });
+    registerAuthPopup(session, 3, { parentId: 4, parentIsValid: () => true });
+    valid = false;
+    expect(gatePopupNavigation(session, 2, builderConnect, true)).toBe("block");
+    expect(gatePopupNavigation(session, 3, "https://example.com/", true)).toBe("default");
+    expect(gatePopupNavigation(session, 9, "https://example.com/", true)).toBe("default");
+    expect(gatePopupNavigation(session, undefined, "https://example.com/", true)).toBe("default");
+  });
+
+  it("allows one popup per parent, blank or not", () => {
+    const { session, gate } = setup("about:blank");
+    expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true, gate })).toBe(
+      true,
+    );
+    expect(registerAuthPopup(session, 3, { parentId: 1, parentIsValid: () => true, gate })).toBe(
+      false,
+    );
+    unregisterAuthPopup(session, 2);
+    expect(registerAuthPopup(session, 3, { parentId: 1, parentIsValid: () => true, gate })).toBe(
+      true,
+    );
+  });
 });

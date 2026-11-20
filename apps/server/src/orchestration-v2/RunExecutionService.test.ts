@@ -976,6 +976,7 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
           Layer.mergeAll(
             PreviewAgentActivity.layer,
             Layer.mock(AgentNativeApps.AgentNativeApps)({
+              lastTools: () => undefined,
               list: () => [],
               find: () => undefined,
               markRead: () => false,

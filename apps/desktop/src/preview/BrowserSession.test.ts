@@ -1,3 +1,4 @@
+import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -22,6 +23,7 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly webRequest: {
         readonly onBeforeRequest: ReturnType<typeof vi.fn>;
         readonly onBeforeSendHeaders: ReturnType<typeof vi.fn>;
+        readonly onHeadersReceived: ReturnType<typeof vi.fn>;
       };
       readonly clearCache: ReturnType<typeof vi.fn>;
       readonly clearStorageData: ReturnType<typeof vi.fn>;
@@ -82,6 +84,7 @@ import {
   registerAuthPopup,
   unregisterAuthPopup,
   allowGoogleNavigation,
+  appPopupGate,
 } from "@agent-native/shell/authPolicy";
 
 const { showMessageBox, showErrorBox } = vi.hoisted(() => ({
@@ -104,6 +107,11 @@ const layerDialog = Layer.succeed(ElectronDialog.ElectronDialog, {
   showErrorBox: (title, content) => Effect.sync(() => showErrorBox(title, content)),
 });
 const layer = BrowserSession.layer.pipe(
+  Layer.provide(
+    Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
+      allows: () => Effect.succeed(false),
+    }),
+  ),
   Layer.provide(
     Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerDialog, ElectronApp.layer),
   ),
@@ -222,7 +230,11 @@ describe("BrowserSession", () => {
     fromFrame.mockImplementation(() => undefined);
     fromPartition.mockImplementation((partition: string) => {
       const browserSession = {
-        webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+        webRequest: {
+          onBeforeRequest: vi.fn(),
+          onBeforeSendHeaders: vi.fn(),
+          onHeadersReceived: vi.fn(),
+        },
         clearCache: vi.fn(() => Promise.resolve()),
         clearStorageData: vi.fn(() => Promise.resolve()),
         closeAllConnections: vi.fn(() => Promise.resolve()),
@@ -328,6 +340,72 @@ describe("BrowserSession", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "keeps a blank Builder.io connect popup on the connect flow, closing it otherwise",
+    () =>
+      Effect.gen(function* () {
+        const browserSessions = yield* BrowserSession.BrowserSession;
+        const labs = "https://labs.agent-native.com";
+        const scope = JSON.stringify(["local", "anapp-4-beta-3-crm"]);
+        const browserSession = yield* browserSessions.getSession(scope, true, "agent-native-app");
+        const mock = [...sessions.values()][0];
+        const requestHandler = mock?.webRequest.onBeforeRequest.mock.calls[0]?.[0];
+        assert.isFunction(requestHandler);
+        let reports = 0;
+        registerAuthPopup(browserSession, 12, {
+          parentId: 10,
+          parentIsValid: () => true,
+          gate: appPopupGate("about:blank", labs, `${labs}/analytics-2/settings`),
+          onBlockedNavigation: () => {
+            reports += 1;
+          },
+        });
+        const cancel = vi.fn();
+        for (const url of [
+          "about:blank",
+          `${labs}/analytics-2/_agent-native/oauth/popup?utm_source=agent-native`,
+          "https://builder.io/cli-auth?client_id=x",
+          "https://example.com/after-sign-in",
+        ]) {
+          requestHandler({ resourceType: "mainFrame", webContentsId: 12, url }, cancel);
+        }
+        assert.deepStrictEqual(cancel.mock.calls, [
+          [{ cancel: false }],
+          [{ cancel: false }],
+          [{ cancel: false }],
+          [{ cancel: false }],
+        ]);
+        assert.strictEqual(reports, 0);
+        unregisterAuthPopup(browserSession, 12);
+        registerAuthPopup(browserSession, 13, {
+          parentId: 10,
+          parentIsValid: () => true,
+          gate: appPopupGate("about:blank", labs, `${labs}/analytics-2/settings`),
+          onBlockedNavigation: () => {
+            reports += 1;
+          },
+        });
+        cancel.mockClear();
+        for (const url of [
+          "https://example.com/phish",
+          "https://accounts.google.com/o/oauth2/auth",
+        ]) {
+          requestHandler({ resourceType: "mainFrame", webContentsId: 13, url }, cancel);
+        }
+        requestHandler(
+          { resourceType: "subFrame", webContentsId: 13, url: "https://builder.io/" },
+          cancel,
+        );
+        assert.deepStrictEqual(cancel.mock.calls, [
+          [{ cancel: true }],
+          [{ cancel: true }],
+          [{ cancel: true }],
+        ]);
+        assert.strictEqual(reports, 2);
+        unregisterAuthPopup(browserSession, 13);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("allows required verification relay hosts only in the registered app auth popup", () =>
     Effect.gen(function* () {
       const service = yield* BrowserSession.BrowserSession;
@@ -412,7 +490,11 @@ describe("BrowserSession", () => {
       fromPartition.mockImplementation((partition: string) => {
         let userAgent = nativeUserAgent;
         const browserSession = {
-          webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+          webRequest: {
+            onBeforeRequest: vi.fn(),
+            onBeforeSendHeaders: vi.fn(),
+            onHeadersReceived: vi.fn(),
+          },
           clearCache: vi.fn(() => Promise.resolve()),
           clearStorageData: vi.fn(() => Promise.resolve()),
           closeAllConnections: vi.fn(() => Promise.resolve()),
@@ -1498,6 +1580,11 @@ describe("BrowserSession", () => {
       showErrorBox: () => Effect.void,
     });
     const ownLayer = BrowserSession.layer.pipe(
+      Layer.provide(
+        Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
+          allows: () => Effect.succeed(false),
+        }),
+      ),
       Layer.provide(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, dialog, ElectronApp.layer),
       ),

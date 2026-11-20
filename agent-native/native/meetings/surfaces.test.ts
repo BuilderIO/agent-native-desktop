@@ -238,11 +238,7 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   notice.navigate("meeting-action://constructor");
   NodeAssert.deepEqual(f.calls, ["one", "stop", "start"]);
   NodeAssert.ok(f.windows.every((w) => w.shown === 1));
-  // Retired: "every surface is non-focusable". The notice must be focusable for its buttons to
-  // receive the click (a macOS window that cannot become key drops the mouseDown); the rest stay
-  // non-focusable.
-  NodeAssert.ok(f.optionsSeen.some((o) => o.focusable === true));
-  NodeAssert.ok(f.optionsSeen.some((o) => o.focusable !== true));
+  NodeAssert.ok(f.optionsSeen.every((o) => o.focusable === true));
   NodeAssert.ok(
     f.optionsSeen.every(
       (o) =>
@@ -1026,25 +1022,37 @@ NodeTest.test("a hover that opens the transcript says so in the log", async () =
   f.surfaces.dispose();
 });
 
-NodeTest.test("the recording capsule is one click target that opens the note", async () => {
-  const f = fixture();
-  await f.surfaces.update({ upcoming: [], recording: true });
-  const pill = f.windows[0]!;
-  const html = decodeURIComponent(pill.loads.at(-1)!);
-  const capsule = /<nav class="recording-pill"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
-  const anchors = [...capsule.matchAll(/<a [^>]*href="([^"]+)"[^>]*class="([^"]*)"/g)];
-  NodeAssert.equal(anchors.length, 1, "the capsule has one hit target");
-  NodeAssert.match(anchors[0]![2]!, /pill-target/);
-  NodeAssert.ok(anchors[0]![1]!.endsWith("/notes"));
-  NodeAssert.match(
-    capsule,
-    /class="pill-target"[\s\S]*class="pill-note"[\s\S]*class="pill-transcript"/,
-  );
-  pill.navigate(anchors[0]![1]!);
-  NodeAssert.deepEqual(f.calls, ["notes"]);
-  NodeAssert.equal(f.windows.length, 1);
-  f.surfaces.dispose();
-});
+NodeTest.test(
+  "the recording capsule takes the first click and exposes note and stop controls",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    const html = decodeURIComponent(pill.loads.at(-1)!);
+    const capsule = /<nav class="recording-pill"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+    const anchors = [...capsule.matchAll(/<a [^>]*href="([^"]+)"[^>]*class="([^"]*)"/g)];
+    NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
+    NodeAssert.equal(f.windows[0]!.focusable.at(-1), true);
+    NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
+    NodeAssert.equal(anchors.length, 2);
+    NodeAssert.match(anchors[0]![2]!, /pill-target/);
+    NodeAssert.ok(anchors[0]![1]!.endsWith("/notes"));
+    NodeAssert.match(
+      capsule,
+      /class="pill-target"[\s\S]*class="pill-note"[\s\S]*class="pill-transcript"/,
+    );
+    pill.navigate(anchors[0]![1]!);
+    NodeAssert.deepEqual(f.calls, ["notes"]);
+    NodeAssert.ok(anchors[1]![1]!.endsWith("/stop"));
+    pill.navigate(anchors[1]![1]!);
+    NodeAssert.deepEqual(f.calls, ["notes", "stop"]);
+    await f.surfaces.update({ upcoming: [], recording: false });
+    pill.navigate(anchors[1]![1]!);
+    NodeAssert.deepEqual(f.calls, ["notes", "stop"]);
+    NodeAssert.equal(f.windows.length, 1);
+    f.surfaces.dispose();
+  },
+);
 
 NodeTest.test(
   "detected calls use the compact offer with no duplicate system notification",

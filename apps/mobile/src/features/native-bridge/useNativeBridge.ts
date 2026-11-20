@@ -8,6 +8,8 @@ import type { WebView, WebViewMessageEvent } from "react-native-webview";
 import { WORKSPACE_APP_GUEST_SCRIPT } from "../workspace-apps/guestScript";
 import type { WebViewEvaluator } from "../workspace-apps/webViewEvaluator";
 import { createMobileBridgeAdapter } from "./adapter";
+import { subscribeNativeNetwork } from "./deviceNetwork";
+import { startBridgeEvents } from "./events";
 import { createNativeBridge, isHostedAppUrl } from "./protocol";
 
 function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebViewEvaluator) {
@@ -37,11 +39,15 @@ function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebView
       applyVisibility();
     },
     start() {
-      const listener = AppState.addEventListener("change", (appState) =>
-        bridge.emit({ capability: "lifecycle", value: { appState } }),
-      );
+      const stop = startBridgeEvents(bridge, {
+        onAppState: (listener) => {
+          const subscription = AppState.addEventListener("change", listener);
+          return () => subscription.remove();
+        },
+        onNetwork: subscribeNativeNetwork,
+      });
       return () => {
-        listener.remove();
+        stop();
         bridge.dispose();
         adapter.reset();
       };

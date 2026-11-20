@@ -79,7 +79,8 @@ function meetingSurfaceFocusable(
   options: { platform?: string; actions: { submitQuickChat?: unknown } },
 ): boolean {
   if (kind === "transcript") return true;
-  if (kind === "notice" || kind === "offer") return options.platform === "darwin";
+  if (kind === "notice" || kind === "offer" || kind === "dock")
+    return options.platform === "darwin";
   return kind === "quick" && !!options.actions.submitQuickChat;
 }
 
@@ -1510,7 +1511,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ["notes", "Open note"],
               ["stop", "Retry finishing"],
             ]
-          : [["notes", "Open note"]],
+          : [
+              ["notes", "Open note"],
+              ["stop", "Stop recording"],
+            ],
       );
       if (expanded) {
         await renderTranscript(state);

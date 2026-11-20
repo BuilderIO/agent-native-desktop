@@ -295,6 +295,7 @@ it.each([false, true])(
         command: string;
       }>;
       expect(shortcuts.some(({ command }) => command === "workspaceApp.toggleChat")).toBe(selected);
+      expect(shortcuts.some(({ command }) => command === "workspaceApp.reload")).toBe(selected);
     });
   },
 );

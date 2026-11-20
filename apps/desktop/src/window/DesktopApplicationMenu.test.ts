@@ -329,7 +329,7 @@ describe("DesktopApplicationMenu", () => {
     }),
   );
 
-  it.effect("reloads the main window even while a browser page has focus", () =>
+  it.effect("reloads the app pane through the rebindable command, not the main window", () =>
     Effect.gen(function* () {
       const selectedAction = yield* Deferred.make<string>();
       const applicationMenuTemplate =
@@ -342,14 +342,14 @@ describe("DesktopApplicationMenu", () => {
       if (!Array.isArray(viewMenu?.submenu)) {
         throw new Error("Expected View menu submenu to be an array.");
       }
-      const reload = viewMenu.submenu.find((item) => item.label === "Reload");
-      assert.equal(reload?.accelerator, "CmdOrCtrl+R");
+      const reload = viewMenu.submenu.find((item) => item.label === "Reload App");
+      assert.equal(reload?.accelerator, undefined);
       if (typeof reload?.click !== "function") {
         throw new Error("Expected Reload menu item to have a click handler.");
       }
 
       reload.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
-      assert.equal(yield* Deferred.await(selectedAction), "main-reload");
+      assert.equal(yield* Deferred.await(selectedAction), "workspaceApp.reload");
     }),
   );
   it.effect("tells the user which update the menu check found", () =>
