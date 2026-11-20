@@ -4,21 +4,28 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: Read pane (no path) or list-mail-for-chat {folder?,split?,query?,limit?}, read-mail-thread {threadId}; never flip /thread/<id> to read. Show /home, /search/<encoded>, or /thread/<id> only if asked. Reply: app_open click:"Reply",type:body;replace draft;never send.
-manage-gmail-draft {operation:"create"|"update",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId,inReplyToRfc822Id,references}; known RFC822; opens compose.
-manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:"archive",threadIds:[id]}}; undo:type:"set-label",labelId:"INBOX",change:"add". Keep view.
-get/update-mail-split-config (keep settings+revision; query splits, show:"/home").`,
-    tools: ["list-mail-for-chat", "read-mail-thread", "manage-gmail-thread", "manage-gmail-draft"],
+    text: `mail: list-mail-for-chat {folder?,split?,query?,limit?}; read-mail-thread {threadId}.
+manage-gmail-draft {operation:"create"|"update"|"delete",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId?,inReplyToRfc822Id?,references?}; known RFC822 only; never send unless asked.
+manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive"|"trash"|"mark-read"|"set-label",threadIds:[id],labelId?,change?}}; unarchive: set-label INBOX add.
+get-mail-split-config / update-mail-split-config (keep settings+revision; supports query or aiPrompt splits). Routes: /home, /search/<encoded>, /thread/<id>.`,
+    tools: [
+      "list-mail-for-chat",
+      "read-mail-thread",
+      "get-mail-split-config",
+      "manage-gmail-thread",
+      "manage-gmail-draft",
+    ],
   },
   calendar: {
-    text: `calendar: Read pane (no path) or list-events {from,to}. Writes keep view mode (omit show if visible; off-screen keeps /week/YYYY/MM/DD or /day/YYYY/MM/DD). Own: omit calendarId or "workspace-own-calendar"; no email IDs. manage-event {operation:"create",calendarId?,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO offsets. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
-update-calendar-view-settings (keep prefs).`,
+    text: `calendar: list-events {from,to}. Own calendar: omit calendarId or use "workspace-own-calendar" (never email IDs).
+manage-event {operation:"create"|"update"|"delete",calendarId?,eventId?,title?,startAt?,endAt?,attendees?:[],sendUpdates?:"none"|"all"}; ISO offsets; update edits both startAt+endAt on same eventId; default own calendar, no guests, sendUpdates:"none".
+update-calendar-view-settings (keep prefs). Routes: /week/YYYY/MM/DD, /day/YYYY/MM/DD.`,
     tools: ["list-events", "manage-event"],
   },
   tasks: {
-    text: `tasks: todo/plate → /my-issues; No sort? Chat priority;relist new. create-issue {teamId,title,assigneeId:currentMemberId} (keep list; /issue/{id} only if asked). Ids? list-workspace-data {}.
-update-issue {issueId,title?|description?|priority?|status?}; keep list (no show). High=2;status in_progress|done. "this/it": open id else last created. Manual: app_open,no path.
-manage-saved-view(filters+sort,show:"/view/{id}"),manage-label,manage-custom-field.`,
+    text: `tasks: list-workspace-data {} (for teamId/currentMemberId/issues).
+create-issue {teamId,title,description?,priority?,assigneeId:currentMemberId}; update-issue {issueId,title?,description?,priority?,status?} (high=2; status: todo|in_progress|done|canceled).
+manage-saved-view (filters+sort), manage-label, manage-custom-field. Routes: /my-issues, /issue/<id>, /view/<id>.`,
     tools: ["create-issue", "update-issue", "list-workspace-data"],
   },
 } as const;
@@ -30,7 +37,8 @@ export function appGuideToolReadonly(app: string, tool: string): boolean | undef
     tool === "list-events" ||
     tool === "list-workspace-data" ||
     tool === "list-mail-for-chat" ||
-    tool === "read-mail-thread"
+    tool === "read-mail-thread" ||
+    tool === "get-mail-split-config"
   );
 }
 
@@ -40,10 +48,12 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nagent_native_app_call({app,tool,arguments,show?,suggest?}): omit show to keep view; {id}=receipt. agent_native_app_tools({app,query}). No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nagent_native_app_call({app,tool,arguments,show?,suggest?}); {id}=receipt. agent_native_app_tools({app,query}) for unlisted actions. No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
-    sections.push("Others: agent_native_app_open reads; discover writes.");
+    sections.push(
+      "Others: discover actions with agent_native_app_tools; read current screen with agent_native_app_open({app}).",
+    );
   const identities: string[] = [];
   for (const { app, context } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;

@@ -32,14 +32,14 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
     expect(context.text).toContain("show?,suggest?");
-    expect(context.text).toContain("omit show to keep view");
     expect(context.text).toContain("/week/YYYY/MM/DD");
-    expect(context.text).toContain("Writes keep view mode");
     expect(context.text).toContain("list-events {from,to}");
     expect(context.text).toContain("list-mail-for-chat");
     expect(context.text).toContain("read-mail-thread");
-    expect(context.text).toContain("never flip /thread/<id> to read");
-    expect(context.text).toContain("keep list (no show)");
+    expect(context.text).toContain("aiPrompt");
+    expect(context.text).not.toContain('click:"Reply"');
+    expect(context.text).not.toContain("never flip /thread/<id> to read");
+    expect(context.text).not.toContain("keep list (no show)");
     expect(context.text).not.toContain('show:"/issue/<issueId>"');
     expect(context.deliveredTools).toEqual([
       {
@@ -47,6 +47,7 @@ describe("workspace app guides", () => {
         tools: [
           "list-mail-for-chat",
           "read-mail-thread",
+          "get-mail-split-config",
           "manage-gmail-thread",
           "manage-gmail-draft",
         ],
@@ -77,6 +78,7 @@ describe("workspace app guides", () => {
     ]);
     expect(appGuideToolReadonly("mail", "list-mail-for-chat")).toBe(true);
     expect(appGuideToolReadonly("mail", "read-mail-thread")).toBe(true);
+    expect(appGuideToolReadonly("mail", "get-mail-split-config")).toBe(true);
     expect(appGuideToolReadonly("mail", "manage-gmail-thread")).toBe(false);
     expect(appGuideToolReadonly("mail", "manage-gmail-draft")).toBe(false);
     expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
