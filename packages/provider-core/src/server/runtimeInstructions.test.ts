@@ -13,6 +13,15 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, "answer from the pane");
     assert.include(instructions, "write could not be made");
     assert.include(instructions, "Never call the whole app paused");
+    assert.include(instructions, "Keep current view; mounted panes refresh without show.");
+    assert.include(instructions, "week stays week, list stays list");
+    assert.include(instructions, "Open /thread/<id> or /issue/<id> only when asked.");
+    assert.include(instructions, "Drafts open in compose over current screen.");
+    assert.include(instructions, "never flip panes or open threads to read");
+    assert.include(instructions, "list-mail-for-chat/read-mail-thread");
+    assert.include(instructions, "suggest:{label,prompt}");
+    assert.notInclude(instructions, "Drafts in compose, events on their day, tasks in detail.");
+    assert.notInclude(instructions, "Never use list-events/other APIs for reads");
     // Codex truncates each context entry past 4,000 bytes.
     for (const harness of ["Codex", "Claude Code"]) {
       assert.isBelow(new TextEncoder().encode(buildRuntimeInstructions({ harness })).length, 4_000);

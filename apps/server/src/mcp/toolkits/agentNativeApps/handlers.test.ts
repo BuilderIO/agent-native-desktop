@@ -1058,6 +1058,7 @@ it.effect("delivers a write schema before execution and calls only after it was 
           app: "calendar",
           expectedFields: { title: "QA review" },
         });
+        expect(invocations.at(-1)?.input).not.toHaveProperty("refreshPath");
       }),
     [],
     undefined,
