@@ -1,7 +1,11 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import { createMeetingMenuSession } from "./menubar-session.ts";
-import { MeetingIdentityRevokedError, MeetingIdentityUnavailableError } from "./identity.ts";
+import {
+  MeetingIdentityRefusedError,
+  MeetingIdentityRevokedError,
+  MeetingIdentityUnavailableError,
+} from "./identity.ts";
 const now = new Date(2026, 10, 1, 12).getTime();
 NodeTest.test(
   "reads connected home action without a panel or toggle and enables default detection",
@@ -531,6 +535,83 @@ NodeTest.test(
     armed = true;
     await NodeAssert.rejects(host.openMeeting(event, false));
     NodeAssert.equal(writes, 0);
+    await host.dispose();
+  },
+);
+
+NodeTest.test(
+  "transient identity failure and single 401 do not revoke established detection or clear cached events",
+  async () => {
+    let mode: "ok" | "unavailable" | "refused" | "signed-out" = "ok";
+    let revokes = 0;
+    const states: Array<{ phase: string; events: unknown[] }> = [];
+    const event = {
+      id: "qa-event",
+      title: "Standup",
+      scheduledStart: new Date(now + 60_000).toISOString(),
+      scheduledEnd: new Date(now + 1800_000).toISOString(),
+      notificationEligible: true,
+    };
+    const session = { fetch: async () => Response.json({}) };
+    const host = createMeetingMenuSession({
+      origin: "https://example.invalid",
+      session: () => session,
+      now: () => now,
+      identity: async () => {
+        if (mode === "unavailable") throw new Error("503");
+        if (mode === "refused") throw new MeetingIdentityRefusedError();
+        if (mode === "signed-out") throw new MeetingIdentityRevokedError();
+        return "qa";
+      },
+      readCalendar: async () => ({
+        events: [event],
+        providerState: { connectionCount: 1, needsConnection: false, partial: false },
+        endAfter: new Date(now).toISOString(),
+        startBefore: new Date(now + 86400000).toISOString(),
+      }),
+      detection: {
+        permission: async () => "granted",
+        enable: async () => {},
+        revoke: async () => {
+          revokes += 1;
+        },
+        updateCalendar: async () => {},
+      },
+      publish: (s) => states.push({ phase: s.phase, events: s.events }),
+      openNote() {},
+      onError() {},
+    });
+    await host.refresh();
+    NodeAssert.equal(revokes, 0);
+    NodeAssert.equal(states.at(-1)?.phase, "ready");
+    NodeAssert.equal(states.at(-1)?.events.length, 1);
+
+    // Transient backend failure must NOT revoke detection/recording or drop cached events
+    mode = "unavailable";
+    await host.refresh();
+    NodeAssert.equal(revokes, 0, "transient failure must not revoke detection");
+    NodeAssert.equal(states.at(-1)?.phase, "unavailable");
+    NodeAssert.equal(states.at(-1)?.events.length, 1, "cached events survive transient failure");
+
+    // Single 401/403 must NOT revoke detection/recording
+    mode = "refused";
+    await host.refresh();
+    await host.refresh();
+    NodeAssert.equal(revokes, 0, "fewer than 3 consecutive refusals must not revoke");
+
+    // Recovery resets refusal counter
+    mode = "ok";
+    await host.refresh();
+    NodeAssert.equal(states.at(-1)?.phase, "ready");
+    NodeAssert.equal(revokes, 0);
+
+    // Confirmed sign-out revokes immediately
+    mode = "signed-out";
+    await host.refresh();
+    NodeAssert.ok(revokes >= 1, "confirmed sign-out revokes immediately");
+    NodeAssert.equal(states.at(-1)?.phase, "signed-out");
+    NodeAssert.equal(states.at(-1)?.events.length, 0);
+
     await host.dispose();
   },
 );

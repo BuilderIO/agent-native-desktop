@@ -263,19 +263,24 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
   const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
-  const routes = createNativeAppRoutes(catalog, {
-    createCookieFetch: (session, origin) =>
-      createNativeCookieFetch({
-        session,
-        origin,
-        createWindow: (options) => new nativeElectron.BrowserWindow(options),
-      }),
-  });
+  const fixture = createMeetingHostFixture(args);
+  const routes = createNativeAppRoutes(
+    catalog,
+    fixture
+      ? {}
+      : {
+          createCookieFetch: (session, origin) =>
+            createNativeCookieFetch({
+              session,
+              origin,
+              createWindow: (options) => new nativeElectron.BrowserWindow(options),
+            }),
+        },
+  );
   const voiceOrigin = routes.appUrl("voice");
   const meetingOrigin = routes.appUrl("meeting-notes");
   const calendarOrigin = routes.appUrl("calendar");
   const clipsOrigin = routes.appUrl("clips");
-  const fixture = createMeetingHostFixture(args);
   let bindingsReadable = true;
   const bindingStorage = privateFileStorage(
     path.join(environment.stateDir, "native-app-sessions.json"),
@@ -1490,14 +1495,23 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           sessionReady: background.has(meetingOrigin),
           sessionScope: bindings.scope(meetingOrigin) ?? null,
           detectionActive: meeting?.isEnabled() ?? false,
+          detectingActive: meeting?.isDetecting() ?? false,
           captureState: meetingState,
           meetingGuestOpen: !!meetingGuest(),
           fixture: !!fixture,
           requests: fixture?.requests,
         }),
-        emitMenuDetection: () => {
+        emitMenuDetection: (event?: Record<string, unknown>) => {
           if (!fixture) throw new Error("Menu fixture unavailable");
-          fixture.detect({ source: "native", platform: "qa-call" });
+          fixture.detect(event ?? { source: "native", platform: "qa-call" });
+        },
+        emitMenuDetectionEnded: (event?: Record<string, unknown>) => {
+          if (!fixture) throw new Error("Menu fixture unavailable");
+          fixture.end(event ?? { source: "native", platform: "qa-call" });
+        },
+        disconnectMenuDetection: () => {
+          if (!fixture) throw new Error("Menu fixture unavailable");
+          fixture.disconnect();
         },
         refreshMenu: () => menuSession?.refresh(),
         setMenuPermissions: (
@@ -1952,7 +1966,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       revoke: async () => {
         await meeting?.revoke();
       },
-      isEnabled: () => meeting?.isEnabled() ?? false,
+      isEnabled: () => meeting?.isDetecting() ?? false,
       updateCalendar: async (events) => {
         await meeting?.updateCalendar(events);
       },

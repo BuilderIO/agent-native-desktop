@@ -90,8 +90,17 @@ function fixture(
       this.focusable.push(value);
     }
     bounds?: { x: number; y: number; width: number; height: number };
+    events = new Map<string, Array<(...args: unknown[]) => void>>();
+    on(event: "floating-drag" | "floating-hover", listener: (...args: unknown[]) => void) {
+      const list = this.events.get(event) ?? [];
+      list.push(listener);
+      this.events.set(event, list);
+    }
+    emit(event: "floating-drag" | "floating-hover", ...args: unknown[]) {
+      for (const listener of this.events.get(event) ?? []) listener(...args);
+    }
     setBounds(bounds: { x: number; y: number; width: number; height: number }) {
-      this.bounds = bounds;
+      this.bounds = { ...bounds };
     }
     focused = 0;
     showInactive() {
@@ -1924,7 +1933,7 @@ NodeTest.test("the ask notice joins the meeting app when the event has a join li
     "https://example.com/qa-meeting",
   );
   const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
-  NodeAssert.equal(noticePrimary(html), "Join Zoom");
+  NodeAssert.equal(noticePrimary(html), "Launch Zoom and take notes");
   f.surfaces.dispose();
 });
 
@@ -2059,7 +2068,7 @@ NodeTest.test(
       token,
     );
     const notice = f.windows[0]!;
-    NodeAssert.match(decodeURIComponent(notice.loads.at(-1)!), /Join Zoom/);
+    NodeAssert.match(decodeURIComponent(notice.loads.at(-1)!), /Launch Zoom and take notes/);
     notice.navigate(notice.action("start"));
     NodeAssert.deepEqual(f.joinOpens, [token], "the meeting link is opened");
     NodeAssert.deepEqual(f.calls, ["start"], "and the note starts exactly once");
@@ -2970,3 +2979,97 @@ NodeTest.test("when the client is not in a call the press opens the link, as bef
   NodeAssert.deepEqual(f.calls, ["start"], "the note starts");
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "recording pill can be dragged within workArea, moves transcript in lockstep, and keeps position across updates",
+  async () => {
+    const f = fixture();
+    const state = { upcoming: [], recording: true };
+    await f.surfaces.update(state);
+    const pill = f.windows[0]!;
+    NodeAssert.equal(f.optionsSeen[0]!.movable, true);
+    await f.hover(state);
+    await f.surfaces.update(state);
+    const panel = f.windows[1]!;
+
+    // Drag to top-left beyond workArea; it clamps to workArea (x: 0, y: 0 in fixture).
+    pill.emit("floating-drag", { phase: "start", dx: -2000, dy: -2000 });
+    NodeAssert.deepEqual(pill.bounds, { x: 0, y: 0, width: 42, height: 70 });
+    // Transcript flips to the right side of the pill when there is no room on the left.
+    NodeAssert.deepEqual(panel.bounds, { x: 38, y: 0, width: 338, height: 350 });
+
+    // Drag to an interior point and release.
+    pill.emit("floating-drag", { phase: "move", dx: -600, dy: -400 });
+    const expectedPill = { x: 358, y: 204, width: 42, height: 70 };
+    NodeAssert.deepEqual(pill.bounds, expectedPill);
+    NodeAssert.deepEqual(panel.bounds, { x: 24, y: 4, width: 338, height: 350 });
+    pill.emit("floating-drag", { phase: "end", dx: 0, dy: 0 });
+
+    // Position persists across updates, geometry refreshes, and focus hide/show.
+    await f.surfaces.update(state);
+    NodeAssert.deepEqual(pill.bounds, expectedPill);
+    f.surfaces.refreshGeometry?.();
+    NodeAssert.deepEqual(pill.bounds, expectedPill);
+    f.surfaces.setAppFocused?.(true);
+    f.surfaces.setAppFocused?.(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.deepEqual(pill.bounds, expectedPill);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "pre-warmed transcript opens immediately on floating-hover without reloading unchanged content",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const f = fixture();
+    const state = {
+      upcoming: [],
+      recording: true,
+      liveNote: {
+        id: "note-1",
+        title: "Standup",
+        phase: "ready" as const,
+        segments: [{ id: "1", speaker: "Alex", content: "Hello", source: "microphone" as const }],
+      },
+    };
+    await f.surfaces.update(state);
+    const pill = f.windows[0]!;
+
+    // Warmup runs 50ms after dock renders and preloads the hidden transcript window.
+    t.mock.timers.tick(50);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    NodeAssert.equal(f.windows.length, 2);
+    const panel = f.windows[1]!;
+    panel.morphAccepts = true;
+    NodeAssert.equal(panel.loads.length, 1);
+    NodeAssert.equal(panel.shown, 0, "warmup keeps transcript hidden");
+
+    // Instant hover via floating-hover opens with 0 additional loads and 0 scripts.
+    const loadsBefore = panel.loads.length;
+    const scriptsBefore = panel.scripts.length;
+    pill.emit("floating-hover", true);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    NodeAssert.equal(panel.shown, 1);
+    NodeAssert.equal(panel.loads.length, loadsBefore);
+    NodeAssert.equal(panel.scripts.length, scriptsBefore);
+
+    // Updating segments uses a single scroll-preserving surfaceMorphScript call (1 script, 0 loads).
+    await f.surfaces.update({
+      ...state,
+      liveNote: {
+        ...state.liveNote,
+        segments: [
+          ...state.liveNote.segments,
+          { id: "2", speaker: "Sam", content: "Hi", source: "system" as const },
+        ],
+      },
+    });
+    NodeAssert.equal(panel.loads.length, loadsBefore);
+    NodeAssert.equal(panel.scripts.length, scriptsBefore + 1);
+    NodeAssert.match(panel.scripts.at(-1)!, /data-surface-morph/);
+    NodeAssert.match(panel.scripts.at(-1)!, /preserveScroll = true/);
+    f.surfaces.dispose();
+  },
+);
