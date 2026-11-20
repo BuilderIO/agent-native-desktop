@@ -1,7 +1,15 @@
 import { readMeetingCalendarSnapshot, openCalendarMeetingNote } from "./calendar-source.ts";
-import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
+import {
+  readMeetingIdentity,
+  MeetingIdentityRefusedError,
+  MeetingIdentityRevokedError,
+} from "./identity.ts";
 import type { MenuBarEvent, MeetingMenuState } from "./menubar.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
+
+const IDENTITY_REFUSALS_BEFORE_REVOKE = 3;
+const isConfirmedRevocation = (error: unknown): boolean =>
+  error instanceof MeetingIdentityRevokedError && !(error instanceof MeetingIdentityRefusedError);
 
 type Snapshot = Awaited<ReturnType<typeof readMeetingCalendarSnapshot>>;
 export function createMeetingMenuSession<S extends VoiceSession>(options: {
@@ -38,6 +46,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   let timer: ReturnType<typeof setInterval> | undefined;
   let detectionEnabled = false;
   let permissionAsked = false;
+  let identityRefusals = 0;
   let opening: Promise<void> | undefined;
   let creating: { title: string; work: Promise<void> } | undefined;
   let retryNote: { run: NonNullable<typeof owner>; id: string; title: string } | undefined;
@@ -53,7 +62,10 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   const identity = async (session: S, signal?: AbortSignal): Promise<string> => {
     const controller = new AbortController();
     const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(
+      () => controller.abort(new DOMException("Meeting identity timed out", "TimeoutError")),
+      15000,
+    );
     timeout.unref();
     let detach = () => {};
     try {
@@ -115,6 +127,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
     retryNote = undefined;
     detectionEnabled = false;
     permissionAsked = false;
+    identityRefusals = 0;
     // Revoke the native epoch immediately, then stop any enable that completes late.
     let stopping: Promise<void>;
     try {
@@ -163,7 +176,10 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
     const expected = generation;
     const controller = new AbortController();
     abort = controller;
-    const deadline = setTimeout(() => controller.abort(), 15000);
+    const deadline = setTimeout(
+      () => controller.abort(new DOMException("Meeting identity timed out", "TimeoutError")),
+      15000,
+    );
     deadline.unref();
     const work = (async () => {
       let session: S;
@@ -171,12 +187,38 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       try {
         session = options.session();
         id = await identity(session, controller.signal);
+        identityRefusals = 0;
       } catch (error) {
         if (expected !== generation || disposed) return;
-        invalidate();
+        const confirmed = isConfirmedRevocation(error);
+        const refused = error instanceof MeetingIdentityRefusedError;
+        if (confirmed) {
+          invalidate();
+          publish({ phase: "signed-out", events: [] });
+          return;
+        }
+        if (refused) {
+          identityRefusals += 1;
+          if (!owner || identityRefusals >= IDENTITY_REFUSALS_BEFORE_REVOKE) {
+            invalidate();
+            publish({ phase: "signed-out", events: [] });
+            return;
+          }
+          // A single 401/403 must not discard an active recording or wipe scheduled meetings.
+          publish({
+            phase: "unavailable",
+            events: snapshot?.events ?? [],
+            ...(state.detection ? { detection: state.detection } : {}),
+          });
+          return;
+        }
+        // Transient unavailability (timeout, 5xx, network blip) must never revoke an established
+        // session, kill an active recording, or clear cached scheduled notifications.
+        if (!owner) invalidate();
         publish({
-          phase: error instanceof MeetingIdentityRevokedError ? "signed-out" : "unavailable",
-          events: [],
+          phase: "unavailable",
+          events: snapshot?.events ?? [],
+          ...(state.detection ? { detection: state.detection } : {}),
         });
         return;
       }
@@ -203,12 +245,15 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
           now: options.now ?? Date.now,
           signal: controller.signal,
         }).catch((error: unknown) => {
-          if (error instanceof MeetingIdentityRevokedError) throw error;
+          if (isConfirmedRevocation(error)) throw error;
+          if (error instanceof MeetingIdentityRefusedError) throw error;
           return undefined;
         });
         await valid(run);
         if (result && controller.signal.aborted) return;
-        snapshot = result;
+        // Keep the last known snapshot when the calendar backend is momentarily unreachable so
+        // scheduled notifications stay armed instead of disappearing on a single blip.
+        if (result) snapshot = result;
         let detection: MeetingMenuState["detection"];
         try {
           detection = await syncDetection(run);
@@ -225,20 +270,32 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
                 partial: result.providerState.partial,
                 detection,
               }
-            : { phase: "unavailable", events: [], detection },
+            : { phase: "unavailable", events: snapshot?.events ?? [], detection },
         );
       } catch (error) {
         if (disposed || expected !== generation) return;
-        snapshot = undefined;
-        if (error instanceof MeetingIdentityRevokedError) {
+        if (isConfirmedRevocation(error)) {
           invalidate();
           publish({ phase: "signed-out", events: [] });
-        } else
+        } else if (error instanceof MeetingIdentityRefusedError) {
+          identityRefusals += 1;
+          if (identityRefusals >= IDENTITY_REFUSALS_BEFORE_REVOKE) {
+            invalidate();
+            publish({ phase: "signed-out", events: [] });
+          } else {
+            publish({
+              phase: "unavailable",
+              events: snapshot?.events ?? [],
+              ...(state.detection ? { detection: state.detection } : {}),
+            });
+          }
+        } else {
           publish({
             phase: "unavailable",
-            events: [],
+            events: snapshot?.events ?? [],
             ...(state.detection ? { detection: state.detection } : {}),
           });
+        }
       }
     })().finally(() => {
       clearTimeout(deadline);

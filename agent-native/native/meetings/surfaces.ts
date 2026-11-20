@@ -36,7 +36,7 @@ export interface SurfaceWindowOptions {
   hiddenInMissionControl?: boolean;
   roundedCorners?: false;
   hasShadow?: false;
-  movable?: false;
+  movable?: boolean;
   minimizable?: false;
   maximizable?: false;
   fullscreenable?: false;
@@ -66,7 +66,7 @@ export const meetingPanelOptions = (platform?: string) =>
     ...(platform === "darwin" ? { type: "panel" as const, hiddenInMissionControl: true } : {}),
     roundedCorners: false,
     hasShadow: false,
-    movable: false,
+    movable: true,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -290,9 +290,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       return "unparseable link";
     }
   }
+  function launchAndTakeNotesLabel(joinApp?: string): string {
+    return `Launch ${joinApp ?? "Meeting"} and take notes`;
+  }
   function noticeLinks(): [string, string][] {
     return [
-      ["start", noticeJoinUrl ? `Join ${noticeJoinApp ?? "Meeting"}` : "Take notes"],
+      ["start", noticeJoinUrl ? launchAndTakeNotesLabel(noticeJoinApp) : "Take notes"],
       ["dismiss", "Dismiss notification"],
     ];
   }
@@ -453,6 +456,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // entrance animation) while updates to a visible one keep the page alive.
   const shownDocument = new WeakMap<SurfaceWindow, string>();
   let widgetPosition: { x: number; y: number } | undefined;
+  let hasCustomPosition = false;
+  let dragOrigin: { x: number; y: number } | undefined;
+  let lastTranscriptKey: string | undefined;
+  let transcriptWarmupTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopTranscriptWarmup = () => {
+    if (transcriptWarmupTimer) clearTimeout(transcriptWarmupTimer);
+    transcriptWarmupTimer = undefined;
+  };
   const versions = new Map<Kind, number>();
   const pending = new Map<Kind, Promise<void>>();
   const active = new Map<Kind, { version: number; window: SurfaceWindow; actions: Set<string> }>();
@@ -514,6 +525,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       stopPointerWatch("notice");
     }
     if (kind === "dock") {
+      stopTranscriptWarmup();
       clearHoverClose();
       stopDockMeter();
       stopLevelsWatchdog();
@@ -524,7 +536,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
     const w = windows.get(kind);
-    if (w) shownDocument.delete(w);
+    if (w && kind !== "transcript") shownDocument.delete(w);
     if (w && !w.isDestroyed() && windowRoles.get(w) === kind) w.hide();
   }
   function assignWindowRole(window: SurfaceWindow, kind: Kind) {
@@ -726,6 +738,94 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         options.log?.(`${kind}: starting the note without a meeting link`);
       actions[match[1]!]!();
     });
+    const onFloating = (
+      event: "floating-drag" | "floating-hover",
+      listener: (...args: unknown[]) => void,
+    ) => {
+      (
+        w as SurfaceWindow & {
+          on?(name: string, fn: (...args: unknown[]) => void): unknown;
+        }
+      ).on?.(event, listener);
+    };
+    onFloating("floating-hover", (inside) => {
+      if (!current() || typeof inside !== "boolean") return;
+      const role = windowRoles.get(w) ?? initialKind;
+      if (!active.has(role) || w.isDestroyed()) return;
+      if (role === "offer") {
+        hoverOffer(inside);
+        return;
+      }
+      if (role === "dock" && inside) {
+        clearHoverClose();
+        if (
+          !expanded &&
+          !hoverSuppressed &&
+          lastState &&
+          (lastState.recording || lastState.pendingFinish)
+        ) {
+          expanded = true;
+          options.log?.("widget: pointer is over the pill; opening the transcript");
+          void renderTranscript(lastState).catch(() => {});
+        }
+      }
+    });
+    onFloating("floating-drag", (raw) => {
+      if (!current() || !raw || typeof raw !== "object") return;
+      const role = windowRoles.get(w) ?? initialKind;
+      if ((role !== "dock" && role !== "offer") || !active.has(role) || w.isDestroyed()) return;
+      const payload = raw as { phase?: unknown; dx?: unknown; dy?: unknown };
+      if (
+        (payload.phase !== "start" && payload.phase !== "move" && payload.phase !== "end") ||
+        typeof payload.dx !== "number" ||
+        !Number.isFinite(payload.dx) ||
+        typeof payload.dy !== "number" ||
+        !Number.isFinite(payload.dy)
+      )
+        return;
+      if (payload.phase === "end") {
+        dragOrigin = undefined;
+        return;
+      }
+      const bounds = surfaceBounds.get(role);
+      if (!bounds) return;
+      if (payload.phase === "start" || !dragOrigin) {
+        dragOrigin = { x: bounds.x, y: bounds.y };
+      }
+      const widgetDisplay = options.widgetDisplay?.();
+      const area = widgetDisplay?.workArea ?? options.workArea();
+      const clampedX = Math.max(
+        area.x,
+        Math.min(dragOrigin.x + Math.round(payload.dx), area.x + area.width - bounds.width),
+      );
+      const clampedY = Math.max(
+        area.y,
+        Math.min(dragOrigin.y + Math.round(payload.dy), area.y + area.height - bounds.height),
+      );
+      widgetPosition = { x: clampedX, y: clampedY };
+      hasCustomPosition = true;
+      bounds.x = clampedX;
+      bounds.y = clampedY;
+      w.setBounds(bounds);
+      if (role === "dock" && expanded) {
+        const transcriptWin = windows.get("transcript");
+        const transcriptBounds = surfaceBounds.get("transcript");
+        if (
+          transcriptWin &&
+          !transcriptWin.isDestroyed() &&
+          windowRoles.get(transcriptWin) === "transcript" &&
+          transcriptBounds
+        ) {
+          positionSurface(
+            "transcript",
+            transcriptWin,
+            transcriptBounds.width,
+            transcriptBounds.height,
+            transcriptBounds,
+          );
+        }
+      }
+    });
     assignWindowRole(w, kind);
     return w;
   }
@@ -742,20 +842,21 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         : undefined;
     const area = widgetDisplay?.workArea ?? options.workArea();
     const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
+    const clampBounds = hasCustomPosition ? area : dock;
     const widgetWidth = kind === "offer" ? width : dimensions.dock[0];
     const widgetHeight = kind === "offer" ? height : dimensions.dock[1];
     const pillX = Math.max(
-      dock.x,
+      clampBounds.x,
       Math.min(
         widgetPosition?.x ?? dock.x + dock.width - widgetWidth,
-        dock.x + dock.width - widgetWidth,
+        clampBounds.x + clampBounds.width - widgetWidth,
       ),
     );
     const pillY = Math.max(
-      dock.y,
+      clampBounds.y,
       Math.min(
         widgetPosition?.y ?? dock.y + Math.round((dock.height - 37) * 0.7),
-        dock.y + dock.height - widgetHeight,
+        clampBounds.y + clampBounds.height - widgetHeight,
       ),
     );
     const bounds = {
@@ -779,7 +880,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             : kind === "corner"
               ? area.y + area.height - height
               : kind === "dock" || kind === "offer"
-                ? Math.min(pillY, dock.y + dock.height - height)
+                ? Math.min(pillY, clampBounds.y + clampBounds.height - height)
                 : kind === "quick"
                   ? area.y + area.height - Math.round(area.height * 0.05) - 80
                   : area.y + Math.max(0, Math.round((area.height - height) / 2)),
@@ -930,40 +1031,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 : links.map(([id]) => id),
           ),
         });
-        let transcriptScrollTop: number | undefined;
-        // Only a window that already carries our transcript document has a page to read. On the first
-        // hover the window was just created with no document at all, and asking it for a scroll position
-        // queues a call that can never run: the render then waits forever and the panel never paints, so
-        // the first hover of a session showed nothing.
-        if (
-          kind === "transcript" &&
-          !pendingFinish &&
-          w.webContents.executeJavaScript &&
-          shownDocument.get(w)?.startsWith("transcript:")
-        ) {
-          const previous = await w.webContents.executeJavaScript(
-            "(()=>{const e=document.querySelector('.bubble-viewport');return e?{scrollTop:e.scrollTop,scrollHeight:e.scrollHeight,clientHeight:e.clientHeight}:null})()",
-          );
-          if (!current()) {
-            revoke();
-            return;
-          }
-          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
-          if (previous && typeof previous === "object") {
-            const position = previous as {
-              scrollTop: number;
-              scrollHeight: number;
-              clientHeight: number;
-            };
-            if (
-              [position.scrollTop, position.scrollHeight, position.clientHeight].every(
-                Number.isFinite,
-              ) &&
-              position.scrollHeight - position.scrollTop - position.clientHeight > 48
-            )
-              transcriptScrollTop = Math.max(0, Math.floor(position.scrollTop));
-          }
-        }
+        const transcriptKey =
+          kind === "transcript"
+            ? JSON.stringify([
+                pendingFinish,
+                pendingFinish ? (lastState?.liveNote?.title ?? "") : "",
+                lastState?.liveNote?.phase ?? "",
+                lastState?.liveNote?.segments ?? [],
+              ])
+            : undefined;
+        let transcriptLoadedFresh = false;
         try {
           let updatedConsent = false;
           if (
@@ -1000,60 +1077,76 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               return;
           }
           if (!updatedConsent) {
-            const surfaceProps = {
-              kind,
-              title,
-              links,
-              canSubmit: !!options.actions.submitQuickChat,
-              prompt,
-              failed,
-              version,
-              liveNote: lastState?.liveNote,
-              expanded: kind === "transcript",
-              recording: !!lastState?.recording,
-              starting: kind === "dock" ? optimisticRecording : undefined,
-              pendingFinish,
-              transcriptionWarning: !!lastState?.transcriptionWarning,
-              offerConsent,
-              noticePhase,
-              noticeBody,
-              noticeCalendar,
-              noticeAppIcon,
-              noticeCanJoin: !!noticeJoinUrl,
-              noticeMenu: kind === "notice" ? noticeMenuEntries() : undefined,
-              noticeMenuOpen: kind === "notice" ? noticeMenuOpen : undefined,
-            };
-            // The recording pill and its transcript panel are long-lived: patch the page that is already
-            // up so hover, scroll and running transitions survive a state change. Anything else, or a page
-            // that is not the one this host last drew, gets a fresh document.
             const shown = shownDocument.get(w);
-            let patched = false;
             if (
-              (kind === "dock" || kind === "transcript") &&
-              shown?.startsWith(`${kind}:`) &&
-              w.webContents.executeJavaScript
+              kind === "transcript" &&
+              shown?.startsWith("transcript:") &&
+              lastTranscriptKey !== undefined &&
+              lastTranscriptKey === transcriptKey
             ) {
-              patched =
-                (await w.webContents.executeJavaScript(
-                  surfaceMorphScript(shown, renderMeetingSurfaceBody(surfaceProps)),
-                )) === true;
-              if (!current()) {
-                revoke();
-                return;
-              }
+              // Transcript content is unchanged and the document is already warmed; just show it.
+            } else {
+              const surfaceProps = {
+                kind,
+                title,
+                links,
+                canSubmit: !!options.actions.submitQuickChat,
+                prompt,
+                failed,
+                version,
+                liveNote: lastState?.liveNote,
+                expanded: kind === "transcript",
+                recording: !!lastState?.recording,
+                starting: kind === "dock" ? optimisticRecording : undefined,
+                pendingFinish,
+                transcriptionWarning: !!lastState?.transcriptionWarning,
+                offerConsent,
+                noticePhase,
+                noticeBody,
+                noticeCalendar,
+                noticeAppIcon,
+                noticeCanJoin: !!noticeJoinUrl,
+                noticeMenu: kind === "notice" ? noticeMenuEntries() : undefined,
+                noticeMenuOpen: kind === "notice" ? noticeMenuOpen : undefined,
+              };
+              // The recording pill and its transcript panel are long-lived: patch the page that is already
+              // up so hover, scroll and running transitions survive a state change. Anything else, or a page
+              // that is not the one this host last drew, gets a fresh document.
+              let patched = false;
               if (
-                epoch !== generation ||
-                versions.get(kind) !== version ||
-                windowRoles.get(w) !== kind ||
-                w.isDestroyed()
-              )
-                return;
+                (kind === "dock" || kind === "transcript") &&
+                shown?.startsWith(`${kind}:`) &&
+                w.webContents.executeJavaScript
+              ) {
+                patched =
+                  (await w.webContents.executeJavaScript(
+                    surfaceMorphScript(
+                      shown,
+                      renderMeetingSurfaceBody(surfaceProps),
+                      kind === "transcript" && !pendingFinish,
+                    ),
+                  )) === true;
+                if (!current()) {
+                  revoke();
+                  return;
+                }
+                if (
+                  epoch !== generation ||
+                  versions.get(kind) !== version ||
+                  windowRoles.get(w) !== kind ||
+                  w.isDestroyed()
+                )
+                  return;
+              }
+              if (!patched) {
+                await w.loadURL(
+                  `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface(surfaceProps))}`,
+                );
+                transcriptLoadedFresh = kind === "transcript";
+              }
+              shownDocument.set(w, `${kind}:${version}`);
+              if (kind === "transcript") lastTranscriptKey = transcriptKey;
             }
-            if (!patched)
-              await w.loadURL(
-                `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface(surfaceProps))}`,
-              );
-            shownDocument.set(w, `${kind}:${version}`);
           }
         } catch (error) {
           if (
@@ -1070,9 +1163,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
-        if (kind === "transcript" && !pendingFinish && w.webContents.executeJavaScript) {
+        if (
+          kind === "transcript" &&
+          transcriptLoadedFresh &&
+          !pendingFinish &&
+          w.webContents.executeJavaScript
+        ) {
           await w.webContents.executeJavaScript(
-            `(()=>{const e=document.querySelector('.bubble-viewport');if(e)e.scrollTop=${transcriptScrollTop === undefined ? "e.scrollHeight" : transcriptScrollTop}})()`,
+            "(()=>{const e=document.querySelector('.bubble-viewport');if(e)e.scrollTop=e.scrollHeight})()",
           );
           if (!current()) {
             revoke();
@@ -1081,10 +1179,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
         }
         if ((kind === "offer" || kind === "dock") && w.webContents.executeJavaScript) {
-          // The preload reports card transitions immediately; cursor sampling remains
-          // responsible for initial placement and product hover timers.
+          // The preload reports card transitions and drag gestures immediately; cursor sampling
+          // remains responsible for initial placement and product hover timers.
           await w.webContents.executeJavaScript(`(() => {
-            const report = globalThis.window?.desktopBridge?.native?.reportFloatingHover;
+            const native = globalThis.window?.desktopBridge?.native;
+            const report = native?.reportFloatingHover;
+            const reportDrag = native?.reportFloatingDrag;
             const expected = ${JSON.stringify(`${kind}:${version}`)};
             if (typeof report !== 'function' || document.body.dataset.meterVersion !== expected) return false;
             const card = document.querySelector(${JSON.stringify(kind === "offer" ? ".offer-card" : ".recording-pill,.recording-panel")});
@@ -1093,15 +1193,66 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             const current = () => card.isConnected && document.body.dataset.meterVersion === expected;
             const enter = () => { if (current()) report(true); };
             const leave = () => { if (current()) report(false); };
+            let suppressClickUntil = 0;
+            let dragCleanup = null;
+            const onPointerDown = (e) => {
+              if (!current() || e.button !== 0 || typeof reportDrag !== 'function') return;
+              if (e.target instanceof Element && e.target.closest('input,textarea,select')) return;
+              const startX = e.screenX, startY = e.screenY;
+              let dragging = false;
+              const onMove = (me) => {
+                if (!current()) return finishDrag(false);
+                const dx = Math.round(me.screenX - startX), dy = Math.round(me.screenY - startY);
+                if (!dragging) {
+                  if (Math.hypot(dx, dy) < 4) return;
+                  dragging = true;
+                  reportDrag({ phase: 'start', dx, dy });
+                } else {
+                  reportDrag({ phase: 'move', dx, dy });
+                }
+              };
+              const finishDrag = (end) => {
+                window.removeEventListener('pointermove', onMove, true);
+                window.removeEventListener('pointerup', onUp, true);
+                window.removeEventListener('pointercancel', onCancel, true);
+                dragCleanup = null;
+                if (end && dragging) {
+                  suppressClickUntil = Date.now() + 250;
+                  reportDrag({ phase: 'end', dx: 0, dy: 0 });
+                }
+              };
+              const onUp = () => finishDrag(true);
+              const onCancel = () => finishDrag(true);
+              dragCleanup?.();
+              dragCleanup = () => finishDrag(false);
+              window.addEventListener('pointermove', onMove, true);
+              window.addEventListener('pointerup', onUp, true);
+              window.addEventListener('pointercancel', onCancel, true);
+            };
+            const onClickCapture = (e) => {
+              if (Date.now() < suppressClickUntil) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            };
             const cleanup = () => {
+              dragCleanup?.();
               card.removeEventListener('pointerenter', enter);
               card.removeEventListener('pointerleave', leave);
+              if (typeof reportDrag === 'function') {
+                card.removeEventListener('pointerdown', onPointerDown);
+                card.removeEventListener('click', onClickCapture, true);
+              }
               window.removeEventListener('pagehide', hide);
               delete card.__meetingPointerCleanup;
             };
             const hide = () => { leave(); cleanup(); };
             card.addEventListener('pointerenter', enter);
             card.addEventListener('pointerleave', leave);
+            if (typeof reportDrag === 'function') {
+              card.addEventListener('pointerdown', onPointerDown);
+              card.addEventListener('click', onClickCapture, true);
+            }
             window.addEventListener('pagehide', hide);
             card.__meetingPointerCleanup = cleanup;
             report(card.matches(':hover'));
@@ -1264,7 +1415,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             }
           }
         }
-        if (options.backgroundProof || (appFocused && (kind === "dock" || kind === "transcript")))
+        if (
+          options.backgroundProof ||
+          (appFocused && (kind === "dock" || kind === "transcript")) ||
+          (kind === "transcript" && !expanded)
+        )
           w.hide();
         else w.showInactive();
         if (kind === "dock" && latestLevels) setAudioLevels(latestLevels);
@@ -1408,6 +1563,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function revoke() {
     if (disposed) return;
     clearOptimisticRecording();
+    stopTranscriptWarmup();
     options.log?.("widget: revoking every surface");
     clearHoverClose();
     stopDockMeter();
@@ -1517,8 +1673,28 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             ],
       );
       if (expanded) {
+        stopTranscriptWarmup();
         await renderTranscript(state);
-      } else hide("transcript");
+      } else {
+        hide("transcript");
+        if (!options.backgroundProof && (state.recording || state.pendingFinish)) {
+          const existingTranscript = windows.get("transcript");
+          if (
+            (!existingTranscript ||
+              existingTranscript.isDestroyed() ||
+              !shownDocument.get(existingTranscript)?.startsWith("transcript:")) &&
+            !transcriptWarmupTimer
+          ) {
+            transcriptWarmupTimer = setTimeout(() => {
+              transcriptWarmupTimer = undefined;
+              if (!current() || expanded || !lastState) return;
+              if (!lastState.recording && !lastState.pendingFinish) return;
+              void renderTranscript(lastState).catch(() => {});
+            }, 50);
+            transcriptWarmupTimer.unref();
+          }
+        }
+      }
     }
   }
   function renderTranscript(state: Parameters<MeetingSurfaces["update"]>[0]) {
@@ -1571,7 +1747,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         if (notice && !notice.isDestroyed()) notice.hide();
         offerTitle = callTitle ?? title;
         await render("offer", offerTitle, [
-          ["start", "Take notes"],
+          ["start", noticeJoinUrl ? launchAndTakeNotesLabel(noticeJoinApp) : "Take notes"],
           ["dismiss", "Not now"],
         ]);
         if (current() && token === noticeToken && recordingOffer) armOfferExpiry();

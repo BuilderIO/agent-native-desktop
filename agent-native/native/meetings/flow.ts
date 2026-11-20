@@ -50,7 +50,10 @@ export function createMeetingFlow(options: {
     captureStartedAtUnixMs?: number;
   }) => void;
   onAudioLevels?: (levels: MeetingAudioLevels) => void;
+  onAudioActivity?: (recordingId: string) => void;
   onSilence?: (recordingId: string) => void;
+  onRemoteStop?: (recordingId: string) => void;
+  onUploadWarning?: (warning: boolean, error?: unknown) => void;
   onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
   onRecoveryNeeded?: () => void;
   /** One line per lifecycle decision, so a vanished widget always says why. */
@@ -260,6 +263,14 @@ export function createMeetingFlow(options: {
         async () => bound,
         sources,
         log,
+        {
+          onRemoteStop: () => {
+            if (owner !== run || run.abort.signal.aborted) return;
+            const current = run.recording.currentRecording?.();
+            if (current) options.onRemoteStop?.(current.clientRecordingId);
+          },
+          ...(options.onUploadWarning ? { onUploadWarning: options.onUploadWarning } : {}),
+        },
       );
       owner = run;
       if (options.onAudioLevels || options.onSilence) {
@@ -281,6 +292,7 @@ export function createMeetingFlow(options: {
             }
           },
           onLevels: (levels) => options.onAudioLevels?.(levels),
+          ...(options.onAudioActivity ? { onActivity: options.onAudioActivity } : {}),
           ...(options.onSilence ? { onSilence: options.onSilence } : {}),
           onClear: (recordingId) => {
             if (
@@ -388,6 +400,7 @@ export function createMeetingFlow(options: {
             },
           );
         }, IDENTITY_POLL_MS);
+        run.poll.unref();
       } catch (error) {
         await cleanup(run, error instanceof MeetingOwnerChangedError);
         throw error;

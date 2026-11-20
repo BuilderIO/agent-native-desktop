@@ -107,8 +107,36 @@ export function createMeetingHostFixture(args: readonly string[]) {
     },
     createDetectionHelper() {
       const helper = Object.assign(new NodeEvents.EventEmitter(), {
-        request: async (method: string, _params: Record<string, unknown>) => {
+        request: async (method: string, params: Record<string, unknown>) => {
           requests.push(method);
+          if (method === "meetings.detect.updateCalendar") {
+            const owner = typeof params.owner === "string" ? params.owner : undefined;
+            const leadMs =
+              typeof params.notificationLeadSeconds === "number"
+                ? params.notificationLeadSeconds * 1000
+                : 60_000;
+            const meetings = Array.isArray(params.meetings) ? params.meetings : [];
+            const now = Date.now();
+            for (const meeting of meetings) {
+              if (!meeting || typeof meeting !== "object") continue;
+              const start = Date.parse(String((meeting as Record<string, unknown>).scheduledStart));
+              const end = Date.parse(String((meeting as Record<string, unknown>).scheduledEnd));
+              if (
+                Number.isFinite(start) &&
+                Number.isFinite(end) &&
+                end > now &&
+                start - now <= leadMs
+              ) {
+                queueMicrotask(() => {
+                  helper.emit("meetings.detect.detected", {
+                    source: "calendar",
+                    ...(owner ? { owner } : {}),
+                    meeting,
+                  });
+                });
+              }
+            }
+          }
           return { started: true };
         },
         stop: async () => {
@@ -120,6 +148,12 @@ export function createMeetingHostFixture(args: readonly string[]) {
     },
     detect(event: Record<string, unknown>) {
       for (const helper of helpers) helper.emit("meetings.detect.detected", event);
+    },
+    end(event: Record<string, unknown>) {
+      for (const helper of helpers) helper.emit("meetings.detect.ended", event);
+    },
+    disconnect() {
+      for (const helper of helpers) helper.emit("disconnected");
     },
     detach(session: Electron.Session) {
       if (attached.delete(session.protocol)) session.protocol.unhandle("https");

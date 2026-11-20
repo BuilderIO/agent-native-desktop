@@ -18,15 +18,25 @@ const base = {
   pendingFinish: false,
   noticePhase: "started" as const,
 };
-for (const [title, label] of [
-  ["", "Start"],
-  ["QA test meeting", "Take notes"],
-]) {
-  NodeTest.test(`compact offer exposes native buttons with visible names: ${label}`, () => {
-    const html = renderMeetingSurface({ ...base, title });
+for (const [title, actionLabel, expectedLabel] of [
+  ["", "Take notes", "Start"],
+  ["QA test meeting", "Take notes", "Take notes"],
+  ["QA Zoom call", "Launch Zoom and take notes", "Launch Zoom and take notes"],
+] as const) {
+  NodeTest.test(`compact offer exposes native buttons with visible names: ${expectedLabel}`, () => {
+    const html = renderMeetingSurface({
+      ...base,
+      title,
+      links: [
+        ["start", actionLabel],
+        ["dismiss", "Not now"],
+      ],
+    });
     NodeAssert.match(
       html,
-      new RegExp(`<button[^>]*type="submit"[^>]*class="offer-start"[^>]*>${label}</button>`),
+      new RegExp(
+        `<button[^>]*type="submit"[^>]*class="offer-start"[^>]*>${expectedLabel}</button>`,
+      ),
     );
     NodeAssert.match(
       html,

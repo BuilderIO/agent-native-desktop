@@ -105,3 +105,26 @@ it("reinterprets saved beta-era app scopes through current catalog URLs without 
   expect(new Set(scopes.map(appSessionScope)).size).toBe(1);
   expect(writes).toBe(0);
 });
+
+it("keeps valid app bindings when another persisted scope references a retired profile", async () => {
+  const validScope = JSON.stringify(["existing-env", "meeting-profile"]);
+  const retiredScope = JSON.stringify(["existing-env", "retired-profile"]);
+  const bindings = await createAppSessionBindings(
+    {
+      load: async () => JSON.stringify({ version: 1, scopes: [validScope, retiredScope] }),
+      replace: async () => {},
+    },
+    (profile) => (profile === "meeting-profile" ? "https://meeting.example.invalid" : undefined),
+  );
+  expect(bindings.scope("https://meeting.example.invalid")).toBe(validScope);
+
+  await expect(
+    createAppSessionBindings(
+      {
+        load: async () => JSON.stringify({ version: 1, scopes: [retiredScope] }),
+        replace: async () => {},
+      },
+      () => undefined,
+    ),
+  ).rejects.toThrow();
+});
