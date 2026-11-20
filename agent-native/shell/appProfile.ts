@@ -306,6 +306,7 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
         ["clips", "Clips", "clips", "video"],
         ["slides", "Slides", "decks-2", "presentation"],
         ["team-chat", "Team Chat", "slack-2", "messages"],
+        ["dispatch", "Dispatch", "dispatch", "apps"],
       ] satisfies ReadonlyArray<readonly [string, string, string, string]>
     ).map(([appId, displayName, host, icon]) => ({
       appId,

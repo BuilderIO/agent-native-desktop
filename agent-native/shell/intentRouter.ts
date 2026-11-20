@@ -10,7 +10,8 @@ export type IntentAppId =
   | "voice"
   | "clips"
   | "crm"
-  | "team-chat";
+  | "team-chat"
+  | "dispatch";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -52,6 +53,10 @@ function calendarDate(text: string, now: Date): Date | null {
   return date;
 }
 
+/** Asks about the workspace's apps themselves, which Dispatch lists; "my apps script" is not that. */
+const WORKSPACE_APPS =
+  /\b(?:(?:my|the|all|installed|workspace) apps\b(?! scripts?)|(?:what|which) apps (?:do i have|are installed|are available))/;
+
 /**
  * Words that name one app's objects. A message naming objects of two apps is ambiguous, so it opens
  * nothing; apps without a pane here still count, because opening the other app would be wrong.
@@ -71,6 +76,7 @@ const APP_MARKERS: ReadonlyArray<readonly [string, RegExp]> = [
   ["clips", /\b(?:clips?|recordings?)\b/],
   ["crm", /\b(?:crm|companies|deals?|pipeline)\b/],
   ["team-chat", /\b(?:team chat|channels?|direct messages?|dms?)\b/],
+  ["dispatch", WORKSPACE_APPS],
   ["social", /\b(?:tweets?|x thread|x posts?|linkedin posts?|posts)\b/],
   ["design", /\b(?:landing page|mockups?|wireframes?|prototypes?)\b/],
   ["insights", /\binsights?\b/],
@@ -197,6 +203,7 @@ function routeText(text: string, now: Date, currentApp?: string | null): AppInte
   if (/\b(?:crm|companies|deals?|pipeline)\b/.test(text)) return intent("crm", "home", "/");
   if (/\b(?:team chat|channels?|direct messages?|dms?)\b/.test(text))
     return intent("team-chat", "home", "/home");
+  if (WORKSPACE_APPS.test(text)) return intent("dispatch", "apps", "/apps");
 
   const mail =
     /\b(?:e-?mails?|inbox|in box|mail|gmail|compose|reply)\b/.test(text) ||

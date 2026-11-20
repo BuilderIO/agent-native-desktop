@@ -98,12 +98,18 @@ describe("classifyAppIntent", () => {
     ["check my direct messages", "team-chat", "home", "/home"],
     ["show the engineering channel", "team-chat", "home", "/home"],
     ["check my dms", "team-chat", "home", "/home"],
+    ["show my apps", "dispatch", "apps", "/apps"],
+    ["what apps do I have", "dispatch", "apps", "/apps"],
+    ["list the apps in this workspace", "dispatch", "apps", "/apps"],
   ])("%s → %s/%s", (message, appId, view, deepLink) => {
     expect(classifyAppIntent(message, now)).toEqual({ appId, view, deepLink });
   });
 
   it.each([
     "hello",
+    "write my apps script",
+    "which apps use the mail api",
+    "what apps should I build",
     "what is 2 + 2?",
     "tell me a joke",
     "explain photosynthesis",
