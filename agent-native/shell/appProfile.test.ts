@@ -3,6 +3,7 @@ import {
   appNavigationAllowed,
   appSessionProfileId,
   parseDispatchCatalog,
+  withDispatchPane,
   desktopWorkspaces,
   setDesktopCatalog,
 } from "./appProfile";
@@ -470,4 +471,15 @@ describe("Dispatch catalog", () => {
       ["forms", "forms-2"],
     ]);
   });
+});
+
+it("adds the Dispatch pane to the shell without changing the catalog", () => {
+  const withPane = withDispatchPane(DESKTOP_WORKSPACES);
+  expect(withPane[0]?.apps.at(-1)).toMatchObject({
+    appId: "dispatch",
+    catalogId: "dispatch",
+    startPath: "/dispatch",
+  });
+  expect(DESKTOP_WORKSPACES[0]?.apps.some((app) => app.catalogId === "dispatch")).toBe(false);
+  expect(withDispatchPane(withPane)[0]?.apps).toHaveLength(withPane[0]!.apps.length);
 });

@@ -1,7 +1,7 @@
 // @effect-diagnostics globalDate:off - Explicit app routes use a fixed date to select only the app.
 import type { AppIntentRouteResult } from "@t3tools/contracts";
 
-import { classifyAppIntent, isAppsListRequest, keepsWorkspaceAppContext } from "./intentRouter";
+import { classifyAppIntent, keepsWorkspaceAppContext } from "./intentRouter";
 
 export interface AppRouteRequest {
   readonly message: string;
@@ -73,10 +73,9 @@ export function planRouteResult(
 
 /**
  * Only explicit destinations override Dispatch; follow-ups keep the pane until the agent acts.
- * The app list belongs to no app.
+ * The app list is Dispatch's own pane.
  */
 function localRoute(request: AppRouteRequest): string | null {
-  if (isAppsListRequest(request.message)) return "none";
   const intent = classifyAppIntent(request.message, new Date(0), request.openApp);
   if (intent) return intent.appId;
   return keepsWorkspaceAppContext(request.message, request.openApp)

@@ -360,6 +360,24 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   },
 ];
 
+/**
+ * Dispatch never lists itself, but "show my apps" opens its /apps pane, so the shell adds it to the
+ * panes it can open. The agent's installed-app list stays Dispatch's own answer.
+ */
+export function withDispatchPane(
+  workspaces: ReadonlyArray<WorkspaceDescriptor>,
+): ReadonlyArray<WorkspaceDescriptor> {
+  return workspaces.map((workspace) =>
+    workspace.workspaceId !== LABS_WORKSPACE_ID ||
+    workspace.apps.some((app) => app.catalogId === "dispatch")
+      ? workspace
+      : {
+          ...workspace,
+          apps: [...workspace.apps, labsApp("dispatch", "dispatch", "Dispatch", "apps")],
+        },
+  );
+}
+
 const CATALOG_ID = /^[a-z0-9][a-z0-9-]{0,19}$/;
 
 /**

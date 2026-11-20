@@ -4,6 +4,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   desktopWorkspaces,
   parseDispatchCatalog,
+  withDispatchPane,
   resolveWorkspaceApps,
   setDesktopCatalog,
   setDesktopLabsAppsEnabled,
@@ -32,7 +33,7 @@ function readCachedCatalog(): WorkspaceDescriptor | null {
 
 setDesktopCatalog(readCachedCatalog());
 const labsEntries = () =>
-  resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  resolveWorkspaceApps(withDispatchPane(desktopWorkspaces()), DESKTOP_ORIGIN_ALLOWLIST).entries;
 let defaults = labsEntries();
 let localEntries: readonly ShellAppEntry[] = [];
 let baseEntries: readonly ShellAppEntry[] = defaults;
