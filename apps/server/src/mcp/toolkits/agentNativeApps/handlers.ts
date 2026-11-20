@@ -385,6 +385,32 @@ const paneShows = (
   }
 };
 
+/** Apps whose writes leave the user's current view alone unless the caller asked to open the result. */
+const KEEP_VIEW_APPS: ReadonlySet<string> = new Set(["mail", "tasks", "calendar"]);
+
+/** A written object counts as visible when the current screen names its title or id. */
+const paneNamesObject = (
+  pane: WorkspaceAppPaneResult,
+  id: string | undefined,
+  expectedFields: Readonly<Record<string, string>> | undefined,
+): boolean => {
+  if ("status" in pane) return false;
+  const screen = pane.screen.toLowerCase();
+  const label = expectedFields?.title ?? expectedFields?.subject ?? expectedFields?.name;
+  return (
+    (label !== undefined && screen.includes(label.toLowerCase())) ||
+    (id !== undefined && (screen.includes(id.toLowerCase()) || pane.url.includes(id)))
+  );
+};
+
+/** The same calendar view mode (day, week, month) as the current page, on the written event's date. */
+const calendarPathInViewMode = (currentUrl: string, startAt: unknown): string | undefined => {
+  const mode = new URL(currentUrl).pathname.match(/\/(day|week|month)\//)?.[1];
+  const day = typeof startAt === "string" ? startAt.match(/^(\d{4})-(\d{2})-(\d{2})T/) : null;
+  if (!mode || !day) return undefined;
+  return mode === "month" ? `/month/${day[1]}/${day[2]}` : `/${mode}/${day[1]}/${day[2]}/${day[3]}`;
+};
+
 const parseJson = (text: string): unknown => {
   try {
     return JSON.parse(text);
@@ -1007,6 +1033,26 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               : yield* openInPane(state.entry, path);
           }
           if (isWrite && writeRemovesObject(tool, args ?? {})) return yield* notifyWrite(true);
+          // A write shows its result only where the user can already see it: a visible object just
+          // refreshes in place, and one off screen opens in the view mode the pane is already in.
+          if (
+            isWrite &&
+            show === undefined &&
+            KEEP_VIEW_APPS.has(state.entry.app) &&
+            tool !== "manage-gmail-draft"
+          ) {
+            const refreshed = yield* notifyWrite(true, id);
+            if (refreshed === undefined || "status" in refreshed) {
+              // No mounted pane: fall through and bring the app forward as before.
+            } else {
+              if (paneNamesObject(refreshed, id, expectedFields) || state.entry.app !== "calendar")
+                return refreshed;
+              const path = calendarPathInViewMode(refreshed.url, args?.startAt);
+              return path === undefined || paneOnPage(state.entry, path, refreshed)
+                ? refreshed
+                : yield* showWrite(path, false);
+            }
+          }
           if (
             isWrite &&
             id &&

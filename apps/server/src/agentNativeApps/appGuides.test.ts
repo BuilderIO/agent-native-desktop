@@ -48,6 +48,10 @@ describe("workspace app guides", () => {
     expect(context.text).toContain('app_open {navigate:{threadId,compose:"reply",body}}');
     expect(context.text).toContain("keep unsaved;never create-issue");
     expect(context.text).toContain("chat one line");
+    // Reads and writes keep the user's view; a thread or issue opens only on request.
+    expect(context.text).toContain("Never flip /thread/<id> to read");
+    expect(context.text).toContain("Keep list;open only if asked.");
+    expect(context.text).not.toContain("Show:navigate else /issue");
     expect(context.deliveredTools).toEqual([
       {
         app: "mail",

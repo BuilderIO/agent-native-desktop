@@ -6,7 +6,7 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: list-mail-for-chat {folder:"inbox"} newest first;no split. navigate {threadId};search /search/<q>.
+    text: `mail: list-mail-for-chat {folder:"inbox"} newest first;no split. Never flip /thread/<id> to read; navigate {threadId} if asked; search /search/<q>.
 Reply:app_open {navigate:{threadId,compose:"reply",body}};unsent;chat one line.
 manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}.
 Send only if asked+approved;denial keeps draft open.`,
@@ -23,7 +23,7 @@ Send only if asked+approved;denial keeps draft open.`,
   },
   tasks: {
     text: `tasks: todo:/my-issues;inbox:/inbox;reviews:/reviews. Create:create-issue {teamId,title,assigneeId:currentMemberId}. Draft:app_open {path:"/my-issues",click:"New issue"};click/type "Issue title","Add description…";keep unsaved;never create-issue. Ids:list-workspace-data {};no guesses/other assignees.
-update-issue {issueId,title?|description?|priority?|status?}. High=2;status in_progress|done. this/it:last id. Show:navigate else /issue/<id>.
+update-issue {issueId,title?|description?|priority?|status?}. High=2;status in_progress|done. this/it:last id. Keep list;open only if asked.
 `,
     tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
   },
@@ -64,20 +64,20 @@ export function buildAppGuideContext(
     );
   if (apps.some(({ app }) => app === "meeting-notes"))
     sections.push(
-      "meeting-notes:todos/follow-ups:list-meeting-action-items;/action-items. Named folder (even Customer calls):list-meeting-lists {search:title};match title;get-meeting-list {id};/list/<id>. /view/customer-calls is an overview, not a folder;never guess ids. If redirected,report it.",
+      "meeting-notes:todos/follow-ups:list-meeting-action-items;/action-items. Named folder (even Customer calls):list-meeting-lists {search:title};match title;get-meeting-list {id};/list/<id>. /view/customer-calls is an overview, not a folder.",
     );
   if (apps.some(({ app }) => app === "automations")) sections.push("automations:/overview.");
   if (apps.some(({ app }) => app === "crm"))
     sections.push("crm:my tasks/to-dos:list-tasks;/tasks.");
   if (apps.some(({ app }) => app === "clips"))
     sections.push(
-      "clips:voice notes=list-dictations;/dictate;stay in Clips unless Voice is named. Past:list-meetings {view:past};get-meeting {id};/meetings/<id>. Library redirect means Meetings lab disabled;report gate. Player:get-recording-player-data {recordingId};/r/<id>?panel=transcript (never /recording/<id>).",
+      "clips:voice notes=list-dictations;/dictate;stay in Clips unless Voice is named. Past:list-meetings {view:past};get-meeting {id};/meetings/<id>. Library redirect means Meetings lab disabled;report gate. Player:get-recording-player-data {recordingId};/r/<id>?panel=transcript.",
     );
   if (apps.some(({ app }) => app === "brain"))
     sections.push("brain:indexing=get-indexing-overview;/admin/indexing-status, not /app.");
   if (apps.some(({ app }) => app === "product-analytics"))
     sections.push(
-      "product-analytics:saved insights=list-insights;/insights?tab=all (saved list;bare /insights is overview);CRM Reports has no insights.",
+      "product-analytics:saved insights=list-insights;/insights?tab=all (saved list;bare /insights is overview).",
     );
   const identities: string[] = [];
   for (const { app, context } of apps) {

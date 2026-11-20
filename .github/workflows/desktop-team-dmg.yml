@@ -99,6 +99,29 @@ jobs:
             exit 1
           fi
 
+      # A past conflict resolution kept team-dmg's side of the agent guidance and dropped main's
+      # keep-the-view rules. The runtime instructions must equal main; the app guides may carry
+      # team-only apps, so they are held to the one line that flipped the user's view.
+      - name: Keep main's agent guidance
+        if: ${{ !inputs.background_proof }}
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
+          git -c "http.extraheader=$header" fetch --no-tags --depth=1 origin main
+          if ! git diff --quiet FETCH_HEAD -- packages/provider-core/src/server/runtimeInstructions.ts; then
+            echo "::error file=packages/provider-core/src/server/runtimeInstructions.ts::runtimeInstructions.ts differs from main. A merge of main into team-dmg must not drop main's agent guidance; restore main's version."
+            git diff FETCH_HEAD --stat -- packages/provider-core/src/server/runtimeInstructions.ts
+            exit 1
+          fi
+          if grep -q "Show:navigate else /issue" apps/server/src/agentNativeApps/appGuides.ts; then
+            echo "::error file=apps/server/src/agentNativeApps/appGuides.ts::appGuides.ts tells the agent to open /issue/<id> after every Tasks write. Tasks and Mail keep the user's view; restore main's keep-view guidance."
+            exit 1
+          fi
+
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
