@@ -38,7 +38,7 @@ it("does not return a cached screen while the pane is fetching fresh data", asyn
     content = "Six tasks including the newly assigned task".repeat(3);
     requests.pending = 0;
     guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
-    await vi.advanceTimersByTimeAsync(80);
+    await vi.advanceTimersByTimeAsync(150);
     await pending;
     expect(finished).toBe(true);
   } finally {
@@ -54,7 +54,7 @@ it("releases pending pane reads when a request fails", async () => {
   });
   const guestWindow = Object.assign(new EventTarget(), {
     fetch: vi.fn((_input: RequestInfo | URL) => response),
-    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+    __agentNativePaneRequests: undefined as { pending: number; revision: number } | undefined,
   });
   vi.stubGlobal("window", guestWindow);
   vi.stubGlobal("location", { href: "https://example.invalid/tasks/my-issues" });
@@ -66,6 +66,12 @@ it("releases pending pane reads when a request fails", async () => {
     reject(new Error("offline"));
     await failure;
     expect(guestWindow.__agentNativePaneRequests?.pending).toBe(0);
+    for (const type of ["input", "change", "popstate", "agent-native:tool-done"])
+      guestWindow.dispatchEvent(new Event(type));
+    expect(guestWindow.__agentNativePaneRequests?.revision).toBe(4);
+    trackWorkspaceAppRequests("https://example.invalid/tasks");
+    guestWindow.dispatchEvent(new Event("input"));
+    expect(guestWindow.__agentNativePaneRequests?.revision).toBe(5);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -99,14 +105,95 @@ it("bounds background request waiting without waiting for the rendering deadline
     })).then(() => {
       finished = true;
     });
-    await vi.advanceTimersByTimeAsync(400);
+    await vi.advanceTimersByTimeAsync(1400);
     expect(finished).toBe(false);
     // Repeated polling must not restart the background request allowance.
     guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
-    await vi.advanceTimersByTimeAsync(180);
+    await vi.advanceTimersByTimeAsync(260);
     expect(finished).toBe(true);
     await pending;
     expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("counts batched action reads but not polls as pending pane reads", async () => {
+  const guestWindow = Object.assign(new EventTarget(), {
+    fetch: vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>(() => {}),
+    ),
+    __agentNativePaneRequests: undefined as { pending: number; revision: number } | undefined,
+  });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("location", { href: "https://example.invalid/calendar-2/day" });
+  try {
+    trackWorkspaceAppRequests("https://example.invalid/calendar-2");
+    void guestWindow.fetch("https://example.invalid/calendar-2/_agent-native/poll?since=1");
+    void guestWindow.fetch(
+      "https://example.invalid/calendar-2/_agent-native/actions/manage-event",
+      { method: "POST" },
+    );
+    expect(guestWindow.__agentNativePaneRequests?.pending).toBe(0);
+    void guestWindow.fetch(
+      "https://example.invalid/calendar-2/_agent-native/actions/get-actions-batch",
+      { method: "POST" },
+    );
+    expect(guestWindow.__agentNativePaneRequests?.pending).toBe(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("waits for a view the app shows itself until its rows replace the loading markers", async () => {
+  vi.useFakeTimers();
+  const guestWindow = Object.assign(new EventTarget(), {
+    __agentNativePaneRequests: { pending: 0 },
+  });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("document", { documentElement: {} });
+  let onMutation = () => {};
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      constructor(callback: () => void) {
+        onMutation = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    let finished = false;
+    let busy = true;
+    const shell = "Wed 18 All-day 1 AM 2 3 4 5 6 7 8 9 10 11 12 PM";
+    let screen = shell;
+    const pending = waitForWorkspaceAppScreen(
+      () => ({
+        url: "https://example.invalid/calendar-2/day/2026/11/18",
+        title: "Calendar",
+        screen,
+        contentKey: screen,
+        busy,
+        pendingRequests: 0,
+        signIn: false,
+        conversationUnavailable: false,
+        truncated: false,
+      }),
+      "Tue 17 previous day",
+      3000,
+    ).then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(finished).toBe(false);
+    busy = false;
+    screen = `${shell} QA PTO fixture B`;
+    onMutation();
+    await vi.advanceTimersByTimeAsync(150);
+    await pending;
+    expect(finished).toBe(true);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -120,7 +207,7 @@ it("does not count application-state writes as pending pane reads", async () => 
   });
   const guestWindow = Object.assign(new EventTarget(), {
     fetch: vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => response),
-    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+    __agentNativePaneRequests: undefined as { pending: number; revision: number } | undefined,
   });
   vi.stubGlobal("window", guestWindow);
   vi.stubGlobal("location", { href: "https://example.invalid/calendar" });
@@ -181,3 +268,172 @@ it.each(["loading", "unchanged"])("keeps the rendering deadline for a %s screen"
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["search", "composer"])(
+  "settles a typed %s without applying search debounce to a composer",
+  async (field) => {
+    vi.useFakeTimers();
+    const requests = { pending: 0 };
+    const guestWindow = Object.assign(new EventTarget(), { __agentNativePaneRequests: requests });
+    vi.stubGlobal("window", guestWindow);
+    vi.stubGlobal("document", {
+      documentElement: {},
+      activeElement: { matches: () => field === "composer" },
+    });
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    try {
+      let content = "Search your workspace: revenue | No results found".repeat(2);
+      const screen = () => ({
+        url: "https://example.invalid/analytics/home",
+        title: "Home",
+        screen: content,
+        contentKey: content,
+        busy: false,
+        pendingRequests: requests.pending,
+        signIn: false,
+        conversationUnavailable: false,
+        truncated: false,
+      });
+      let read = "";
+      const pending = waitForWorkspaceAppScreen(screen, undefined, 2500, 700).then(() => {
+        read = screen().screen;
+      });
+      if (field === "composer") {
+        await vi.advanceTimersByTimeAsync(150);
+        expect(read).toBe(content);
+        await pending;
+        expect(vi.getTimerCount()).toBe(0);
+        return;
+      }
+      await vi.advanceTimersByTimeAsync(300);
+      requests.pending = 1;
+      guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+      await vi.advanceTimersByTimeAsync(200);
+      content = "Search your workspace: revenue | QA monthly revenue trend | Revenue overview";
+      requests.pending = 0;
+      guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+      await vi.advanceTimersByTimeAsync(700);
+      await pending;
+      expect(read).toContain("Revenue overview");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each([false, true])(
+  "keeps background metadata from delaying a rendered write (clock-only: %s)",
+  async (clockOnly) => {
+    vi.useFakeTimers();
+    const guestWindow = Object.assign(new EventTarget(), {
+      __agentNativePaneRequests: { pending: 1 },
+    });
+    vi.stubGlobal("window", guestWindow);
+    vi.stubGlobal("document", { documentElement: {} });
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const previous = "Properties Status Backlog\nthis minute\n".repeat(4);
+      const current = clockOnly
+        ? previous.replaceAll("this minute", "1m ago")
+        : previous.replaceAll("Backlog", "Done");
+      let finished = false;
+      const pending = waitForWorkspaceAppScreen(
+        () => ({ screen: current, contentKey: current, busy: false }),
+        previous,
+        3000,
+        150,
+        true,
+      ).then(() => {
+        finished = true;
+      });
+      await vi.advanceTimersByTimeAsync(150);
+      expect(finished).toBe(!clockOnly);
+      await vi.runAllTimersAsync();
+      await pending;
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each(["delayed", "already rendered", "never rendered"])(
+  "waits for the written field despite earlier mutations (render: %s)",
+  async (render) => {
+    vi.useFakeTimers();
+    const requests = { pending: 1 };
+    const guestWindow = Object.assign(new EventTarget(), { __agentNativePaneRequests: requests });
+    vi.stubGlobal("window", guestWindow);
+    vi.stubGlobal("document", { documentElement: {} });
+    let onMutation = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(callback: () => void) {
+          onMutation = callback;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const previous = `Issue title: QA review\nStatus: ${render === "already rendered" ? "Done" : "Backlog"}\nActivity: Created this minute`;
+      let content = previous;
+      let writePending = render !== "already rendered";
+      let finished = false;
+      let settled: boolean | undefined;
+      const pending = waitForWorkspaceAppScreen(
+        () => ({ screen: content, contentKey: content, busy: false, writePending }),
+        previous,
+        3000,
+        150,
+        true,
+      ).then((ready) => {
+        settled = ready;
+        finished = true;
+      });
+      if (render === "already rendered") {
+        await vi.advanceTimersByTimeAsync(150);
+      } else {
+        content = previous.replace("Created this minute", "Updated 1m ago");
+        onMutation();
+        requests.pending = 0;
+        guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+        await vi.advanceTimersByTimeAsync(1700);
+        expect(finished).toBe(false);
+        if (render === "delayed") {
+          content = content.replace("Backlog", "Done");
+          writePending = false;
+          onMutation();
+          await vi.advanceTimersByTimeAsync(150);
+        } else {
+          await vi.advanceTimersByTimeAsync(1299);
+          expect(finished).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+        }
+      }
+      await pending;
+      expect(finished).toBe(true);
+      expect(settled).toBe(render !== "never rendered");
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);

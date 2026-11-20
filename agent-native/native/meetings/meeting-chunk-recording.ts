@@ -43,6 +43,14 @@ function retryPause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function recoveryRetryable(error: unknown): boolean {
+  return (
+    error instanceof TypeError ||
+    (error instanceof Error && error.name === "TimeoutError") ||
+    (error instanceof ChunkUploadError && error.retryable)
+  );
+}
+
 function captureRecordingDirectory(userData: string, appId: string, recordingId: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(recordingId))
     throw new Error("Invalid recording ID");
@@ -133,6 +141,8 @@ export class MeetingChunkRecording {
   private readonly captureSystem: boolean;
   private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
   private readonly log: (line: string) => void;
+  private readonly onRemoteStop: (() => void) | undefined;
+  private readonly onUploadWarning: ((warning: boolean, error?: unknown) => void) | undefined;
   constructor(
     router: CaptureRouter,
     context: () => Context | null,
@@ -145,6 +155,10 @@ export class MeetingChunkRecording {
     bindSession?: (context: Context) => Promise<BoundCaptureSession>,
     sources: { systemAudio: boolean } = { systemAudio: true },
     log: (line: string) => void = () => {},
+    callbacks?: {
+      onRemoteStop?: () => void;
+      onUploadWarning?: (warning: boolean, error?: unknown) => void;
+    },
   ) {
     if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
     this.captureSystem = sources.systemAudio;
@@ -156,6 +170,8 @@ export class MeetingChunkRecording {
     this.terminateCapture = terminateCapture;
     this.bindSession = bindSession;
     this.log = log;
+    this.onRemoteStop = callbacks?.onRemoteStop;
+    this.onUploadWarning = callbacks?.onUploadWarning;
   }
 
   private validate(context: Owned): void {
@@ -343,10 +359,12 @@ export class MeetingChunkRecording {
       active.worker = work;
       void work.then(
         () => {
-          if (active.failures > 0)
+          if (active.failures > 0) {
             this.log(
               `meetings: the audio upload recovered after ${active.failures} failed attempts`,
             );
+            this.onUploadWarning?.(false);
+          }
           active.failures = 0;
           if (active.worker === work) active.worker = null;
           this.schedule(active, 1000);
@@ -359,9 +377,19 @@ export class MeetingChunkRecording {
           // A retryable failure used to reach the widget on the first failed cycle, which put the dock into
           // its terminal error state: the meter stopped, the live note was dropped and the `!` badge
           // appeared - the "bars stop, then static dots, then !" report. The recording was never dead;
-          // it was retrying. Report only once the failure is sustained, and log every cycle.
-          if (uploadFailureOutcome(active.failures, fatal) === "report") this.report(error);
-          else
+          // it was retrying. Warn once the failure is sustained, keep capturing, and log every cycle.
+          if (uploadFailureOutcome(active.failures, fatal) === "report") {
+            if (!fatal && this.onUploadWarning) {
+              this.log(
+                `meetings: the audio upload is still failing (attempt ${active.failures}); keeping recording alive and retrying: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+              );
+              this.onUploadWarning(true, error);
+            } else {
+              this.report(error);
+            }
+          } else
             this.log(
               `meetings: the audio upload failed (attempt ${active.failures}); retrying: ${
                 error instanceof Error ? error.message : String(error)
@@ -446,7 +474,9 @@ export class MeetingChunkRecording {
       redirect: "error",
       headers: { "X-Agent-Native-CSRF": "1" },
       body,
-      signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
+      // Synchronous chunk transcription on the server allows up to 180s; a 30s client timeout
+      // aborted slow 60s chunks mid-transcription and tripped the server's 409 in-progress lease.
+      signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(180_000)]),
     });
     if (!response.ok) {
       let message = `Meeting chunk upload failed (${response.status})`;
@@ -465,13 +495,24 @@ export class MeetingChunkRecording {
         typeof data.error === "object"
           ? data.error
           : data;
-      if (
-        detail &&
-        typeof detail === "object" &&
-        "code" in detail &&
-        typeof detail.code === "string"
-      )
-        message += `: ${detail.code}`;
+      const errorCode =
+        detail && typeof detail === "object" && "code" in detail && typeof detail.code === "string"
+          ? detail.code
+          : detail &&
+              typeof detail === "object" &&
+              "errorCode" in detail &&
+              typeof detail.errorCode === "string"
+            ? detail.errorCode
+            : undefined;
+      if (response.status === 409 && errorCode === "recording_stopped") {
+        // The server already recorded this post-stop chunk as completed so finish() balances counts.
+        this.log(`capture: server requested stop on ${chunk.track}#${chunk.seq}; stopping capture`);
+        this.validate(active.context);
+        await active.store.uploaded(chunk);
+        this.onRemoteStop?.();
+        return;
+      }
+      if (errorCode) message += `: ${errorCode}`;
       if (
         detail &&
         typeof detail === "object" &&
@@ -480,12 +521,17 @@ export class MeetingChunkRecording {
       )
         message += `: ${detail.message}`;
       const retryable =
-        detail &&
+        (response.status === 409 && errorCode === "recording_in_progress") ||
+        response.status === 401 ||
+        (detail &&
         typeof detail === "object" &&
         "retryable" in detail &&
         typeof detail.retryable === "boolean"
           ? detail.retryable
-          : response.status === 408 || response.status === 429 || response.status >= 500;
+          : response.status === 403 ||
+            response.status === 408 ||
+            response.status === 429 ||
+            response.status >= 500);
       throw new ChunkUploadError(message, retryable, response.status);
     }
     await response.arrayBuffer();
@@ -515,7 +561,7 @@ export class MeetingChunkRecording {
           clientRecordingId: active.store.manifest.id,
           chunkCounts,
         }),
-        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
+        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(60_000)]),
       },
     );
     if (!response.ok)
@@ -704,12 +750,7 @@ export class MeetingChunkRecording {
         this.recoveryFailures = 0;
       },
       (error: unknown) => {
-        if (
-          this.epoch === epoch &&
-          (error instanceof TypeError ||
-            (error instanceof Error && error.name === "TimeoutError") ||
-            (error instanceof ChunkUploadError && error.retryable))
-        ) {
+        if (this.epoch === epoch && recoveryRetryable(error)) {
           this.recoveryTimer = setTimeout(
             () => {
               this.recoveryTimer = null;
@@ -742,57 +783,71 @@ export class MeetingChunkRecording {
       if (!entry.isDirectory()) continue;
       if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
       this.validate(context);
-      const directory = captureRecordingDirectory(this.userData, context.app.id, entry.name);
-      const store = await MeetingChunkStore.load(directory);
-      await MeetingChunkStore.waitForLease(directory, () => {
-        if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+      try {
+        await this.recoverJournal(context, epoch, entry.name);
+      } catch (error) {
+        if (this.epoch !== epoch || recoveryRetryable(error)) throw error;
         this.validate(context);
-      });
+        // A journal that can never be recovered stays on disk; it must not block every later recording.
+        this.log(
+          `capture: an earlier recording could not be recovered; keeping it on disk: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+  }
+
+  private async recoverJournal(context: Context, epoch: number, name: string): Promise<void> {
+    const directory = captureRecordingDirectory(this.userData, context.app.id, name);
+    const store = await MeetingChunkStore.load(directory);
+    await MeetingChunkStore.waitForLease(directory, () => {
       if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
       this.validate(context);
-      if (store.manifest.appId !== context.app.id)
-        throw new Error("Invalid meeting recording owner");
-      if (store.manifest.scope !== context.scope) continue;
-      if (!meetingJournalMatchesApp(store.manifest.baseUrl, context.baseUrl))
-        throw new Error("Meeting recording server changed");
-      const owned: Owned = { ...context };
-      if (this.bindSession) owned.session = await this.bindSession(context);
-      if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
-      this.validate(owned);
-      const active: Active = {
-        context: owned,
-        store,
-        abort: new AbortController(),
-        running: false,
-        finalized: true,
-        worker: null,
-        timer: null,
-        failures: 0,
-        fatal: null,
-      };
-      this.active = active;
-      const work = (async () => {
-        await store.discover(true);
-        if (!store.manifest.finalized) store.manifest.interrupted = true;
-        store.manifest.finalized = true;
-        await store.save();
-        try {
-          await this.uploadPending(active);
-        } catch (error) {
-          // Recovery is where a failed recording is retried after a relaunch; if it fails again the log
-          // must say so, never a silent done.
-          this.logPending(active, "recovery failed");
-          throw error;
-        }
-        this.logPending(active, "recovery");
-        await this.finish(active);
-      })();
-      active.worker = work;
+    });
+    if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+    this.validate(context);
+    if (store.manifest.appId !== context.app.id) throw new Error("Invalid meeting recording owner");
+    if (store.manifest.scope !== context.scope) return;
+    if (!meetingJournalMatchesApp(store.manifest.baseUrl, context.baseUrl))
+      throw new Error("Meeting recording server changed");
+    const owned: Owned = { ...context };
+    if (this.bindSession) owned.session = await this.bindSession(context);
+    if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+    this.validate(owned);
+    const active: Active = {
+      context: owned,
+      store,
+      abort: new AbortController(),
+      running: false,
+      finalized: true,
+      worker: null,
+      timer: null,
+      failures: 0,
+      fatal: null,
+    };
+    this.active = active;
+    const work = (async () => {
+      await store.discover(true);
+      if (!store.manifest.finalized) store.manifest.interrupted = true;
+      store.manifest.finalized = true;
+      await store.save();
       try {
-        await work;
-      } finally {
-        if (this.active === active) this.active = null;
+        await this.uploadPending(active);
+      } catch (error) {
+        // Recovery is where a failed recording is retried after a relaunch; if it fails again the log
+        // must say so, never a silent done.
+        this.logPending(active, "recovery failed");
+        throw error;
       }
+      this.logPending(active, "recovery");
+      await this.finish(active);
+    })();
+    active.worker = work;
+    try {
+      await work;
+    } finally {
+      if (this.active === active) this.active = null;
     }
   }
 }

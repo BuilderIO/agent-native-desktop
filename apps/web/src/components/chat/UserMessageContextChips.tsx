@@ -9,6 +9,13 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { COMPOSER_CONTEXT_KINDS } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { use, type ReactNode } from "react";
+import {
+  AppIcon,
+  openWorkspaceApp,
+  reportWorkspaceAppError,
+  showWorkspaceAppBesideChat,
+  useWorkspaceAppEntries,
+} from "@agent-native/shell";
 import { FileDiff } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import {
@@ -23,7 +30,7 @@ import {
   resolveFileDiffPath,
 } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
-import { APP_VIEW_CONTEXT_KIND } from "../../lib/appViewContext";
+import { APP_VIEW_CONTEXT_KIND, resolveAppViewChipTarget } from "../../lib/appViewContext";
 import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
@@ -288,6 +295,55 @@ interface UserMessageContextRenderContext {
   onExpandImage: (image: ChatImageAttachment) => void;
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
+  rawRecord: unknown;
+}
+
+function UserMessageAppViewChip(props: UserMessageContextRenderContext) {
+  const entries = useWorkspaceAppEntries();
+  const target = resolveAppViewChipTarget(props.rawRecord, props.reference.label, entries);
+  const label = props.reference.label;
+  if (!target) {
+    return (
+      <ContextChipShell
+        icon={<AppWindowIcon />}
+        label={label}
+        aria-label={`App, ${label}`}
+        data-markdown-copy={props.copyMarkdown}
+        tooltip="The agent was shown what you had open in this app."
+      />
+    );
+  }
+  const { entry, url } = target;
+  const open = async () => {
+    try {
+      // A page the app no longer accepts falls back to the app's home.
+      if (!(await showWorkspaceAppBesideChat(entry, url))) await openWorkspaceApp(entry, "panel");
+    } catch (cause) {
+      reportWorkspaceAppError(
+        cause instanceof Error && cause.message.length > 0
+          ? cause.message
+          : `Could not open ${entry.displayName}.`,
+      );
+    }
+  };
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <ContextChip
+            render={<button type="button" />}
+            aria-label={`Open ${entry.displayName}`}
+            data-markdown-copy={props.copyMarkdown}
+            onClick={() => void open()}
+          >
+            <AppIcon entry={entry} />
+            <ContextChipLabel>{label}</ContextChipLabel>
+          </ContextChip>
+        }
+      />
+      <TooltipPopup side="top">Open {entry.displayName}</TooltipPopup>
+    </Tooltip>
+  );
 }
 
 function UnavailableUserMessageContextChip(props: UserMessageContextRenderContext) {
@@ -536,13 +592,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
   ],
   fallback: (kind, _record, context) =>
     kind === APP_VIEW_CONTEXT_KIND ? (
-      <ContextChipShell
-        icon={<AppWindowIcon />}
-        label={context.reference.label}
-        aria-label={`App, ${context.reference.label}`}
-        data-markdown-copy={context.copyMarkdown}
-        tooltip="The agent was shown what you had open in this app."
-      />
+      <UserMessageAppViewChip {...context} />
     ) : (
       <UnavailableUserMessageContextChip {...context} />
     ),
@@ -551,6 +601,8 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
 export function UserMessageContextReferenceChip(props: {
   reference: ChatMarkdownContextReference;
   record: KnownComposerContextRecord | undefined;
+  /** The stored record whatever its kind, for kinds this client has no typed record for. */
+  rawRecord?: unknown;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
   onExpandImage: (image: ChatImageAttachment) => void;
@@ -573,6 +625,7 @@ export function UserMessageContextReferenceChip(props: {
     onExpandImage: props.onExpandImage,
     onExpandVideo: props.onExpandVideo,
     onOpenFile: props.onOpenFile,
+    rawRecord: props.rawRecord,
   });
 }
 

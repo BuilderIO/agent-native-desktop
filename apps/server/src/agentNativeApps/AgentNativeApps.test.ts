@@ -1,12 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ServerSettingsError, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsError, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import * as Stream from "effect/Stream";
+import * as Queue from "effect/Queue";
 import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -31,7 +33,12 @@ const caller = {
 };
 const args = { operation: { type: "invite", attendees: ["a@example.com"], eventId: "event" } };
 const testLayer = Layer.merge(AgentNativeApps.layer, AppActionApprovalState.layer).pipe(
-  Layer.provide(Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone })),
+  Layer.provide(
+    Layer.mock(ServerSecretStore.ServerSecretStore)({
+      get: () => Effect.succeedNone,
+      set: () => Effect.void,
+    }),
+  ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const response = (result: unknown) =>
@@ -39,6 +46,97 @@ const response = (result: unknown) =>
     headers: { "content-type": "application/json" },
   });
 const success = { content: [{ type: "text", text: "done" }] };
+
+describe("Labs app catalog", () => {
+  it.effect("restores and hides the saved catalog on live setting changes without refetching", () =>
+    Effect.gen(function* () {
+      const changes = yield* Queue.unbounded<{
+        settings: typeof DEFAULT_SERVER_SETTINGS;
+        done: Deferred.Deferred<void>;
+      }>();
+      const settingsLayer = Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+        subscribeChanges: Effect.succeed(
+          Stream.fromQueue(changes).pipe(
+            Stream.flatMap(({ settings, done }) =>
+              Stream.concat(
+                Stream.make(settings),
+                Stream.fromEffectDrain(Deferred.succeed(done, undefined)),
+              ),
+            ),
+          ),
+        ),
+      });
+      const rows = [
+        { path: "/mail-2", name: "Mail" },
+        { path: "/crm-2", name: "CRM" },
+        { path: "/forms-2", name: "Forms" },
+        { path: "/custom-app", name: "Custom app" },
+      ];
+      yield* Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "custom-app"]);
+        for (const enabled of [true, false, true]) {
+          const done = yield* Deferred.make<void>();
+          yield* Queue.offer(changes, {
+            settings: { ...DEFAULT_SERVER_SETTINGS, showLabsApps: enabled },
+            done,
+          });
+          yield* Deferred.await(done);
+          expect(apps.list().map((entry) => entry.app)).toEqual(
+            enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail", "custom-app"],
+          );
+        }
+      }).pipe(
+        Effect.provide(
+          AgentNativeApps.layer.pipe(
+            Layer.provide(settingsLayer),
+            Layer.provide(
+              Layer.mock(ServerSecretStore.ServerSecretStore)({
+                get: (key) =>
+                  key === "agent-native-desktop-catalog"
+                    ? Effect.succeedSome(new TextEncoder().encode(JSON.stringify(rows)))
+                    : Effect.succeedNone,
+              }),
+            ),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect.each([false, true])(
+    "excludes Labs apps unless enabled (%s), including the fallback",
+    (enabled) =>
+      Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        expect(apps.find("crm") !== undefined).toBe(enabled);
+        expect(apps.list().some((app) => app.app === "mail")).toBe(true);
+        yield* apps.setCatalog({
+          apps: [
+            { path: "/mail-2", name: "Mail" },
+            { path: "/crm-2", name: "CRM" },
+            { path: "/forms-2", name: "Forms" },
+            { path: "/custom-app", name: "Custom app" },
+          ],
+        });
+        expect(apps.list().map((app) => app.app)).toEqual(
+          enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail", "custom-app"],
+        );
+        expect(apps.find("CRM") !== undefined).toBe(enabled);
+        expect(apps.find("Forms") !== undefined).toBe(enabled);
+      }).pipe(
+        Effect.provide(
+          testLayer.pipe(
+            Layer.provide(
+              ServerSettings.ServerSettingsService.layerTest({ showLabsApps: enabled }),
+            ),
+          ),
+        ),
+      ),
+  );
+});
 
 describe("injected app schemas", () => {
   it.effect(
@@ -177,6 +275,28 @@ describe("injected app schemas", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("creates on the primary calendar without reading the guest's identity", () =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const sent: unknown[] = [];
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)).params.arguments);
+        return response(success);
+      });
+      const event = { title: "QA sweep", startAt: "2026-11-18T14:00", endAt: "2026-11-18T14:30" };
+      const lookup = { ...caller, resolveCalendarContext: Effect.die("no identity lookup") };
+      yield* apps.call(
+        entry,
+        connection,
+        "create-event",
+        { ...event, calendarId: "workspace-own-calendar" },
+        lookup,
+      );
+      yield* apps.call(entry, connection, "create-event", event, lookup);
+      expect(sent).toEqual([event, event]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("bounds a stalled identity lookup and retries it on the next call", () =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
@@ -302,7 +422,7 @@ describe("exact app action approvals", () => {
       { app: "calendar", basePath: "/calendar-2", tool: "manage-event", gated: false },
       { app: "calendar", basePath: "/calendar", tool: "manage-event", gated: true },
       { app: "calendar", basePath: "/calendar-2", tool: "delete-event", gated: true },
-      { app: "mail", basePath: "/mail-2", tool: "send-gmail-message", gated: true },
+      { app: "mail", basePath: "/mail-2", tool: "delete-gmail-snippet", gated: true },
     ].map((scenario) => ({
       ...scenario,
       input: { operation: "delete", calendarId: "calendar", eventId: "event" },
@@ -1484,6 +1604,7 @@ describe("workspaceAppsNoApprovals", () => {
       Effect.provide(
         layerWithSettings(
           Layer.mock(ServerSettings.ServerSettingsService)({
+            subscribeChanges: Effect.succeed(Stream.empty),
             getSettings: Effect.fail(
               new ServerSettingsError({
                 settingsPath: "/tmp/settings.json",

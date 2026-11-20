@@ -1,6 +1,10 @@
 import * as NodeCrypto from "node:crypto";
 import { CaptureHelperHost } from "./host.ts";
-import { MeetingIdentityRevokedError, MeetingIdentityUnavailableError } from "./identity.ts";
+import {
+  MeetingIdentityRefusedError,
+  MeetingIdentityRevokedError,
+  MeetingIdentityUnavailableError,
+} from "./identity.ts";
 
 type Helper = {
   request(
@@ -63,6 +67,7 @@ export function createMeetingDetection<Session>(options: {
   createHelper(): Helper;
   onNotice(notice: DetectionNotice): void;
   onEnd(notice: DetectionNotice): void;
+  isRecordingKey?(key: string): boolean;
   onAbstain?(event: Event): void;
   onClear(reason: "revoked" | "unavailable"): void;
   onError?(error: Error): void;
@@ -127,7 +132,10 @@ export function createMeetingDetection<Session>(options: {
     void o.helper.stop().catch(() => report("Meeting detection helper cleanup failed"));
   };
   const invalidateIdentity = (o: Owner<Session>, error: unknown) => {
-    invalidate(o, error instanceof MeetingIdentityRevokedError ? "revoked" : "unavailable");
+    const confirmed =
+      error instanceof MeetingIdentityRevokedError &&
+      !(error instanceof MeetingIdentityRefusedError);
+    invalidate(o, confirmed ? "revoked" : "unavailable");
   };
   const helperFailed = async (o: Owner<Session>) => {
     if (owner !== o) return;
@@ -166,7 +174,7 @@ export function createMeetingDetection<Session>(options: {
       }
       if (kind === "ended") {
         const token = active.get(key);
-        if (token === undefined) return;
+        if (token === undefined && options.isRecordingKey?.(key) !== true) return;
         active.delete(key);
         seen.delete(key);
         options.onEnd({

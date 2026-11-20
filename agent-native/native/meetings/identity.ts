@@ -24,12 +24,25 @@ export class MeetingIdentityUnavailableError extends Error {
     this.name = "MeetingIdentityUnavailableError";
   }
 }
+function isTimeoutAbort(signal: AbortSignal | undefined): boolean {
+  if (!signal?.aborted) return false;
+  const reason: unknown = signal.reason;
+  return (
+    typeof reason === "object" &&
+    reason !== null &&
+    "name" in reason &&
+    (reason as { name?: unknown }).name === "TimeoutError"
+  );
+}
 export async function readMeetingIdentity(
   session: VoiceSession,
   origin: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (signal?.aborted) throw new MeetingIdentityRevokedError();
+  if (signal?.aborted)
+    throw isTimeoutAbort(signal)
+      ? new MeetingIdentityUnavailableError()
+      : new MeetingIdentityRevokedError();
   try {
     const response = await session.fetch(new URL("/_agent-native/auth/session", origin).href, {
       credentials: "include",
@@ -37,11 +50,17 @@ export async function readMeetingIdentity(
       cache: "no-store",
       ...(signal ? { signal } : {}),
     });
-    if (signal?.aborted) throw new MeetingIdentityRevokedError();
+    if (signal?.aborted)
+      throw isTimeoutAbort(signal)
+        ? new MeetingIdentityUnavailableError()
+        : new MeetingIdentityRevokedError();
     if (response.status === 401 || response.status === 403) throw new MeetingIdentityRefusedError();
     if (!response.ok) throw new MeetingIdentityUnavailableError();
     const raw: unknown = await response.json();
-    if (signal?.aborted) throw new MeetingIdentityRevokedError();
+    if (signal?.aborted)
+      throw isTimeoutAbort(signal)
+        ? new MeetingIdentityUnavailableError()
+        : new MeetingIdentityRevokedError();
     if (raw === null) throw new MeetingIdentityRevokedError();
     if (typeof raw !== "object" || Array.isArray(raw)) throw new MeetingIdentityUnavailableError();
     const value = raw as Record<string, unknown>;
@@ -53,6 +72,7 @@ export async function readMeetingIdentity(
     // Keep a refusal distinguishable: a recording retries it, while a changed owner or a sign-out
     // still ends the recording at once.
     if (error instanceof MeetingIdentityRefusedError) throw error;
+    if (isTimeoutAbort(signal)) throw new MeetingIdentityUnavailableError();
     if (signal?.aborted || error instanceof MeetingIdentityRevokedError)
       throw new MeetingIdentityRevokedError();
     throw new MeetingIdentityUnavailableError();

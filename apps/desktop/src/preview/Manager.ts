@@ -1572,12 +1572,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         keys.altKey &&
         /^(?:[^a-zA-Z0-9]|Dead)$/u.test(keys.key)
       ) &&
-      forwardedShortcuts.find(({ shortcut }) =>
-        matchesKeybindingShortcut(
-          keys,
-          shortcut,
-          hostPlatform === "darwin" ? "MacIntel" : hostPlatform,
-        ),
+      forwardedShortcuts.find(
+        ({ command, shortcut }) =>
+          // A preview tab reloads itself on this chord; the command is for the workspace app pane.
+          command !== "workspaceApp.reload" &&
+          matchesKeybindingShortcut(
+            keys,
+            shortcut,
+            hostPlatform === "darwin" ? "MacIntel" : hostPlatform,
+          ),
       );
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {
       syncMenuShortcuts(wc, input);
@@ -1616,7 +1619,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         }
         return;
       }
-      if (isPreviewRefreshShortcut(input, hostPlatform)) {
+      if (!event.defaultPrevented && isPreviewRefreshShortcut(input, hostPlatform)) {
         event.preventDefault();
         runFork(
           attempt({ operation: "shortcut.refresh", tabId, webContentsId: wc.id }, () =>

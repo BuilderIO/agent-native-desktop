@@ -116,7 +116,7 @@ async function mountCapability(shown = true, url = baseUrl) {
   };
 }
 
-it("waits before DOM readiness through the first mint and the reload's load", async () => {
+it("waits through the first mint, then refetches in place instead of reloading", async () => {
   using pane = await mountCapability();
   let minted!: (value: boolean) => void;
   pane.guest.executeJavaScript.mockImplementationOnce(
@@ -131,18 +131,20 @@ it("waits before DOM readiness through the first mint and the reload's load", as
   await Promise.resolve();
   expect(done).not.toHaveBeenCalled();
   pane.guest.dispatchEvent(new Event("dom-ready"));
-  pane.guest.dispatchEvent(new Event("did-finish-load"));
   minted(true);
-  await Promise.resolve();
-  expect(pane.guest.reload).toHaveBeenCalledTimes(1);
-  expect(done).not.toHaveBeenCalled();
-  pane.guest.dispatchEvent(new Event("dom-ready"));
-  await Promise.resolve();
-  expect(done).not.toHaveBeenCalled();
-  pane.guest.dispatchEvent(new Event("did-finish-load"));
   await pending;
   expect(done).toHaveBeenCalledOnce();
-  expect(pane.guest.reload).toHaveBeenCalledTimes(1);
+  expect(pane.guest.reload).not.toHaveBeenCalled();
+  expect(pane.guest.executeJavaScript).toHaveBeenCalledTimes(2);
+  expect(pane.guest.executeJavaScript).toHaveBeenNthCalledWith(
+    2,
+    expect.stringContaining('"agent-native:tool-done"'),
+  );
+  pane.guest.dispatchEvent(new Event("dom-ready"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(pane.guest.executeJavaScript).toHaveBeenCalledTimes(3);
+  expect(pane.guest.reload).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -156,7 +158,7 @@ it.each([
   },
 );
 
-it.each(["mount", "mint", "reload"])(
+it.each(["mount", "mint", "refetch"])(
   "caps capability settling during a stuck %s",
   async (stage) => {
     vi.useFakeTimers();
@@ -164,6 +166,10 @@ it.each(["mount", "mint", "reload"])(
       using pane = await mountCapability();
       if (stage === "mint")
         pane.guest.executeJavaScript.mockImplementationOnce(() => new Promise(() => {}));
+      if (stage === "refetch")
+        pane.guest.executeJavaScript
+          .mockResolvedValueOnce(true)
+          .mockImplementationOnce(() => new Promise(() => {}));
       if (stage !== "mount") pane.guest.dispatchEvent(new Event("dom-ready"));
       const done = vi.fn();
       const pending = pane.settled().then(done);
@@ -187,17 +193,25 @@ it("never executes guest code while hidden and mints once when shown", async () 
     expect(pane.guest.executeJavaScript).not.toHaveBeenCalled();
     pane.setShown(true);
     await Promise.resolve();
-    expect(pane.guest.executeJavaScript).toHaveBeenCalledTimes(1);
-    expect(pane.guest.reload).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(pane.guest.executeJavaScript).toHaveBeenCalledTimes(2);
+    expect(pane.guest.reload).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
 });
 
-it("bounds the caller's wait without clearing the guest's pending reload", async () => {
+it("bounds the caller's wait without releasing the pane's pending mint", async () => {
   vi.useFakeTimers();
   try {
     using pane = await mountCapability();
+    let minted!: (value: boolean) => void;
+    pane.guest.executeJavaScript.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          minted = resolve;
+        }),
+    );
     pane.guest.dispatchEvent(new Event("dom-ready"));
     const pending = pane.settled();
     const bounded = pane.settled(400);
@@ -207,8 +221,7 @@ it("bounds the caller's wait without clearing the guest's pending reload", async
     void pending.then(done);
     await Promise.resolve();
     expect(done).not.toHaveBeenCalled();
-    pane.guest.dispatchEvent(new Event("dom-ready"));
-    pane.guest.dispatchEvent(new Event("did-finish-load"));
+    minted(true);
     await pending;
     expect(done).toHaveBeenCalledOnce();
   } finally {

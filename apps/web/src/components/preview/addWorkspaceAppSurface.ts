@@ -1,3 +1,4 @@
+import { resolveCustomAppEntry } from "../customApps/resolveCustomAppEntry";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
@@ -18,16 +19,17 @@ export async function addWorkspaceAppSurface<E>(input: {
   readonly app: ShellAppEntry;
   readonly openPreview: OpenPreviewMutation<E>;
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
+  const app = await resolveCustomAppEntry(input.threadRef.environmentId, input.app);
   const result = await openPreviewSession({
     openPreview: input.openPreview,
     threadRef: input.threadRef,
-    url: input.app.url,
+    url: app.url,
     profileId: input.app.profileId,
   });
   return mapAtomCommandResult(result, (snapshot) => {
     useRightPanelStore.getState().openWorkspaceApp(input.threadRef, {
       appId: input.app.appId,
-      url: snapshot.navStatus._tag === "Idle" ? input.app.url : snapshot.navStatus.url,
+      url: snapshot.navStatus._tag === "Idle" ? app.url : snapshot.navStatus.url,
       tabId: snapshot.tabId,
       title: input.app.displayName,
     });

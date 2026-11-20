@@ -7,6 +7,14 @@ const identifier = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength
 const empty = Schema.Struct({});
 const id = Schema.Struct({ id: identifier });
 const url = Schema.String.check(Schema.isMaxLength(2048));
+const NATIVE_STORAGE_MAX_KEY_LENGTH = 256;
+export const NATIVE_STORAGE_MAX_VALUE_BYTES = 1024 * 1024;
+export const NATIVE_STORAGE_QUOTA_BYTES = 20 * 1024 * 1024;
+export const NATIVE_STORAGE_LIST_LIMIT = 1000;
+const storageKey = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(NATIVE_STORAGE_MAX_KEY_LENGTH),
+);
 export const NativeCapability = Schema.Literals([
   "audio",
   "liveActivity",
@@ -17,6 +25,7 @@ export const NativeCapability = Schema.Literals([
   "files",
   "storage",
   "lifecycle",
+  "backgroundSync",
 ]);
 export type NativeCapability = typeof NativeCapability.Type;
 export const NativePermission = Schema.Literals(["prompt", "granted", "denied", "unavailable"]);
@@ -33,6 +42,8 @@ export const NativeErrorCode = Schema.Literals([
   "IO_ERROR",
   "TIMEOUT",
   "CANCELLED",
+  "VALUE_TOO_LARGE",
+  "QUOTA_EXCEEDED",
 ]);
 export type NativeErrorCode = typeof NativeErrorCode.Type;
 
@@ -62,6 +73,22 @@ export const NativeAudioStatus = Schema.Struct({
   channels: Schema.Number,
 });
 export type NativeAudioStatus = typeof NativeAudioStatus.Type;
+export const NativeNetworkType = Schema.Literals([
+  "wifi",
+  "cellular",
+  "ethernet",
+  "bluetooth",
+  "vpn",
+  "other",
+  "none",
+  "unknown",
+]);
+export type NativeNetworkType = typeof NativeNetworkType.Type;
+export const NativeNetwork = Schema.Struct({
+  online: Schema.Boolean,
+  type: NativeNetworkType,
+});
+export type NativeNetwork = typeof NativeNetwork.Type;
 export const NativeCapabilities = Schema.Struct({
   version: Schema.Literal(1),
   platform: Schema.Literals(["ios", "android", "web"]),
@@ -70,6 +97,7 @@ export const NativeCapabilities = Schema.Struct({
     Schema.Struct({
       supported: Schema.Boolean,
       permission: NativePermission,
+      limits: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
     }),
   ),
 });
@@ -106,12 +134,17 @@ export const nativeMethodParams = {
   "device.status": empty,
   "share.open": Schema.Struct({ text }),
   "files.pick": empty,
-  "storage.get": Schema.Struct({ key: identifier }),
+  "device.getNetwork": empty,
+  "storage.get": Schema.Struct({ key: storageKey }),
   "storage.set": Schema.Struct({
-    key: identifier,
-    value: Schema.String.check(Schema.isMaxLength(65536)),
+    key: storageKey,
+    value: Schema.String.check(Schema.isMaxLength(2 * NATIVE_STORAGE_MAX_VALUE_BYTES)),
   }),
-  "storage.remove": Schema.Struct({ key: identifier }),
+  "storage.delete": Schema.Struct({ key: storageKey }),
+  "storage.list": Schema.Struct({
+    prefix: Schema.optional(Schema.String.check(Schema.isMaxLength(NATIVE_STORAGE_MAX_KEY_LENGTH))),
+  }),
+  "backgroundSync.request": Schema.Struct({ tag: identifier }),
 } as const;
 export type NativeMethod = keyof typeof nativeMethodParams;
 export type NativeParams<M extends NativeMethod> = (typeof nativeMethodParams)[M]["Type"];
@@ -146,9 +179,15 @@ export const nativeMethodResults = {
   }),
   "share.open": done,
   "files.pick": Schema.Struct({ id: identifier, name: text }),
+  "device.getNetwork": NativeNetwork,
   "storage.get": Schema.Struct({ value: Schema.NullOr(Schema.String) }),
   "storage.set": done,
-  "storage.remove": done,
+  "storage.delete": done,
+  "storage.list": Schema.Struct({
+    keys: Schema.Array(Schema.String),
+    truncated: Schema.Boolean,
+  }),
+  "backgroundSync.request": done,
 } as const;
 export type NativeResult<M extends NativeMethod> = (typeof nativeMethodResults)[M]["Type"];
 export type NativeRequest = {
@@ -178,8 +217,13 @@ export type NativeResponse =
       readonly error: { readonly code: NativeErrorCode; readonly message: string };
     };
 export type NativeEvent =
-  | { readonly capability: "audio"; readonly value: NativeAudioStatus }
-  | { readonly capability: "lifecycle"; readonly value: { readonly appState: string } };
+  | { readonly capability: "audio"; readonly name: "status"; readonly value: NativeAudioStatus }
+  | {
+      readonly capability: "lifecycle";
+      readonly name: "state";
+      readonly value: { readonly state: "foreground" | "background"; readonly appState: string };
+    }
+  | { readonly capability: "device"; readonly name: "network"; readonly value: NativeNetwork };
 export interface NativeBridgeClient {
   readonly version: 1;
   readonly getCapabilities: () => Promise<NativeCapabilities>;

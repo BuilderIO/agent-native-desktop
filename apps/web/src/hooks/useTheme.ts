@@ -4,6 +4,7 @@ import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 import { resolveChromeBackground } from "~/lib/chromeBackground";
+import { createGuestThemeSync } from "~/lib/guestThemeSync";
 import {
   applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
@@ -130,6 +131,14 @@ let snapshotStale = true;
 let lastDesktopTheme: "light" | "dark" | "system" | null = null;
 let lastAppliedTheme: Omit<ThemeSnapshot, "resolvedTheme"> | null = null;
 let themeStorageReadFailure: ThemeStorageError | null = null;
+const guestThemeSync =
+  typeof document !== "undefined" && typeof window !== "undefined" && window.desktopBridge
+    ? createGuestThemeSync(document, (choice) => {
+        setAppearanceMode(choice);
+      })
+    : null;
+
+if (import.meta.hot) import.meta.hot.dispose(() => guestThemeSync?.dispose());
 
 function emitChange() {
   snapshotStale = true;
@@ -323,6 +332,13 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
   const themeHalves = readStoredThemeHalves();
+  const resolvedAppearance = resolveThemeAppearance(
+    theme,
+    systemDark,
+    followSystem,
+    appearanceMode,
+    themeHalves,
+  );
   if (
     lastAppliedTheme?.theme === theme &&
     lastAppliedTheme.systemDark === systemDark &&
@@ -331,24 +347,19 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
     themeHalvesSignature(lastAppliedTheme.themeHalves) === themeHalvesSignature(themeHalves)
   ) {
     syncDesktopTheme(theme, followSystem, appearanceMode);
+    guestThemeSync?.sync(resolvedAppearance);
     return;
   }
 
   if (suppressTransitions) {
     document.documentElement.classList.add("no-transitions");
   }
-  const resolvedAppearance = resolveThemeAppearance(
-    theme,
-    systemDark,
-    followSystem,
-    appearanceMode,
-    themeHalves,
-  );
   applyThemePalette(resolveThemeHalf(theme, themeHalves, resolvedAppearance), resolvedAppearance);
   document.documentElement.classList.toggle("dark", resolvedAppearance === "dark");
   lastAppliedTheme = { theme, systemDark, followSystem, appearanceMode, themeHalves };
   syncBrowserChromeTheme();
   syncDesktopTheme(theme, followSystem, appearanceMode);
+  guestThemeSync?.sync(resolvedAppearance);
   if (suppressTransitions) {
     // Force a reflow so the no-transitions class takes effect before removal
     void document.documentElement.offsetHeight;

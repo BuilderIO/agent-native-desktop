@@ -14,19 +14,15 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import { ShieldIcon } from "lucide-react";
-import { memo, use, useState } from "react";
+import { memo, use, useId, useState } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalActionButton } from "./ComposerPendingApprovalActions";
-import { AppToolDisclosure } from "./AppToolDisclosure";
-import {
-  TimelineApprovalRow,
-  TimelineApprovalBody,
-  TimelineApprovalSecondary,
-  TimelineApprovalTitle,
-} from "./TimelineApproval";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Button } from "../ui/button";
+import { TimelineApprovalSecondary, TimelineApprovalTitle } from "./TimelineApproval";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { useWorkspaceAppLauncher } from "./workspaceAppLauncher";
 
@@ -58,6 +54,8 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   const send = onSendAppMessage ?? timeline?.onSendAppMessage;
   const target = threadRef ?? timeline?.threadRef ?? undefined;
   const [openedAt] = useState(Date.now);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
   if (isPreClearedAppReview(request)) return null;
   const description = describeAppActionApproval(request);
   const minutes = Math.max(0, Math.ceil((request.expiresAt - (now ?? openedAt)) / 60_000));
@@ -74,15 +72,18 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
       />
     );
   return (
-    <TimelineApprovalRow
+    <Alert
+      variant="default"
+      controlAlignment="first-line"
       role="group"
       aria-label={description.headline}
       data-app-approval={request.kind}
-      wrapLabel
-      icon={<ShieldIcon aria-hidden className="block size-4 shrink-0 stroke-2 text-icon-muted" />}
-      label={<TimelineApprovalTitle>{description.headline}</TimelineApprovalTitle>}
     >
-      <TimelineApprovalBody>
+      <ShieldIcon aria-hidden />
+      <AlertTitle>
+        <TimelineApprovalTitle>{description.headline}</TimelineApprovalTitle>
+      </AlertTitle>
+      <AlertDescription>
         <TimelineApprovalSecondary>
           {app?.displayName ?? description.appName}
         </TimelineApprovalSecondary>
@@ -101,12 +102,23 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
         <TimelineApprovalSecondary>
           {minutes > 0 ? `Expires in ${minutes} min` : "Expired"}
         </TimelineApprovalSecondary>
-        {decision}
-        <AppToolDisclosure
-          summary={{ title: description.headline, appName: description.appName, outcome: null }}
-          showTitle={false}
-        >
-          <div className="flex max-h-64 flex-col gap-1 overflow-auto py-1 select-text">
+        <div className="flex items-center justify-between gap-2">
+          {decision}
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-expanded={detailsOpen}
+            aria-controls={detailsId}
+            onClick={() => setDetailsOpen(!detailsOpen)}
+          >
+            Details
+          </Button>
+        </div>
+        {detailsOpen ? (
+          <div
+            id={detailsId}
+            className="flex max-h-64 flex-col gap-1 overflow-auto py-1 select-text"
+          >
             <span className="text-muted-foreground">Tool</span>
             <code className="whitespace-pre-wrap wrap-anywhere">{description.technical.tool}</code>
             <span className="text-muted-foreground">Arguments</span>
@@ -114,9 +126,9 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
               {description.technical.arguments}
             </pre>
           </div>
-        </AppToolDisclosure>
-      </TimelineApprovalBody>
-    </TimelineApprovalRow>
+        ) : null}
+      </AlertDescription>
+    </Alert>
   );
 });
 

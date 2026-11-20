@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   startNewThreadFromContext,
   startNewChatFromContext,
-  resolveAppChatTarget,
   resolveConfiguredDefaultModelSelection,
   resolveNewThreadModelSelectionOverride,
   threadOriginForApp,
@@ -56,20 +55,6 @@ describe("chatThreadActions", () => {
       ),
     ).toEqual(PROJECT_DEFAULT_SELECTION);
     expect(resolveConfiguredDefaultModelSelection(null, null)).toBeNull();
-  });
-});
-
-describe("resolveAppChatTarget", () => {
-  it.each(["draft", "server"])("keeps the current %s when revealing an app", (kind) => {
-    expect(
-      resolveAppChatTarget({ appId: "calendar", currentTarget: { kind, id: "just-opened" } }),
-    ).toEqual({ kind: "keep" });
-  });
-  it("creates a chat only when there is no current chat", () => {
-    expect(resolveAppChatTarget({ appId: "tasks", currentTarget: null })).toEqual({
-      kind: "create",
-      originApp: "tasks",
-    });
   });
 });
 

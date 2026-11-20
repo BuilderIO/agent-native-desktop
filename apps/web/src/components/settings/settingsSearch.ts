@@ -466,12 +466,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["usage quota rate limit reset recover continue"],
   },
   {
-    id: "working-shelf",
-    title: msg("Working section"),
-    to: "/settings/general",
-    searchTerms: ["hide fold running monitoring threads inbox sidebar shelf"],
-  },
-  {
     id: "boring-sidebar",
     title: "Boring sidebar (group by project)",
     to: "/settings/labs",
@@ -529,6 +523,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     searchTerms: ["beta tab autocomplete predict next message claude codex ghost text"],
+  },
+  {
+    id: "show-labs-apps",
+    title: "Show Labs apps",
+    to: "/settings/labs",
+    scope: "environment",
+    desktopOnly: true,
+    searchTerms: ["apps automations crm gtm forms product analytics scheduling team chat"],
   },
   {
     id: "simlock-hosts",

@@ -1,3 +1,5 @@
+import { CustomAppMenu } from "../components/customApps/CustomAppMenu";
+import { useCustomWorkspaceApps } from "../components/customApps/useCustomWorkspaceApps";
 import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
 import {
   WorkspaceAppHost,
@@ -28,8 +30,8 @@ import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSe
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
 import { resolveThreadAppSelection } from "../lib/originAppLabel";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { Outlet, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent } from "react";
+import { Outlet, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
@@ -46,14 +48,19 @@ import { ThreadRouteView } from "../components/ThreadRouteView";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { readThreadShell } from "../state/entities";
 import { useComposerDraftStore } from "../composerDraftStore";
-import { resolveAppChatTarget } from "../lib/chatThreadActions";
+import {
+  readThreadApp,
+  rememberAppChatForRoute,
+  rememberThreadApp,
+  showAppChat,
+  threadAppKeyForRoute,
+} from "../appChatStore";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
-import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 
 function threadRouteTargetKey(target: ThreadRouteTarget | null) {
@@ -73,11 +80,9 @@ function ChatRouteLayout() {
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
-  const threadTarget = useThreadRouteTarget();
+  const router = useRouter();
   const chooseChatForApp = useEffectEvent((appKey: string) => {
-    const target = resolveAppChatTarget({ currentTarget: threadTarget, appId: appKey });
-    if (target.kind === "create" && defaultProjectRef)
-      void handleNewThread(defaultProjectRef, { originApp: target.originApp });
+    void showAppChat({ appKey, router, projectRef: defaultProjectRef, handleNewThread });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
   useEffect(() => {
@@ -86,6 +91,7 @@ function ChatRouteLayout() {
   }, []);
   const workspaceAppError = useWorkspaceAppError();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  useCustomWorkspaceApps(primaryEnvironmentId);
 
   const visibleWorkspaceApp =
     workspaceApp &&
@@ -109,6 +115,16 @@ function ChatRouteLayout() {
     (shownTarget?.kind === "server"
       ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
       : null);
+  const shownThreadAppKey = shownTarget ? threadAppKeyForRoute(shownTarget) : null;
+  const selectedAppKey = workspaceApp ? shellAppKey(workspaceApp) : null;
+  const recordedAppKey = useRef(selectedAppKey);
+  // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the shell's app selection, an external store, against the shown thread
+  useEffect(() => {
+    if (recordedAppKey.current === selectedAppKey) return;
+    recordedAppKey.current = selectedAppKey;
+    if (selectedAppKey && shownThreadAppKey) rememberThreadApp(shownThreadAppKey, selectedAppKey);
+  }, [selectedAppKey, shownThreadAppKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
   useEffect(() => {
     void window.desktopBridge?.appShortcuts
@@ -261,6 +277,7 @@ function ChatRouteLayout() {
               mode={appMode}
               visible={!!visibleWorkspaceApp && !modalOpen}
               appSettings={renderWorkspaceAppSettings}
+              appHeaderAction={renderCustomAppMenu}
             />
           </div>
         </WorkspaceAppLayout>
@@ -278,6 +295,15 @@ function ChatRouteLayout() {
     </WorkspaceAppLauncherProvider>
   );
 }
+
+const renderCustomAppMenu = (entry: ShellAppEntry, environmentId: EnvironmentId | null) =>
+  environmentId && entry.catalogId ? (
+    <CustomAppMenu
+      environmentId={environmentId}
+      appId={entry.catalogId}
+      appName={entry.displayName}
+    />
+  ) : null;
 
 // Per-app native settings render inside the app's own pane (per-app settings placement decision).
 const renderWorkspaceAppSettings = (entry: ShellAppEntry) => {
@@ -336,6 +362,13 @@ function handleThreadRouteSelection(
       : target?.kind === "draft"
         ? useComposerDraftStore.getState().getDraftSession(target.draftId)
         : null;
+  // A thread being promoted from its draft can show before its shell arrives; the draft still knows its app.
+  const originApp =
+    thread?.originApp ??
+    (target?.kind === "server"
+      ? useComposerDraftStore.getState().getDraftThreadByRef(target.threadRef)?.originApp
+      : null);
+  if (target) rememberAppChatForRoute(originApp, target);
   if (!thread) return;
   const entries = workspaceAppEntries();
   const currentApp =
@@ -345,6 +378,7 @@ function handleThreadRouteSelection(
     panelOpen: effectiveWorkspaceAppMode() === "panel",
     entries,
     originApp: thread.originApp,
+    lastApp: readThreadApp(target ? threadAppKeyForRoute(target) : null),
     threadEnvironmentId: thread.environmentId,
     paneEnvironmentId: readPrimaryEnvironmentId(),
   });

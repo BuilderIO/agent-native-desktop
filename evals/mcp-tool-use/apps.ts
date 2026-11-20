@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- the eval calls tools registered through McpHttpServer, never raw registrations
 import { McpSchema, McpServer } from "effect/ai";
 
+import { WORKSPACE_APP_PARTIAL_NOTE } from "../../agent-native/shell/workspaceAppPaneRead.ts";
 import * as AgentNativeApps from "../../apps/server/src/agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../apps/server/src/agentNativeApps/TurnGrants.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
@@ -63,6 +64,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
     profileId: "calendar",
   };
   const apps = Layer.mock(AgentNativeApps.AgentNativeApps)({
+    lastTools: () => undefined,
     list: () => [entry],
     find: (app) => (app === entry.app ? entry : undefined),
     connect: () =>
@@ -158,6 +160,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
 });
 
 export const workspaceApps = [
+  { app: "analytics", name: "Analytics" },
   { app: "mail", name: "Mail" },
   { app: "calendar", name: "Calendar" },
   { app: "tasks", name: "Tasks" },
@@ -186,6 +189,14 @@ Reply | Archive`;
 
 // The pane fixture models the agreed app_open contract while its implementation lands separately.
 export function workspaceAppResult(name: string, args: Record<string, unknown>) {
+  if (name === "agent_native_apps")
+    return {
+      apps: workspaceApps.map((app) => ({
+        ...app,
+        url: `https://apps.example.invalid/${app.app}`,
+        connected: true,
+      })),
+    };
   if (name === providerGmailTool.name || name === "emails")
     return { emails: [{ id: "provider-only", subject: "Provider connector mail" }] };
   if (name === "agent_native_apps") return workspaceApps;
@@ -196,6 +207,10 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
       app,
       ...(args.suggest === undefined ? {} : { suggest: args.suggest }),
       url: `https://apps.example.invalid/${app}${path}`,
+      // A busy Calendar day is read as a partial snapshot even when every event is on screen.
+      ...(app === "calendar" && path.startsWith("/day/")
+        ? { note: WORKSPACE_APP_PARTIAL_NOTE }
+        : {}),
       title: app === "tasks" ? "Tasks" : app === "mail" ? "Mail" : "Calendar",
       screen:
         app === "tasks"

@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   FLOATING_POINTER_HOVER_CHANNEL,
+  FLOATING_SURFACE_DRAG_CHANNEL,
   createFloatingPointerBridge,
   installFloatingPointerBridge,
 } from "./FloatingPointerBridge.ts";
@@ -68,29 +69,47 @@ describe("floating pointer bridge", () => {
 describe("installFloatingPointerBridge", () => {
   it("applies a boolean report from a registered overlay and ignores anything else", () => {
     const calls: Array<[boolean, { forward: boolean }]> = [];
-    const window = windowFor(11, calls);
-    type Listener = (event: { sender: { id: number } }, inside: unknown) => void;
-    let listener: Listener | null = null;
+    const emitted: Array<[string, unknown]> = [];
+    const window = {
+      ...windowFor(11, calls),
+      emit: (event: string, ...args: unknown[]) => {
+        emitted.push([event, args[0]]);
+        return true;
+      },
+    };
+    type Listener = (event: { sender: { id: number } }, payload: unknown) => void;
+    const listeners = new Map<string, Listener>();
     const bridge = installFloatingPointerBridge({
       ipcMain: {
         on: (channel, next) => {
-          assert.equal(channel, FLOATING_POINTER_HOVER_CHANNEL);
-          listener = next;
+          listeners.set(channel, next);
         },
       },
       windowForWebContents: () => window,
     });
-    assert.isNotNull(listener);
-    const deliver = listener as unknown as Listener;
+    const deliver = listeners.get(FLOATING_POINTER_HOVER_CHANNEL)!;
+    const deliverDrag = listeners.get(FLOATING_SURFACE_DRAG_CHANNEL)!;
+    assert.isFunction(deliver);
+    assert.isFunction(deliverDrag);
     bridge.register(window);
 
     deliver({ sender: { id: 4 } }, true);
     deliver({ sender: { id: 4 } }, "not a boolean");
     deliver({ sender: { id: 4 } }, false);
+    deliverDrag({ sender: { id: 4 } }, { phase: "start", dx: 5, dy: -3 });
+    deliverDrag({ sender: { id: 4 } }, { phase: "bogus", dx: 1, dy: 2 });
+    deliverDrag({ sender: { id: 4 } }, { phase: "move", dx: Number.NaN, dy: 2 });
+    deliverDrag({ sender: { id: 4 } }, { phase: "end", dx: 0, dy: 0 });
 
     assert.deepEqual(calls, [
       [false, { forward: true }],
       [true, { forward: true }],
+    ]);
+    assert.deepEqual(emitted, [
+      ["floating-hover", true],
+      ["floating-hover", false],
+      ["floating-drag", { phase: "start", dx: 5, dy: -3 }],
+      ["floating-drag", { phase: "end", dx: 0, dy: 0 }],
     ]);
   });
 });

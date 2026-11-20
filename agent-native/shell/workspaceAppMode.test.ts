@@ -14,15 +14,10 @@ async function boot(seed?: string) {
     },
   });
   const apps = await import("./WorkspaceApps");
-  // The boot work is queued as a microtask, so one microtask tick is the milestone; no real-clock wait.
-  const settle = async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  };
+  const { layoutStorage } = await import("./layoutPreferences");
   return {
     ...apps,
-    stored,
-    settle,
+    stored: { get: (key: string) => layoutStorage.getItem(key) },
     mode: () => apps.currentWorkspaceAppMode(),
     rendered: () => apps.effectiveWorkspaceAppMode(),
   };
@@ -34,44 +29,38 @@ describe("workspace chat column layout state", () => {
     vi.doUnmock("./useWorkspaceAppEntries");
   });
 
-  it("opens the column on a first launch and records that choice", async () => {
+  it("uses the open column default without recording a user choice", async () => {
     const app = await boot();
     expect(app.rendered()).toBe("panel");
-    await app.settle();
-    expect(app.stored.get(MODE_KEY)).toBe("panel");
+    expect(app.stored.get(MODE_KEY)).toBeNull();
   });
 
   it("keeps the saved choice when a launch path reveals the column", async () => {
     const app = await boot("fullPage");
     expect(app.rendered()).toBe("fullPage");
     app.applyWorkspaceAppMode("panel");
-    await app.settle();
     // The reveal may show the column for this launch, but the saved choice is what the next launch restores.
     expect(app.stored.get(MODE_KEY)).toBe("fullPage");
   });
 
-  it("never leaves the column open after a launch that was saved closed", async () => {
+  it("allows a temporary reveal without a startup timer or changing the saved choice", async () => {
     const app = await boot("fullPage");
-    // A launch path reveals the column during the launch window.
     app.applyWorkspaceAppMode("panel");
-    expect(app.rendered()).toBe("fullPage");
-    await app.settle();
+    expect(app.rendered()).toBe("panel");
     expect(app.stored.get(MODE_KEY)).toBe("fullPage");
   });
 
   it("remembers a choice made with the pane control", async () => {
     const app = await boot("fullPage");
     app.setWorkspaceAppMode("panel");
-    await app.settle();
     expect(app.rendered()).toBe("panel");
     expect(app.stored.get(MODE_KEY)).toBe("panel");
   });
 
-  it("follows the person during the launch window instead of the saved layout", async () => {
+  it("applies a new explicit choice immediately", async () => {
     const app = await boot("fullPage");
     app.setWorkspaceAppMode("panel");
     expect(app.rendered()).toBe("panel");
-    await app.settle();
     expect(app.rendered()).toBe("panel");
     expect(app.stored.get(MODE_KEY)).toBe("panel");
   });
@@ -79,7 +68,6 @@ describe("workspace chat column layout state", () => {
   it("restores an open column saved by the person", async () => {
     const app = await boot("panel");
     expect(app.rendered()).toBe("panel");
-    await app.settle();
     expect(app.stored.get(MODE_KEY)).toBe("panel");
   });
 });

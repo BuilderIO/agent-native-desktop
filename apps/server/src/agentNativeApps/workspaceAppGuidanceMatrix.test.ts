@@ -1051,6 +1051,7 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
     Effect.gen(function* () {
       const brokerCalls: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
       const fetchCalls: Array<{ tool: string; args: unknown }> = [];
+      let navigatedDraftId: string | undefined;
       const encodedConnection = new TextEncoder().encode(
         JSON.stringify({
           mcpUrl: APPS.find((entry) => entry.app === tc.call.app)!.mcpUrl,
@@ -1062,7 +1063,7 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           id: number;
           method: string;
-          params?: { name?: string; arguments?: unknown };
+          params?: { name?: string; arguments?: Record<string, unknown> };
         };
         if (body.method === "initialize") {
           return new Response(
@@ -1093,7 +1094,11 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
             { headers: { "content-type": "application/json" } },
           );
         }
-        fetchCalls.push({ tool: body.params?.name ?? "", args: body.params?.arguments });
+        const calledTool = body.params?.name ?? "";
+        fetchCalls.push({ tool: calledTool, args: body.params?.arguments });
+        if (calledTool === "navigate" && typeof body.params?.arguments?.draftId === "string") {
+          navigatedDraftId = body.params.arguments.draftId;
+        }
         return new Response(
           JSON.stringify({
             jsonrpc: "2.0",
@@ -1128,10 +1133,22 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
         invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) =>
           Effect.sync(() => {
             brokerCalls.push(request);
-            const input = request.input as { app: string; baseUrl: string; path?: string };
+            const input = request.input as {
+              app: string;
+              baseUrl: string;
+              operation?: string;
+              path?: string;
+            };
+            if (input.operation === "claimTab") {
+              return { tabId: "pane-tab" };
+            }
+            const defaultRoute =
+              input.app === "mail" && navigatedDraftId !== undefined
+                ? `/home?draftId=${encodeURIComponent(navigatedDraftId)}`
+                : "/home";
             return {
               app: input.app,
-              url: `${input.baseUrl}${input.path ?? "/home"}`,
+              url: `${input.baseUrl}${input.path ?? defaultRoute}`,
               title: input.app,
               screen: `<untrusted_app_content>${input.app} refreshed</untrusted_app_content>`,
             } satisfies WorkspaceAppPaneResult;
@@ -1177,8 +1194,9 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
         expect(yield* appsService.listActionApprovals({ threadId }, environmentId)).toEqual([]);
 
         if (tc.call.kind === "read-action" || tc.call.kind === "write-action") {
+          const expectedTool = tc.call.tool;
           expect(structured?.status).toBe("ok");
-          expect(fetchCalls.at(-1)?.tool).toBe(tc.call.tool);
+          expect(fetchCalls.some((call) => call.tool === expectedTool)).toBe(true);
         }
 
         // Invariant 3 & 4: Pane moves only when expected; writes trigger in-place toolDone refresh.

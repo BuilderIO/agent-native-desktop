@@ -1,15 +1,20 @@
+import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
+import {
+  customAppNavigationAllowed,
+  prepareCustomAppRequest,
+  localAppOrigin,
+  localAppRequestHeaders,
+  localAppResponseHeaders,
+} from "./customAppOrigin.ts";
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
+  gatePopupNavigation,
   isWebNavigation,
   registerAppSession,
   notifyBlockedNavigation,
 } from "@agent-native/shell/authPolicy";
-import {
-  appSessionScope,
-  appOriginForProfile,
-  appNavigationAllowed,
-} from "@agent-native/shell/appProfile";
+import { appSessionScope, appOriginForProfile } from "@agent-native/shell/appProfile";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { Certificate, Session, WebContents, WebFrameMain } from "electron";
 import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
@@ -372,9 +377,10 @@ export class BrowserSession extends Context.Service<
 const selectSessions = (
   sessions: ReadonlyMap<string, Session>,
   partitions: ReadonlyArray<string> | undefined,
+  excluded?: ReadonlySet<string>,
 ): ReadonlyArray<readonly [string, Session]> =>
-  [...sessions.entries()].filter(
-    ([partition]) => partitions === undefined || partitions.includes(partition),
+  [...sessions.entries()].filter(([partition]) =>
+    partitions === undefined ? !excluded?.has(partition) : partitions.includes(partition),
   );
 
 /** Escape lone surrogates before UTF-8 hashing, which otherwise merges them with U+FFFD; escape backslashes too. */
@@ -398,6 +404,9 @@ const previewHostWindow = (guest: WebContents | null): BrowserWindow | undefined
 
 /** @public */
 export const make = Effect.gen(function* BrowserSessionMake() {
+  const localSessions = yield* CustomAppLocalSession.CustomAppLocalSession;
+  const context = yield* Effect.context<never>();
+  const allowsLocal = (url: string) => Effect.runPromiseWith(context)(localSessions.allows(url));
   const crypto = yield* Digest.Digest;
   const electronApp = yield* ElectronApp.ElectronApp;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
@@ -754,10 +763,35 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
+              if (
+                prepareCustomAppRequest(browserSession, appOrigin, request, callback, allowsLocal)
+              )
+                return;
               const navigation =
                 request.resourceType === "mainFrame" || request.resourceType === "subFrame";
-              const leavingApp = navigation && !appNavigationAllowed(request.url, appOrigin);
+              const leavingApp = navigation && !customAppNavigationAllowed(request.url, appOrigin);
               const contentsId = request.webContentsId;
+              const gated = navigation
+                ? gatePopupNavigation(
+                    browserSession,
+                    contentsId,
+                    request.url,
+                    request.resourceType === "mainFrame",
+                  )
+                : "default";
+              if (gated === "blank") {
+                callback({ cancel: false });
+                return;
+              }
+              if (gated === "block") {
+                callback({ cancel: true });
+                if (request.resourceType === "mainFrame") {
+                  const host = URL.canParse(request.url) ? new URL(request.url).host : "unparsable";
+                  runFork(Effect.logWarning(`Blocked connect popup navigation to ${host}`));
+                  notifyBlockedNavigation(browserSession, contentsId, host);
+                }
+                return;
+              }
               const ownsGuest = () =>
                 allowGoogleNavigation(
                   browserSession,
@@ -1082,8 +1116,20 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             );
           }
           browserSession.webRequest.onBeforeSendHeaders(
-            { urls: TEAMS_URL_PATTERNS },
-            ({ requestHeaders }, callback) => {
+            {
+              urls:
+                appOrigin === "https://labs.agent-native.com"
+                  ? [...TEAMS_URL_PATTERNS, "http://127.0.0.1:*/*"]
+                  : TEAMS_URL_PATTERNS,
+            },
+            ({ url, requestHeaders }, callback) => {
+              if (appOrigin === "https://labs.agent-native.com" && localAppOrigin(url)) {
+                void localAppRequestHeaders(browserSession, url, requestHeaders, allowsLocal).then(
+                  (headers) => callback({ requestHeaders: headers }),
+                  () => callback({ cancel: true }),
+                );
+                return;
+              }
               const userAgent = Object.entries(requestHeaders).find(
                 ([name]) => name.toLowerCase() === "user-agent",
               );
@@ -1097,6 +1143,22 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               });
             },
           );
+          if (appOrigin === "https://labs.agent-native.com") {
+            browserSession.webRequest.onHeadersReceived(
+              { urls: ["http://127.0.0.1:*/*"] },
+              ({ url, responseHeaders }, callback) => {
+                void localAppResponseHeaders(
+                  browserSession,
+                  url,
+                  responseHeaders ?? {},
+                  allowsLocal,
+                ).then(
+                  (headers) => callback({ responseHeaders: headers }),
+                  () => callback({ cancel: true }),
+                );
+              },
+            );
+          }
           return browserSession;
         },
         catch: (cause) =>
@@ -1139,7 +1201,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?) {
       const sessions = yield* SynchronizedRef.get(sessionsRef);
       yield* Effect.forEach(
-        selectSessions(sessions, partitions),
+        selectSessions(sessions, partitions, registeredAppPartitions),
         ([partition, browserSession]) =>
           Effect.gen(function* () {
             const cleared = yield* Effect.tryPromise({

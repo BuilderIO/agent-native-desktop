@@ -11,7 +11,12 @@ import { toggleThemeEditorForTheme } from "../components/settings/themeEditorSto
 import { toastManager } from "../components/ui/toast";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
-import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
+import {
+  type CommandHandler,
+  type CommandScopeOptions,
+  registerCommands,
+  registerMenuAction,
+} from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 
@@ -118,8 +123,16 @@ export function installCommandPaletteCommands(
     },
   );
 
+  // A key pressed inside an app page never reaches this window; desktop forwards the chord as a menu action.
+  const disposeMenuAction = registerMenuAction("commandPalette.toggle", () => {
+    const mode = overlayModeForCommand("commandPalette.toggle");
+    if (mode !== null && isCommandPaletteMounted())
+      dispatchCommandPalette({ _tag: "ToggleMode", mode });
+  });
+
   return () => {
     disposeEscape();
     disposeCommands();
+    disposeMenuAction();
   };
 }

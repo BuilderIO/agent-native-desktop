@@ -12,12 +12,14 @@ import { searchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { isElectron } from "~/env";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title="Beta">
+        {isElectron ? <ShowLabsAppsRow /> : null}
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -27,6 +29,27 @@ export function LabsSettingsPanel() {
         <FastWorktreeCheckoutRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function ShowLabsAppsRow() {
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("show-labs-apps")}
+      settingKeys={["showLabsApps"]}
+      description="Show Automations, CRM, GTM, Forms, Product analytics, Scheduling, and Team Chat in Apps and make them available to agents."
+      control={
+        <ScopedSwitch
+          settingKeys={["showLabsApps"]}
+          checked={settings.showLabsApps}
+          onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
+          aria-label="Show Labs apps"
+        />
+      }
+    />
   );
 }
 

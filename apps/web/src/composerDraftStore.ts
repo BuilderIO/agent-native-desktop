@@ -2014,6 +2014,10 @@ function normalizePersistedDraftThreads(
             ? { loadBalancedEnvironmentId: null }
             : {}),
         ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
+        ...(typeof candidateDraftThread.originApp === "string" &&
+        candidateDraftThread.originApp.length > 0
+          ? { originApp: candidateDraftThread.originApp }
+          : {}),
         promotedTo,
       };
     }
@@ -2794,6 +2798,7 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.checkoutPullRequest
       ? { checkoutPullRequest: persistedDraftThread.checkoutPullRequest }
       : {}),
+    ...(persistedDraftThread.originApp ? { originApp: persistedDraftThread.originApp } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,

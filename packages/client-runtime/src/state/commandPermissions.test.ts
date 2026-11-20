@@ -320,6 +320,20 @@ it.effect(
     Effect.gen(function* () {
       const registry = yield* setup;
       registry.set(sessions(env), AsyncResult.success(grant(true)));
+      for (const method of [
+        WS_METHODS.customAppsPrepare,
+        WS_METHODS.customAppsStop,
+        WS_METHODS.customAppsSelect,
+        WS_METHODS.customAppsResync,
+        WS_METHODS.customAppsRevert,
+        WS_METHODS.customAppsPublish,
+      ]) {
+        const command = createCommandPermissions(runtime, method);
+        expect(registry.get(command.permissionAtom(env))).toBe(false);
+        expect((yield* command.authorize(registry, env).pipe(Effect.flip)).requiredPermission).toBe(
+          AuthSourceControlWriteScope,
+        );
+      }
       const git = createCommandPermissions(runtime, WS_METHODS.vcsInit);
       expect((yield* git.authorize(registry, env).pipe(Effect.flip)).requiredPermission).toBe(
         AuthSourceControlWriteScope,
@@ -333,6 +347,18 @@ it.effect(
         }),
       );
       yield* git.authorize(registry, env);
+      for (const method of [
+        WS_METHODS.customAppsPrepare,
+        WS_METHODS.customAppsStop,
+        WS_METHODS.customAppsSelect,
+        WS_METHODS.customAppsResync,
+        WS_METHODS.customAppsRevert,
+        WS_METHODS.customAppsPublish,
+      ]) {
+        const command = createCommandPermissions(runtime, method);
+        expect(registry.get(command.permissionAtom(env))).toBe(true);
+        yield* command.authorize(registry, env);
+      }
       const prepare = createCommandPermissions(runtime, WS_METHODS.gitPreparePullRequestThread);
       const input = {
         cwd: "/repo",

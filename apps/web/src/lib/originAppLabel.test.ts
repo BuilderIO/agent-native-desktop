@@ -94,6 +94,15 @@ describe("resolveThreadAppSelection", () => {
     );
   });
 
+  it("shows the app the thread last showed over the one it started from", () => {
+    expect(resolveThreadAppSelection({ ...input, lastApp: shellAppKey(calendar) })).toBe(calendar);
+    expect(
+      resolveThreadAppSelection({ ...input, currentApp: mail, lastApp: shellAppKey(calendar) }),
+    ).toBe(calendar);
+    expect(resolveThreadAppSelection({ ...input, originApp: null, lastApp: "mail" })).toBe(mail);
+    expect(resolveThreadAppSelection({ ...input, lastApp: "missing" })).toBe(mail);
+  });
+
   it("keeps closed panes, plain threads, unknown apps and other environments unchanged", () => {
     expect(resolveThreadAppSelection({ ...input, currentApp: null })).toBeNull();
     expect(resolveThreadAppSelection({ ...input, panelOpen: false })).toBe(calendar);

@@ -52,8 +52,11 @@ export async function mintWorkspaceAppUiCapability(
 
 type CapabilityGuest = HTMLElement & {
   executeJavaScript?: (code: string) => Promise<unknown>;
-  reload?: () => void;
 };
+
+// The app's own refetch signal: its reads rejected before the capability existed run again in place,
+// so a cold pane commits one document instead of reloading after the mint.
+const REFETCH_IN_PLACE = `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: "refresh-screen", completedSideEffect: true, isError: false } }))`;
 
 const capabilitySettling = new WeakMap<HTMLElement, Promise<void>>();
 
@@ -77,8 +80,8 @@ export async function workspaceAppCapabilitySettled(
 }
 
 /**
- * Mints on each load while the pane is visible, reloads once after the first mint so the page's
- * first reads carry it, and re-mints shortly before the 10-minute capability lapses. A hidden pane
+ * Mints on each load while the pane is visible, refetches the page's data in place after the first
+ * mint so its first reads carry it, and re-mints shortly before the 10-minute capability lapses. A hidden pane
  * never mints, so its capability lapses as it would in a background browser tab.
  */
 export function useWorkspaceAppUiCapability(
@@ -100,14 +103,11 @@ export function useWorkspaceAppUiCapability(
     const guest = guestRef.current as CapabilityGuest | null;
     if (!guest || !partition || !needsForegroundUiCapability(baseUrl)) return;
     const code = `(${mintWorkspaceAppUiCapability.toString()})(${JSON.stringify(baseUrl)}, ${JSON.stringify(CAPABILITY_PATH)})`;
-    let reloaded = false;
+    let refreshed = false;
     let mintedAt: number | null = null;
     let minting = false;
     let active = true;
     let finishSettling: (() => void) | undefined;
-    const reloadReady = () => {
-      if (finishSettling) guest.addEventListener("did-finish-load", finishSettling, { once: true });
-    };
     const beginSettling = () => {
       if (finishSettling) return finishSettling;
       let resolve!: () => void;
@@ -116,8 +116,6 @@ export function useWorkspaceAppUiCapability(
       });
       const finish = () => {
         clearTimeout(timer);
-        guest.removeEventListener("dom-ready", reloadReady);
-        guest.removeEventListener("did-finish-load", finish);
         if (finishSettling === finish) {
           finishSettling = undefined;
           settlingRef.current = undefined;
@@ -134,27 +132,19 @@ export function useWorkspaceAppUiCapability(
     const mint = async () => {
       if (!shownRef.current || minting) return;
       minting = true;
-      const finish = reloaded ? undefined : beginSettling();
+      const finish = refreshed ? undefined : beginSettling();
       try {
         const minted = await guest.executeJavaScript?.(code);
-        if (!active || !shownRef.current || minted !== true) {
-          finish?.();
-          return;
-        }
+        if (!active || !shownRef.current || minted !== true) return;
         mintedAt = Date.now();
-        if (!reloaded) {
-          reloaded = true;
-          // The original document can still finish loading while the mint is in flight.
-          // Only a load after the next dom-ready belongs to the reload.
-          if (finish && guest.reload)
-            guest.addEventListener("dom-ready", reloadReady, { once: true });
-          else finish?.();
-          guest.reload?.();
+        if (!refreshed) {
+          refreshed = true;
+          await guest.executeJavaScript?.(REFETCH_IN_PLACE);
         }
       } catch {
-        finish?.();
         // The guest is not attached yet; the next dom-ready or tick mints again.
       } finally {
+        finish?.();
         minting = false;
       }
     };

@@ -75,6 +75,8 @@ const words = (text: string): ReadonlyArray<string> =>
 
 const asks = (text: string): boolean => {
   const found = words(text);
+  // Polling a request's status (ask_app_status) reads; it does not hand the app a new request.
+  if (found.at(-1) === "status") return false;
   const drafting = found.includes("draft") && !found.includes("send");
   return found.some(
     (word, index) =>

@@ -78,6 +78,56 @@ jobs:
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
+      # Fixes merged to main reached no teammate while team-dmg lagged (2026-11-16: a recording
+      # fix sat on main for six hours). A team build must contain everything merged to main.
+      - name: Require every main commit in this build
+        if: ${{ !inputs.background_proof }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GitHub's compare API sometimes 500s under load; retry rather than fail the build.
+          for attempt in 1 2 3 4 5; do
+            missing=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.ahead_by') && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep $((attempt * 10))
+          done
+          if [ "$missing" != "0" ]; then
+            echo "::error::main has $missing commit(s) this team build lacks. Merge origin/main into team-dmg, then push."
+            gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.commits[] | "  " + .sha[0:10] + " " + (.commit.message | split("\n")[0])'
+            exit 1
+          fi
+
+      # main is the single source of truth for the app layer; team-dmg may only differ in release
+      # and build config. Fail if any app-layer path diverges from origin/main.
+      - name: Require app layer identical to main
+        if: ${{ !inputs.background_proof }}
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
+          git -c "http.extraheader=$header" fetch --no-tags --depth=1 origin main
+          app_layer_paths=(
+            agent-native/shell
+            apps/server/src/agentNativeApps
+            apps/server/src/mcp/toolkits/agentNativeApps
+            packages/contracts/src/agentNativeApps.ts
+            packages/provider-core/src/server/runtimeInstructions.ts
+          )
+          if ! git diff --quiet FETCH_HEAD -- "${app_layer_paths[@]}"; then
+            echo "::error::The app layer differs from main. Land app-layer changes on main and sync main into team-dmg instead of diverging on team-dmg."
+            git diff FETCH_HEAD --stat -- "${app_layer_paths[@]}"
+            exit 1
+          fi
+          if grep -q "Show:navigate else /issue" apps/server/src/agentNativeApps/appGuides.ts; then
+            echo "::error file=apps/server/src/agentNativeApps/appGuides.ts::appGuides.ts tells the agent to open /issue/<id> after every Tasks write. Tasks and Mail keep the user's view; restore main's keep-view guidance."
+            exit 1
+          fi
+
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:

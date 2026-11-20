@@ -1,13 +1,16 @@
-import type {
-  NativeCapabilities,
-  NativeCapability,
-  NativeRequest,
+import {
+  NATIVE_STORAGE_MAX_VALUE_BYTES,
+  NATIVE_STORAGE_QUOTA_BYTES,
+  type NativeCapabilities,
+  type NativeCapability,
+  type NativeRequest,
 } from "@t3tools/contracts/nativeBridge";
 import * as Haptics from "expo-haptics";
-import * as Network from "expo-network";
 import * as Notifications from "expo-notifications";
 import { Alert, AppState, Platform } from "react-native";
 
+import { getNativeNetwork } from "./deviceNetwork";
+import { hostedStorage } from "./hostedStorage";
 import { BridgeError, type NativeBridgeAdapter } from "./protocol";
 
 export function createMobileBridgeAdapter(
@@ -16,7 +19,14 @@ export function createMobileBridgeAdapter(
   const grants = new Set<NativeCapability>();
   let generation = 0;
   const notifications = new Set<string>();
-  const supported = new Set<NativeCapability>(["haptics", "notifications", "device", "lifecycle"]);
+  const supported = new Set<NativeCapability>([
+    "haptics",
+    "notifications",
+    "device",
+    "lifecycle",
+    "storage",
+  ]);
+  const storage = hostedStorage.scope(baseUrl);
   const requestPermission = async (capability: NativeCapability) => {
     const current = generation;
     if (!supported.has(capability)) return "unavailable" as const;
@@ -60,6 +70,7 @@ export function createMobileBridgeAdapter(
             "files",
             "storage",
             "lifecycle",
+            "backgroundSync",
           ] as const
         ).map((capability) => [
           capability,
@@ -70,6 +81,14 @@ export function createMobileBridgeAdapter(
               : capability === "notifications" && !grants.has(capability)
                 ? "prompt"
                 : "granted",
+            ...(capability === "storage"
+              ? {
+                  limits: {
+                    maxValueBytes: NATIVE_STORAGE_MAX_VALUE_BYTES,
+                    quotaBytes: NATIVE_STORAGE_QUOTA_BYTES,
+                  },
+                }
+              : {}),
           },
         ]),
       );
@@ -120,14 +139,26 @@ export function createMobileBridgeAdapter(
           notifications.delete(request.params.id);
           return { ok: true };
         case "device.status": {
-          const network = await Network.getNetworkStateAsync();
+          const network = await getNativeNetwork();
           return {
-            network: network.type ?? null,
+            network: network.type,
             appState: AppState.currentState,
             locked: null,
             battery: null,
           };
         }
+        case "device.getNetwork":
+          return getNativeNetwork();
+        case "storage.get":
+          return { value: await storage.get(request.params.key) };
+        case "storage.set":
+          await storage.set(request.params.key, request.params.value);
+          return { ok: true };
+        case "storage.delete":
+          await storage.delete(request.params.key);
+          return { ok: true };
+        case "storage.list":
+          return storage.list(request.params.prefix ?? "");
         default:
           throw new BridgeError("UNSUPPORTED", "This method is reserved for a later release.");
       }

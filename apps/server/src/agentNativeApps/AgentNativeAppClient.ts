@@ -28,6 +28,7 @@ export interface AgentNativeAppTool {
   readonly description?: string;
   readonly inputSchema?: unknown;
   readonly annotations?: { readonly readOnlyHint?: boolean };
+  readonly _meta?: unknown;
 }
 
 export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>()(

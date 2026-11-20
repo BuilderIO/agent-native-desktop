@@ -620,8 +620,8 @@ pub(crate) mod macos {
         value
     }
 
-    unsafe fn ax_url_attribute(element: AXUIElementRef) -> Option<String> {
-        let attribute = cfstr("AXURL");
+    unsafe fn ax_url_attribute(element: AXUIElementRef, attribute: &str) -> Option<String> {
+        let attribute = cfstr(attribute);
         if attribute.is_null() {
             return None;
         }
@@ -657,7 +657,10 @@ pub(crate) mod macos {
         let title = safe_ax_text(ax_string_attribute(element, "AXTitle"), remaining);
         let description = safe_ax_text(ax_string_attribute(element, "AXDescription"), remaining);
         let document = safe_ax_text(ax_string_attribute(element, "AXDocument"), remaining);
-        let url = ax_url_attribute(element).and_then(|url| safe_ax_url(url, remaining));
+        // Chrome reports a window's page address only as AXDocument.
+        let url = ax_url_attribute(element, "AXURL")
+            .or_else(|| ax_url_attribute(element, "AXDocument"))
+            .and_then(|url| safe_ax_url(url, remaining));
         let selected_text = focused
             .then(|| ax_string_attribute(element, "AXSelectedText"))
             .flatten()

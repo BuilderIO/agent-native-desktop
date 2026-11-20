@@ -59,3 +59,19 @@ NodeTest.test("explicit abort is revoked", async () => {
     MeetingIdentityRevokedError,
   );
 });
+NodeTest.test("timeout abort is unavailable rather than revoked", async () => {
+  const controller = new AbortController();
+  controller.abort(new DOMException("Timed out", "TimeoutError"));
+  await NodeAssert.rejects(
+    readMeetingIdentity(
+      {
+        fetch: async () => {
+          throw new Error("abort");
+        },
+      },
+      origin,
+      controller.signal,
+    ),
+    MeetingIdentityUnavailableError,
+  );
+});

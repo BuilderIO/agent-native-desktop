@@ -1,0 +1,172 @@
+import { appNavigationAllowed, LABS_ORIGIN } from "@agent-native/shell/appProfile";
+import type { Cookie, CookiesSetDetails, Session } from "electron";
+
+const CUSTOM_ORIGIN = /^https:\/\/c-[0-9a-f]{12}--agent-native-labs-workspace\.netlify\.app$/;
+
+export function localAppOrigin(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" &&
+      parsed.hostname === "127.0.0.1" &&
+      parsed.port &&
+      !parsed.username &&
+      !parsed.password
+      ? parsed.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function localAppRequestHeaders(
+  browserSession: Pick<Session, "cookies">,
+  url: string,
+  requestHeaders: Record<string, string>,
+  allows: (url: string) => Promise<boolean>,
+): Promise<Record<string, string>> {
+  const headers = Object.fromEntries(
+    Object.entries(requestHeaders).filter(
+      ([name]) =>
+        name.toLowerCase() !== "x-agent-native-labs-session" && name.toLowerCase() !== "cookie",
+    ),
+  );
+  if (!localAppOrigin(url) || !(await allows(url))) return headers;
+  const source = new URL(url);
+  const cookies = await browserSession.cookies.get({ url: `${LABS_ORIGIN}${source.pathname}` });
+  return {
+    ...headers,
+    "x-agent-native-labs-session": cookies
+      .map((cookie) => `${cookie.name}=${cookie.value}`)
+      .join("; "),
+  };
+}
+
+const LABS_SET_COOKIE = "x-agent-native-labs-set-cookie";
+// Only Labs' short-lived UI capability may be written back; a preview must not replace the session.
+const STORABLE_LABS_COOKIE = /^agent-native-ui-capability(?:$|[-_])/;
+const SAME_SITE = { lax: "lax", strict: "strict", none: "no_restriction" } as const;
+
+// Expiry is left to the server, which signs a short lifetime into the capability itself.
+function labsSetCookie(header: string): CookiesSetDetails | null {
+  const [pair = "", ...attributes] = header.split(";");
+  const split = pair.indexOf("=");
+  const name = pair.slice(0, split).trim();
+  if (split < 1 || !STORABLE_LABS_COOKIE.test(name)) return null;
+  const details: CookiesSetDetails = {
+    url: LABS_ORIGIN,
+    name,
+    value: pair.slice(split + 1).trim(),
+    path: "/",
+  };
+  for (const attribute of attributes) {
+    const [rawKey = "", ...rest] = attribute.split("=");
+    const key = rawKey.trim().toLowerCase();
+    const value = rest.join("=").trim();
+    if (key === "path" && value.startsWith("/")) details.path = value;
+    else if (key === "secure") details.secure = true;
+    else if (key === "httponly") details.httpOnly = true;
+    else if (key === "samesite") {
+      const sameSite = SAME_SITE[value.toLowerCase() as keyof typeof SAME_SITE];
+      if (sameSite) details.sameSite = sameSite;
+    }
+  }
+  return details;
+}
+
+export async function localAppResponseHeaders(
+  browserSession: Pick<Session, "cookies">,
+  url: string,
+  responseHeaders: Record<string, string[]>,
+  allows: (url: string) => Promise<boolean>,
+): Promise<Record<string, string[]>> {
+  const forwarded = Object.entries(responseHeaders)
+    .filter(([name]) => name.toLowerCase() === LABS_SET_COOKIE)
+    .flatMap(([, values]) => values);
+  const headers = Object.fromEntries(
+    Object.entries(responseHeaders).filter(([name]) => name.toLowerCase() !== LABS_SET_COOKIE),
+  );
+  if (forwarded.length === 0 || !localAppOrigin(url) || !(await allows(url))) return headers;
+  await Promise.all(
+    forwarded
+      .map(labsSetCookie)
+      .filter((cookie) => cookie !== null)
+      .map((cookie) => browserSession.cookies.set(cookie)),
+  );
+  return headers;
+}
+
+export function customAppOrigin(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return !parsed.username && !parsed.password && CUSTOM_ORIGIN.test(parsed.origin)
+      ? parsed.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function customAppNavigationAllowed(url: string, appOrigin: string): boolean {
+  return (
+    appNavigationAllowed(url, appOrigin) ||
+    (appOrigin === LABS_ORIGIN && customAppOrigin(url) !== null)
+  );
+}
+
+export function customAppCookie(cookie: Cookie, origin: string): CookiesSetDetails {
+  if (customAppOrigin(origin) !== origin) throw new Error("Invalid custom app origin");
+  return {
+    url: origin,
+    name: cookie.name,
+    value: cookie.value,
+    ...(cookie.path === undefined ? {} : { path: cookie.path }),
+    ...(cookie.secure === undefined ? {} : { secure: cookie.secure }),
+    ...(cookie.httpOnly === undefined ? {} : { httpOnly: cookie.httpOnly }),
+    sameSite: cookie.sameSite,
+    ...(!cookie.session && cookie.expirationDate !== undefined
+      ? { expirationDate: cookie.expirationDate }
+      : {}),
+  };
+}
+
+export async function copyCustomAppCookies(browserSession: Pick<Session, "cookies">, url: string) {
+  const origin = customAppOrigin(url);
+  if (!origin) throw new Error("Invalid custom app URL");
+  const source = new URL(url);
+  const cookies = await browserSession.cookies.get({ url: `${LABS_ORIGIN}${source.pathname}` });
+  await Promise.all(
+    cookies.map((cookie) => browserSession.cookies.set(customAppCookie(cookie, origin))),
+  );
+}
+
+// Pausing the request covers renderer loads, reloads, and main-process navigation alike.
+export function prepareCustomAppRequest(
+  browserSession: Pick<Session, "cookies">,
+  appOrigin: string,
+  request: { resourceType: string; url: string },
+  callback: (response: { cancel: boolean }) => void,
+  allowsLocal: (url: string) => Promise<boolean> = async () => false,
+): boolean {
+  if (
+    appOrigin === LABS_ORIGIN &&
+    (request.resourceType === "mainFrame" || request.resourceType === "subFrame") &&
+    localAppOrigin(request.url)
+  ) {
+    void allowsLocal(request.url).then(
+      (allowed) => callback({ cancel: !allowed }),
+      () => callback({ cancel: true }),
+    );
+    return true;
+  }
+  if (
+    appOrigin !== LABS_ORIGIN ||
+    request.resourceType !== "mainFrame" ||
+    customAppOrigin(request.url) === null
+  )
+    return false;
+  void copyCustomAppCookies(browserSession, request.url).then(
+    () => callback({ cancel: false }),
+    () => callback({ cancel: true }),
+  );
+  return true;
+}

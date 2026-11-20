@@ -48,6 +48,7 @@ export class ElectronApp extends Context.Service<
     readonly systemLocale: Effect.Effect<string>;
     readonly preferredSystemLanguages: Effect.Effect<ReadonlyArray<string>>;
     readonly whenReady: Effect.Effect<void, ElectronAppWhenReadyError>;
+    readonly wasOpenedAtLogin: Effect.Effect<boolean>;
     readonly requestSingleInstanceLock: Effect.Effect<boolean>;
     readonly quit: Effect.Effect<void>;
     readonly exit: (code: number) => Effect.Effect<void>;
@@ -163,6 +164,10 @@ export const make = ElectronApp.of({
       try: () => Electron.app.whenReady(),
       catch: (cause) => new ElectronAppWhenReadyError({ isPackaged, cause }),
     });
+  }),
+  wasOpenedAtLogin: Effect.promise(async () => {
+    await Electron.app.whenReady();
+    return Electron.app.getLoginItemSettings().wasOpenedAtLogin === true;
   }),
   requestSingleInstanceLock: Effect.sync(() => Electron.app.requestSingleInstanceLock()),
   quit: Effect.sync(() => {

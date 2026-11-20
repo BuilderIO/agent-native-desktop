@@ -58,6 +58,7 @@ import { appDateContext } from "../../apps/server/src/agentNativeApps/appDateCon
 import { workspaceApps, workspaceAppResult, providerGmailTool } from "./apps.ts";
 import { appApprovalScenarios, appToolResult, isAppApprovalScenario } from "./apps.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
+import { CustomAppsToolkit } from "../../apps/server/src/mcp/toolkits/customApps/tools.ts";
 import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
@@ -484,6 +485,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   PreviewToolkit,
   DeviceToolkit,
   HtmlToolkit,
+  CustomAppsToolkit,
   AgentNativeAppsToolkit,
   MessageToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));

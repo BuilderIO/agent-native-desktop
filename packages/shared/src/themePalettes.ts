@@ -272,7 +272,8 @@ function frameworkColors(appearance: ThemeAppearance): ThemeColors {
     secondaryLabel: t["muted-foreground"],
     iconMuted: t["muted-foreground"],
     error: t.destructive,
-    errorForeground: t["destructive-foreground"],
+    // The shell's errorForeground is red text on the canvas; the framework's destructive-foreground is text on red.
+    errorForeground: t.destructive,
     errorSurface: t.muted,
     update: t.primary,
     updateForeground: t.foreground,

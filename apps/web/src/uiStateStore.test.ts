@@ -1,3 +1,4 @@
+import { createLayoutStorage } from "@agent-native/shell/layoutPreferences";
 import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -24,6 +25,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     threadChangedFilesExpandedById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
+    appsSectionCollapsed: false,
     ...overrides,
   };
 }
@@ -127,6 +129,7 @@ describe("parsePersistedState", () => {
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
       pullRequestMergeMethod: "merge",
+      appsSectionCollapsed: false,
       threadChangedFilesExpandedById: {
         "environment:thread-1": {
           "turn-1": false,
@@ -134,6 +137,13 @@ describe("parsePersistedState", () => {
         },
       },
     });
+  });
+
+  it("keeps a collapsed apps section across a reload", () => {
+    expect(parsePersistedState({ appsSectionCollapsed: true }).appsSectionCollapsed).toBe(true);
+    expect(parsePersistedState({ appsSectionCollapsed: "yes" as never }).appsSectionCollapsed).toBe(
+      false,
+    );
   });
 
   it("keeps a persisted fast-forward merge method", () => {
@@ -220,12 +230,13 @@ describe("uiStateStore persistence", () => {
         },
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      appsSectionCollapsed: true,
     });
 
     persistState(state);
 
     const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
     ) as PersistedUiState;
     expect(persisted).toEqual({
       projectExpandedById: {
@@ -246,6 +257,7 @@ describe("uiStateStore persistence", () => {
         },
       },
       pullRequestMergeMethod: "merge",
+      appsSectionCollapsed: true,
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,
@@ -257,7 +269,7 @@ describe("uiStateStore persistence", () => {
     persistState(makeUiState({ sidebarProjectScopeKeys: keys }));
 
     const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
     ) as PersistedUiState;
 
     expect(parsePersistedState(persisted).sidebarProjectScopeKeys).toEqual(keys);
@@ -267,7 +279,7 @@ describe("uiStateStore persistence", () => {
     persistState(makeUiState({ sidebarProjectScopeKeys: ["github.com/pingdotgg/t3code"] }));
 
     const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
     ) as PersistedUiState;
 
     expect(persisted.sidebarProjectScopeKey).toBe("github.com/pingdotgg/t3code");
@@ -281,7 +293,9 @@ describe("uiStateStore persistence", () => {
 
     persistState({ ...migrated, pullRequestMergeMethod: "squash" });
     const reloaded = parsePersistedState(
-      JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}") as PersistedUiState,
+      JSON.parse(
+        createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
+      ) as PersistedUiState,
     );
 
     expect(resolveProjectExpanded(reloaded.projectExpandedById, [projectAKey])).toBe(true);

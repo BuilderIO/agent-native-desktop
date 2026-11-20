@@ -213,6 +213,7 @@ describe("appActionAsksThePerson", () => {
     ["create-event", { title: "Sync", attendees: ["a@example.com"] }, true],
     ["share-document", { with: "a@example.com" }, true],
     ["ask_app", { message: "tidy my inbox" }, true],
+    ["ask_app_status", { app: "mail-2", taskId: "t1" }, false],
   ])("%s %j asks: %s", (tool, args, expected) => {
     expect(appActionAsksThePerson(tool, args)).toBe(expected);
     if (expected) {

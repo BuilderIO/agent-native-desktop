@@ -1,7 +1,7 @@
 import {
   WorkspaceAppTurnGrantResult,
-  TURN_GRANT_ALLOWLIST,
   isTurnGrantApp,
+  isTurnGrantTool,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import type { AgentNativeAppEntry } from "./AgentNativeApps.ts";
+import type { AgentNativeAppTool } from "./AgentNativeAppClient.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -60,6 +61,7 @@ export class TurnGrants extends Context.Service<
       entry: AgentNativeAppEntry,
       tool: string | undefined,
       toolCall?: HostedAppInvocation,
+      listing?: ReadonlyArray<AgentNativeAppTool>,
     ) => Effect.Effect<Effect.Effect<TurnGrant | undefined> | undefined>;
   }
 >()("t3/agentNativeApps/TurnGrants") {}
@@ -380,9 +382,9 @@ const make = Effect.gen(function* () {
       app: AgentNativeAppEntry,
       tool: string | undefined,
       toolCall?: HostedAppInvocation,
+      listing?: ReadonlyArray<AgentNativeAppTool>,
     ) {
-      const policy = TURN_GRANT_ALLOWLIST.find((entry) => entry.app === app.app);
-      if (!policy || !policy.tools.some((allowed) => allowed === tool)) return;
+      if (!isTurnGrantTool(app.app, tool, listing)) return;
       if (!isTurnGrantApp(app.app, app.url)) return;
       let runtimeSessionId = invocation.thread?.providerSessionId;
       let validateProof: Effect.Effect<boolean> = Effect.succeed(true);

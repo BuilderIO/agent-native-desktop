@@ -17,7 +17,7 @@ export async function createAppSessionBindings(
 ) {
   const bindings = new Map<string, string>();
   const changed = new Set<(origin: string) => void>();
-  function origin(scope: string) {
+  function parseScope(scope: string): [string, string] | undefined {
     try {
       if (scope.length > 4096) return;
       const value: unknown = JSON.parse(scope);
@@ -31,10 +31,14 @@ export async function createAppSessionBindings(
         value[1].length > 128
       )
         return;
-      return originForProfile(value[1]);
+      return [value[0], value[1]];
     } catch {
       return;
     }
+  }
+  function origin(scope: string) {
+    const parsed = parseScope(scope);
+    return parsed ? originForProfile(parsed[1]) : undefined;
   }
   const raw = await storage.load();
   if (raw !== null) {
@@ -52,10 +56,13 @@ export async function createAppSessionBindings(
       throw new Error("App session bindings unavailable");
     for (const scope of data.scopes) {
       if (typeof scope !== "string") throw new Error("App session bindings unavailable");
-      const key = origin(scope);
-      if (!key) throw new Error("App session bindings unavailable");
+      const parsed = parseScope(scope);
+      if (!parsed) throw new Error("App session bindings unavailable");
+      const key = originForProfile(parsed[1]);
+      if (!key) continue;
       bindings.set(key, scope);
     }
+    if (bindings.size === 0) throw new Error("App session bindings unavailable");
   }
   let saving = Promise.resolve();
   return {

@@ -18,11 +18,8 @@ async function boot(seed?: string) {
     },
   });
   const apps = await import("./WorkspaceApps");
-  const settle = async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  };
-  return { ...apps, stored, settle };
+  const { layoutStorage } = await import("./layoutPreferences");
+  return { ...apps, stored: { get: (key: string) => layoutStorage.getItem(key) } };
 }
 
 describe("a layout an open applies for this session only", () => {
@@ -33,7 +30,6 @@ describe("a layout an open applies for this session only", () => {
 
   it("renders full width without rewriting the saved choice", async () => {
     const app = await boot("panel");
-    await app.settle();
     expect(app.currentWorkspaceAppMode()).toBe("panel");
     app.applyWorkspaceAppLayout("fullPage", { persist: false });
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
@@ -43,16 +39,14 @@ describe("a layout an open applies for this session only", () => {
 
   it("leaves a first run with no saved key at all", async () => {
     const app = await boot();
-    await app.settle();
-    expect(app.stored.get(MODE_KEY)).toBe("panel"); // first run records the opening layout once
+    expect(app.stored.get(MODE_KEY)).toBeNull();
     app.applyWorkspaceAppLayout("fullPage", { persist: false });
-    expect(app.stored.get(MODE_KEY)).toBe("panel");
+    expect(app.stored.get(MODE_KEY)).toBeNull();
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   });
 
   it("still persists when the caller does not ask for a session-only change", async () => {
     const app = await boot("panel");
-    await app.settle();
     app.applyWorkspaceAppLayout("fullPage");
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
     expect(app.stored.get(MODE_KEY)).toBe("fullPage");
@@ -60,7 +54,6 @@ describe("a layout an open applies for this session only", () => {
 
   it("persists nothing when the mode is already the saved one", async () => {
     const app = await boot("fullPage");
-    await app.settle();
     app.applyWorkspaceAppLayout("fullPage", { persist: false });
     expect(app.stored.get(MODE_KEY)).toBe("fullPage");
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");

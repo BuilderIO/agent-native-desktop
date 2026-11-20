@@ -16,6 +16,7 @@ describe("framework shell theme", () => {
     expect(AGENT_NATIVE_THEME.variants?.dark?.canvas).toBe("hsl(0 0% 13%)");
     expect(AGENT_NATIVE_THEME.variants?.dark?.surface).toBe("hsl(0 0% 15%)");
     expect(AGENT_NATIVE_THEME.variants?.dark?.sidebar).toBe("hsl(0 0% 10%)");
+    expect(AGENT_NATIVE_THEME.colors.errorForeground).toBe(AGENT_NATIVE_THEME.colors.error);
     expect(BUILT_IN_THEMES.some((theme) => theme.id === "t3-chat")).toBe(true);
   });
 });

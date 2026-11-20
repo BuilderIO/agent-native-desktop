@@ -34,6 +34,7 @@ export type LiveMeetingNote = {
   }[];
   phase: "loading" | "ready" | "unavailable";
   recordingTiming?: RecordingTiming;
+  recordingStopRequested?: boolean;
 };
 
 /** Bounded action reads keep transcript content in its existing account session. */
@@ -68,6 +69,8 @@ export async function readLiveMeetingNote(options: {
   const note = data.note as { id?: unknown; title?: unknown } | undefined;
   if (note?.id !== noteId || typeof note.title !== "string")
     throw new Error("Invalid live meeting note");
+  const recordingStopRequested =
+    data.recordingActive === false && data.transcriptionPending === true;
   let offset = options.offset ?? 0;
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid transcript offset");
   const tail: LiveMeetingNote["segments"] = [];
@@ -118,6 +121,7 @@ export async function readLiveMeetingNote(options: {
         segments: tail,
         phase: "ready",
         offset: Math.max(0, offset + data.segments.length - 8),
+        ...(recordingStopRequested ? { recordingStopRequested: true } : {}),
       };
       options.onTranscriptReady?.(result);
       if (options.recordingId !== undefined) {

@@ -32,8 +32,8 @@ export function workspaceAppContext() {
     element.querySelector('button[aria-controls^="team-sidebar-"][aria-expanded="true"]'),
   );
   const teamId = teams[0]?.dataset.teamId;
-  if (teams.length === 1 && teamId) return { teamId };
-  return {};
+  if (teams.length === 1 && teamId) return { teamId, ...(timeZone ? { timeZone } : {}) };
+  return timeZone ? { timeZone } : {};
 }
 
 // Serialized into a preloaded guest whose sidebar may still be hydrating.

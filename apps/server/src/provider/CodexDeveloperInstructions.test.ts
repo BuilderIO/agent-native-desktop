@@ -28,6 +28,8 @@ describe("buildCodexAdditionalContext", () => {
         for (const name of ["agent_native_app_open", "agent_native_app_call"]) {
           const signature = bindings.split("\n").find((line) => line.includes(`${name}({`));
           NodeAssert.ok(signature?.includes("suggest?: {label: string, prompt: string}"));
+          if (name === "agent_native_app_open")
+            NodeAssert.ok(signature?.includes("navigate?: Record<string, unknown>"));
         }
 
         for (const [key, entry] of Object.entries(context)) {
