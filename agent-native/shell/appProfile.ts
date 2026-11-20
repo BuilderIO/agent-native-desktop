@@ -321,7 +321,7 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["forms-2", "forms", "Forms", "forms"],
   ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
   ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
-  ["slack-2", "slack", "Team Chat", "messages"],
+  ["slack-2", "team-chat", "Team Chat", "messages"],
 ];
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",

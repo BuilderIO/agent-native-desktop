@@ -16,6 +16,7 @@ const PHONE_APP_IDS = [
   "voice",
   "clips",
   "slides",
+  "team-chat",
 ] as const;
 
 const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;

@@ -4,6 +4,7 @@ import IconChartBar from "@tabler/icons-react-native/IconChartBar";
 import IconChecklist from "@tabler/icons-react-native/IconChecklist";
 import IconFile from "@tabler/icons-react-native/IconFile";
 import IconMail from "@tabler/icons-react-native/IconMail";
+import IconMessages from "@tabler/icons-react-native/IconMessages";
 import IconMicrophone from "@tabler/icons-react-native/IconMicrophone";
 import IconNotes from "@tabler/icons-react-native/IconNotes";
 import IconPresentation from "@tabler/icons-react-native/IconPresentation";
@@ -24,6 +25,7 @@ const glyphs = {
   file: IconFile,
   presentation: IconPresentation,
   video: IconVideo,
+  messages: IconMessages,
 } as const;
 
 export function AppGlyph(props: { readonly icon?: string; readonly size: number }) {
