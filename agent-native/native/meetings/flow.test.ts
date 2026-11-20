@@ -447,6 +447,146 @@ NodeTest.test(
   },
 );
 
+const disconnectReason =
+  "capture: the capture helper disconnected; keeping the recording for recovery";
+
+async function disconnectFixture(t: NodeTest.TestContext) {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-disconnect-"));
+  const audio = Buffer.alloc(46);
+  audio.write("RIFF");
+  audio.writeUInt32LE(audio.length - 8, 4);
+  audio.write("WAVEfmt ", 8);
+  audio.writeUInt32LE(16, 16);
+  audio.writeUInt16LE(1, 20);
+  audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(16000, 24);
+  audio.writeUInt32LE(32000, 28);
+  audio.writeUInt16LE(2, 32);
+  audio.writeUInt16LE(16, 34);
+  audio.write("data", 36);
+  audio.writeUInt32LE(2, 40);
+  audio.writeInt16LE(100, 44);
+
+  const starts: string[] = [];
+  const helper = Object.assign(new NodeEvents.EventEmitter(), {
+    async request(method: string, params: Record<string, unknown>) {
+      if (method === "capture.audio.start") {
+        const { outputDir } = params;
+        NodeAssert.ok(typeof outputDir === "string");
+        starts.push(outputDir);
+        await NodeFSP.writeFile(NodePath.join(outputDir, "microphone-0.part"), audio);
+      } else if (method === "capture.audio.stop") {
+        if (disconnected) throw new Error("Capture helper disconnected");
+        disconnect();
+      } else {
+        throw new Error(`Unexpected helper request ${method}`);
+      }
+      return { status: "ok" };
+    },
+    async stop() {
+      disconnect();
+    },
+    async terminateSession() {},
+  });
+  let disconnected = false;
+  const disconnect = () => {
+    disconnected = true;
+    helper.emit("disconnected");
+  };
+  const session = {
+    async fetch(url: string) {
+      const pathname = new URL(url).pathname;
+      if (pathname === "/_agent-native/auth/session")
+        return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+      if (pathname === "/api/meeting-recording") return Response.json({ ok: true });
+      if (pathname === "/_agent-native/actions/finish-meeting-recording")
+        return Response.json({ status: "completed" });
+      throw new Error(`Unexpected request ${pathname}`);
+    },
+  };
+  const states: string[] = [];
+  const reasons: string[] = [];
+  const recovery = Promise.withResolvers<void>();
+  const onRecoveryNeeded = t.mock.fn(() => recovery.resolve());
+  const flow = createMeetingFlow({
+    executable: "fixture",
+    stateDir: directory,
+    origin,
+    session: () => session,
+    selectedNoteId: () => "note-1",
+    captureSources: () => ({ systemAudio: false }),
+    createHost: () => helper as unknown as CaptureHelperHost,
+    onState: (state) => states.push(state),
+    onRecoveryNeeded,
+    log: (line) => reasons.push(line),
+  });
+  t.after(async () => {
+    try {
+      await flow.dispose();
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
+  return {
+    audio,
+    disconnect,
+    flow,
+    helper,
+    onRecoveryNeeded,
+    reasons,
+    recovered: recovery.promise,
+    starts,
+    states,
+  };
+}
+
+NodeTest.test(
+  "a capture helper disconnect during a recording pauses it for recovery once",
+  async (t) => {
+    const fixture = await disconnectFixture(t);
+    await fixture.flow.start("note-1");
+    NodeAssert.equal(fixture.states.at(-1), "recording");
+    NodeAssert.equal(fixture.starts.length, 1);
+
+    fixture.disconnect();
+    NodeAssert.ok(fixture.reasons.includes(disconnectReason));
+    fixture.disconnect();
+    fixture.helper.emit("capture.audio.stalled");
+    await fixture.recovered;
+
+    NodeAssert.deepEqual(
+      fixture.reasons.filter((line) => line.startsWith("capture:")),
+      [disconnectReason],
+    );
+    NodeAssert.equal(fixture.onRecoveryNeeded.mock.callCount(), 1);
+    NodeAssert.equal(fixture.starts.length, 1);
+    const store = await MeetingChunkStore.load(fixture.starts[0]!);
+    NodeAssert.equal(store.manifest.interrupted, true);
+    NodeAssert.deepEqual(store.manifest.chunks, [
+      { track: "microphone", seq: 0, samples: 1, uploaded: false },
+    ]);
+    NodeAssert.deepEqual(
+      await NodeFSP.readFile(NodePath.join(store.directory, "microphone-0-1.wav")),
+      fixture.audio,
+    );
+  },
+);
+
+NodeTest.test("a helper disconnect after the recording stopped is ignored", async (t) => {
+  const fixture = await disconnectFixture(t);
+  await fixture.flow.start("note-1");
+  NodeAssert.equal(fixture.helper.listenerCount("disconnected"), 1);
+
+  await fixture.flow.stop();
+  fixture.disconnect();
+
+  NodeAssert.equal(fixture.helper.listenerCount("disconnected"), 0);
+  NodeAssert.deepEqual(fixture.states, ["starting", "recording", "stopping", "ready"]);
+  NodeAssert.equal(fixture.onRecoveryNeeded.mock.callCount(), 0);
+  NodeAssert.equal(fixture.reasons.includes(disconnectReason), false);
+});
+
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {
   return new CaptureHelperHost(executable, stateDir, {
     spawn: (socket, token) =>

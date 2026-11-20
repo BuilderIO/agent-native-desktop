@@ -82,6 +82,8 @@ export type DesktopMeetingOptions = Omit<
   inactivityTimeouts?(): { warningMs?: number; autoStopMs?: number } | undefined;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
+  /** The note linked to a calendar event, so a recording started from its offer keeps attendees. */
+  calendarNoteFor?(eventId: string): Promise<string>;
   preferencesStore?(
     identity: string,
   ): Pick<ReturnType<typeof createMeetingPreferencesStore>, "load" | "save"> &
@@ -91,6 +93,7 @@ export type DesktopMeetingOptions = Omit<
 };
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
+const callEndMinimumAudioMs = 180_000;
 
 /** The app's own locale, so notice times read the way the rest of the app reads them. */
 function noticeTimeRange(
@@ -193,6 +196,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let calendarSnapshot: Record<string, unknown>[] = [];
   let epoch = 0,
     disposed = false;
+  let disposing: Promise<void> | undefined;
   let owner: Owner | undefined;
   let flowOwner: Owner | undefined;
   let revoking: Promise<void> | undefined;
@@ -210,9 +214,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let transcriptionWarning = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
   let inactivityStop: { minutes: number } | null = null;
+  let inactivityStoppedNote: string | undefined;
   let inactivityWarningTimer: ReturnType<typeof setTimeout> | undefined;
   let inactivityStopTimer: ReturnType<typeof setTimeout> | undefined;
   let lastActivityAt = 0;
+  let callAudioSince: number | undefined;
+  const liveCalls = new Set<string>();
   let recordingNote: string | undefined;
   let recordingId: string | undefined;
   let timingDeniedRecordingId: string | undefined;
@@ -237,6 +244,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         () => {
           options.log?.("meetings: auto-stopping transcription after inactivity");
           inactivityStop = { minutes: Math.round(autoStopMs / 60_000) };
+          inactivityStoppedNote = recordingNote;
           inactivityWarning = null;
           clearInactivity();
           void finish().catch(report);
@@ -270,6 +278,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         )
       : 0;
     if (gain > 0.02) noteActivity();
+    if (levels?.systemEnabled && levels.systemMuted !== true && levels.system > 0.02)
+      callAudioSince ??= Date.now();
     try {
       surfaces?.setAudioLevels?.(levels);
     } catch (error) {
@@ -285,6 +295,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     clearInactivity();
     inactivityWarning = null;
     inactivityStop = null;
+    inactivityStoppedNote = undefined;
   };
   const clearLive = () => {
     transcriptionWarning = false;
@@ -298,6 +309,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     recordingId = undefined;
     timingDeniedRecordingId = undefined;
     liveOffset = 0;
+    callAudioSince = undefined;
     publishLevels(null);
   };
   let captureStarting = false;
@@ -348,6 +360,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       })
       .catch(report);
   const revoke = async () => {
+    // Quit tears down the session after dispose began; revoking then would discard the recording.
+    if (disposed) return;
     options.log?.("meetings: revoking surfaces and recording");
     clearInactivityState();
     epoch++;
@@ -598,6 +612,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       options.createDetectionHelper ??
       (() => createDetectionHelper(options.executable, options.stateDir)),
     onNotice(notice) {
+      const key = sourceKey(notice.event);
+      if (key && notice.event.source !== "calendar") liveCalls.add(key);
       if (
         !current() ||
         !noticeAllowed(notice.event) ||
@@ -730,13 +746,28 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     },
     onEnd(notice) {
       if (!current()) return;
-      if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(notice.event)) {
+      const key = sourceKey(notice.event);
+      if (pendingNotice && sourceKey(pendingNotice.event) === key) {
         pendingNotice = undefined;
         clearCallNoticeTimer();
         surfaces?.hideNotice();
       }
+      if (notice.event.source === "calendar") return;
+      if (key) liveCalls.delete(key);
+      if (
+        recording &&
+        !pendingFinish &&
+        liveCalls.size === 0 &&
+        callAudioSince !== undefined &&
+        Date.now() - callAudioSince >= callEndMinimumAudioMs
+      ) {
+        options.log?.("meetings: stopping transcription because the call ended");
+        void finish().catch(report);
+      }
     },
     onAbstain(event) {
+      const key = sourceKey(event);
+      if (key) liveCalls.delete(key);
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(event)) {
         pendingNotice = undefined;
         clearCallNoticeTimer();
@@ -744,6 +775,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
     },
     onClear(reason) {
+      liveCalls.clear();
       pendingNotice = undefined;
       clearCallNoticeTimer();
       surfaces?.hideNotice();
@@ -801,7 +833,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         const title =
           options.newNoteTitle?.slice(0, 500) ??
           (typeof meeting?.title === "string" ? meeting.title.slice(0, 500) : "");
-        await flow.startNew(title, run.identity);
+        const linkedNote =
+          typeof meeting?.id === "string" && options.calendarNoteFor
+            ? await options.calendarNoteFor(meeting.id).catch(report)
+            : undefined;
+        assertCurrent(run);
+        if (linkedNote && flow.startForNote) await flow.startForNote(linkedNote, run.identity);
+        else await flow.startNew(title, run.identity);
       } catch (error) {
         // A failed attempt remains actionable, without automatically repeating a write.
         if (notice && current(run)) {
@@ -1025,12 +1063,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             inactivityResume: safe(async () => {
               await authorize(run);
               assertCurrent(run);
+              const note = inactivityStoppedNote;
               inactivityStop = null;
+              inactivityStoppedNote = undefined;
               await draw();
-              await startRecording(run);
+              if (note) await startRecordingNote(note);
+              else await startRecording(run);
             }),
             inactivityDismiss: safe(async () => {
               inactivityStop = null;
+              inactivityStoppedNote = undefined;
               await draw();
             }),
             openNotes: safe(async () => {
@@ -1335,6 +1377,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     startRecording: () => startRecording(),
     startRecordingNote,
     finish: () => finish(),
+    systemWillSleep: () => (recording ? finish() : Promise.resolve()),
     refreshLiveNote,
     newNote: () => newNote(),
     revoke,
@@ -1357,20 +1400,22 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (!current()) return;
       await surfaces?.sampleCorner(point, now);
     },
-    async dispose() {
-      if (disposed) return;
+    dispose() {
       // Tear down windows and detection WITHOUT revoking: revocation discards the
       // recording spool and is for an account boundary only. Quit must leave an
       // unuploaded spool for recovery (oracle-change 11/4 05:30: native-qa saw it
       // deleted on quit).
-      disposed = true;
-      try {
-        await flow.dispose();
-      } finally {
-        surfaces?.revoke();
-        surfaces = undefined;
-        await detection.dispose();
-      }
+      disposing ??= (async () => {
+        disposed = true;
+        try {
+          await flow.dispose();
+        } finally {
+          surfaces?.revoke();
+          surfaces = undefined;
+          await detection.dispose();
+        }
+      })();
+      return disposing;
     },
   };
 }

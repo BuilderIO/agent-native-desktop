@@ -29,8 +29,7 @@ type Owner = {
   host: CaptureHelperHost;
   audioLevels?: ReturnType<typeof createMeetingAudioLevels>;
   poll?: ReturnType<typeof setInterval>;
-  onStalled?: (() => void) | undefined;
-  stalled?: boolean;
+  unwatchCapture?: () => void;
   identityFailures?: number;
 };
 
@@ -77,14 +76,15 @@ export function createMeetingFlow(options: {
     if (identity !== run.identity) throw new MeetingOwnerChangedError();
     synchronousCheck(run);
   };
+  const stopWatchingCapture = (run: Owner) => {
+    const unwatch = run.unwatchCapture;
+    delete run.unwatchCapture;
+    unwatch?.();
+  };
   const cleanup = async (run: Owner, discard: boolean) => {
+    stopWatchingCapture(run);
     log(discard ? "cleanup: discarding the recording" : "cleanup: suspending the recording");
     if (run.poll) clearInterval(run.poll);
-    if (run.onStalled) {
-      // A partial host in a caller's fixture may expose only request/stop; never fail a cleanup on it.
-      run.host.removeListener?.("capture.audio.stalled", run.onStalled);
-      run.onStalled = undefined;
-    }
     run.audioLevels?.stop();
     try {
       if (discard) {
@@ -100,13 +100,20 @@ export function createMeetingFlow(options: {
       if (owner === run) owner = undefined;
     }
   };
-  const pause = async (run: Owner) => {
+  const pause = async (
+    run: Owner,
+    captureFailure?: { reason: string; helperDisconnected: boolean },
+  ) => {
+    stopWatchingCapture(run);
+    if (captureFailure)
+      log(`capture: ${captureFailure.reason}; keeping the recording for recovery`);
     log("pause: keeping the widget in its recovery state");
     if (run.poll) clearInterval(run.poll);
     delete run.poll;
     run.audioLevels?.stop();
+    if (captureFailure?.helperDisconnected) await run.host.stop();
     await run.recording.suspend();
-    await run.host.stop();
+    if (!captureFailure?.helperDisconnected) await run.host.stop();
     if (owner === run && !run.abort.signal.aborted) options.onRecoveryNeeded?.();
   };
   const cancel = async () => {
@@ -307,6 +314,42 @@ export function createMeetingFlow(options: {
         assertStartupCurrent();
         await validate(run);
         assertStartupCurrent();
+        let recording = false;
+        let disconnected = false;
+        const onCaptureFailure = (reason: string, message: string, helperDisconnected = false) => {
+          if (!recording || !run.unwatchCapture || owner !== run || run.abort.signal.aborted)
+            return;
+          void pause(run, { reason, helperDisconnected }).then(
+            () => report(new Error(message)),
+            report,
+          );
+        };
+        // A capture stream that stops delivering frames is a dead capture, not a quiet room: macOS
+        // stops SCStream without an error the app can see (system sleep, display or device changes).
+        // The helper reports it once; take the existing recovery path so the dock offers Retry
+        // instead of freezing forever with no reason.
+        const onStalled = () =>
+          onCaptureFailure(
+            "the audio stream stopped delivering frames",
+            "Meeting capture stopped delivering audio",
+          );
+        const onDisconnected = () => {
+          disconnected = true;
+          onCaptureFailure(
+            "the capture helper disconnected",
+            "Meeting capture helper disconnected",
+            true,
+          );
+        };
+        if (typeof run.host.on === "function") {
+          run.unwatchCapture = () => {
+            // A partial host in a caller's fixture may expose only request/stop; never fail a cleanup on it.
+            run.host.removeListener?.("capture.audio.stalled", onStalled);
+            run.host.removeListener?.("disconnected", onDisconnected);
+          };
+          run.host.on("capture.audio.stalled", onStalled);
+          run.host.on("disconnected", onDisconnected);
+        }
         await run.recording.start(selected, identity, run.abort.signal);
         assertStartupCurrent();
         await validate(run);
@@ -326,27 +369,6 @@ export function createMeetingFlow(options: {
               : { captureStartedAtUnixMs: currentRecording.captureStartedAtUnixMs }),
           });
           synchronousCheck(run);
-        }
-        options.onState("recording");
-        synchronousCheck(run);
-        // A capture stream that stops delivering frames is a dead capture, not a quiet room: macOS
-        // stops SCStream without an error the app can see (system sleep, display or device changes).
-        // The helper reports it once; take the existing recovery path so the dock offers Retry
-        // instead of freezing forever with no reason.
-        const onStalled = () => {
-          if (owner !== run || run.abort.signal.aborted || run.stalled) return;
-          run.stalled = true;
-          log(
-            "capture: the audio stream stopped delivering frames; keeping the recording for recovery",
-          );
-          void pause(run).then(
-            () => report(new Error("Meeting capture stopped delivering audio")),
-            report,
-          );
-        };
-        if (typeof run.host.on === "function") {
-          run.onStalled = onStalled;
-          run.host.on("capture.audio.stalled", onStalled);
         }
         run.poll = setInterval(() => {
           void validate(run).then(
@@ -381,11 +403,15 @@ export function createMeetingFlow(options: {
               log(
                 `identity: check failed ${failures}/${IDENTITY_FAILURES_BEFORE_PAUSE}; keeping the recording`,
               );
-              if (failures < IDENTITY_FAILURES_BEFORE_PAUSE) return;
+              if (failures < IDENTITY_FAILURES_BEFORE_PAUSE || !run.poll) return;
               void pause(run).then(() => report(error), report);
             },
           );
         }, IDENTITY_POLL_MS);
+        recording = true;
+        options.onState("recording");
+        synchronousCheck(run);
+        if (disconnected) onDisconnected();
       } catch (error) {
         await cleanup(run, error instanceof MeetingOwnerChangedError);
         throw error;
@@ -400,6 +426,7 @@ export function createMeetingFlow(options: {
   const stop = async () => {
     const run = owner;
     if (!run) return;
+    stopWatchingCapture(run);
     run.audioLevels?.stop();
     options.onState("stopping");
     try {
@@ -432,6 +459,7 @@ export function createMeetingFlow(options: {
       if (disposed) return;
       const run = owner;
       if (run) {
+        stopWatchingCapture(run);
         try {
           await validate(run);
           await stop();
