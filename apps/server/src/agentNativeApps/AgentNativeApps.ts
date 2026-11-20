@@ -44,7 +44,6 @@ import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
 import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import {
   AgentNativeAppError,
   unreachableMessage,
@@ -280,7 +279,6 @@ const make = Effect.gen(function* () {
   });
   const random = yield* SecureRandom.SecureRandom;
   const clock = yield* Clock.Clock;
-  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const settingsChanges = Option.isSome(serverSettings)
     ? yield* serverSettings.value.subscribeChanges
     : Stream.empty;
