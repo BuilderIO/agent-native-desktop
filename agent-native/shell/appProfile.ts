@@ -322,6 +322,7 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
   ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
   ["slack-2", "team-chat", "Team Chat", "messages"],
+  ["dispatch", "dispatch", "Dispatch", "apps"],
 ];
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",
@@ -400,6 +401,10 @@ export function parseDispatchCatalog(
       match?.[3] ?? KNOWN_ICONS[catalogId] ?? (typeof app.icon === "string" ? app.icon : undefined);
     taken.add(appId);
     apps.push(labsApp(catalogId, appId, name || match?.[2] || catalogId, icon));
+  }
+  if (apps.length > 0) {
+    // Dispatch's rows never list Dispatch itself; "show my apps" opens its /apps pane.
+    apps.push(labsApp("dispatch", "dispatch", "Dispatch", "apps"));
   }
   return apps.length === 0
     ? null

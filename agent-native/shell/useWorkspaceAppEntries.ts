@@ -15,11 +15,13 @@ const CATALOG_CACHE_KEY = "agent-native:dispatch-catalog:v1";
 
 /** Dispatch's rows reduced to what `parseDispatchCatalog` reads, so the cache goes through the same checks. */
 const cacheRows = (workspace: WorkspaceDescriptor) =>
-  workspace.apps.map((app) => ({
-    path: app.startPath,
-    name: app.displayName,
-    ...(app.icon ? { icon: app.icon } : {}),
-  }));
+  workspace.apps
+    .filter((app) => app.catalogId !== "dispatch")
+    .map((app) => ({
+      path: app.startPath,
+      name: app.displayName,
+      ...(app.icon ? { icon: app.icon } : {}),
+    }));
 
 function readCachedCatalog(): WorkspaceDescriptor | null {
   try {

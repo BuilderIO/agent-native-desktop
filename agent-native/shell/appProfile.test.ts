@@ -287,12 +287,13 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
     "/product-analytics-2",
     "/scheduling-2",
     "/slack-2",
+    "/dispatch",
   ]);
   for (const entry of entries) {
     expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
     expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
   }
-  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(19);
+  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(20);
   expect(entries[8]?.url).toBe("https://labs.agent-native.com/clips");
   expect(entries[9]).toMatchObject({
     workspaceId: "beta",
@@ -356,15 +357,15 @@ describe("Dispatch catalog", () => {
       const ids = [...regular, ...labsOnly, "custom-app"];
       const rows = ids.map((id) => ({ path: `/${id}`, name: id }));
       expect(parseDispatchCatalog(rows, enabled)?.apps.map((app) => app.catalogId)).toEqual(
-        enabled ? ids : [...regular, "custom-app"],
+        enabled ? [...ids, "dispatch"] : [...regular, "custom-app", "dispatch"],
       );
       setDesktopCatalog(parseDispatchCatalog(rows, true));
       try {
         expect(desktopWorkspaces(enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
-          enabled ? ids : [...regular, "custom-app"],
+          enabled ? [...ids, "dispatch"] : [...regular, "custom-app", "dispatch"],
         );
         expect(desktopWorkspaces(!enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
-          !enabled ? ids : [...regular, "custom-app"],
+          !enabled ? [...ids, "dispatch"] : [...regular, "custom-app", "dispatch"],
         );
       } finally {
         setDesktopCatalog(null);
@@ -373,12 +374,16 @@ describe("Dispatch catalog", () => {
   );
 
   it("hides Labs apps by default in live catalogs and the offline fallback", () => {
-    expect(parseDispatchCatalog(labsOnly.map((id) => ({ path: `/${id}` })))?.apps).toEqual([]);
+    expect(
+      parseDispatchCatalog(labsOnly.map((id) => ({ path: `/${id}` })))?.apps.map(
+        (app) => app.catalogId,
+      ),
+    ).toEqual(["dispatch"]);
     expect(
       desktopWorkspaces()[0]
         ?.apps.map((app) => app.catalogId)
         .sort(),
-    ).toEqual([...regular].sort());
+    ).toEqual([...regular, "dispatch"].sort());
   });
 
   // Trimmed from a live `list-workspace-apps` answer for the QA workspace.
@@ -442,6 +447,13 @@ describe("Dispatch catalog", () => {
         icon: "share",
         url: "https://labs.agent-native.com/social",
       },
+      {
+        appId: "dispatch",
+        catalogId: "dispatch",
+        displayName: "Dispatch",
+        icon: "apps",
+        url: "https://labs.agent-native.com/dispatch",
+      },
     ]);
     // An app Dispatch adds later still gets a Labs session and origin from its profile alone.
     const forms = entries.find((entry) => entry.appId === "forms")!;
@@ -452,7 +464,7 @@ describe("Dispatch catalog", () => {
   it("rejects answers that are not a usable list, so the last good list stays", () => {
     for (const value of [null, "x", {}, { error: "Unauthenticated" }, [], [dispatch[0]]])
       expect(parseDispatchCatalog(value)).toBeNull();
-    expect(parseDispatchCatalog({ apps: [dispatch[1]] })?.apps).toHaveLength(1);
+    expect(parseDispatchCatalog({ apps: [dispatch[1]] })?.apps).toHaveLength(2);
   });
 
   it("never gives two apps the same id", () => {
@@ -468,6 +480,7 @@ describe("Dispatch catalog", () => {
     expect(workspace?.apps.map((app) => [app.appId, app.catalogId])).toEqual([
       ["mail", "mail-2"],
       ["forms", "forms-2"],
+      ["dispatch", "dispatch"],
     ]);
   });
 });

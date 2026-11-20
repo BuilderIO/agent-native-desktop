@@ -14,7 +14,8 @@ export type IntentAppId =
   | "voice"
   | "brain"
   | "product-analytics"
-  | "team-chat";
+  | "team-chat"
+  | "dispatch";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -24,7 +25,7 @@ export interface AppIntent {
   readonly search?: string;
 }
 
-/** "What apps do I have": answered in chat; no app owns the workspace app list. */
+/** "What apps do I have": the chat names the apps and the pane opens Dispatch's app list. */
 export function isAppsListRequest(message: string): boolean {
   const text = message.trim().toLowerCase().replace(/\s+/g, " ");
   if (!text || text.length > 200) return false;
@@ -210,6 +211,7 @@ export function classifyAppIntent(
   _currentApp?: string | null,
 ): AppIntent | null {
   if (message.trim().startsWith("/") || !Number.isFinite(now.getTime())) return null;
+  if (isAppsListRequest(message)) return { appId: "dispatch", view: "apps", deepLink: "/apps" };
   const appId = explicitlyNamedApp(message);
   if (!appId || appId === "ambiguous") return null;
   const text = message
@@ -294,5 +296,7 @@ export function classifyAppIntent(
       return intent("drafts", "/");
     case "team-chat":
       return intent("home", "/home");
+    case "dispatch":
+      return null;
   }
 }
