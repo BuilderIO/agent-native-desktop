@@ -701,6 +701,7 @@ export function revealWorkspaceAppChat(): boolean {
 type WorkspaceAppGuest = HTMLElement & {
   getURL?: () => string;
   getTitle?: () => string;
+  loadURL?: (url: string) => Promise<void> | void;
   executeJavaScript?: (code: string) => Promise<unknown>;
 };
 
@@ -716,6 +717,18 @@ const selectedGuest = () => guestFor(selected);
 
 /** Each pane's own Retry, so a reload also clears a load error the pane is showing. */
 const guestReloaders = new WeakMap<Element, () => void>();
+
+/** Guests whose current document failed to load or returned HTTP >= 500; in-place pushState cannot recover them. */
+const brokenGuests = new WeakSet<Element>();
+
+async function reloadWorkspaceAppGuest(guest: WorkspaceAppGuest, href: string): Promise<void> {
+  brokenGuests.delete(guest);
+  if (typeof guest.loadURL === "function") {
+    await guest.loadURL(href);
+    return;
+  }
+  guest.setAttribute("src", href);
+}
 
 /**
  * Reload only the app page that has the keyboard: the focused app webview, else (composer or other shell
@@ -1427,22 +1440,32 @@ export async function showWorkspaceAppBesideChat(
       )
         return true;
       if (/\/(?:sign-in|sign-up|login)(?:\/|$)/.test(page.pathname)) return true;
-      if (sameAppView(current, targetUrl)) return true;
+      const broken = brokenGuests.has(guest);
+      if (!broken && sameAppView(current, targetUrl)) return true;
       const destination = new URL(workspaceAppNavigationUrl(entry.url, current, targetUrl));
       const account = page.searchParams.get("account");
       if (account && !destination.searchParams.has("account"))
         destination.searchParams.set("account", account);
-      if (sameAppView(current, destination.href)) return true;
-      // These apps use React Router, so the page changes in place.
-      await guest.executeJavaScript?.(
+      if (!broken && sameAppView(current, destination.href)) return true;
+      if (broken) {
+        await reloadWorkspaceAppGuest(guest, destination.href);
+        return true;
+      }
+      // These apps use React Router, so the page changes in place unless the loaded document crashed.
+      const navStatus = await guest.executeJavaScript?.(
         `(async () => {
           (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
           const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
-          const previous = snapshot().contentKey;
+          const before = snapshot();
+          if (before.serverError) return "server_error";
           ${inDocumentNavigation(destination.href)}
-          await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous);
+          await (${waitForWorkspaceAppScreen.toString()})(snapshot, before.contentKey);
+          return "ok";
         })()`,
       );
+      if (navStatus === "server_error") {
+        await reloadWorkspaceAppGuest(guest, destination.href);
+      }
     } catch {
       reportWorkspaceAppError(`Could not open ${entry.displayName}. Retry opening it.`);
       return false;
@@ -1672,6 +1695,10 @@ export async function readWorkspaceAppPane(
         input.removedId,
       );
       if (objectUrl !== currentUrl) refreshTarget = objectUrl;
+      if (brokenGuests.has(guest)) {
+        await reloadWorkspaceAppGuest(guest, refreshTarget ?? currentUrl);
+        refreshTarget = null;
+      }
       await workspaceAppCapabilitySettled(guest, 4000);
       return (await guest.executeJavaScript(`(async () => {
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
@@ -1740,16 +1767,6 @@ export async function readWorkspaceAppPane(
     if (input.toolDone && input.path !== undefined) {
       target = preserveViewModeOnWrite(current.url, target, entry.url);
     }
-    if (input.toolDone) {
-      const previousContent = current.contentKey;
-      await guest.executeJavaScript(
-        `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
-      );
-      if (input.path === undefined || workspaceAppLocationMatches(target, current.url)) {
-        await settle(previousContent);
-        current = await snapshot();
-      }
-    }
     if (input.revealId && input.app === "calendar") {
       target = workspaceAppObjectUrl(
         input.path === undefined ? current.url : target,
@@ -1760,11 +1777,52 @@ export async function readWorkspaceAppPane(
     }
     if (input.path !== undefined)
       target = workspaceAppNavigationUrl(entry.url, current.url, target);
-    const account = new URL(current.url).searchParams.get("account");
+    const account = (() => {
+      try {
+        return new URL(current.url).searchParams.get("account");
+      } catch {
+        return null;
+      }
+    })();
     if (input.path !== undefined && account && !new URL(target).searchParams.has("account")) {
       const scoped = new URL(target);
       scoped.searchParams.set("account", account);
       target = scoped.href;
+    }
+    let recoveredByReload = false;
+    if (brokenGuests.has(guest) || current.serverError) {
+      const recoveryTarget =
+        input.path !== undefined
+          ? target
+          : current.url.startsWith("http")
+            ? current.url
+            : entry.url;
+      await reloadWorkspaceAppGuest(guest, recoveryTarget);
+      await workspaceAppCapabilitySettled(guest, 4000);
+      await guest.executeJavaScript(
+        `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
+      );
+      await settle();
+      current = await snapshot();
+      recoveredByReload = true;
+      if (brokenGuests.has(guest) || current.serverError) {
+        reportPaneReadError("The app server returned an error page. Retry opening it.");
+        clearPaneErrorWhenRendered(guest, entry.url);
+        return fail(
+          "navigation_failed",
+          "The visible pane shows a server error page after reloading. Retry opening it.",
+        );
+      }
+    }
+    if (input.toolDone && !recoveredByReload) {
+      const previousContent = current.contentKey;
+      await guest.executeJavaScript(
+        `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
+      );
+      if (input.path === undefined || workspaceAppLocationMatches(target, current.url)) {
+        await settle(previousContent);
+        current = await snapshot();
+      }
     }
     if (current.signIn)
       return fail(
@@ -2356,7 +2414,13 @@ export function WorkspaceAppSurface({
     };
     const startProbe = () => {
       if (!shownRef.current) return;
-      if (disposed || readyKeyRef.current === key || isPlaceholder(guestUrl())) return;
+      if (
+        disposed ||
+        readyKeyRef.current === key ||
+        brokenGuests.has(guest) ||
+        isPlaceholder(guestUrl())
+      )
+        return;
       if (probeInFlightRef.current === attemptRef.current) return;
       const id = ++attemptRef.current;
       probeInFlightRef.current = id;
@@ -2410,6 +2474,7 @@ export function WorkspaceAppSurface({
     const failed = (event: Event) => {
       const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
       if (!details.isMainFrame || details.errorCode === -3) return;
+      brokenGuests.add(guest);
       invalidateAttempt();
       // Latch the failure for this attempt; an error document's follow-up
       // dom-ready/did-finish-load must not clear it.
@@ -2441,7 +2506,16 @@ export function WorkspaceAppSurface({
       // with a non-error response. An HTTP >= 400 page may be the app's own SPA
       // error screen, so it is not treated as success.
       if (isPlaceholder(url)) return;
-      if (typeof details.httpResponseCode === "number" && details.httpResponseCode >= 400) return;
+      if (typeof details.httpResponseCode === "number" && details.httpResponseCode >= 400) {
+        if (details.httpResponseCode >= 500) {
+          brokenGuests.add(guest);
+          invalidateAttempt();
+          clearReady();
+          setViewError({ key, message: `Unable to load ${entry.displayName}.`, canRetry: true });
+        }
+        return;
+      }
+      brokenGuests.delete(guest);
       // A committed navigation is a new document: the previous probe's paint no
       // longer describes what is on screen, so it must not reveal the overlay.
       // Reset here too, in case a start event was missed or a probe resolved
@@ -2575,6 +2649,7 @@ export function WorkspaceAppSurface({
     setWarning((current) => (current?.key === key ? null : current));
     setViewError((error) => (error?.key === key ? null : error));
     if (!guest) return;
+    brokenGuests.delete(guest);
     const loadURL = (guest as HTMLElement & { loadURL?: (url: string) => void }).loadURL;
     if (typeof loadURL === "function") {
       try {
@@ -2592,6 +2667,7 @@ export function WorkspaceAppSurface({
     probeInFlightRef.current = null;
     const guest = guestRef.current;
     if (current?.partition && guest) {
+      brokenGuests.delete(guest);
       setReadyKey(null);
       readyKeyRef.current = null;
       const reload = (guest as HTMLElement & { reload?: () => void }).reload;
