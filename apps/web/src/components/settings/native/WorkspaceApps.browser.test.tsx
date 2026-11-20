@@ -287,6 +287,34 @@ function SelectedCatalog() {
   );
 }
 
+it("shows the app row action only on hover, inside the highlighted row", async () => {
+  await using screen = await render(
+    <AppCatalog
+      entries={entries}
+      onOpen={() => undefined}
+      selectedKey={shellAppKey(entries.find((e) => e.displayName === "Mail")!)}
+      renderAction={(entry) => <button type="button" aria-label={`${entry.displayName} menu`} />}
+    />,
+    { router: false },
+  );
+  const row = screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li")!;
+  const other = screen
+    .getByRole("button", { name: "Calendar", exact: true })
+    .element()
+    .closest("li")!;
+  const dots = row.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
+  const otherDots = other.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
+  expect(getComputedStyle(dots).opacity).toBe("0");
+  await screen.getByRole("button", { name: "Mail", exact: true }).hover();
+  await vi.waitFor(() => expect(getComputedStyle(dots).opacity).toBe("1"));
+  expect(getComputedStyle(otherDots).opacity).toBe("0");
+  const r = row.getBoundingClientRect();
+  const d = dots.getBoundingClientRect();
+  expect(d.left).toBeGreaterThanOrEqual(r.left);
+  expect(d.right).toBeLessThanOrEqual(r.right);
+  expect(row.className).toContain("bg-sidebar-row-active");
+});
+
 it("opens sidebar apps full-page and highlights clicks and host selection changes", async () => {
   installBridge();
   await openWorkspaceApp(entries[0]!, "panel");
@@ -295,7 +323,7 @@ it("opens sidebar apps full-page and highlights clicks and host selection change
   await mail.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(mail).toHaveClass("bg-sidebar-row-active");
+  await expect.element(mail.element().closest("li")).toHaveClass("bg-sidebar-row-active");
   const calendar = screen.getByRole("button", { name: "Calendar", exact: true });
   await calendar.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");

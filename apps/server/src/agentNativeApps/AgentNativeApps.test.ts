@@ -1604,6 +1604,7 @@ describe("workspaceAppsNoApprovals", () => {
       Effect.provide(
         layerWithSettings(
           Layer.mock(ServerSettings.ServerSettingsService)({
+            subscribeChanges: Effect.succeed(Stream.empty),
             getSettings: Effect.fail(
               new ServerSettingsError({
                 settingsPath: "/tmp/settings.json",

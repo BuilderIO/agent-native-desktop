@@ -4,6 +4,7 @@
 @source "../../../agent-native/shell/settings/AppShortcuts.tsx";
 @source "../../../agent-native/shell/WorkspaceApps.tsx";
 @source "../../../agent-native/shell/AppRail.tsx";
+@source "../../../agent-native/shell/AppCatalog.tsx";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));

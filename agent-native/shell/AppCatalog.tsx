@@ -57,7 +57,17 @@ export function AppCatalog({
           const isSelected = selectedKey === shellAppKey(entry);
           const action = renderAction?.(entry);
           return (
-            <li key={shellAppKey(entry)} className="group/app-row relative flex items-center">
+            <li
+              key={shellAppKey(entry)}
+              data-slot="app-row"
+              data-selected={isSelected ? "true" : undefined}
+              className={[
+                "group/app-row flex items-center rounded-md transition-colors hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover",
+                isSelected ? "bg-sidebar-row-active hover:bg-sidebar-row-active" : null,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
               <button
                 type="button"
                 data-app-id={entry.catalogId ?? entry.appId}
@@ -65,8 +75,7 @@ export function AppCatalog({
                 aria-current={isSelected ? "page" : undefined}
                 onClick={() => onOpen(entry)}
                 className={[
-                  "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                  isSelected ? "bg-sidebar-row-active" : null,
+                  "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -77,7 +86,12 @@ export function AppCatalog({
                 <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
               </button>
               {action ? (
-                <div className="flex shrink-0 items-center gap-1 pr-1">{action}</div>
+                <div
+                  data-slot="app-row-action"
+                  className="flex shrink-0 items-center gap-1 pr-1 opacity-0 transition-opacity group-hover/app-row:opacity-100 group-focus-within/app-row:opacity-100 has-[[aria-expanded=true]]:opacity-100"
+                >
+                  {action}
+                </div>
               ) : null}
             </li>
           );
