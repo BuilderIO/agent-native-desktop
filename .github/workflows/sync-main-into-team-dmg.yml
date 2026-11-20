@@ -1,0 +1,69 @@
+name: Sync main into team-dmg
+
+# team-dmg carries commits of its own, so it cannot fast-forward to main. Every
+# push to main opens (or reuses) a PR with head main and base team-dmg, and
+# merges it with a merge commit when GitHub reports it conflict-free. On a
+# conflict the PR stays open and this job fails.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: sync-main-into-team-dmg
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Merge main into team-dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY%%/*}"
+
+          behind=$(gh api "repos/${GITHUB_REPOSITORY}/compare/team-dmg...main" --jq '.ahead_by')
+          if [ "$behind" = "0" ]; then
+            echo "team-dmg already contains main"
+            exit 0
+          fi
+
+          pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=team-dmg&head=${owner}:main" --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -X POST \
+              -f title="Sync main into team-dmg" \
+              -f head=main -f base=team-dmg \
+              -f body="Automated merge of main into team-dmg (merge commit). Merges itself when conflict-free; if this PR is still open, resolve the conflicts by merging main into team-dmg by hand." \
+              --jq '.number')
+          fi
+          echo "PR #$pr"
+
+          # mergeable is computed lazily; poll until GitHub has an answer.
+          state=null
+          for _ in $(seq 1 30); do
+            state=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq '.mergeable')
+            [ "$state" != "null" ] && break
+            sleep 5
+          done
+
+          if [ "$state" != "true" ]; then
+            echo "::error title=team-dmg sync blocked::main does not merge cleanly into team-dmg (mergeable=${state}). PR #${pr} is left open; resolve the conflicts."
+            exit 1
+          fi
+
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}/merge" -X PUT -f merge_method=merge
+          echo "Merged PR #$pr"
+
+          # Merges made with the workflow token do not trigger push workflows, so start the DMG build directly.
+          gh workflow run desktop-team-dmg.yml --ref team-dmg
