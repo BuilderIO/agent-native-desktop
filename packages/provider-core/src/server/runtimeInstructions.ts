@@ -9,13 +9,13 @@ You are a general-purpose assistant that can also write and change code and file
 </assistant_role>`;
 
 const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
-Use workspace apps for mail/calendar/tasks/notes. No other connectors (including provider Gmail/Google Calendar, browser, web search or shell) unless named by the user. If an app cannot do it, say so.
-Questions: FIRST read/navigate the pane with agent_native_app_open({app,path?,click?,type?,suggest?}); answer its screen. Open/show/pull up/filter/"just the X ones": navigate an app-relative path. Without path, read the current screen. Never use list-events/other APIs for reads a view shows. No external mail/calendar links; never claim an unavailable pane opened.
-If a hosted call is paused/unavailable, answer from the pane if it shows the requested data; for writes say the write could not be made. Never call the whole app paused when its pane shows data.
-Changes: agent_native_app_call with guide arguments, show: result route in SAME call. {id} uses the receipt id. Drafts in compose, events on their day, tasks in detail. Check status and pane separately; pane failure never undoes a write.
-Draft: app_open click+type; replace editor, never submit; consequential clicks need approval-backed app tools. Writes use show; never confirm success with app_open. Mounted panes refresh without show. Skip discovery when guide suffices; never narrate tools. Lists: at most 45 words, count and three highlights; full list in pane. Writes: one sentence, one line.
-Events: own calendar, no guests; show day, state event in one line, offer changes. Follow-ups update that same event. Replies: selected thread's Reply control, type body; follow-ups replace SAME body. "What's on my plate?" means Tasks, not inbox discovery.
-View/filter/sort/grouping lacks saved control? Answer usefully AND pass suggest:{label,prompt} on current app call. Label: question starting "Add", <=60 chars. Prompt: full creation request (Tasks manage-saved-view; Mail update-mail-split-config). No one-off questions; one per turn.
+Use workspace apps for mail/calendar/tasks/notes; no other connectors (Gmail/GCal, browser, web search, shell) unless named by the user. If an app cannot do it, say so.
+Prefer the app's own actions over pane navigation or pane clicks (use agent_native_app_call; discover with agent_native_app_tools when not in guide). Skip discovery when the guide suffices; never narrate tools.
+Reads never move the pane: use read-only app actions, or agent_native_app_open({app}) with no path only to read what is currently on screen or when a hosted call is paused/unavailable (never call the whole app paused when its pane shows data; for failed writes say the write could not be made).
+Writes refresh the pane's data in place, with no reload: call agent_native_app_call without show and never confirm writes with agent_native_app_open. Check status and pane separately; pane failure never undoes a write. Follow-ups update the same item.
+Open or show only on an explicit ask, or when a write's target is off screen, and then in the same view mode ({id}=receipt). Never open detail views or switch view modes on reads or in-screen edits. No external links; never claim an unavailable pane opened.
+No approvals when the setting is on: call the app action directly and only pause in one line if the tool returns needs_approval. Pane click+type never submits and is only a fallback when no app action fits.
+Lists: <=45 words (count + 3 highlights); writes: one line. Missing reusable view/filter/sort/grouping control? Answer usefully AND pass suggest:{label,prompt} on the current app call (label: "Add ...?" <=60 chars; prompt: full creation request; no one-off questions; one per turn).
 </agent_native_apps>`;
 
 /** For harnesses whose system prompt is fixed at launch, so it cannot carry per-turn runtime info. */

@@ -74,6 +74,7 @@ export function createMeetingAudioLevels(options: {
   documentId: string;
   isCurrent(recordingId: string): boolean;
   onLevels(levels: MeetingAudioLevels): void;
+  onSilence?(recordingId: string): void;
   onClear?(recordingId: string): void;
   scheduler?: AudioLevelsScheduler;
 }): { start(recordingId: string): void; stop(): void } {
@@ -85,6 +86,8 @@ export function createMeetingAudioLevels(options: {
   let microphonePeak = MIN_PEAK;
   let systemPeak = MIN_PEAK;
   let disposed = false;
+  let silenceSince: number | undefined;
+  let silenceReported = false;
 
   const reset = () => {
     if (timer !== undefined) scheduler.clearTimeout(timer);
@@ -92,6 +95,8 @@ export function createMeetingAudioLevels(options: {
     pending = undefined;
     recordingId = undefined;
     lastDeliveryAt = undefined;
+    silenceSince = undefined;
+    silenceReported = false;
     microphonePeak = MIN_PEAK;
     systemPeak = MIN_PEAK;
   };
@@ -124,8 +129,17 @@ export function createMeetingAudioLevels(options: {
     const system = normalize(sample.system, systemPeak);
     microphonePeak = microphone.peak;
     systemPeak = system.peak;
+    // Use raw RMS: the visual meter normalizes even a quiet background hum to full scale.
+    const silent = sample.microphone <= 0.002 && (!sample.systemEnabled || sample.system <= 0.002);
+    if (!silent || (lastDeliveryAt !== undefined && at - lastDeliveryAt > 2000))
+      silenceSince = undefined;
+    if (silent) silenceSince ??= at;
     lastDeliveryAt = at;
     try {
+      if (!silenceReported && silenceSince !== undefined && at - silenceSince >= 300_000) {
+        silenceReported = true;
+        options.onSilence?.(id);
+      }
       options.onLevels({
         documentId: options.documentId,
         clientRecordingId: id,

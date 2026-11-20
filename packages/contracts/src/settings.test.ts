@@ -555,3 +555,15 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+describe("sidebar working shelf setting", () => {
+  it("defaults sidebarWorkingShelfEnabled to false and accepts true", () => {
+    expect(decodeClientSettings({}).sidebarWorkingShelfEnabled).toBe(false);
+    expect(
+      decodeClientSettings({ sidebarWorkingShelfEnabled: true }).sidebarWorkingShelfEnabled,
+    ).toBe(true);
+    expect(decodeClientSettingsPatch({ sidebarWorkingShelfEnabled: true })).toEqual({
+      sidebarWorkingShelfEnabled: true,
+    });
+  });
+});

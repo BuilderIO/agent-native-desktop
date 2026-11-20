@@ -3,7 +3,6 @@ import {
   revealWorkspaceAppChat,
   toggleWorkspaceAppChat,
 } from "@agent-native/shell";
-import { refreshAppView } from "./appViewContext";
 import { dispatchSnapShotComposerFocus } from "./desktopSnapShot";
 
 /** How many times to re-ask the chat for composer focus, and how far apart. Revealing the pane is a
@@ -49,8 +48,6 @@ export function revealPlainChat(): void {
 /** The dock shortcut: the open app's chat with a focused composer, or the app at full width again.
  * False when no app is open, so the key falls through to whatever else is bound to it. */
 export function toggleChatBesideApp(): boolean {
-  // Read the page before focus leaves it, so the first message already knows what was selected.
-  refreshAppView();
   const mode = toggleWorkspaceAppChat();
   if (mode === "panel") focusComposerOnceVisible();
   return mode !== null;

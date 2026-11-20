@@ -56,6 +56,8 @@ export async function runPaneRequest(
     code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
     message: string,
   ): WorkspaceAppPaneResult => ({ app: input.app, status: "error", code, message });
+  if (input.operation === "claimTab")
+    return fail("pane_not_available", "The phone's pane takes its tab through the path instead.");
   if (input.operation === "readContext")
     return fail(
       "pane_not_available",

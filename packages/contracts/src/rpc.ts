@@ -1,6 +1,13 @@
+import { CUSTOM_APPS_WS_METHODS } from "./customApps.ts";
+import { customAppsRpcs } from "./customAppsRpc.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
   AppActionApprovalListInput,
+  AppCatalogSetInput,
+  AppConnectInput,
+  AppConnectResult,
+  AppIntentRouteInput,
+  AppIntentRouteResult,
   PendingAppActionApproval,
   AppActionApprovalDecisionInput,
   AppActionApprovalError,
@@ -446,6 +453,7 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  ...CUSTOM_APPS_WS_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -555,6 +563,9 @@ export const WS_METHODS = {
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   appActionApprovalsList: "appActionApproval.list",
   appActionApprovalDecide: "appActionApproval.decide",
+  appIntentRoute: "appIntent.route",
+  appCatalogSet: "appCatalog.set",
+  appConnect: "appConnection.connect",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   peerLinksList: "peerLinks.list",
   peerLinksLink: "peerLinks.link",
@@ -910,6 +921,23 @@ const WsAppActionApprovalsListRpc = Rpc.make(WS_METHODS.appActionApprovalsList, 
 const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide, {
   payload: AppActionApprovalDecisionInput,
   error: Schema.Union([AppActionApprovalError, EnvironmentAuthorizationError]),
+});
+
+const WsAppIntentRouteRpc = Rpc.make(WS_METHODS.appIntentRoute, {
+  payload: AppIntentRouteInput,
+  success: AppIntentRouteResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAppCatalogSetRpc = Rpc.make(WS_METHODS.appCatalogSet, {
+  payload: AppCatalogSetInput,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAppConnectRpc = Rpc.make(WS_METHODS.appConnect, {
+  payload: AppConnectInput,
+  success: AppConnectResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
@@ -2293,6 +2321,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  ...customAppsRpcs,
   WsWorkspaceAppHostSubscribeRpc,
   WsWorkspaceAppHostRespondRpc,
   WsIssuesListRpc,
@@ -2344,6 +2373,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateSettingsRpc,
   WsAppActionApprovalsListRpc,
   WsAppActionApprovalDecideRpc,
+  WsAppIntentRouteRpc,
+  WsAppCatalogSetRpc,
+  WsAppConnectRpc,
   WsPeerLinksListRpc,
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,

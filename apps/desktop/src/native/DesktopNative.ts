@@ -14,7 +14,7 @@ import type {
   DesktopVoiceSetupResult,
 } from "@t3tools/contracts";
 type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner>["open"]>>["host"];
-import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
+import { createNativeAppRoutes, navigateAppGuest } from "./NativeAppRoutes.ts";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
 import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
@@ -975,7 +975,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
       ) {
         pendingPaths.delete(nativeOrigin);
-        if (contents.getURL() !== target.href) void contents.loadURL(target.href).catch(report);
+        if (contents.getURL() !== target.href)
+          void navigateAppGuest(contents, target.href).catch(report);
         return;
       }
     }
@@ -2034,7 +2035,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const pending = pendingPaths.get(origin);
     if (pending) {
       pendingPaths.delete(origin);
-      if (contents.getURL() !== pending) void contents.loadURL(pending).catch(report);
+      if (contents.getURL() !== pending) void navigateAppGuest(contents, pending).catch(report);
     }
     if (restored.has(origin)) return;
     if (origin === calendarOrigin && wantsCalendar && !calendar) {

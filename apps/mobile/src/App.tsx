@@ -52,6 +52,7 @@ import { appAtomRegistry } from "./state/atom-registry";
 import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
+import { NativeBridgeTestScreen } from "./features/native-bridge/NativeBridgeTestScreen";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
@@ -260,6 +261,8 @@ function SplashScreenCoordinator() {
 }
 
 export default function App() {
+  if (__DEV__ && process.env.EXPO_PUBLIC_NATIVE_BRIDGE_TEST === "1")
+    return <NativeBridgeTestScreen />;
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
       <CloudAuthProvider>

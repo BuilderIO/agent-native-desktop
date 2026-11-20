@@ -531,6 +531,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["beta tab autocomplete predict next message claude codex ghost text"],
   },
   {
+    id: "show-labs-apps",
+    title: "Show Labs apps",
+    to: "/settings/labs",
+    scope: "environment",
+    desktopOnly: true,
+    searchTerms: ["apps automations crm gtm forms product analytics scheduling team chat"],
+  },
+  {
     id: "simlock-hosts",
     title: "Simlock device hosts (alpha)",
     to: "/settings/labs",
@@ -1035,6 +1043,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Use my workspace Mail and Calendar instead of the model’s own connectors",
     to: "/settings/providers",
     searchTerms: ["gmail google calendar workspace apps connectors prefer mail"],
+  },
+  {
+    id: "workspace-apps-no-approvals",
+    title: "No approvals",
+    to: "/settings/providers",
+    searchTerms: ["workspace apps approvals prompt skip gate no-approvals"],
   },
   {
     id: "scheduled-tasks",

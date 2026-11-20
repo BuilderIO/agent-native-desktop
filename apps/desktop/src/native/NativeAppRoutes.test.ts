@@ -7,7 +7,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
-import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
+import { createNativeAppRoutes, navigateAppGuest } from "./NativeAppRoutes.ts";
 import type { Session } from "electron";
 
 describe("native workspace routing", () => {
@@ -189,4 +189,24 @@ it("classifies menu activation separately from note and event deep links", () =>
   );
   expect(note.href).toBe("https://labs.agent-native.com/meeting-notes-2/meeting/qa-test");
   expect(routes.activationOnly("meeting-notes", note)).toBe(false);
+});
+
+describe("app guest navigation", () => {
+  it.each([
+    ["routes in place", true],
+    ["loads a guest that cannot run script", false],
+  ])("%s", async (_name, scriptRuns) => {
+    const href = "https://labs.agent-native.com/calendar-2/home?eventId=1";
+    const contents = {
+      executeJavaScript: vi.fn(async () => {
+        if (!scriptRuns) throw new Error("Script failed to execute");
+      }),
+      loadURL: vi.fn(async () => {}),
+    };
+    await navigateAppGuest(contents, href);
+    expect(contents.executeJavaScript).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(`history.pushState(null, "", ${JSON.stringify(href)})`),
+    );
+    expect(contents.loadURL.mock.calls).toEqual(scriptRuns ? [] : [[href]]);
+  });
 });

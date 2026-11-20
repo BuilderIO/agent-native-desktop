@@ -6,6 +6,8 @@ export function resolveThreadAppSelection(input: {
   panelOpen: boolean;
   entries: readonly ShellAppEntry[];
   originApp: string | null | undefined;
+  /** The app the thread last showed beside it, which wins over the app it was started from. */
+  lastApp?: string | null | undefined;
   threadEnvironmentId: EnvironmentId;
   paneEnvironmentId: EnvironmentId | null;
 }): ShellAppEntry | null {
@@ -15,7 +17,9 @@ export function resolveThreadAppSelection(input: {
     input.threadEnvironmentId !== input.paneEnvironmentId
   )
     return input.currentApp;
-  const app = resolveOriginAppLabel(input.entries, input.originApp);
+  const app =
+    resolveOriginAppLabel(input.entries, input.lastApp) ??
+    resolveOriginAppLabel(input.entries, input.originApp);
   return app && shellAppKey(app) !== shellAppKey(input.currentApp) ? app : input.currentApp;
 }
 

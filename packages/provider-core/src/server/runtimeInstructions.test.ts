@@ -10,9 +10,19 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, "do not offer to build an app or write code unless asked");
     assert.include(instructions, "scratch space");
     assert.include(instructions, "paused/unavailable");
-    assert.include(instructions, "answer from the pane");
     assert.include(instructions, "write could not be made");
-    assert.include(instructions, "Never call the whole app paused");
+    assert.include(instructions, "never call the whole app paused");
+    assert.include(instructions, "Prefer the app's own actions");
+    assert.include(instructions, "Reads never move the pane");
+    assert.include(instructions, "Writes refresh the pane's data in place, with no reload");
+    assert.include(instructions, "in the same view mode");
+    assert.include(instructions, "No approvals when the setting is on");
+    assert.include(instructions, "suggest:{label,prompt}");
+    assert.notInclude(instructions, "Drafts in compose, events on their day, tasks in detail.");
+    assert.notInclude(instructions, "Never use list-events/other APIs for reads");
+    assert.notInclude(instructions, "list-mail-for-chat");
+    assert.notInclude(instructions, "/thread/<id>");
+    assert.notInclude(instructions, "/issue/<id>");
     // Codex truncates each context entry past 4,000 bytes.
     for (const harness of ["Codex", "Claude Code"]) {
       assert.isBelow(new TextEncoder().encode(buildRuntimeInstructions({ harness })).length, 4_000);

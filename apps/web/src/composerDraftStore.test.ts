@@ -2299,7 +2299,7 @@ describe("composerDraftStore model seed migration", () => {
           draftThreadsByThreadKey: {
             [staleDraftId]: draftThread(staleThreadId),
             [explicitDraftId]: draftThread(explicitThreadId),
-            [typedDraftId]: draftThread(typedThreadId),
+            [typedDraftId]: { ...draftThread(typedThreadId), originApp: "mail" },
           },
           logicalProjectDraftThreadKeyByLogicalProjectKey: {
             [logicalProjectKey]: staleDraftId,
@@ -2317,6 +2317,10 @@ describe("composerDraftStore model seed migration", () => {
         activeProvider: null,
         runtimeMode: "approval-required",
       });
+      // A draft started beside an app stays that app's chat across a restart.
+      expect(useComposerDraftStore.getState().getDraftSession(typedDraftId)?.originApp).toBe(
+        "mail",
+      );
       expect(draftByKey(typedDraftId)).toMatchObject({
         prompt: "keep this prompt",
         modelSelectionByProvider: { [CODEX_INSTANCE]: staleSelection },

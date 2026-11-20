@@ -1102,13 +1102,16 @@ export function PullRequestsPage() {
   );
   const rightPanelAvailable = selectedPullRequestSurface !== null;
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
-  const [maximized, setMaximized] = useState(false);
+  const [guideMaximized, setGuideMaximized] = useState(false);
+  const maximized = rightPanelState.maximized === true || guideMaximized;
   const rightPanelMaximized = rightPanelState.isOpen && maximized;
-  if (!rightPanelState.isOpen && maximized) setMaximized(false);
+  if (!rightPanelState.isOpen && guideMaximized) setGuideMaximized(false);
   const toggleRightPanelMaximized = () => {
-    if (rightPanelState.isOpen) setMaximized((value) => !value);
+    if (!rightPanelState.isOpen || rightPanelRef === null) return;
+    setGuideMaximized(false);
+    useRightPanelStore.getState().setMaximized(rightPanelRef, !maximized);
   };
-  const onGuideShown = () => setMaximized(true);
+  const onGuideShown = () => setGuideMaximized(true);
   // updateSearch leaves selectedUrl out, so a reload does not reveal the link again.
   const consumeLinkedUrl = useEffectEvent(() => updateSearch({}));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the URL-linked pull request in the right panel store

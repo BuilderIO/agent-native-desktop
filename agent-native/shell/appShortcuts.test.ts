@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { AppShortcutRow, AppShortcutState } from "@t3tools/contracts";
 
 import {
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
+  resolveWorkspaceApps,
+  shellAppKey,
+} from "./appProfile";
+import {
   AppShortcutController,
   acceleratorFromKeyEvent,
   migrateLegacyShortcuts,
@@ -580,6 +586,37 @@ describe("stale native callbacks", () => {
     controller.setRecording(false);
     await stale();
     expect(port.calls).toEqual([]);
+    controller.dispose();
+  });
+});
+
+describe("desktop workspace shortcut catalog", () => {
+  it("includes Team Chat from DESKTOP_WORKSPACES and supports binding a shortcut to it", async () => {
+    const desktopCatalog: ShortcutApp[] = resolveWorkspaceApps(
+      DESKTOP_WORKSPACES,
+      DESKTOP_ORIGIN_ALLOWLIST,
+    ).entries.map((entry) => ({
+      appKey: shellAppKey(entry),
+      appId: entry.appId,
+      name: entry.displayName,
+      workspaceName: entry.workspaceName,
+    }));
+    const teamChatKey = JSON.stringify(["beta", "team-chat"]);
+    expect(desktopCatalog.find((app) => app.appKey === teamChatKey)).toEqual({
+      appKey: teamChatKey,
+      appId: "team-chat",
+      name: "Team Chat",
+      workspaceName: "Labs",
+    });
+    const { controller, registrar } = await makeController({ catalog: desktopCatalog });
+    await controller.setBinding({ appKey: teamChatKey, accelerator: "Control+Alt+T" });
+    expect(row(controller.getState(), teamChatKey)).toMatchObject({
+      appId: "team-chat",
+      name: "Team Chat",
+      accelerator: "Control+Alt+T",
+      status: "registered",
+    });
+    expect(registrar.handlers.has("Control+Alt+T")).toBe(true);
     controller.dispose();
   });
 });

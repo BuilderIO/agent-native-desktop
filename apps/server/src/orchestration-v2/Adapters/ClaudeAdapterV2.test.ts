@@ -1277,6 +1277,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
           NodeCrypto.layer,
           Layer.mock(AgentNativeApps.AgentNativeApps)({
             find: () => undefined,
+            lastTools: () => undefined,
             markRead: () => false,
             trackHeld: () => false,
             list: () =>

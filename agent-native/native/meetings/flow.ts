@@ -49,6 +49,7 @@ export function createMeetingFlow(options: {
     captureStartedAtUnixMs?: number;
   }) => void;
   onAudioLevels?: (levels: MeetingAudioLevels) => void;
+  onSilence?: (recordingId: string) => void;
   onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
   onRecoveryNeeded?: () => void;
   /** One line per lifecycle decision, so a vanished widget always says why. */
@@ -268,7 +269,7 @@ export function createMeetingFlow(options: {
         log,
       );
       owner = run;
-      if (options.onAudioLevels) {
+      if (options.onAudioLevels || options.onSilence) {
         run.audioLevels = createMeetingAudioLevels({
           host,
           documentId: selected,
@@ -286,7 +287,8 @@ export function createMeetingFlow(options: {
               return false;
             }
           },
-          onLevels: options.onAudioLevels,
+          onLevels: (levels) => options.onAudioLevels?.(levels),
+          ...(options.onSilence ? { onSilence: options.onSilence } : {}),
           onClear: (recordingId) => {
             if (
               disposed ||
@@ -426,11 +428,13 @@ export function createMeetingFlow(options: {
   const stop = async () => {
     const run = owner;
     if (!run) return;
+    synchronousCheck(run);
     stopWatchingCapture(run);
+    if (run.poll) clearInterval(run.poll);
     run.audioLevels?.stop();
     options.onState("stopping");
     try {
-      await validate(run);
+      // Stop local audio before network checks; uploads still validate the bound owner.
       await run.recording.stop();
       await validate(run);
       options.onState("ready");

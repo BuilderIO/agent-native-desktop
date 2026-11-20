@@ -1,3 +1,4 @@
+import * as CustomApps from "../customApps/CustomApps.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -122,8 +123,10 @@ const codexAdditionalContext = () =>
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
+  Layer.provide(Layer.mock(CustomApps.CustomApps)({})),
   Layer.provide(
     Layer.mock(AgentNativeApps.AgentNativeApps)({
+      lastTools: () => undefined,
       list: () => [],
       find: () => undefined,
       markRead: () => false,
