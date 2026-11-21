@@ -75,6 +75,8 @@ vi.mock("@agent-native/shell", () => ({
   useWorkspaceAppApprovalAvailable: appAvailable,
   shellAppKey: (entry: { workspaceId: string; appId: string }) =>
     JSON.stringify([entry.workspaceId, entry.appId]),
+  workspaceRpcAppId: (entry: { workspaceId: string; appId: string }) =>
+    entry.workspaceId.startsWith("ws-") ? `${entry.workspaceId}:${entry.appId}` : entry.appId,
 }));
 
 const original = {

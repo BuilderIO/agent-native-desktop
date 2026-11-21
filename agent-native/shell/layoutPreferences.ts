@@ -1,6 +1,7 @@
 export const LAYOUT_PREFERENCES_KEY = "agent-native:layout-preferences";
 
 const LEGACY_LAYOUT_KEYS = [
+  "agent-native:workspace-preferences:v1",
   "chat_thread_sidebar_open",
   "chat_thread_sidebar_width",
   "agent-native.workspace-app",

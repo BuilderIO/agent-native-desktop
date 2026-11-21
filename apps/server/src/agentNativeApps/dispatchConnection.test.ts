@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { connectedWorkspaceId } from "@agent-native/shell/appProfile";
 import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -165,14 +166,146 @@ describe("Labs app connection and catalog", () => {
         const apps = yield* AgentNativeApps.AgentNativeApps;
         expect(apps.find("recipes")).toBeUndefined();
         yield* apps.setCatalog({ apps: rows });
-        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "recipes", "fleet"]);
+        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
         expect(apps.find("recipes")?.url).toBe("https://labs.agent-native.com/recipes");
         // An unusable list leaves the last good one in place.
         yield* apps.setCatalog({ apps: [] });
-        expect(apps.list()).toHaveLength(3);
+        expect(apps.list()).toHaveLength(2);
       }).pipe(Effect.provide(testLayer));
       const restarted = yield* AgentNativeApps.AgentNativeApps.pipe(Effect.provide(testLayer));
-      expect(restarted.list().map((entry) => entry.app)).toEqual(["mail", "recipes", "fleet"]);
+      expect(restarted.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
     }),
   );
 });
+
+it.effect(
+  "keeps connected catalogs and credentials isolated by workspace, and removes disconnected apps",
+  () =>
+    Effect.gen(function* () {
+      secrets.clear();
+      const origin = "https://workspace.example";
+      const workspaceId = connectedWorkspaceId(origin);
+      const catalog = {
+        apps: [{ path: "/mail-2", name: "Mail" }],
+        workspaces: [
+          {
+            origin,
+            workspaceId,
+            displayName: "Example workspace",
+            apps: [
+              { path: "/mail-2", name: "Workspace mail" },
+              { path: "/fleet", name: "Fleet" },
+              { path: "/crm-2", name: "Workspace CRM" },
+            ],
+          },
+        ],
+      };
+      yield* Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        expect(apps.list().some((entry) => entry.url.includes("agent-workspace.builder.io"))).toBe(
+          false,
+        );
+        yield* apps.setCatalog(catalog);
+        expect(apps.list().map((entry) => entry.app)).toEqual([
+          "mail",
+          `${workspaceId}:mail-2`,
+          `${workspaceId}:fleet`,
+          `${workspaceId}:crm-2`,
+        ]);
+        expect(apps.find(`${workspaceId}:mail-2`)?.url).toBe(`${origin}/mail-2`);
+        connect(apps.find("mail")!);
+        const requests: string[] = [];
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          requests.push(String(input));
+          return json({
+            device_code: "workspace-code",
+            verification_uri_complete: `${origin}/dispatch/mcp/connect?user_code=ABCD`,
+            expires_in: 600,
+          });
+        });
+        expect(yield* apps.connectQuietly(`${workspaceId}:dispatch`)).toMatchObject({
+          status: "needs_approval",
+          approvalUrl: `${origin}/dispatch/mcp/connect?user_code=ABCD`,
+        });
+        expect(requests).toEqual([`${origin}/dispatch/mcp/connect/device/start`]);
+      }).pipe(Effect.provide(testLayer));
+      yield* Effect.gen(function* () {
+        const restarted = yield* AgentNativeApps.AgentNativeApps;
+        expect(restarted.find(`${workspaceId}:fleet`)?.url).toBe(`${origin}/fleet`);
+        yield* restarted.setCatalog({ apps: catalog.apps, workspaces: [] });
+        expect(restarted.list().map((entry) => entry.app)).toEqual(["mail"]);
+        expect(yield* restarted.connectQuietly(`${workspaceId}:fleet`)).toEqual({
+          status: "unavailable",
+          reason: "unknown_app",
+        });
+      }).pipe(Effect.provide(testLayer));
+    }),
+);
+
+it.effect(
+  "discovers a connected workspace through its own Dispatch device authorization and MCP list_apps",
+  () =>
+    Effect.gen(function* () {
+      secrets.clear();
+      const origin = "https://workspace.example";
+      const workspaceId = connectedWorkspaceId(origin);
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      yield* apps.setCatalog({
+        apps: [{ path: "/mail-2", name: "Mail" }],
+        workspaces: [
+          {
+            origin,
+            workspaceId,
+            displayName: "Example",
+            apps: [{ path: "/dispatch", name: "Dispatch" }],
+          },
+        ],
+      });
+      let authorized = false;
+      const requests: string[] = [];
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        requests.push(String(input));
+        if (String(input).endsWith("/device/start"))
+          return json({
+            device_code: "workspace-code",
+            verification_uri_complete: `${origin}/dispatch/mcp/connect?user_code=ABCD`,
+            expires_in: 600,
+          });
+        if (String(input).endsWith("/device/poll"))
+          return json(
+            authorized
+              ? { status: "approved", token: "workspace-test-token" }
+              : { status: "pending" },
+          );
+        const call = JSON.parse(String(init?.body));
+        expect(call.params.name).toBe("list_apps");
+        return json({
+          jsonrpc: "2.0",
+          id: call.id,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  apps: [
+                    { id: "fleet", name: "Fleet", url: `${origin}/fleet` },
+                    { id: "bad", name: "Bad", url: "https://other.example/bad" },
+                  ],
+                }),
+              },
+            ],
+          },
+        });
+      });
+      const app = `${workspaceId}:dispatch`;
+      expect(yield* apps.connectQuietly(app)).toMatchObject({ status: "needs_approval" });
+      authorized = true;
+      expect(yield* apps.connectQuietly(app)).toEqual({
+        status: "connected",
+        catalog: [{ path: "/fleet", name: "Fleet" }],
+      });
+      expect(requests.every((url) => url.startsWith(origin))).toBe(true);
+      expect(requests.filter((url) => url.endsWith("/device/start"))).toHaveLength(1);
+      expect([...secrets.keys()].every((name) => !/[<>:"/\\|?*]/.test(name))).toBe(true);
+    }).pipe(Effect.provide(testLayer)),
+);

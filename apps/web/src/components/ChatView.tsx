@@ -262,7 +262,8 @@ import {
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
-import { AppsLauncher, openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
+import { openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
+import { WorkspaceAppsLauncher } from "./WorkspaceAppsCatalog";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQueryRefresh } from "../state/query";
@@ -3970,7 +3971,7 @@ export default function ChatView(props: ChatViewProps) {
                       ) : null}
                     </div>
                     {isDraftHeroState && shellAppEntries.length > 0 ? (
-                      <AppsLauncher
+                      <WorkspaceAppsLauncher
                         className="mt-3"
                         entries={shellAppEntries}
                         onOpen={openWorkspaceApp}

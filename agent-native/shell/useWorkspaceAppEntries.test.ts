@@ -25,9 +25,7 @@ it("keeps the full catalog for server sync and restores Labs apps without losing
     for (const enabled of [false, true, false, true]) {
       setShowLabsApps(enabled);
       expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(
-        enabled
-          ? ["mail", "crm", "custom-app", "dispatch", "fleet"]
-          : ["mail", "custom-app", "dispatch", "fleet"],
+        enabled ? ["mail", "crm", "custom-app", "dispatch"] : ["mail", "custom-app", "dispatch"],
       );
       expect(workspaceAppEntries()[0]?.url).toBe("http://127.0.0.1:4173/mail");
       expect(currentCatalogRows().map((row) => row.path)).toEqual(rows.map((row) => row.path));
