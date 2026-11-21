@@ -61,6 +61,7 @@ describe("workspace connector preference", () => {
           ServerSettings.layerTest(),
           Layer.mock(AgentNativeApps.AgentNativeApps)({
             find: () => undefined,
+            findPane: () => undefined,
             lastTools: () => undefined,
             markRead: () => false,
             trackHeld: () => false,

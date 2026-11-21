@@ -886,6 +886,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     lastTools: () => undefined,
     list: () => [],
     find: () => undefined,
+    findPane: () => undefined,
     markRead: () => false,
     trackHeld: () => false,
   }),

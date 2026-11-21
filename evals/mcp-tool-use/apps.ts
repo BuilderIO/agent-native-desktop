@@ -67,6 +67,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
     lastTools: () => undefined,
     list: () => [entry],
     find: (app) => (app === entry.app ? entry : undefined),
+    findPane: (app) => (app === entry.app ? entry : undefined),
     connect: () =>
       Effect.succeed({ status: "connected", connection: { mcpUrl: entry.mcpUrl, headers: {} } }),
     isConnected: () => Effect.succeed(true),

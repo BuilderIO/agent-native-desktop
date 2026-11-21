@@ -70,7 +70,11 @@ const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
  * to; a thread that belongs to no app is told to name one instead of being guessed at, because
  * picking an app for the caller is the guess that produced "temporary error" reports.
  */
-const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: string | undefined) {
+const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (
+  app: string | undefined,
+  /** A pane open may name Dispatch, which no other call can reach. */
+  pane = false,
+) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
   const named = app ?? (yield* threadOriginApp);
   if (named === undefined || named.length === 0)
@@ -81,7 +85,7 @@ const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: stri
         .map((candidate) => candidate.app)
         .join(", ")}.`,
     });
-  const entry = apps.find(named);
+  const entry = pane ? apps.findPane(named) : apps.find(named);
   if (entry === undefined)
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
@@ -1192,7 +1196,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     Effect.gen(function* () {
       const { app, path, click, type, navigate } = input;
       const started = yield* Clock.currentTimeMillis;
-      const { entry } = yield* findApp(app);
+      const { entry } = yield* findApp(app, true);
       const valid = yield* Effect.try({
         try: () => resolveWorkspaceAppPath(entry.url, path),
         catch: () => undefined,
