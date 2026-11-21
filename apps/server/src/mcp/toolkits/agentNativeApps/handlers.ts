@@ -47,14 +47,15 @@ const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(func
   commit: boolean,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
-  if (!invocation.thread || !invocation.capabilities.has("preview")) return undefined;
+  const observe = invocation.capabilities.has("preview");
+  if (!invocation.thread || (!commit && !observe)) return undefined;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const apps = yield* AgentNativeApps.AgentNativeApps;
   const response = yield* broker
     .invoke<unknown>({
       scope: { ...invocation, thread: invocation.thread },
       operation: "workspaceApp",
-      input: { app: entry.app, baseUrl: entry.url, operation: "liveContext", commit },
+      input: { app: entry.app, baseUrl: entry.url, operation: "liveContext", commit, observe },
       updateCurrentTab: false,
       timeoutMs: 400,
     })
@@ -63,10 +64,10 @@ const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(func
   if (Option.isNone(context)) return undefined;
   const { view, tabId } = context.value;
   const delta =
-    view === undefined
+    !observe || view === undefined
       ? undefined
       : yield* apps.rememberThreadPane(invocation.thread.threadId, view);
-  return { tabId, delta, view };
+  return { tabId, delta, view: observe ? view : undefined };
 });
 
 const resultWriteId = (value: unknown) =>
@@ -1248,7 +1249,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             Effect.succeed({
               app: state.entry.app,
               status: "error" as const,
-              code: "pane_not_available" as const,
+              code:
+                error._tag === "PreviewAutomationNoAvailableHostError" ||
+                error._tag === "PreviewAutomationUnavailableError"
+                  ? ("pane_not_available" as const)
+                  : ("navigation_failed" as const),
               paneSettleOutcome: "error" as const,
               message:
                 "The app call completed. Its pane could not be refreshed: " +

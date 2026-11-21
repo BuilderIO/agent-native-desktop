@@ -130,6 +130,7 @@ const run = <A, E>(
     /** Runs the real connect's approval step: the handler's `openApproval` with a device page. */
     readonly approveOnConnect?: boolean;
     readonly onPaneContext?: (context: unknown) => void;
+    readonly livePaneResponse?: () => unknown;
     /** Answers one pane request itself (a tab claim, say); undefined keeps the default page. */
     readonly paneResponse?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
@@ -211,7 +212,7 @@ const run = <A, E>(
     respond: () => Effect.void,
     invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
       if ((request.input as { operation?: string }).operation === "liveContext")
-        return Effect.succeed(appsOverrides.paneResponse?.(request) ?? {});
+        return Effect.succeed(appsOverrides.livePaneResponse?.() ?? {});
 
       const failure =
         appsOverrides.rejectsProfiles === true &&
@@ -291,10 +292,7 @@ it.effect("uses this pane's tab and carries an edit made during an app call", ()
     [],
     undefined,
     {
-      paneResponse: (request) =>
-        (request.input as { operation?: string }).operation === "liveContext"
-          ? { view: { ...pane, liveState: edit }, tabId: pane.tabId }
-          : undefined,
+      livePaneResponse: () => ({ view: { ...pane, liveState: edit }, tabId: pane.tabId }),
       call: (_tool, _args, _entry, caller) =>
         Effect.sync(() => {
           expect(caller.browserTabId).toBe(pane.tabId);

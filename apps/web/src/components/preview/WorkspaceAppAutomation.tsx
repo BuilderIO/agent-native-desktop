@@ -36,6 +36,7 @@ const decodeInput = Schema.decodeUnknownSync(
       baseUrl: Schema.String,
       operation: Schema.Literal("liveContext"),
       commit: Schema.optionalKey(Schema.Boolean),
+      observe: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({ ...WorkspaceAppPaneInput.fields, writeId: Schema.optionalKey(Schema.String) }),
   ]),
@@ -87,7 +88,14 @@ export function WorkspaceAppAutomation({
               input.operation === "liveContext"
                 ? visibleThread
                   ? {
-                      view: effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null,
+                      ...(input.observe
+                        ? {
+                            view:
+                              effectiveWorkspaceAppMode() === "panel"
+                                ? peekWorkspaceAppView()
+                                : null,
+                          }
+                        : {}),
                       tabId: await workspaceAppTabId(input.baseUrl),
                     }
                   : {}
