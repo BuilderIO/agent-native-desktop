@@ -410,9 +410,13 @@ export const make = Effect.gen(function* () {
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const electronApp = yield* ElectronApp.ElectronApp;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
+  const wasOpenedAtLogin = yield* Effect.cached(
+    environment.platform === "darwin" ? electronApp.wasOpenedAtLogin : Effect.succeed(false),
+  );
   const backendReadyRef = yield* Ref.make(false);
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
+  let hasCreatedMainWindow = false;
   const splashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
@@ -461,6 +465,7 @@ export const make = Effect.gen(function* () {
     DesktopWindowError
   > {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
+    const openedAtLogin = yield* wasOpenedAtLogin;
     yield* previewManager.getBrowserSession();
     const applicationUrl = getDesktopUrl(environment.isDevelopment);
     const iconPaths = yield* assets.iconPaths;
@@ -519,7 +524,13 @@ export const make = Effect.gen(function* () {
       return Option.none();
     }
 
-    pendingMainReveals.set(window, Effect.void);
+    const startHidden = openedAtLogin && !hasCreatedMainWindow;
+    hasCreatedMainWindow = true;
+    let revealOnReady = !startHidden;
+    const requestReveal = Effect.sync(() => {
+      revealOnReady = true;
+    });
+    pendingMainReveals.set(window, requestReveal);
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {
       window.setAutoHideCursor(false);
@@ -1221,10 +1232,10 @@ export const make = Effect.gen(function* () {
       yield* electronWindow.reveal(window);
       yield* dismissConnectingSplash;
     });
-    pendingMainReveals.set(window, revealWhenReady);
+    pendingMainReveals.set(window, requestReveal.pipe(Effect.andThen(revealWhenReady)));
     bindFirstRevealTrigger(revealSubscribers, () => {
       rendererReady = true;
-      void runPromise(revealWhenReady);
+      if (revealOnReady) void runPromise(revealWhenReady);
     });
 
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
@@ -1287,6 +1298,7 @@ export const make = Effect.gen(function* () {
 
   const showConnectingSplash = Effect.gen(function* () {
     if (yield* Ref.get(desktopState.quitting)) return;
+    if (!hasCreatedMainWindow && (yield* wasOpenedAtLogin)) return;
     const existingSplash = yield* Ref.get(splashWindowRef);
     if (Option.isSome(existingSplash)) return;
     const existingWindow = yield* electronWindow.currentMainOrFirst;

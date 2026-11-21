@@ -106,6 +106,28 @@ describe("Labs app catalog", () => {
     }),
   );
 
+  // K-DISP-1-2: "show my apps" opens Dispatch's /apps pane. The agent still may not call Dispatch
+  // as an app, but a pane open must find it, or the agent reports that it could not open the pane.
+  it.effect("opens the Dispatch pane by name without listing Dispatch as an app", () =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      expect(apps.list().some((app) => app.app === "dispatch")).toBe(false);
+      expect(apps.find("dispatch")).toBeUndefined();
+      expect(apps.findPane("Dispatch")).toMatchObject({
+        app: "dispatch",
+        url: "https://labs.agent-native.com/dispatch",
+      });
+      expect(apps.findPane("mail")?.app).toBe("mail");
+      expect(apps.findPane("nope")).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+    ),
+  );
+
   it.effect.each([false, true])(
     "excludes Labs apps unless enabled (%s), including the fallback",
     (enabled) =>
@@ -341,6 +363,8 @@ describe("injected app schemas", () => {
         const calendar = apps.find("calendar")!;
         const text = yield* apps.runtimeContext("thread-a");
         expect(text).toContain("mail (Mail)");
+        expect(text).toContain("Not connected:");
+        expect(text).toContain("Calendar");
         expect(text).not.toContain("calendar (Calendar)");
         yield* apps.rememberPaneContext(mail, { accountEmail: "user@example.com" });
         expect(yield* apps.runtimeContext("thread-a")).toContain(

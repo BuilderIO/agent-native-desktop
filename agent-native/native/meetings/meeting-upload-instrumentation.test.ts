@@ -78,7 +78,7 @@ NodeTest.test("a rejected chunk upload is logged with its status and counts", as
     (line) => lines.push(line),
   );
   try {
-    await NodeAssert.rejects(recording.recover());
+    await recording.recover();
     NodeAssert.ok(
       lines.some((line) =>
         line.includes(

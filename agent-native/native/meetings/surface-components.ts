@@ -158,7 +158,7 @@ function MeetingOffer(props: Props & { prefix: string }) {
   const title = props.title.trim();
   const start = props.links.find(([id]) => id === "start");
   const dismiss = props.links.find(([id]) => id === "dismiss");
-  const label = title ? "Take notes" : "Start";
+  const label = start?.[1] && start[1] !== "Take notes" ? start[1] : title ? "Take notes" : "Start";
   return h(
     "section",
     {
@@ -230,10 +230,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
       : primaryAction[0] === "notes"
         ? "Open note"
         : "Finish";
-  const sublabel =
-    primaryAction[0] === "start" && props.noticeCanJoin && props.noticeCalendar !== false
-      ? "& open Meeting Notes"
-      : null;
+  const sublabel = null;
   const menu = props.noticeMenu ?? [];
   return h(
     "div",
@@ -555,11 +552,16 @@ export function renderMeetingSurfaceBody(props: Props) {
 export function surfaceMorphScript(
   previous: string,
   next: { className: string; version: string; html: string },
+  preserveScroll = false,
 ) {
   return `(() => { /* data-surface-morph */
     const previous = ${JSON.stringify(previous)}, next = ${JSON.stringify(next)};
+    const preserveScroll = ${JSON.stringify(preserveScroll)};
     const body = document.body;
     if (!body || body.dataset.meterVersion !== previous) return false;
+    const prevVp = preserveScroll ? document.querySelector('.bubble-viewport') : null;
+    const wasAtBottom = !prevVp || (prevVp.scrollHeight - prevVp.scrollTop - prevVp.clientHeight <= 48);
+    const prevScrollTop = prevVp ? prevVp.scrollTop : 0;
     const template = document.createElement('template');
     template.innerHTML = next.html;
     const syncAttributes = (from, to) => {
@@ -588,6 +590,10 @@ export function surfaceMorphScript(
     reconcile(body, template.content);
     body.className = next.className;
     body.dataset.meterVersion = next.version;
+    if (preserveScroll) {
+      const nextVp = document.querySelector('.bubble-viewport');
+      if (nextVp) nextVp.scrollTop = wasAtBottom ? nextVp.scrollHeight : prevScrollTop;
+    }
     return true;
   })()`;
 }

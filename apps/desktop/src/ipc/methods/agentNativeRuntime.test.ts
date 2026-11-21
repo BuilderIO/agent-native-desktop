@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { it as effectIt } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, vi } from "vite-plus/test";
 import { createRootRuntime } from "@agent-native/runtime/root";
 import type { CallerContext, Result } from "@agent-native/runtime/core";
 import { createPairingOwner, type PendingNativeHostInstall } from "@agent-native/runtime/pairing";
@@ -10,6 +10,12 @@ import * as Channels from "../channels.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import { installAgentNativeRuntime } from "./agentNativeRuntime.ts";
+import {
+  appOriginForProfile,
+  connectedWorkspaceId,
+  encodeAppProfileId,
+  DESKTOP_ORIGIN_ALLOWLIST,
+} from "@agent-native/shell/appProfile";
 
 const frame = {} as Electron.WebFrameMain;
 const iframe = {} as Electron.WebFrameMain;
@@ -140,6 +146,74 @@ function withIpc(
     }),
   );
 }
+
+effectIt.effect("limits hosted workspace discovery and registration to the trusted shell", () =>
+  withIpc(async (invoke) => {
+    using fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ name: "Dispatch" }), {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    for (const spoof of [
+      { sender: { id: 44 }, senderFrame: iframe },
+      { sender: { id: 45 }, senderFrame: frame },
+    ]) {
+      await expect(
+        invoke(Channels.HOSTED_WORKSPACES_PROBE_CHANNEL, spoof, "https://work.example"),
+      ).rejects.toThrow();
+      await expect(invoke(Channels.HOSTED_WORKSPACES_SYNC_CHANNEL, spoof, [])).rejects.toThrow();
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(
+      invoke(
+        Channels.HOSTED_WORKSPACES_PROBE_CHANNEL,
+        valid,
+        "https://person:password@work.example",
+      ),
+    ).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      await invoke(Channels.HOSTED_WORKSPACES_PROBE_CHANNEL, valid, "https://work.example"),
+    ).toEqual({ name: "Dispatch" });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://work.example/.well-known/agent-card.json",
+      expect.objectContaining({ credentials: "omit", redirect: "error" }),
+    );
+    const origin = "https://work.example";
+    const workspaceId = connectedWorkspaceId(origin);
+    const profileId = encodeAppProfileId(workspaceId, "mail-2");
+    const workspace = {
+      origin,
+      workspaceId,
+      displayName: "Team",
+      apps: [
+        {
+          appId: "mail-2",
+          displayName: "Mail",
+          origin,
+          startPath: "/mail-2",
+          capabilities: ["preview"],
+          source: "workspace-app",
+        },
+      ],
+    };
+    try {
+      await invoke(Channels.HOSTED_WORKSPACES_SYNC_CHANNEL, valid, [workspace]);
+      expect(appOriginForProfile(profileId)).toBe(origin);
+      expect(DESKTOP_ORIGIN_ALLOWLIST.origins).toContain(origin);
+      await expect(
+        invoke(Channels.HOSTED_WORKSPACES_SYNC_CHANNEL, valid, [
+          { ...workspace, apps: [{ ...workspace.apps[0], origin: "https://other.example" }] },
+        ]),
+      ).rejects.toThrow();
+      expect(appOriginForProfile(profileId)).toBe(origin);
+    } finally {
+      await invoke(Channels.HOSTED_WORKSPACES_SYNC_CHANNEL, valid, []);
+    }
+    expect(DESKTOP_ORIGIN_ALLOWLIST.origins).not.toContain(origin);
+    expect(() => appOriginForProfile(profileId)).toThrow();
+  }),
+);
 
 function makePairingRuntime() {
   return createRootRuntime({

@@ -319,6 +319,24 @@ export function workspaceAppScreen(
         });
       })
     : undefined;
+  const hasAppRuntime = Boolean(
+    (
+      window as Window & {
+        __reactRouterDataRouter?: unknown;
+        __reactRouterContext?: unknown;
+        __AGENT_NATIVE_BUILD_ID__?: unknown;
+      }
+    ).__reactRouterDataRouter ||
+    (window as Window & { __reactRouterContext?: unknown }).__reactRouterContext ||
+    (window as Window & { __AGENT_NATIVE_BUILD_ID__?: unknown }).__AGENT_NATIVE_BUILD_ID__ ||
+    document.querySelector('script[type="module"]'),
+  );
+  const serverError =
+    location.protocol === "chrome-error:" ||
+    (!hasAppRuntime &&
+      /\b(?:this function has crashed|an unhandled error in the function code|netlify internal id|502 bad gateway|503 service unavailable|504 gateway timeout)\b/i.test(
+        text,
+      ));
   return {
     writePending,
     url: location.href,
@@ -360,5 +378,6 @@ export function workspaceAppScreen(
     signIn:
       /\/(sign-in|signin|login)(\/|\?|$)/i.test(location.href) ||
       (authRoot !== null && visible(authRoot)),
+    serverError,
   };
 }

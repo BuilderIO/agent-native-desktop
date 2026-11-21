@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 
 import { readToken } from "../agent-native-chat/session";
 import { phoneApps } from "./mobileApps";
+import { pinnedAppsStore } from "./pinnedAppsStore";
 import { createSnapshotCache } from "./snapshotCache";
 import { diskSnapshotStorage, ensureSnapshotDirectory } from "./snapshotStorage";
 import { createAppViewPool, liveCapForMemory, WARM_ORDER, warmDepth } from "./warmPool";
@@ -20,10 +21,12 @@ export const appViewPool = createAppViewPool({
 const IDLE_DELAY_MS = 4000;
 
 const rank = (id: string) => {
-  const index = (WARM_ORDER as ReadonlyArray<string>).indexOf(id);
-  return index < 0 ? WARM_ORDER.length : index;
+  const pinnedIndex = pinnedAppsStore.getPinnedIds().indexOf(id);
+  if (pinnedIndex >= 0) return pinnedIndex;
+  const warmIndex = (WARM_ORDER as ReadonlyArray<string>).indexOf(id);
+  return 100 + (warmIndex < 0 ? WARM_ORDER.length : warmIndex);
 };
-/** Apps in warming order, as the addresses they load. */
+/** Apps in warming order (user's pinned apps first, then default warm order), as the addresses they load. */
 const warmUrls = () =>
   [...phoneApps].sort((a, b) => rank(a.app) - rank(b.app)).map((app) => app.baseUrl);
 
@@ -133,6 +136,7 @@ export function onAgentNativeSignedOut() {
 
 /** Starts warming after launch, releases the pages not on screen when the app backgrounds or memory runs low. */
 export function installWorkspaceAppWarmUp(): () => void {
+  void pinnedAppsStore.hydrate();
   void workspaceAppSnapshots.hydrate();
   requestWarmUp("launch");
   const state = AppState.addEventListener("change", (next) => {

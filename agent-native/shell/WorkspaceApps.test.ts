@@ -15,6 +15,7 @@ import {
   encodeAppProfileId,
   resolveWorkspaceApps,
   shellAppKey,
+  connectedWorkspaceId,
   type ShellAppEntry,
 } from "./appProfile";
 import {
@@ -711,6 +712,7 @@ describe("revealing the chat beside an app", () => {
 describe("held app decisions", () => {
   it.each([
     ["exact path", "/mcp/approvals/", "", true],
+    ["connected workspace", "/mcp/approvals/", "", true],
     ["framework route", "/_agent-native/mcp/approvals/", "", true],
     ["framework route above base", "/_agent-native/mcp/approvals/", "", false],
     ["other framework prefix", "/_other/mcp/approvals/", "", false],
@@ -739,7 +741,30 @@ describe("held app decisions", () => {
     ["backslash", "/other\\..\\mcp/approvals/", "", false],
     ["malformed uuid", "/mcp/approvals/", "", false],
   ])("validates review URL before any fetch: %s", async (name, path, suffix, accepted) => {
-    const { entries, decideWorkspaceAppApproval } = await setup();
+    const { entries: initialEntries, decideWorkspaceAppApproval } = await setup();
+    const entries = [...initialEntries];
+    if (name === "connected workspace") {
+      const { connectWorkspace } = await import("./connectedWorkspaces");
+      const origin = "https://workspace.example";
+      const workspaceId = connectedWorkspaceId(origin);
+      connectWorkspace({
+        origin,
+        workspaceId,
+        displayName: "Example",
+        apps: [
+          {
+            appId: "mail",
+            displayName: "Mail",
+            origin,
+            startPath: "/mail",
+            source: "workspace-app",
+            capabilities: ["preview"],
+          },
+        ],
+      });
+      const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+      entries[0] = workspaceAppEntries().find((entry) => entry.workspaceId === workspaceId)!;
+    }
     const appUrl = entries[0]!.url.replace(/\/$/, "");
     let url = `${appUrl}${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0${suffix}`;
     if (name === "different host") url = url.replace(new URL(url).host, "foreign.invalid");
@@ -778,9 +803,16 @@ describe("held app decisions", () => {
       querySelectorAll: () => [{ getURL: () => appUrl, executeJavaScript }],
     });
     if (accepted) {
-      expect(await decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId)).toBe(
-        "approved",
-      );
+      expect(
+        await decideWorkspaceAppApproval(
+          url,
+          "approve",
+          undefined,
+          name === "connected workspace"
+            ? `${entries[0]!.workspaceId}:${entries[0]!.appId}`
+            : entries[0]!.appId,
+        ),
+      ).toBe("approved");
       expect(request).toHaveBeenCalledTimes(2);
       expect(request.mock.calls.every(([, init]) => init.redirect === "error")).toBe(true);
       expect(JSON.parse(request.mock.calls[1]![1].body as string)).toEqual({
@@ -789,7 +821,14 @@ describe("held app decisions", () => {
       });
     } else {
       await expect(
-        decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId),
+        decideWorkspaceAppApproval(
+          url,
+          "approve",
+          undefined,
+          name === "connected workspace"
+            ? `${entries[0]!.workspaceId}:${entries[0]!.appId}`
+            : entries[0]!.appId,
+        ),
       ).rejects.toThrow("Refused");
       expect(executeJavaScript).not.toHaveBeenCalled();
       expect(request).not.toHaveBeenCalled();
@@ -1274,6 +1313,57 @@ it("retires the keyword pre-open when its flag is off", async () => {
   expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
   vi.stubGlobal("localStorage", { getItem: () => null });
   expect(app.keywordPreOpenEnabled()).toBe(true);
+});
+
+it("opens Dispatch /apps on cold start, over an open pane, and when keyword pre-open is off", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("dispatch-apps-env");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+
+  const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+  const dispatchEntry = workspaceAppEntries().find((candidate) => candidate.appId === "dispatch")!;
+  const designEntry = workspaceAppEntries().find((candidate) => candidate.appId === "design")!;
+  expect(dispatchEntry).toBeDefined();
+  expect(app.coldStartUrl(dispatchEntry)).toBe("https://labs.agent-native.com/dispatch/apps");
+
+  // Even while Design is open, every apps-list phrasing switches to Dispatch /apps immediately.
+  for (const prompt of ["what apps do I have", "list the apps in this workspace", "show my apps"]) {
+    await app.showWorkspaceAppBesideChat(designEntry);
+    expect(app.useWorkspaceApp()?.appId).toBe("design");
+    const view = app.routeWorkspaceAppIntent(prompt, environmentId);
+    expect(view?.appId).toBe("dispatch");
+    expect(view?.url).toBe("https://labs.agent-native.com/dispatch/apps");
+    await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("dispatch"));
+  }
+
+  // When keyword pre-open is off and Dispatch is currently on /dispatch/chat, beginWorkspaceAppRouting still navigates the guest to /dispatch/apps.
+  const executeJavaScript = vi.fn(async (_script: string) => undefined);
+  const dispatchGuest = {
+    getURL: () => "https://labs.agent-native.com/dispatch/chat",
+    executeJavaScript,
+  };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(dispatchEntry) }, querySelector: () => dispatchGuest },
+    ],
+  });
+  await app.showWorkspaceAppBesideChat(designEntry);
+  vi.stubGlobal("localStorage", { getItem: () => "off" });
+  const routing = app.beginWorkspaceAppRouting("show my apps", environmentId, {
+    call: async () => ({ status: "ok", app: "design" }),
+  });
+  expect(routing?.view).toBeNull();
+  expect((await routing!.settled).disposition).toEqual({ kind: "opened", app: "dispatch" });
+  await vi.waitFor(() => {
+    expect(app.useWorkspaceApp()?.appId).toBe("dispatch");
+    expect(executeJavaScript).toHaveBeenCalled();
+    expect(executeJavaScript.mock.calls.some(([script]) => script.includes("/dispatch/apps"))).toBe(
+      true,
+    );
+  });
+  vi.stubGlobal("localStorage", { getItem: () => null });
 });
 
 it("delivers a view requested while the retained guest is still attaching", async () => {
@@ -1777,5 +1867,176 @@ describe("foreign sign-in navigation", () => {
     );
     expect(workspaceAppsSource).not.toContain("data-workspace-app-foreign-signin");
     expect(workspaceAppsSource).not.toMatch(/Signing in with/);
+  });
+});
+
+describe("server error document recovery", () => {
+  const crashScreen =
+    "<untrusted_app_content>\nThis function has crashed\nAn unhandled error in the function code triggered the following message:\nError - An unknown error has occurred\nNetlify internal ID: 01M7WBEWV4HE2VYEQJNDXKTSY0\n</untrusted_app_content>";
+  const transcriptScreen =
+    "<untrusted_app_content>\nQA onboarding demo\nTranscript\nQA onboarding demo explains agent-native apps. Pricing starts with a free trial.\n</untrusted_app_content>";
+
+  it("judges a server error snapshot as failed instead of ready", () => {
+    expect(
+      judgeWorkspaceAppRead(
+        { screen: crashScreen, busy: false, serverError: true },
+        { selected: true, locationMatches: true, expired: false },
+      ),
+    ).toBe("failed");
+  });
+
+  it("reloads a crashed Clips pane via loadURL instead of pushState on the error document", async () => {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "clips")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let url = `${entry.url}/library`;
+    let crashed = true;
+    const targetPath = "/r/WvlBJt3weZpz?t=0&panel=transcript";
+    const expectedTarget = `${entry.url}${targetPath}`;
+    const guest = {
+      getURL: () => url,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      loadURL: vi.fn(async (href: string) => {
+        url = href;
+        crashed = false;
+      }),
+      executeJavaScript: vi.fn(async (script: string) => {
+        if (script.includes("history.pushState")) {
+          const match = script.match(/history\.pushState\(null,\s*"",\s*("(?:\\.|[^"\\])*")\)/);
+          if (match?.[1]) url = JSON.parse(match[1]) as string;
+        }
+        if (script.includes("function workspaceAppScreen")) {
+          return crashed
+            ? {
+                url,
+                title: "This function has crashed",
+                screen: crashScreen,
+                contentKey: crashScreen,
+                busy: false,
+                pendingRequests: 0,
+                signIn: false,
+                serverError: true,
+              }
+            : {
+                url,
+                title: "QA onboarding demo · Clips",
+                screen: transcriptScreen,
+                contentKey: transcriptScreen,
+                busy: false,
+                pendingRequests: 0,
+                signIn: false,
+                serverError: false,
+              };
+        }
+        if (script.includes("function workspaceAppContext"))
+          return { accountEmail: "qa-fleet@builder.io" };
+        return undefined;
+      }),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    const result = await app.readWorkspaceAppPane({
+      app: "clips",
+      baseUrl: entry.url,
+      path: targetPath,
+    });
+    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(expectedTarget);
+    expect(
+      guest.executeJavaScript.mock.calls.some(([script]) => script.includes("history.pushState")),
+    ).toBe(false);
+    expect(result).toMatchObject({
+      app: "clips",
+      url: expectedTarget,
+      screen: transcriptScreen,
+    });
+  });
+
+  it("returns navigation_failed instead of crash HTML if reloading still returns a server error", async () => {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "clips")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let url = `${entry.url}/library`;
+    const targetPath = "/r/WvlBJt3weZpz?t=0&panel=transcript";
+    const guest = {
+      getURL: () => url,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      loadURL: vi.fn(async (href: string) => {
+        url = href;
+      }),
+      executeJavaScript: vi.fn(async (script: string) => {
+        if (script.includes("function workspaceAppScreen")) {
+          return {
+            url,
+            title: "This function has crashed",
+            screen: crashScreen,
+            contentKey: crashScreen,
+            busy: false,
+            pendingRequests: 0,
+            signIn: false,
+            serverError: true,
+          };
+        }
+        return undefined;
+      }),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    const result = await app.readWorkspaceAppPane({
+      app: "clips",
+      baseUrl: entry.url,
+      path: targetPath,
+    });
+    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(`${entry.url}${targetPath}`);
+    expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+  });
+
+  it("showWorkspaceAppBesideChat reloads via loadURL when the guest reports a server error", async () => {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "clips")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let url = `${entry.url}/library`;
+    const target = `${entry.url}/r/WvlBJt3weZpz?t=0&panel=transcript`;
+    const guest = {
+      getURL: () => url,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      loadURL: vi.fn(async (href: string) => {
+        url = href;
+      }),
+      executeJavaScript: vi.fn(async () => "server_error"),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    expect(await app.showWorkspaceAppBesideChat(entry, target)).toBe(true);
+    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
   });
 });

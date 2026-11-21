@@ -1,4 +1,9 @@
-import { WorkspaceAppRail, WorkspaceAppTooltipProvider } from "@agent-native/shell";
+import {
+  WorkspaceAppRail,
+  WorkspaceAppTooltipProvider,
+  openWorkspaceApp,
+} from "@agent-native/shell";
+import { ConnectWorkspaceDialog } from "./WorkspaceAppsCatalog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import {
@@ -337,6 +342,7 @@ function CollapsedAppRail() {
   return (
     <WorkspaceAppRail
       onExpand={toggleSidebar}
+      connectAction={<ConnectWorkspaceDialog onOpen={openWorkspaceApp} />}
       renderTooltip={(label, control) => renderWorkspaceAppTooltip(label, control, "right")}
     />
   );

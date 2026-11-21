@@ -22,10 +22,10 @@ export type WorkspaceAppReadVerdict = "ready" | "partial" | "failed" | "wait";
  * nothing rendered or the wrong app is showing.
  */
 export function judgeWorkspaceAppRead(
-  current: { screen: string; busy: boolean },
+  current: { screen: string; busy: boolean; serverError?: boolean },
   state: { selected: boolean; locationMatches: boolean; expired: boolean; show?: boolean },
 ): WorkspaceAppReadVerdict {
-  if (!state.selected) return "failed";
+  if (!state.selected || current.serverError) return "failed";
   // A shown view needs no minimum text, but its rows must have landed: agents answer from it.
   if (state.show && state.locationMatches)
     return !current.busy ? "ready" : state.expired ? "partial" : "wait";
@@ -37,8 +37,16 @@ export function judgeWorkspaceAppRead(
 }
 
 /** Whether a snapshot shows real content, which is what clears a stale read error. */
-export function workspaceAppContentRendered(current: { screen: string; signIn?: boolean }) {
-  return !current.signIn && current.screen.length >= WORKSPACE_APP_MIN_CONTENT_LENGTH;
+export function workspaceAppContentRendered(current: {
+  screen: string;
+  signIn?: boolean;
+  serverError?: boolean;
+}) {
+  return (
+    !current.signIn &&
+    !current.serverError &&
+    current.screen.length >= WORKSPACE_APP_MIN_CONTENT_LENGTH
+  );
 }
 
 /** Shown to the agent when the Mail pane read fails, so it answers instead of stopping. */

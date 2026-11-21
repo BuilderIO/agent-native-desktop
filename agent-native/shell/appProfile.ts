@@ -24,6 +24,10 @@ export interface WorkspaceDescriptor {
   readonly apps: ReadonlyArray<AppDescriptor>;
 }
 
+export interface ConnectedWorkspace extends WorkspaceDescriptor {
+  readonly origin: string;
+}
+
 export interface AppOriginAllowlist {
   readonly origins: ReadonlyArray<string>;
 }
@@ -81,6 +85,16 @@ export function encodeAppProfileId(workspaceId: string, appId: string): string {
   const encoded = `${PROFILE_PREFIX}-${workspaceId.length}-${workspaceId}-${appId.length}-${appId}`;
   if (encoded.length > 64) throw new Error("app profile id exceeds BrowserProfileId limit");
   return encoded;
+}
+
+export function isConnectedWorkspaceId(workspaceId: string): boolean {
+  return workspaceId.startsWith("ws-");
+}
+
+export function workspaceRpcAppId(entry: Pick<ShellAppEntry, "workspaceId" | "appId">): string {
+  return isConnectedWorkspaceId(entry.workspaceId)
+    ? `${entry.workspaceId}:${entry.appId}`
+    : entry.appId;
 }
 
 export function shellAppKey(entry: Pick<ShellAppEntry, "workspaceId" | "appId">): string {
@@ -360,7 +374,27 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   },
 ];
 
+/**
+ * Dispatch never lists itself, but "show my apps" opens its /apps pane, so the shell adds it to the
+ * panes it can open. The agent's installed-app list stays Dispatch's own answer.
+ */
+export function withDispatchPane(
+  workspaces: ReadonlyArray<WorkspaceDescriptor>,
+): ReadonlyArray<WorkspaceDescriptor> {
+  return workspaces.map((workspace) =>
+    workspace.workspaceId !== LABS_WORKSPACE_ID ||
+    workspace.apps.some((app) => app.catalogId === "dispatch")
+      ? workspace
+      : {
+          ...workspace,
+          apps: [...workspace.apps, labsApp("dispatch", "dispatch", "Dispatch", "apps")],
+        },
+  );
+}
+
 const CATALOG_ID = /^[a-z0-9][a-z0-9-]{0,19}$/;
+/** Labs copies replaced by the real app in another workspace; a cached Labs list must not shadow it. */
+const SUPERSEDED_LABS_CATALOG_IDS = new Set(["fleet-2"]);
 
 /**
  * Reads Dispatch's `list-workspace-apps` answer into the Labs workspace. Known apps keep their app
@@ -372,6 +406,20 @@ export function parseDispatchCatalog(
   value: unknown,
   showLabsApps = false,
 ): WorkspaceDescriptor | null {
+  const workspace = parseWorkspaceDispatchCatalog(value, {
+    origin: LABS_ORIGIN,
+    workspaceId: LABS_WORKSPACE_ID,
+    displayName: LABS_WORKSPACE_NAME,
+  });
+  return workspace ? filterLabsWorkspace(workspace, showLabsApps) : null;
+}
+
+export function parseWorkspaceDispatchCatalog(
+  value: unknown,
+  workspace: Pick<ConnectedWorkspace, "origin" | "workspaceId" | "displayName">,
+): WorkspaceDescriptor | null {
+  if (normalizeAllowedOrigin(workspace.origin) === null) return null;
+  const isLabs = workspace.origin === LABS_ORIGIN;
   const rows = Array.isArray(value)
     ? value
     : value && typeof value === "object" && Array.isArray((value as { apps?: unknown }).apps)
@@ -389,24 +437,39 @@ export function parseDispatchCatalog(
     if (app.status !== undefined && app.status !== "ready") continue;
     const path = typeof app.path === "string" ? app.path : "";
     const catalogId = path.replace(/^\//, "");
-    if (!path.startsWith("/") || !CATALOG_ID.test(catalogId) || catalogId === "dispatch") continue;
-    const match = known.get(catalogId);
+    if (
+      !path.startsWith("/") ||
+      !CATALOG_ID.test(catalogId) ||
+      catalogId === "dispatch" ||
+      (isLabs && SUPERSEDED_LABS_CATALOG_IDS.has(catalogId))
+    )
+      continue;
+    const match = isLabs ? known.get(catalogId) : undefined;
     const stripped = catalogId.replace(/-2$/, "");
-    const appId =
-      match?.[1] ?? (!reserved.has(stripped) && !taken.has(stripped) ? stripped : catalogId);
+    const appId = isLabs
+      ? (match?.[1] ?? (!reserved.has(stripped) && !taken.has(stripped) ? stripped : catalogId))
+      : catalogId;
     if (taken.has(appId)) continue;
     const name = typeof app.name === "string" ? app.name.trim().slice(0, 60) : "";
     const icon =
-      match?.[3] ?? KNOWN_ICONS[catalogId] ?? (typeof app.icon === "string" ? app.icon : undefined);
+      match?.[3] ??
+      (isLabs ? KNOWN_ICONS[catalogId] : undefined) ??
+      (typeof app.icon === "string" ? app.icon : undefined);
     taken.add(appId);
-    apps.push(labsApp(catalogId, appId, name || match?.[2] || catalogId, icon));
+    apps.push({
+      appId,
+      displayName: name || match?.[2] || catalogId,
+      ...(icon ? { icon } : {}),
+      catalogId,
+      origin: workspace.origin,
+      startPath: `/${catalogId}`,
+      capabilities: ["preview"],
+      source: "workspace-app",
+    });
   }
   return apps.length === 0
     ? null
-    : filterLabsWorkspace(
-        { workspaceId: LABS_WORKSPACE_ID, displayName: LABS_WORKSPACE_NAME, apps },
-        showLabsApps,
-      );
+    : { workspaceId: workspace.workspaceId, displayName: workspace.displayName, apps };
 }
 
 export function filterLabsWorkspace(
@@ -437,6 +500,90 @@ function labsAppIdForProfile(profileId: string): string | undefined {
 
 let currentLabsWorkspace: WorkspaceDescriptor = DESKTOP_WORKSPACES[0]!;
 let labsAppsEnabled = false;
+let connectedWorkspaces: readonly ConnectedWorkspace[] = [];
+
+export function normalizeWorkspaceOrigin(input: string): string {
+  const value = input.trim();
+  if (!value || /\s/.test(value) || value.startsWith("/")) throw new Error("invalid-workspace-url");
+  let url: URL;
+  try {
+    url = new URL(value.includes("://") ? value : `https://${value}`);
+  } catch {
+    throw new Error("invalid-workspace-url");
+  }
+  if (!["https:", "http:"].includes(url.protocol) || !url.hostname || url.username || url.password)
+    throw new Error("invalid-workspace-url");
+  return url.origin;
+}
+
+export function connectedWorkspaceId(origin: string): string {
+  const normalized = normalizeWorkspaceOrigin(origin);
+  let first = 2166136261;
+  let second = 3339675911;
+  for (const character of normalized) {
+    first = Math.imul(first ^ character.charCodeAt(0), 16777619);
+    second = Math.imul(second ^ character.charCodeAt(0), 2246822519);
+  }
+  return `ws-${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+export function validatedConnectedWorkspace(value: unknown): ConnectedWorkspace | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.origin !== "string" ||
+    typeof row.displayName !== "string" ||
+    !row.displayName.trim() ||
+    !Array.isArray(row.apps)
+  )
+    return null;
+  try {
+    const origin = normalizeWorkspaceOrigin(row.origin);
+    if (
+      origin !== row.origin ||
+      origin === LABS_ORIGIN ||
+      row.workspaceId !== connectedWorkspaceId(origin)
+    )
+      return null;
+    const workspace = value as ConnectedWorkspace;
+    for (const app of workspace.apps) {
+      if (
+        !app ||
+        typeof app !== "object" ||
+        app.origin !== origin ||
+        typeof app.appId !== "string" ||
+        typeof app.displayName !== "string" ||
+        typeof app.startPath !== "string" ||
+        !Array.isArray(app.capabilities)
+      )
+        return null;
+    }
+    const result = resolveWorkspaceApps([workspace], { origins: [origin] });
+    if (
+      result.rejected.length ||
+      new Set(workspace.apps.map((app) => app.appId)).size !== workspace.apps.length
+    )
+      return null;
+    return workspace;
+  } catch {
+    return null;
+  }
+}
+
+export function setConnectedDesktopWorkspaces(workspaces: readonly ConnectedWorkspace[]): void {
+  const validated = workspaces.map(validatedConnectedWorkspace);
+  if (
+    validated.some((workspace) => workspace === null) ||
+    new Set(workspaces.map((workspace) => workspace.origin)).size !== workspaces.length ||
+    new Set(workspaces.map((workspace) => workspace.workspaceId)).size !== workspaces.length
+  )
+    throw new Error("Invalid connected workspace snapshot");
+  connectedWorkspaces = workspaces;
+}
+
+export function isConnectedWorkspaceOrigin(origin: string): boolean {
+  return connectedWorkspaces.some((workspace) => workspace.origin === origin);
+}
 
 export function setDesktopLabsAppsEnabled(enabled: boolean): void {
   labsAppsEnabled = enabled;
@@ -446,7 +593,7 @@ export function setDesktopLabsAppsEnabled(enabled: boolean): void {
 export function desktopWorkspaces(
   showLabsApps = labsAppsEnabled,
 ): ReadonlyArray<WorkspaceDescriptor> {
-  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps)];
+  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps), ...connectedWorkspaces];
 }
 
 export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
@@ -454,7 +601,13 @@ export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
 }
 
 export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
-  origins: [...PROOF_ORIGIN_ALLOWLIST.origins, LABS_ORIGIN],
+  get origins() {
+    return [
+      ...PROOF_ORIGIN_ALLOWLIST.origins,
+      LABS_ORIGIN,
+      ...connectedWorkspaces.map((workspace) => workspace.origin),
+    ];
+  },
 };
 export function catalogAppNameForProfile(profileId: string): string | undefined {
   return resolveWorkspaceApps(
@@ -489,7 +642,7 @@ export function appOriginForProfile(profileId: string): string {
   if (local) return local;
   if (labsAppIdForProfile(profileId) !== undefined) return LABS_ORIGIN;
   const { entries, rejected } = resolveWorkspaceApps(
-    SYNTHETIC_WORKSPACES,
+    [...SYNTHETIC_WORKSPACES, ...connectedWorkspaces],
     DESKTOP_ORIGIN_ALLOWLIST,
   );
   if (rejected.length) throw new Error("Invalid proof app manifest");
@@ -510,9 +663,14 @@ export function appNavigationAllowed(url: string, origin: string): boolean {
 
 // Navigation identities stay app-specific; only the hosted workspace shares storage.
 export function appSessionProfileId(profileId: string): string {
-  return labsAppIdForProfile(profileId) === undefined
-    ? profileId
-    : encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session");
+  if (labsAppIdForProfile(profileId) !== undefined)
+    return encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session");
+  const workspace = connectedWorkspaces.find((candidate) =>
+    candidate.apps.some(
+      (app) => encodeAppProfileId(candidate.workspaceId, app.appId) === profileId,
+    ),
+  );
+  return workspace ? encodeAppProfileId(workspace.workspaceId, "workspace-session") : profileId;
 }
 
 export function appSessionScope(scope: string): string {

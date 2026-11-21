@@ -1,7 +1,8 @@
-import { desktopWorkspaces, LABS_ORIGIN } from "./appProfile.ts";
+import { desktopWorkspaces, isConnectedWorkspaceOrigin, LABS_ORIGIN } from "./appProfile.ts";
 
 export const CRM_ORIGIN = "https://beta.crm-2.agent-native.com";
-const authOrigins = new Set([CRM_ORIGIN, LABS_ORIGIN]);
+const isAuthOrigin = (origin: string) =>
+  origin === CRM_ORIGIN || origin === LABS_ORIGIN || isConnectedWorkspaceOrigin(origin);
 
 /** Limits a popup that opened without a connect URL: it starts blank or on the app's own waiting page and may only
  * proceed to the app's connect page or a Builder.io connect host. Once it reaches a Builder host, the sign-in
@@ -59,13 +60,13 @@ export function isRegisteredAppSession(session: object): boolean {
 }
 export function appAuthOrigin(session: object): string | undefined {
   const origin = sessions.get(session);
-  return origin !== undefined && authOrigins.has(origin) ? origin : undefined;
+  return origin !== undefined && isAuthOrigin(origin) ? origin : undefined;
 }
 export function isAuthAppSession(session: object): boolean {
   return appAuthOrigin(session) !== undefined;
 }
 export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN): boolean {
-  return authOrigins.has(origin) && url === `${origin}/_agent-native/oauth/popup`;
+  return isAuthOrigin(origin) && url === `${origin}/_agent-native/oauth/popup`;
 }
 const POPUP_WAITING_PATH = "/_agent-native/oauth/popup";
 const BUILDER_CONNECT_PATH = "/_agent-native/builder/connect";
@@ -131,7 +132,7 @@ export function appPopupGate(
   origin: string,
   parentUrl: string,
 ): PopupGate | undefined {
-  if (!authOrigins.has(origin)) return undefined;
+  if (!isAuthOrigin(origin)) return undefined;
   const basePath = appBasePath(parentUrl, origin);
   if (basePath === undefined) return undefined;
   if (url !== "about:blank" && !isAppPath(url, origin, `${basePath}${POPUP_WAITING_PATH}`, true))

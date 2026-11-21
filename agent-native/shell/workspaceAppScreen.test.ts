@@ -153,3 +153,18 @@ it.each([true, false])(
     }
   },
 );
+
+it("flags an unmounted gateway/function crash document as serverError, but not in-app text mentioning crashes", () => {
+  const crashText =
+    "This function has crashed\n\nAn unhandled error in the function code triggered the following message:\n\nError - An unknown error has occurred\n\nConnection details\n\nNetlify internal ID: 01M7WBEWV4HE2VYEQJNDXKTSY0";
+  const { body } = pane("", "", crashText);
+  body.childNodes = [{ nodeType: 3, textContent: crashText }];
+  try {
+    expect(workspaceAppScreen("https://labs.agent-native.com/clips", 8000).serverError).toBe(true);
+
+    vi.stubGlobal("window", { __reactRouterDataRouter: {} });
+    expect(workspaceAppScreen("https://labs.agent-native.com/clips", 8000).serverError).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

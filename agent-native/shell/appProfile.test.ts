@@ -3,8 +3,13 @@ import {
   appNavigationAllowed,
   appSessionProfileId,
   parseDispatchCatalog,
+  withDispatchPane,
   desktopWorkspaces,
   setDesktopCatalog,
+  normalizeWorkspaceOrigin,
+  connectedWorkspaceId,
+  parseWorkspaceDispatchCatalog,
+  setConnectedDesktopWorkspaces,
 } from "./appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -469,5 +474,80 @@ describe("Dispatch catalog", () => {
       ["mail", "mail-2"],
       ["forms", "forms-2"],
     ]);
+  });
+});
+
+it("adds the Dispatch pane to the shell without changing the catalog", () => {
+  const withPane = withDispatchPane(DESKTOP_WORKSPACES);
+  expect(withPane[0]?.apps.at(-1)).toMatchObject({
+    appId: "dispatch",
+    catalogId: "dispatch",
+    startPath: "/dispatch",
+  });
+  expect(DESKTOP_WORKSPACES[0]?.apps.some((app) => app.catalogId === "dispatch")).toBe(false);
+  expect(withDispatchPane(withPane)[0]?.apps).toHaveLength(withPane[0]!.apps.length);
+});
+
+describe("connected workspace apps", () => {
+  it("ships only Labs and keeps the undeployed Labs Fleet copy excluded", () => {
+    expect(desktopWorkspaces().map((workspace) => workspace.workspaceId)).toEqual(["beta"]);
+    expect(DESKTOP_ORIGIN_ALLOWLIST.origins).not.toContain("https://agent-workspace.builder.io");
+    expect(parseDispatchCatalog([{ path: "/fleet-2", name: "Fleet" }], true)).toBeNull();
+  });
+
+  it("normalizes workspace URLs and refuses credentials and non-web schemes", () => {
+    expect(normalizeWorkspaceOrigin(" example.com/apps?q=1#top ")).toBe("https://example.com");
+    expect(normalizeWorkspaceOrigin("https://EXAMPLE.com:443/deep/path")).toBe(
+      "https://example.com",
+    );
+    expect(normalizeWorkspaceOrigin("http://localhost:4444/app")).toBe("http://localhost:4444");
+    for (const input of [
+      "",
+      "not a url",
+      "https://",
+      "https://user:pass@example.com",
+      "javascript:alert(1)",
+      "file:///tmp/app",
+      "//example.com",
+    ])
+      expect(() => normalizeWorkspaceOrigin(input)).toThrow();
+  });
+
+  it("keeps a connected catalog on its origin and revokes it when removed", () => {
+    const origin = "https://workspace.example";
+    const descriptor = { origin, workspaceId: connectedWorkspaceId(origin), displayName: "Team" };
+    const workspace = parseWorkspaceDispatchCatalog(
+      [
+        { path: "/mail-2", name: "Team mail", url: "https://evil.example/mail" },
+        { path: "/fleet-2", name: "Fleet" },
+        { path: "/../bad", name: "Bad" },
+        { path: "/archived", archived: true },
+      ],
+      descriptor,
+    )!;
+    expect(workspace.apps.map((app) => app.appId)).toEqual(["mail-2", "fleet-2"]);
+    expect(workspace.apps.map((app) => app.origin)).toEqual([origin, origin]);
+    expect(connectedWorkspaceId(origin)).not.toBe(connectedWorkspaceId("https://other.example"));
+    setConnectedDesktopWorkspaces([{ ...workspace, origin }]);
+    try {
+      const { entries, rejected } = resolveWorkspaceApps([workspace], DESKTOP_ORIGIN_ALLOWLIST);
+      expect(rejected).toEqual([]);
+      expect(entries[0]?.url).toBe(`${origin}/mail-2`);
+      expect(appOriginForProfile(entries[0]!.profileId)).toBe(origin);
+      expect(() =>
+        setConnectedDesktopWorkspaces([
+          { ...workspace, origin, apps: [{ ...workspace.apps[0]!, startPath: "//evil.example" }] },
+        ]),
+      ).toThrow();
+      expect(appOriginForProfile(entries[0]!.profileId)).toBe(origin);
+      expect(appSessionProfileId(entries[0]!.profileId)).toBe(
+        encodeAppProfileId(workspace.workspaceId, "workspace-session"),
+      );
+      setConnectedDesktopWorkspaces([]);
+      expect(checkAppOrigin(origin, DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(false);
+      expect(() => appOriginForProfile(entries[0]!.profileId)).toThrow();
+    } finally {
+      setConnectedDesktopWorkspaces([]);
+    }
   });
 });

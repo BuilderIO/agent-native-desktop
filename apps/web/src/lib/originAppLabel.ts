@@ -1,4 +1,4 @@
-import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
+import { shellAppKey, workspaceRpcAppId, type ShellAppEntry } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 export function resolveThreadAppSelection(input: {
@@ -34,7 +34,12 @@ export function resolveOriginAppLabel(
 ): ShellAppEntry | null {
   if (!originApp) return null;
   return (
-    entries.find((entry) => shellAppKey(entry) === originApp || entry.appId === originApp) ?? null
+    entries.find(
+      (entry) =>
+        shellAppKey(entry) === originApp ||
+        workspaceRpcAppId(entry) === originApp ||
+        entry.appId === originApp,
+    ) ?? null
   );
 }
 

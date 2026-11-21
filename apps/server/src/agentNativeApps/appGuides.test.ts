@@ -134,4 +134,33 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("create decks/designs/posts in-app");
     expect(context.deliveredTools).toEqual([]);
   });
+
+  it("includes disconnected app names for fast inventory replies without crediting their tools", () => {
+    const context = buildAppGuideContext(
+      [
+        { app: "slides", name: "Decks" },
+        { app: "design", name: "Design" },
+        { app: "content", name: "Docs" },
+        { app: "social", name: "Social" },
+      ],
+      [
+        { app: "mail", name: "Mail" },
+        { app: "calendar", name: "Calendar" },
+        { app: "tasks", name: "Tasks" },
+      ],
+    );
+    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
+    expect(context.text).toContain("Not connected:Mail,Calendar,Tasks.");
+    expect(context.text).not.toContain("calendar (Calendar)");
+    expect(context.deliveredTools).toEqual([]);
+  });
+  it("tells the model the apps grid opens by itself so it answers without a tool call or a false failure", () => {
+    const context = buildAppGuideContext(
+      [{ app: "slides", name: "Decks" }],
+      [{ app: "mail", name: "Mail" }],
+    );
+    expect(context.text).toContain("Show my apps:grid opens beside chat itself");
+    expect(context.text).toContain("never say it cannot open");
+    expect(context.deliveredTools).toEqual([]);
+  });
 });

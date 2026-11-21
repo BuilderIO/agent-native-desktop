@@ -29,7 +29,7 @@ const layerUnusedLifecycleRuntime = Layer.mergeAll(
     ),
   ),
   Layer.mock(DesktopWindow.DesktopWindow, {}),
-  Layer.mock(ElectronApp.ElectronApp, {}),
+  Layer.mock(ElectronApp.ElectronApp, { wasOpenedAtLogin: Effect.succeed(false) }),
   Layer.mock(ElectronTheme.ElectronTheme, {}),
 );
 

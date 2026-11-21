@@ -2380,6 +2380,13 @@ NodeTest.test(
       { minutes: 2 },
       "and the toast says how long",
     );
+    f.actions().inactivityResume?.();
+    await tick();
+    NodeAssert.deepEqual(
+      f.calls.filter((call) => call.startsWith("start")),
+      ["start", "start-note"],
+      "Resume continues the stopped note instead of creating another",
+    );
     await f.desktop.dispose();
   },
 );
@@ -2412,5 +2419,161 @@ NodeTest.test(
     NodeAssert.equal(view?.transcriptionWarning, true, "the warning reaches the surfaces");
     NodeAssert.equal(view?.recording, false, "and the state itself says the recording stopped");
     await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "single 401 during recording does not revoke surfaces or discard recording",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    f.setFetchHook(async () => new Response("Unauthorized", { status: 401 }));
+    await NodeAssert.rejects(f.desktop.preferences());
+    NodeAssert.equal(f.desktop.isEnabled(), true, "single 401 must not revoke owner");
+    NodeAssert.equal(f.desktop.recordingState().recording, true, "recording stays active");
+    NodeAssert.equal(f.calls.includes("cancel"), false, "recording was not discarded");
+    f.setFetchHook(undefined);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "calendar joinUrl binds call platform so Zoom end stops recording even without prior detected event",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    await f.desktop.enable();
+    const meeting = {
+      id: "cal-zoom-1",
+      title: "Zoom Sync",
+      scheduledStart: "2026-11-20T18:00:00.000Z",
+      scheduledEnd: "2026-11-20T18:30:00.000Z",
+      joinUrl: "https://us02web.zoom.us/j/123456789",
+      notificationEligible: true,
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    await f.desktop.startRecording();
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    // Zoom ends without a prior native detected event (e.g., suppressed by cooldown)
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+    await tick();
+    t.mock.timers.tick(5_000);
+    await tick();
+    NodeAssert.equal(f.calls.includes("stop"), true, "bound Zoom call end stopped recording");
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "re-enabling after detection helper disconnect immediately re-pushes cached calendar notifications",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const meeting = {
+      id: "cal-keep-1",
+      title: "Team Sync",
+      scheduledStart: "2099-01-01T18:00:00.000Z",
+      scheduledEnd: "2099-01-01T18:30:00.000Z",
+      notificationEligible: true,
+    };
+    await f.desktop.updateCalendar([meeting]);
+    NodeAssert.equal(f.desktop.isDetecting(), true);
+    f.helper.emit("disconnected");
+    await tick();
+    NodeAssert.equal(f.desktop.isDetecting(), false, "helper disconnect drops isDetecting");
+    NodeAssert.equal(f.desktop.isEnabled(), true, "owner remains enabled");
+    const before = f.snapshots.length;
+    await f.desktop.enable();
+    NodeAssert.equal(f.desktop.isDetecting(), true, "re-enable restarts helper");
+    NodeAssert.equal(f.snapshots.length, before + 1, "cached calendar snapshot re-pushed");
+    NodeAssert.deepEqual(
+      (f.snapshots.at(-1) as { id: string }[]).map((e) => e.id),
+      ["cal-keep-1"],
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "starting from an offer tied to a calendar event records into that event's note",
+  async (t) => {
+    const now = Date.UTC(2026, 10, 4, 17);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    const linked: string[] = [];
+    let linkFails = false;
+    const f = fixture({
+      calendarNoteFor: async (eventId) => {
+        linked.push(eventId);
+        if (linkFails) throw new Error("Meeting changed; refresh the menu");
+        return `note-for-${eventId}`;
+      },
+    });
+    await f.desktop.enable();
+    await f.desktop.updateCalendar([
+      {
+        notificationEligible: true,
+        id: "standup",
+        title: "Standup",
+        scheduledStart: new Date(now - 60_000).toISOString(),
+        scheduledEnd: new Date(now + 600_000).toISOString(),
+      },
+    ]);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.startRecording();
+    NodeAssert.deepEqual(linked, ["standup"]);
+    NodeAssert.deepEqual(
+      f.calls.filter((call) => call.startsWith("start")),
+      ["start-note"],
+    );
+    await f.desktop.finish();
+    linkFails = true;
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.startRecording();
+    NodeAssert.deepEqual(
+      f.startedTitles,
+      ["Standup"],
+      "an unreadable link still records, into a new note named for the event",
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("sleep stops an active recording and leaves an idle one alone", async () => {
+  const f = fixture({ testRecordingId: () => "recording-one" });
+  await f.desktop.enable();
+  await f.desktop.systemWillSleep();
+  NodeAssert.equal(f.calls.includes("stop"), false);
+  await f.desktop.startRecording();
+  await f.desktop.systemWillSleep();
+  NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "quitting keeps the teardown that follows from discarding a live recording",
+  async () => {
+    const f = fixture({ testRecordingId: () => "recording-one" });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    const quitting = f.desktop.dispose();
+    await f.desktop.revoke();
+    NodeAssert.equal(
+      f.desktop.dispose(),
+      quitting,
+      "the app's own shutdown waits for the same finish",
+    );
+    await quitting;
+    NodeAssert.equal(f.calls.includes("cancel"), false);
   },
 );

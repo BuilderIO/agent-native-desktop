@@ -377,9 +377,10 @@ export class BrowserSession extends Context.Service<
 const selectSessions = (
   sessions: ReadonlyMap<string, Session>,
   partitions: ReadonlyArray<string> | undefined,
+  excluded?: ReadonlySet<string>,
 ): ReadonlyArray<readonly [string, Session]> =>
-  [...sessions.entries()].filter(
-    ([partition]) => partitions === undefined || partitions.includes(partition),
+  [...sessions.entries()].filter(([partition]) =>
+    partitions === undefined ? !excluded?.has(partition) : partitions.includes(partition),
   );
 
 /** Escape lone surrogates before UTF-8 hashing, which otherwise merges them with U+FFFD; escape backslashes too. */
@@ -1200,7 +1201,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?) {
       const sessions = yield* SynchronizedRef.get(sessionsRef);
       yield* Effect.forEach(
-        selectSessions(sessions, partitions),
+        selectSessions(sessions, partitions, registeredAppPartitions),
         ([partition, browserSession]) =>
           Effect.gen(function* () {
             const cleared = yield* Effect.tryPromise({

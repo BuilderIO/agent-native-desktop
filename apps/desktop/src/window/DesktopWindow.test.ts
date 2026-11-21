@@ -213,9 +213,11 @@ const layerDesktopClientSettings = Layer.mock(DesktopClientSettings.DesktopClien
   get: Effect.succeedNone,
 });
 
-const layerElectronApp = Layer.mock(ElectronApp.ElectronApp)({
-  quit: Effect.void,
-});
+const layerElectronApp = (wasOpenedAtLogin = false) =>
+  Layer.mock(ElectronApp.ElectronApp)({
+    quit: Effect.void,
+    wasOpenedAtLogin: Effect.succeed(wasOpenedAtLogin),
+  });
 
 const layerDesktopAssets = Layer.succeed(DesktopAssets.DesktopAssets, {
   iconPaths: Effect.succeed({
@@ -294,6 +296,7 @@ function layerTest(input: {
   readonly focusedWindow?: Electron.BrowserWindow;
   readonly fallbackWindow?: Electron.BrowserWindow;
   readonly platform?: NodeJS.Platform;
+  readonly wasOpenedAtLogin?: boolean;
   readonly appearanceWindows?: ReadonlyArray<{
     readonly window: Electron.BrowserWindow;
     readonly titleBarOverlay: boolean;
@@ -386,7 +389,7 @@ function layerTest(input: {
         layerDesktopClientSettings,
         layerDesktopServerExposure,
         DesktopState.layer,
-        layerElectronApp,
+        layerElectronApp(input.wasOpenedAtLogin),
         Layer.succeed(ElectronMenu.ElectronMenu, {
           setApplicationMenu: () => Effect.void,
           showContextMenu: () => Effect.succeedNone,
@@ -510,7 +513,7 @@ const makeSplashScenario = (createOutcomes: readonly (Electron.BrowserWindow | n
           layerDesktopClientSettings,
           layerDesktopServerExposure,
           DesktopState.layer,
-          layerElectronApp,
+          layerElectronApp(),
           layerElectronMenu,
           Layer.succeed(ElectronShell.ElectronShell, {
             openExternal: () => Effect.succeed(true),
@@ -680,6 +683,43 @@ describe("DesktopWindow", () => {
           assert.equal(yield* Ref.get(createCount), 2);
         }).pipe(Effect.provide(layerTest({ window: fake.window, createCount, mainWindow })));
       }),
+  );
+
+  it.effect("a login launch keeps the main window and splash hidden until activated", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const onReveal = vi.fn();
+      const layer = layerTest({
+        window: fake.window,
+        createCount,
+        mainWindow,
+        onReveal,
+        wasOpenedAtLogin: true,
+      });
+
+      yield* Effect.gen(function* () {
+        const windows = yield* DesktopWindow.DesktopWindow;
+        yield* windows.showConnectingSplash;
+        assert.equal(yield* Ref.get(createCount), 0);
+        yield* windows.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.equal(yield* Ref.get(createCount), 1);
+        assert.equal(fake.loadURL.mock.calls.length, 1);
+        fake.windowListeners.get("ready-to-show")?.();
+        assert.equal(onReveal.mock.calls.length, 0);
+
+        yield* windows.activate;
+        assert.deepEqual(onReveal.mock.calls, [[fake.window]]);
+        assert.equal(yield* Ref.get(createCount), 1);
+
+        fake.windowListeners.get("closed")?.();
+        yield* windows.ensureMain;
+        assert.equal(yield* Ref.get(createCount), 2);
+        fake.windowListeners.get("ready-to-show")?.();
+        assert.equal(onReveal.mock.calls.length, 2);
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect.each(["renderer", "backend"] as const)(

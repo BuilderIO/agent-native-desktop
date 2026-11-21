@@ -73,6 +73,7 @@ const layerDesktopClerk = (
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
   const electronApp = {
+    wasOpenedAtLogin: Effect.succeed(false),
     setPath: (name: string, value: string) =>
       Effect.sync(() => {
         events.push(`setPath:${name}:${value}`);
@@ -192,6 +193,7 @@ describe("DesktopClerk", () => {
       const revealed = Promise.withResolvers<unknown>();
       const window = { id: 1 };
       const electronApp = {
+        wasOpenedAtLogin: Effect.succeed(false),
         quit: Effect.sync(quit),
         on: (eventName: string, listener: (...args: unknown[]) => void) =>
           Effect.sync(() => {
@@ -234,6 +236,7 @@ describe("DesktopClerk", () => {
       setRendererReady: () => Effect.void,
     });
     const electronApp = {
+      wasOpenedAtLogin: Effect.succeed(false),
       on: (name: string, listener: (...args: unknown[]) => void) =>
         Effect.sync(() => {
           listeners.set(name, listener);
@@ -273,6 +276,7 @@ describe("DesktopClerk", () => {
     const launchPair = "t3code://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc";
     const delivered = Promise.withResolvers<void>();
     const electronApp = {
+      wasOpenedAtLogin: Effect.succeed(false),
       on: (name: string, listener: (...args: unknown[]) => void) =>
         Effect.sync(() => {
           listeners.set(name, listener);
@@ -353,6 +357,7 @@ it.effect(
     const loadURL = vi.fn(async (_url: string) => undefined);
     const window = { loadURL };
     const electronApp = {
+      wasOpenedAtLogin: Effect.succeed(false),
       on: (name: string, listener: (...args: unknown[]) => void) =>
         Effect.sync(() => {
           listeners.set(name, listener);
@@ -441,6 +446,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
       });
       const listeners = new Map<string, (...args: unknown[]) => void>();
       const electronApp = {
+        wasOpenedAtLogin: Effect.succeed(false),
         whenReady: Effect.void,
         on: (name: string, listener: (...args: unknown[]) => void) =>
           Effect.sync(() => {
@@ -482,6 +488,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
     createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const electronApp = {
+      wasOpenedAtLogin: Effect.succeed(false),
       whenReady: Effect.void,
       on: (name: string, listener: (...args: unknown[]) => void) =>
         Effect.sync(() => {

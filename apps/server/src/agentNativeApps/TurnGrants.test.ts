@@ -640,6 +640,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
                 Layer.mock(AgentNativeApps.AgentNativeApps)({
                   list: () => [app],
                   find: () => app,
+                  findPane: () => app,
                   connect: () =>
                     Effect.succeed({
                       status: "connected" as const,

@@ -1,5 +1,5 @@
 import type { AppConnectResult } from "@t3tools/contracts";
-import { LABS_ORIGIN, type ShellAppEntry } from "./appProfile";
+import { LABS_ORIGIN, isConnectedWorkspaceOrigin, type ShellAppEntry } from "./appProfile";
 
 export const CATALOG_REFRESH_MS = 10 * 60_000;
 export const CONNECT_RETRY_MS = 30_000;
@@ -8,8 +8,8 @@ export interface WorkspaceAppSyncDeps {
   /** Dispatch's installed-app list read through the signed-in pane, or null. */
   readonly readCatalog: (entry: ShellAppEntry) => Promise<unknown>;
   /** Adopts a Dispatch answer locally; the rows to send the server, or null when it was unusable. */
-  readonly applyCatalog: (value: unknown) => ReadonlyArray<unknown> | null;
-  readonly pushCatalog: (rows: ReadonlyArray<unknown>) => Promise<void>;
+  readonly applyCatalog: (value: unknown, entry: ShellAppEntry) => ReadonlyArray<unknown> | null;
+  readonly pushCatalog: (rows: ReadonlyArray<unknown>, entry: ShellAppEntry) => Promise<void>;
   readonly connect: (app: string) => Promise<AppConnectResult>;
   /** Approves the app's device page with the person's signed-in session in the pane. */
   readonly approve: (entry: ShellAppEntry, approvalUrl: string) => Promise<boolean>;
@@ -22,31 +22,47 @@ export interface WorkspaceAppSyncDeps {
  * so no second approval click is asked. A failed attempt retries on a later load.
  */
 export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
-  let catalogAt: number | undefined;
+  const catalogAt = new Map<string, number>();
   const connected = new Set<string>();
   const attempts = new Map<string, number>();
   const running = new Set<string>();
 
+  const authorize = async (app: string, entry: ShellAppEntry) => {
+    let result = await deps.connect(app);
+    if (result.status === "needs_approval" && (await deps.approve(entry, result.approvalUrl)))
+      result = await deps.connect(app);
+    return result;
+  };
   const syncCatalog = async (entry: ShellAppEntry) => {
+    const origin = new URL(entry.url).origin;
     const now = deps.now();
-    if (catalogAt !== undefined && now - catalogAt < CATALOG_REFRESH_MS) return;
-    catalogAt = now;
-    const rows = deps.applyCatalog(await deps.readCatalog(entry).catch(() => null));
-    if (rows) await deps.pushCatalog(rows);
-    else catalogAt = undefined;
+    const previous = catalogAt.get(origin);
+    if (previous !== undefined && now - previous < CATALOG_REFRESH_MS) return;
+    catalogAt.set(origin, now);
+    const value =
+      origin === LABS_ORIGIN
+        ? await deps.readCatalog(entry).catch(() => null)
+        : await authorize(`${entry.workspaceId}:dispatch`, entry).then((result) =>
+            result.status === "connected" ? result.catalog : null,
+          );
+    const rows = deps.applyCatalog(value, entry);
+    if (rows) await deps.pushCatalog(rows, entry);
+    else catalogAt.delete(origin);
   };
 
   const connect = async (entry: ShellAppEntry) => {
-    const app = entry.appId;
+    if (entry.appId === "dispatch") return;
+    const app =
+      new URL(entry.url).origin === LABS_ORIGIN
+        ? entry.appId
+        : `${entry.workspaceId}:${entry.appId}`;
     const last = attempts.get(app);
     if (connected.has(app) || running.has(app)) return;
     if (last !== undefined && deps.now() - last < CONNECT_RETRY_MS) return;
     running.add(app);
     attempts.set(app, deps.now());
     try {
-      let result = await deps.connect(app);
-      if (result.status === "needs_approval" && (await deps.approve(entry, result.approvalUrl)))
-        result = await deps.connect(app);
+      const result = await authorize(app, entry);
       if (result.status === "connected") connected.add(app);
     } finally {
       running.delete(app);
@@ -55,7 +71,8 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
 
   return (entry: ShellAppEntry): Promise<void> => {
     try {
-      if (new URL(entry.url).origin !== LABS_ORIGIN) return Promise.resolve();
+      const origin = new URL(entry.url).origin;
+      if (origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(origin)) return Promise.resolve();
     } catch {
       return Promise.resolve();
     }

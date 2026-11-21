@@ -125,7 +125,7 @@ async function recoverAtAppPath(journalBase: string, refused = false) {
   );
   try {
     if (refused) {
-      await NodeAssert.rejects(recording.recover(), /Meeting recording server changed/);
+      await recording.recover();
       NodeAssert.deepEqual(requests, []);
       NodeAssert.ok(await NodeFSP.stat(NodePath.join(storeDir, "manifest.json")));
       return;

@@ -258,6 +258,16 @@ export const AppCatalogRow = Schema.Struct({
 });
 export const AppCatalogSetInput = Schema.Struct({
   apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+  workspaces: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        origin: Schema.String.check(Schema.isMaxLength(2048)),
+        workspaceId: Schema.String.check(Schema.isMaxLength(20)),
+        displayName: Schema.String.check(Schema.isMaxLength(60)),
+        apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+      }),
+    ).check(Schema.isMaxLength(50)),
+  ),
 });
 export type AppCatalogSetInput = typeof AppCatalogSetInput.Type;
 
@@ -268,7 +278,10 @@ export type AppConnectInput = typeof AppConnectInput.Type;
 
 /** `needs_approval` carries the app's own device page, for the desktop to approve with the person's session. */
 export const AppConnectResult = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("connected") }),
+  Schema.Struct({
+    status: Schema.Literal("connected"),
+    catalog: Schema.optional(Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200))),
+  }),
   Schema.Struct({ status: Schema.Literal("needs_approval"), approvalUrl: Schema.String }),
   Schema.Struct({ status: Schema.Literal("unavailable"), reason: Schema.String }),
 ]);

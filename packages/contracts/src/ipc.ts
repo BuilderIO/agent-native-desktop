@@ -1311,7 +1311,30 @@ export const DesktopVoiceSetupEventSchema = Schema.Union([
 ]);
 export type DesktopVoiceSetupEvent = typeof DesktopVoiceSetupEventSchema.Type;
 
+export const DesktopHostedWorkspace = Schema.Struct({
+  origin: Schema.String,
+  workspaceId: Schema.String,
+  displayName: Schema.String,
+  apps: Schema.Array(
+    Schema.Struct({
+      appId: Schema.String,
+      displayName: Schema.String,
+      origin: Schema.String,
+      startPath: Schema.String,
+      capabilities: Schema.Array(Schema.Literals(["preview", "native-read"])),
+      source: Schema.Literal("workspace-app"),
+      icon: Schema.optionalKey(Schema.String),
+      catalogId: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+export type DesktopHostedWorkspace = typeof DesktopHostedWorkspace.Type;
+
 export interface DesktopBridge {
+  hostedWorkspaces?: {
+    probe: (origin: string) => Promise<unknown>;
+    sync: (workspaces: readonly DesktopHostedWorkspace[]) => Promise<void>;
+  };
   scopedBrowserControl: {
     getState: () => Promise<DesktopBrowserControlState>;
     setEnabled: (enabled: boolean) => Promise<DesktopBrowserControlState>;

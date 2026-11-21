@@ -1466,6 +1466,30 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "preserves hosted app partitions when clearCookies omits an explicit partition list",
+    () =>
+      Effect.gen(function* () {
+        const browserSessions = yield* BrowserSession.BrowserSession;
+        const preview = yield* browserSessions.getSession("scope-preview");
+        const appScope = JSON.stringify(["local", "anapp-4-beta-13-meeting-notes"]);
+        const appPartition = yield* browserSessions.getPartition(
+          appScope,
+          true,
+          "agent-native-app",
+        );
+        const appSession = yield* browserSessions.getSession(appScope, true, "agent-native-app");
+
+        yield* browserSessions.clearCookies();
+
+        assert.strictEqual(vi.mocked(preview.clearStorageData).mock.calls.length, 1);
+        assert.strictEqual(vi.mocked(appSession.clearStorageData).mock.calls.length, 0);
+
+        yield* browserSessions.clearCookies([appPartition]);
+        assert.strictEqual(vi.mocked(appSession.clearStorageData).mock.calls.length, 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("refuses an opaque main document even when its URL names the app origin", () =>
     Effect.gen(function* () {
       const service = yield* BrowserSession.BrowserSession;

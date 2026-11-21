@@ -209,4 +209,14 @@ describe("app guest navigation", () => {
     );
     expect(contents.loadURL.mock.calls).toEqual(scriptRuns ? [] : [[href]]);
   });
+
+  it("reloads via loadURL when the guest document is a crashed server error page", async () => {
+    const href = "https://labs.agent-native.com/clips/r/WvlBJt3weZpz?t=0&panel=transcript";
+    const contents = {
+      executeJavaScript: vi.fn(async () => false),
+      loadURL: vi.fn(async () => {}),
+    };
+    await navigateAppGuest(contents, href);
+    expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(href);
+  });
 });

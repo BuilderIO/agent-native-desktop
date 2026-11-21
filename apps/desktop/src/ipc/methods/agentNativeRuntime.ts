@@ -1,9 +1,15 @@
+// @effect-diagnostics globalFetchInEffect:off -- The card probe uses a bounded, unauthenticated fetch without browser session cookies.
 import { bootLocalNative } from "../../native/LocalNative.ts";
 import { createDesktopHostedExecution } from "../../native/HostedNative.ts";
 import * as DesktopNativeChannel from "../../native/DesktopNativeChannel.ts";
 import * as Electron from "electron";
 import { LocalConnections } from "@agent-native/workspaces/localConnections";
-import { registerLocalAppOrigins } from "@agent-native/shell/appProfile";
+import {
+  normalizeWorkspaceOrigin,
+  registerLocalAppOrigins,
+  setConnectedDesktopWorkspaces,
+} from "@agent-native/shell/appProfile";
+import { DesktopHostedWorkspace } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -195,6 +201,39 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       )
         throw new Error("Untrusted native approval sender");
     };
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.HOSTED_WORKSPACES_PROBE_CHANNEL,
+        payload: Schema.String,
+        result: Schema.Unknown,
+        handler: (input, event) =>
+          Effect.promise(async () => {
+            trusted(event);
+            const origin = normalizeWorkspaceOrigin(input);
+            const response = await fetch(`${origin}/.well-known/agent-card.json`, {
+              credentials: "omit",
+              redirect: "error",
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (!response.ok) throw new Error("Workspace did not respond");
+            const card: unknown = await response.json();
+            trusted(event);
+            return card;
+          }),
+      }),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.HOSTED_WORKSPACES_SYNC_CHANNEL,
+        payload: Schema.Array(DesktopHostedWorkspace),
+        result: Schema.Void,
+        handler: (workspaces, event) =>
+          Effect.sync(() => {
+            trusted(event);
+            setConnectedDesktopWorkspaces(workspaces);
+          }),
+      }),
+    );
     if (!options.workspaces) yield* Effect.promise(() => locals.attach(workspaces));
     const localNative =
       environment.platform === "darwin" && !options.workspaces

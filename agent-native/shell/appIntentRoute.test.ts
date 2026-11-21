@@ -177,14 +177,14 @@ describe("context-aware routes", () => {
   });
 
   it.each(["what apps do I have", "show my apps", "list the apps in this workspace"])(
-    "%s stays in chat even when the hosted pick is CRM",
+    "%s opens Dispatch even when the hosted pick is CRM",
     async (message) => {
       const { open, promise } = run(
         { status: "ok", app: "crm" },
         { request: { message }, installedApp: (id) => id },
       );
-      expect((await promise).disposition).toEqual({ kind: "chat_only" });
-      expect(open).not.toHaveBeenCalled();
+      expect((await promise).disposition).toEqual({ kind: "opened", app: "dispatch" });
+      expect(open).toHaveBeenCalledExactlyOnceWith("dispatch");
     },
   );
 });

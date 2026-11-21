@@ -36,6 +36,14 @@ export type MeetingElectronHost = {
     getCursorScreenPoint(): Point;
     getDisplayNearestPoint(point: Point): { workArea: Rectangle; bounds: Rectangle };
   };
+  powerMonitor?: {
+    on(event: "suspend", listener: () => void): unknown;
+    removeListener(event: "suspend", listener: () => void): unknown;
+  };
+  app?: {
+    on(event: "before-quit", listener: () => void): unknown;
+    removeListener(event: "before-quit", listener: () => void): unknown;
+  };
 };
 
 export function meetingWidgetDisplay(screen: MeetingElectronHost["screen"]) {
@@ -157,6 +165,15 @@ export function bootMeetingDesktopElectron(
       return surfaces;
     },
   });
+  const stopOnSleep = () => {
+    if (!terminated) void desktop.systemWillSleep().catch(options.onError);
+  };
+  electron.powerMonitor?.on("suspend", stopOnSleep);
+  // Quit signs the session out before this module is disposed, so finish the recording first.
+  const finishOnQuit = () => {
+    if (!terminated) void desktop.dispose().catch(options.onError);
+  };
+  electron.app?.on("before-quit", finishOnQuit);
   function stopSampling() {
     if (sampling) clearInterval(sampling);
     sampling = undefined;
@@ -185,6 +202,8 @@ export function bootMeetingDesktopElectron(
     },
     async dispose() {
       terminated = true;
+      electron.powerMonitor?.removeListener("suspend", stopOnSleep);
+      electron.app?.removeListener("before-quit", finishOnQuit);
       stopGeometry();
       stopSampling();
       clearAuxiliary();

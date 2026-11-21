@@ -30,7 +30,8 @@ import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
 import { CompanionWorkspace, useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
 import { FloatingIconButton, WorkspaceRail } from "../bottom-row/ShellControls";
-import { companionKey } from "../workspace-apps/companionStore";
+import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
+import { companionKey, useCompanion } from "../workspace-apps/companionStore";
 import {
   AGENT_NATIVE_ENVIRONMENT_ID,
   setChatBackend,
@@ -149,6 +150,8 @@ function AgentNativeChatContent() {
   // An empty chat shows the big centered prompt in place of the bottom bar's chat slot.
   const emptyChat = useEmptyChat(chat);
   const newChatScreen = bottomRow && emptyChat;
+  const activeCompanionKey = companionKey(ENVIRONMENT_ID, chat.threadId);
+  const activeCompanion = useCompanion(activeCompanionKey);
   const thread = draftThreadShell({
     environmentId: ENVIRONMENT_ID,
     projectId: PROJECT_ID,
@@ -259,13 +262,24 @@ function AgentNativeChatContent() {
           ) : null}
         </PagerChatOverlay>
         {newChatScreen ? (
-          <NewChatScreen
-            bottomInset={keyboardVisible ? 0 : bottomRowHeight + 40}
-            onSend={(text) => {
-              clearComposerDraftContent(DRAFT_KEY);
-              void chat.send(text);
-            }}
-          />
+          <>
+            <NewChatScreen
+              bottomInset={keyboardVisible ? 0 : bottomRowHeight + 40}
+              onSend={(text) => {
+                clearComposerDraftContent(DRAFT_KEY);
+                void chat.send(text);
+              }}
+            />
+            {activeCompanion ? (
+              <WorkspaceAppCompanion
+                environmentId={ENVIRONMENT_ID}
+                threadId={ThreadId.make(chat.threadId)}
+                top={insets.top}
+                bottomReserve={bottomClearance}
+                latestReply={null}
+              />
+            ) : null}
+          </>
         ) : (
           <ThreadDetailScreen
             canOperateThread

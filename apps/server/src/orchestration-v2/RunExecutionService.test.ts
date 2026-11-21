@@ -979,6 +979,7 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
               lastTools: () => undefined,
               list: () => [],
               find: () => undefined,
+              findPane: () => undefined,
               markRead: () => false,
               trackHeld: () => false,
               runtimeContext: (scope) =>
