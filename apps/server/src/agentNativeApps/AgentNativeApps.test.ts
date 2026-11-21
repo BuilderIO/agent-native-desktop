@@ -345,6 +345,8 @@ describe("injected app schemas", () => {
         const calendar = apps.find("calendar")!;
         const text = yield* apps.runtimeContext("thread-a");
         expect(text).toContain("mail (Mail)");
+        expect(text).toContain("Not connected:");
+        expect(text).toContain("Calendar");
         expect(text).not.toContain("calendar (Calendar)");
         yield* apps.rememberPaneContext(mail, { accountEmail: "user@example.com" });
         expect(yield* apps.runtimeContext("thread-a")).toContain(

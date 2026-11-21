@@ -693,11 +693,15 @@ const make = Effect.gen(function* () {
       },
     ),
     runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope) {
-      const connected = yield* Effect.filter(entries, (entry) =>
-        stored(entry).pipe(Effect.map(Option.isSome)),
-      );
+      const connected: AgentNativeAppEntry[] = [];
+      const disconnected: AgentNativeAppEntry[] = [];
+      for (const entry of entries) {
+        if (Option.isSome(yield* stored(entry))) connected.push(entry);
+        else disconnected.push(entry);
+      }
       const context = buildAppGuideContext(
         connected.map((entry) => ({ ...entry, context: paneContexts.get(entry.app) })),
+        disconnected.map((entry) => ({ app: entry.app, name: entry.name })),
       );
       for (const { app, tools } of context.deliveredTools) {
         for (const tool of tools) read.add(canonicalJson([scope, app, tool]));

@@ -58,11 +58,12 @@ export function appGuideHasDataTools(app: string): boolean {
 
 export function buildAppGuideContext(
   apps: ReadonlyArray<{ app: string; name: string; context?: WorkspaceAppPaneContext | undefined }>,
+  disconnected: ReadonlyArray<{ app: string; name: string }> = [],
 ) {
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nRead:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:agent_native_apps(incl disconnected).`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nRead:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;agent_native_apps.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
@@ -98,6 +99,14 @@ export function buildAppGuideContext(
           : context;
       identities.push(`${app} cached pane identity: ${JSON.stringify(identity)}`);
     }
+  }
+  if (disconnected.length > 0) {
+    const disconnectedLine = `Not connected:${disconnected.map(({ name }) => name).join(",")}.`;
+    if (
+      new TextEncoder().encode([...sections, disconnectedLine, "</workspace_apps>"].join("\n"))
+        .byteLength <= 3072
+    )
+      sections.push(disconnectedLine);
   }
   for (const identity of identities) {
     if (
