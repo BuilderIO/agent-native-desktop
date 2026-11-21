@@ -13,6 +13,7 @@ import { AppTile } from "./AppsHomeSection";
 import { setPendingApp } from "./companionStore";
 import { beginLaunch } from "./launchTimings";
 import { allApps, type CatalogApp } from "./mobileApps";
+import { pinnedAppsStore, usePinnedAppIds } from "./pinnedAppsStore";
 import { appViewPool } from "./warmRuntime";
 
 /**
@@ -24,6 +25,7 @@ export function AppsTabScreen() {
   const selectTab = useSelectWorkspaceTab();
   const chatBackend = useChatBackend();
   const { state } = useWorkspaceState();
+  const pinnedIds = usePinnedAppIds();
 
   const open = (app: CatalogApp) => {
     beginLaunch(app.baseUrl);
@@ -48,7 +50,13 @@ export function AppsTabScreen() {
       >
         <View className="flex-row flex-wrap justify-between gap-y-6">
           {allApps.map((app) => (
-            <AppTile key={app.app} app={app} onOpen={open} />
+            <AppTile
+              key={app.app}
+              app={app}
+              pinned={pinnedIds.includes(app.app)}
+              onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
+              onOpen={open}
+            />
           ))}
         </View>
       </ScrollView>

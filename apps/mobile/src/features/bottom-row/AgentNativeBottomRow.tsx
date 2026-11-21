@@ -1,9 +1,12 @@
+import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
   interpolate,
+  runOnJS,
   useAnimatedStyle,
   useDerivedValue,
   withTiming,
@@ -14,46 +17,54 @@ import { ComposerActionButton } from "../../components/ComposerToolbar";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
+import { useDeviceType } from "../../native/native-layout-metrics";
 import {
   clearComposerDraftContent,
   getComposerDraftSnapshot,
   setComposerDraftText,
   useComposerDraft,
 } from "../../state/use-composer-drafts";
+import {
+  AGENT_NATIVE_ENVIRONMENT_ID,
+  startNewAgentNativeChat,
+  useActiveAgentNativeThread,
+} from "../agent-native-chat/chatBackend";
 import { useAgentNativeChat } from "../agent-native-chat/useAgentNativeChat";
-import { useEmptyChat } from "../agent-native-chat/useEmptyChat";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
-import { WorkspaceSidebarTabs } from "../layout/workspace/WorkspaceSidebarTabs";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import { useAppSurface } from "../workspace-apps/appViewSurface";
-import { APP_CONTROLS_WIDTH, AppControls } from "./ShellControls";
+import {
+  closeCompanion,
+  companionKey,
+  showCompanion,
+  useCompanion,
+} from "../workspace-apps/companionStore";
+import type { CatalogApp } from "../workspace-apps/mobileApps";
+import { openAppsStore, useOpenAppIds } from "../workspace-apps/pinnedAppsStore";
+import { appViewPool } from "../workspace-apps/warmRuntime";
+import { ExpandAppsArrow, PhonePinnedAppsTray, WideAppsDock } from "./AppsDock";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
   BOTTOM_ROW_ITEM_GAP,
   BOTTOM_ROW_SIDE_GAP,
-  BOTTOM_ROW_TABS_WIDTH,
   setBottomRowHeight,
   useBottomRowMetrics,
 } from "./bottomRow";
 
-// UIKit insets its floating pill inside the native host by this much on each side.
-const TABS_HOST_INSET = 21;
-// WorkspaceSidebarTabs keeps 8 and 12 points between its compact host and its own edges.
-const TABS_HOST_LEFT = 8;
-const TABS_HOST_RIGHT = 12;
 const CONTROL_SIZE = 44;
 /** The chat bar's height under an open app: the app's own bottom nav sits right above it. */
 const COMPACT_ROW_HEIGHT = 48;
+const NEW_CHAT_BUTTON_SIZE = 48;
 const MAX_LINES = 5;
 const EXPAND_MS = 240;
 
 /**
- * One bottom row: the tab pill, then the chat bar, which lifts and widens when focused. Over an
- * open app the app's own controls replace the tabs in a compact row; beside a full-height app the
- * row spans only the chat column and the tabs move to its top rail.
+ * One bottom row: on phones, New chat stays bottom-left beside the prompt bar (with an expand
+ * arrow for pinned apps and side-swipe); on wide/Duo, pinned apps sit beside the prompt bar and
+ * expand into a horizontally scrollable grid while collapsing the prompt bar.
  */
 export function AgentNativeBottomRow() {
   const chat = useAgentNativeChat();
@@ -72,40 +83,36 @@ export function AgentNativeBottomRow() {
   if (focused && !liftsWithKeyboard) setLiftsWithKeyboard(true);
   if (!focused && !keyboardVisible && liftsWithKeyboard) setLiftsWithKeyboard(false);
   const [contentHeight, setContentHeight] = useState(0);
+  const [phoneAppsOpen, setPhoneAppsOpen] = useState(false);
+  const [wideAppsExpanded, setWideAppsExpanded] = useState(false);
+
   const { width: windowWidth } = useWindowDimensions();
+  const deviceType = useDeviceType();
+  const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
+
   const surface = useAppSurface();
   const onChatTab = !workspace.settingsOpen && workspace.state.selectedTab === "threads";
   const splitRight =
     onChatTab && surface?.split && surface.chatRight !== undefined ? surface.chatRight : null;
   const appSurface = onChatTab && surface && !surface.split && surface.interactive ? surface : null;
-  const leading = splitRight !== null ? "none" : appSurface ? "app" : "tabs";
   const rowHeight = appSurface ? COMPACT_ROW_HEIGHT : BOTTOM_ROW_HEIGHT;
-  const leadingWidth =
-    leading === "none"
-      ? 0
-      : (leading === "app" ? APP_CONTROLS_WIDTH : BOTTOM_ROW_TABS_WIDTH) + BOTTOM_ROW_ITEM_GAP;
+  const newChatWidth = NEW_CHAT_BUTTON_SIZE + BOTTOM_ROW_ITEM_GAP;
+
+  const threadId = useActiveAgentNativeThread();
+  const cKey = companionKey(AGENT_NATIVE_ENVIRONMENT_ID, threadId);
+  const companion = useCompanion(cKey);
+  const openIds = useOpenAppIds();
+  const activeAppId =
+    companion && (companion.mode === "app" || splitRight !== null) ? companion.app : null;
 
   const expand = useDerivedValue(() =>
     withTiming(focused ? 1 : 0, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );
-  // The empty Chats screen has its own big prompt, so the bar steps aside there and the tabs stay.
-  const emptyChat = useEmptyChat(chat);
-  const barHidden = onChatTab && emptyChat && appSurface === null;
-  const barVisible = useDerivedValue(() =>
-    withTiming(barHidden ? 0 : 1, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
-  );
   const barStyle = useAnimatedStyle(() => ({
-    opacity: barVisible.value,
-    transform: [{ translateY: 24 * (1 - barVisible.value) }],
-    marginLeft: interpolate(expand.value, [0, 1], [leadingWidth, 0]),
+    marginLeft: isWide ? 0 : interpolate(expand.value, [0, 1], [newChatWidth, 0]),
   }));
-  const tabsShown = leading === "tabs" ? 1 : 0;
-  const leadingStyle = useAnimatedStyle(() => ({
+  const newChatStyle = useAnimatedStyle(() => ({
     opacity: 1 - expand.value,
-    transform: [{ translateX: -24 * expand.value }],
-  }));
-  const tabsStyle = useAnimatedStyle(() => ({
-    opacity: tabsShown * (1 - expand.value),
     transform: [{ translateX: -24 * expand.value }],
   }));
 
@@ -122,16 +129,139 @@ export function AgentNativeBottomRow() {
     workspace.dispatch({ type: "select", tab: "threads" });
     openWorkspaceTab("threads");
   };
+
+  const selectApp = (app: CatalogApp) => {
+    appViewPool.prepare(app.baseUrl);
+    showCompanion(cKey, { ...app, url: app.baseUrl });
+    if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") {
+      showChats();
+    }
+  };
+
+  const cycleOpenApp = (delta: -1 | 1) => {
+    const currentId = companion?.app ?? openIds[0];
+    if (!currentId) return;
+    const next = openAppsStore.adjacentApp(currentId, delta);
+    if (!next) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    selectApp(next);
+  };
+
+  const startNewChat = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    closeCompanion(cKey);
+    startNewAgentNativeChat();
+    setPhoneAppsOpen(false);
+    if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") showChats();
+  };
+
   const send = () => {
     const draft = getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text.trim();
     if (draft.length === 0 || !signedIn) return;
     clearComposerDraftContent(AGENT_NATIVE_DRAFT_KEY);
     void chat.send(draft);
-    // The conversation lives on Chats; from anywhere else, show it.
     if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") showChats();
-    // Sending from the app slides to the chat so the reply shows.
     else navigation.dispatch({ type: "send" });
   };
+
+  const bottomSwipe = usePanGesture({
+    enabled: !isWide && !focused && openIds.length > 1,
+    activeOffsetX: [-16, 16],
+    failOffsetY: [-12, 12],
+    onDeactivate: (event) => {
+      if (event.canceled) return;
+      if (event.translationX < -36 || event.velocityX < -400) {
+        runOnJS(cycleOpenApp)(1);
+      } else if (event.translationX > 36 || event.velocityX > 400) {
+        runOnJS(cycleOpenApp)(-1);
+      }
+    },
+  });
+
+  const promptBar = (
+    <GlassSurface
+      chrome="none"
+      className="border border-composer-border"
+      glassEffectStyle="regular"
+      tintColor="transparent"
+      fallbackClassName="border border-composer-border bg-composer-surface"
+      style={{
+        borderRadius: rowHeight / 2,
+        borderCurve: "continuous",
+        minHeight: rowHeight,
+        justifyContent: "center",
+        paddingVertical: (rowHeight - controlSize) / 2,
+      }}
+    >
+      <View className="flex-row items-end">
+        {focused ? (
+          <Pressable
+            accessibilityLabel="Add attachment"
+            accessibilityRole="button"
+            className="items-center justify-center rounded-full active:opacity-70"
+            style={{ width: controlSize, height: controlSize }}
+          >
+            <SymbolView name="plus" size={20} tintColorClassName="accent-icon" type="monochrome" />
+          </Pressable>
+        ) : null}
+        <View
+          className="min-w-0 flex-1"
+          style={{ height: editorHeight, marginLeft: focused ? 0 : 14 }}
+        >
+          <ComposerEditor
+            multiline
+            value={text}
+            readOnly={!signedIn}
+            placeholder={signedIn ? "Ask anything" : "Sign in to chat"}
+            onChangeText={(value) => setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value)}
+            onFocus={() => {
+              setFocused(true);
+              setPhoneAppsOpen(false);
+            }}
+            onBlur={() => setFocused(false)}
+            onSubmit={() => send()}
+            submitTitle="Send"
+            contentInsetVertical={inset}
+            scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
+            onContentSizeChange={(size) => setContentHeight(size.height)}
+            style={{ flex: 1 }}
+            textStyle={{ ...bodyText, color: foreground }}
+          />
+          {signedIn ? null : (
+            <Pressable
+              accessibilityLabel="Sign in to chat"
+              accessibilityRole="button"
+              onPress={showChats}
+              style={{ position: "absolute", inset: 0 }}
+            />
+          )}
+        </View>
+        {!isWide && !focused ? (
+          <ExpandAppsArrow
+            expanded={phoneAppsOpen}
+            size={controlSize}
+            onPress={() => setPhoneAppsOpen((value) => !value)}
+          />
+        ) : null}
+        {chat.running ? (
+          <ComposerActionButton
+            accessibilityLabel="Stop agent"
+            icon="stop.fill"
+            variant="danger"
+            onPress={chat.stop}
+          />
+        ) : (
+          <ComposerActionButton
+            accessibilityLabel="Send"
+            icon="arrow.up"
+            variant="primary"
+            disabled={!hasText || !signedIn}
+            onPress={send}
+          />
+        )}
+      </View>
+    </GlassSurface>
+  );
 
   return (
     <KeyboardStickyView
@@ -145,131 +275,122 @@ export function AgentNativeBottomRow() {
         bottom: 0,
       }}
     >
-      {appSurface ? (
-        <Animated.View
-          pointerEvents={focused ? "none" : "box-none"}
-          style={[
-            { position: "absolute", bottom: gap, left: BOTTOM_ROW_SIDE_GAP, zIndex: 1 },
-            leadingStyle,
-          ]}
-        >
-          <AppControls surface={appSurface} height={rowHeight} />
-        </Animated.View>
-      ) : null}
-      {/* The native pill stays mounted while hidden, so coming back to it is instant. */}
-      <Animated.View
-        pointerEvents={focused || leading !== "tabs" ? "none" : "box-none"}
-        accessibilityElementsHidden={leading !== "tabs"}
-        importantForAccessibility={leading !== "tabs" ? "no-hide-descendants" : "auto"}
-        style={[
-          {
-            position: "absolute",
-            bottom: 0,
-            left: BOTTOM_ROW_SIDE_GAP - TABS_HOST_INSET - TABS_HOST_LEFT,
-            width: BOTTOM_ROW_TABS_WIDTH + 2 * TABS_HOST_INSET + TABS_HOST_LEFT + TABS_HOST_RIGHT,
-            height: 128,
-          },
-          tabsStyle,
-        ]}
-      >
-        <WorkspaceSidebarTabs
-          compact
-          reserveComposeSpace={false}
-          selectedTab={workspace.settingsOpen ? undefined : navigation.selectedTab}
-          onSelectTab={(tab) =>
-            navigation.dispatch({ type: "tab", tab: tab === "threads" ? "chats" : "apps" })
-          }
-        />
-      </Animated.View>
       <View
         pointerEvents="box-none"
         onLayout={(event: LayoutChangeEvent) => setBottomRowHeight(event.nativeEvent.layout.height)}
         style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
       >
-        <Animated.View
-          style={barStyle}
-          pointerEvents={barHidden ? "none" : "auto"}
-          accessibilityElementsHidden={barHidden}
-        >
-          <GlassSurface
-            chrome="none"
-            className="border border-composer-border"
-            glassEffectStyle="regular"
-            tintColor="transparent"
-            fallbackClassName="border border-composer-border bg-composer-surface"
-            style={{
-              borderRadius: rowHeight / 2,
-              borderCurve: "continuous",
-              minHeight: rowHeight,
-              justifyContent: "center",
-              paddingVertical: (rowHeight - controlSize) / 2,
+        {!isWide ? (
+          <PhonePinnedAppsTray
+            visible={phoneAppsOpen && !focused}
+            activeAppId={activeAppId}
+            onSelectApp={(app) => {
+              selectApp(app);
+              setPhoneAppsOpen(false);
             }}
-          >
-            <View className="flex-row items-end">
-              {focused ? (
-                // Same as the thread composer today: Agent Native has no attachments yet.
-                <Pressable
-                  accessibilityLabel="Add attachment"
-                  accessibilityRole="button"
-                  className="items-center justify-center rounded-full active:opacity-70"
-                  style={{ width: controlSize, height: controlSize }}
+            onOpenAllApps={() => {
+              setPhoneAppsOpen(false);
+              navigation.dispatch({ type: "tab", tab: "apps" });
+            }}
+            onCycleOpenApp={cycleOpenApp}
+          />
+        ) : null}
+
+        {isWide ? (
+          <View pointerEvents="box-none" className="flex-row items-end gap-2">
+            {wideAppsExpanded ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Expand prompt bar"
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  setWideAppsExpanded(false);
+                }}
+              >
+                <GlassSurface
+                  chrome="none"
+                  className="items-center justify-center border border-composer-border"
+                  glassEffectStyle="regular"
+                  tintColor="transparent"
+                  fallbackClassName="border border-composer-border bg-composer-surface"
+                  style={{
+                    width: rowHeight,
+                    height: rowHeight,
+                    borderRadius: rowHeight / 2,
+                    borderCurve: "continuous",
+                  }}
                 >
                   <SymbolView
-                    name="plus"
+                    name="text.bubble"
                     size={20}
                     tintColorClassName="accent-icon"
                     type="monochrome"
                   />
-                </Pressable>
-              ) : null}
-              <View
-                className="min-w-0 flex-1"
-                style={{ height: editorHeight, marginLeft: focused ? 0 : 14 }}
+                </GlassSurface>
+              </Pressable>
+            ) : (
+              <View className="min-w-0 flex-1">{promptBar}</View>
+            )}
+            {!focused ? (
+              <WideAppsDock
+                expanded={wideAppsExpanded}
+                activeAppId={activeAppId}
+                height={rowHeight}
+                onToggleExpand={() => setWideAppsExpanded((value) => !value)}
+                onSelectApp={(app) => {
+                  selectApp(app);
+                  setWideAppsExpanded(false);
+                }}
+              />
+            ) : null}
+          </View>
+        ) : (
+          <View pointerEvents="box-none">
+            <Animated.View
+              pointerEvents={focused ? "none" : "box-none"}
+              style={[
+                {
+                  position: "absolute",
+                  bottom: 0,
+                  left: 0,
+                  zIndex: 1,
+                },
+                newChatStyle,
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="New chat"
+                hitSlop={4}
+                onPress={startNewChat}
               >
-                <ComposerEditor
-                  multiline
-                  value={text}
-                  readOnly={!signedIn}
-                  placeholder={signedIn ? "Ask anything" : "Sign in to chat"}
-                  onChangeText={(value) => setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value)}
-                  onFocus={() => setFocused(true)}
-                  onBlur={() => setFocused(false)}
-                  onSubmit={() => send()}
-                  submitTitle="Send"
-                  contentInsetVertical={inset}
-                  scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
-                  onContentSizeChange={(size) => setContentHeight(size.height)}
-                  style={{ flex: 1 }}
-                  textStyle={{ ...bodyText, color: foreground }}
-                />
-                {signedIn ? null : (
-                  <Pressable
-                    accessibilityLabel="Sign in to chat"
-                    accessibilityRole="button"
-                    onPress={showChats}
-                    style={{ position: "absolute", inset: 0 }}
+                <GlassSurface
+                  chrome="none"
+                  className="items-center justify-center border border-composer-border"
+                  glassEffectStyle="regular"
+                  tintColor="transparent"
+                  fallbackClassName="border border-composer-border bg-composer-surface"
+                  style={{
+                    width: NEW_CHAT_BUTTON_SIZE,
+                    height: rowHeight,
+                    borderRadius: rowHeight / 2,
+                    borderCurve: "continuous",
+                  }}
+                >
+                  <SymbolView
+                    name="square.and.pencil"
+                    size={19}
+                    tintColorClassName="accent-icon"
+                    type="monochrome"
                   />
-                )}
-              </View>
-              {chat.running ? (
-                <ComposerActionButton
-                  accessibilityLabel="Stop agent"
-                  icon="stop.fill"
-                  variant="danger"
-                  onPress={chat.stop}
-                />
-              ) : (
-                <ComposerActionButton
-                  accessibilityLabel="Send"
-                  icon="arrow.up"
-                  variant="primary"
-                  disabled={!hasText || !signedIn}
-                  onPress={send}
-                />
-              )}
-            </View>
-          </GlassSurface>
-        </Animated.View>
+                </GlassSurface>
+              </Pressable>
+            </Animated.View>
+            <GestureDetector gesture={bottomSwipe}>
+              <Animated.View style={barStyle}>{promptBar}</Animated.View>
+            </GestureDetector>
+          </View>
+        )}
       </View>
     </KeyboardStickyView>
   );

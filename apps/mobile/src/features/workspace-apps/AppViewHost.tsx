@@ -249,7 +249,7 @@ function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNoti
           </Text>
         </Pressable>
       ) : null}
-      <PagerEdgeStrips companionKey={surface.key} top={0} />
+      <PagerEdgeStrips companionKey={surface.key} baseUrl={surface.baseUrl} top={0} />
     </>
   );
 }
