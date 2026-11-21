@@ -1,4 +1,12 @@
 import {
+  createAppManifestCache,
+  type AppCapabilityManifest,
+} from "../../../../agent-native/shell/appCapabilityManifest.ts";
+import {
+  isAppsListRequest,
+  matchManifestIntent,
+} from "../../../../agent-native/shell/intentRouter.ts";
+import {
   AppCatalogSetInput,
   AppCatalogRow,
   type AppConnectResult,
@@ -76,14 +84,25 @@ import type { TurnGrant } from "./TurnGrants.ts";
 export interface AgentNativeAppEntry {
   readonly app: string;
   readonly name: string;
+  readonly workspaceName?: string;
   readonly url: string;
   readonly profileId: string;
   readonly mcpUrl: string;
 }
 
+interface ThreadPane {
+  readonly appId: string;
+  readonly url: string;
+  readonly title: string;
+  readonly selection: string;
+  readonly liveState?: string;
+  readonly tabId?: string;
+}
+
 export interface AppActionCaller {
   readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
   readonly resolveCalendarContext?: Effect.Effect<WorkspaceAppPaneContext | undefined>;
+  readonly browserTabId?: string;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -162,11 +181,6 @@ const decodeCatalogRows = Schema.decodeUnknownOption(Schema.Array(AppCatalogRow)
 const decodeStoredCatalog = Schema.decodeUnknownOption(StoredCatalog);
 const encodeStoredCatalog = Schema.encodeSync(StoredCatalog);
 
-interface DispatchResolution {
-  readonly connection: Option.Option<AgentNativeAppConnection>;
-  readonly approvalUrl?: string;
-}
-
 interface PendingApproval extends DeviceAuthorization {
   readonly expiresAt: number;
 }
@@ -193,6 +207,10 @@ export class AgentNativeApps extends Context.Service<
       entry: AgentNativeAppEntry,
       context: WorkspaceAppPaneContext | undefined,
     ) => Effect.Effect<void>;
+    readonly rememberThreadPane: (
+      threadId: string,
+      pane: ThreadPane | null,
+    ) => ThreadPane | null | undefined;
     readonly runtimeContext: (scope: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     /** Adopts the installed-app list the desktop read from Dispatch; an unusable list keeps the last one. */
@@ -226,6 +244,9 @@ export class AgentNativeApps extends Context.Service<
       AgentNativeAppError
     >;
     /** The last tool listing read for the app, if any; never fetches. */
+    readonly manifest: (
+      entry: AgentNativeAppEntry,
+    ) => Effect.Effect<AppCapabilityManifest | undefined>;
     readonly lastTools: (
       entry: AgentNativeAppEntry,
     ) => ReadonlyArray<AgentNativeAppTool> | undefined;
@@ -319,10 +340,13 @@ const make = Effect.gen(function* () {
         ],
       },
     ).entries.map((entry): AgentNativeAppEntry => {
-      const url = overrides.get(entry.appId) ?? entry.url;
+      const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
       return {
         app: workspaceRpcAppId(entry),
         name: entry.displayName,
+        workspaceName:
+          workspaces.find((workspace) => workspace.workspaceId === entry.workspaceId)
+            ?.displayName ?? entry.workspaceId,
         url,
         profileId: entry.profileId,
         mcpUrl: mcpUrlFor(url),
@@ -385,6 +409,7 @@ const make = Effect.gen(function* () {
     {
       readonly at: number;
       readonly value: Awaited<ReturnType<typeof describeApp>>;
+      readonly url: string;
     }
   >();
   const read = new Set<string>();
@@ -478,6 +503,45 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const manifests = createAppManifestCache();
+  const manifest = Effect.fn("AgentNativeApps.manifest")(function* (entry: AgentNativeAppEntry) {
+    return yield* Effect.promise(() => manifests.load(entry.url));
+  });
+  const describe = Effect.fn("AgentNativeApps.describe")(function* (
+    entry: AgentNativeAppEntry,
+    connection: AgentNativeAppConnection,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const cached = descriptions.get(entry.app);
+    if (cached !== undefined && cached.url === entry.mcpUrl && now - cached.at < DESCRIPTION_TTL_MS)
+      return cached.value;
+    const value = yield* withConnection(entry, (signal) => describeApp(connection, fetch, signal));
+    descriptions.set(entry.app, { at: now, value, url: entry.mcpUrl });
+    return value;
+  });
+  const registrations = Effect.fn("AgentNativeApps.registrations")(function* () {
+    return yield* Effect.forEach(
+      entries.filter((entry) => !entry.app.endsWith(":dispatch")),
+      (entry) =>
+        Effect.gen(function* () {
+          const connection = yield* stored(entry);
+          if (Option.isNone(connection)) return { ...entry, connected: false as const };
+          const capability = yield* manifest(entry);
+          const tools =
+            capability === undefined
+              ? yield* describe(entry, connection.value).pipe(
+                  Effect.map((listing) => listing.tools),
+                  Effect.timeoutOption("1200 millis"),
+                  Effect.orElseSucceed(Option.none),
+                  Effect.map(Option.getOrUndefined),
+                )
+              : descriptions.get(entry.app)?.value.tools;
+          return { ...entry, connected: true as const, manifest: capability, tools };
+        }),
+      { concurrency: 12 },
+    );
+  });
+
   // Hidden from `list()`: the agent never sees Dispatch as an app, only the routing call reaches it.
   const dispatchUrl = overrides.get("dispatch") ?? `${LABS_ORIGIN}/dispatch`;
   const dispatchEntry: AgentNativeAppEntry = {
@@ -548,68 +612,84 @@ const make = Effect.gen(function* () {
    * app is connected, a route starts Dispatch's device authorization and returns its approval URL
    * for the desktop to approve with the person's session. A pending code is polled, never replaced.
    */
-  const resolveDispatch = Effect.gen(function* () {
-    const none: DispatchResolution = { connection: Option.none() };
-    const existing = yield* stored(dispatchEntry);
-    if (Option.isSome(existing)) return { connection: existing };
-    const labsConnected = yield* Effect.filter(entries, (entry) =>
-      stored(entry).pipe(Effect.map(Option.isSome)),
-    );
-    if (labsConnected.length === 0) return none;
-    const now = yield* Clock.currentTimeMillis;
-    let approval = pending.get(dispatchEntry.app);
-    if (approval !== undefined && approval.expiresAt > now) {
-      const polled = yield* request(() =>
-        pollDeviceAuthorization(dispatchEntry.mcpUrl, approval!.deviceCode),
-      ).pipe(Effect.option);
-      if (Option.isSome(polled) && polled.value.status === "approved") {
-        pending.delete(dispatchEntry.app);
-        yield* store
-          .set(
-            secretName(dispatchEntry.app),
-            encoder.encode(encodeStoredConnection(polled.value.connection)),
-          )
-          .pipe(Effect.ignore);
-        return { connection: Option.some(polled.value.connection) };
-      }
-      if (Option.isNone(polled) || polled.value.status === "pending")
-        return { ...none, approvalUrl: approval.verificationUrl };
-    }
-    const started = yield* request(() => startDeviceAuthorization(dispatchEntry.mcpUrl)).pipe(
-      Effect.option,
-    );
-    if (Option.isNone(started)) {
-      pending.delete(dispatchEntry.app);
-      return none;
-    }
-    approval = { ...started.value, expiresAt: now + started.value.expiresInMs };
-    pending.set(dispatchEntry.app, approval);
-    return { ...none, approvalUrl: approval.verificationUrl };
-  });
   const routeIntent = Effect.fn("AgentNativeApps.routeIntent")(function* (
     input: AppIntentRouteInput,
   ) {
     const started = yield* Clock.currentTimeMillis;
-    const dispatch: DispatchResolution = yield* resolveDispatch;
-    const connection = dispatch.connection;
-    const result: AppIntentRouteResult = Option.isNone(connection)
-      ? {
-          status: "not_configured",
-          reason: "dispatch_not_connected",
-          ...(dispatch.approvalUrl === undefined ? {} : { approvalUrl: dispatch.approvalUrl }),
-        }
-      : yield* withConnection(dispatchEntry, (signal) =>
-          callAppTool(
-            connection.value,
-            ROUTE_ACTION,
-            routeActionArgs(input),
-            fetch,
-            AbortSignal.any([signal, AbortSignal.timeout(ROUTE_TIMEOUT_MS)]),
-          ),
-        ).pipe(
-          Effect.map(routeResultFromCall),
-          Effect.catch((error) => Effect.succeed(routeResultFromError(error))),
-        );
+    const openWorkspace = input.openApp?.split(":");
+    const workspaceDispatch =
+      openWorkspace?.length === 2
+        ? entries.find((entry) => entry.app === openWorkspace[0] + ":dispatch")
+        : undefined;
+    const apps = isAppsListRequest(input.message)
+      ? []
+      : (yield* registrations()).filter((entry) => entry.connected);
+    const deterministic = matchManifestIntent(input.message, apps, input.openApp);
+    const result: AppIntentRouteResult = isAppsListRequest(input.message)
+      ? { status: "ok", app: workspaceDispatch?.app ?? "dispatch" }
+      : deterministic
+        ? { status: "ok", app: deterministic.app }
+        : yield* Effect.gen(function* () {
+            const dispatches = [
+              dispatchEntry,
+              ...entries.filter((entry) => entry.app.endsWith(":dispatch")),
+            ];
+            const results = yield* Effect.forEach(
+              dispatches,
+              (entry) =>
+                Effect.gen(function* () {
+                  const connection = yield* stored(entry);
+                  if (Option.isNone(connection)) return undefined;
+                  const prefix = entry.app.endsWith(":dispatch") ? entry.app.slice(0, -8) : "";
+                  const openApp = input.openApp;
+                  const scopedOpen =
+                    openApp && (prefix === "" ? !openApp.includes(":") : openApp.startsWith(prefix))
+                      ? openApp.slice(prefix.length)
+                      : undefined;
+                  const inScope = openApp ? scopedOpen !== undefined : prefix === "";
+                  const { openApp: _openApp, previousTurn, ...rest } = input;
+                  const context = inScope && previousTurn !== undefined ? { previousTurn } : {};
+                  const reply = yield* withConnection(entry, (signal) =>
+                    callAppTool(
+                      connection.value,
+                      ROUTE_ACTION,
+                      routeActionArgs({
+                        ...rest,
+                        ...context,
+                        ...(scopedOpen ? { openApp: scopedOpen } : {}),
+                      }),
+                      fetch,
+                      AbortSignal.any([signal, AbortSignal.timeout(ROUTE_TIMEOUT_MS)]),
+                    ),
+                  ).pipe(
+                    Effect.map(routeResultFromCall),
+                    Effect.catch((error) => Effect.succeed(routeResultFromError(error))),
+                  );
+                  if (reply.status !== "ok" || reply.app === "none") return reply;
+                  const candidate = apps.find(
+                    (app) =>
+                      app.app === prefix + reply.app ||
+                      (app.app.startsWith(prefix) &&
+                        new URL(app.url).pathname.split("/").at(-1) === reply.app &&
+                        (prefix !== "" || !app.app.includes(":"))),
+                  );
+                  return candidate ? { ...reply, app: candidate.app } : undefined;
+                }),
+              { concurrency: 12 },
+            );
+            const proposals = results.flatMap((reply) =>
+              reply?.status === "ok" && reply.app !== "none" ? [reply] : [],
+            );
+            if (proposals.length === 1) return proposals[0]!;
+            if (proposals.length > 1 || results.some((reply) => reply?.status === "ok"))
+              return { status: "ok" as const, app: "none" };
+            return (
+              results.find((reply) => reply !== undefined) ?? {
+                status: "not_configured" as const,
+                reason: "dispatch_not_connected",
+              }
+            );
+          });
     const latencyMs = (yield* Clock.currentTimeMillis) - started;
     const route = threadRoute(input.threadId);
     route.routed = result.status === "ok" ? result.app : undefined;
@@ -733,7 +813,24 @@ const make = Effect.gen(function* () {
     } satisfies ConnectOutcome;
   });
 
+  const findEntry = (key: string) => {
+    const exact = entries.find((entry) => entry.app === key);
+    if (exact) return exact;
+    const matches = entries.filter((entry) => entry.name.toLowerCase() === key);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const threadPanes = new Map<string, ThreadPane | null>();
   return AgentNativeApps.of({
+    rememberThreadPane: (threadId, pane) => {
+      if (pane && !entries.some((entry) => entry.app === pane.appId)) return undefined;
+      const previous = threadPanes.get(threadId);
+      if (previous !== undefined && canonicalJson(previous) === canonicalJson(pane))
+        return undefined;
+      threadPanes.delete(threadId);
+      threadPanes.set(threadId, pane);
+      if (threadPanes.size > 200) threadPanes.delete(threadPanes.keys().next().value!);
+      return pane;
+    },
     rememberPaneContext: Effect.fn("AgentNativeApps.rememberPaneContext")(
       function (entry, context) {
         return Effect.sync(() => {
@@ -743,16 +840,12 @@ const make = Effect.gen(function* () {
       },
     ),
     runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope) {
-      const connected: AgentNativeAppEntry[] = [];
-      const disconnected: AgentNativeAppEntry[] = [];
-      for (const entry of entries) {
-        if (entry.app.endsWith(":dispatch")) continue;
-        if (Option.isSome(yield* stored(entry))) connected.push(entry);
-        else disconnected.push(entry);
-      }
+      const apps = yield* registrations();
       const context = buildAppGuideContext(
-        connected.map((entry) => ({ ...entry, context: paneContexts.get(entry.app) })),
-        disconnected.map((entry) => ({ app: entry.app, name: entry.name })),
+        apps
+          .filter((entry) => entry.connected)
+          .map((entry) => ({ ...entry, context: paneContexts.get(entry.app) })),
+        apps.filter((entry) => !entry.connected),
       );
       for (const { app, tools } of context.deliveredTools) {
         for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
@@ -761,7 +854,11 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         paneContexts.get("calendar")?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       );
-      const guide = `${date}\n${context.text}`;
+      const pane = threadPanes.get(scope);
+      const active = pane
+        ? "\nLast observed workspace pane: " + pane.appId + " (" + pane.url + ")."
+        : "";
+      const guide = date + "\n" + context.text + active;
       yield* Effect.logInfo("app_routing.context").pipe(
         Effect.annotateLogs({
           "app_routing.thread_id": scope,
@@ -833,16 +930,10 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    find: (app) => {
-      const key = app.trim().toLowerCase();
-      return entries.find((entry) => entry.app === key || entry.name.toLowerCase() === key);
-    },
+    find: (app) => findEntry(app.trim().toLowerCase()),
     findPane: (app) => {
       const key = app.trim().toLowerCase();
-      return (
-        entries.find((entry) => entry.app === key || entry.name.toLowerCase() === key) ??
-        (key === dispatchEntry.app ? dispatchEntry : undefined)
-      );
+      return findEntry(key) ?? (key === dispatchEntry.app ? dispatchEntry : undefined);
     },
     isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
       return Option.isSome(yield* stored(entry));
@@ -864,16 +955,8 @@ const make = Effect.gen(function* () {
       );
     }),
     connect,
-    describe: Effect.fn("AgentNativeApps.describe")(function* (entry, connection) {
-      const now = yield* Clock.currentTimeMillis;
-      const cached = descriptions.get(entry.app);
-      if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
-      const value = yield* withConnection(entry, (signal) =>
-        describeApp(connection, fetch, signal),
-      );
-      descriptions.set(entry.app, { at: now, value });
-      return value;
-    }),
+    describe,
+    manifest,
     lastTools: (entry) => descriptions.get(entry.app)?.value.tools,
     listActionApprovals: Effect.fn("AgentNativeApps.listActionApprovals")(
       function* (input, environmentId) {
@@ -1087,7 +1170,15 @@ const make = Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         return yield* withConnection(entry, (signal) =>
           callAppTool(
-            connection,
+            caller.browserTabId && /^[\w.-]{1,128}$/.test(caller.browserTabId)
+              ? {
+                  ...connection,
+                  headers: {
+                    ...connection.headers,
+                    "x-agent-native-browser-tab": caller.browserTabId,
+                  },
+                }
+              : connection,
             tool,
             snapshot,
             fetch,

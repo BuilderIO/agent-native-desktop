@@ -106,6 +106,7 @@ const run = <A, E>(
       tool: string,
       args: unknown,
       entry: typeof calendar,
+      caller: AgentNativeApps.AppActionCaller,
     ) => Effect.Effect<AgentNativeApps.GatedAppToolCallResult, AgentNativeAppError>;
     readonly describe?: (entry: typeof calendar) => Effect.Effect<
       {
@@ -139,6 +140,8 @@ const run = <A, E>(
   const heldCalls = new Set<string>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     lastTools: () => undefined,
+    manifest: () => Effect.undefined,
+    rememberThreadPane: (_threadId, pane) => pane,
     rememberPaneContext: (_entry, context) =>
       Effect.sync(() => appsOverrides.onPaneContext?.(context)),
     list: appsOverrides.list ?? (() => [calendar]),
@@ -187,10 +190,10 @@ const run = <A, E>(
           instructions: "Calendar app",
           tools: [{ name: "list-events", description: "List events" }, { name: "tool-search" }],
         })),
-    call: (entry, _connection, tool, args) =>
+    call: (entry, _connection, tool, args, caller) =>
       appsOverrides.call === undefined
         ? Effect.die("call not used")
-        : appsOverrides.call(tool, args, entry),
+        : appsOverrides.call(tool, args, entry, caller),
     markRead: (_scope, entry, tool) => {
       appsOverrides.onMarkRead?.(entry.app, tool);
       return appsOverrides.schemaDelivered?.() ?? true;
@@ -207,6 +210,9 @@ const run = <A, E>(
     focusHost: () => Effect.void,
     respond: () => Effect.void,
     invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+      if ((request.input as { operation?: string }).operation === "liveContext")
+        return Effect.succeed(appsOverrides.paneResponse?.(request) ?? {});
+
       const failure =
         appsOverrides.rejectsProfiles === true &&
         (request.input as { profileId?: string }).profileId !== undefined
@@ -257,6 +263,47 @@ const run = <A, E>(
 
 const text = (result: McpSchema.CallToolResult) =>
   result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
+
+it.effect("uses this pane's tab and carries an edit made during an app call", () => {
+  const pane = {
+    appId: "calendar",
+    title: "Calendar",
+    url: calendar.url + "/day/2026/11/21",
+    selection: "",
+    liveState: "Planning meeting",
+    tabId: "pane-tab",
+  };
+  let edit = pane.liveState;
+  return run(
+    ["preview"],
+    (call) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_call", {
+          app: "calendar",
+          tool: "list-events",
+          arguments: {},
+        });
+        expect(result.structuredContent).toMatchObject({
+          status: "ok",
+          paneContext: { ...pane, liveState: "Planning meeting moved to Friday" },
+        });
+      }),
+    [],
+    undefined,
+    {
+      paneResponse: (request) =>
+        (request.input as { operation?: string }).operation === "liveContext"
+          ? { view: { ...pane, liveState: edit }, tabId: pane.tabId }
+          : undefined,
+      call: (_tool, _args, _entry, caller) =>
+        Effect.sync(() => {
+          expect(caller.browserTabId).toBe(pane.tabId);
+          edit = "Planning meeting moved to Friday";
+          return { isError: false, text: "Calendar events" };
+        }),
+    },
+  );
+});
 
 describe("agent_native_app_open", () => {
   // Retired expectation, in the open: without the browser capability this used to fail (the

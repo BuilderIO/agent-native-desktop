@@ -29,7 +29,7 @@ const json = (body: unknown) =>
 const route = { threadId: ThreadId.make("thread"), message: "whats on my calendar tomorrow" };
 const connect = (entry: { readonly app: string; readonly mcpUrl: string }) =>
   secrets.set(
-    `agent-native-app-${entry.app}`,
+    `agent-native-app-${encodeURIComponent(entry.app)}`,
     encoder.encode(
       JSON.stringify({ mcpUrl: entry.mcpUrl, headers: { Authorization: "Bearer test" } }),
     ),
@@ -50,58 +50,66 @@ describe("Dispatch connection for routing", () => {
   );
 
   it.effect(
-    "starts one authorization once a Labs app is connected, then routes after it is approved",
+    "resolves connected app manifests and uses the workspace's Dispatch only when needed",
     () =>
       Effect.gen(function* () {
         secrets.clear();
+        const origin = "https://workspace.example";
+        const workspaceId = connectedWorkspaceId(origin);
+        const fleet = workspaceId + ":fleet";
         const apps = yield* AgentNativeApps.AgentNativeApps;
-        connect(apps.list()[0]!);
-        const requested: string[] = [];
-        let approved = false;
-        using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        yield* apps.setCatalog({
+          apps: [{ path: "/mail-2", name: "Mail" }],
+          workspaces: [
+            {
+              origin,
+              workspaceId,
+              displayName: "Example workspace",
+              apps: [{ path: "/fleet", name: "Fleet" }],
+            },
+          ],
+        });
+        connect(apps.find(fleet)!);
+        connect(apps.findPane(workspaceId + ":dispatch")!);
+        const dispatchCalls: string[] = [];
+        let manifestReads = 0;
+        let confidence = 0.7;
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
           const url = String(input);
-          requested.push(url);
-          if (url.endsWith("/dispatch/mcp/connect/device/start"))
+          if (url === origin + "/fleet/_agent-native/manifest.json") {
+            manifestReads++;
             return json({
-              device_code: "device",
-              verification_uri_complete: `${new URL(url).origin}/dispatch/mcp/connect?user_code=ABCD-1234`,
-              interval: 2,
-              expires_in: 600,
+              id: "fleet",
+              routing: { entityNouns: ["runner"], canonicalIntentPhrases: ["queue health"] },
+              screens: { jobs: { path: "/jobs" } },
+              defaultScreen: "jobs",
+              guide: "Find runners and inspect jobs in Fleet.",
             });
-          if (url.endsWith("/connect/device/poll"))
-            return approved
-              ? json({ status: "approved", token: "dispatch-token" })
-              : json({ status: "pending" });
+          }
           const call = JSON.parse(String(init?.body));
-          if (call.method === "initialize")
-            return json({ jsonrpc: "2.0", id: call.id, result: {} });
+          expect(url).toBe(origin + "/dispatch/mcp");
+          dispatchCalls.push(call.params.arguments.text);
           return json({
             jsonrpc: "2.0",
             id: call.id,
-            result: {
-              content: [{ type: "text", text: JSON.stringify({ status: "ok", app: "calendar" }) }],
-            },
+            result: { structuredContent: { status: "ok", app: "fleet", confidence } },
           });
         });
-        const first = yield* apps.routeIntent(route);
-        expect(first).toMatchObject({
-          status: "not_configured",
-          reason: "dispatch_not_connected",
-          approvalUrl: expect.stringContaining("/dispatch/mcp/connect?user_code=ABCD-1234"),
+        expect(yield* apps.routeIntent({ ...route, message: "show queue health" })).toEqual({
+          status: "ok",
+          app: fleet,
         });
-        // Still pending: the same code is offered again, not a new one.
-        const again = yield* apps.routeIntent(route);
-        expect(again).toMatchObject({
-          approvalUrl: first.status === "ok" ? "" : first.approvalUrl,
-        });
-        expect(requested.filter((url) => url.endsWith("/device/start"))).toHaveLength(1);
-        expect(secrets.has("agent-native-app-dispatch")).toBe(false);
-
-        approved = true;
-        expect(yield* apps.routeIntent(route)).toMatchObject({ status: "ok", app: "calendar" });
-        expect(requested.filter((url) => url.endsWith("/device/start"))).toHaveLength(1);
-        expect(secrets.has("agent-native-app-dispatch")).toBe(true);
-        expect(outbound).toHaveBeenCalled();
+        expect(yield* apps.runtimeContext("thread")).toContain(fleet + ": Find runners");
+        expect(manifestReads).toBe(1);
+        expect(dispatchCalls).toEqual([]);
+        expect(
+          yield* apps.routeIntent({ ...route, message: "are any managed workers stuck?" }),
+        ).toEqual({ status: "ok", app: "none" });
+        confidence = 0.9;
+        expect(
+          yield* apps.routeIntent({ ...route, message: "are any managed workers stuck?" }),
+        ).toEqual({ status: "ok", app: fleet });
+        expect(dispatchCalls).toHaveLength(2);
       }).pipe(Effect.provide(testLayer)),
   );
 

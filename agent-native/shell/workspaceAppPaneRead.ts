@@ -2,10 +2,10 @@
  * How long a pane read waits for a slow or throttled page before judging it. The agent's answer
  * waits on this, so it stays short: the app's data tools, not the pane, are the source of truth.
  */
-export const WORKSPACE_APP_LOAD_WAIT_MS = 3000;
+export const WORKSPACE_APP_LOAD_WAIT_MS = 1200;
 
 /** How long showing a view waits for its content once the route is confirmed. */
-export const WORKSPACE_APP_SHOW_SETTLE_MS = 3000;
+export const WORKSPACE_APP_SHOW_SETTLE_MS = 1200;
 
 /** Visible text shorter than this is an empty shell, not content. */
 export const WORKSPACE_APP_MIN_CONTENT_LENGTH = 60;
@@ -52,3 +52,5 @@ export function workspaceAppContentRendered(current: {
 /** Shown to the agent when the Mail pane read fails, so it answers instead of stopping. */
 export const MAIL_PANE_FALLBACK =
   ' Pane not rendered yet: if tool search lists Mail\'s "list-mail-for-chat", answer from it ({folder:"inbox",split:"important"} or {query}); otherwise say Mail is still loading and retry once.';
+
+export type PaneSettleOutcome = "ack" | "dom-settled" | "timeout" | "error";

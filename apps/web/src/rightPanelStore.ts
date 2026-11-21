@@ -383,6 +383,17 @@ export function pullRequestSurface(target: {
 
 type WorkspaceAppSurface = Extract<RightPanelSurface, { kind: "app" }>;
 
+/** Preview-backed app tabs from older releases hand their selected URL to the shell. */
+export function activeLegacyWorkspaceAppSurface(
+  panel: ThreadRightPanelState | undefined,
+): WorkspaceAppSurface | undefined {
+  if (!panel?.isOpen) return undefined;
+  return panel.surfaces.find(
+    (surface): surface is WorkspaceAppSurface =>
+      surface.kind === "app" && surface.id === panel.activeSurfaceId,
+  );
+}
+
 const workspaceAppSurfaceId = (appId: string): WorkspaceAppSurface["id"] =>
   `app:${encodeURIComponent(appId)}`;
 

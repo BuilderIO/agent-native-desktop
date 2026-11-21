@@ -264,7 +264,9 @@ async function rpc(
         },
         body,
         signal,
-        ...(granted ? { redirect: "error" } : {}),
+        ...(granted || connection.headers["x-agent-native-browser-tab"]
+          ? { redirect: "error" }
+          : {}),
       });
     } catch (error) {
       const failure = transportError(error);

@@ -1,24 +1,8 @@
 // @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
-export type IntentAppId =
-  | "social"
-  | "tasks"
-  | "calendar"
-  | "mail"
-  | "analytics"
-  | "slides"
-  | "meeting-notes"
-  | "content"
-  | "crm"
-  | "clips"
-  | "automations"
-  | "voice"
-  | "brain"
-  | "product-analytics"
-  | "team-chat"
-  | "dispatch";
+import { resolveManifestPath, type AppCapabilityManifest } from "./appCapabilityManifest.ts";
 
 export interface AppIntent {
-  readonly appId: IntentAppId;
+  readonly appId: string;
   readonly view: string;
   /** App-relative path; resolve against the catalog entry, never a hard-coded host. */
   readonly deepLink: string;
@@ -43,7 +27,7 @@ export function isAppsListRequest(message: string): boolean {
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-const appNames: ReadonlyArray<readonly [IntentAppId, string]> = [
+const appNames: ReadonlyArray<readonly [string, string]> = [
   ["mail", "mail|gmail|e-?mail"],
   ["calendar", "calend[ae]r"],
   ["product-analytics", "product analytics"],
@@ -62,7 +46,7 @@ const appNames: ReadonlyArray<readonly [IntentAppId, string]> = [
 ];
 
 /** Only a named navigation destination or app scope can preempt the contextual decision. */
-function explicitlyNamedApp(message: string): IntentAppId | "ambiguous" | null {
+function explicitlyNamedApp(message: string): string | "ambiguous" | null {
   const text = message
     .toLowerCase()
     .replace(/[’‘]/g, "'")
@@ -296,7 +280,100 @@ export function classifyAppIntent(
       return intent("drafts", "/");
     case "team-chat":
       return intent("home", "/home");
-    case "dispatch":
+    default:
       return null;
   }
+}
+
+export interface ManifestRouteCandidate {
+  readonly app: string;
+  readonly name: string;
+  readonly workspaceName?: string;
+  readonly manifest?: AppCapabilityManifest | undefined;
+}
+
+const normalized = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+const contains = (text: string, phrase: string) =>
+  normalized(phrase) !== "" && ` ${text} `.includes(` ${normalized(phrase)} `);
+
+export const APP_ROUTE_CONFIDENCE = 0.85;
+
+export function manifestRoutePath(manifest: AppCapabilityManifest, message: string) {
+  const text = normalized(message);
+  const screens = manifest.screens.filter((screen) =>
+    screen.phrases.some((phrase) => contains(text, phrase)),
+  );
+  if (screens.length === 1) {
+    const screen = screens[0]!;
+    const id = /(?:#|\bid[ :=]+)([\w-]+)/i.exec(message)?.[1];
+    return resolveManifestPath(screen.path, id ? { id } : {}) ?? manifest.landing;
+  }
+  return manifest.landing;
+}
+
+export function matchManifestIntent(
+  message: string,
+  candidates: readonly ManifestRouteCandidate[],
+  openApp?: string,
+  now = new Date(),
+) {
+  if (
+    /^\s*\/|https?:\/\/|```|\b(?:don't|do not|never) (?:open|show|switch|navigate)\b/i.test(message)
+  )
+    return undefined;
+  const text = normalized(message);
+  const legacy = classifyAppIntent(message, now, openApp);
+  const explicitPrompt = isExplicitPaneNavigationRequest(message);
+  const codingPrompt =
+    /\b(?:code|typescript|javascript|python|sql|rust|regex|unit tests?|component|function|algorithm|parser|task scheduler)\b/i.test(
+      message,
+    );
+  const matches = candidates
+    .flatMap(({ app, name, workspaceName, manifest }) => {
+      if (manifest?.negatives.some((phrase) => contains(text, phrase))) return [];
+      const namedWorkspace = workspaceName !== undefined && contains(text, workspaceName);
+      const qualified = app.includes(":") && contains(text, app);
+      const aliases = [name, app.split(":").at(-1)!, ...(manifest?.aliases ?? [])];
+      const nameInPrompt = aliases.some((alias) => contains(text, alias));
+      const named =
+        aliases.some((alias) => normalized(alias) === text) ||
+        (nameInPrompt &&
+          !codingPrompt &&
+          (explicitPrompt ||
+            manifest !== undefined ||
+            (app.includes(":") && /\b(?:what|which|who|list|find|search)\b/i.test(message))));
+      const canonical = manifest?.intents.some((phrase) => contains(text, phrase));
+      const entity = manifest?.nouns.some((phrase) => contains(text, phrase));
+      const fallback = manifest === undefined && legacy?.appId === app;
+      const confidence =
+        qualified || (named && namedWorkspace)
+          ? 1
+          : named || fallback
+            ? 0.98
+            : canonical
+              ? 0.94
+              : entity && app === openApp
+                ? 0.85
+                : entity
+                  ? 0.7
+                  : 0;
+      if (confidence < APP_ROUTE_CONFIDENCE) return [];
+      return [
+        {
+          app,
+          confidence,
+          path: manifest
+            ? manifestRoutePath(manifest, message)
+            : fallback
+              ? legacy.deepLink
+              : undefined,
+        },
+      ];
+    })
+    .sort((left, right) => right.confidence - left.confidence);
+  return matches[0]?.confidence !== matches[1]?.confidence ? matches[0] : undefined;
 }

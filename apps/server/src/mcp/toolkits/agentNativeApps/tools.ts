@@ -9,6 +9,19 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
+const PaneSettleOutcome = Schema.optionalKey(
+  Schema.Literals(["ack", "dom-settled", "timeout", "error"]),
+);
+
+export const LivePaneView = Schema.Struct({
+  appId: Schema.String.check(Schema.isMaxLength(80)),
+  url: Schema.String.check(Schema.isMaxLength(2048)),
+  title: Schema.String.check(Schema.isMaxLength(200)),
+  selection: Schema.String.check(Schema.isMaxLength(2000)),
+  liveState: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(6000))),
+  tabId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.-]{1,128}$/))),
+});
+
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -152,7 +165,14 @@ const AppCallTool = Tool.make("agent_native_app_call", {
         status: Schema.Literals(["ok", "error"]),
         text: Schema.String,
         structured: Schema.optional(Schema.Unknown),
-        pane: Schema.optional(WorkspaceAppPaneResult),
+        pane: Schema.optional(
+          Schema.Union(
+            WorkspaceAppPaneResult.members.map((member) =>
+              Schema.Struct({ ...member.fields, paneSettleOutcome: PaneSettleOutcome }),
+            ),
+          ),
+        ),
+        paneContext: Schema.optionalKey(Schema.NullOr(LivePaneView)),
       }),
       NeedsApproval,
       NeedsActionApproval,
@@ -201,7 +221,11 @@ const AppOpenTool = Tool.make("agent_native_app_open", {
   }),
   success: Schema.Union(
     WorkspaceAppPaneResult.members.map((member) =>
-      Schema.Struct({ ...member.fields, suggest: Schema.optional(AppUpdateSuggestion) }),
+      Schema.Struct({
+        ...member.fields,
+        paneSettleOutcome: PaneSettleOutcome,
+        suggest: Schema.optional(AppUpdateSuggestion),
+      }),
     ),
   ),
 })

@@ -8,8 +8,22 @@ describe("routeResultFromCall", () => {
   it.each([
     [
       "structured ok",
-      { isError: false, text: "", structured: { status: "ok", app: "mail", cached: true } },
+      {
+        isError: false,
+        text: "",
+        structured: { status: "ok", app: "mail", cached: true, confidence: 0.85 },
+      },
       { status: "ok", app: "mail", cached: true },
+    ],
+    [
+      "low confidence defers opening the pane",
+      { isError: false, text: "", structured: { status: "ok", app: "mail", confidence: 0.84 } },
+      { status: "ok", app: "none" },
+    ],
+    [
+      "a legacy proposal without confidence defers opening the pane",
+      { isError: false, text: "", structured: { status: "ok", app: "mail" } },
+      { status: "ok", app: "none" },
     ],
     [
       "ok with the answer only in text",

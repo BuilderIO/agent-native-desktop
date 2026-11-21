@@ -105,7 +105,7 @@ it("bounds background request waiting without waiting for the rendering deadline
     })).then(() => {
       finished = true;
     });
-    await vi.advanceTimersByTimeAsync(1400);
+    await vi.advanceTimersByTimeAsync(750);
     expect(finished).toBe(false);
     // Repeated polling must not restart the background request allowance.
     guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
@@ -437,3 +437,50 @@ it.each(["delayed", "already rendered", "never rendered"])(
     }
   },
 );
+
+it("settles immediately on a matching ack and ignores another write's ack", async () => {
+  vi.useFakeTimers();
+  const url = "https://example.invalid/tasks/issue/123";
+  const address = new URL(url);
+  const guest = Object.assign(new EventTarget(), { location: address });
+  vi.stubGlobal("window", guest);
+  vi.stubGlobal("location", address);
+  vi.stubGlobal("document", { activeElement: null, documentElement: {} });
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    const dispatch = (writeId: string) =>
+      guest.dispatchEvent(
+        new CustomEvent("agent-native:screen-settled", {
+          detail: { writeId, url },
+        }),
+      );
+    const pending = waitForWorkspaceAppScreen(
+      () => ({
+        busy: true,
+        screen: "",
+        contentKey: "",
+      }),
+      undefined,
+      1200,
+      150,
+      true,
+      { writeId: "write-1", begin: () => dispatch("older-write") },
+    );
+    const resolved = vi.fn();
+    void pending.then(resolved);
+    await vi.advanceTimersByTimeAsync(180);
+    expect(resolved).not.toHaveBeenCalled();
+    dispatch("write-1");
+    await expect(pending).resolves.toBe("ack");
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
