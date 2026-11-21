@@ -101,7 +101,7 @@ export function buildAppGuideContext(
     }
   }
   if (disconnected.length > 0) {
-    const disconnectedLine = `Not connected:${disconnected.map(({ name }) => name).join(",")}.`;
+    const disconnectedLine = `Not connected:${disconnected.map(({ name }) => name).join(",")}. Show my apps:grid opens beside chat itself;answer from the lists in one line,no tool,never say it cannot open.`;
     if (
       new TextEncoder().encode([...sections, disconnectedLine, "</workspace_apps>"].join("\n"))
         .byteLength <= 3072
