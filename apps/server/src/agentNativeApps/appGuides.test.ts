@@ -154,4 +154,13 @@ describe("workspace app guides", () => {
     expect(context.text).not.toContain("calendar (Calendar)");
     expect(context.deliveredTools).toEqual([]);
   });
+  it("tells the model the apps grid opens by itself so it answers without a tool call or a false failure", () => {
+    const context = buildAppGuideContext(
+      [{ app: "slides", name: "Decks" }],
+      [{ app: "mail", name: "Mail" }],
+    );
+    expect(context.text).toContain("Show my apps:grid opens beside chat itself");
+    expect(context.text).toContain("never say it cannot open");
+    expect(context.deliveredTools).toEqual([]);
+  });
 });
