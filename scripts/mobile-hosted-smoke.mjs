@@ -284,10 +284,19 @@ try {
       ["settings", ["Settings"]],
     ]) {
       try {
-        const s = await snapshot();
-        const target = labels.find((label) =>
-          s.nodes.some((n) => n.label === label && n.hittable !== false),
-        );
+        const available = async () => {
+          const nodes = nativeNodes(await snapshot());
+          return labels.find((label) =>
+            nodes.some((n) => n.type === "Button" && n.label === label && n.hittable !== false),
+          );
+        };
+        let target = await available();
+        if (!target && screen === "settings") {
+          // The wide workspace rail belongs to an open app's split view.
+          await grid();
+          await tap(appLabels[0]);
+          target = await available();
+        }
         if (!target) throw Error("No native navigation control: " + labels.join(" / "));
         await tap(target, true);
         await capture(pose, screen, screen);
