@@ -66,7 +66,11 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
-import { classifyAppIntent, isExplicitPaneNavigationRequest } from "./intentRouter";
+import {
+  classifyAppIntent,
+  isAppsListRequest,
+  isExplicitPaneNavigationRequest,
+} from "./intentRouter";
 import {
   runAppIntentRoute,
   withDispatchApproval,
@@ -1109,7 +1113,11 @@ const initialAppUrls = new Map<string, string>();
 
 /** A saved page of an app, moved onto the deployment its entry now points at (prod or a custom build). */
 // These apps answer their bare base URL with a redirect, a second full document; start at home.
-const COLD_START_PATHS: Readonly<Record<string, string>> = { mail: "/home", content: "/home" };
+const COLD_START_PATHS: Readonly<Record<string, string>> = {
+  mail: "/home",
+  content: "/home",
+  dispatch: "/apps",
+};
 
 export function coldStartUrl(
   entry: Pick<ShellAppEntry, "appId" | "url"> & Partial<Pick<ShellAppEntry, "workspaceId">>,
@@ -1265,7 +1273,8 @@ function preserveViewModeOnWrite(currentUrl: string, targetUrl: string, baseUrl:
 /** Opens from a person's foreground send; keeps an already-open pane put unless explicitly asked to open/show/filter. */
 export function routeWorkspaceAppIntent(message: string, environmentId: EnvironmentId) {
   if (!routingEligible(environmentId) || !keywordPreOpenEnabled()) return null;
-  if (selected && !isExplicitPaneNavigationRequest(message)) return null;
+  if (selected && !isExplicitPaneNavigationRequest(message) && !isAppsListRequest(message))
+    return null;
   const intent = classifyAppIntent(message, new Date(), selected?.appId);
   if (!intent) return null;
   const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
@@ -1340,7 +1349,10 @@ export function beginWorkspaceAppRouting(
     open: (app) => {
       const entry = workspaceAppEntries().find((candidate) => candidate.appId === app);
       if (!entry) return;
-      void showWorkspaceAppBesideChat(entry).catch(() => {
+      const intent = classifyAppIntent(message, new Date(), openApp);
+      const url =
+        intent?.appId === app ? resolveWorkspaceAppPath(entry.url, intent.deepLink) : undefined;
+      void showWorkspaceAppBesideChat(entry, url).catch(() => {
         reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
       });
     },

@@ -1276,6 +1276,57 @@ it("retires the keyword pre-open when its flag is off", async () => {
   expect(app.keywordPreOpenEnabled()).toBe(true);
 });
 
+it("opens Dispatch /apps on cold start, over an open pane, and when keyword pre-open is off", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("dispatch-apps-env");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+
+  const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+  const dispatchEntry = workspaceAppEntries().find((candidate) => candidate.appId === "dispatch")!;
+  const designEntry = workspaceAppEntries().find((candidate) => candidate.appId === "design")!;
+  expect(dispatchEntry).toBeDefined();
+  expect(app.coldStartUrl(dispatchEntry)).toBe("https://labs.agent-native.com/dispatch/apps");
+
+  // Even while Design is open, every apps-list phrasing switches to Dispatch /apps immediately.
+  for (const prompt of ["what apps do I have", "list the apps in this workspace", "show my apps"]) {
+    await app.showWorkspaceAppBesideChat(designEntry);
+    expect(app.useWorkspaceApp()?.appId).toBe("design");
+    const view = app.routeWorkspaceAppIntent(prompt, environmentId);
+    expect(view?.appId).toBe("dispatch");
+    expect(view?.url).toBe("https://labs.agent-native.com/dispatch/apps");
+    await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("dispatch"));
+  }
+
+  // When keyword pre-open is off and Dispatch is currently on /dispatch/chat, beginWorkspaceAppRouting still navigates the guest to /dispatch/apps.
+  const executeJavaScript = vi.fn(async (_script: string) => undefined);
+  const dispatchGuest = {
+    getURL: () => "https://labs.agent-native.com/dispatch/chat",
+    executeJavaScript,
+  };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(dispatchEntry) }, querySelector: () => dispatchGuest },
+    ],
+  });
+  await app.showWorkspaceAppBesideChat(designEntry);
+  vi.stubGlobal("localStorage", { getItem: () => "off" });
+  const routing = app.beginWorkspaceAppRouting("show my apps", environmentId, {
+    call: async () => ({ status: "ok", app: "design" }),
+  });
+  expect(routing?.view).toBeNull();
+  expect((await routing!.settled).disposition).toEqual({ kind: "opened", app: "dispatch" });
+  await vi.waitFor(() => {
+    expect(app.useWorkspaceApp()?.appId).toBe("dispatch");
+    expect(executeJavaScript).toHaveBeenCalled();
+    expect(executeJavaScript.mock.calls.some(([script]) => script.includes("/dispatch/apps"))).toBe(
+      true,
+    );
+  });
+  vi.stubGlobal("localStorage", { getItem: () => null });
+});
+
 it("delivers a view requested while the retained guest is still attaching", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
