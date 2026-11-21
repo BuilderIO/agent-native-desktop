@@ -47,6 +47,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useStableCallback } from "../hooks/useStableCallback";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
+import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { readThreadShell } from "../state/entities";
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -81,10 +82,15 @@ function ChatRouteLayout() {
   const workspaceApp = useWorkspaceApp();
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
-  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
+  const newThreadContext = useHandleNewThread();
+  const { handleNewThread } = newThreadContext;
+  const appChatProjectRef = resolveThreadActionProjectRef({
+    ...newThreadContext,
+    activeThread: newThreadContext.activeThread ?? undefined,
+  });
   const router = useRouter();
   const chooseChatForApp = useEffectEvent((appKey: string) => {
-    void showAppChat({ appKey, router, projectRef: defaultProjectRef, handleNewThread });
+    void showAppChat({ appKey, router, projectRef: appChatProjectRef, handleNewThread });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
   useEffect(() => {

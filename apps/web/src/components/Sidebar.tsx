@@ -2,10 +2,10 @@ import {
   shellAppKey,
   useWorkspaceApp,
   useWorkspaceAppEntries,
-  openWorkspaceApp,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import { showAppChat } from "../appChatStore";
+import { openAppWithChat } from "../appChatStore";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { WorkspaceAppsCatalog } from "./WorkspaceAppsCatalog";
@@ -130,7 +130,7 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
-import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -2855,7 +2855,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    // Beside an app, + starts that app's next chat directly; choosing a project is for plain chats.
+    if (openWorkspaceAppKey !== null && !isMobile) {
+      dispatchMenuAction("chat.new");
+      return;
+    }
     if (
       openWorkspaceAppKey !== null ||
       shouldCreateNewThreadInCurrentProject(
@@ -2882,16 +2885,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  // Per-app chats: an app opens beside its own chat, the one it showed last or a fresh one. The chat
-  // switches first, so the chat being left keeps the app it last showed. The layout is for this launch
-  // only, so the click never rewrites the layout saved for the next one.
   const openAppWithItsChat = (entry: ShellAppEntry) => {
-    void showAppChat({
-      appKey: shellAppKey(entry),
+    void openAppWithChat({
+      entry,
+      mode: "panel",
       router,
-      projectRef: newThreadContext.defaultProjectRef,
+      projectRef: resolveThreadActionProjectRef({
+        ...newThreadContext,
+        activeThread: newThreadContext.activeThread ?? undefined,
+      }),
       handleNewThread,
-    }).then(() => openWorkspaceApp(entry, "panel", { persist: false }));
+    });
   };
 
   const newThreadShortcutLabel =
@@ -3113,7 +3117,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               }
               onNewProject={openAddProjectCommandPalette}
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              newThreadDisabled={
+                projects.length === 0 && (isMobile || openWorkspaceAppKey === null)
+              }
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={

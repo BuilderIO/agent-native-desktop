@@ -3,6 +3,9 @@ import {
   WorkspaceAppTooltipProvider,
   openWorkspaceApp,
 } from "@agent-native/shell";
+import { openAppWithChat } from "../appChatStore";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
 import { ConnectWorkspaceDialog } from "./WorkspaceAppsCatalog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
@@ -339,9 +342,27 @@ function CollapsedAppRail() {
   const { isMobile, state, toggleSidebar } = useSidebar();
   if (isMobile || state !== "collapsed" || !isElectron || !isPreviewSupportedInRuntime())
     return null;
+  return <DesktopAppRail onExpand={toggleSidebar} />;
+}
+
+function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
+  const router = useRouter();
+  const context = useHandleNewThread();
   return (
     <WorkspaceAppRail
-      onExpand={toggleSidebar}
+      onExpand={onExpand}
+      onOpen={(entry, mode) =>
+        void openAppWithChat({
+          entry,
+          mode,
+          router,
+          projectRef: resolveThreadActionProjectRef({
+            ...context,
+            activeThread: context.activeThread ?? undefined,
+          }),
+          handleNewThread: context.handleNewThread,
+        })
+      }
       connectAction={<ConnectWorkspaceDialog onOpen={openWorkspaceApp} />}
       renderTooltip={(label, control) => renderWorkspaceAppTooltip(label, control, "right")}
     />

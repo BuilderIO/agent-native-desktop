@@ -65,8 +65,12 @@ export async function startNewChatFromContext(
   startScratch: () => Promise<unknown>,
 ): Promise<void> {
   const projectRef = resolveThreadActionProjectRef(context);
-  if (projectRef) await context.handleNewThread(projectRef, { fresh: true });
-  else await startScratch();
+  if (projectRef) {
+    await context.handleNewThread(projectRef, {
+      fresh: true,
+      ...(context.originApp ? { originApp: context.originApp } : {}),
+    });
+  } else await startScratch();
 }
 
 /**
