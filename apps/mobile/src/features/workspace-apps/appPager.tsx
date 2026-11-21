@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   cancelAnimation,
@@ -12,11 +13,15 @@ import Animated, {
 
 import { pagerOffset, swipeActivation, swipeCommits, swipeProgress } from "./appNavigation";
 import { useCompanionSplit } from "./CompanionWorkspace";
-import { setCompanionMode, useCompanion } from "./companionStore";
+import { setCompanionMode, showCompanion, useCompanion } from "./companionStore";
+import { openAppsStore, useOpenAppIds } from "./pinnedAppsStore";
+import { findCatalogApp } from "./mobileApps";
+import { appViewPool } from "./warmRuntime";
 
 const SPRING = { damping: 32, stiffness: 320, mass: 1, overshootClamping: true } as const;
 /** Starts inside this edge strip so swipes in the middle of the web page stay with the page. */
 const LEFT_EDGE = 24;
+const RIGHT_EDGE = 24;
 
 const values = new Map<string, SharedValue<number>>();
 
@@ -134,11 +139,33 @@ export function PagerChatOverlay(props: {
   );
 }
 
-/** Only the app's left edge pulls in chat; the middle and right edge stay with the web page. */
-export function PagerEdgeStrips(props: { readonly companionKey: string; readonly top: number }) {
+/** Only the app's edges pull in chat (left) or cycle open apps (right); the middle stays with the web page. */
+export function PagerEdgeStrips(props: {
+  readonly companionKey: string;
+  readonly baseUrl?: string;
+  readonly top: number;
+}) {
   const { companionKey: key } = props;
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
+  const openIds = useOpenAppIds();
+  const currentApp = props.baseUrl ? findCatalogApp(props.baseUrl) : undefined;
+  const canCycleApps = currentApp !== undefined && openIds.length > 1;
+
+  const commitToChat = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setCompanionMode(key, "chat");
+  };
+
+  const switchToNextOpenApp = () => {
+    if (!currentApp) return;
+    const next = openAppsStore.adjacentApp(currentApp.app, 1);
+    if (!next) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    appViewPool.prepare(next.baseUrl);
+    showCompanion(key, { ...next, url: next.baseUrl });
+  };
+
   const toChat = usePanGesture({
     activeOffsetX: swipeActivation("app", 8),
     failOffsetY: [-16, 16],
@@ -154,15 +181,37 @@ export function PagerEdgeStrips(props: { readonly companionKey: string; readonly
         event.canceled,
       );
       progress.set(withSpring(commit ? 1 : 0, SPRING));
-      if (commit) runOnJS(setCompanionMode)(key, "chat");
+      if (commit) runOnJS(commitToChat)();
     },
   });
+
+  const toNextApp = usePanGesture({
+    enabled: canCycleApps,
+    activeOffsetX: [-8, 10_000],
+    failOffsetY: [-16, 16],
+    onDeactivate: (event) => {
+      const commit =
+        !event.canceled && (event.translationX < -width * 0.22 || event.velocityX < -500);
+      if (commit) runOnJS(switchToNextOpenApp)();
+    },
+  });
+
   return (
-    <GestureDetector gesture={toChat}>
-      <View
-        collapsable={false}
-        style={{ position: "absolute", top: props.top, bottom: 0, left: 0, width: LEFT_EDGE }}
-      />
-    </GestureDetector>
+    <>
+      <GestureDetector gesture={toChat}>
+        <View
+          collapsable={false}
+          style={{ position: "absolute", top: props.top, bottom: 0, left: 0, width: LEFT_EDGE }}
+        />
+      </GestureDetector>
+      {canCycleApps ? (
+        <GestureDetector gesture={toNextApp}>
+          <View
+            collapsable={false}
+            style={{ position: "absolute", top: props.top, bottom: 0, right: 0, width: RIGHT_EDGE }}
+          />
+        </GestureDetector>
+      ) : null}
+    </>
   );
 }

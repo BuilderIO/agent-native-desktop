@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
+import { parseAppCapabilityManifest } from "../../../../agent-native/shell/appCapabilityManifest.ts";
 
 import {
   navigateArgsForWrite,
+  manifestActionPath,
+  appViewPolicy,
   searchResultView,
   writeResultPath,
   schemaPropertyNames,
@@ -179,4 +182,16 @@ describe("what a write shows", () => {
     expect(schemaPropertyNames({ properties: { a: {}, b: {} } })).toEqual(["a", "b"]);
     expect(schemaPropertyNames(null)).toBeUndefined();
   });
+});
+
+it("uses a workspace app's declared read route and write policy", () => {
+  const manifest = parseAppCapabilityManifest({
+    id: "fleet",
+    screens: { job: { show: "/jobs/:jobId", actions: ["get-job"] } },
+    viewPolicy: { "get-job": "open", write: "keep" },
+  });
+  expect(manifestActionPath(manifest, "get-job", { jobId: "runner 22" })).toBe("/jobs/runner%2022");
+  expect(manifestActionPath(manifest, "get-job", {})).toBeUndefined();
+  expect(appViewPolicy(manifest, "ws-deadbeef:fleet", "get-job", false)).toBe("open");
+  expect(appViewPolicy(manifest, "ws-deadbeef:fleet", "move-job", true)).toBe("keep");
 });

@@ -1,7 +1,4 @@
-// @effect-diagnostics globalDate:off - Explicit app routes use a fixed date to select only the app.
 import type { AppIntentRouteResult } from "@t3tools/contracts";
-
-import { classifyAppIntent, keepsWorkspaceAppContext } from "./intentRouter";
 
 export interface AppRouteRequest {
   readonly message: string;
@@ -11,22 +8,6 @@ export interface AppRouteRequest {
 
 export type AppRouteCall = (request: AppRouteRequest) => Promise<AppIntentRouteResult>;
 
-/**
- * A route that could not run only because Dispatch is not connected carries its approval page.
- * Approving it with the person's own session and asking once more routes this same message.
- */
-export function withDispatchApproval(
-  call: AppRouteCall,
-  approve: (approvalUrl: string) => Promise<boolean>,
-): AppRouteCall {
-  return async (request) => {
-    const result = await call(request);
-    if (result.status !== "not_configured" || result.approvalUrl === undefined) return result;
-    const approved = await approve(result.approvalUrl).catch(() => false);
-    return approved ? call(request) : result;
-  };
-}
-
 export type RouteDisposition =
   | { readonly kind: "opened"; readonly app: string }
   | { readonly kind: "kept"; readonly app: string }
@@ -34,7 +15,7 @@ export type RouteDisposition =
   | { readonly kind: "chat_only" }
   | {
       readonly kind: "skipped";
-      readonly reason: "not_configured" | "failed" | "unknown_app" | "stale";
+      readonly reason: "not_configured" | "failed" | "unknown_app" | "stale" | "open_failed";
     };
 
 /** One line per send, for the trace: what the route said, what the pane did, how long it took. */
@@ -66,21 +47,11 @@ export function planRouteResult(
     open: app,
     disposition:
       keywordApp === null
-        ? { kind: "opened", app }
+        ? shownApp === null
+          ? { kind: "opened", app }
+          : { kind: "switched", from: shownApp, to: app }
         : { kind: "switched", from: keywordApp, to: app },
   };
-}
-
-/**
- * Only explicit destinations override Dispatch; follow-ups keep the pane until the agent acts.
- * The app list is Dispatch's own pane.
- */
-function localRoute(request: AppRouteRequest): string | null {
-  const intent = classifyAppIntent(request.message, new Date(0), request.openApp);
-  if (intent) return intent.appId;
-  return keepsWorkspaceAppContext(request.message, request.openApp)
-    ? (request.openApp ?? "none")
-    : null;
 }
 
 export interface AppRouteRun {
@@ -88,11 +59,12 @@ export interface AppRouteRun {
   readonly call: AppRouteCall;
   readonly keywordApp: () => string | null;
   readonly shownApp: () => string | null;
+  readonly openCurrent?: (app: string) => boolean;
   /** The installed app id a routed id names; Dispatch names Labs apps by catalog id (`content-2`). */
   readonly installedApp: (app: string) => string | null;
   /** False once the agent, the person or a newer send has changed the pane. */
   readonly isCurrent: () => boolean;
-  readonly open: (app: string) => void;
+  readonly open: (app: string) => unknown;
   readonly now: () => number;
 }
 
@@ -102,7 +74,6 @@ export interface AppRouteRun {
  */
 export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
   const started = run.now();
-  const local = localRoute(run.request);
   let pending: Promise<AppIntentRouteResult>;
   try {
     let request = run.request;
@@ -115,18 +86,32 @@ export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
   }
   return pending
     .catch((): AppIntentRouteResult => ({ status: "failed", reason: "route_call_rejected" }))
-    .then((hosted) => {
-      const result: AppIntentRouteResult = local === null ? hosted : { status: "ok", app: local };
+    .then(async (result) => {
       const latencyMs = run.now() - started;
       const keywordApp = run.keywordApp();
       const plan = planRouteResult(result, run.shownApp(), keywordApp, run.installedApp);
-      const stale = plan.open !== null && !run.isCurrent();
-      if (plan.open !== null && !stale) run.open(plan.open);
+      const target =
+        plan.open ??
+        (plan.disposition.kind === "kept" && run.openCurrent?.(plan.disposition.app)
+          ? plan.disposition.app
+          : null);
+      let disposition = plan.disposition;
+      if (target !== null) {
+        if (!run.isCurrent()) disposition = { kind: "skipped", reason: "stale" };
+        else {
+          try {
+            if ((await run.open(target)) === false)
+              disposition = { kind: "skipped", reason: "open_failed" };
+          } catch {
+            disposition = { kind: "skipped", reason: "open_failed" };
+          }
+        }
+      }
       return {
         route: result.status === "ok" ? result.app : "unrouted",
         outcome: result.status,
         keywordApp,
-        disposition: stale ? { kind: "skipped", reason: "stale" } : plan.disposition,
+        disposition,
         latencyMs,
         ...(result.status === "ok"
           ? {

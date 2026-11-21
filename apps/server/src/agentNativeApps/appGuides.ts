@@ -1,3 +1,5 @@
+import type { AppCapabilityManifest } from "../../../../agent-native/shell/appCapabilityManifest.ts";
+import type { AgentNativeAppTool } from "./AgentNativeAppClient.ts";
 import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 
 import { PANE_TAB_TOOLS } from "./appNavigate.ts";
@@ -57,38 +59,67 @@ export function appGuideHasDataTools(app: string): boolean {
 }
 
 export function buildAppGuideContext(
-  apps: ReadonlyArray<{ app: string; name: string; context?: WorkspaceAppPaneContext | undefined }>,
+  apps: ReadonlyArray<{
+    app: string;
+    name: string;
+    context?: WorkspaceAppPaneContext | undefined;
+    manifest?: AppCapabilityManifest | undefined;
+    tools?: readonly AgentNativeAppTool[] | undefined;
+  }>,
   disconnected: ReadonlyArray<{ app: string; name: string }> = [],
 ) {
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nRead:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;agent_native_apps.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nRead:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;agent_native_apps;agent_native_app_open;app_tools {app,query}.`,
   ];
-  if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
-    sections.push(
-      `Others:agent_native_app_open reads;app_tools {app,query} writes;create decks/designs/posts in-app;Deck>X:social draft via app_tools.`,
-    );
-  if (apps.some(({ app }) => app === "meeting-notes"))
+  if (apps.some(({ app, manifest }) => !manifest && app === "meeting-notes"))
     sections.push(
       "meeting-notes:todos:list-meeting-action-items;/action-items. Folder(incl Customer calls):list-meeting-lists {search};get-meeting-list {id};/list/<id>;never guess ids(/view/customer-calls=overview);report redirects.",
     );
-  if (apps.some(({ app }) => app === "automations")) sections.push("automations:/overview.");
-  if (apps.some(({ app }) => app === "crm")) sections.push("crm:tasks:list-tasks;/tasks.");
-  if (apps.some(({ app }) => app === "clips"))
+  if (apps.some(({ app, manifest }) => !manifest && app === "automations"))
+    sections.push("automations:/overview.");
+  if (apps.some(({ app, manifest }) => !manifest && app === "crm"))
+    sections.push("crm:tasks:list-tasks;/tasks.");
+  if (apps.some(({ app, manifest }) => !manifest && app === "clips"))
     sections.push(
       "clips:voice=list-dictations;/dictate(stay unless Voice named). Past:list-meetings {view:past};get-meeting {id};/meetings/<id>(Library redirect=Meetings lab off). Player:get-recording-player-data {recordingId};/r/<id>?panel=transcript(never /recording/<id>).",
     );
-  if (apps.some(({ app }) => app === "brain"))
+  if (apps.some(({ app, manifest }) => !manifest && app === "brain"))
     sections.push("brain:indexing=get-indexing-overview;/admin/indexing-status,not /app.");
-  if (apps.some(({ app }) => app === "product-analytics"))
+  if (apps.some(({ app, manifest }) => !manifest && app === "product-analytics"))
     sections.push(
       "product-analytics:insights=list-insights;/insights?tab=all(bare /insights=overview);CRM Reports has no insights.",
     );
   const identities: string[] = [];
-  for (const { app, context } of apps) {
+  const withinBudget = (line: string) =>
+    new TextEncoder().encode([...sections, line, "</workspace_apps>"].join("\n")).byteLength <=
+    3072;
+
+  for (const { app, name, context, manifest, tools } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
-    if (guide !== undefined) {
+    if (manifest !== undefined || guide === undefined) {
+      const text =
+        manifest?.guide ??
+        [
+          manifest?.domain || name,
+          manifest?.nouns.length ? `Entities: ${manifest.nouns.join(", ")}.` : "",
+          manifest?.screens.length
+            ? `Screens: ${manifest.screens.map((screen) => screen.path).join(", ")}.`
+            : "",
+          tools?.length
+            ? `Tools: ${tools
+                .slice(0, 8)
+                .map((tool) => tool.name)
+                .join(", ")}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+      const bytes = new TextEncoder().encode(text);
+      const line = `${app}: ${new TextDecoder().decode(bytes.slice(0, 400), { stream: true })}`;
+      if ((manifest || tools?.length) && withinBudget(line)) sections.push(line);
+    } else {
       sections.push(guide.text);
       deliveredTools.push({ app, tools: guide.tools });
     }

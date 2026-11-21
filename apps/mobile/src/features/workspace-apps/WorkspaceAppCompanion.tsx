@@ -29,6 +29,7 @@ import {
 } from "./companionStore";
 import { launchStartedAt, logLaunch } from "./launchTimings";
 import { findCatalogApp, phoneApps } from "./mobileApps";
+import { openAppsStore } from "./pinnedAppsStore";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
 import { isLoaded } from "./warmPool";
@@ -132,6 +133,7 @@ function CompanionPanel(props: {
         requestId: companion.loadId,
       });
     let hostLoadId = ask();
+    openAppsStore.recordOpen(companion.app);
     workspaceAppSnapshots.touch(baseUrl);
     const report = () => {
       const app = appViewPool.getState().apps.find((candidate) => candidate.baseUrl === baseUrl);
@@ -141,7 +143,7 @@ function CompanionPanel(props: {
     };
     report();
     return appViewPool.subscribe(report);
-  }, [key, baseUrl, companion.url, companion.reload, companion.loadId]);
+  }, [key, baseUrl, companion.app, companion.url, companion.reload, companion.loadId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- logs the launch in development
   useEffect(() => {
     if (launchStartedAt(baseUrl) === null) return;

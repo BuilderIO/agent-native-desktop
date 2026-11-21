@@ -15,31 +15,33 @@ import {
   openWorkspaceAppSettings,
   reportWorkspaceAppError,
   closeWorkspaceApp,
+  cancelWorkspaceAppRouting,
   selectedWorkspaceAppKey,
   setOpenAppChatHandler,
   workspaceAppEntries,
+  workspaceRpcAppId,
   shellAppKey,
   effectiveWorkspaceAppMode,
   showWorkspaceAppBesideChat,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { resolveWorkspaceAppPath, type EnvironmentId } from "@t3tools/contracts";
+import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
 import { AppMenuBarToggle } from "../components/settings/native/AppMenuBarToggle";
 import { ClipsNativeSettings } from "../components/settings/native/ClipsNativeSettings";
 import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSettings";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
 import { resolveThreadAppSelection } from "../lib/originAppLabel";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
-import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
 import {
-  planWorkspaceAppOpen,
   WorkspaceAppLauncherProvider,
   type WorkspaceAppLauncher,
 } from "../components/chat/workspaceAppLauncher";
+import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
 import { previewEnvironment } from "../state/preview";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -116,6 +118,43 @@ function ChatRouteLayout() {
       ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
       : null);
   const shownThreadAppKey = shownTarget ? threadAppKeyForRoute(shownTarget) : null;
+  const legacyAppSurface = useRightPanelStore((state) =>
+    activeLegacyWorkspaceAppSurface(
+      shownTarget?.kind === "server"
+        ? state.byThreadKey[scopedThreadKey(shownTarget.threadRef)]
+        : undefined,
+    ),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands a selected legacy preview tab to the desktop shell
+  useEffect(() => {
+    if (!window.desktopBridge || modalOpen || !legacyAppSurface || !shownThreadAppKey) return;
+    const ref = parseScopedThreadKey(shownThreadAppKey);
+    if (!ref || ref.environmentId !== primaryEnvironmentId) return;
+    const entry = workspaceAppEntries().find((candidate) => {
+      if (
+        workspaceRpcAppId(candidate) !== legacyAppSurface.appId &&
+        candidate.appId !== legacyAppSurface.appId
+      )
+        return false;
+      try {
+        resolveWorkspaceAppPath(candidate.url, legacyAppSurface.url);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!entry) return;
+    void showWorkspaceAppBesideChat(entry, legacyAppSurface.url).then(
+      (shown) => {
+        if (shown) useRightPanelStore.getState().closeSurface(ref, legacyAppSurface.id);
+      },
+      (error: unknown) => {
+        reportWorkspaceAppError(
+          error instanceof Error ? error.message : "Could not open the workspace app.",
+        );
+      },
+    );
+  }, [legacyAppSurface, modalOpen, primaryEnvironmentId, shownThreadAppKey]);
   const selectedAppKey = workspaceApp ? shellAppKey(workspaceApp) : null;
   const recordedAppKey = useRef(selectedAppKey);
   // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
@@ -202,20 +241,26 @@ function ChatRouteLayout() {
   );
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry) => {
-    const plan = planWorkspaceAppOpen(
-      shownTarget?.kind === "server" ? "thread" : (shownTarget?.kind ?? "none"),
-    );
-    if (plan.kind === "app-surface" && shownTarget?.kind === "server") {
+    if (
+      shownTarget?.kind === "server" &&
+      (!window.desktopBridge || shownTarget.threadRef.environmentId !== primaryEnvironmentId)
+    ) {
       void addWorkspaceAppSurface({
         threadRef: shownTarget.threadRef,
         app: entry,
         openPreview,
-      }).catch(() => undefined);
+      }).catch((error: unknown) =>
+        reportWorkspaceAppError(
+          error instanceof Error ? error.message : "Could not open the workspace app.",
+        ),
+      );
       return;
     }
-    // No thread to put an App tab beside yet: open the app itself, the path the sidebar and the app
-    // shortcuts already take, rather than refusing the click.
-    void openWorkspaceApp(entry).catch((cause: unknown) => {
+    const open =
+      shownTarget && effectiveWorkspaceAppMode() !== "fullPage"
+        ? showWorkspaceAppBesideChat(entry)
+        : openWorkspaceApp(entry);
+    void open.catch((cause: unknown) => {
       reportWorkspaceAppError(
         cause instanceof Error && cause.message.length > 0
           ? cause.message
@@ -228,7 +273,14 @@ function ChatRouteLayout() {
   return (
     <WorkspaceAppLauncherProvider value={workspaceAppLauncher}>
       <>
-        <WorkspaceAppAutomation environmentId={primaryEnvironmentId} />
+        <WorkspaceAppAutomation
+          environmentId={primaryEnvironmentId}
+          visibleThreadId={
+            !modalOpen && shownThreadAppKey
+              ? (parseScopedThreadKey(shownThreadAppKey)?.threadId ?? null)
+              : null
+          }
+        />
         {shownTarget?.kind === "server" && !modalOpen ? (
           <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
         ) : null}
@@ -352,10 +404,14 @@ function handleThreadRouteSelection(
     modalPage,
     threadRef: target?.kind === "server" ? target.threadRef : null,
   });
-  if (modalPage) return;
-  const key = threadRouteTargetKey(target);
+  if (modalPage) {
+    cancelWorkspaceAppRouting();
+    return;
+  }
+  const key = target ? (threadAppKeyForRoute(target) ?? threadRouteTargetKey(target)) : null;
   if (selectedThreadRouteKey === key) return;
   selectedThreadRouteKey = key;
+  cancelWorkspaceAppRouting();
   const thread =
     target?.kind === "server"
       ? readThreadShell(target.threadRef)
