@@ -69,12 +69,18 @@ describe("Dispatch connection for routing", () => {
             },
           ],
         });
+        using noAuthorization = vi.spyOn(globalThis, "fetch");
+        expect(yield* apps.routeIntent({ ...route, message: "Open Fleet" })).toEqual({
+          status: "ok",
+          app: fleet,
+        });
+        expect(noAuthorization).not.toHaveBeenCalled();
         connect(apps.find(fleet)!);
         connect(apps.findPane(workspaceId + ":dispatch")!);
         const dispatchCalls: string[] = [];
         let manifestReads = 0;
         let confidence = 0.7;
-        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        noAuthorization.mockImplementation(async (input, init) => {
           const url = String(input);
           if (url === origin + "/fleet/_agent-native/manifest.json") {
             manifestReads++;

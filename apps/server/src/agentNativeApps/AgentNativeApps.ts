@@ -607,11 +607,6 @@ const make = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan(fields);
     yield* Effect.logInfo("app_routing.tool_call").pipe(Effect.annotateLogs(fields));
   });
-  /**
-   * Dispatch needs its own credential (a Labs app token is bound to its app's MCP URL). Once a Labs
-   * app is connected, a route starts Dispatch's device authorization and returns its approval URL
-   * for the desktop to approve with the person's session. A pending code is polled, never replaced.
-   */
   const routeIntent = Effect.fn("AgentNativeApps.routeIntent")(function* (
     input: AppIntentRouteInput,
   ) {
@@ -621,9 +616,7 @@ const make = Effect.gen(function* () {
       openWorkspace?.length === 2
         ? entries.find((entry) => entry.app === openWorkspace[0] + ":dispatch")
         : undefined;
-    const apps = isAppsListRequest(input.message)
-      ? []
-      : (yield* registrations()).filter((entry) => entry.connected);
+    const apps = isAppsListRequest(input.message) ? [] : yield* registrations();
     const deterministic = matchManifestIntent(input.message, apps, input.openApp);
     const result: AppIntentRouteResult = isAppsListRequest(input.message)
       ? { status: "ok", app: workspaceDispatch?.app ?? "dispatch" }
