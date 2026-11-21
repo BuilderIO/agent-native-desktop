@@ -52,6 +52,7 @@ export function hostedWorkspaceChecks(
     readonly kind: "app" | "grid" | "chat" | "settings";
     readonly page?: HostedPageSample;
     readonly backgroundPagesHidden?: boolean;
+    readonly appLabels?: ReadonlyArray<string>;
     /** The device's top safe-area inset; the app must start right under it. */
     readonly safeTop?: number;
   },
@@ -87,6 +88,18 @@ export function hostedWorkspaceChecks(
       ["Back to apps", "Reload", "Chat"].includes(node.label ?? "") &&
       node.rect,
   );
+  const dockControls = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.type === "Button" &&
+      node.rect &&
+      ["Show pinned apps", "Hide pinned apps", "Show all apps", "Collapse all apps"].includes(
+        node.label ?? "",
+      ),
+  );
+  const expandedPrompt = snapshot.nodes.find(
+    (node) => native(node) && node.label === "Expand prompt bar" && node.rect,
+  );
   const overlaps = (a: Rect, b: Rect) => intersection(a, b) > 1;
   const { height } = snapshot.viewport;
   const landscape = snapshot.viewport.width > height;
@@ -99,9 +112,37 @@ export function hostedWorkspaceChecks(
   const bottomTabs = tabs.filter((node) => node.rect!.y + node.rect!.height / 2 > height / 2);
   const result = [
     check("no shell header", header === undefined, `header at ${describeRect(header?.rect)}`),
-    check("persistent shell composer", composers.length > 0, "no native prompt"),
+    check(
+      "persistent shell composer",
+      composers.length > 0 || Boolean(expandedPrompt),
+      "no native prompt or expanded-dock restore control",
+    ),
   ];
-  if (input.kind === "app" && !split)
+  if (dockControls.length) {
+    const prompt = expandedPrompt ? [expandedPrompt] : composers;
+    result.push(
+      check(
+        "dock navigation available",
+        snapshot.nodes.some(
+          (node) => native(node) && node.label === "New chat" && node.hittable !== false,
+        ),
+        "New chat is unavailable",
+      ),
+      check(
+        "prompt beside app dock",
+        prompt.some((composer) =>
+          dockControls.every((control) => {
+            const a = control.rect,
+              b = composer.rect;
+            return (
+              a && b && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 32 && !overlaps(a, b)
+            );
+          }),
+        ),
+        "app dock must share the prompt row without covering it",
+      ),
+    );
+  } else if (input.kind === "app" && !split)
     result.push(
       check(
         "one compact bottom bar under the app",
@@ -149,7 +190,7 @@ export function hostedWorkspaceChecks(
         "prompt reaches under the app",
       ),
     );
-  else if (!(input.kind === "app"))
+  else if (input.kind !== "app" && !dockControls.length)
     result.push(
       check(
         "prompt beside tabs",
@@ -179,7 +220,7 @@ export function hostedWorkspaceChecks(
     check(
       "app clear of shell controls",
       !web.some((node) =>
-        [...composers, ...tabs, ...appControls].some((control) =>
+        [...composers, ...tabs, ...appControls, ...dockControls].some((control) =>
           overlaps(node.rect!, control.rect!),
         ),
       ),
@@ -191,9 +232,9 @@ export function hostedWorkspaceChecks(
     result.push(
       check(
         "Apps grid opened",
-        nativeLabels.has("Open Mail") &&
-          nativeLabels.has("Open Calendar") &&
-          nativeLabels.has("Open Content"),
+        (input.appLabels ?? ["Open Mail", "Open Calendar", "Open Content"]).every((label) =>
+          nativeLabels.has(label),
+        ),
         "app catalog controls absent",
       ),
     );
@@ -225,7 +266,7 @@ export function hostedWorkspaceChecks(
     check(
       "native fields clear of shell controls",
       !nativeInputs.some((node) =>
-        [...composers, ...tabs, ...appControls].some((control) =>
+        [...composers, ...tabs, ...appControls, ...dockControls].some((control) =>
           overlaps(node.rect!, control.rect!),
         ),
       ),
