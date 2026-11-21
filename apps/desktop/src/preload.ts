@@ -105,6 +105,11 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  hostedWorkspaces: {
+    probe: (origin) => ipcRenderer.invoke(IpcChannels.HOSTED_WORKSPACES_PROBE_CHANNEL, origin),
+    sync: (workspaces) =>
+      ipcRenderer.invoke(IpcChannels.HOSTED_WORKSPACES_SYNC_CHANNEL, workspaces),
+  },
   scopedBrowserControl: {
     getState: () => ipcRenderer.invoke(IpcChannels.SCOPED_BROWSER_CONTROL_GET_CHANNEL),
     setEnabled: (enabled) =>

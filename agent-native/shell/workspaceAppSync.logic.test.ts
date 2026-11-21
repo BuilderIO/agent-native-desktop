@@ -1,7 +1,13 @@
 import type { AppConnectResult } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { DESKTOP_ORIGIN_ALLOWLIST, DESKTOP_WORKSPACES, resolveWorkspaceApps } from "./appProfile";
+import {
+  connectedWorkspaceId,
+  setConnectedDesktopWorkspaces,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
+  resolveWorkspaceApps,
+} from "./appProfile";
 import { CATALOG_REFRESH_MS, createWorkspaceAppSync } from "./workspaceAppSync.logic";
 
 const [mail, calendar] = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
@@ -12,7 +18,9 @@ function setup(connectResults: AppConnectResult[], approved = true) {
     readCatalog: vi.fn(async () => [{ path: "/forms-2", name: "Forms" }] as unknown),
     applyCatalog: vi.fn((value: unknown) => (Array.isArray(value) ? value : null)),
     pushCatalog: vi.fn(async () => {}),
-    connect: vi.fn(async () => connectResults.shift() ?? { status: "connected" as const }),
+    connect: vi.fn(
+      async (_app: string) => connectResults.shift() ?? { status: "connected" as const },
+    ),
     approve: vi.fn(async () => approved),
     now: () => now,
   };
@@ -51,7 +59,7 @@ describe("workspace app sync", () => {
     await sync(mail!);
     await sync(calendar!);
     expect(deps.readCatalog).toHaveBeenCalledTimes(1);
-    expect(deps.pushCatalog).toHaveBeenCalledWith([{ path: "/forms-2", name: "Forms" }]);
+    expect(deps.pushCatalog).toHaveBeenCalledWith([{ path: "/forms-2", name: "Forms" }], mail);
     advance(CATALOG_REFRESH_MS);
     await sync(mail!);
     expect(deps.readCatalog).toHaveBeenCalledTimes(2);
@@ -71,5 +79,40 @@ describe("workspace app sync", () => {
     await sync({ ...mail!, url: "http://127.0.0.1:4173/apps/crm" });
     expect(deps.connect).not.toHaveBeenCalled();
     expect(deps.readCatalog).not.toHaveBeenCalled();
+    const origin = "https://workspace.example";
+    const workspaceId = connectedWorkspaceId(origin);
+    setConnectedDesktopWorkspaces([
+      {
+        origin,
+        workspaceId,
+        displayName: "Example",
+        apps: [
+          {
+            appId: "mail",
+            displayName: "Mail",
+            origin,
+            startPath: "/mail",
+            capabilities: ["preview"],
+            source: "workspace-app",
+          },
+        ],
+      },
+    ]);
+    try {
+      const entry = { ...mail!, workspaceId, url: `${origin}/mail` };
+      const catalog = [{ path: "/mail", name: "Mail" }];
+      const connected = setup([{ status: "connected", catalog }, { status: "connected" }]);
+      await connected.sync(entry);
+      expect(connected.deps.readCatalog).not.toHaveBeenCalled();
+      expect(connected.deps.connect.mock.calls.map(([app]) => app)).toEqual([
+        `${workspaceId}:dispatch`,
+        `${workspaceId}:mail`,
+      ]);
+      expect(connected.deps.applyCatalog).toHaveBeenCalledWith(catalog, entry);
+      await connected.sync(mail!);
+      expect(connected.deps.readCatalog).toHaveBeenCalledTimes(1);
+    } finally {
+      setConnectedDesktopWorkspaces([]);
+    }
   });
 });

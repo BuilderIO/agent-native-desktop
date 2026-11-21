@@ -4,6 +4,8 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   desktopWorkspaces,
   parseDispatchCatalog,
+  parseWorkspaceDispatchCatalog,
+  LABS_ORIGIN,
   withDispatchPane,
   resolveWorkspaceApps,
   setDesktopCatalog,
@@ -11,6 +13,15 @@ import {
   type WorkspaceDescriptor,
   type ShellAppEntry,
 } from "./appProfile";
+
+import {
+  appPinKey,
+  getConnectedWorkspaces,
+  getPinnedAppKeys,
+  subscribeWorkspacePreferences,
+  updateConnectedWorkspace,
+} from "./connectedWorkspaces";
+import { syncHostedWorkspaces } from "./workspaceConnection";
 
 const CATALOG_CACHE_KEY = "agent-native:dispatch-catalog:v1";
 
@@ -64,6 +75,36 @@ export function currentCatalogRows() {
   return cacheRows(desktopWorkspaces(true)[0]!);
 }
 
+export function currentWorkspaceCatalogInput() {
+  return {
+    apps: currentCatalogRows(),
+    workspaces: getConnectedWorkspaces().map((workspace) => ({
+      origin: workspace.origin,
+      workspaceId: workspace.workspaceId,
+      displayName: workspace.displayName,
+      apps: cacheRows(workspace),
+    })),
+  };
+}
+
+export function applyWorkspaceDispatchCatalog(value: unknown, entry: ShellAppEntry): boolean {
+  const origin = new URL(entry.url).origin;
+  if (origin === LABS_ORIGIN) return applyDispatchCatalog(value) !== null;
+  const saved = getConnectedWorkspaces().find((workspace) => workspace.origin === origin);
+  if (!saved) return false;
+  const catalog = parseWorkspaceDispatchCatalog(value, saved);
+  if (!catalog || catalog.apps.length === 0) return false;
+  const dispatch = saved.apps.find((app) => app.appId === "dispatch");
+  updateConnectedWorkspace({
+    ...saved,
+    apps: [
+      ...catalog.apps.filter((app) => app.appId !== "dispatch"),
+      ...(dispatch ? [dispatch] : []),
+    ],
+  });
+  return true;
+}
+
 export function setShowLabsApps(enabled: boolean): void {
   setDesktopLabsAppsEnabled(enabled);
   defaults = labsEntries();
@@ -82,13 +123,21 @@ export function workspaceAppEntryFor(baseUrl: string): ShellAppEntry | undefined
 
 export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {
   urlOverrides = overrides;
-  entries = baseEntries.map((entry) => {
-    const url = urlOverrides.get(entry.profileId);
-    return url && url !== entry.url ? { ...entry, url } : entry;
-  });
+  const pins = getPinnedAppKeys();
+  entries = baseEntries
+    .map((entry) => {
+      const url = urlOverrides.get(entry.profileId);
+      return url && url !== entry.url ? { ...entry, url } : entry;
+    })
+    .toSorted((a, b) => {
+      const left = pins.indexOf(appPinKey(a));
+      const right = pins.indexOf(appPinKey(b));
+      return (left < 0 ? Infinity : left) - (right < 0 ? Infinity : right);
+    });
   for (const notify of listeners) notify();
 }
 const listeners = new Set<() => void>();
+setWorkspaceAppUrlOverrides(urlOverrides);
 let stop: (() => void) | undefined;
 export function workspaceAppEntries(): readonly ShellAppEntry[] {
   return entries;
@@ -138,3 +187,16 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
 export function useWorkspaceAppEntries(): readonly ShellAppEntry[] {
   return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppEntries, () => defaults);
 }
+
+let lastConnectedWorkspaces = getConnectedWorkspaces();
+subscribeWorkspacePreferences(() => {
+  defaults = labsEntries();
+  baseEntries = [...defaults, ...localEntries];
+  setWorkspaceAppUrlOverrides(urlOverrides);
+  const connected = getConnectedWorkspaces();
+  if (connected !== lastConnectedWorkspaces) {
+    lastConnectedWorkspaces = connected;
+    void syncHostedWorkspaces().catch(() => undefined);
+  }
+});
+void syncHostedWorkspaces().catch(() => undefined);

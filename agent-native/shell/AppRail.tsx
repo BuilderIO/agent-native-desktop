@@ -13,8 +13,10 @@ import {
 export function WorkspaceAppRail({
   onExpand,
   renderTooltip,
+  connectAction,
 }: {
   onExpand: () => void;
+  connectAction?: ReactNode;
   renderTooltip: (label: string, control: ReactElement) => ReactNode;
 }) {
   const entries = useWorkspaceAppEntries();
@@ -49,6 +51,7 @@ export function WorkspaceAppRail({
         data-slot="collapsed-app-rail-list"
         className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto px-2 pt-1 [scrollbar-width:none]"
       >
+        {connectAction ? <li>{connectAction}</li> : null}
         {entries.map((entry) => {
           const active = shellAppKey(entry) === selectedKey;
           return (

@@ -65,14 +65,19 @@ import type {
   DesktopBridge,
   EnvironmentId,
 } from "@t3tools/contracts";
-import { shellAppKey, type ShellAppEntry } from "./appProfile";
-import { classifyAppIntent, isExplicitPaneNavigationRequest } from "./intentRouter";
+import { shellAppKey, workspaceRpcAppId, type ShellAppEntry } from "./appProfile";
+import {
+  classifyAppIntent,
+  isAppsListRequest,
+  isExplicitPaneNavigationRequest,
+} from "./intentRouter";
 import {
   runAppIntentRoute,
   withDispatchApproval,
   type AppRouteCall,
   type AppRouteRecord,
 } from "./appIntentRoute";
+import { syncHostedWorkspaces } from "./workspaceConnection";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -808,7 +813,7 @@ export function peekWorkspaceAppView(): WorkspaceAppView | null {
   try {
     return {
       appKey: shellAppKey(entry),
-      appId: entry.appId,
+      appId: workspaceRpcAppId(entry),
       displayName: entry.displayName,
       url: guest.getURL(),
       title: guest.getTitle?.() ?? "",
@@ -992,7 +997,8 @@ function workspaceAppApprovalGuests(
 ) {
   const appEntry = workspaceAppEntries().find(
     (entry) =>
-      (app === undefined || entry.appId === app) && isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
+      (app === undefined || workspaceRpcAppId(entry) === app) &&
+      isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
   );
   if (!appEntry)
     throw new Error(
@@ -1109,7 +1115,11 @@ const initialAppUrls = new Map<string, string>();
 
 /** A saved page of an app, moved onto the deployment its entry now points at (prod or a custom build). */
 // These apps answer their bare base URL with a redirect, a second full document; start at home.
-const COLD_START_PATHS: Readonly<Record<string, string>> = { mail: "/home", content: "/home" };
+const COLD_START_PATHS: Readonly<Record<string, string>> = {
+  mail: "/home",
+  content: "/home",
+  dispatch: "/apps",
+};
 
 export function coldStartUrl(
   entry: Pick<ShellAppEntry, "appId" | "url"> & Partial<Pick<ShellAppEntry, "workspaceId">>,
@@ -1265,7 +1275,8 @@ function preserveViewModeOnWrite(currentUrl: string, targetUrl: string, baseUrl:
 /** Opens from a person's foreground send; keeps an already-open pane put unless explicitly asked to open/show/filter. */
 export function routeWorkspaceAppIntent(message: string, environmentId: EnvironmentId) {
   if (!routingEligible(environmentId) || !keywordPreOpenEnabled()) return null;
-  if (selected && !isExplicitPaneNavigationRequest(message)) return null;
+  if (selected && !isExplicitPaneNavigationRequest(message) && !isAppsListRequest(message))
+    return null;
   const intent = classifyAppIntent(message, new Date(), selected?.appId);
   if (!intent) return null;
   const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
@@ -1277,7 +1288,7 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     .then(async (shown) => {
       if (shown && search)
         await readWorkspaceAppPane({
-          app: entry.appId,
+          app: workspaceRpcAppId(entry),
           baseUrl: entry.url,
           search,
           show: true,
@@ -1288,7 +1299,7 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     });
   return {
     appKey: shellAppKey(entry),
-    appId: entry.appId,
+    appId: workspaceRpcAppId(entry),
     displayName: entry.displayName,
     url,
     title: entry.displayName,
@@ -1314,7 +1325,7 @@ export function beginWorkspaceAppRouting(
   route: { readonly call: AppRouteCall; readonly previousTurn?: string | undefined },
 ): WorkspaceAppRouting | null {
   if (!routingEligible(environmentId)) return null;
-  const openApp = selected?.appId;
+  const openApp = selected ? workspaceRpcAppId(selected) : undefined;
   const request = {
     message: message.slice(0, 4000),
     ...(openApp === undefined ? {} : { openApp }),
@@ -1329,18 +1340,26 @@ export function beginWorkspaceAppRouting(
     request,
     call: withDispatchApproval(route.call, authorizeDispatchDevice),
     keywordApp: () => view?.appId ?? null,
-    shownApp: () => selected?.appId ?? null,
-    installedApp: (app) =>
-      workspaceAppEntries().find((entry) => entry.appId === app || entry.catalogId === app)
-        ?.appId ?? null,
+    shownApp: () => (selected ? workspaceRpcAppId(selected) : null),
+    installedApp: (app) => {
+      const entry = workspaceAppEntries().find(
+        (entry) => workspaceRpcAppId(entry) === app || entry.catalogId === app,
+      );
+      return entry ? workspaceRpcAppId(entry) : null;
+    },
     isCurrent: () =>
       generation === appRouteGeneration &&
       cacheEnvironment === environmentId &&
       selectionAtOpen === selectionRequest,
     open: (app) => {
-      const entry = workspaceAppEntries().find((candidate) => candidate.appId === app);
+      const entry = workspaceAppEntries().find((candidate) => workspaceRpcAppId(candidate) === app);
       if (!entry) return;
-      void showWorkspaceAppBesideChat(entry).catch(() => {
+      const intent = classifyAppIntent(message, new Date(), selected?.appId);
+      const url =
+        intent?.appId === entry.appId
+          ? resolveWorkspaceAppPath(entry.url, intent.deepLink)
+          : undefined;
+      void showWorkspaceAppBesideChat(entry, url).catch(() => {
         reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
       });
     },
@@ -2322,18 +2341,20 @@ export function WorkspaceAppSurface({
     cancelConfig.current = () => {
       cancelled = true;
     };
-    void getConfig(environmentId, entry.profileId).then(
-      (config) => {
-        if (!config.partition.startsWith("persist:t3code-preview-agent-native-app-")) {
-          if (!cancelled) setResult({ key, error: "Invalid app session partition." });
-          return;
-        }
-        if (!cancelled) setResult({ key, partition: config.partition });
-      },
-      () => {
-        if (!cancelled) setResult({ key, error: `Unable to open ${entry.displayName}.` });
-      },
-    );
+    void syncHostedWorkspaces()
+      .then(() => getConfig(environmentId, entry.profileId))
+      .then(
+        (config) => {
+          if (!config.partition.startsWith("persist:t3code-preview-agent-native-app-")) {
+            if (!cancelled) setResult({ key, error: "Invalid app session partition." });
+            return;
+          }
+          if (!cancelled) setResult({ key, partition: config.partition });
+        },
+        () => {
+          if (!cancelled) setResult({ key, error: `Unable to open ${entry.displayName}.` });
+        },
+      );
     return () => cancelConfig.current();
   }, [environmentId, entry.profileId, entry.displayName, getConfig, key]);
   useEffect(() => loadConfig(), [loadConfig]);

@@ -1,7 +1,10 @@
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext } from "@effect/atom-react";
 import {
-  applyDispatchCatalog,
+  applyWorkspaceDispatchCatalog,
+  currentWorkspaceCatalogInput,
+  getConnectedWorkspaces,
+  subscribeWorkspacePreferences,
   approveWorkspaceAppDevicePane,
   authorizeWorkspaceAppDevice,
   claimWorkspaceAppPaneTab,
@@ -94,18 +97,28 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
       },
       { immediate: true },
     );
+    const pushCatalog = async () => {
+      await runAtomCommand(
+        registry,
+        serverEnvironment.setAppCatalog,
+        { environmentId, input: currentWorkspaceCatalogInput() },
+        { reportFailure: false, reportDefect: false },
+      );
+    };
+    void pushCatalog();
+    let lastConnectedWorkspaces = getConnectedWorkspaces();
+    const stopPreferences = subscribeWorkspacePreferences(() => {
+      const connected = getConnectedWorkspaces();
+      if (lastConnectedWorkspaces === connected) return;
+      lastConnectedWorkspaces = connected;
+      void pushCatalog();
+    });
     const stopSync = onWorkspaceAppGuestReady(
       createWorkspaceAppSync({
         readCatalog: readDispatchCatalog,
-        applyCatalog: (value) => (applyDispatchCatalog(value) ? currentCatalogRows() : null),
-        pushCatalog: async (rows) => {
-          await runAtomCommand(
-            registry,
-            serverEnvironment.setAppCatalog,
-            { environmentId, input: { apps: rows as ReturnType<typeof currentCatalogRows> } },
-            { reportFailure: false, reportDefect: false },
-          );
-        },
+        applyCatalog: (value, entry) =>
+          applyWorkspaceDispatchCatalog(value, entry) ? currentCatalogRows() : null,
+        pushCatalog,
         connect: async (app) => {
           const result = await runAtomCommand(
             registry,
@@ -125,6 +138,7 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
       disposed = true;
       unsubscribe();
       stopSync();
+      stopPreferences();
     };
   }, [registry, environmentId]);
   return null;

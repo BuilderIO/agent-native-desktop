@@ -1,4 +1,8 @@
-import { DESKTOP_WORKSPACES } from "../shell/appProfile";
+import {
+  DESKTOP_WORKSPACES,
+  connectedWorkspaceId,
+  setConnectedDesktopWorkspaces,
+} from "../shell/appProfile";
 import { describe, expect, it } from "vitest";
 import {
   allowGoogleNavigation,
@@ -284,4 +288,45 @@ describe("Builder.io connect popup", () => {
       true,
     );
   });
+});
+
+it("grants hosted sign-in only while a workspace is connected", () => {
+  const origin = "https://workspace.example";
+  const session = {};
+  registerAppSession(session, origin);
+  expect(isAuthAppSession(session)).toBe(false);
+  setConnectedDesktopWorkspaces([
+    {
+      origin,
+      workspaceId: connectedWorkspaceId(origin),
+      displayName: "Team",
+      apps: [
+        {
+          appId: "mail-2",
+          displayName: "Mail",
+          catalogId: "mail-2",
+          origin,
+          startPath: "/mail-2",
+          source: "workspace-app",
+          capabilities: ["preview"],
+        },
+      ],
+    },
+  ]);
+  try {
+    expect(isAuthAppSession(session)).toBe(true);
+    expect(isInitialPopupUrl(`${origin}/_agent-native/oauth/popup`, origin)).toBe(true);
+    expect(appPopupGate("about:blank", origin, `${origin}/mail-2`)).toMatchObject({
+      origin,
+      basePath: "/mail-2",
+    });
+    expect(
+      isInitialPopupUrl("https://other.example/_agent-native/oauth/popup", "https://other.example"),
+    ).toBe(false);
+    setConnectedDesktopWorkspaces([]);
+    expect(isAuthAppSession(session)).toBe(false);
+    expect(appPopupGate("about:blank", origin, `${origin}/mail-2`)).toBeUndefined();
+  } finally {
+    setConnectedDesktopWorkspaces([]);
+  }
 });
