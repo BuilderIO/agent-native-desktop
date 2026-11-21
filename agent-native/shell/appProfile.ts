@@ -288,6 +288,30 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   },
 ];
 
+export const BUILDER_WORKSPACE_ORIGIN = "https://agent-workspace.builder.io";
+export const BUILDER_WORKSPACE_ID = "builder";
+
+/**
+ * Apps from the Builder workspace, a second signed-in workspace beside Labs. Each app signs in on its
+ * own origin in its own profile and connects over its own MCP endpoint, so no Labs credential reaches it.
+ */
+export const BUILDER_WORKSPACE: WorkspaceDescriptor = {
+  workspaceId: BUILDER_WORKSPACE_ID,
+  displayName: "Builder",
+  apps: [
+    {
+      appId: "fleet",
+      displayName: "Fleet",
+      icon: "chart-dots",
+      catalogId: "fleet",
+      origin: BUILDER_WORKSPACE_ORIGIN,
+      startPath: "/fleet",
+      capabilities: ["preview"],
+      source: "workspace-app",
+    },
+  ],
+};
+
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
@@ -360,7 +384,27 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   },
 ];
 
+/**
+ * Dispatch never lists itself, but "show my apps" opens its /apps pane, so the shell adds it to the
+ * panes it can open. The agent's installed-app list stays Dispatch's own answer.
+ */
+export function withDispatchPane(
+  workspaces: ReadonlyArray<WorkspaceDescriptor>,
+): ReadonlyArray<WorkspaceDescriptor> {
+  return workspaces.map((workspace) =>
+    workspace.workspaceId !== LABS_WORKSPACE_ID ||
+    workspace.apps.some((app) => app.catalogId === "dispatch")
+      ? workspace
+      : {
+          ...workspace,
+          apps: [...workspace.apps, labsApp("dispatch", "dispatch", "Dispatch", "apps")],
+        },
+  );
+}
+
 const CATALOG_ID = /^[a-z0-9][a-z0-9-]{0,19}$/;
+/** Labs copies replaced by the real app in another workspace; a cached Labs list must not shadow it. */
+const SUPERSEDED_LABS_CATALOG_IDS = new Set(["fleet-2"]);
 
 /**
  * Reads Dispatch's `list-workspace-apps` answer into the Labs workspace. Known apps keep their app
@@ -389,7 +433,13 @@ export function parseDispatchCatalog(
     if (app.status !== undefined && app.status !== "ready") continue;
     const path = typeof app.path === "string" ? app.path : "";
     const catalogId = path.replace(/^\//, "");
-    if (!path.startsWith("/") || !CATALOG_ID.test(catalogId) || catalogId === "dispatch") continue;
+    if (
+      !path.startsWith("/") ||
+      !CATALOG_ID.test(catalogId) ||
+      catalogId === "dispatch" ||
+      SUPERSEDED_LABS_CATALOG_IDS.has(catalogId)
+    )
+      continue;
     const match = known.get(catalogId);
     const stripped = catalogId.replace(/-2$/, "");
     const appId =
@@ -446,7 +496,7 @@ export function setDesktopLabsAppsEnabled(enabled: boolean): void {
 export function desktopWorkspaces(
   showLabsApps = labsAppsEnabled,
 ): ReadonlyArray<WorkspaceDescriptor> {
-  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps)];
+  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps), BUILDER_WORKSPACE];
 }
 
 export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
@@ -454,7 +504,7 @@ export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
 }
 
 export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
-  origins: [...PROOF_ORIGIN_ALLOWLIST.origins, LABS_ORIGIN],
+  origins: [...PROOF_ORIGIN_ALLOWLIST.origins, LABS_ORIGIN, BUILDER_WORKSPACE_ORIGIN],
 };
 export function catalogAppNameForProfile(profileId: string): string | undefined {
   return resolveWorkspaceApps(
@@ -489,7 +539,7 @@ export function appOriginForProfile(profileId: string): string {
   if (local) return local;
   if (labsAppIdForProfile(profileId) !== undefined) return LABS_ORIGIN;
   const { entries, rejected } = resolveWorkspaceApps(
-    SYNTHETIC_WORKSPACES,
+    [...SYNTHETIC_WORKSPACES, BUILDER_WORKSPACE],
     DESKTOP_ORIGIN_ALLOWLIST,
   );
   if (rejected.length) throw new Error("Invalid proof app manifest");

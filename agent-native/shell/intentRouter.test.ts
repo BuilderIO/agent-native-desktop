@@ -6,10 +6,14 @@ const now = new Date(2026, 10, 14, 23, 45);
 
 describe("isAppsListRequest", () => {
   it.each(["what apps do I have", "show my apps", "list the apps in this workspace"])(
-    "answers in chat: %s",
+    "opens Dispatch's app list: %s",
     (message) => {
       expect(isAppsListRequest(message)).toBe(true);
-      expect(classifyAppIntent(message, now)).toBeNull();
+      expect(classifyAppIntent(message, now)).toEqual({
+        appId: "dispatch",
+        view: "apps",
+        deepLink: "/apps",
+      });
     },
   );
   it.each(["build me an app for tasks", "what is an apps script", "open my docs"])(

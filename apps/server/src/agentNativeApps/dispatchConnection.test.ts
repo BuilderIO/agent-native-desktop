@@ -165,14 +165,14 @@ describe("Labs app connection and catalog", () => {
         const apps = yield* AgentNativeApps.AgentNativeApps;
         expect(apps.find("recipes")).toBeUndefined();
         yield* apps.setCatalog({ apps: rows });
-        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
+        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "recipes", "fleet"]);
         expect(apps.find("recipes")?.url).toBe("https://labs.agent-native.com/recipes");
         // An unusable list leaves the last good one in place.
         yield* apps.setCatalog({ apps: [] });
-        expect(apps.list()).toHaveLength(2);
+        expect(apps.list()).toHaveLength(3);
       }).pipe(Effect.provide(testLayer));
       const restarted = yield* AgentNativeApps.AgentNativeApps.pipe(Effect.provide(testLayer));
-      expect(restarted.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
+      expect(restarted.list().map((entry) => entry.app)).toEqual(["mail", "recipes", "fleet"]);
     }),
   );
 });

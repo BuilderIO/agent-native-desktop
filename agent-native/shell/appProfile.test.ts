@@ -3,6 +3,7 @@ import {
   appNavigationAllowed,
   appSessionProfileId,
   parseDispatchCatalog,
+  withDispatchPane,
   desktopWorkspaces,
   setDesktopCatalog,
 } from "./appProfile";
@@ -469,5 +470,46 @@ describe("Dispatch catalog", () => {
       ["mail", "mail-2"],
       ["forms", "forms-2"],
     ]);
+  });
+});
+
+it("adds the Dispatch pane to the shell without changing the catalog", () => {
+  const withPane = withDispatchPane(DESKTOP_WORKSPACES);
+  expect(withPane[0]?.apps.at(-1)).toMatchObject({
+    appId: "dispatch",
+    catalogId: "dispatch",
+    startPath: "/dispatch",
+  });
+  expect(DESKTOP_WORKSPACES[0]?.apps.some((app) => app.catalogId === "dispatch")).toBe(false);
+  expect(withDispatchPane(withPane)[0]?.apps).toHaveLength(withPane[0]!.apps.length);
+});
+
+describe("Builder workspace apps", () => {
+  it("opens Fleet on the Builder workspace origin in its own profile, never the Labs copy", () => {
+    setDesktopCatalog(
+      parseDispatchCatalog(
+        [
+          { path: "/mail-2", name: "Mail" },
+          { path: "/fleet-2", name: "Fleet" },
+        ],
+        true,
+      ),
+    );
+    try {
+      const { entries, rejected } = resolveWorkspaceApps(
+        desktopWorkspaces(),
+        DESKTOP_ORIGIN_ALLOWLIST,
+      );
+      expect(rejected).toEqual([]);
+      const fleet = entries.filter((entry) => entry.appId === "fleet");
+      expect(fleet).toHaveLength(1);
+      expect(fleet[0]?.url).toBe("https://agent-workspace.builder.io/fleet");
+      expect(fleet[0]?.workspaceId).toBe("builder");
+      expect(appOriginForProfile(fleet[0]!.profileId)).toBe("https://agent-workspace.builder.io");
+      expect(appSessionProfileId(fleet[0]!.profileId)).toBe(fleet[0]!.profileId);
+      expect(entries.some((entry) => entry.catalogId === "fleet-2")).toBe(false);
+    } finally {
+      setDesktopCatalog(null);
+    }
   });
 });
