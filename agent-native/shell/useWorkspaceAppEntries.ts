@@ -8,6 +8,7 @@ import {
   LABS_ORIGIN,
   withDispatchPane,
   resolveWorkspaceApps,
+  workspaceRpcAppId,
   setDesktopCatalog,
   setDesktopLabsAppsEnabled,
   type WorkspaceDescriptor,
@@ -112,13 +113,17 @@ export function setShowLabsApps(enabled: boolean): void {
   setWorkspaceAppUrlOverrides(urlOverrides);
 }
 
-/** The entry for a server-addressed URL. A custom app's pane runs at its override, but the server still names it by
- * its production URL. */
-export function workspaceAppEntryFor(baseUrl: string): ShellAppEntry | undefined {
-  const direct = entries.find((entry) => entry.url === baseUrl);
-  if (direct) return direct;
-  const base = baseEntries.find((entry) => entry.url === baseUrl);
-  return base && entries.find((entry) => entry.profileId === base.profileId);
+/** Resolve a server-addressed installation even when its pane runs at a local override. */
+export function workspaceAppEntryFor(baseUrl: string, app?: string): ShellAppEntry | undefined {
+  const matchingProfiles = new Set(
+    [...baseEntries, ...entries]
+      .filter(
+        (entry) => entry.url === baseUrl && (app === undefined || workspaceRpcAppId(entry) === app),
+      )
+      .map((entry) => entry.profileId),
+  );
+  if (matchingProfiles.size !== 1) return undefined;
+  return entries.find((entry) => matchingProfiles.has(entry.profileId));
 }
 
 export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {

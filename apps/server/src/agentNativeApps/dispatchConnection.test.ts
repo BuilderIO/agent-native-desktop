@@ -73,6 +73,7 @@ describe("Dispatch connection for routing", () => {
         expect(yield* apps.routeIntent({ ...route, message: "Open Fleet" })).toEqual({
           status: "ok",
           app: fleet,
+          paneChoice: true,
         });
         expect(noAuthorization).not.toHaveBeenCalled();
         connect(apps.find(fleet)!);
@@ -98,12 +99,15 @@ describe("Dispatch connection for routing", () => {
           return json({
             jsonrpc: "2.0",
             id: call.id,
-            result: { structuredContent: { status: "ok", app: "fleet", confidence } },
+            result: {
+              structuredContent: { status: "ok", app: "fleet", confidence, paneChoice: true },
+            },
           });
         });
         expect(yield* apps.routeIntent({ ...route, message: "show queue health" })).toEqual({
           status: "ok",
           app: fleet,
+          paneChoice: true,
         });
         expect(yield* apps.runtimeContext("thread")).toContain(fleet + ": Find runners");
         expect(manifestReads).toBe(1);

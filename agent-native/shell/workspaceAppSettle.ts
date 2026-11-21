@@ -1,22 +1,26 @@
 // @effect-diagnostics globalTimers:off -- Serialized DOM guest code has no Effect runtime.
 import type { workspaceAppScreen } from "./workspaceAppScreen";
 
+type TrackedGuest = Window & {
+  __agentNativePaneRequests?: {
+    pending: number;
+    revision: number;
+    receiptRevision: number;
+    lastInputAt: number;
+    screenAcks: Map<string, { detail: unknown; revision: number }>;
+  };
+};
+
 // Serialized into the guest so cached route content cannot outrun its fresh read.
 export function trackWorkspaceAppRequests(baseUrl: string) {
-  const guest = window as Window & {
-    __agentNativePaneRequests?: {
-      pending: number;
-      revision: number;
-      lastInputAt: number;
-      screenAcks: Map<string, unknown>;
-    };
-  };
+  const guest = window as TrackedGuest;
   if (guest.__agentNativePaneRequests) return;
   const requests = {
     pending: 0,
     revision: 0,
+    receiptRevision: 0,
     lastInputAt: -Infinity,
-    screenAcks: new Map<string, unknown>(),
+    screenAcks: new Map<string, { detail: unknown; revision: number }>(),
   };
   const remember = (detail: unknown) => {
     if (
@@ -29,12 +33,12 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
     )
       return;
     const { screenAcks } = requests;
-    screenAcks.set(detail.writeId, detail);
+    screenAcks.set(detail.writeId, { detail, revision: requests.receiptRevision });
     if (screenAcks.size > 16) screenAcks.delete(screenAcks.keys().next().value!);
   };
-  window.addEventListener("agent-native:screen-settled", (event) =>
-    remember((event as CustomEvent<unknown>).detail),
-  );
+  window.addEventListener("agent-native:screen-settled", (event) => {
+    if (event.target === window) remember((event as CustomEvent<unknown>).detail);
+  });
   window.addEventListener("message", (event: MessageEvent) => {
     if (
       event.source === window &&
@@ -46,8 +50,21 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
   const changed = (event: Event) => {
     requests.revision++;
     if (event.type === "input") requests.lastInputAt = performance.now();
+    // Tool completion wakes the guest to render this write. User edits and route changes
+    // supersede a pending receipt instead.
+    if (event.type !== "agent-native:tool-done") {
+      requests.receiptRevision++;
+      requests.screenAcks.clear();
+    }
   };
-  for (const event of ["input", "change", "popstate", "agent-native:tool-done"])
+  for (const event of [
+    "input",
+    "change",
+    "click",
+    "popstate",
+    "hashchange",
+    "agent-native:tool-done",
+  ])
     window.addEventListener(event, changed, true);
   guest.__agentNativePaneRequests = requests;
   const originalFetch = window.fetch.bind(window);
@@ -168,36 +185,44 @@ export function waitForWorkspaceAppScreen(
       readyContent = current.contentKey;
       quiet = setTimeout(finish, quietDelay);
     };
-    const expectedUrl = options ? (options.url ?? window.location.href) : "";
-    const ack = (value: unknown) => {
+    const guest = window as TrackedGuest;
+    const requests = guest.__agentNativePaneRequests;
+    let receiptRevision = requests?.receiptRevision;
+    const canonicalUrl = (value: string) => {
+      const url = new URL(value, location.href);
+      url.searchParams.delete("__an_embed_token");
+      url.searchParams.sort();
+      return url.href;
+    };
+    const expectedUrl = options ? canonicalUrl(options.url ?? window.location.href) : undefined;
+    const ack = (value: unknown, revision = requests?.receiptRevision) => {
+      const writeId = options?.writeId;
       if (
-        !options ||
+        !writeId ||
+        !requests ||
+        revision === undefined ||
+        revision !== receiptRevision ||
+        revision !== requests.receiptRevision ||
         typeof value !== "object" ||
         value === null ||
+        !("writeId" in value) ||
+        value.writeId !== writeId ||
         !("url" in value) ||
         typeof value.url !== "string"
       )
         return;
-      if (
-        options.writeId !== undefined &&
-        (!("writeId" in value) || value.writeId !== options.writeId)
-      )
-        return;
       try {
-        const url = new URL(value.url, location.href);
-        if (url.origin !== location.origin || url.href !== expectedUrl) return;
+        const currentUrl = canonicalUrl(location.href);
+        if (currentUrl !== expectedUrl || canonicalUrl(value.url) !== currentUrl) return;
       } catch {
         return;
       }
-      if (options.writeId) {
-        const guest = window as Window & {
-          __agentNativePaneRequests?: { screenAcks?: Map<string, unknown> };
-        };
-        guest.__agentNativePaneRequests?.screenAcks?.delete(options.writeId);
-      }
+      requests.screenAcks.delete(writeId);
       finish(false, true);
     };
-    const onScreenSettled = (event: Event) => ack((event as CustomEvent<unknown>).detail);
+    const onScreenSettled = (event: Event) => {
+      if (event.target === window) ack((event as CustomEvent<unknown>).detail);
+    };
     const onMessage = (event: MessageEvent) => {
       if (
         event.source === window &&
@@ -247,11 +272,12 @@ export function waitForWorkspaceAppScreen(
       window.addEventListener("message", onMessage);
       try {
         options.begin?.();
+        // A synchronous in-document navigation is part of this request. Any later user
+        // change supersedes its receipt, even if the location returns to the same URL.
+        receiptRevision = requests?.receiptRevision;
         if (options.writeId) {
-          const guest = window as Window & {
-            __agentNativePaneRequests?: { screenAcks?: Map<string, unknown> };
-          };
-          ack(guest.__agentNativePaneRequests?.screenAcks?.get(options.writeId));
+          const cached = requests?.screenAcks.get(options.writeId);
+          if (cached) ack(cached.detail, cached.revision);
         }
       } catch (error) {
         reject(error);

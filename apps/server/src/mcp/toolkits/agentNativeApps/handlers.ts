@@ -1,5 +1,6 @@
 import type { WorkspaceAppPaneResult, WorkspaceAppTabClaimResult } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
@@ -31,20 +32,29 @@ import {
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { loadCaller } from "../../threadAccess.ts";
 import { AgentNativeAppsToolkit, LivePaneView } from "./tools.ts";
-import type { PaneSettleOutcome } from "../../../../../../agent-native/shell/workspaceAppPaneRead.ts";
+import type {
+  PaneSettleDetails,
+  PaneSettleOutcome,
+} from "../../../../../../agent-native/shell/workspaceAppPaneRead.ts";
 
-type PaneResult = WorkspaceAppPaneResult & { readonly paneSettleOutcome?: PaneSettleOutcome };
+type PaneResult = WorkspaceAppPaneResult & PaneSettleDetails;
+const PANE_CLAIM_TIMEOUT_MS = 4500;
+const PaneTabId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,96}$/));
+const decodePaneTabId = Schema.decodeUnknownOption(PaneTabId);
+
 const decodeLivePane = Schema.decodeUnknownOption(
   Schema.Struct({
     view: Schema.optionalKey(Schema.NullOr(LivePaneView)),
-    tabId: Schema.optionalKey(Schema.String),
+    claimedTabId: Schema.optionalKey(PaneTabId),
   }),
 );
 
 const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   commit: boolean,
+  claimTab = false,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const observe = invocation.capabilities.has("preview");
@@ -55,19 +65,32 @@ const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(func
     .invoke<unknown>({
       scope: { ...invocation, thread: invocation.thread },
       operation: "workspaceApp",
-      input: { app: entry.app, baseUrl: entry.url, operation: "liveContext", commit, observe },
+      input: {
+        app: entry.app,
+        baseUrl: entry.url,
+        operation: "liveContext",
+        commit,
+        observe,
+        ...(observe && claimTab ? { claimTab: true } : {}),
+      },
       updateCurrentTab: false,
-      timeoutMs: 400,
+      timeoutMs: observe && claimTab ? PANE_CLAIM_TIMEOUT_MS : 400,
     })
     .pipe(Effect.option);
   const context = Option.flatMap(response, decodeLivePane);
   if (Option.isNone(context)) return undefined;
-  const { view, tabId } = context.value;
-  const delta =
-    !observe || view === undefined
-      ? undefined
-      : yield* apps.rememberThreadPane(invocation.thread.threadId, view);
-  return { tabId, delta, view: observe ? view : undefined };
+  const { view, claimedTabId } = context.value;
+  const tabId = claimTab && observe && view?.appId === entry.app ? claimedTabId : undefined;
+  if (!observe || view === undefined) return undefined;
+  const { caller } = yield* loadCaller();
+  const authoredAt = caller?.latestUserAuthoredMessageAt;
+  const userMessage = authoredAt === undefined ? caller?.latestUserMessageAt : authoredAt;
+  const change = yield* apps.rememberThreadPane(
+    invocation.thread.threadId,
+    view,
+    userMessage ? DateTime.toEpochMillis(userMessage) : undefined,
+  );
+  return { tabId, ...change, view };
 });
 
 const resultWriteId = (value: unknown) =>
@@ -320,8 +343,7 @@ const followRead = Effect.fn("AgentNativeAppsToolkit.followRead")(function* (
 });
 
 /**
- * How the pane refresh after a call ended, for the timing log: a refresh that spent its whole
- * budget carries one of the renderer's notes, so a 3 s `paneMs` can be told from a slow app.
+ * New hosts report the observed outcome. Older hosts indicate a timeout in the snapshot note.
  */
 export const paneSettleOutcome = (pane: PaneResult | undefined): PaneSettleOutcome | undefined => {
   if (pane === undefined) return undefined;
@@ -366,11 +388,13 @@ const claimPaneTab = Effect.fn("AgentNativeAppsToolkit.claimPaneTab")(function* 
         operation: "workspaceApp",
         input: { app: entry.app, baseUrl: entry.url, operation: "claimTab" },
         updateCurrentTab: false,
-        timeoutMs: 4500,
+        timeoutMs: PANE_CLAIM_TIMEOUT_MS,
       })
       .pipe(
         Effect.map((result) =>
-          typeof result === "object" && "tabId" in result ? result.tabId : undefined,
+          result && typeof result === "object" && "tabId" in result
+            ? Option.getOrUndefined(decodePaneTabId(result.tabId))
+            : undefined,
         ),
         Effect.orElseSucceed(() => undefined),
       );
@@ -897,9 +921,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     Effect.gen(function* () {
       const { app, tool, arguments: args, show } = input;
       const handlerStarted = yield* Clock.currentTimeMillis;
-      const target = yield* findApp(app);
-      const liveBefore = yield* livePaneContext(target.entry, true);
-      const state = yield* connected(target.entry.app, input);
+      const state = yield* connected(app, input);
       if (show !== undefined) {
         const valid = yield* Effect.try({
           try: () => resolveWorkspaceAppPath(state.entry.url, show.replaceAll("{id}", "item")),
@@ -943,6 +965,24 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           status: "error" as const,
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
+        };
+      const liveBefore = yield* livePaneContext(state.entry, true, true);
+      const isWrite = definition?.annotations?.readOnlyHint !== true && !PANE_TAB_TOOLS.has(tool);
+      const previousSelection = AgentNativeApps.paneSelectionTarget(liveBefore?.previous);
+      if (
+        isWrite &&
+        liveBefore?.previous?.appId === state.entry.app &&
+        previousSelection &&
+        (liveBefore.view?.appId !== state.entry.app ||
+          AgentNativeApps.paneSelectionTarget(liveBefore.view) !== previousSelection) &&
+        Object.entries(args ?? {}).some(
+          ([key, value]) => (key === "id" || key.endsWith("Id")) && value === previousSelection,
+        )
+      )
+        return {
+          status: "error" as const,
+          text: "The pane selection changed before the action. Ask the user to confirm which item to act on.",
+          paneContext: liveBefore.view,
         };
       const tabId =
         liveBefore?.tabId ??
@@ -1017,7 +1057,6 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       const writeFinished = yield* Clock.currentTimeMillis;
       let pane: PaneResult | undefined;
-      const isWrite = definition?.annotations?.readOnlyHint !== true && !PANE_TAB_TOOLS.has(tool);
       const liveAfter = yield* livePaneContext(state.entry, false);
       const paneContext = liveAfter?.delta === undefined ? liveBefore?.delta : liveAfter.delta;
       const policy = appViewPolicy(manifest, state.entry.app, tool, isWrite);
@@ -1294,6 +1333,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         remoteMs: writeFinished - callStarted,
         paneMs: paneFinished - writeFinished,
         paneSettle: paneSettleOutcome(pane),
+        settleMs: pane?.paneSettleMs,
+        settleFallbackMs: pane?.paneSettleFallbackMs,
         success: !result.isError,
       });
       return {
@@ -1422,7 +1463,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         !("status" in shown) &&
         navigation.path !== undefined &&
         !paneShows(entry, navigation.path, shown);
-      const result =
+      const result: PaneResult =
         shown !== undefined && "status" in shown
           ? shown
           : navigated && !stayed && paneClick === undefined && paneType === undefined
@@ -1444,6 +1485,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         durationMs: finished - started,
         navigated: path !== undefined || navigated,
         viaNavigate: navigated,
+        paneSettle: paneSettleOutcome(result),
+        settleMs: result.paneSettleMs,
+        settleFallbackMs: result.paneSettleFallbackMs,
         success: !("status" in result),
       });
       return result;

@@ -438,13 +438,13 @@ it.each(["delayed", "already rendered", "never rendered"])(
   },
 );
 
-it("settles immediately on a matching ack and ignores another write's ack", async () => {
-  vi.useFakeTimers();
-  const url = "https://example.invalid/tasks/issue/123";
-  const address = new URL(url);
-  const guest = Object.assign(new EventTarget(), { location: address });
+const setupScreenAckGuest = () => {
+  const url = new URL(
+    "https://example.invalid/tasks/issue/123?account=fixture&__an_embed_token=fixture",
+  );
+  const guest = Object.assign(new EventTarget(), { location: url, fetch: vi.fn() });
   vi.stubGlobal("window", guest);
-  vi.stubGlobal("location", address);
+  vi.stubGlobal("location", url);
   vi.stubGlobal("document", { activeElement: null, documentElement: {} });
   vi.stubGlobal(
     "MutationObserver",
@@ -453,19 +453,25 @@ it("settles immediately on a matching ack and ignores another write's ack", asyn
       disconnect() {}
     },
   );
+  trackWorkspaceAppRequests("https://example.invalid/tasks");
+  const receipt = (writeId: string) => ({
+    type: "agent-native:screen-settled",
+    writeId,
+    url: "/tasks/issue/123?account=fixture",
+  });
+  const dispatch = (writeId: string) =>
+    guest.dispatchEvent(
+      new CustomEvent("agent-native:screen-settled", { detail: receipt(writeId) }),
+    );
+  return { guest, receipt, dispatch };
+};
+
+it("settles immediately on the mounted app's correlated receipt after rejecting another source", async () => {
+  vi.useFakeTimers();
   try {
-    const dispatch = (writeId: string) =>
-      guest.dispatchEvent(
-        new CustomEvent("agent-native:screen-settled", {
-          detail: { writeId, url },
-        }),
-      );
+    const { guest, receipt, dispatch } = setupScreenAckGuest();
     const pending = waitForWorkspaceAppScreen(
-      () => ({
-        busy: true,
-        screen: "",
-        contentKey: "",
-      }),
+      () => ({ busy: true, screen: "", contentKey: "" }),
       undefined,
       1200,
       150,
@@ -474,6 +480,18 @@ it("settles immediately on a matching ack and ignores another write's ack", asyn
     );
     const resolved = vi.fn();
     void pending.then(resolved);
+    guest.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: new EventTarget(),
+        origin: guest.location.origin,
+        data: receipt("write-1"),
+      }),
+    );
+    const nestedEvent = new CustomEvent("agent-native:screen-settled", {
+      detail: receipt("write-1"),
+    });
+    Object.defineProperty(nestedEvent, "target", { value: new EventTarget() });
+    guest.dispatchEvent(nestedEvent);
     await vi.advanceTimersByTimeAsync(180);
     expect(resolved).not.toHaveBeenCalled();
     dispatch("write-1");
@@ -484,3 +502,33 @@ it("settles immediately on a matching ack and ignores another write's ack", asyn
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["same revision", "stale cached receipt", "edit during wait", "no write id"] as const)(
+  "only accepts a correlated receipt for the current view (%s)",
+  async (scenario) => {
+    vi.useFakeTimers();
+    try {
+      const { guest, dispatch } = setupScreenAckGuest();
+      dispatch("write-1");
+      if (scenario === "stale cached receipt" || scenario === "edit during wait")
+        guest.dispatchEvent(new Event("input"));
+      const screen = "Issue title: QA review, status: Done, assigned to the current user.";
+      const pending = waitForWorkspaceAppScreen(
+        () => ({ busy: false, screen, contentKey: screen }),
+        undefined,
+        1200,
+        150,
+        true,
+        scenario === "no write id" ? {} : { writeId: "write-1" },
+      );
+      if (scenario === "edit during wait") guest.dispatchEvent(new Event("change"));
+      if (scenario === "edit during wait" || scenario === "no write id") dispatch("write-1");
+      await vi.advanceTimersByTimeAsync(150);
+      await expect(pending).resolves.toBe(scenario === "same revision" ? "ack" : "dom-settled");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);

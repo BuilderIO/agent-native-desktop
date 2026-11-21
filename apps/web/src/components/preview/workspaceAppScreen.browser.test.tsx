@@ -4,6 +4,7 @@ import {
   workspaceAppContext,
   waitForWorkspaceAppContext,
   waitForWorkspaceAppScreen,
+  trackWorkspaceAppRequests,
   WORKSPACE_APP_SCREEN_LIMIT,
 } from "@agent-native/shell";
 import { fakeTimers, render } from "../../../test/render";
@@ -266,3 +267,43 @@ it("dates month-grid items by their cell and reads a multi-day event once as a r
   expect(tagged).toContain("button [2026-11-19]: 5 PM Company All-Hands");
   expect(tagged).toContain("button: Thursday, November 19");
 });
+
+it.each([true, false])(
+  "distinguishes the guest window receipt from a bubbling event (window source: %s)",
+  async (fromWindow) => {
+    await using fixture = await render(
+      <main>
+        <h1>Issue shown before the assignment update</h1>
+        <p>Issue assigned to the account owner, status Backlog</p>
+      </main>,
+    );
+    using _timers = fakeTimers();
+    trackWorkspaceAppRequests(location.origin);
+    const snapshot = () => workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT);
+    const pending = waitForWorkspaceAppScreen(snapshot, snapshot().contentKey, 1200, 150, true, {
+      writeId: "fixture-assignment-write",
+    });
+    await fixture.rerender(
+      <main>
+        <h1>Issue shown after the assignment update</h1>
+        <p>Issue assigned to the account owner, status Done</p>
+      </main>,
+    );
+    const target = fromWindow ? window : fixture.container;
+    const url = location.pathname + location.search + location.hash;
+    target.dispatchEvent(
+      new CustomEvent("agent-native:screen-settled", {
+        bubbles: true,
+        detail: {
+          type: "agent-native:screen-settled",
+          writeId: "fixture-assignment-write",
+          url,
+          screenSummary: { title: document.title, route: url },
+        },
+      }),
+    );
+    if (!fromWindow) await vi.advanceTimersByTimeAsync(150);
+    await expect(pending).resolves.toBe(fromWindow ? "ack" : "dom-settled");
+    expect(snapshot().screen).toContain("status Done");
+  },
+);

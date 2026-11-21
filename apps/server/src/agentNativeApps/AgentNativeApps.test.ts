@@ -399,6 +399,11 @@ describe("injected app schemas", () => {
         expect(apps.markRead("thread-a", mail, "manage-gmail-draft")).toBe(true);
         expect(apps.markRead("thread-a", mail, "manage-gmail-thread")).toBe(true);
         expect(apps.markRead("thread-b", mail, "manage-gmail-draft")).toBe(false);
+        const overrideUrl = "http://127.0.0.1:4173/mail";
+        const overridden = { ...mail, url: overrideUrl, mcpUrl: overrideUrl + "/mcp" };
+        yield* apps.rememberPaneContext(overridden, { accountEmail: "other@example.com" });
+        expect(yield* apps.runtimeContext("thread-a")).not.toContain("other@example.com");
+        expect(apps.markRead("thread-a", overridden, "manage-gmail-draft")).toBe(false);
         expect(apps.markRead("thread-a", calendar, "manage-event")).toBe(false);
         expect(apps.markRead("thread-a", mail, "other-write")).toBe(false);
         expect(apps.markRead("thread-a", mail, "other-write")).toBe(true);
