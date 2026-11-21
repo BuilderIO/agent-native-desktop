@@ -98,7 +98,8 @@ export function hostedWorkspaceChecks(
       ),
   );
   const expandedPrompt = snapshot.nodes.find(
-    (node) => native(node) && node.label === "Expand prompt bar" && node.rect,
+    (node) =>
+      native(node) && node.type === "Button" && node.label === "Expand prompt bar" && node.rect,
   );
   const overlaps = (a: Rect, b: Rect) => intersection(a, b) > 1;
   const { height } = snapshot.viewport;

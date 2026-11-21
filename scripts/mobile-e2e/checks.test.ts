@@ -99,6 +99,23 @@ it("accepts the headerless layouts and rejects load failures, blank apps and dis
     ],
   };
   expect(names(hostedWorkspaceChecks(dock, { kind: "app", page }))).toEqual([]);
+  const expandedDock = {
+    ...dock,
+    nodes: [
+      node(99, {
+        type: "Other",
+        label: "Expand prompt bar",
+        rect: { x: 0, y: 0, width: 466, height: 678 },
+      }),
+      ...dock.nodes.map((item) => {
+        if (item.label === "Show pinned apps") return { ...item, label: "Collapse all apps" };
+        if (item.label === "Ask anything")
+          return { ...item, type: "Button", label: "Expand prompt bar" };
+        return item;
+      }),
+    ],
+  };
+  expect(names(hostedWorkspaceChecks(expandedDock, { kind: "app", page }))).toEqual([]);
   expect(
     names(
       hostedWorkspaceChecks(
