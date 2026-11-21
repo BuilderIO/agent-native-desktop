@@ -1,5 +1,4 @@
 import {
-  AppCatalog,
   shellAppKey,
   useWorkspaceApp,
   useWorkspaceAppEntries,
@@ -9,6 +8,7 @@ import {
 import { showAppChat } from "../appChatStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { CustomAppMenu } from "./customApps/CustomAppMenu";
+import { WorkspaceAppsCatalog } from "./WorkspaceAppsCatalog";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -3574,7 +3574,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
-      <AppCatalog
+      <WorkspaceAppsCatalog
         className="shrink-0"
         entries={shellAppEntries}
         onOpen={openAppWithItsChat}

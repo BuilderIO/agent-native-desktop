@@ -1,13 +1,18 @@
 import {
   AppCatalogSetInput,
+  AppCatalogRow,
   type AppConnectResult,
   type WorkspaceAppPaneContext,
 } from "@t3tools/contracts";
 import {
-  BUILDER_WORKSPACE,
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
+  LABS_WORKSPACE_ID,
+  workspaceRpcAppId,
+  parseWorkspaceDispatchCatalog,
+  normalizeWorkspaceOrigin,
+  connectedWorkspaceId,
   parseDispatchCatalog,
   filterLabsWorkspace,
   resolveWorkspaceApps,
@@ -139,7 +144,7 @@ const ACTION_APPROVAL_TTL_MS = 300_000;
 const MAX_APPROVALS = 1000;
 const MAX_APPROVAL_ARGUMENT_BYTES = 64 * 1024;
 const DESCRIPTION_TTL_MS = 5 * 60_000;
-const secretName = (app: string) => `agent-native-app-${app}`;
+const secretName = (app: string) => `agent-native-app-${encodeURIComponent(app)}`;
 // Not under `agent-native-app-`, so no app id can collide with it.
 const CATALOG_KEY = "agent-native-desktop-catalog";
 
@@ -150,7 +155,10 @@ const StoredConnection = Schema.fromJsonString(
 );
 const decodeStoredConnection = Schema.decodeUnknownOption(StoredConnection);
 const encodeStoredConnection = Schema.encodeSync(StoredConnection);
-const StoredCatalog = Schema.fromJsonString(AppCatalogSetInput.fields.apps);
+const StoredCatalog = Schema.fromJsonString(
+  Schema.Union([AppCatalogSetInput, AppCatalogSetInput.fields.apps]),
+);
+const decodeCatalogRows = Schema.decodeUnknownOption(Schema.Array(AppCatalogRow));
 const decodeStoredCatalog = Schema.decodeUnknownOption(StoredCatalog);
 const encodeStoredCatalog = Schema.encodeSync(StoredCatalog);
 
@@ -294,34 +302,71 @@ const make = Effect.gen(function* () {
   );
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
     resolveWorkspaceApps(
-      [
-        ...workspaces.map((workspace) => filterLabsWorkspace(workspace, showLabsApps)),
-        BUILDER_WORKSPACE,
-      ],
-      DESKTOP_ORIGIN_ALLOWLIST,
+      workspaces.map((workspace) =>
+        workspace.workspaceId === LABS_WORKSPACE_ID
+          ? filterLabsWorkspace(workspace, showLabsApps)
+          : workspace,
+      ),
+      {
+        origins: [
+          ...DESKTOP_ORIGIN_ALLOWLIST.origins,
+          ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
+        ],
+      },
     ).entries.map((entry): AgentNativeAppEntry => {
       const url = overrides.get(entry.appId) ?? entry.url;
       return {
-        app: entry.appId,
+        app: workspaceRpcAppId(entry),
         name: entry.displayName,
         url,
         profileId: entry.profileId,
         mcpUrl: mcpUrlFor(url),
       };
     });
+  const parseCatalogInput = (input: AppCatalogSetInput): ReadonlyArray<WorkspaceDescriptor> => {
+    const labs = parseDispatchCatalog(input.apps, true);
+    const connected = (input.workspaces ?? []).flatMap((workspace) => {
+      try {
+        const origin = normalizeWorkspaceOrigin(workspace.origin);
+        if (origin === LABS_ORIGIN || workspace.workspaceId !== connectedWorkspaceId(origin))
+          return [];
+        const parsed = parseWorkspaceDispatchCatalog(workspace.apps, workspace);
+        return [
+          {
+            workspaceId: workspace.workspaceId,
+            displayName: workspace.displayName,
+            apps: [
+              ...(parsed?.apps ?? []).filter((app) => app.appId !== "dispatch"),
+              {
+                appId: "dispatch",
+                displayName: "Dispatch",
+                origin,
+                startPath: "/dispatch",
+                catalogId: "dispatch",
+                capabilities: ["preview"] as const,
+                source: "workspace-app" as const,
+                icon: "apps",
+              },
+            ],
+          },
+        ];
+      } catch {
+        return [];
+      }
+    });
+    return [...(labs ? [labs] : DESKTOP_WORKSPACES), ...connected];
+  };
   const savedCatalog = yield* store
     .get(CATALOG_KEY)
     .pipe(
-      Effect.map(
-        Option.flatMap((bytes) =>
-          decodeStoredCatalog(decoder.decode(bytes)).pipe(
-            Option.flatMap((rows) => Option.fromNullishOr(parseDispatchCatalog(rows, true))),
-          ),
-        ),
-      ),
+      Effect.map(Option.flatMap((bytes) => decodeStoredCatalog(decoder.decode(bytes)))),
       Effect.orElseSucceed(Option.none),
     );
-  let workspaces = Option.isSome(savedCatalog) ? [savedCatalog.value] : DESKTOP_WORKSPACES;
+  let workspaces = Option.isSome(savedCatalog)
+    ? parseCatalogInput(
+        "apps" in savedCatalog.value ? savedCatalog.value : { apps: savedCatalog.value },
+      )
+    : DESKTOP_WORKSPACES;
   let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(workspaces);
   yield* Stream.runForEach(settingsChanges, (settings) =>
     Effect.sync(() => {
@@ -696,6 +741,7 @@ const make = Effect.gen(function* () {
       const connected: AgentNativeAppEntry[] = [];
       const disconnected: AgentNativeAppEntry[] = [];
       for (const entry of entries) {
+        if (entry.app.endsWith(":dispatch")) continue;
         if (Option.isSome(yield* stored(entry))) connected.push(entry);
         else disconnected.push(entry);
       }
@@ -720,21 +766,60 @@ const make = Effect.gen(function* () {
       );
       return guide;
     }),
-    list: () => entries,
+    list: () => entries.filter((entry) => !entry.app.endsWith(":dispatch")),
     setCatalog: Effect.fn("AgentNativeApps.setCatalog")(function* (input) {
-      const workspace = parseDispatchCatalog(input.apps, true);
-      if (workspace === null) return;
-      workspaces = [workspace];
+      if (parseDispatchCatalog(input.apps, true) === null && input.workspaces === undefined) return;
+      workspaces = parseCatalogInput(input);
       entries = toEntries(workspaces);
-      yield* store
-        .set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input.apps)))
-        .pipe(Effect.ignore);
+      yield* store.set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input))).pipe(Effect.ignore);
     }),
     connectQuietly: Effect.fn("AgentNativeApps.connectQuietly")(function* (app) {
       const entry = entries.find((candidate) => candidate.app === app);
       if (entry === undefined)
         return { status: "unavailable", reason: "unknown_app" } satisfies AppConnectResult;
-      return yield* connectQuietly(entry).pipe(
+      return yield* Effect.gen(function* () {
+        const result = yield* connectQuietly(entry);
+        if (result.status !== "connected" || !entry.app.endsWith(":dispatch")) return result;
+        const connection = yield* stored(entry);
+        if (Option.isNone(connection)) return result;
+        const reply = yield* withConnection(entry, (signal) =>
+          callAppTool(connection.value, "list_apps", {}, fetch, signal),
+        ).pipe(Effect.option);
+        if (Option.isNone(reply) || reply.value.isError) return result;
+        let value: unknown = reply.value.structured;
+        if (value === undefined) {
+          const decoded = yield* decodeJson(reply.value.text).pipe(Effect.option);
+          if (Option.isNone(decoded)) return result;
+          value = decoded.value;
+        }
+        const candidates = Array.isArray(value)
+          ? value
+          : typeof value === "object" && value !== null && "apps" in value
+            ? value.apps
+            : undefined;
+        if (!Array.isArray(candidates)) return result;
+        const origin = new URL(entry.url).origin;
+        const rows = candidates.flatMap((row: unknown) => {
+          if (typeof row !== "object" || row === null) return [];
+          const app = row as Record<string, unknown>;
+          let path = app.path;
+          if (typeof app.url === "string") {
+            try {
+              const target = new URL(app.url);
+              if (target.origin !== origin || target.username || target.password) return [];
+              path = target.pathname.replace(/\/$/, "");
+            } catch {
+              return [];
+            }
+          }
+          if (typeof path !== "string" && typeof app.id === "string") path = `/${app.id}`;
+          return [
+            { path, name: app.name, ...(typeof app.icon === "string" ? { icon: app.icon } : {}) },
+          ];
+        });
+        const decoded = decodeCatalogRows(rows);
+        return Option.isSome(decoded) ? { ...result, catalog: decoded.value } : result;
+      }).pipe(
         Effect.catch((error) =>
           Effect.succeed({
             status: "unavailable",

@@ -75,7 +75,7 @@ describe("Labs app catalog", () => {
       ];
       yield* Effect.gen(function* () {
         const apps = yield* AgentNativeApps.AgentNativeApps;
-        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "custom-app", "fleet"]);
+        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "custom-app"]);
         for (const enabled of [true, false, true]) {
           const done = yield* Deferred.make<void>();
           yield* Queue.offer(changes, {
@@ -84,9 +84,7 @@ describe("Labs app catalog", () => {
           });
           yield* Deferred.await(done);
           expect(apps.list().map((entry) => entry.app)).toEqual(
-            enabled
-              ? ["mail", "crm", "forms", "custom-app", "fleet"]
-              : ["mail", "custom-app", "fleet"],
+            enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail", "custom-app"],
           );
         }
       }).pipe(
@@ -124,9 +122,7 @@ describe("Labs app catalog", () => {
           ],
         });
         expect(apps.list().map((app) => app.app)).toEqual(
-          enabled
-            ? ["mail", "crm", "forms", "custom-app", "fleet"]
-            : ["mail", "custom-app", "fleet"],
+          enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail", "custom-app"],
         );
         expect(apps.find("CRM") !== undefined).toBe(enabled);
         expect(apps.find("Forms") !== undefined).toBe(enabled);

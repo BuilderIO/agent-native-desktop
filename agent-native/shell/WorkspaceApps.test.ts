@@ -15,6 +15,7 @@ import {
   encodeAppProfileId,
   resolveWorkspaceApps,
   shellAppKey,
+  connectedWorkspaceId,
   type ShellAppEntry,
 } from "./appProfile";
 import {
@@ -711,6 +712,7 @@ describe("revealing the chat beside an app", () => {
 describe("held app decisions", () => {
   it.each([
     ["exact path", "/mcp/approvals/", "", true],
+    ["connected workspace", "/mcp/approvals/", "", true],
     ["framework route", "/_agent-native/mcp/approvals/", "", true],
     ["framework route above base", "/_agent-native/mcp/approvals/", "", false],
     ["other framework prefix", "/_other/mcp/approvals/", "", false],
@@ -739,7 +741,30 @@ describe("held app decisions", () => {
     ["backslash", "/other\\..\\mcp/approvals/", "", false],
     ["malformed uuid", "/mcp/approvals/", "", false],
   ])("validates review URL before any fetch: %s", async (name, path, suffix, accepted) => {
-    const { entries, decideWorkspaceAppApproval } = await setup();
+    const { entries: initialEntries, decideWorkspaceAppApproval } = await setup();
+    const entries = [...initialEntries];
+    if (name === "connected workspace") {
+      const { connectWorkspace } = await import("./connectedWorkspaces");
+      const origin = "https://workspace.example";
+      const workspaceId = connectedWorkspaceId(origin);
+      connectWorkspace({
+        origin,
+        workspaceId,
+        displayName: "Example",
+        apps: [
+          {
+            appId: "mail",
+            displayName: "Mail",
+            origin,
+            startPath: "/mail",
+            source: "workspace-app",
+            capabilities: ["preview"],
+          },
+        ],
+      });
+      const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+      entries[0] = workspaceAppEntries().find((entry) => entry.workspaceId === workspaceId)!;
+    }
     const appUrl = entries[0]!.url.replace(/\/$/, "");
     let url = `${appUrl}${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0${suffix}`;
     if (name === "different host") url = url.replace(new URL(url).host, "foreign.invalid");
@@ -778,9 +803,16 @@ describe("held app decisions", () => {
       querySelectorAll: () => [{ getURL: () => appUrl, executeJavaScript }],
     });
     if (accepted) {
-      expect(await decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId)).toBe(
-        "approved",
-      );
+      expect(
+        await decideWorkspaceAppApproval(
+          url,
+          "approve",
+          undefined,
+          name === "connected workspace"
+            ? `${entries[0]!.workspaceId}:${entries[0]!.appId}`
+            : entries[0]!.appId,
+        ),
+      ).toBe("approved");
       expect(request).toHaveBeenCalledTimes(2);
       expect(request.mock.calls.every(([, init]) => init.redirect === "error")).toBe(true);
       expect(JSON.parse(request.mock.calls[1]![1].body as string)).toEqual({
@@ -789,7 +821,14 @@ describe("held app decisions", () => {
       });
     } else {
       await expect(
-        decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId),
+        decideWorkspaceAppApproval(
+          url,
+          "approve",
+          undefined,
+          name === "connected workspace"
+            ? `${entries[0]!.workspaceId}:${entries[0]!.appId}`
+            : entries[0]!.appId,
+        ),
       ).rejects.toThrow("Refused");
       expect(executeJavaScript).not.toHaveBeenCalled();
       expect(request).not.toHaveBeenCalled();

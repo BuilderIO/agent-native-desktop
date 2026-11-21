@@ -2,6 +2,7 @@ export { AppCatalog, type AppCatalogProps } from "./AppCatalog";
 export { AppIcon } from "./AppIcon";
 export { AppsLauncher, type AppsLauncherProps } from "./AppsLauncher";
 export * from "./appProfile";
+export * from "./connectedWorkspaces";
 
 export * from "./WorkspaceApps";
 
@@ -26,3 +27,5 @@ export {
   type AppRouteCall,
   type AppRouteRecord,
 } from "./appIntentRoute";
+
+export * from "./workspaceConnection";

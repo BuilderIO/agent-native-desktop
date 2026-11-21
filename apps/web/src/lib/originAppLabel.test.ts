@@ -54,6 +54,12 @@ it("resolves a review by its app id when catalog apps share an origin", () => {
     url: "https://labs.example.com/tasks-2",
   };
   expect(resolveOriginAppLabel([mail, tasks], "tasks")).toBe(tasks);
+  const connectedTasks = {
+    ...tasks,
+    workspaceId: "ws-connected",
+    url: "https://team.example/tasks",
+  };
+  expect(resolveOriginAppLabel([tasks, connectedTasks], "ws-connected:tasks")).toBe(connectedTasks);
   expect(resolveOriginAppLabel([mail, tasks], "missing")).toBeNull();
 });
 

@@ -65,7 +65,7 @@ import type {
   DesktopBridge,
   EnvironmentId,
 } from "@t3tools/contracts";
-import { shellAppKey, type ShellAppEntry } from "./appProfile";
+import { shellAppKey, workspaceRpcAppId, type ShellAppEntry } from "./appProfile";
 import {
   classifyAppIntent,
   isAppsListRequest,
@@ -77,6 +77,7 @@ import {
   type AppRouteCall,
   type AppRouteRecord,
 } from "./appIntentRoute";
+import { syncHostedWorkspaces } from "./workspaceConnection";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -812,7 +813,7 @@ export function peekWorkspaceAppView(): WorkspaceAppView | null {
   try {
     return {
       appKey: shellAppKey(entry),
-      appId: entry.appId,
+      appId: workspaceRpcAppId(entry),
       displayName: entry.displayName,
       url: guest.getURL(),
       title: guest.getTitle?.() ?? "",
@@ -996,7 +997,8 @@ function workspaceAppApprovalGuests(
 ) {
   const appEntry = workspaceAppEntries().find(
     (entry) =>
-      (app === undefined || entry.appId === app) && isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
+      (app === undefined || workspaceRpcAppId(entry) === app) &&
+      isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
   );
   if (!appEntry)
     throw new Error(
@@ -1286,7 +1288,7 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     .then(async (shown) => {
       if (shown && search)
         await readWorkspaceAppPane({
-          app: entry.appId,
+          app: workspaceRpcAppId(entry),
           baseUrl: entry.url,
           search,
           show: true,
@@ -1297,7 +1299,7 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     });
   return {
     appKey: shellAppKey(entry),
-    appId: entry.appId,
+    appId: workspaceRpcAppId(entry),
     displayName: entry.displayName,
     url,
     title: entry.displayName,
@@ -1323,7 +1325,7 @@ export function beginWorkspaceAppRouting(
   route: { readonly call: AppRouteCall; readonly previousTurn?: string | undefined },
 ): WorkspaceAppRouting | null {
   if (!routingEligible(environmentId)) return null;
-  const openApp = selected?.appId;
+  const openApp = selected ? workspaceRpcAppId(selected) : undefined;
   const request = {
     message: message.slice(0, 4000),
     ...(openApp === undefined ? {} : { openApp }),
@@ -1338,20 +1340,25 @@ export function beginWorkspaceAppRouting(
     request,
     call: withDispatchApproval(route.call, authorizeDispatchDevice),
     keywordApp: () => view?.appId ?? null,
-    shownApp: () => selected?.appId ?? null,
-    installedApp: (app) =>
-      workspaceAppEntries().find((entry) => entry.appId === app || entry.catalogId === app)
-        ?.appId ?? null,
+    shownApp: () => (selected ? workspaceRpcAppId(selected) : null),
+    installedApp: (app) => {
+      const entry = workspaceAppEntries().find(
+        (entry) => workspaceRpcAppId(entry) === app || entry.catalogId === app,
+      );
+      return entry ? workspaceRpcAppId(entry) : null;
+    },
     isCurrent: () =>
       generation === appRouteGeneration &&
       cacheEnvironment === environmentId &&
       selectionAtOpen === selectionRequest,
     open: (app) => {
-      const entry = workspaceAppEntries().find((candidate) => candidate.appId === app);
+      const entry = workspaceAppEntries().find((candidate) => workspaceRpcAppId(candidate) === app);
       if (!entry) return;
-      const intent = classifyAppIntent(message, new Date(), openApp);
+      const intent = classifyAppIntent(message, new Date(), selected?.appId);
       const url =
-        intent?.appId === app ? resolveWorkspaceAppPath(entry.url, intent.deepLink) : undefined;
+        intent?.appId === entry.appId
+          ? resolveWorkspaceAppPath(entry.url, intent.deepLink)
+          : undefined;
       void showWorkspaceAppBesideChat(entry, url).catch(() => {
         reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
       });
@@ -2334,18 +2341,20 @@ export function WorkspaceAppSurface({
     cancelConfig.current = () => {
       cancelled = true;
     };
-    void getConfig(environmentId, entry.profileId).then(
-      (config) => {
-        if (!config.partition.startsWith("persist:t3code-preview-agent-native-app-")) {
-          if (!cancelled) setResult({ key, error: "Invalid app session partition." });
-          return;
-        }
-        if (!cancelled) setResult({ key, partition: config.partition });
-      },
-      () => {
-        if (!cancelled) setResult({ key, error: `Unable to open ${entry.displayName}.` });
-      },
-    );
+    void syncHostedWorkspaces()
+      .then(() => getConfig(environmentId, entry.profileId))
+      .then(
+        (config) => {
+          if (!config.partition.startsWith("persist:t3code-preview-agent-native-app-")) {
+            if (!cancelled) setResult({ key, error: "Invalid app session partition." });
+            return;
+          }
+          if (!cancelled) setResult({ key, partition: config.partition });
+        },
+        () => {
+          if (!cancelled) setResult({ key, error: `Unable to open ${entry.displayName}.` });
+        },
+      );
     return () => cancelConfig.current();
   }, [environmentId, entry.profileId, entry.displayName, getConfig, key]);
   useEffect(() => loadConfig(), [loadConfig]);
