@@ -94,6 +94,74 @@ export const AppUpdateSuggestion = Schema.Struct({
 });
 export type AppUpdateSuggestion = typeof AppUpdateSuggestion.Type;
 
+const ActionSuggestionString = (max: number) =>
+  Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(max));
+const ActionSuggestionBase = {
+  id: ActionSuggestionString(128),
+  trigger: Schema.Literals([
+    "ai-narrowing",
+    "repeated-query",
+    "missing-control",
+    "cross-app-workflow",
+    "new-domain",
+  ]),
+  label: ActionSuggestionString(96),
+  rationale: ActionSuggestionString(280),
+  appId: ActionSuggestionString(256),
+};
+
+export const ActionSuggestion = Schema.Union([
+  Schema.Struct({
+    ...ActionSuggestionBase,
+    kind: Schema.Literals(["filter", "saved-view", "automation"]),
+    execution: Schema.Struct({
+      type: Schema.Literal("action"),
+      action: ActionSuggestionString(128),
+      params: Schema.Record(Schema.String, Schema.Unknown),
+    }),
+  }),
+  Schema.Struct({
+    ...ActionSuggestionBase,
+    kind: Schema.Literal("customize-app"),
+    execution: Schema.Struct({
+      type: Schema.Literal("customize"),
+      targetAppId: ActionSuggestionString(256),
+      editSpec: ActionSuggestionString(4_000),
+    }),
+  }).check(Schema.makeFilter((value) => value.appId === value.execution.targetAppId)),
+  Schema.Struct({
+    ...ActionSuggestionBase,
+    kind: Schema.Literal("create-app"),
+    execution: Schema.Struct({
+      type: Schema.Literal("create-app"),
+      domainSpec: ActionSuggestionString(4_000),
+    }),
+  }),
+]);
+export type ActionSuggestion = typeof ActionSuggestion.Type;
+
+export const ActionSuggestionReceipt = Schema.Union([
+  Schema.Struct({
+    suggestionId: ActionSuggestionString(128),
+    status: Schema.Literal("accepted"),
+    outcome: Schema.Literals(["action-completed", "app-creation-started", "customization-started"]),
+    url: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    suggestionId: ActionSuggestionString(128),
+    status: Schema.Literal("handoff"),
+    outcome: Schema.Literal("open-creation-workspace"),
+    url: Schema.String,
+  }),
+  Schema.Struct({
+    suggestionId: ActionSuggestionString(128),
+    status: Schema.Literal("handoff"),
+    outcome: Schema.Literal("local-app-creation"),
+    prompt: Schema.String,
+  }),
+]);
+export type ActionSuggestionReceipt = typeof ActionSuggestionReceipt.Type;
+
 export const AppActionApprovalId = TrimmedNonEmptyString.pipe(Schema.brand("AppActionApprovalId"));
 export type AppActionApprovalId = typeof AppActionApprovalId.Type;
 

@@ -18,6 +18,14 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, "in the same view mode");
     assert.include(instructions, "No approvals when the setting is on");
     assert.include(instructions, "suggest:{label,prompt}");
+    assert.include(instructions, "Use the current pane's app-view context");
+    assert.include(instructions, "qualified app identity");
+    assert.include(instructions, "only when an executable action exists");
+    assert.include(instructions, "trusted source and edit grant");
+    assert.include(instructions, "screen/entity targets with advertised actions");
+    assert.include(instructions, "custom_app_prepare");
+    assert.include(instructions, "custom_app_publish");
+    assert.include(instructions, "preview");
     assert.notInclude(instructions, "Drafts in compose, events on their day, tasks in detail.");
     assert.notInclude(instructions, "Never use list-events/other APIs for reads");
     assert.notInclude(instructions, "list-mail-for-chat");

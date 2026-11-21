@@ -1,9 +1,12 @@
 import * as Schema from "effect/Schema";
 
-export const CustomAppId = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-  Schema.isMaxLength(80),
-);
+export const CustomAppId = Schema.Union([
+  Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), Schema.isMaxLength(80)),
+  Schema.String.check(
+    Schema.isPattern(/^ws-[0-9a-f]{16}:[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    Schema.isMaxLength(100),
+  ),
+]);
 export const CustomAppMode = Schema.Literals(["custom", "prod"]);
 export const CustomAppBuild = Schema.Struct({
   sha: Schema.String,
@@ -71,6 +74,7 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "build_not_ready",
     "wrong_branch",
     "github_not_signed_in",
+    "connected_customization_unavailable",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
   /** Last lines of the failed command's output, so the person and agent see the real reason. */
@@ -92,6 +96,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return "The app worktree is on a different branch. Check out its custom branch before publishing.";
       case "github_not_signed_in":
         return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
+      case "connected_customization_unavailable":
+        return "Customization is unavailable for connected workspace apps until a trusted editing target is registered.";
       case "command":
         return this.detail
           ? `Custom app ${this.operation} failed: ${this.detail}`

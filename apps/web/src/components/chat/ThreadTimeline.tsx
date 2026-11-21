@@ -1,4 +1,8 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ActionSuggestion,
+  ActionSuggestionReceipt,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
@@ -10,7 +14,7 @@ import {
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
 import { AppUpdateSuggestionProvider } from "./AppUpdateSuggestion";
-import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
+import { latestAppActionSuggestions, latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
 
 /**
@@ -27,10 +31,12 @@ export function ThreadTimeline({
   syncing,
   detailLoading,
   onSendAppUpdate,
+  onExecuteAppSuggestion,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   onSendAppUpdate?: (prompt: string) => Promise<void>;
+  onExecuteAppSuggestion?: (suggestion: ActionSuggestion) => Promise<ActionSuggestionReceipt>;
   threadDetailRef: ScopedThreadRef | null;
   entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems">;
   /** A local draft's optimistic rows; null for a server thread. */
@@ -62,8 +68,18 @@ export function ThreadTimeline({
     timelineProps.isWorking || !timelineProps.canOperateThread || syncing
       ? null
       : latestAppUpdateSuggestion(displayedEntries, timelineProps.latestRun);
+  const actions =
+    !onExecuteAppSuggestion || timelineProps.isWorking || !timelineProps.canOperateThread || syncing
+      ? null
+      : latestAppActionSuggestions(displayedEntries, timelineProps.latestRun);
   return (
-    <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
+    <AppUpdateSuggestionProvider
+      key={activeThreadKey}
+      suggestion={suggestion}
+      actions={actions}
+      onSend={onSendAppUpdate}
+      onExecute={onExecuteAppSuggestion}
+    >
       <MessagesTimeline {...timelineProps} timelineEntries={displayedEntries} />
     </AppUpdateSuggestionProvider>
   );

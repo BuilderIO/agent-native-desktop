@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { AppUpdateSuggestion, WorkspaceAppTurnGrantResult } from "./agentNativeApps.ts";
+import {
+  ActionSuggestion,
+  AppUpdateSuggestion,
+  WorkspaceAppTurnGrantResult,
+} from "./agentNativeApps.ts";
 
 it("validates suggestion bounds and question labels without changing the request", () => {
   const decode = Schema.decodeUnknownSync(AppUpdateSuggestion);
@@ -43,4 +47,22 @@ it("accepts only 1 to 512 visible ASCII characters without spaces for turn grant
     "x".repeat(513),
   ])
     expect(() => decode({ grantId })).toThrow();
+});
+
+it("validates the suggestion kind and customization identity", () => {
+  const decode = Schema.decodeUnknownSync(ActionSuggestion);
+  const base = {
+    id: "id",
+    kind: "customize-app",
+    trigger: "missing-control",
+    label: "Add filter",
+    rationale: "Find mail",
+    appId: "workspace/mail",
+    execution: { type: "customize", targetAppId: "workspace/mail", editSpec: "Add a filter" },
+  };
+  expect(decode(base)).toEqual(base);
+  expect(() => decode({ ...base, kind: "filter" })).toThrow();
+  expect(() =>
+    decode({ ...base, execution: { ...base.execution, targetAppId: "other/mail" } }),
+  ).toThrow();
 });

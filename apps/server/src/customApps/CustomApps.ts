@@ -162,6 +162,12 @@ const make = Effect.gen(function* () {
         (cause) => new CustomAppError({ operation: "validate", reason: "invalid_input", cause }),
       ),
     );
+    if (appId.includes(":")) {
+      return yield* new CustomAppError({
+        operation: "resolve connected app",
+        reason: "connected_customization_unavailable",
+      });
+    }
   });
   const requireRecord = Effect.fn("CustomApps.requireRecord")(function* (appId: string) {
     yield* validate(appId);
@@ -591,29 +597,9 @@ const make = Effect.gen(function* () {
     yield* load();
     const record = recordFor(appId);
     yield* previews.stop(appId);
-    yield* io(
-      "remove dependency marker",
-      fs.remove(join(root, `${appId}.dependencies`), { force: true }),
-    );
     yield* emit();
     if (!record) return { appId };
     yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
-    if (yield* remoteHead(record.branch)) {
-      yield* git(["push", "origin", "--delete", record.branch], clone, "delete custom branch");
-    }
-    if (yield* io("read", fs.exists(worktree(appId)))) {
-      yield* git(["worktree", "remove", "--force", worktree(appId)], clone, "remove worktree");
-    }
-    const local = yield* git(
-      ["show-ref", "--verify", "--quiet", `refs/heads/${record.branch}`],
-      clone,
-      "find local branch",
-      [0, 1],
-    );
-    if (local.code === 0) yield* git(["branch", "-D", record.branch], clone, "delete local branch");
-    const apps = { ...state.apps };
-    delete apps[appId];
-    yield* save(apps);
     return { appId };
   }, lock.withPermit);
   const prepare = Effect.fn("CustomApps.prepare")(function* (appId: string) {

@@ -251,3 +251,79 @@ describe("toolOutputImages", () => {
     expect(images).toHaveLength(MAX_TOOL_OUTPUT_IMAGES);
   });
 });
+
+it("carries bounded action suggestions and a receipt through result envelopes", () => {
+  const mail = {
+    id: "human-notifications",
+    kind: "filter",
+    trigger: "ai-narrowing",
+    label: "Save human notifications",
+    rationale: "Find replies from people in one view.",
+    appId: "workspace/mail",
+    execution: {
+      type: "action",
+      action: "create-split",
+      params: { criteria: { senderType: "human" } },
+    },
+  };
+  const create = {
+    id: "equipment-checkouts",
+    kind: "create-app",
+    trigger: "new-domain",
+    label: "Build equipment checkouts",
+    rationale: "Keep track of equipment and due dates.",
+    appId: "dispatch",
+    execution: { type: "create-app", domainSpec: "Track equipment, borrowers, and due dates." },
+  };
+  const receipt = { suggestionId: mail.id, status: "accepted", outcome: "action-completed" };
+  const data = { suggestions: [mail, create], receipt };
+  for (const value of [
+    data,
+    { structuredContent: data },
+    { content: [{ text: JSON.stringify(data) }] },
+    { status: "ok", structured: data },
+  ])
+    expect(compactDynamicToolOutput(value)).toEqual(data);
+  expect(compactDynamicToolOutput({ status: "ok", structured: {}, suggestions: [mail] })).toEqual({
+    suggestions: [mail],
+  });
+  expect(compactDynamicToolOutput(receipt)).toEqual({ receipt });
+  let lateKeyRead = false;
+  const manyParams = Object.fromEntries(
+    Array.from({ length: 200 }, (_, index) => [`k${index}`, index]),
+  );
+  Object.defineProperty(manyParams, "k199", {
+    enumerable: true,
+    get() {
+      lateKeyRead = true;
+      return 199;
+    },
+  });
+  expect(
+    compactDynamicToolOutput({
+      suggestions: [{ ...mail, execution: { ...mail.execution, params: manyParams } }],
+    }),
+  ).toBeUndefined();
+  expect(lateKeyRead).toBe(false);
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  expect(
+    compactDynamicToolOutput({
+      suggestions: [{ ...mail, execution: { ...mail.execution, params: cyclic } }],
+    }),
+  ).toBeUndefined();
+  expect(compactDynamicToolOutput({ ...data, isError: true })).toEqual({ isError: true });
+  for (const status of ["error", "needs_approval"])
+    expect(compactDynamicToolOutput({ status, structured: data })).toBeUndefined();
+  expect(compactDynamicToolOutput({ suggestions: [mail, mail, mail] })).toBeUndefined();
+  expect(
+    compactDynamicToolOutput({ suggestions: [{ ...mail, kind: "create-app" }] }),
+  ).toBeUndefined();
+  expect(
+    compactDynamicToolOutput({
+      suggestions: [
+        { ...mail, execution: { ...mail.execution, params: { body: "x".repeat(9000) } } },
+      ],
+    }),
+  ).toBeUndefined();
+});

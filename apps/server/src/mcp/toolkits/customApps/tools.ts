@@ -17,7 +17,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const flow =
-  "To edit an app, call custom_app_prepare(appId) first. It forks if needed, installs the frontend and starts local live preview. Edit files under the returned appPath with your normal file tools (UI/actions only, no database migrations). While localPreview is running, changes appear in the pane immediately through HMR. Always call custom_app_publish(appId, summary) afterwards to persist the changes; deployment builds in the background and the pane stays local. Without localPreview, poll custom_app_status until build success before saying a deployed change is live. custom_app_stop ends local editing; custom_app_resync merges latest prod; custom_app_revert discards the custom version.";
+  "To edit an app, call custom_app_prepare(appId) first. It forks if needed, installs the frontend and starts local live preview. Inspect the existing UI first; preserve its typography, spacing, keyboard access and error states. Edit files under the returned appPath (UI/actions only, no database migrations). While localPreview is running, changes appear in the pane immediately through HMR. After preview verification and user authorization, call custom_app_publish(appId, summary) to persist the changes; deployment builds in the background and the pane stays local. Without localPreview, poll custom_app_status until build success before saying a deployed change is live. custom_app_stop ends local editing; custom_app_resync merges latest prod; custom_app_revert returns to prod and retains the custom version.";
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -55,7 +55,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }),
   Tool.make("custom_app_publish", {
     ...shared,
-    description: `Commit local changes using summary, push without force and start a build. Resolve and stage merge conflicts first. Returns pending immediately; The deployment is live only when status reports success; a running localPreview already shows edits through HMR. ${flow}`,
+    description: `Publish only when the user has authorized publication. Verify before/after interaction in the narrow pane, populated, empty and error states, and a saved task with independent read-back. Apply the shared preview acceptance rubric: mean at least 4, every row at least 3, no automatic failures; missing proof stays pending. Record the revision and resolved app route. Commit local changes using summary, push without force and start a build. Resolve and stage merge conflicts first. Returns pending immediately; The deployment is live only when status reports success; a running localPreview already shows edits through HMR. ${flow}`,
     parameters: CustomAppPublishInput,
     success: CustomAppRecord,
   }),
@@ -76,8 +76,8 @@ export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_revert", {
     ...shared,
     description:
-      "Go back to prod and delete the custom branch and local worktree, including unpublished edits. Use when the user wants to discard the customization. To keep it and just switch to prod, use custom_app_select instead.",
+      "Go back to prod and stop local preview. The custom branch, worktree and unpublished edits are retained.",
     parameters: CustomAppInput,
     success: CustomAppRevertResult,
-  }).annotate(Tool.Destructive, true),
+  }),
 );

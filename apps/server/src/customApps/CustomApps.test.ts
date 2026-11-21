@@ -215,6 +215,28 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (it) => {
+  it.effect("refuses connected app customization without a trusted target", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const appId = "ws-0123456789abcdef:mail-2";
+        for (const operation of [
+          Effect.asVoid(apps.prepare(appId)),
+          Effect.asVoid(apps.fork(appId)),
+          Effect.asVoid(apps.publish(appId, "Edit")),
+          Effect.asVoid(apps.select(appId, "prod")),
+          Effect.asVoid(apps.resync(appId)),
+          Effect.asVoid(apps.revert(appId)),
+          Effect.asVoid(apps.stop(appId)),
+        ]) {
+          const error = yield* Effect.flip(operation);
+          expect(error.reason).toBe("connected_customization_unavailable");
+        }
+        expect(fixture.calls).toEqual([]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
   it.effect(
     "prepares once, retains deployment during local editing, stops and does not restore stale previews",
     () =>
@@ -255,13 +277,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
           yield* apps.prepare("mail-2");
           yield* apps.revert("mail-2");
           expect(fixture.urls.size).toBe(0);
-          expect((yield* apps.status()).apps).toEqual({});
+          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
           yield* apps.prepare("mail-2");
           expect(
             fixture.calls.filter(
               (call) => call.command === "pnpm" && call.args.includes("install"),
             ),
-          ).toHaveLength(2);
+          ).toHaveLength(1);
           yield* apps.revert("mail-2");
         }).pipe(Effect.provide(fixture.layer));
         expect(yield* fixture.fs.exists(`${fixture.root}/local-previews.json`)).toBe(false);
@@ -407,28 +429,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
     }),
   );
 
-  it.effect(
-    "reverts to prod and drops the record and worktree even when the remote branch is already absent",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* setup();
-        fixture.remote.exists = true;
-        yield* Effect.gen(function* () {
-          const apps = yield* CustomApps.CustomApps;
-          yield* apps.fork("mail-2");
-          expect(fixture.calls.some((call) => call.args.includes(`origin/${branch}`))).toBe(true);
-          yield* apps.revert("mail-2");
-          expect(fixture.remote.exists).toBe(false);
-          expect(yield* fixture.fs.exists(fixture.path)).toBe(false);
-          expect(yield* apps.status()).toEqual({ apps: {} });
-          expect(
-            decodeJson(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)),
-          ).toEqual({ version: 1, apps: {} });
-          yield* apps.fork("mail-2");
-          yield* apps.revert("mail-2");
-          expect(yield* apps.status()).toEqual({ apps: {} });
-        }).pipe(Effect.provide(fixture.layer));
-      }),
+  it.effect("reverts to prod while preserving the custom branch and worktree", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.remote.exists = true;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.fork("mail-2");
+        expect(fixture.calls.some((call) => call.args.includes(`origin/${branch}`))).toBe(true);
+        yield* apps.revert("mail-2");
+        expect(fixture.remote.exists).toBe(true);
+        expect(yield* fixture.fs.exists(fixture.path)).toBe(true);
+        expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
+        expect(fixture.calls.some((call) => call.args.includes("--delete"))).toBe(false);
+        yield* apps.fork("mail-2");
+        yield* apps.revert("mail-2");
+        expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
   );
 
   it.effect(

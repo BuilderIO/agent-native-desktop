@@ -173,7 +173,7 @@ export function CustomAppMenu({
   const reset = async () => {
     if (unavailable || revertReason) return;
     const confirmed = await requestConfirmDialog(
-      `Revert ${appName} to prod? Deletes your custom changes`,
+      `Revert ${appName} to prod? Your custom version will be kept.`,
       { variant: "destructive" },
     );
     if (!confirmed) return;

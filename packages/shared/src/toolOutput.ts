@@ -1,4 +1,6 @@
 import {
+  ActionSuggestion,
+  ActionSuggestionReceipt,
   AppUpdateSuggestion,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -43,10 +45,14 @@ interface ResultEnvelope {
   failed: boolean;
 }
 
+const decodeActionSuggestion = Schema.decodeUnknownSync(ActionSuggestion);
+const decodeActionSuggestionReceipt = Schema.decodeUnknownSync(ActionSuggestionReceipt);
 const isAppUpdateSuggestion = Schema.is(AppUpdateSuggestion);
 
 interface CompactToolOutput {
   suggest?: AppUpdateSuggestion;
+  suggestions?: ReadonlyArray<ActionSuggestion>;
+  receipt?: ActionSuggestionReceipt;
   isError?: true;
   threadId?: string;
   messageId?: string;
@@ -118,6 +124,44 @@ function readResult(value: unknown, budget: ResultReadBudget, depth = 0): Result
   return { data: value, failed };
 }
 
+function boundedSuggestionMetadata(value: unknown): boolean {
+  let nodes = 0;
+  let bytes = 0;
+  const ancestors = new Set<object>();
+  const addString = (text: string) => {
+    if (text.length > MAX_METADATA_BYTES) return false;
+    bytes += encoder.encode(JSON.stringify(text)).byteLength;
+    return bytes <= MAX_METADATA_BYTES;
+  };
+  const visit = (entry: unknown): boolean => {
+    if (++nodes > MAX_ENVELOPE_NODES) return false;
+    if (typeof entry === "string") return addString(entry);
+    if (entry === null || typeof entry === "boolean") return (bytes += 5) <= MAX_METADATA_BYTES;
+    if (typeof entry === "number")
+      return Number.isFinite(entry) && (bytes += String(entry).length) <= MAX_METADATA_BYTES;
+    if (typeof entry !== "object" || ancestors.has(entry)) return false;
+    if (Array.isArray(entry) && entry.length > MAX_ENVELOPE_NODES) return false;
+    const prototype = Object.getPrototypeOf(entry);
+    if (prototype !== Object.prototype && prototype !== null && prototype !== Array.prototype)
+      return false;
+    ancestors.add(entry);
+    bytes += 2;
+    for (const key in entry) {
+      if (!Object.hasOwn(entry, key)) continue;
+      if (nodes >= MAX_ENVELOPE_NODES || !addString(key) || ++bytes > MAX_METADATA_BYTES)
+        return false;
+      if (!visit((entry as Record<string, unknown>)[key])) return false;
+    }
+    ancestors.delete(entry);
+    return true;
+  };
+  try {
+    return visit(value);
+  } catch {
+    return false;
+  }
+}
+
 function boundedId(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > MAX_ID_LENGTH || value.trim() === "") {
     return undefined;
@@ -135,6 +179,38 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
+    if (!result.failed && data.status !== "error" && data.status !== "needs_approval") {
+      const nested =
+        data.structured === undefined ? undefined : readResult(data.structured, budget);
+      const typed = nested?.data ?? data;
+      if (
+        !budget.exceeded &&
+        !nested?.failed &&
+        typed.status !== "error" &&
+        typed.status !== "needs_approval"
+      ) {
+        try {
+          const suggestions = typed.suggestions ?? data.suggestions;
+          if (
+            Array.isArray(suggestions) &&
+            suggestions.length <= 2 &&
+            boundedSuggestionMetadata(suggestions)
+          )
+            output.suggestions = suggestions.map((suggestion) =>
+              decodeActionSuggestion(suggestion),
+            );
+        } catch {
+          // Reject incomplete batches.
+        }
+        try {
+          const receipt = typed.receipt ?? data.receipt ?? typed;
+          if (boundedSuggestionMetadata(receipt))
+            output.receipt = decodeActionSuggestionReceipt(receipt);
+        } catch {
+          // Ignore invalid receipts.
+        }
+      }
+    }
     if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
@@ -190,7 +266,26 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
       }
     }
   }
-  const oversized = () => encoder.encode(JSON.stringify(output)).byteLength > MAX_METADATA_BYTES;
+  if (
+    !boundedSuggestionMetadata({
+      ...(output.suggestions === undefined ? {} : { suggestions: output.suggestions }),
+      ...(output.receipt === undefined ? {} : { receipt: output.receipt }),
+    })
+  ) {
+    delete output.suggestions;
+    delete output.receipt;
+  }
+  const oversized = () => {
+    try {
+      return encoder.encode(JSON.stringify(output)).byteLength > MAX_METADATA_BYTES;
+    } catch {
+      return true;
+    }
+  };
+  if (oversized()) {
+    delete output.suggestions;
+    delete output.receipt;
+  }
   if (oversized()) {
     delete output.threads;
     delete output.threadId;

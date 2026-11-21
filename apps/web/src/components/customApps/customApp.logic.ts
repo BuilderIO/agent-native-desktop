@@ -1,4 +1,11 @@
+import { isConnectedWorkspaceId, workspaceRpcAppId, type ShellAppEntry } from "@agent-native/shell";
 import type { CustomAppRecord } from "@t3tools/contracts";
+
+export function customAppRecordId(
+  entry: Pick<ShellAppEntry, "workspaceId" | "appId" | "catalogId">,
+): string | undefined {
+  return isConnectedWorkspaceId(entry.workspaceId) ? workspaceRpcAppId(entry) : entry.catalogId;
+}
 
 export function localPreviewAvailable(environmentUrl: string | null | undefined): boolean {
   if (!environmentUrl) return false;
