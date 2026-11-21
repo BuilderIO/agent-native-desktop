@@ -203,6 +203,11 @@ export class AgentNativeApps extends Context.Service<
      */
     readonly connectQuietly: (app: string) => Effect.Effect<AppConnectResult>;
     readonly find: (app: string) => AgentNativeAppEntry | undefined;
+    /**
+     * `find` for a pane open: also names Dispatch, which stays out of `list()` and `find()` because
+     * the agent never calls it, but whose /apps pane "show my apps" opens.
+     */
+    readonly findPane: (app: string) => AgentNativeAppEntry | undefined;
     readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
     /** Read an existing connection only; never start or wait for an approval flow. */
     readonly storedConnection: (
@@ -831,6 +836,13 @@ const make = Effect.gen(function* () {
     find: (app) => {
       const key = app.trim().toLowerCase();
       return entries.find((entry) => entry.app === key || entry.name.toLowerCase() === key);
+    },
+    findPane: (app) => {
+      const key = app.trim().toLowerCase();
+      return (
+        entries.find((entry) => entry.app === key || entry.name.toLowerCase() === key) ??
+        (key === dispatchEntry.app ? dispatchEntry : undefined)
+      );
     },
     isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
       return Option.isSome(yield* stored(entry));

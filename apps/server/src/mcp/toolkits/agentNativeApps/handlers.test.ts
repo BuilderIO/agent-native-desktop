@@ -36,6 +36,14 @@ const calendar = {
   profileId: "labs-calendar-2",
   mcpUrl: "https://labs.agent-native.com/calendar-2/mcp",
 };
+// Hidden from `list()` and `find()`: the agent never calls Dispatch, but its pane can be opened.
+const dispatchPane = {
+  app: "dispatch",
+  name: "Dispatch",
+  url: "https://labs.agent-native.com/dispatch",
+  profileId: "dispatch",
+  mcpUrl: "https://labs.agent-native.com/dispatch/mcp",
+};
 const invocation = (
   capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
   originApp?: string,
@@ -135,6 +143,9 @@ const run = <A, E>(
       Effect.sync(() => appsOverrides.onPaneContext?.(context)),
     list: appsOverrides.list ?? (() => [calendar]),
     find: (app) => (appsOverrides.list ?? (() => [calendar]))().find((entry) => entry.app === app),
+    findPane: (app) =>
+      (appsOverrides.list ?? (() => [calendar]))().find((entry) => entry.app === app) ??
+      (app.toLowerCase() === "dispatch" ? dispatchPane : undefined),
     isConnected: appsOverrides.isConnected ?? (() => Effect.succeed(true)),
     storedConnection: (entry) => {
       const reads = (connectionReads.get(entry.app) ?? 0) + 1;
@@ -268,6 +279,21 @@ describe("agent_native_app_open", () => {
         expect(text(result)).toContain("untrusted_app_content");
         expect(invocations).toHaveLength(1);
         expect(invocations[0]?.input).toMatchObject({ click: "Description", type: "Board prep" });
+      }),
+    ),
+  );
+
+  it.effect("opens the Dispatch apps pane for a show-my-apps ask (K-DISP-1-2)", () =>
+    run(["preview"], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", { app: "dispatch", path: "/apps" });
+        expect(result.isError).toBe(false);
+        expect(invocations).toHaveLength(1);
+        expect(invocations[0]?.input).toMatchObject({
+          app: "dispatch",
+          baseUrl: "https://labs.agent-native.com/dispatch",
+          path: "/apps",
+        });
       }),
     ),
   );

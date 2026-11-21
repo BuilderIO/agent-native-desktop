@@ -129,6 +129,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
       lastTools: () => undefined,
       list: () => [],
       find: () => undefined,
+      findPane: () => undefined,
       markRead: () => false,
       trackHeld: () => false,
     }),
