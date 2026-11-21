@@ -87,10 +87,14 @@ export function encodeAppProfileId(workspaceId: string, appId: string): string {
   return encoded;
 }
 
+export function isConnectedWorkspaceId(workspaceId: string): boolean {
+  return workspaceId.startsWith("ws-");
+}
+
 export function workspaceRpcAppId(entry: Pick<ShellAppEntry, "workspaceId" | "appId">): string {
-  return entry.workspaceId === LABS_WORKSPACE_ID
-    ? entry.appId
-    : `${entry.workspaceId}:${entry.appId}`;
+  return isConnectedWorkspaceId(entry.workspaceId)
+    ? `${entry.workspaceId}:${entry.appId}`
+    : entry.appId;
 }
 
 export function shellAppKey(entry: Pick<ShellAppEntry, "workspaceId" | "appId">): string {
