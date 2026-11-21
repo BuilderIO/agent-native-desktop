@@ -42,6 +42,16 @@ if (poses.some((pose) => !["closed", "half_open", "open", "portrait"].includes(p
 const expectedScreens = poses.length * 10;
 const results = [];
 let checkerError = false;
+let limitation;
+let nativeIdentity;
+let appLabels;
+const served = async () => {
+  const response = await fetch("https://labs.agent-native.com/_labs/live-apps.json", {
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw Error("Live manifest HTTP " + response.status);
+  return (await response.json()).apps;
+};
 async function device(...commands) {
   let response;
   try {
@@ -61,9 +71,22 @@ async function device(...commands) {
   return result.data;
 }
 const snapshot = () => device("snapshot", "--force-full");
+function nativeNodes(s) {
+  const byIndex = new Map(s.nodes.map((node) => [node.index, node]));
+  return s.nodes.filter((node) => {
+    for (
+      let parent = byIndex.get(node.parentIndex);
+      parent;
+      parent = byIndex.get(parent.parentIndex)
+    ) {
+      if (parent.type === "WebView") return false;
+    }
+    return true;
+  });
+}
 async function tap(label, tab = false) {
   const s = await snapshot();
-  const candidates = s.nodes.filter(
+  const candidates = nativeNodes(s).filter(
     (n) => n.label === label && n.type === "Button" && n.hittable !== false && n.rect,
   );
   // Tabs sit in the bottom row, or on the chat column's top rail beside a full-height app.
@@ -81,14 +104,32 @@ async function tap(label, tab = false) {
   );
 }
 async function grid() {
+  const start = await snapshot();
+  if (
+    start.nodes.some((node) => node.type === "WebView" && node.rect?.width > 100) &&
+    nativeNodes(start).some(
+      (node) => node.type === "Button" && node.label === "New chat" && node.hittable !== false,
+    )
+  ) {
+    await tap("New chat");
+  }
   // A tap that lands while a screen is still settling can be dropped; confirm the grid opened.
   for (let attempt = 0; attempt < 3; attempt++) {
     const s = await snapshot();
-    if (s.nodes.some((n) => n.label === "Open Mail" && n.hittable !== false)) return;
-    if (s.nodes.some((n) => n.label === "Back to apps")) await tap("Back to apps");
-    else await tap("Apps", true);
+    const nodes = nativeNodes(s);
+    if (nodes.some((n) => n.label === "Open Mail" && n.hittable !== false)) return;
+    const has = (label) =>
+      nodes.some((n) => n.type === "Button" && n.label === label && n.hittable !== false);
+    const next = ["All apps", "Show pinned apps", "Show all apps", "Back to apps", "Apps"].find(
+      has,
+    );
+    if (!next) throw Error("No native Apps navigation control");
+    await tap(next);
     await sleep(500);
+    const after = await snapshot();
+    if (nativeNodes(after).some((n) => n.label === "Open Mail" && n.hittable !== false)) return;
   }
+  throw Error("Apps grid did not open after three observed navigation steps");
 }
 const pageExpression = (baseUrl) => `(async()=>{
   const r=await fetch(${JSON.stringify(new URL(baseUrl).pathname + "/_agent-native/auth/session")});
@@ -115,9 +156,21 @@ async function capture(pose, screen, kind, page, issue) {
   const safeTop = await evaluate(`${metrics}.currentNativeLayoutMetrics()?.safeArea.top`).catch(
     () => undefined,
   );
-  const checks = hostedWorkspaceChecks(s, { kind, page, safeTop });
+  const checks = hostedWorkspaceChecks(s, { kind, page, safeTop, appLabels });
   if (issue) checks.push({ name: "native app navigation", pass: false, detail: issue });
-  const record = { pose, screen, viewport: s.viewport, safeTop, page, checks };
+  const record = {
+    pose,
+    screen,
+    checkedAt: new Date().toISOString(),
+    status: issue ? "COULD-NOT-RUN" : checks.some((c) => !c.pass) ? "FAIL" : "PASS",
+    viewport: s.viewport,
+    safeTop,
+    page,
+    hostedIdentityVerified: page?.identity === "qa-fleet@builder.io",
+    checks,
+    servedApps: await served(),
+    screenshot: NodePath.resolve(out, `${pose}-${screen}.png`),
+  };
   NodeFS.writeFileSync(
     NodePath.resolve(out, `${pose}-${screen}.json`),
     JSON.stringify({ ...record, nodes: s.nodes }, null, 2),
@@ -134,6 +187,7 @@ try {
     `(async()=>{const s=${module("src/features/agent-native-chat/session.ts")};const t=await s.readToken();if(!t)return null;const r=await fetch(s.AGENT_NATIVE_URL+'/_agent-native/auth/session',{headers:{Authorization:'Bearer '+t}});const j=await r.json();return r.ok?(j.email??j.user?.email):null;})()`,
   );
   if (identity !== "qa-fleet@builder.io") throw Error("QA native identity not verified");
+  nativeIdentity = identity;
   const catalog = await evaluate(
     `${module("src/features/workspace-apps/mobileApps.ts")}.phoneApps`,
   );
@@ -141,6 +195,7 @@ try {
     catalog.find((a) => a.app === id),
   );
   if (apps.some((a) => !a)) throw Error("Six-app catalog incomplete");
+  appLabels = apps.map((app) => "Open " + app.name);
   for (const pose of poses) {
     const fold = pose === "half_open" ? "half-open" : pose === "closed" ? "closed" : "open";
     try {
@@ -176,7 +231,12 @@ try {
       await grid();
       if (app === apps[0]) await capture(pose, "apps-before-mail", "grid");
       const s = await snapshot();
-      if (s.nodes.some((n) => n.type === "WebView")) {
+      if (
+        s.nodes.some((n) => n.type === "WebView") &&
+        !nativeNodes(s).some(
+          (n) => n.type === "Button" && n.label === "Open Mail" && n.hittable !== false,
+        )
+      ) {
         await capture(
           pose,
           app.app,
@@ -188,13 +248,15 @@ try {
       }
       await tap("Open " + app.name);
       let page;
+      let inspectorError;
       const deadline = Date.now() + 25000;
       do {
         try {
           page = await evaluate(
             `${surface}.getAppViewControls(${JSON.stringify(app.baseUrl)})?.guest.evaluate(${JSON.stringify(pageExpression(app.baseUrl))})`,
           );
-        } catch {
+        } catch (error) {
+          inspectorError = error.message;
           page = undefined;
         }
         if (page && page.identity !== "qa-fleet@builder.io")
@@ -217,26 +279,82 @@ try {
         );
       }
       if (!page) checkerError = true;
-      await capture(pose, app.app, "app", page);
+      await capture(
+        pose,
+        app.app,
+        "app",
+        page,
+        page ? undefined : (inspectorError ?? "Hosted inspector returned no page sample"),
+      );
       await grid();
       if (app === apps[0]) await capture(pose, "apps-after-mail", "grid");
     }
-    await tap("Chats", true);
-    await capture(pose, "chat", "chat");
-    await tap("Settings", true);
-    await capture(pose, "settings", "settings");
-    await tap("Apps", true);
+    for (const [screen, labels] of [
+      ["chat", ["New chat", "Chats"]],
+      ["settings", ["Settings"]],
+    ]) {
+      try {
+        const available = async () => {
+          const nodes = nativeNodes(await snapshot());
+          return labels.find((label) =>
+            nodes.some((n) => n.type === "Button" && n.label === label && n.hittable !== false),
+          );
+        };
+        let target = await available();
+        if (!target && screen === "settings") {
+          // The wide workspace rail belongs to an open app's split view.
+          await grid();
+          await tap(appLabels[0]);
+          target = await available();
+        }
+        if (!target) throw Error("No native navigation control: " + labels.join(" / "));
+        await tap(target, true);
+        await capture(pose, screen, screen);
+      } catch (error) {
+        checkerError = true;
+        console.error("CHECKER-ERROR: " + pose + "/" + screen + ": " + error.message);
+        await capture(pose, screen, screen, undefined, error.message);
+      }
+    }
   }
 } catch (error) {
   checkerError = true;
+  limitation = error.message;
   console.error("CHECKER-ERROR: " + error.message);
 } finally {
+  const screens = [
+    "apps-before-mail",
+    "mail",
+    "calendar",
+    "meeting-notes",
+    "slides",
+    "analytics",
+    "content",
+    "apps-after-mail",
+    "chat",
+    "settings",
+  ];
+  for (const pose of poses)
+    for (const screen of screens) {
+      if (!results.some((r) => r.pose === pose && r.screen === screen))
+        results.push({
+          pose,
+          screen,
+          status: "COULD-NOT-RUN",
+          cause: limitation ?? "Collection ended before the cell executed",
+          checks: [],
+          screenshot: null,
+        });
+    }
   const failed = results.filter((r) => r.checks.some((c) => !c.pass));
   NodeFS.writeFileSync(
     NodePath.resolve(out, "result.json"),
     JSON.stringify(
       {
         account: "qa-fleet@builder.io",
+        checkedAt: new Date().toISOString(),
+        nativeIdentity,
+        limitation,
         checkerError,
         failed: failed.length,
         expectedScreens,
