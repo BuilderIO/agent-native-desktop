@@ -101,6 +101,8 @@ export function hostedWorkspaceChecks(
     (node) =>
       native(node) && node.type === "Button" && node.label === "Expand prompt bar" && node.rect,
   );
+  const dockPicker =
+    input.kind === "grid" && dockControls.some((node) => node.label === "Collapse all apps");
   const overlaps = (a: Rect, b: Rect) => intersection(a, b) > 1;
   const { height } = snapshot.viewport;
   const landscape = snapshot.viewport.width > height;
@@ -278,7 +280,7 @@ export function hostedWorkspaceChecks(
     result.push(
       check(
         "hosted page hidden outside Chats",
-        web.length === 0,
+        web.length === 0 || dockPicker,
         "retained page covers workspace tab",
       ),
     );

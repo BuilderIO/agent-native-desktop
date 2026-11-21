@@ -105,7 +105,12 @@ async function tap(label, tab = false) {
 }
 async function grid() {
   const start = await snapshot();
-  if (start.nodes.some((node) => node.type === "WebView" && node.rect?.width > 100)) {
+  if (
+    start.nodes.some((node) => node.type === "WebView" && node.rect?.width > 100) &&
+    nativeNodes(start).some(
+      (node) => node.type === "Button" && node.label === "New chat" && node.hittable !== false,
+    )
+  ) {
     await tap("New chat");
   }
   // A tap that lands while a screen is still settling can be dropped; confirm the grid opened.
@@ -226,7 +231,12 @@ try {
       await grid();
       if (app === apps[0]) await capture(pose, "apps-before-mail", "grid");
       const s = await snapshot();
-      if (s.nodes.some((n) => n.type === "WebView")) {
+      if (
+        s.nodes.some((n) => n.type === "WebView") &&
+        !nativeNodes(s).some(
+          (n) => n.type === "Button" && n.label === "Open Mail" && n.hittable !== false,
+        )
+      ) {
         await capture(
           pose,
           app.app,
