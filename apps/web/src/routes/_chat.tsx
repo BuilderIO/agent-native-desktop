@@ -41,6 +41,9 @@ import {
   WorkspaceAppLauncherProvider,
   type WorkspaceAppLauncher,
 } from "../components/chat/workspaceAppLauncher";
+import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
+import { previewEnvironment } from "../state/preview";
+import { useAtomCommand } from "../state/use-atom-command";
 import { useStableCallback } from "../hooks/useStableCallback";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
@@ -236,7 +239,23 @@ function ChatRouteLayout() {
       }),
     [modalOpen, navigate, shownTarget],
   );
+  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry) => {
+    if (
+      shownTarget?.kind === "server" &&
+      (!window.desktopBridge || shownTarget.threadRef.environmentId !== primaryEnvironmentId)
+    ) {
+      void addWorkspaceAppSurface({
+        threadRef: shownTarget.threadRef,
+        app: entry,
+        openPreview,
+      }).catch((error: unknown) =>
+        reportWorkspaceAppError(
+          error instanceof Error ? error.message : "Could not open the workspace app.",
+        ),
+      );
+      return;
+    }
     const open =
       shownTarget && effectiveWorkspaceAppMode() !== "fullPage"
         ? showWorkspaceAppBesideChat(entry)
@@ -385,7 +404,10 @@ function handleThreadRouteSelection(
     modalPage,
     threadRef: target?.kind === "server" ? target.threadRef : null,
   });
-  if (modalPage) return;
+  if (modalPage) {
+    cancelWorkspaceAppRouting();
+    return;
+  }
   const key = target ? (threadAppKeyForRoute(target) ?? threadRouteTargetKey(target)) : null;
   if (selectedThreadRouteKey === key) return;
   selectedThreadRouteKey = key;

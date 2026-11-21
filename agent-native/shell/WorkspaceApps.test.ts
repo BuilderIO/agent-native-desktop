@@ -1366,6 +1366,31 @@ it("starts the hosted route without waiting, then opens or switches the pane fro
   expect(app.useWorkspaceApp()?.appId).toBe("mail");
 });
 
+it("cancels a committed route that is still waiting to switch panes", async () => {
+  let finishClose!: (allowed: boolean) => void;
+  const app = await setup(undefined, undefined, {
+    closeWorkspaceApps: () =>
+      new Promise<boolean>((resolve) => {
+        finishClose = resolve;
+      }),
+  });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("delayed-commit");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  await app.openWorkspaceApp(app.entries[0]!, "panel");
+  const original = app.useWorkspaceApp()?.appId;
+
+  const route = app.beginWorkspaceAppRouting("open Calendar", environmentId, {
+    call: async () => ({ status: "ok", app: "calendar" }),
+  });
+  await vi.waitFor(() => expect(finishClose).toBeTypeOf("function"));
+  app.cancelWorkspaceAppRouting();
+  finishClose(true);
+  expect((await route!.settled).disposition).toEqual({ kind: "skipped", reason: "open_failed" });
+  expect(app.useWorkspaceApp()?.appId).toBe(original);
+});
+
 it("retires the keyword pre-open when its flag is off", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const { EnvironmentId } = await import("@t3tools/contracts");

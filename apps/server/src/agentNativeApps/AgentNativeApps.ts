@@ -210,7 +210,7 @@ export class AgentNativeApps extends Context.Service<
     readonly rememberThreadPane: (
       threadId: string,
       pane: ThreadPane | null,
-    ) => ThreadPane | null | undefined;
+    ) => Effect.Effect<ThreadPane | null | undefined>;
     readonly runtimeContext: (scope: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     /** Adopts the installed-app list the desktop read from Dispatch; an unusable list keeps the last one. */
@@ -821,16 +821,18 @@ const make = Effect.gen(function* () {
   };
   const threadPanes = new Map<string, ThreadPane | null>();
   return AgentNativeApps.of({
-    rememberThreadPane: (threadId, pane) => {
-      if (pane && !entries.some((entry) => entry.app === pane.appId)) return undefined;
-      const previous = threadPanes.get(threadId);
-      if (previous !== undefined && canonicalJson(previous) === canonicalJson(pane))
-        return undefined;
-      threadPanes.delete(threadId);
-      threadPanes.set(threadId, pane);
-      if (threadPanes.size > 200) threadPanes.delete(threadPanes.keys().next().value!);
-      return pane;
-    },
+    rememberThreadPane: Effect.fn("AgentNativeApps.rememberThreadPane")((threadId, pane) =>
+      Effect.sync(() => {
+        if (pane && !entries.some((entry) => entry.app === pane.appId)) return undefined;
+        const previous = threadPanes.get(threadId);
+        if (previous !== undefined && canonicalJson(previous) === canonicalJson(pane))
+          return undefined;
+        threadPanes.delete(threadId);
+        threadPanes.set(threadId, pane);
+        if (threadPanes.size > 200) threadPanes.delete(threadPanes.keys().next().value!);
+        return pane;
+      }),
+    ),
     rememberPaneContext: Effect.fn("AgentNativeApps.rememberPaneContext")(
       function (entry, context) {
         return Effect.sync(() => {

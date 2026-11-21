@@ -651,11 +651,13 @@ export function applyWorkspaceAppLayout(
 export async function openWorkspaceApp(
   entry: ShellAppEntry,
   mode?: WorkspaceAppMode,
-  options?: { persist?: boolean },
+  options?: { persist?: boolean; canCommit?: () => boolean },
 ): Promise<WorkspaceAppSelectionReceipt | null> {
   // An app shortcut or an app-pane switch must not change whether the chat is open, so the sticky
   // layout wins unless the caller names one explicitly.
   mode ??= appMode;
+  const canCommit = () => options?.canCommit?.() !== false;
+  if (!canCommit()) return null;
   pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
@@ -667,10 +669,10 @@ export async function openWorkspaceApp(
     const key = shellAppKey(validated);
     const pending = retiringApps.get(key);
     if (pending) await pending;
-    if (request !== selectionRequest) return null;
+    if (request !== selectionRequest || !canCommit()) return null;
     const previous = cachedApps.find((app) => shellAppKey(app.entry) === key);
     if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
-      if (!(await retireApp(previous)) || request !== selectionRequest) {
+      if (!(await retireApp(previous)) || request !== selectionRequest || !canCommit()) {
         setCacheError(
           "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
         );
@@ -687,7 +689,8 @@ export async function openWorkspaceApp(
     }
     const protectedKeys = new Set([key]);
     if (selected) protectedKeys.add(shellAppKey(selected));
-    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return null;
+    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest || !canCommit())
+      return null;
     cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock).map((app) =>
       shellAppKey(app.entry) === key && cacheEnvironment !== null
         ? { ...app, environmentId: cacheEnvironment }
@@ -700,7 +703,7 @@ export async function openWorkspaceApp(
   }
   const request = nextSelectionRequest();
   if (selected && shellAppKey(selected) !== shellAppKey(validated)) {
-    if (!(await allowLegacyAppClose()) || request !== selectionRequest) return null;
+    if (!(await allowLegacyAppClose()) || request !== selectionRequest || !canCommit()) return null;
   }
   applyWorkspaceAppLayout(mode, options);
   rememberRecentWorkspaceApp(validated);
@@ -1353,7 +1356,11 @@ export function beginWorkspaceAppRouting(
       const url = path === undefined ? undefined : resolveWorkspaceAppPath(entry.url, path);
       if (app === openApp && !path) return true;
       try {
-        const shown = await showWorkspaceAppBesideChat(entry, url);
+        const shown = await showWorkspaceAppBesideChat(
+          entry,
+          url,
+          () => generation === appRouteGeneration && cacheEnvironment === environmentId,
+        );
         const search = legacy?.search;
         if (shown && search)
           await readWorkspaceAppPane({
@@ -1383,6 +1390,7 @@ export function cancelWorkspaceAppRouting(): void {
 export async function showWorkspaceAppBesideChat(
   requested: ShellAppEntry,
   requestedUrl?: string,
+  canCommit?: () => boolean,
 ): Promise<boolean> {
   if (selected && effectiveWorkspaceAppMode() === "fullPage") return false;
   // A saved page may predate a switch between the prod and custom deployments.
@@ -1424,7 +1432,7 @@ export async function showWorkspaceAppBesideChat(
   };
   // A cold guest starts at the requested view, avoiding a base-page load and its provider reads.
   if (target && !guestFor(entry)) initialAppUrls.set(key, target);
-  const receipt = await openWorkspaceApp(entry, "panel");
+  const receipt = await openWorkspaceApp(entry, "panel", canCommit ? { canCommit } : undefined);
   if (!receipt || receipt.generation !== selectionRequest) {
     if (initialAppUrls.get(key) === target) initialAppUrls.delete(key);
     finishNavigation();
@@ -1439,7 +1447,11 @@ export async function showWorkspaceAppBesideChat(
   }
   const navigate = async (): Promise<boolean> => {
     await workspaceAppCapabilitySettled(guest, 4000);
-    if (receipt.generation !== selectionRequest || navigationRequest !== appNavigationRequest)
+    if (
+      receipt.generation !== selectionRequest ||
+      navigationRequest !== appNavigationRequest ||
+      canCommit?.() === false
+    )
       return false;
     try {
       let current: string | undefined;

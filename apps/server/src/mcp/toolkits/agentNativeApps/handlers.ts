@@ -63,7 +63,9 @@ const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(func
   if (Option.isNone(context)) return undefined;
   const { view, tabId } = context.value;
   const delta =
-    view === undefined ? undefined : apps.rememberThreadPane(invocation.thread.threadId, view);
+    view === undefined
+      ? undefined
+      : yield* apps.rememberThreadPane(invocation.thread.threadId, view);
   return { tabId, delta, view };
 });
 
