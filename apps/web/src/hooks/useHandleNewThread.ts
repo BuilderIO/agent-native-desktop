@@ -39,6 +39,7 @@ import {
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
+import { rememberAppChatForRoute } from "../appChatStore";
 import { revealChatPaneForNewThread, revealPlainChat } from "../lib/revealChatPane";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
@@ -91,10 +92,15 @@ export type NewThreadHandler = ReturnType<typeof createNewThreadHandler>;
 export function createNewThreadHandler(router: AnyRouter) {
   const create = createRawNewThreadHandler(router);
   return async (...args: Parameters<typeof create>) => {
-    if (args[1]?.fresh) revealPlainChat();
+    const options = args[1];
+    const plainChat = options?.fresh && !options.originApp;
+    if (plainChat) revealPlainChat();
     const created = await create(...args);
     if (created) {
-      if (args[1]?.fresh) revealPlainChat();
+      if (options?.fresh && options.originApp) {
+        rememberAppChatForRoute(options.originApp, { kind: "draft", draftId: created.draftId });
+      }
+      if (plainChat) revealPlainChat();
       else revealChatPaneForNewThread();
     }
     return created;
@@ -115,7 +121,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       replace?: boolean;
-      /** Start a clean full-width chat immediately, leaving existing drafts intact. */
+      /** Start a new draft immediately, leaving existing drafts intact. */
       fresh?: boolean;
       /** The workspace app this thread is started beside (Steve 11/4 per-app chats). */
       originApp?: string | null;
@@ -125,11 +131,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     // Per-app chats: the caller passes the app the user has open, so this hook stays shell-free.
     const originApp = options?.originApp ?? null;
-    const originOption = options?.fresh
-      ? { originApp: null }
-      : originApp === null
-        ? {}
-        : { originApp };
+    const originOption = originApp !== null || options?.fresh ? { originApp } : {};
     const projects = readProjects();
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.

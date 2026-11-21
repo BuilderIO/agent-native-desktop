@@ -1,6 +1,6 @@
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { reloadWorkspaceApp } from "@agent-native/shell";
+import { reloadWorkspaceApp, selectedWorkspaceAppKey } from "@agent-native/shell";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
@@ -109,10 +109,13 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
 
   const startNewChat = () => {
     dispatchCommandPalette({ _tag: "SetOpen", open: false });
-    void startNewChatFromContext(readThreadContext(), async () => {
-      revealPlainChat();
+    const originApp = selectedWorkspaceAppKey();
+    void startNewChatFromContext({ ...readThreadContext(), originApp }, async () => {
+      if (!originApp) revealPlainChat();
       const environmentId = scratch.scratchEnvironmentId(null);
-      if (environmentId !== null) await scratch.startScratchThread(environmentId, { fresh: true });
+      if (environmentId !== null) {
+        await scratch.startScratchThread(environmentId, { fresh: true, originApp });
+      }
     });
   };
 

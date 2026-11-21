@@ -251,6 +251,7 @@ vi.mock("../uiStateStore", () => ({
   useUiStateStore: () => [],
 }));
 const revealChatPaneForNewThread = vi.hoisted(() => vi.fn());
+vi.mock("../appChatStore", () => ({ rememberAppChatForRoute: vi.fn() }));
 vi.mock("../lib/revealChatPane", () => ({ revealChatPaneForNewThread, revealPlainChat: vi.fn() }));
 vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
