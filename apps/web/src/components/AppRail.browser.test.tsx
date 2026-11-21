@@ -8,7 +8,11 @@ const { WorkspaceAppRail } = await import("@agent-native/shell");
 it("keeps the app icons at the bottom of the collapsed rail", async () => {
   await using screen = await render(
     <div style={{ height: "600px" }}>
-      <WorkspaceAppRail onExpand={() => {}} renderTooltip={(_label, control) => control} />
+      <WorkspaceAppRail
+        onExpand={() => {}}
+        onOpen={() => {}}
+        renderTooltip={(_label, control) => control}
+      />
     </div>,
   );
   const rail = screen.container.querySelector<HTMLElement>('[data-slot="collapsed-app-rail"]')!;
@@ -32,7 +36,11 @@ it("keeps the app icons at the bottom of the collapsed rail", async () => {
 it("keeps the expand control at the top", async () => {
   await using screen = await render(
     <div style={{ height: "600px" }}>
-      <WorkspaceAppRail onExpand={() => {}} renderTooltip={(_label, control) => control} />
+      <WorkspaceAppRail
+        onExpand={() => {}}
+        onOpen={() => {}}
+        renderTooltip={(_label, control) => control}
+      />
     </div>,
   );
   const rail = screen.container.querySelector<HTMLElement>('[data-slot="collapsed-app-rail"]')!;
