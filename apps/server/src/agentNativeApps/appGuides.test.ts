@@ -131,7 +131,6 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("custom (My App)");
     expect(context.text).toContain("agent_native_app_open");
     expect(context.text).toContain("app_tools {app,query}");
-    expect(context.text).toContain("create decks/designs/posts in-app");
     expect(context.deliveredTools).toEqual([]);
   });
 

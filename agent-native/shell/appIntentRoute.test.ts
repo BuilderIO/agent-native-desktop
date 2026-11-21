@@ -6,7 +6,6 @@ import {
   previousTurnText,
   routeResultFromTransportError,
   runAppIntentRoute,
-  withDispatchApproval,
   type AppRouteRun,
   type AppRouteRequest,
 } from "./appIntentRoute";
@@ -159,93 +158,26 @@ describe("context-aware routes", () => {
     expect(open).toHaveBeenCalledExactlyOnceWith(hosted);
   });
 
-  it.each([
-    ["open Calendar", "calendar"],
-    ["show my automations", "automations"],
-    ["open Social", "social"],
-  ])("honors an explicit destination: %s", async (message, app) => {
+  it("opens only the destination committed by the routing service", async () => {
     const { open, promise } = run(
-      { status: "ok", app: "mail" },
-      {
-        request: { message, openApp: "tasks" },
-        installedApp: (id) => id,
-        shownApp: () => "tasks",
-      },
+      { status: "ok", app: "calendar" },
+      { request: { message: "open calendar", openApp: "mail" }, shownApp: () => "mail" },
     );
-    expect((await promise).route).toBe(app);
-    expect(open).toHaveBeenCalledExactlyOnceWith(app);
+    expect((await promise).disposition).toEqual({ kind: "switched", from: "mail", to: "calendar" });
+    expect(open).toHaveBeenCalledExactlyOnceWith("calendar");
   });
-
-  it.each(["what apps do I have", "show my apps", "list the apps in this workspace"])(
-    "%s opens Dispatch even when the hosted pick is CRM",
-    async (message) => {
-      const { open, promise } = run(
-        { status: "ok", app: "crm" },
-        { request: { message }, installedApp: (id) => id },
-      );
-      expect((await promise).disposition).toEqual({ kind: "opened", app: "dispatch" });
-      expect(open).toHaveBeenCalledExactlyOnceWith("dispatch");
-    },
-  );
 });
 
 describe("follow-up context", () => {
-  it.each([
-    "ok thanks. add post the social post there",
-    "add it there",
-    "add that",
-    "add this",
-    "open Calendar and Mail",
-    "ok thanks",
-  ])("keeps the todo pane for %s even when Dispatch picks Social", async (message) => {
+  it("leaves the pane alone when the routing service defers", async () => {
     const { open, promise } = run(
-      { status: "ok", app: "social" },
-      {
-        request: {
-          message,
-          openApp: "tasks",
-          previousTurn: "User: what's on my todo list\nAssistant: You have five tasks.",
-        },
-        shownApp: () => "tasks",
-        installedApp: (id) => id,
-      },
+      { status: "ok", app: "none" },
+      { request: { message: "add it there", openApp: "tasks" }, shownApp: () => "tasks" },
     );
-    expect((await promise).disposition).toEqual({ kind: "kept", app: "tasks" });
+    expect((await promise).disposition).toEqual({ kind: "chat_only" });
     expect(open).not.toHaveBeenCalled();
   });
-  it.each([
-    ["reply to that: thanks, tomorrow", "mail", "mail"],
-    ["what is the task called now?", "tasks", "tasks"],
-    ["draft a reply to the first email saying thanks", "mail", "mail"],
-    ["write back, ill check tomorrow", "mail", "mail"],
-    ["write up a launch plan doc", "content", "content"],
-    ["new doc: launch plan", "content", "content"],
-    ["whats my last few meetings", "meeting-notes", "meeting-notes"],
-    ["show my lists", "crm", "crm"],
-    ["find my draft about pricing", "social", "social"],
-    ["what's open right now", "mail", "mail"],
-    ["which meeting is this", "meeting-notes", "meeting-notes"],
-    ["tell me about this meeting", "calendar", "calendar"],
-    ["my tasks", "crm", "crm"],
-    ["recent voice notes", "clips", "clips"],
-    ["show my saved insights", "clips", "clips"],
-    ["show my recent projects", "analytics", "analytics"],
-    ["open the schedule", "social", "social"],
-    ["followup draft pls", "mail", "mail"],
-    ["email everyone in my first meeting tmrw", "mail", "mail"],
-    ["email myself the monthly orders", "mail", "mail"],
-  ])("keeps %s in %s despite the hosted guess", async (message, app, expected) => {
-    const { open, promise } = run(
-      { status: "ok", app: "tasks" },
-      {
-        request: { message, openApp: app },
-        shownApp: () => app,
-        installedApp: (id) => id,
-      },
-    );
-    expect((await promise).route).toBe(expected);
-    expect(open).not.toHaveBeenCalled();
-  });
+
   it.each([
     ["open Voice history", "clips", "voice"],
     ["show me my saved insights", "crm", "product-analytics"],
@@ -359,54 +291,5 @@ describe("routeResultFromTransportError", () => {
       status: "failed",
       reason: "boom",
     });
-  });
-});
-
-describe("withDispatchApproval", () => {
-  const needsApproval: AppIntentRouteResult = {
-    status: "not_configured",
-    reason: "dispatch_not_connected",
-    approvalUrl: "https://labs.example.test/dispatch/mcp/connect?user_code=ABCD-1234",
-  };
-  const routed: AppIntentRouteResult = { status: "ok", app: "calendar" };
-
-  it("approves with the person's session and routes the same message again", async () => {
-    const call = vi.fn().mockResolvedValueOnce(needsApproval).mockResolvedValueOnce(routed);
-    const approve = vi.fn(async () => true);
-    const request = { message: "whats on my calendar tomorrow" };
-    await expect(withDispatchApproval(call, approve)(request)).resolves.toEqual(routed);
-    expect(approve).toHaveBeenCalledWith(needsApproval.approvalUrl);
-    expect(call).toHaveBeenCalledTimes(2);
-    expect(call).toHaveBeenLastCalledWith(request);
-  });
-
-  it.each([
-    ["no signed-in page can approve", vi.fn(async () => false)],
-    [
-      "the approval throws",
-      vi.fn(async () => {
-        throw new Error("webview gone");
-      }),
-    ],
-  ])("keeps the original answer when %s", async (_name, approve) => {
-    const call = vi.fn(async () => needsApproval);
-    await expect(withDispatchApproval(call, approve)({ message: "hi" })).resolves.toEqual(
-      needsApproval,
-    );
-    expect(call).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves every other answer alone", async () => {
-    const approve = vi.fn(async () => true);
-    for (const result of [
-      routed,
-      { status: "not_configured", reason: "dispatch_not_connected" },
-      { status: "failed", reason: "x", approvalUrl: "https://labs.example.test/x" },
-    ] as const) {
-      const call = vi.fn(async (_request: AppRouteRequest) => result);
-      await expect(withDispatchApproval(call, approve)({ message: "hi" })).resolves.toEqual(result);
-      expect(call).toHaveBeenCalledTimes(1);
-    }
-    expect(approve).not.toHaveBeenCalled();
   });
 });

@@ -649,6 +649,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
                   markRead: () => true,
                   trackHeld: () => false,
                   lastTools: () => undefined,
+                  manifest: () => Effect.undefined,
                   describe: () =>
                     Effect.succeed({
                       instructions: "",

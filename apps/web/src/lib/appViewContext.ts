@@ -1,7 +1,7 @@
 import {
   effectiveWorkspaceAppMode,
   peekWorkspaceAppView,
-  readWorkspaceAppView,
+  workspaceRpcAppId,
   type ShellAppEntry,
   type WorkspaceAppView,
 } from "@agent-native/shell";
@@ -38,13 +38,13 @@ export interface AppViewContext {
 }
 
 /** Null unless an app is showing beside the chat and its last read still belongs to that app. */
-export async function appViewContextForSend(
+export function appViewContextForSend(
   prompt: string,
   openingView?: WorkspaceAppView | null,
   scope = "composer",
-): Promise<AppViewContext | null> {
+): AppViewContext | null {
   if (effectiveWorkspaceAppMode() !== "panel") return null;
-  const view = (await readWorkspaceAppView()) ?? openingView ?? peekWorkspaceAppView();
+  const view = peekWorkspaceAppView() ?? openingView;
   if (!view) return null;
   const state = view.liveState;
   const key = `${scope}:${view.appKey}`;
@@ -75,6 +75,7 @@ export async function appViewContextForSend(
         url: view.url,
         title: view.title,
         selection: view.selection,
+        ...(view.tabId ? { tabId: view.tabId } : {}),
         note: APP_VIEW_NOTE,
         ...(changed
           ? {
@@ -105,7 +106,9 @@ export function resolveAppViewChipTarget(
       : {};
   const appId = typeof payload.appId === "string" ? payload.appId : undefined;
   const entry =
-    (appId === undefined ? undefined : entries.find((candidate) => candidate.appId === appId)) ??
+    (appId === undefined
+      ? undefined
+      : entries.find((candidate) => workspaceRpcAppId(candidate) === appId)) ??
     entries.find((candidate) => candidate.displayName === label);
   if (!entry) return null;
   return { entry, url: typeof payload.url === "string" ? payload.url : undefined };

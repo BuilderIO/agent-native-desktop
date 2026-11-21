@@ -6,7 +6,7 @@ import { appViewContextForSend, resolveAppViewChipTarget } from "./appViewContex
 vi.mock("@agent-native/shell", async (original) => ({
   ...(await original<typeof import("@agent-native/shell")>()),
   effectiveWorkspaceAppMode: () => "panel",
-  readWorkspaceAppView: vi.fn(),
+  peekWorkspaceAppView: vi.fn(),
 }));
 
 it("attaches current hand edits to the next turn, only when changed and within a byte budget", async () => {
@@ -19,19 +19,21 @@ it("attaches current hand edits to the next turn, only when changed and within a
     title: "Task",
     selection: "",
     liveState: "Issue title: Review tonight",
+    tabId: "tasks-guest-tab",
   };
-  vi.mocked(shell.readWorkspaceAppView).mockResolvedValue(view);
-  const first = await appViewContextForSend("what's the task called now?", null, "test-thread");
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(view);
+  const first = appViewContextForSend("what's the task called now?", null, "test-thread");
   expect(first?.record.payload).toMatchObject({
     livePaneState: expect.stringContaining("Review tonight"),
+    tabId: "tasks-guest-tab",
   });
   const same = await appViewContextForSend("and now?", null, "test-thread");
   expect(same?.record.payload).not.toHaveProperty("livePaneState");
-  vi.mocked(shell.readWorkspaceAppView).mockResolvedValue({ ...view, revision: 1 });
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({ ...view, title: "New title" });
   expect(
     (await appViewContextForSend("now?", null, "test-thread"))?.record.payload,
   ).not.toHaveProperty("livePaneState");
-  vi.mocked(shell.readWorkspaceAppView).mockResolvedValue({
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
     ...view,
     liveState: "Issue title: Hand edited again " + "界".repeat(8000),
   });
@@ -42,7 +44,7 @@ it("attaches current hand edits to the next turn, only when changed and within a
   expect(
     (await appViewContextForSend("now?", null, "another-thread"))?.record.payload,
   ).toHaveProperty("livePaneState");
-  vi.mocked(shell.readWorkspaceAppView).mockResolvedValue(null);
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
   expect(await appViewContextForSend("now?", null, "test-thread")).toBeNull();
 });
 
