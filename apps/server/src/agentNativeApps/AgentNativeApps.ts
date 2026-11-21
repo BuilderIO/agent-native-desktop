@@ -4,6 +4,7 @@ import {
   type WorkspaceAppPaneContext,
 } from "@t3tools/contracts";
 import {
+  BUILDER_WORKSPACE,
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
@@ -293,7 +294,10 @@ const make = Effect.gen(function* () {
   );
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
     resolveWorkspaceApps(
-      workspaces.map((workspace) => filterLabsWorkspace(workspace, showLabsApps)),
+      [
+        ...workspaces.map((workspace) => filterLabsWorkspace(workspace, showLabsApps)),
+        BUILDER_WORKSPACE,
+      ],
       DESKTOP_ORIGIN_ALLOWLIST,
     ).entries.map((entry): AgentNativeAppEntry => {
       const url = overrides.get(entry.appId) ?? entry.url;
