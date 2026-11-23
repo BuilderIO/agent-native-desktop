@@ -29,11 +29,12 @@ function project(id: string): Project {
 
 describe("new thread commands", () => {
   it.each([
-    { mode: "normal", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 1, command: "chat.new", picker: false },
-    { mode: "boring", count: 2, command: "chat.newLocal", picker: false },
-  ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
+    // chat.new always starts a plain chat; the fork has no project picker for it.
+    { mode: "normal", count: 2, command: "chat.new" },
+    { mode: "boring", count: 2, command: "chat.new" },
+    { mode: "boring", count: 1, command: "chat.newLocal" },
+    { mode: "boring", count: 2, command: "chat.newLocal" },
+  ] as const)("$mode sidebar, $count projects, $command", (scenario) => {
     using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
       ...DEFAULT_CLIENT_SETTINGS,
       boringSidebarEnabled: scenario.mode === "boring",
@@ -47,11 +48,16 @@ describe("new thread commands", () => {
     using storedProject = vi.spyOn(storage, "getLocalStorageItem").mockReturnValue("local:active");
     using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
     using startLocal = vi.spyOn(threadActions, "startNewThreadFromContext").mockResolvedValue(true);
+    using startChat = vi
+      .spyOn(threadActions, "startNewChatFromContext")
+      .mockResolvedValue(undefined);
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
     const router = { state: { matches: [] } } as unknown as AnyRouter;
     using stack = new DisposableStack();
     stack.defer(installChatRouteCommands(router));
-    const commands = register.mock.calls[0]![0];
+    const commands = register.mock.calls
+      .map((call) => call[0])
+      .find((registered) => scenario.command in registered)!;
     const event = {
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),
@@ -60,11 +66,12 @@ describe("new thread commands", () => {
     storedProject.mockReturnValue("local:idle");
     commands[scenario.command]!(event);
 
-    if (scenario.picker) {
-      expect(openPicker).toHaveBeenCalledWith({ open: "new-thread-in" });
+    expect(openPicker).not.toHaveBeenCalled();
+    if (scenario.command === "chat.new") {
+      expect(startChat).toHaveBeenCalledOnce();
       expect(startLocal).not.toHaveBeenCalled();
     } else {
-      expect(openPicker).not.toHaveBeenCalled();
+      expect(startChat).not.toHaveBeenCalled();
       expect(startLocal).toHaveBeenCalledOnce();
       expect(startLocal.mock.calls[0]![0].defaultProjectRef).toEqual({
         environmentId: "local",

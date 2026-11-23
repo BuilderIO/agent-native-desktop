@@ -1279,7 +1279,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 
     const appApprovals =
       input.appActionApprovals === true ? yield* threadManagement.appActionApprovals : undefined;
+    console.error("DBGW c");
     const approvalChanges = appApprovals === undefined ? undefined : yield* appApprovals.subscribe;
+    console.error("DBGW d");
     const approvalRefreshes =
       approvalChanges === undefined
         ? Stream.empty
@@ -1384,12 +1386,16 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
                 enrichment: Stream.merge(enrichmentRefreshes, approvalRefreshes),
               });
             });
+      console.error("DBGW e");
       const highWater = yield* applicationEvents.latestApplicationSequence;
+      console.error("DBGW hw", highWater);
       if (!(yield* canResumeShellFrom(applicationEvents, input.afterSequence, highWater))) {
         return yield* fromSnapshot;
       }
 
+      console.error("DBGW f");
       subagentThreadIds = new Set(yield* threadManagement.listActiveSubagentThreadIds());
+      console.error("DBGW g");
 
       const loaded = yield* loadProjectMetadataSnapshot(highWater);
       // Read before replying: the range is budgeted above, and a prune pass during the read
@@ -1410,6 +1416,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       ) {
         return yield* fromSnapshot;
       }
+      console.error("DBGW replayed", replayed.length);
       const replay = toShellStream(Stream.fromIterable(replayed));
       return composeShellStreamWithEnrichment({
         initial: initialEnrichmentItems({
