@@ -1542,4 +1542,37 @@ describe("FleetBoardBridge", () => {
       }).pipe(Effect.provide(server.layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("two processes joining at once leave one consistent board and token", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-parallel-join-" });
+      const first = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      const second = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      const join = (layer: typeof first.layer, boardUrl: string, token: string) =>
+        Effect.gen(function* () {
+          const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+          return yield* bridge.connect({ boardUrl, token }).pipe(Effect.exit);
+        }).pipe(Effect.provide(layer));
+      yield* Effect.all(
+        [
+          join(first.layer, "http://127.0.0.1:4800", "tok_first"),
+          join(second.layer, "http://127.0.0.1:4801", "tok_second"),
+        ],
+        { concurrency: "unbounded" },
+      );
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        const status = yield* bridge.getStatus;
+        // Whichever join won, its board and token are stored together.
+        expect(["http://127.0.0.1:4800", "http://127.0.0.1:4801"]).toContain(status.boardUrl);
+        expect(status.hasToken).toBe(true);
+        yield* bridge.sendHeartbeat();
+        const sent = first.requests.at(-1)!;
+        expect(sent.authHeader).toBe(
+          status.boardUrl === "http://127.0.0.1:4800" ? "Bearer tok_first" : "Bearer tok_second",
+        );
+      }).pipe(Effect.provide(first.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

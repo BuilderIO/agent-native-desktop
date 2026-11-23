@@ -29,6 +29,7 @@ import {
   planFleetBoardSteerDelivery,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
+import { lock as lockFile } from "proper-lockfile";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
@@ -598,6 +599,37 @@ const make = Effect.gen(function* () {
   // A poll reads one board's mentions and acks them on that board, so a board switch waits for it.
   const connectionLock = yield* Semaphore.make(1);
   const loadLock = yield* Semaphore.make(1);
+  // The CLI joins and leaves from its own process, so storage reads and writes also take a lock
+  // file both processes honour; the semaphore only orders this process's own fibers.
+  const storageLock = <A, E, R>(task: Effect.Effect<A, E, R>) =>
+    loadLock.withPermit(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* fileSystem
+            .makeDirectory(serverConfig.stateDir, { recursive: true })
+            .pipe(Effect.ignore);
+          yield* Effect.acquireRelease(
+            Effect.tryPromise({
+              try: () =>
+                lockFile(path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME), {
+                  realpath: false,
+                  stale: 30_000,
+                  update: 5_000,
+                  retries: { retries: 100, factor: 1, minTimeout: 50, maxTimeout: 50 },
+                }),
+              catch: (cause) =>
+                new FleetBoardError({
+                  reason: "storage",
+                  message: "Could not lock the Fleet Board connection. Try again.",
+                  cause,
+                }),
+            }),
+            (release) => Effect.promise(() => release()).pipe(Effect.ignore),
+          );
+          return yield* task;
+        }),
+      ),
+    );
 
   // The stored token names the board it belongs to. The CLI joins from another process and writes
   // the token before the config, so a reader pairs them only when they agree.
@@ -764,7 +796,7 @@ const make = Effect.gen(function* () {
   const ensureLoaded = Effect.fn("FleetBoardBridge.ensureLoaded")(function* () {
     const current = yield* Ref.get(runtimeRef);
     if (current.config !== null) return current;
-    return yield* loadLock.withPermit(
+    return yield* storageLock(
       Effect.gen(function* () {
         const latest = yield* Ref.get(runtimeRef);
         if (latest.config !== null) return latest;
@@ -799,7 +831,7 @@ const make = Effect.gen(function* () {
   // Stored config and token are the source of truth: the CLI joins and leaves from another
   // process. Both are read together under the load lock, so a reader never mixes two boards.
   const syncFromStorage = Effect.fn("FleetBoardBridge.syncFromStorage")(function* () {
-    return yield* loadLock.withPermit(
+    return yield* storageLock(
       Effect.gen(function* () {
         const diskConfig = yield* loadConfigFromDisk();
         if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
@@ -1055,13 +1087,13 @@ const make = Effect.gen(function* () {
       connectedAt: now,
     };
 
-    const before = yield* loadLock.withPermit(storageFingerprint());
+    const before = yield* storageLock(storageFingerprint());
     // Probe and validate the mounted heartbeat action before persisting credentials or reporting connected.
     yield* sendHeartbeatWith(nextConfig, token, { status: "idle" });
     // Event ids, pending steers and thread bindings belong to one board; another board may reuse its ids.
     const sameBoard = existing.config?.boardUrl === boardUrl;
     const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
-    const updated = yield* loadLock.withPermit(
+    const updated = yield* storageLock(
       Effect.gen(function* () {
         // A leave or join the CLI finished during the probe wins over this older join.
         if ((yield* storageFingerprint()) !== before) return yield* changedElsewhere();
@@ -1085,18 +1117,23 @@ const make = Effect.gen(function* () {
   const disconnect = Effect.fn("FleetBoardBridge.disconnect")(function* () {
     // Announce offline on the board that is actually stored now, which the CLI may have changed.
     const state = yield* syncFromStorage();
-    const beforeDisconnect = yield* loadLock.withPermit(storageFingerprint());
+    const beforeDisconnect = yield* storageLock(storageFingerprint());
     const token = state.token;
     const wasConnected = state.config !== null || token !== null;
 
     if (state.config !== null && token !== null) {
-      // Best-effort offline announcement; never blocks disconnecting locally.
-      yield* sendHeartbeatWith(state.config, token, { status: "offline" }).pipe(
-        Effect.catch(() => Effect.void),
+      // Best-effort offline announcement, only to a URL normal requests would accept.
+      const connection = yield* connectionFrom(state.config, token).pipe(
+        Effect.orElseSucceed(() => null),
       );
+      if (connection !== null) {
+        yield* sendHeartbeatWith(connection.config, connection.token, { status: "offline" }).pipe(
+          Effect.catch(() => Effect.void),
+        );
+      }
     }
 
-    const cleared = yield* loadLock.withPermit(
+    const cleared = yield* storageLock(
       Effect.gen(function* () {
         // A join the CLI made during the offline heartbeat is left in place.
         if ((yield* storageFingerprint()) !== beforeDisconnect) return false;
@@ -1135,7 +1172,7 @@ const make = Effect.gen(function* () {
           patch.sharePullRequestActivity ?? config.preferences.sharePullRequestActivity,
       },
     };
-    const updated = yield* loadLock.withPermit(
+    const updated = yield* storageLock(
       Effect.gen(function* () {
         // Never write these preferences over a board another process joined meanwhile.
         const stored = yield* loadConfigFromDisk();
