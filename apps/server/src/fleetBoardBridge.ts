@@ -691,15 +691,29 @@ const make = Effect.gen(function* () {
     yield* writeToken(stored.trim(), boardUrl).pipe(Effect.ignore);
   });
 
+  // Fails on a store error rather than reading as "no token", so nothing is overwritten blind.
+  const readRawToken = () =>
+    secretStore.get(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
+      Effect.mapError(
+        (cause) =>
+          new FleetBoardError({
+            reason: "storage",
+            message: "Could not read the stored Fleet Board token.",
+            cause,
+          }),
+      ),
+    );
+
   // What another process could change: the stored board and the raw stored token. Mutations
   // commit only if this is unchanged since they started (compare-before-write across processes).
   const storageFingerprint = Effect.fn("FleetBoardBridge.storageFingerprint")(function* () {
-    const diskConfig = yield* loadConfigFromDisk();
-    const raw = yield* secretStore
-      .get(FLEET_BOARD_TOKEN_SECRET_NAME)
-      .pipe(Effect.orElseSucceed(() => Option.none()));
-    // A newline can't appear in a board URL, so it separates the two parts unambiguously.
-    return `${diskConfig?.boardUrl ?? ""}\n${Option.isSome(raw) ? textDecoder.decode(raw.value) : ""}`;
+    // The whole stored config, not just its board, so a same-board rejoin with new identity or
+    // preferences also counts as a change.
+    const configText = yield* fileSystem
+      .readFileString(configPath)
+      .pipe(Effect.orElseSucceed(() => ""));
+    const raw = yield* readRawToken();
+    return `${configText.length}:${configText}${Option.isSome(raw) ? textDecoder.decode(raw.value) : ""}`;
   });
   const changedElsewhere = () =>
     new FleetBoardError({
@@ -1098,9 +1112,7 @@ const make = Effect.gen(function* () {
         // A leave or join the CLI finished during the probe wins over this older join.
         if ((yield* storageFingerprint()) !== before) return yield* changedElsewhere();
         // If the config can't be saved, put the previous token back so the old connection survives.
-        const previousToken = yield* secretStore
-          .get(FLEET_BOARD_TOKEN_SECRET_NAME)
-          .pipe(Effect.orElseSucceed(() => Option.none()));
+        const previousToken = yield* readRawToken();
         yield* writeToken(token, boardUrl);
         yield* saveConfigToDisk(nextConfig).pipe(
           Effect.tapError(() =>
@@ -1149,7 +1161,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // A join the CLI made during the offline heartbeat is left in place.
         if ((yield* storageFingerprint()) !== beforeDisconnect) return false;
-        yield* removeToken();
+        // Config first: if its removal fails, the token is still there for it.
         const exists = yield* fileSystem.exists(configPath).pipe(Effect.orElseSucceed(() => false));
         if (exists) {
           yield* fileSystem.remove(configPath).pipe(
@@ -1163,6 +1175,7 @@ const make = Effect.gen(function* () {
             ),
           );
         }
+        yield* removeToken();
         yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
         return true;
       }),
@@ -1175,20 +1188,21 @@ const make = Effect.gen(function* () {
     patch: FleetBoardPreferencesPatch,
   ) {
     const { config } = yield* requireConnection();
-    const nextConfig: FleetBoardConnectionConfig = {
-      ...config,
-      preferences: {
-        shareActiveWorktreePaths:
-          patch.shareActiveWorktreePaths ?? config.preferences.shareActiveWorktreePaths,
-        sharePullRequestActivity:
-          patch.sharePullRequestActivity ?? config.preferences.sharePullRequestActivity,
-      },
-    };
     const updated = yield* storageLock(
       Effect.gen(function* () {
-        // Never write these preferences over a board another process joined meanwhile.
+        // Apply the patch to the latest stored config, and never to a board joined meanwhile.
         const stored = yield* loadConfigFromDisk();
-        if (stored?.boardUrl !== config.boardUrl) return yield* changedElsewhere();
+        if (stored === null || stored.boardUrl !== config.boardUrl)
+          return yield* changedElsewhere();
+        const nextConfig: FleetBoardConnectionConfig = {
+          ...stored,
+          preferences: {
+            shareActiveWorktreePaths:
+              patch.shareActiveWorktreePaths ?? stored.preferences.shareActiveWorktreePaths,
+            sharePullRequestActivity:
+              patch.sharePullRequestActivity ?? stored.preferences.sharePullRequestActivity,
+          },
+        };
         yield* saveConfigToDisk(nextConfig);
         return yield* Ref.updateAndGet(runtimeRef, (prev) => ({ ...prev, config: nextConfig }));
       }),
@@ -1578,6 +1592,8 @@ const make = Effect.gen(function* () {
 
     // Prioritize urgent `send_now` steers ahead of standard `@mentions`, preserving arrival order within each tier.
     const nextSeen = Array.from(seen).slice(-MAX_SEEN_EVENT_IDS);
+    // A join or leave in another process during the request shows up here and drops the results.
+    yield* syncFromStorage().pipe(Effect.ignore);
     const updatedAfterEnqueue = yield* Ref.updateAndGet(runtimeRef, (prev) => {
       // Mentions read from one board never enter another board's queue after a switch.
       if (prev.config?.boardUrl !== config.boardUrl) return prev;
