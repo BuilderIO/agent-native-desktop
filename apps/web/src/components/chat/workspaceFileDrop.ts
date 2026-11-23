@@ -1,5 +1,5 @@
 interface WorkspaceFileDragEvent {
-  readonly target?: { closest?(selector: string): unknown } | null;
+  readonly target?: unknown;
   readonly dataTransfer: {
     readonly types: ReadonlyArray<string>;
     readonly files: Iterable<File>;
@@ -107,8 +107,13 @@ export function makeWorkspaceFileDropHandlers(host: WorkspaceFileDropHost) {
         // A URL that isn't an app item still drops as link text into an editable field; anywhere
         // else drag-over accepted it, so the browser must not navigate away from the draft.
         const consumed = host.onUriDrop?.(uriList, plainText) ?? false;
+        const target = event.target;
         const intoEditable =
-          event.target?.closest?.('[contenteditable="true"], textarea, input') != null;
+          typeof target === "object" &&
+          target !== null &&
+          "closest" in target &&
+          typeof target.closest === "function" &&
+          target.closest('[contenteditable="true"], textarea, input') != null;
         if (consumed || !intoEditable) event.preventDefault();
       }
     },
