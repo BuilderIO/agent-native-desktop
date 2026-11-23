@@ -1194,10 +1194,28 @@ describe("FleetBoardBridge", () => {
           yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
           expect(yield* bridge.resolveBoundLocalThreadId("7")).toBeNull();
+          // The cap evicts the oldest binding even when ids look like numbers.
+          for (let index = 1000; index < 1500; index++) {
+            yield* bridge.publishActivity({
+              kind: "test_result",
+              summary: "fill",
+              boardThreadId: String(index),
+              localThreadId: threadA,
+            });
+          }
+          yield* bridge.publishActivity({
+            kind: "test_result",
+            summary: "newest",
+            boardThreadId: "1",
+            localThreadId: threadB,
+          });
+          expect(yield* bridge.resolveBoundLocalThreadId("1")).toBe(threadB);
+          expect(yield* bridge.resolveBoundLocalThreadId("1000")).toBeNull();
+          expect(yield* bridge.resolveBoundLocalThreadId("99")).toBeNull();
           // Leaving and rejoining the same board keeps its saved bindings.
           yield* bridge.disconnect;
           yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
-          expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
+          expect(yield* bridge.resolveBoundLocalThreadId("1")).toBe(threadB);
         }).pipe(Effect.provide(restarted.layer));
 
         // Settled history does not count toward the fallback inspection cap.
@@ -1333,5 +1351,67 @@ describe("FleetBoardBridge", () => {
           expect(yield* fs.exists(configFile)).toBe(false);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps admitting new mentions when unroutable ones fill the pending queue", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-full-queue-" });
+      const mention = (id: number, excerpt: string) => ({
+        id,
+        targetActor: "codex-local",
+        channel: "eng",
+        threadId: 9,
+        author: "sid",
+        reason: "mention",
+        excerpt,
+        createdAt: "2026-11-23T13:00:00.000Z",
+        ackedAt: null,
+      });
+      const stuck = Array.from({ length: 200 }, (_, index) => mention(index + 1, "stuck"));
+      let poll = 0;
+      const { layer } = makeTestLayer(tmpDir, (req) => {
+        if (req.url.endsWith("/_agent-native/actions/list-unread-mentions")) {
+          poll++;
+          // The board keeps offering every unread mention, plus one new routable one on the second poll.
+          const mentions = poll === 1 ? stuck : [...stuck, mention(500, "fresh")];
+          return { status: 200, body: { mentions, unreadCount: mentions.length } };
+        }
+        return { status: 200, body: { ok: true } };
+      });
+
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* bridge.connect({
+          boardUrl: "http://127.0.0.1:4300",
+          token: "tok_full_queue",
+          actorName: "codex-local",
+        });
+        const delivered: Array<string> = [];
+        const consumer: FleetBoardBridge.FleetBoardSteerConsumer = {
+          resolveSession: (event) =>
+            Effect.succeed(
+              event.body.includes("fresh")
+                ? {
+                    threadId: "thread-fresh",
+                    projectId: "proj-fresh",
+                    isTurnActive: false,
+                    supportsActiveSteering: true,
+                  }
+                : null,
+            ),
+          deliverSteer: (_session, steer) =>
+            Effect.sync(() => {
+              delivered.push(steer.event.id);
+              return { outcome: "applied" as const, killsSession: false as const };
+            }),
+        };
+        yield* bridge.pollUnreadMentions({ consumer });
+        expect(delivered).toEqual([]);
+        const second = yield* bridge.pollUnreadMentions({ consumer });
+        expect(delivered).toEqual(["500"]);
+        expect(second.acknowledgedIds).toEqual(["500"]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

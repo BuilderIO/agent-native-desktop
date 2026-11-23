@@ -82,7 +82,10 @@ const configJsonCodec = fromJsonStringPretty(Schema.toCodecJson(FleetBoardConnec
 const decodeConfigJson = Schema.decodeUnknownEffect(configJsonCodec);
 const bindingsJsonCodec = Schema.fromJsonString(
   Schema.Struct({
-    boards: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String)),
+    boards: Schema.Record(
+      Schema.String,
+      Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+    ),
   }),
 );
 const decodeBindingsJson = Schema.decodeUnknownEffect(bindingsJsonCodec);
@@ -247,7 +250,8 @@ interface BridgeRuntimeState {
   readonly seenEventIds: ReadonlyArray<string>;
   readonly deliveredEventIds: ReadonlyArray<string>;
   readonly acknowledgedEventIds: ReadonlyArray<string>;
-  readonly boardThreadBindings: Readonly<Record<string, string>>;
+  /** [boardThreadId, localThreadId] pairs, oldest first, so the cap always evicts the oldest. */
+  readonly boardThreadBindings: ReadonlyArray<readonly [string, string]>;
   readonly totalReceived: number;
   readonly totalApplied: number;
   readonly totalQueued: number;
@@ -264,7 +268,7 @@ const INITIAL_RUNTIME_STATE: BridgeRuntimeState = {
   seenEventIds: [],
   deliveredEventIds: [],
   acknowledgedEventIds: [],
-  boardThreadBindings: {},
+  boardThreadBindings: [],
   totalReceived: 0,
   totalApplied: 0,
   totalQueued: 0,
@@ -562,19 +566,21 @@ const make = Effect.gen(function* () {
   const bindingsLock = yield* Semaphore.make(1);
   const readBindingsFile = Effect.fn("FleetBoardBridge.readBindingsFile")(function* () {
     const raw = yield* fileSystem.readFileString(bindingsPath).pipe(Effect.orElseSucceed(() => ""));
-    const empty: { readonly boards: Readonly<Record<string, Readonly<Record<string, string>>>> } = {
+    const empty: {
+      readonly boards: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>;
+    } = {
       boards: {},
     };
     return yield* decodeBindingsJson(raw).pipe(Effect.orElseSucceed(() => empty));
   });
   const loadBindings = Effect.fn("FleetBoardBridge.loadBindings")(function* (boardUrl: string) {
-    return (yield* readBindingsFile()).boards[boardUrl] ?? {};
+    return (yield* readBindingsFile()).boards[boardUrl] ?? [];
   });
   // Writes the current runtime bindings, not a caller's snapshot, so interleaved publishes keep the newest.
   const persistBindings = Effect.fn("FleetBoardBridge.persistBindings")(function* () {
     const state = yield* Ref.get(runtimeRef);
     const { boards } = yield* readBindingsFile();
-    const next: Record<string, Readonly<Record<string, string>>> = { ...boards };
+    const next: Record<string, ReadonlyArray<readonly [string, string]>> = { ...boards };
     if (state.config !== null) {
       delete next[state.config.boardUrl];
       next[state.config.boardUrl] = state.boardThreadBindings;
@@ -964,7 +970,7 @@ const make = Effect.gen(function* () {
     const updated = yield* Ref.updateAndGet(runtimeRef, (prev) => ({
       ...(sameBoard
         ? prev
-        : { ...INITIAL_RUNTIME_STATE, boardThreadBindings: savedBindings ?? {} }),
+        : { ...INITIAL_RUNTIME_STATE, boardThreadBindings: savedBindings ?? [] }),
       config: nextConfig,
       lastHeartbeatAt: now,
       lastError: null,
@@ -1133,11 +1139,12 @@ const make = Effect.gen(function* () {
         const next = yield* Ref.updateAndGet(runtimeRef, (prev) => {
           // A board switch since this publish began means the binding belongs to the old board.
           if (prev.config?.boardUrl !== config.boardUrl) return prev;
-          const { [boardThreadId]: _previous, ...rest } = prev.boardThreadBindings;
-          const entries = Object.entries({ ...rest, [boardThreadId]: localThreadId });
+          const rest = prev.boardThreadBindings.filter(([key]) => key !== boardThreadId);
           return {
             ...prev,
-            boardThreadBindings: Object.fromEntries(entries.slice(-MAX_BOARD_THREAD_BINDINGS)),
+            boardThreadBindings: [...rest, [boardThreadId, localThreadId] as const].slice(
+              -MAX_BOARD_THREAD_BINDINGS,
+            ),
           };
         });
         if (next.config?.boardUrl === config.boardUrl) yield* persistBindings().pipe(Effect.ignore);
@@ -1379,8 +1386,6 @@ const make = Effect.gen(function* () {
 
     for (const event of parsedEvents) {
       if (seen.has(event.id)) continue;
-      // A full queue leaves the rest unseen and unacknowledged; the board offers them again next poll.
-      if (currentState.steerQueue.length + newlyQueued.length >= MAX_PENDING_STEERS) break;
       seen.add(event.id);
       const decision = planFleetBoardSteerDelivery(event, sessionState);
       const queuedSteer: FleetBoardQueuedSteer = {
@@ -1398,12 +1403,21 @@ const make = Effect.gen(function* () {
       const merged = [...prev.steerQueue, ...newlyQueued];
       const urgent = merged.filter((item) => item.event.urgency === "send_now");
       const standard = merged.filter((item) => item.event.urgency !== "send_now");
+      // A full queue makes room by forgetting its oldest entries, standard before urgent. They stay
+      // unacknowledged on the board, which offers them again, so stuck steers never block new ones.
+      const overflow = Math.max(0, merged.length - MAX_PENDING_STEERS);
+      const evictStandard = Math.min(overflow, standard.length);
+      const evicted = [
+        ...standard.slice(0, evictStandard),
+        ...urgent.slice(0, overflow - evictStandard),
+      ];
+      const evictedIds = new Set(evicted.map((item) => item.event.id));
       return {
         ...prev,
         lastMentionPollAt: now,
         lastError: null,
-        steerQueue: [...urgent, ...standard],
-        seenEventIds: nextSeen,
+        steerQueue: [...urgent.slice(overflow - evictStandard), ...standard.slice(evictStandard)],
+        seenEventIds: nextSeen.filter((id) => !evictedIds.has(id)),
         totalReceived: prev.totalReceived + parsedEvents.length,
       };
     });
@@ -1478,7 +1492,9 @@ const make = Effect.gen(function* () {
       const key = boardThreadId.trim();
       if (key.length === 0) return null;
       const state = yield* ensureLoaded().pipe(Effect.catch(() => Ref.get(runtimeRef)));
-      return state.boardThreadBindings[key] ?? null;
+      return (
+        state.boardThreadBindings.findLast(([boardThreadId]) => boardThreadId === key)?.[1] ?? null
+      );
     },
   );
 
