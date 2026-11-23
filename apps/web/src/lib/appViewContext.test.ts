@@ -1,7 +1,11 @@
 import { workspaceAppEntries } from "@agent-native/shell";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { appViewContextForSend, resolveAppViewChipTarget } from "./appViewContext";
+import {
+  appViewContextForSend,
+  appViewContextFromDrop,
+  resolveAppViewChipTarget,
+} from "./appViewContext";
 
 vi.mock("@agent-native/shell", async (original) => ({
   ...(await original<typeof import("@agent-native/shell")>()),
@@ -89,5 +93,66 @@ describe("resolveAppViewChipTarget", () => {
     expect(
       resolveAppViewChipTarget({ payload: { appId: "gone", url: 3 } }, "Gone", entries),
     ).toBeNull();
+  });
+});
+
+describe("appViewContextFromDrop", () => {
+  const entries = workspaceAppEntries();
+  const base = entries[0]!;
+  const origin = new URL(base.url).origin;
+  const mail = {
+    ...base,
+    appId: "mail",
+    displayName: "Mail",
+    url: `${origin}/mail-2`,
+  };
+  const rootApp = {
+    ...base,
+    appId: "portal",
+    displayName: "Portal",
+    url: origin,
+  };
+  const catalog = [rootApp, mail];
+
+  it("turns a dropped workspace app URL and plain-text title into an app-view context chip", () => {
+    const url = `${origin}/mail-2/home?destination=mail&thread=1a20306a920cbb57&selected=1a20306a920cbb57`;
+    const dropped = appViewContextFromDrop(
+      `# comment\r\n${url}\r\nhttps://other.example/ignored`,
+      "Verify your email for Brain",
+      catalog,
+    );
+    expect(dropped).not.toBeNull();
+    expect(dropped?.record.kind).toBe("app-view");
+    expect(dropped?.record.label).toBe("Verify your email for Brain");
+    expect(dropped?.record.payload).toMatchObject({
+      app: "Mail",
+      appId: "mail",
+      url,
+      title: "Verify your email for Brain",
+    });
+    expect(dropped?.reference).toContain("t3-context://v1/app-view/");
+    expect(resolveAppViewChipTarget(dropped?.record, dropped!.record.label, catalog)).toEqual({
+      entry: mail,
+      url,
+    });
+  });
+
+  it("falls back to the app display name when text/plain is empty or repeats the URL", () => {
+    const url = `${origin}/mail-2/home?thread=abc`;
+    expect(appViewContextFromDrop(url, "", catalog)?.record.label).toBe("Mail");
+    expect(appViewContextFromDrop(url, url, catalog)?.record.label).toBe("Mail");
+  });
+
+  it("ignores URLs outside known workspace apps, prefix collisions, traversal, and non-http schemes", () => {
+    for (const candidate of [
+      "https://evil.example/mail-2/home?thread=1",
+      `${origin}/mail-20/home?thread=1`,
+      `${origin}/mail-2/../other`,
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "# only a comment\n   ",
+    ]) {
+      expect(appViewContextFromDrop(candidate, "Title", [mail]), candidate).toBeNull();
+    }
   });
 });

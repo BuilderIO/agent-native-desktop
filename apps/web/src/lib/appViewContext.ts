@@ -5,24 +5,28 @@ import {
   type ShellAppEntry,
   type WorkspaceAppView,
 } from "@agent-native/shell";
-import type {
-  ComposerContextId,
-  ComposerContextKind,
-  UnknownContextRecord,
+import {
+  resolveWorkspaceAppPath,
+  type ComposerContextId,
+  type UnknownContextRecord,
 } from "@t3tools/contracts";
 import {
   formatComposerContextHref,
   formatComposerContextReference,
+  sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { APP_VIEW_CONTEXT_KIND } from "./composerContextRecords";
 
 import { randomUUID } from "./utils";
 
-/** A forward-compatible record kind: clients that do not know it drop it, the agent still reads it. */
-export const APP_VIEW_CONTEXT_KIND = "app-view" as ComposerContextKind;
-
 const APP_VIEW_NOTE =
   'What the user has open in the app beside this chat. Use it to resolve words like "this" or "these". Keep current-screen questions in this app and unsent drafts open until the user changes subject. Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
+
+const DROPPED_APP_VIEW_NOTE =
+  'An item the user dragged into this message from the app. Use it to resolve words like "this" or "that one". Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
+
+const MAX_DROPPED_APP_VIEW_TITLE_LENGTH = 200;
 
 const APP_VIEW_HREF_PREFIX = formatComposerContextHref(
   APP_VIEW_CONTEXT_KIND,
@@ -112,4 +116,77 @@ export function resolveAppViewChipTarget(
     entries.find((candidate) => candidate.displayName === label);
   if (!entry) return null;
   return { entry, url: typeof payload.url === "string" ? payload.url : undefined };
+}
+
+function firstUriFromList(uriList: string): string | null {
+  for (const rawLine of uriList.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0 || line.startsWith("#")) continue;
+    return line;
+  }
+  return null;
+}
+
+function normalizedBasePathLength(url: string): number {
+  try {
+    return new URL(url).pathname.replace(/\/$/, "").length;
+  } catch {
+    return -1;
+  }
+}
+
+/** Matches a dropped `text/uri-list` URL against known workspace apps and builds an app-view chip. */
+export function appViewContextFromDrop(
+  uriList: string,
+  plainText: string,
+  entries: readonly ShellAppEntry[],
+): AppViewContext | null {
+  const candidate = firstUriFromList(uriList);
+  if (!candidate || !/^[a-z][a-z\d+.-]*:/i.test(candidate)) return null;
+
+  let best: { readonly entry: ShellAppEntry; readonly url: string; readonly depth: number } | null =
+    null;
+  for (const entry of entries) {
+    try {
+      const resolved = resolveWorkspaceAppPath(entry.url, candidate);
+      const depth = normalizedBasePathLength(entry.url);
+      if (!best || depth > best.depth) {
+        best = { entry, url: resolved, depth };
+      }
+    } catch {
+      continue;
+    }
+  }
+  if (!best) return null;
+
+  const trimmedTitle = plainText
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_DROPPED_APP_VIEW_TITLE_LENGTH);
+  const title =
+    trimmedTitle.length > 0 && trimmedTitle !== candidate && trimmedTitle !== best.url
+      ? trimmedTitle
+      : best.entry.displayName;
+  const label = sanitizeComposerContextLabel(title, best.entry.displayName);
+  const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());
+  return {
+    record: {
+      version: 1,
+      contextId,
+      kind: APP_VIEW_CONTEXT_KIND,
+      label,
+      payload: {
+        app: best.entry.displayName,
+        appId: workspaceRpcAppId(best.entry),
+        url: best.url,
+        title,
+        note: DROPPED_APP_VIEW_NOTE,
+      },
+    },
+    reference: formatComposerContextReference({
+      kind: APP_VIEW_CONTEXT_KIND,
+      contextId,
+      label,
+    }),
+  };
 }

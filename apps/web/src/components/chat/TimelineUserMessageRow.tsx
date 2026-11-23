@@ -700,28 +700,33 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           ? (userFiles.find((file) => file.id === record.attachmentId) ?? null)
           : null;
     const rawRecord = resolvedContext.recordsById.get(reference.contextId);
-    const messageAppRecord =
-      reference.kind === "app-view" &&
-      turnApp &&
-      (!rawRecord || reference.label !== turnApp.displayName)
-        ? {
-            ...rawRecord,
-            label: turnApp.displayName,
-            payload: {
-              app: turnApp.displayName,
-              appId: workspaceRpcAppId(turnApp),
-              url: turnApp.url,
-            },
-          }
-        : rawRecord;
+    const rawAppId =
+      rawRecord &&
+      "payload" in rawRecord &&
+      typeof rawRecord.payload === "object" &&
+      rawRecord.payload !== null
+        ? (rawRecord.payload as Record<string, unknown>).appId
+        : undefined;
+    const sameAppAsTurn =
+      turnApp !== null &&
+      (rawAppId === workspaceRpcAppId(turnApp) || reference.label === turnApp.displayName);
+    const replaceWithTurnApp =
+      reference.kind === "app-view" && turnApp !== null && (!rawRecord || !sameAppAsTurn);
+    const messageAppRecord = replaceWithTurnApp
+      ? {
+          ...rawRecord,
+          label: turnApp.displayName,
+          payload: {
+            app: turnApp.displayName,
+            appId: workspaceRpcAppId(turnApp),
+            url: turnApp.url,
+          },
+        }
+      : rawRecord;
     return (
       <span data-thread-find-ignore>
         <UserMessageContextReferenceChip
-          reference={
-            reference.kind === "app-view" && turnApp
-              ? { ...reference, label: turnApp.displayName }
-              : reference
-          }
+          reference={replaceWithTurnApp ? { ...reference, label: turnApp.displayName } : reference}
           record={record}
           rawRecord={messageAppRecord}
           annotationImage={annotationImage}

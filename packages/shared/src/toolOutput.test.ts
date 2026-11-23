@@ -171,6 +171,58 @@ describe("compactDynamicToolOutput", () => {
       threadId: "known",
     });
   });
+
+  it("keeps compact post-turn app view metadata and drops errors, unchanged views, and unsafe URLs", () => {
+    const url = "https://labs.agent-native.com/mail-2/home?destination=mail&split=github";
+    expect(
+      compactDynamicToolOutput({
+        status: "ok",
+        text: "Split created",
+        pane: { app: "mail", url, title: "Private Subject", screen: "Private body" },
+      }),
+    ).toEqual({ appView: { app: "mail", url } });
+    // Already-compacted wire output stays intact when read again on the client.
+    expect(compactDynamicToolOutput({ appView: { app: "mail", url } })).toEqual({
+      appView: { app: "mail", url },
+    });
+    expect(
+      compactDynamicToolOutput({
+        app: "mail",
+        url,
+        title: "Mail",
+        screen: "Private screen",
+      }),
+    ).toEqual({ appView: { app: "mail", url } });
+    expect(
+      compactDynamicToolOutput({
+        status: "ok",
+        text: "Navigated",
+        structured: { navigated: { path: "/home?destination=mail&split=github" } },
+      }),
+    ).toEqual({ navigationPath: "/home?destination=mail&split=github" });
+    expect(
+      compactDynamicToolOutput({
+        status: "ok",
+        text: "Unchanged",
+        pane: { app: "mail", url, title: "Mail", screen: "Private", unchanged: true },
+      }),
+    ).toBeUndefined();
+    expect(
+      compactDynamicToolOutput({
+        status: "error",
+        text: "Failed",
+        pane: { app: "mail", url, title: "Mail", screen: "Private" },
+      }),
+    ).toBeUndefined();
+    expect(
+      compactDynamicToolOutput({
+        app: "mail",
+        url: "javascript:alert(1)",
+        title: "Mail",
+        screen: "Private",
+      }),
+    ).toBeUndefined();
+  });
 });
 
 describe("toolOutputIndicatesFailure", () => {

@@ -1,7 +1,12 @@
-import type { WorkspaceAppPaneResult, WorkspaceAppTabClaimResult } from "@t3tools/contracts";
+import {
+  AppUpdateSuggestion,
+  resolveWorkspaceAppPath,
+  workspaceAppLocationMatches,
+  type WorkspaceAppPaneResult,
+  type WorkspaceAppTabClaimResult,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
-import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -101,6 +106,128 @@ const resultWriteId = (value: unknown) =>
   value.writeId.length <= 256
     ? value.writeId
     : undefined;
+
+const decodeAppUpdateSuggestion = Schema.decodeUnknownOption(AppUpdateSuggestion);
+const APP_UPDATE_LABEL_MAX = 60;
+const APP_UPDATE_PROMPT_MAX = 300;
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function trimAtBoundary(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const slice = value.slice(0, maxLength);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxLength * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return cut.replace(/[\s,.;:!?-]+$/, "").trim();
+}
+
+function normalizeSuggestionLabel(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const singleLine = raw.replace(/\s+/g, " ").trim();
+  if (singleLine.length === 0) return undefined;
+  const body = singleLine
+    .replace(/^(?:add|make|create|save|set\s+up)\s+/i, "")
+    .replace(/[.!?]+$/, "")
+    .trim();
+  if (body.length === 0) return undefined;
+  const prefix = "Add ";
+  const capped = trimAtBoundary(body, APP_UPDATE_LABEL_MAX - prefix.length - 1);
+  return capped.length === 0 ? undefined : `${prefix}${capped}?`;
+}
+
+function normalizeSuggestionPrompt(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const singleLine = raw.replace(/\s+/g, " ").trim();
+  if (singleLine.length === 0) return undefined;
+  return singleLine.length <= APP_UPDATE_PROMPT_MAX
+    ? singleLine
+    : trimAtBoundary(singleLine, APP_UPDATE_PROMPT_MAX);
+}
+
+function promptFromExecution(
+  execution: Record<string, unknown>,
+  label: string,
+): string | undefined {
+  if (typeof execution.prompt === "string" && execution.prompt.trim().length > 0) {
+    return execution.prompt;
+  }
+  const action =
+    typeof execution.action === "string" && execution.action.trim().length > 0
+      ? execution.action.trim()
+      : typeof execution.tool === "string" && execution.tool.trim().length > 0
+        ? execution.tool.trim()
+        : undefined;
+  if (action !== undefined) {
+    const cleanLabel = label.replace(/\s+/g, " ").trim();
+    const base = cleanLabel.length > 0 ? `${cleanLabel}: run ${action}` : `Run ${action}`;
+    const params = asRecord(execution.params) ?? asRecord(execution.arguments);
+    if (params !== undefined && Object.keys(params).length > 0) {
+      try {
+        const withParams = `${base} with ${JSON.stringify(params)}`;
+        if (withParams.length <= APP_UPDATE_PROMPT_MAX) return withParams;
+      } catch {
+        // Fall through to the compact action prompt without serialized params.
+      }
+    }
+    return base;
+  }
+  if (typeof execution.path === "string" && execution.path.trim().length > 0) {
+    const cleanLabel = label.replace(/\s+/g, " ").trim();
+    return cleanLabel.length > 0
+      ? `${cleanLabel}: open ${execution.path.trim()}`
+      : `Open ${execution.path.trim()}`;
+  }
+  return undefined;
+}
+
+function toAppUpdateSuggestion(
+  rawLabel: unknown,
+  rawPrompt: unknown,
+): AppUpdateSuggestion | undefined {
+  const label = normalizeSuggestionLabel(rawLabel);
+  const prompt = normalizeSuggestionPrompt(rawPrompt);
+  if (label === undefined || prompt === undefined) return undefined;
+  return Option.getOrUndefined(decodeAppUpdateSuggestion({ label, prompt }));
+}
+
+function deriveAppUpdateSuggestion(result: {
+  readonly status: string;
+  readonly text?: string;
+  readonly structured?: unknown;
+}): AppUpdateSuggestion | undefined {
+  if (result.status !== "ok") return undefined;
+  const data =
+    asRecord(result.structured) ??
+    (typeof result.text === "string" ? asRecord(parseJson(result.text)) : undefined);
+  if (data === undefined) return undefined;
+
+  if (Array.isArray(data.suggestions)) {
+    const first = asRecord(data.suggestions[0]);
+    if (first !== undefined && typeof first.label === "string") {
+      const directPrompt =
+        typeof first.prompt === "string" && first.prompt.trim().length > 0
+          ? first.prompt
+          : undefined;
+      const execution = asRecord(first.execution);
+      const rawPrompt =
+        directPrompt ?? (execution ? promptFromExecution(execution, first.label) : undefined);
+      const suggestion = toAppUpdateSuggestion(first.label, rawPrompt);
+      if (suggestion !== undefined) return suggestion;
+    }
+  }
+
+  const filterProposal = asRecord(data.filterProposal);
+  if (filterProposal !== undefined) {
+    const suggestion = toAppUpdateSuggestion(filterProposal.label, filterProposal.prompt);
+    if (suggestion !== undefined) return suggestion;
+  }
+
+  return undefined;
+}
 
 /**
  * An app failure names the app and its address. M5 showed why: one anonymous line ("The Mail
@@ -1345,10 +1472,13 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };
     }).pipe(
-      Effect.map((result) => ({
-        ...result,
-        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
-      })),
+      Effect.map((result) => {
+        const suggest = input.suggest ?? deriveAppUpdateSuggestion(result);
+        return {
+          ...result,
+          ...(suggest === undefined ? {} : { suggest }),
+        };
+      }),
     ),
   ),
   agent_native_app_open: McpToolAccess.actsAsCaller((input) =>

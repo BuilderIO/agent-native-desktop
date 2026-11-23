@@ -1,3 +1,4 @@
+import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -31,6 +32,7 @@ import type {
   PreviewAnnotationPayload,
   ThreadContextRecord,
   EnvironmentContextRecord,
+  UnknownContextRecord,
   ResolvedKeybindingsConfig,
   RuntimeMode,
   RuntimeRequestId,
@@ -194,6 +196,7 @@ import {
   environmentContextReference,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
+import { appViewContextFromDrop, type AppViewContext } from "~/lib/appViewContext";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
@@ -302,6 +305,7 @@ export interface ChatComposerHandle {
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
   addDroppedFolders: (folders: File[]) => void;
+  addDroppedAppView: (context: AppViewContext) => boolean;
   hasPendingAttachments: () => boolean;
   insertTextAtEnd: (
     text: string,
@@ -342,6 +346,7 @@ export interface ChatComposerHandle {
     reviewComments: ReviewCommentContext[];
     threadContexts: ThreadContextRecord[];
     environmentContexts: EnvironmentContextRecord[];
+    appViewContexts: UnknownContextRecord[];
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
@@ -705,6 +710,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerReviewComments = composerDraft.reviewComments;
   const composerThreadContexts = attachmentDraft.threadContexts;
   const composerEnvironmentContexts = composerDraft.environmentContexts;
+  const composerAppViewContexts = composerDraft.appViewContexts;
+  const workspaceAppEntries = useWorkspaceAppEntries();
   const {
     pendingSnapShotAnimations,
     pendingSnapShotIds,
@@ -763,6 +770,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     previewAnnotations: composerPreviewAnnotations,
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
+    appViewContexts: composerAppViewContexts,
     images: composerImages,
     files: composerFiles,
     uploadsByImageId,
@@ -1294,6 +1302,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const addComposerDraftReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const addComposerDraftAppViewContexts = useComposerDraftStore(
+    (store) => store.addAppViewContexts,
+  );
   const addComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.addPreviewAnnotation,
   );
@@ -3090,6 +3101,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
       },
       addDroppedFolders: addComposerFoldersStable,
+      addDroppedAppView: (context: AppViewContext) => {
+        const inserted = insertComposerTextAtEndStable(`${context.reference} `, {
+          ensureLeadingBoundary: true,
+        });
+        if (inserted) {
+          addComposerDraftAppViewContexts(composerDraftTarget, [context.record], {
+            appendReference: false,
+          });
+        }
+        return inserted;
+      },
       hasPendingAttachments: () =>
         countPreparingComposerImages(attachmentTargetKey) > 0 ||
         pendingDraftWork.has(attachmentTargetKey),
@@ -3267,6 +3289,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reviewComments: composerReviewComments,
         threadContexts: composerThreadContexts,
         environmentContexts: composerEnvironmentContexts,
+        appViewContexts: composerAppViewContexts,
         selectedPromptEffort,
         selectedModelSelection,
         multipleModelSelections:
@@ -3300,6 +3323,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [
       activeThread,
       addComposerAttachments,
+      addComposerDraftAppViewContexts,
       addComposerFoldersStable,
       foldPastedText,
       composerDraftTarget,
@@ -3322,6 +3346,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerReviewComments,
       composerThreadContexts,
       composerEnvironmentContexts,
+      composerAppViewContexts,
       focusComposer,
       environmentId,
       primaryEnvironmentId,
@@ -3448,6 +3473,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onDropCapture={(event) => {
         if (isInsideRestingComposerControlScope(event.target)) return;
         composerMentionDragHandlers.onDrop(event);
+        if (
+          !event.defaultPrevented &&
+          !event.dataTransfer.types.includes("Files") &&
+          event.dataTransfer.types.includes("text/uri-list")
+        ) {
+          const context = appViewContextFromDrop(
+            event.dataTransfer.getData("text/uri-list"),
+            event.dataTransfer.getData("text/plain"),
+            workspaceAppEntries,
+          );
+          if (context) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.nativeEvent.stopPropagation();
+            const inserted = insertComposerTextAtEndStable(`${context.reference} `, {
+              ensureLeadingBoundary: true,
+            });
+            if (inserted) {
+              addComposerDraftAppViewContexts(composerDraftTarget, [context.record], {
+                appendReference: false,
+              });
+            }
+          }
+        }
       }}
       className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
       data-chat-composer-form="true"

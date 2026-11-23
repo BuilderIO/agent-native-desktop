@@ -1,4 +1,5 @@
 import { AppUpdateSuggestion } from "./AppUpdateSuggestion";
+import { PostTurnAppViewChip } from "./PostTurnAppView";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/markdownPipeline";
 import { MessageId, type RunId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
@@ -82,6 +83,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        <PostTurnAppViewChip messageId={row.message.id} />
         <AppUpdateSuggestion messageId={row.message.id} />
         {ctx.onOpenTurnDiff ? (
           <AssistantChangedFilesSection

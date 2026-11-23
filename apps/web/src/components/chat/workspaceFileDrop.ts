@@ -7,6 +7,7 @@ interface WorkspaceFileDragEvent {
       getAsFile(): File | null;
       webkitGetAsEntry(): { readonly isDirectory: boolean } | null;
     }>;
+    getData?(format: string): string;
     dropEffect: string;
   };
   readonly relatedTarget: EventTarget | null;
@@ -20,10 +21,15 @@ interface WorkspaceFileDropHost {
   setDragActive(active: boolean): void;
   addFiles(files: File[]): void;
   addFolders(folders: File[]): void;
+  onUriDrop?(uriList: string, plainText: string): boolean;
 }
 
 function isFileDrag(event: WorkspaceFileDragEvent): boolean {
   return event.dataTransfer.types.includes("Files");
+}
+
+function isUriDrag(event: WorkspaceFileDragEvent, host: WorkspaceFileDropHost): boolean {
+  return host.onUriDrop !== undefined && event.dataTransfer.types.includes("text/uri-list");
 }
 
 function movedWithinDropTarget(event: WorkspaceFileDragEvent): boolean {
@@ -57,16 +63,27 @@ export function splitTransferredFiles(
 export function makeWorkspaceFileDropHandlers(host: WorkspaceFileDropHost) {
   return {
     onDragEnter(event: WorkspaceFileDragEvent) {
-      if (!isFileDrag(event)) return;
-      event.preventDefault();
-      if (movedWithinDropTarget(event)) return;
-      host.setDragActive(true);
+      if (isFileDrag(event)) {
+        event.preventDefault();
+        if (movedWithinDropTarget(event)) return;
+        host.setDragActive(true);
+        return;
+      }
+      if (isUriDrag(event, host)) {
+        event.preventDefault();
+      }
     },
     onDragOver(event: WorkspaceFileDragEvent) {
-      if (!isFileDrag(event)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "copy";
-      host.setDragActive(true);
+      if (isFileDrag(event)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        host.setDragActive(true);
+        return;
+      }
+      if (isUriDrag(event, host)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }
     },
     onDragLeave(event: WorkspaceFileDragEvent) {
       if (!isFileDrag(event)) return;
@@ -75,12 +92,21 @@ export function makeWorkspaceFileDropHandlers(host: WorkspaceFileDropHost) {
       host.setDragActive(false);
     },
     onDrop(event: WorkspaceFileDragEvent) {
-      if (!isFileDrag(event)) return;
-      event.preventDefault();
-      host.setDragActive(false);
-      const { files, folders } = splitTransferredFiles(event.dataTransfer);
-      if (files.length > 0) host.addFiles(files);
-      if (folders.length > 0) host.addFolders(folders);
+      if (isFileDrag(event)) {
+        event.preventDefault();
+        host.setDragActive(false);
+        const { files, folders } = splitTransferredFiles(event.dataTransfer);
+        if (files.length > 0) host.addFiles(files);
+        if (folders.length > 0) host.addFolders(folders);
+        return;
+      }
+      if (isUriDrag(event, host)) {
+        const uriList = event.dataTransfer.getData?.("text/uri-list") ?? "";
+        const plainText = event.dataTransfer.getData?.("text/plain") ?? "";
+        if (host.onUriDrop?.(uriList, plainText)) {
+          event.preventDefault();
+        }
+      }
     },
   };
 }
