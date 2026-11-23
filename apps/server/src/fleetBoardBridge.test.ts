@@ -1187,9 +1187,30 @@ describe("FleetBoardBridge", () => {
         yield* Effect.gen(function* () {
           const bridge = yield* FleetBoardBridge.FleetBoardBridge;
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
-          yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
+          yield* bridge.connect({
+            boardUrl: "http://127.0.0.1:4100",
+            token: "tok_bind_test",
+            actorName: "claude-desktop",
+          });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
-          yield* bridge.connect({ boardUrl: "http://127.0.0.1:4200", token: "tok_other_board" });
+          // Another actor on the same board never routes into this actor's threads.
+          yield* bridge.connect({
+            boardUrl: "http://127.0.0.1:4100",
+            token: "tok_bind_test",
+            actorName: "codex-laptop",
+          });
+          expect(yield* bridge.resolveBoundLocalThreadId("99")).toBeNull();
+          yield* bridge.connect({
+            boardUrl: "http://127.0.0.1:4100",
+            token: "tok_bind_test",
+            actorName: "claude-desktop",
+          });
+          expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
+          yield* bridge.connect({
+            boardUrl: "http://127.0.0.1:4200",
+            token: "tok_other_board",
+            actorName: "claude-desktop",
+          });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBeNull();
           // After a switch every request pairs the new board's URL with the new board's token.
           yield* bridge.sendHeartbeat();
@@ -1203,7 +1224,11 @@ describe("FleetBoardBridge", () => {
             boardThreadId: "7",
             localThreadId: threadA,
           });
-          yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
+          yield* bridge.connect({
+            boardUrl: "http://127.0.0.1:4100",
+            token: "tok_bind_test",
+            actorName: "claude-desktop",
+          });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
           expect(yield* bridge.resolveBoundLocalThreadId("7")).toBeNull();
           // The cap evicts the oldest binding even when ids look like numbers.
@@ -1226,7 +1251,11 @@ describe("FleetBoardBridge", () => {
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBeNull();
           // Leaving and rejoining the same board keeps its saved bindings.
           yield* bridge.disconnect;
-          yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
+          yield* bridge.connect({
+            boardUrl: "http://127.0.0.1:4100",
+            token: "tok_bind_test",
+            actorName: "claude-desktop",
+          });
           expect(yield* bridge.resolveBoundLocalThreadId("1")).toBe(threadB);
         }).pipe(Effect.provide(restarted.layer));
 

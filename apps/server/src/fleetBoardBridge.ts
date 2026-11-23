@@ -580,8 +580,14 @@ const make = Effect.gen(function* () {
     };
     return yield* decodeBindingsJson(raw).pipe(Effect.orElseSucceed(() => empty));
   });
-  const loadBindings = Effect.fn("FleetBoardBridge.loadBindings")(function* (boardUrl: string) {
-    return (yield* readBindingsFile()).boards[boardUrl] ?? [];
+  // A binding points at one actor's local thread, so each board and actor keeps its own list.
+  const bindingsKey = (config: { readonly boardUrl: string; readonly actorName: string }) =>
+    `${config.boardUrl}\n${config.actorName}`;
+  const loadBindings = Effect.fn("FleetBoardBridge.loadBindings")(function* (config: {
+    readonly boardUrl: string;
+    readonly actorName: string;
+  }) {
+    return (yield* readBindingsFile()).boards[bindingsKey(config)] ?? [];
   });
   // Writes the current runtime bindings, not a caller's snapshot, so interleaved publishes keep the newest.
   // The file lock also orders writes from another process sharing this state directory.
@@ -591,8 +597,12 @@ const make = Effect.gen(function* () {
       const { boards } = yield* readBindingsFile();
       const next: Record<string, ReadonlyArray<readonly [string, string]>> = { ...boards };
       if (state.config !== null) {
-        delete next[state.config.boardUrl];
-        next[state.config.boardUrl] = state.boardThreadBindings;
+        const key = bindingsKey(state.config);
+        // Keep bindings another process saved for this board and actor since this one loaded.
+        const ours = new Set(state.boardThreadBindings.map(([boardThreadId]) => boardThreadId));
+        const theirs = (next[key] ?? []).filter(([boardThreadId]) => !ours.has(boardThreadId));
+        delete next[key];
+        next[key] = [...theirs, ...state.boardThreadBindings].slice(-MAX_BOARD_THREAD_BINDINGS);
       }
       const kept = Object.fromEntries(Object.entries(next).slice(-MAX_BINDING_BOARDS));
       const encoded = yield* encodeBindingsJson({ boards: kept });
@@ -825,7 +835,7 @@ const make = Effect.gen(function* () {
         if (latest.config !== null) return latest;
         const diskConfig = yield* loadConfigFromDisk();
         if (diskConfig === null) return latest;
-        const bindings = yield* loadBindings(diskConfig.boardUrl);
+        const bindings = yield* loadBindings(diskConfig);
         const token = yield* readToken(diskConfig.boardUrl);
         return yield* Ref.updateAndGet(runtimeRef, (prev) =>
           prev.config === null
@@ -862,8 +872,7 @@ const make = Effect.gen(function* () {
     const switched =
       current.config?.boardUrl !== diskConfig?.boardUrl ||
       current.config?.actorName !== diskConfig?.actorName;
-    const bindings =
-      switched && diskConfig !== null ? yield* loadBindings(diskConfig.boardUrl) : null;
+    const bindings = switched && diskConfig !== null ? yield* loadBindings(diskConfig) : null;
     return yield* Ref.updateAndGet(runtimeRef, (prev) =>
       switched
         ? {
@@ -1135,7 +1144,7 @@ const make = Effect.gen(function* () {
         const current = yield* readStorageIntoRuntime();
         const sameBoard =
           current.config?.boardUrl === boardUrl && current.config?.actorName === actorName;
-        const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
+        const savedBindings = sameBoard ? null : yield* loadBindings(nextConfig);
         // If the config can't be saved, put the previous token back so the old connection survives.
         const previousToken = yield* readRawToken();
         yield* writeToken(token, boardUrl);
@@ -1231,7 +1240,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // Apply the patch to the latest stored config, and never to a board joined meanwhile.
         const stored = yield* loadConfigFromDisk();
-        if (stored === null || stored.boardUrl !== config.boardUrl)
+        if (
+          stored === null ||
+          stored.boardUrl !== config.boardUrl ||
+          stored.actorName !== config.actorName
+        )
           return yield* changedElsewhere();
         const nextConfig: FleetBoardConnectionConfig = {
           ...stored,
@@ -1351,8 +1364,12 @@ const make = Effect.gen(function* () {
       const localThreadId = input.localThreadId.trim();
       if (boardThreadId.length > 0 && localThreadId.length > 0) {
         const next = yield* Ref.updateAndGet(runtimeRef, (prev) => {
-          // A board switch since this publish began means the binding belongs to the old board.
-          if (prev.config?.boardUrl !== config.boardUrl) return prev;
+          // A board or actor switch since this publish began means the binding belongs to the old one.
+          if (
+            prev.config?.boardUrl !== config.boardUrl ||
+            prev.config?.actorName !== config.actorName
+          )
+            return prev;
           const rest = prev.boardThreadBindings.filter(([key]) => key !== boardThreadId);
           return {
             ...prev,
@@ -1361,7 +1378,11 @@ const make = Effect.gen(function* () {
             ),
           };
         });
-        if (next.config?.boardUrl === config.boardUrl) yield* persistBindings().pipe(Effect.ignore);
+        if (
+          next.config?.boardUrl === config.boardUrl &&
+          next.config?.actorName === config.actorName
+        )
+          yield* persistBindings().pipe(Effect.ignore);
       }
     }
 
@@ -1577,8 +1598,14 @@ const make = Effect.gen(function* () {
   );
 
   // Delivers and acknowledges against the current board, so a board switch waits for it.
+  // It syncs first: a leave or switch the CLI made since the last poll drops the old queue.
   const drainSteerQueueToConsumer = (consumer: FleetBoardSteerConsumer) =>
-    connectionLock.withPermit(drainSteerQueueToConsumerInternal(consumer, { acknowledge: true }));
+    connectionLock.withPermit(
+      syncFromStorage().pipe(
+        Effect.ignore,
+        Effect.andThen(drainSteerQueueToConsumerInternal(consumer, { acknowledge: true })),
+      ),
+    );
 
   const pollUnreadMentions = Effect.fn("FleetBoardBridge.pollUnreadMentions")(function* (
     input: FleetBoardPollMentionsInput = {},
