@@ -41,9 +41,19 @@ function resolveNavigationUrl(
   }
 }
 
+// Tool outputs are immutable once completed, so each is compacted once rather than on every render.
+const compactedOutputs = new WeakMap<object, ReturnType<typeof compactDynamicToolOutput>>();
+function compactOnce(output: unknown) {
+  if (typeof output !== "object" || output === null) return compactDynamicToolOutput(output);
+  if (!compactedOutputs.has(output)) compactedOutputs.set(output, compactDynamicToolOutput(output));
+  return compactedOutputs.get(output);
+}
+
+/** A run still in progress has no final answer yet, so its chip waits until it completes. */
 export function postTurnAppViewsByMessage(
   entries: ReadonlyArray<TimelineEntry>,
   appEntries: readonly ShellAppEntry[],
+  activeRunId: RunId | null = null,
 ): ReadonlyMap<MessageId, PostTurnAppView> {
   const viewByRun = new Map<RunId, PostTurnAppView>();
   const finalAssistantByRun = new Map<RunId, MessageId>();
@@ -53,6 +63,7 @@ export function postTurnAppViewsByMessage(
       if (
         entry.message.role === "assistant" &&
         entry.message.runId !== null &&
+        entry.message.runId !== activeRunId &&
         !entry.message.streaming
       ) {
         finalAssistantByRun.set(entry.message.runId, entry.message.id);
@@ -62,14 +73,19 @@ export function postTurnAppViewsByMessage(
     if (entry.kind !== "work") continue;
 
     const item = entry.entry.projectedItem?.item ?? entry.entry.structuredPayload;
-    if (item?.type !== "dynamic_tool" || item.runId === null || item.status !== "completed") {
+    if (
+      item?.type !== "dynamic_tool" ||
+      item.runId === null ||
+      item.runId === activeRunId ||
+      item.status !== "completed"
+    ) {
       continue;
     }
     const match = APP_TOOL_PATTERN.exec(item.toolName ?? item.title ?? "");
     if (!match) continue;
     if (match[1] === "open" && !appOpenNavigatedOrMutated(item.input)) continue;
 
-    const output = compactDynamicToolOutput(item.output);
+    const output = compactOnce(item.output);
     if (!output || output.isError) continue;
 
     if (output.appView) {

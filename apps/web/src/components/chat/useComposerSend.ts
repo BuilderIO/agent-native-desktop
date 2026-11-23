@@ -99,7 +99,7 @@ import {
   ensureInlineContextReferences,
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
-import { appViewContextForSend } from "../../lib/appViewContext";
+import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
 import {
   buildMessageContext,
   previewAnnotationContextReference,
@@ -832,10 +832,12 @@ export function useComposerSend(input: ComposerSendInput) {
       promptForSend,
       routedView,
       routeThreadKey,
-      new Set(composerAppViewContexts.map((record) => record.contextId)),
+      // Only dragged-in items stand apart from the live pane; a restored live record is the pane itself.
+      new Set(composerAppViewContexts.filter(isDroppedAppView).map((record) => record.contextId)),
     );
+    const promptWithAppView = appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend;
     const sendSnapshot = snapshotComposerSend({
-      prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
+      prompt: promptWithAppView,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -844,7 +846,8 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
-      appViewContexts: composerAppViewContexts,
+      // The live pane record travels with its reference, so a failed send restores both.
+      appViewContexts: [...composerAppViewContexts, ...(appView ? [appView.record] : [])],
       replyTo,
     });
     const {
@@ -893,13 +896,10 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
-        // A dragged item whose chip the user deleted from the prompt is not sent.
-        appViews: [
-          ...composerAppViewContextsSnapshot.filter((record) =>
-            promptForSend.includes(record.contextId),
-          ),
-          ...(appView ? [appView.record] : []),
-        ],
+        // An app view whose chip the user deleted from the prompt is not sent.
+        appViews: composerAppViewContextsSnapshot.filter((record) =>
+          promptWithAppView.includes(record.contextId),
+        ),
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,

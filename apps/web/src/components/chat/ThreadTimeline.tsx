@@ -62,7 +62,14 @@ export function ThreadTimeline({
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
   const workspaceAppEntries = useWorkspaceAppEntries();
-  const postTurnAppViews = postTurnAppViewsByMessage(displayedEntries, workspaceAppEntries);
+  const latestRun = timelineProps.latestRun;
+  // Failed, cancelled and interrupted runs are finished too; only an unfinished run has no final answer.
+  const activeRunId = latestRun && latestRun.completedAt === null ? latestRun.runId : null;
+  const postTurnAppViews = postTurnAppViewsByMessage(
+    displayedEntries,
+    workspaceAppEntries,
+    activeRunId,
+  );
   const suggestion =
     timelineProps.isWorking || !timelineProps.canOperateThread || syncing
       ? null
