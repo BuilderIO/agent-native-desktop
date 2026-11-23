@@ -437,7 +437,9 @@ export function useQueuedRunEdit(input: {
         useComposerDraftStore.getState().getComposerDraft(draftTarget),
       );
     // The pane as it is now, in place of the snapshot the edit dropped.
-    const appView = appViewContextForSend(content.prompt, null, editKey);
+    const appView = appViewContextForSend(content.prompt, null, editKey, new Set(), {
+      replacesSnapshot: true,
+    });
     const error = await submitQueuedRunEdit({
       environmentId,
       draftTarget,

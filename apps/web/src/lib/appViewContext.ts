@@ -61,6 +61,9 @@ export function appViewContextForSend(
   openingView?: WorkspaceAppView | null,
   scope = "composer",
   livePaneContextIds: ReadonlySet<string> = new Set(),
+  // A queued edit replaces a snapshot that carried the state, so it always carries it too, and
+  // leaves the delivered fingerprint alone in case the save fails.
+  options: { readonly replacesSnapshot?: boolean } = {},
 ): AppViewContext | null {
   if (effectiveWorkspaceAppMode() !== "panel") return null;
   const view = peekWorkspaceAppView() ?? openingView;
@@ -75,8 +78,10 @@ export function appViewContextForSend(
   const state = view.liveState;
   const key = `${scope}:${view.appKey}`;
   const fingerprint = JSON.stringify([view.url, view.selection, state]);
-  const changed = state !== undefined && deliveredPaneStates.get(key) !== fingerprint;
-  if (state !== undefined) {
+  const changed =
+    state !== undefined &&
+    (options.replacesSnapshot === true || deliveredPaneStates.get(key) !== fingerprint);
+  if (state !== undefined && options.replacesSnapshot !== true) {
     deliveredPaneStates.set(key, fingerprint);
     if (deliveredPaneStates.size > 100)
       deliveredPaneStates.delete(deliveredPaneStates.keys().next().value!);

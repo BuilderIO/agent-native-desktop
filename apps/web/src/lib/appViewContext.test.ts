@@ -73,6 +73,24 @@ it("attaches current hand edits to the next turn, only when changed and within a
     "livePaneState",
   );
 
+  // A queued edit's capture always carries the state and leaves the fingerprint for the next send.
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
+    ...view,
+    liveState: "Issue title: Edited",
+  });
+  expect(appViewContextForSend("now?", null, "edit-thread")?.record.payload).toHaveProperty(
+    "livePaneState",
+  );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(
+      appViewContextForSend("edit", null, "edit-thread", new Set(), { replacesSnapshot: true })
+        ?.record.payload,
+    ).toHaveProperty("livePaneState");
+  }
+  expect(appViewContextForSend("later", null, "edit-thread")?.record.payload).not.toHaveProperty(
+    "livePaneState",
+  );
+
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
   expect(await appViewContextForSend("now?", null, "test-thread")).toBeNull();
 });
