@@ -5,6 +5,7 @@ import { createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
 import type { createMeetingFlow } from "./flow.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
+import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 
 const tick = async () => {
   for (let i = 0; i < 32; i++) await Promise.resolve();
@@ -293,6 +294,7 @@ function fixture(
   });
   return {
     desktop,
+    emitTranscript: (event: MeetingTranscriptEvent) => flowOptions?.onTranscript?.(event),
     emitAudioLevels: (levels: MeetingAudioLevels) => audioLevels?.(levels),
     emitAudioLevelsCleared: (session: { documentId: string; clientRecordingId: string }) =>
       audioLevelsCleared?.(session),
@@ -573,16 +575,38 @@ NodeTest.test("a calendar ask notice carries the meeting's time range body", asy
   NodeAssert.equal(f.noticeCalendars[0], true);
   await f.desktop.dispose();
 });
-NodeTest.test("a detected call notice carries no calendar rail", async () => {
-  const f = fixture();
-  await f.desktop.enable();
-  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
-  await tick();
-  NodeAssert.equal(f.notices.length, 1);
-  NodeAssert.equal(f.notices[0], "Meeting detected");
-  NodeAssert.equal(f.noticeBodies[0], "Zoom");
-  NodeAssert.equal(f.noticeCalendars[0], false);
-  await f.desktop.dispose();
+NodeTest.test("detected call offers name the app and use the matching heading", async () => {
+  for (const [event, title, app] of [
+    [{ source: "native", platform: "zoom" }, "Meeting detected", "Zoom"],
+    [
+      { source: "native", platform: "facetime", bundleId: "com.apple.FaceTime" },
+      "Call detected",
+      "FaceTime",
+    ],
+    [{ source: "native", platform: "whatsapp" }, "Call detected", "WhatsApp"],
+    [
+      { source: "native", platform: "slack", bundleId: "com.tinyspeck.slackmacgap" },
+      "Huddle detected",
+      "Slack",
+    ],
+    [
+      { source: "browser", platform: "meet", browserBundleId: "com.microsoft.edgemac" },
+      "Meeting detected",
+      "Microsoft Edge",
+    ],
+  ] as const) {
+    const f = fixture();
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", event);
+      await tick();
+      NodeAssert.deepEqual(f.notices, [title]);
+      NodeAssert.deepEqual(f.noticeBodies, [app]);
+      NodeAssert.deepEqual(f.noticeCalendars, [false]);
+    } finally {
+      await f.desktop.dispose();
+    }
+  }
 });
 
 // oracle-change: detector unavailability is not account revocation; healthy audio must survive.
@@ -1015,6 +1039,51 @@ NodeTest.test(
     await f.desktop.refreshLiveNote();
     NodeAssert.equal(f.views.length, count);
     await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "the live widget marks the first preview and drops events after switching recordings",
+  async () => {
+    let recordingId = "recording-one";
+    const logs: string[] = [];
+    const f = fixture({ testRecordingId: () => recordingId, log: (line) => logs.push(line) });
+    const preview = {
+      kind: "interim" as const,
+      documentId: "qa-recording",
+      clientRecordingId: recordingId,
+      track: "microphone" as const,
+      seq: 0,
+      startMs: 0,
+      text: "preview",
+    };
+    try {
+      await f.desktop.enable();
+      await f.desktop.startRecording();
+      f.emitTranscript(preview);
+      f.emitTranscript({ ...preview, startMs: 3000 });
+      const marks = () => logs.filter((line) => line.includes('"event":"transcript.interim"'));
+      NodeAssert.equal(marks().length, 1);
+      NodeAssert.deepEqual(
+        f.views.at(-1)?.liveNote?.segments.map((line) => line.interim),
+        [true, true],
+      );
+      f.emitTranscript({ ...preview, kind: "final", segments: [{ startMs: 100, text: "saved" }] });
+      NodeAssert.deepEqual(f.views.at(-1)?.liveNote?.segments, [
+        { speaker: "You", source: "microphone", startMs: 100, content: "saved" },
+      ]);
+      await f.desktop.finish();
+      recordingId = "recording-two";
+      await f.desktop.startRecordingNote("next-note");
+      f.emitTranscript(preview);
+      NodeAssert.equal(f.views.at(-1)?.liveNote?.segments.length, 0);
+      NodeAssert.equal(marks().length, 1);
+      f.emitTranscript({ ...preview, documentId: "next-note", clientRecordingId: recordingId });
+      NodeAssert.equal(marks().length, 2);
+      NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "preview");
+    } finally {
+      await f.desktop.dispose();
+    }
   },
 );
 
@@ -1497,7 +1566,8 @@ NodeTest.test(
 
 NodeTest.test("a call returning during the end grace period keeps recording", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const f = fixture();
+  const lines: string[] = [];
+  const f = fixture({ log: (line: string) => lines.push(line) });
   await f.desktop.enable();
   const call = { source: "native", platform: "zoom" };
   f.helper.emit("meetings.detect.detected", call);
@@ -1518,6 +1588,24 @@ NodeTest.test("a call returning during the end grace period keeps recording", as
   await tick();
   NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
   await f.desktop.dispose();
+  const timeline = lines
+    .filter((line) => line.startsWith("meetings.timeline "))
+    .map((line) => JSON.parse(line.slice("meetings.timeline ".length)) as Record<string, unknown>);
+  NodeAssert.deepEqual(
+    timeline.map(({ event, reason }) => (reason ? `${event}:${reason}` : event)),
+    [
+      "call.detected",
+      "offer.shown",
+      "recording.recording",
+      "call.ended",
+      "call.detected",
+      "call.ended",
+      "stop.requested:call-ended",
+      "recording.ready",
+      "shutdown",
+    ],
+  );
+  NodeAssert.ok(timeline.every(({ at }) => typeof at === "number"));
 });
 
 NodeTest.test(
@@ -1651,18 +1739,15 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
-  "mic offer without a nearby event carries an empty title for the Start variant",
-  async () => {
-    const f = fixture();
-    await f.desktop.enable();
-    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
-    await tick();
-    NodeAssert.equal(f.noticeCallTitles.at(-1), "");
-    NodeAssert.deepEqual(f.startedTitles, []);
-    await f.desktop.dispose();
-  },
-);
+NodeTest.test("mic offer without a nearby event carries no calendar title", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.noticeCallTitles.at(-1), "");
+  NodeAssert.deepEqual(f.startedTitles, []);
+  await f.desktop.dispose();
+});
 
 NodeTest.test(
   "offer start preflight failure restores the offer without starting a capture",

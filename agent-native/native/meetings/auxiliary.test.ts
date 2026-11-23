@@ -641,6 +641,28 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("microphone-only setup is ready without screen recording access", async () => {
+  const f = fixture();
+  const statuses = {
+    microphone: "granted",
+    "system-audio": "denied",
+    accessibility: "granted",
+    calendar: "granted",
+  } as const;
+  const setup = { calendar: "connected", notifications: "granted" } as const;
+  try {
+    await f.auxiliary.showPermissions(statuses, undefined, setup, "status", { systemAudio: false });
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /Ready to take notes/);
+    NodeAssert.doesNotMatch(markup(window), /System audio/);
+    await f.auxiliary.showPermissions(statuses, undefined, setup, "status", { systemAudio: true });
+    NodeAssert.doesNotMatch(markup(window), /Ready to take notes/);
+    NodeAssert.match(markup(window), /Open System audio settings/);
+  } finally {
+    f.auxiliary.dispose();
+  }
+});
+
 NodeTest.test(
   "setup actions recover from rejection, coalesce clicks and cannot reopen after dismissal",
   async () => {

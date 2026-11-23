@@ -30,6 +30,16 @@ export function readMeetingCapturePermissions(
   };
 }
 
+export function meetingCapturePermissionGranted(
+  statuses: Omit<PermissionStatuses, "calendar">,
+  sources = { systemAudio: true },
+): boolean {
+  return (
+    statuses.microphone === "granted" &&
+    (!sources.systemAudio || statuses["system-audio"] === "granted")
+  );
+}
+
 export async function readMeetingPermissionStatuses(
   preferences: Pick<
     Electron.SystemPreferences,

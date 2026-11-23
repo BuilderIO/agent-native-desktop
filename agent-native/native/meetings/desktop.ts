@@ -7,6 +7,7 @@ import {
   isDetectedNotificationSilenced,
   isKnownNotificationApplicationId,
   notificationApplicationId,
+  notificationApplicationLabel,
 } from "./notification-applications.ts";
 import {
   createMeetingPreferencesStore,
@@ -30,6 +31,7 @@ import {
   MeetingIdentityRevokedError,
 } from "./identity.ts";
 import { createMeetingFlow, type MeetingState } from "./flow.ts";
+import { MeetingWidgetTranscript } from "./meeting-widget-transcript.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import {
   createMeetingDetection,
@@ -118,6 +120,9 @@ const callAppNames: Record<string, string> = {
   teams: "Microsoft Teams",
   meet: "Google Meet",
   webex: "Webex",
+  slack: "Slack",
+  facetime: "FaceTime",
+  whatsapp: "WhatsApp",
 };
 
 /** The meeting link itself, if it is one we are willing to open: https, no credentials. */
@@ -246,6 +251,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (callEndTimer) clearTimeout(callEndTimer);
     callEndTimer = undefined;
   };
+  // The e2e rig parses these lines to time each step; keep the prefix and JSON shape.
+  const mark = (event: string, detail: Record<string, unknown> = {}) =>
+    options.log?.(`meetings.timeline ${JSON.stringify({ event, at: Date.now(), ...detail })}`);
   let transcriptionWarning = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
   let inactivityStop: { minutes: number } | null = null;
@@ -257,6 +265,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let recordingId: string | undefined;
   let timingDeniedRecordingId: string | undefined;
   let liveNote: LiveMeetingNote | undefined;
+  let widgetTranscript: MeetingWidgetTranscript | undefined;
+  let markedInterim = false;
   let liveOffset = 0;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveAbort: AbortController | undefined;
@@ -276,6 +286,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       inactivityStopTimer = setTimeout(
         () => {
           options.log?.("meetings: auto-stopping transcription after inactivity");
+          mark("stop.requested", { reason: "quiet", note: recordingNote });
           inactivityStop = { minutes: Math.round(autoStopMs / 60_000) };
           inactivityStoppedNote = recordingNote;
           inactivityWarning = null;
@@ -290,6 +301,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         () => {
           inactivityWarning = { autoStopAt };
           options.log?.("meetings: warning that the call has gone quiet");
+          mark("quiet.warned", { note: recordingNote });
           void draw();
         },
         Math.max(0, lastActivityAt + warningMs - Date.now()),
@@ -341,6 +353,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     liveAbort = undefined;
     liveWork = undefined;
     liveNote = undefined;
+    widgetTranscript = undefined;
+    markedInterim = false;
     recordingNote = undefined;
     recordingId = undefined;
     timingDeniedRecordingId = undefined;
@@ -388,7 +402,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         upcoming,
         recording,
         pendingFinish,
-        ...(liveNote ? { liveNote } : {}),
+        ...(liveNote ? { liveNote: widgetTranscript?.note(liveNote) ?? liveNote } : {}),
         ...(transcriptionWarning ? { transcriptionWarning } : {}),
         ...(inactivityWarning ? { inactivityWarning } : {}),
         ...(inactivityStop ? { inactivityStop } : {}),
@@ -473,6 +487,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       clientRecordingId = recordingId,
       version = recordingEpoch;
     const abort = new AbortController();
+    const transcript = widgetTranscript;
     liveAbort = abort;
     let transcriptCandidate: (LiveMeetingNote & { offset: number }) | undefined;
     const valid = () =>
@@ -501,11 +516,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       await authorize(run);
       if (!valid()) return;
       const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
+      const replaced = transcript?.acceptSaved(next);
+      if (!liveNote?.segments.length && next.segments.length)
+        mark("transcript.first", { note: noteId });
       liveNote = next;
       liveOffset = next.offset;
-      if (changed) await draw();
+      if (changed || replaced) await draw();
       if (next.recordingStopRequested) {
         options.log?.("meetings: stop requested remotely on note; finishing capture");
+        mark("stop.requested", { reason: "note", note: noteId });
         void finish(run, version).catch(report);
         return;
       }
@@ -535,11 +554,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             },
           };
           const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
+          const replaced = transcript?.acceptSaved(next);
+          if (!liveNote?.segments.length && next.segments.length)
+            mark("transcript.first", { note: noteId });
           liveNote = next;
           liveOffset = next.offset;
-          if (changed) await draw();
+          if (changed || replaced) await draw();
           if (next.recordingStopRequested) {
             options.log?.("meetings: stop requested remotely on note; finishing capture");
+            mark("stop.requested", { reason: "note", note: noteId });
             void finish(run, version).catch(report);
             return;
           }
@@ -566,6 +589,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     ...(options.log === undefined ? {} : { log: options.log }),
     ...options,
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
+    onTranscript(event) {
+      if (!flowOwner || !current(flowOwner) || !recording || !widgetTranscript?.update(event))
+        return;
+      if (event.kind === "interim" && !markedInterim) {
+        markedInterim = true;
+        mark("transcript.interim", { note: event.documentId });
+      }
+      void draw();
+      if (event.kind === "final" && !event.segments.length) void refreshLiveNote().catch(report);
+    },
     onAudioLevelsCleared(session) {
       if (
         flowOwner &&
@@ -585,11 +618,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       options.log?.(
         "meetings: stopping after five minutes of observed silence on both audio sources",
       );
+      mark("stop.requested", { reason: "silence", note: recordingNote });
       void finish(flowOwner, recordingEpoch).catch(report);
     },
     onRemoteStop(id) {
       if (!flowOwner || !current(flowOwner) || !recording || recordingId !== id) return;
       options.log?.("meetings: server reported recording_stopped; stopping capture");
+      mark("stop.requested", { reason: "server", note: recordingNote });
       void finish(flowOwner, recordingEpoch).catch(report);
     },
     onUploadWarning(warning) {
@@ -627,6 +662,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (timingDeniedRecordingId !== session.clientRecordingId)
         timingDeniedRecordingId = undefined;
       recordingId = session.clientRecordingId;
+      widgetTranscript = new MeetingWidgetTranscript(session);
     },
     onRecoveryNeeded() {
       if (flowOwner && current(flowOwner)) {
@@ -646,6 +682,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
       recording = state === "recording" || state === "stopping";
+      mark(`recording.${state}`, { note: recordingNote });
       const hadLiveNote = recordingNote !== undefined;
       // A recording that has just started is activity: the quiet period counts from here.
       if (state === "recording") noteActivity();
@@ -699,6 +736,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (notice.event.source !== "calendar") {
         const key = sourceKey(notice.event);
         if (key) {
+          if (!activeCalls.has(key)) mark("call.detected", { call: key });
           activeCalls.add(key);
           if (recording || captureStarting) {
             if (recordingCall === undefined) {
@@ -789,10 +827,20 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             }
           | undefined;
         if (notice.event.source !== "calendar" && meeting) callMeetings.set(notice, { ...meeting });
-        const title = typeof meeting?.title === "string" ? meeting.title : "Meeting detected";
+        const detectedApp = notificationApplicationId(notice.event);
+        const platform = notice.event.platform;
+        const appName =
+          notificationApplicationLabel(detectedApp) ??
+          (typeof platform === "string" ? callAppNames[platform] : undefined);
+        const heading =
+          appName === "Slack"
+            ? "Huddle detected"
+            : appName === "FaceTime" || appName === "WhatsApp"
+              ? "Call detected"
+              : "Meeting detected";
+        const title = typeof meeting?.title === "string" ? meeting.title : heading;
         const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
         const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
-        const platform = notice.event.platform;
         const phase =
           typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
         void surfaces
@@ -800,15 +848,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             title,
             phase,
             typeof start === "string" ? Date.parse(start) : undefined,
-            noticeTimeRange(start, end, options.locale) ??
-              (typeof platform === "string" ? callAppNames[platform] : undefined),
+            noticeTimeRange(start, end, options.locale) ?? appName,
             notice.event.source === "calendar",
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
             joinAppName(meeting?.joinUrl ?? meeting?.join_url),
             joinLink(meeting?.joinUrl ?? meeting?.join_url),
             // A known application id lets the notice read its own icon and offer
             // `Turn off notifications for <app>`; older detector events only name a platform.
-            notificationApplicationId(notice.event) ??
+            detectedApp ??
               (typeof notice.event.browserBundleId === "string"
                 ? notice.event.browserBundleId
                 : typeof platform === "string" && callAppNames[platform]
@@ -816,6 +863,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
                   : undefined),
           )
           .then(() => {
+            mark("offer.shown", { source: notice.event.source });
             if (callNotice && current(presentationOwner) && pendingNotice === notice)
               lastCallNoticeAt = Date.now();
           })
@@ -849,7 +897,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onEnd(notice) {
       if (!current()) return;
       const key = sourceKey(notice.event);
-      if (key) activeCalls.delete(key);
+      if (key) {
+        mark("call.ended", { call: key });
+        activeCalls.delete(key);
+      }
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(notice.event)) {
         pendingNotice = undefined;
         clearCallNoticeTimer();
@@ -878,6 +929,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         options.log?.(
           "meetings: the recorded call ended; stopping after the five-second grace period",
         );
+        mark("stop.requested", { reason: "call-ended", note: recordingNote });
         void finish(run, version).catch(report);
       }, 5000);
       callEndTimer.unref();
@@ -1192,7 +1244,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
                 throw error;
               }
             }),
-            stopRecording: safe(() => finish(run)),
+            stopRecording: safe(() => {
+              mark("stop.requested", { reason: "user", note: recordingNote });
+              return finish(run);
+            }),
             // "I'm still here": the person answered, so the quiet period restarts.
             inactivityKeep: safe(async () => {
               await authorize(run);
@@ -1527,8 +1582,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     ...notificationAdapter,
     startRecording: () => startRecording(),
     startRecordingNote,
-    finish: () => finish(),
-    systemWillSleep: () => (recording ? finish() : Promise.resolve()),
+    finish: (reason: "user" | "quit" = "user") => {
+      mark("stop.requested", { reason, note: recordingNote });
+      return finish();
+    },
+    systemWillSleep: () => {
+      if (!recording) return Promise.resolve();
+      mark("stop.requested", { reason: "sleep", note: recordingNote });
+      return finish();
+    },
     refreshLiveNote,
     newNote: () => newNote(),
     revoke,
@@ -1557,6 +1619,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       // unuploaded spool for recovery (oracle-change 11/4 05:30: native-qa saw it
       // deleted on quit).
       disposing ??= (async () => {
+        mark("shutdown", { recording, note: recordingNote });
         disposed = true;
         clearCallEnd();
         clearInactivity();

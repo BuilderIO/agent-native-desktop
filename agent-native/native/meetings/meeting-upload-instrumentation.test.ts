@@ -96,3 +96,59 @@ NodeTest.test("a rejected chunk upload is logged with its status and counts", as
     await NodeFSP.rm(root, { recursive: true, force: true });
   }
 });
+
+NodeTest.test("a recording whose note is gone is not uploaded again on every start", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-upload-gone-"));
+  const app = { id: "qa-notes" };
+  const id = NodeCrypto.randomUUID();
+  const storeDir = NodePath.join(
+    root,
+    "capture-recordings",
+    NodeCrypto.createHash("sha256").update(app.id).digest("hex"),
+    id,
+  );
+  await NodeFSP.mkdir(NodePath.dirname(storeDir), { recursive: true });
+  const chunk = { track: "microphone" as const, seq: 0, samples: 16000, uploaded: false };
+  const store = await MeetingChunkStore.create(storeDir, {
+    version: 1,
+    id,
+    appId: app.id,
+    scope: "qa-personal",
+    documentId: "qa-deleted-note",
+    baseUrl: "https://notes.example.invalid",
+    finalized: true,
+    systemAudio: false,
+    chunks: [chunk],
+  });
+  await NodeFSP.writeFile(store.file(chunk), wav());
+  const context = {
+    app,
+    scope: "qa-personal",
+    baseUrl: "https://notes.example.invalid/meeting-notes-2",
+  };
+  let uploads = 0;
+  const recording = new MeetingChunkRecording(
+    { call: async () => ({ status: "ok" }) },
+    () => context,
+    async (_url, init) => {
+      if (!(init.body instanceof FormData)) return Response.json({ status: "completed" });
+      uploads += 1;
+      return Response.json({ error: { code: "not_found", retryable: false } }, { status: 404 });
+    },
+    root,
+    () => {},
+    async () => {},
+    undefined,
+    { systemAudio: false },
+    () => {},
+  );
+  try {
+    await recording.recover();
+    await recording.recover();
+    NodeAssert.equal(uploads, 1);
+    NodeAssert.ok((await NodeFSP.stat(store.file(chunk))).isFile(), "the audio stays on disk");
+  } finally {
+    await recording.suspend();
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});

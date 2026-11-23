@@ -23,6 +23,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { closeWorkspaceGuests, hasWorkspaceGuests } from "../window/WorkspaceAppClose.ts";
+import { confirmQuit } from "./QuitConfirmation.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -108,6 +109,7 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 interface QuitState {
   phase: "running" | "checking" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
+  confirmed: boolean;
 }
 
 // Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
@@ -163,6 +165,22 @@ function handleBeforeQuit(
   if (quit.phase === "checking") return;
   if (quit.phase === "waiting") {
     void runEffect(exitIfShutdownStalled(quit, "before-quit"));
+    return;
+  }
+  const asking = quit.confirmed ? null : confirmQuit();
+  if (asking) {
+    quit.phase = "checking";
+    void asking
+      .then((confirmed) => {
+        if (quit.phase !== "checking") return;
+        quit.phase = "running";
+        if (!confirmed) return;
+        quit.confirmed = true;
+        handleBeforeQuit(event, runEffect, quit);
+      })
+      .catch(() => {
+        if (quit.phase === "checking") quit.phase = "running";
+      });
     return;
   }
   if (hasWorkspaceGuests()) {
@@ -272,7 +290,7 @@ export const make = DesktopLifecycle.of({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
-    const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
+    const quit: QuitState = { phase: "running", waitingSinceNanos: 0n, confirmed: false };
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
