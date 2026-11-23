@@ -78,11 +78,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("t3 board CLI", (
       for (const url of [
         "https://fleet.example.com/join?token=tok_in_query",
         "https://fleet.example.com/join#token=tok_in_fragment",
+        "https://fleet.example.com/#/join?token=tok_in_route",
       ]) {
         const { exit } = yield* runBoardCli(["join", url, "--base-dir", baseDir], {
           stdinText: "tok_stdin\n",
         });
         assert.isTrue(Exit.isFailure(exit));
+        // Refused for the token in the URL, before any token is read or the board is reached.
+        assert.include(String(Exit.isFailure(exit) ? exit.cause : ""), "Do not pass the scoped");
       }
     }),
   );

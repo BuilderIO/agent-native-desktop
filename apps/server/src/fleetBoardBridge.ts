@@ -1721,6 +1721,11 @@ const make = Effect.gen(function* () {
 
     const switchedDuringPoll = !sameConnection(updatedAfterEnqueue.config);
     if (switchedDuringPoll) newlyQueued.length = 0;
+    // Mentions a full queue evicted at once are not reported or announced as queued.
+    const keptIds = new Set(updatedAfterEnqueue.steerQueue.map((item) => item.event.id));
+    for (let index = newlyQueued.length - 1; index >= 0; index--) {
+      if (!keptIds.has(newlyQueued[index]!.event.id)) newlyQueued.splice(index, 1);
+    }
 
     if (input.onSteerQueued !== undefined) {
       for (const steer of newlyQueued) {

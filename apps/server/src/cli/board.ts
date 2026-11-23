@@ -82,7 +82,14 @@ const hasQueryToken = (rawUrl: string): boolean => {
   try {
     const url = new URL(rawUrl.trim());
     // A fragment is still part of the argument the shell records, so #token= is refused too.
-    return url.searchParams.has("token") || new URLSearchParams(url.hash.slice(1)).has("token");
+    // An app-style route (#/join?token=...) keeps its query after the route, so check that too.
+    const fragment = url.hash.slice(1);
+    const fragmentQuery = fragment.includes("?") ? fragment.slice(fragment.indexOf("?") + 1) : "";
+    return (
+      url.searchParams.has("token") ||
+      new URLSearchParams(fragment).has("token") ||
+      new URLSearchParams(fragmentQuery).has("token")
+    );
   } catch {
     return false;
   }
