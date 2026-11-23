@@ -823,9 +823,13 @@ describe("FleetBoardBridge", () => {
               killsSession: false,
             },
           ]);
+          // Message ids carry the board's scope so another board reusing these event ids gets fresh receipts.
+          const scope = FleetBoardBridge.fleetBoardScope(
+            "https://beta.agent-workspace.builder.io/fleet",
+          );
           expect(dispatchedSends.map((s) => `${s.messageId}:${s.mode}`)).toEqual([
-            "fleet-board:102:steer",
-            "fleet-board:101:queue",
+            `fleet-board:${scope}:102:steer`,
+            `fleet-board:${scope}:101:queue`,
           ]);
 
           // 2) Active turn WITHOUT active steering capability: even send_now degrades safely to queue_after_turn!
@@ -1169,13 +1173,61 @@ describe("FleetBoardBridge", () => {
           ]);
           expect(poll.acknowledgedIds).toEqual(["301"]);
           expect(dispatched.map((s) => s.threadId)).toEqual([threadB]);
+        }).pipe(Effect.provide(layer));
 
-          // Reconnecting to the same board keeps its bindings; another board may reuse thread ids.
+        // Bindings survive a restart; reconnecting the same board keeps them, another board may reuse ids.
+        const restarted = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+        yield* Effect.gen(function* () {
+          const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+          expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
           yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
           yield* bridge.connect({ boardUrl: "http://127.0.0.1:4200", token: "tok_other_board" });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBeNull();
-        }).pipe(Effect.provide(layer));
+        }).pipe(Effect.provide(restarted.layer));
+
+        // Settled history does not count toward the fallback inspection cap.
+        const many = makeOrchestrationSteerConsumer({
+          listProjectThreads: () =>
+            Effect.succeed([
+              ...Array.from({ length: 30 }, (_, index) => ({
+                id: ThreadId.make(`thread-settled-${index}`),
+                projectId: projectA,
+                settledAt: "2026-11-01T00:00:00.000Z",
+              })),
+              { id: threadA, projectId: projectA, settledAt: null },
+            ]),
+          getThreadRecords: (threadId) =>
+            Effect.succeed({
+              thread: {
+                id: threadId,
+                projectId: projectA,
+                archivedAt: null,
+                activeProviderThreadId: ProviderThreadId.make(`pt-${threadId}`),
+                settledAt: null,
+              },
+              runs: [],
+              providerThreads: [],
+              providerTurns: [],
+              providerSessions: [],
+            }),
+          sendToThread: () => Effect.succeed({ delivery: "started" as const }),
+        });
+        const resolved = yield* many.resolveSession(
+          {
+            id: "401",
+            eventType: "mention",
+            urgency: "mention",
+            sender: "sid",
+            targetActor: "claude-desktop",
+            boardThreadId: null,
+            localThreadId: null,
+            body: "check the failing test",
+            createdAt: DateTime.makeUnsafe("2026-11-23T16:00:00.000Z"),
+          },
+          { actorName: "claude-desktop" },
+        );
+        expect(resolved?.threadId).toBe(threadA);
 
         // Defense-in-depth: legacy persisted config containing userinfo must never expose userinfo in status or send tokens
         const configPath = path.join(tmpDir, "userdata", "fleet-board.json");

@@ -49,6 +49,8 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ServerConfig from "./config.ts";
 
 const FLEET_BOARD_CONFIG_FILENAME = "fleet-board.json";
+const FLEET_BOARD_BINDINGS_FILENAME = "fleet-board-bindings.json";
+const MAX_BOARD_THREAD_BINDINGS = 500;
 const FLEET_BOARD_TOKEN_SECRET_NAME = "fleet-board-token";
 const FLEET_BOARD_REQUEST_TIMEOUT = Duration.seconds(10);
 const FLEET_BOARD_ACTIONS_PREFIX = "/_agent-native/actions";
@@ -76,6 +78,11 @@ const textDecoder = new TextDecoder();
 
 const configJsonCodec = fromJsonStringPretty(Schema.toCodecJson(FleetBoardConnectionConfig));
 const decodeConfigJson = Schema.decodeUnknownEffect(configJsonCodec);
+const bindingsJsonCodec = Schema.fromJsonString(
+  Schema.Struct({ boardUrl: Schema.String, bindings: Schema.Record(Schema.String, Schema.String) }),
+);
+const decodeBindingsJson = Schema.decodeUnknownEffect(bindingsJsonCodec);
+const encodeBindingsJson = Schema.encodeUnknownEffect(bindingsJsonCodec);
 const encodeConfigJson = Schema.encodeUnknownEffect(configJsonCodec);
 const encodeHeartbeat = Schema.encodeSync(Schema.toCodecJson(FleetBoardPresenceHeartbeat));
 const encodeActivity = Schema.encodeSync(Schema.toCodecJson(FleetBoardAgentActivity));
@@ -150,6 +157,17 @@ export interface FleetBoardSteerDeliveryOutcome {
 
 export interface FleetBoardSteerResolutionContext {
   readonly actorName?: string | null;
+  readonly boardUrl?: string | null;
+}
+
+/** Short stable scope for one board, for ids that must not collide across boards. */
+export function fleetBoardScope(boardUrl: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of boardUrl) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 export interface FleetBoardSteerConsumer {
@@ -160,6 +178,7 @@ export interface FleetBoardSteerConsumer {
   readonly deliverSteer: (
     session: FleetBoardActiveLocalSession,
     steer: FleetBoardQueuedSteer,
+    context?: FleetBoardSteerResolutionContext,
   ) => Effect.Effect<FleetBoardSteerDeliveryOutcome, FleetBoardError>;
 }
 
@@ -533,6 +552,24 @@ const make = Effect.gen(function* () {
   const defaultUsername = (yield* HostProcess.Username)?.trim() || "engineer";
 
   const configPath = path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME);
+  const bindingsPath = path.join(serverConfig.stateDir, FLEET_BOARD_BINDINGS_FILENAME);
+
+  // Board-thread bindings survive restarts, scoped to the board that created them.
+  const loadBindings = Effect.fn("FleetBoardBridge.loadBindings")(function* (boardUrl: string) {
+    const raw = yield* fileSystem.readFileString(bindingsPath).pipe(Effect.orElseSucceed(() => ""));
+    const stored = yield* decodeBindingsJson(raw).pipe(Effect.orElseSucceed(() => null));
+    return stored !== null && stored.boardUrl === boardUrl ? stored.bindings : {};
+  });
+  const saveBindings = Effect.fn("FleetBoardBridge.saveBindings")(function* (
+    boardUrl: string,
+    bindings: Readonly<Record<string, string>>,
+  ) {
+    const encoded = yield* encodeBindingsJson({ boardUrl, bindings });
+    yield* writeFileStringAtomically({ filePath: bindingsPath, contents: `${encoded}\n` }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+  });
   const runtimeRef = yield* Ref.make<BridgeRuntimeState>(INITIAL_RUNTIME_STATE);
   const drainSemaphore = yield* Semaphore.make(1);
 
@@ -654,8 +691,9 @@ const make = Effect.gen(function* () {
     if (current.config !== null) return current;
     const diskConfig = yield* loadConfigFromDisk();
     if (diskConfig === null) return current;
+    const bindings = yield* loadBindings(diskConfig.boardUrl);
     return yield* Ref.updateAndGet(runtimeRef, (prev) =>
-      prev.config === null ? { ...prev, config: diskConfig } : prev,
+      prev.config === null ? { ...prev, config: diskConfig, boardThreadBindings: bindings } : prev,
     );
   });
 
@@ -941,6 +979,7 @@ const make = Effect.gen(function* () {
       );
     }
 
+    yield* fileSystem.remove(bindingsPath).pipe(Effect.ignore);
     yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
     return { disconnected: wasConnected } satisfies FleetBoardDisconnectResult;
   });
@@ -1071,13 +1110,16 @@ const make = Effect.gen(function* () {
       const boardThreadId = input.boardThreadId.trim();
       const localThreadId = input.localThreadId.trim();
       if (boardThreadId.length > 0 && localThreadId.length > 0) {
-        yield* Ref.update(runtimeRef, (prev) => ({
-          ...prev,
-          boardThreadBindings: {
-            ...prev.boardThreadBindings,
-            [boardThreadId]: localThreadId,
-          },
-        }));
+        const next = yield* Ref.updateAndGet(runtimeRef, (prev) => {
+          const { [boardThreadId]: _previous, ...rest } = prev.boardThreadBindings;
+          const entries = Object.entries({ ...rest, [boardThreadId]: localThreadId });
+          return {
+            ...prev,
+            boardThreadBindings: Object.fromEntries(entries.slice(-MAX_BOARD_THREAD_BINDINGS)),
+          };
+        });
+        if (next.config !== null)
+          yield* saveBindings(next.config.boardUrl, next.boardThreadBindings).pipe(Effect.ignore);
       }
     }
 
@@ -1180,6 +1222,7 @@ const make = Effect.gen(function* () {
           const snapshot = current.steerQueue;
           const resolutionContext: FleetBoardSteerResolutionContext = {
             actorName: current.config?.actorName ?? null,
+            boardUrl: current.config?.boardUrl ?? null,
           };
           const applied: Array<FleetBoardSteerDeliveryRecord> = [];
           const queued: Array<FleetBoardSteerDeliveryRecord> = [];
@@ -1212,12 +1255,14 @@ const make = Effect.gen(function* () {
               queuedAt: steer.queuedAt,
             };
 
-            const delivery = yield* consumer.deliverSteer(resolved.session, plannedSteer).pipe(
-              Effect.map((result) => ({ ok: true as const, result })),
-              Effect.catch((error) =>
-                Effect.succeed({ ok: false as const, message: error.message }),
-              ),
-            );
+            const delivery = yield* consumer
+              .deliverSteer(resolved.session, plannedSteer, resolutionContext)
+              .pipe(
+                Effect.map((result) => ({ ok: true as const, result })),
+                Effect.catch((error) =>
+                  Effect.succeed({ ok: false as const, message: error.message }),
+                ),
+              );
             if (!delivery.ok) {
               errors.push({ eventId: steer.event.id, message: delivery.message });
               continue;
@@ -1408,7 +1453,7 @@ const make = Effect.gen(function* () {
     function* (boardThreadId: string) {
       const key = boardThreadId.trim();
       if (key.length === 0) return null;
-      const state = yield* Ref.get(runtimeRef);
+      const state = yield* ensureLoaded().pipe(Effect.catch(() => Ref.get(runtimeRef)));
       return state.boardThreadBindings[key] ?? null;
     },
   );

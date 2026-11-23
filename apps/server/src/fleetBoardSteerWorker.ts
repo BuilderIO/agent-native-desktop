@@ -205,9 +205,10 @@ export function makeOrchestrationSteerConsumer(
       return null;
     }
 
-    const activeThreads = yield* runtime
+    // Only unsettled threads can be eligible, so the inspection cap counts those, not history.
+    const activeThreads = (yield* runtime
       .listProjectThreads({ includeSubagents: false })
-      .pipe(Effect.orElseSucceed(() => []));
+      .pipe(Effect.orElseSucceed(() => []))).filter((thread) => thread.settledAt === null);
 
     if (activeThreads.length > MAX_CANDIDATE_THREADS_TO_INSPECT) {
       return null;
@@ -234,6 +235,7 @@ export function makeOrchestrationSteerConsumer(
   const deliverSteer = Effect.fn("FleetBoardSteerWorker.deliverSteer")(function* (
     session: FleetBoardBridge.FleetBoardActiveLocalSession,
     steer: FleetBoardQueuedSteer,
+    context?: FleetBoardBridge.FleetBoardSteerResolutionContext,
   ): Effect.fn.Return<FleetBoardBridge.FleetBoardSteerDeliveryOutcome, FleetBoardError> {
     const projectId = session.projectId;
     if (projectId === undefined) {
@@ -243,11 +245,15 @@ export function makeOrchestrationSteerConsumer(
       });
     }
 
+    // Command receipts are durable, so a reused event id on another board must not replay one.
+    const boardScope = context?.boardUrl
+      ? `${FleetBoardBridge.fleetBoardScope(context.boardUrl)}:`
+      : "";
     const baseSendInput = {
       projectId: ProjectId.make(projectId),
-      commandId: CommandId.make(`fleet-board:steer:${steer.event.id}`),
+      commandId: CommandId.make(`fleet-board:${boardScope}steer:${steer.event.id}`),
       threadId: ThreadId.make(session.threadId),
-      messageId: MessageId.make(`fleet-board:${steer.event.id}`),
+      messageId: MessageId.make(`fleet-board:${boardScope}${steer.event.id}`),
       text: formatFleetBoardSteerMessage(steer),
       attachments: [] as const,
       createdBy: "agent" as const,
