@@ -1,6 +1,8 @@
 import type { MessageId } from "@t3tools/contracts";
 import { createContext, use, type ReactNode } from "react";
 import type { PostTurnAppView } from "./PostTurnAppView.logic";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { resolveAppViewChipTarget } from "../../lib/appViewContext";
 import { AppViewChipButton } from "./AppViewChip";
 
 const EMPTY_VIEWS: ReadonlyMap<MessageId, PostTurnAppView> = new Map();
@@ -18,10 +20,13 @@ export function PostTurnAppViewProvider({
 
 export function PostTurnAppViewChip({ messageId }: { messageId: MessageId }) {
   const view = use(PostTurnAppViewContext).get(messageId);
-  if (!view) return null;
+  const entries = useWorkspaceAppEntries();
+  const record = view ? { payload: { appId: view.appId, url: view.url } } : null;
+  // An app that is no longer available renders nothing, not an empty row under the answer.
+  if (!view || !record || !resolveAppViewChipTarget(record, "", entries)) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5" data-post-turn-app-view="true">
-      <AppViewChipButton record={{ payload: { appId: view.appId, url: view.url } }} label="" />
+      <AppViewChipButton record={record} label="" />
     </div>
   );
 }

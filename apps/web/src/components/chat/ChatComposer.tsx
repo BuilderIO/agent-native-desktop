@@ -1313,6 +1313,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
   );
+  const setComposerDraftAppViewContexts = useComposerDraftStore(
+    (store) => store.setAppViewContexts,
+  );
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
@@ -2413,6 +2416,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerDraftPrompt,
       setComposerDraftThreadContexts,
       setComposerDraftEnvironmentContexts,
+      setComposerDraftAppViewContexts,
       setComposerCursor,
       setComposerTrigger,
       setComposerHighlightedItemId,

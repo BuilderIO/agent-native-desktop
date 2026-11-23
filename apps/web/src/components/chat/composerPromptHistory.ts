@@ -3,7 +3,9 @@ import {
   EnvironmentContextRecord,
   type OrchestrationMessageContext,
   ThreadContextRecord,
+  UnknownContextRecord,
 } from "@t3tools/contracts";
+import { isDroppedAppView } from "../../lib/appViewContext";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
@@ -24,13 +26,19 @@ type ComposerPromptHistoryMessage = Parameters<typeof resolveUserMessagePresenta
   readonly context?: OrchestrationMessageContext | undefined;
 };
 
-/** Thread and machine mentions; the draft holds these records, so recall can restore their chips. */
+/** Thread, machine and dragged-in app mentions; the draft holds these records, so recall can restore their chips. */
 export interface ComposerPromptHistoryMentions {
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly appViewContexts: ReadonlyArray<UnknownContextRecord>;
 }
 
-const NO_MENTIONS: ComposerPromptHistoryMentions = { threadContexts: [], environmentContexts: [] };
+const NO_MENTIONS: ComposerPromptHistoryMentions = {
+  threadContexts: [],
+  environmentContexts: [],
+  appViewContexts: [],
+};
+const isUnknownContextRecord = Schema.is(UnknownContextRecord);
 
 interface ComposerPromptHistoryEntry {
   readonly id: string;
@@ -148,9 +156,20 @@ export function recallComposerMessage(
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
   const environmentRecords = records.filter(isEnvironmentContextRecord);
+  // Items the user dragged in come back; the automatic live-pane record described a pane as it was.
+  const appViewRecords: UnknownContextRecord[] = [];
+  for (const record of records) {
+    const candidate: unknown = record;
+    if (isUnknownContextRecord(candidate) && isDroppedAppView(candidate))
+      appViewRecords.push(candidate);
+  }
   const prompt = recallableComposerPrompt(
     message.text,
-    new Set([...threadRecords, ...environmentRecords].map((record) => record.contextId)),
+    new Set(
+      [...threadRecords, ...environmentRecords, ...appViewRecords].map(
+        (record) => record.contextId,
+      ),
+    ),
   );
   // A record whose chip is gone from the text would put the chip back when written to the draft.
   const referenced = new Set<string>(
@@ -161,6 +180,7 @@ export function recallComposerMessage(
     mentions: {
       threadContexts: threadRecords.filter((record) => referenced.has(record.contextId)),
       environmentContexts: environmentRecords.filter((record) => referenced.has(record.contextId)),
+      appViewContexts: appViewRecords.filter((record) => referenced.has(record.contextId)),
     },
   };
 }

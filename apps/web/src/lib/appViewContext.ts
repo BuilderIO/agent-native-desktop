@@ -23,7 +23,7 @@ import { randomUUID } from "./utils";
 const APP_VIEW_NOTE =
   'What the user has open in the app beside this chat. Use it to resolve words like "this" or "these". Keep current-screen questions in this app and unsent drafts open until the user changes subject. Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
 
-const DROPPED_APP_VIEW_NOTE =
+export const DROPPED_APP_VIEW_NOTE =
   'An item the user dragged into this message from the app. Use it to resolve words like "this" or "that one". Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
 
 const MAX_DROPPED_APP_VIEW_TITLE_LENGTH = 200;
