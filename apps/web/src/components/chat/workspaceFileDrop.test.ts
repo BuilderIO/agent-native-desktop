@@ -57,6 +57,7 @@ describe("makeWorkspaceFileDropHandlers", () => {
     types: string[];
     data?: Record<string, string>;
     files?: File[];
+    editable?: boolean;
   }) => {
     const preventDefault = vi.fn();
     const dataTransfer = {
@@ -68,6 +69,7 @@ describe("makeWorkspaceFileDropHandlers", () => {
     return {
       dataTransfer,
       relatedTarget: null,
+      target: { closest: () => (overrides.editable ? {} : null) },
       currentTarget: { contains: () => false },
       preventDefault,
     };
@@ -120,5 +122,14 @@ describe("makeWorkspaceFileDropHandlers", () => {
     });
     handlers.onDrop(drop);
     expect(drop.preventDefault).toHaveBeenCalled();
+
+    // Dropped on the editor, an ordinary link still inserts as text.
+    const intoEditor = makeEvent({
+      types: ["text/uri-list"],
+      data: { "text/uri-list": "https://example.com/unrelated" },
+      editable: true,
+    });
+    handlers.onDrop(intoEditor);
+    expect(intoEditor.preventDefault).not.toHaveBeenCalled();
   });
 });
