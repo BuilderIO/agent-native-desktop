@@ -733,8 +733,27 @@ const make = Effect.gen(function* () {
   });
 
   const requireConnection = Effect.fn("FleetBoardBridge.requireConnection")(function* () {
-    // Config and token come from one snapshot, so a concurrent board switch can't mix them.
-    const state = yield* ensureLoaded();
+    // Stored config and token are the source of truth: the CLI joins and leaves from another
+    // process. Both are read together under the load lock, so a request never mixes two boards.
+    const state = yield* loadLock.withPermit(
+      Effect.gen(function* () {
+        const diskConfig = yield* loadConfigFromDisk();
+        const storedToken = yield* readToken();
+        const current = yield* Ref.get(runtimeRef);
+        const switched = diskConfig !== null && current.config?.boardUrl !== diskConfig.boardUrl;
+        const bindings = switched ? yield* loadBindings(diskConfig.boardUrl) : null;
+        return yield* Ref.updateAndGet(runtimeRef, (prev) =>
+          switched
+            ? {
+                ...INITIAL_RUNTIME_STATE,
+                config: diskConfig,
+                token: storedToken,
+                boardThreadBindings: bindings ?? [],
+              }
+            : { ...prev, config: diskConfig, token: storedToken },
+        );
+      }),
+    );
     const token = state.token;
     if (state.config === null || token === null) {
       return yield* new FleetBoardError({

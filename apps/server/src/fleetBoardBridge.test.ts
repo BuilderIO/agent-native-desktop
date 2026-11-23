@@ -1439,4 +1439,27 @@ describe("FleetBoardBridge", () => {
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("stops using a token another process removed", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-cli-leave-" });
+      const server = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      const cli = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* bridge.connect({ boardUrl: "http://127.0.0.1:4400", token: "tok_server" });
+        yield* bridge.sendHeartbeat();
+        // The CLI leaves the board from its own process, sharing the same stored credentials.
+        yield* Effect.gen(function* () {
+          const other = yield* FleetBoardBridge.FleetBoardBridge;
+          yield* other.disconnect;
+        }).pipe(Effect.provide(cli.layer));
+        const sentBefore = server.requests.length;
+        const error = yield* bridge.sendHeartbeat().pipe(Effect.flip);
+        expect(error.reason).toBe("not_connected");
+        expect(server.requests.length).toBe(sentBefore);
+      }).pipe(Effect.provide(server.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
