@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
+import { LABS_WORKSPACE_ID } from "@agent-native/shell";
 import type { CustomAppRecord } from "@t3tools/contracts";
-import { customAppMenuState, customAppUrl, localPreviewAvailable } from "./customApp.logic";
+import {
+  customAppMenuState,
+  customAppRecordId,
+  customAppUrl,
+  localPreviewAvailable,
+} from "./customApp.logic";
 
 const prod = "https://labs.agent-native.com/mail-2";
 const custom = "https://c-012345abcdef--agent-native-labs-workspace.netlify.app/mail-2";
@@ -61,6 +67,18 @@ describe("custom app selection", () => {
     expect(
       customAppMenuState({ ...current, build: { ...record.build, state: "pending" } }).rowStatus,
     ).toBe("Updating…");
+  });
+  it("uses qualified connected identities and preserves Labs catalog mappings", () => {
+    expect(
+      customAppRecordId({ workspaceId: LABS_WORKSPACE_ID, appId: "mail", catalogId: "mail-2" }),
+    ).toBe("mail-2");
+    expect(
+      customAppRecordId({ workspaceId: "ws-0123456789abcdef", appId: "mail", catalogId: "mail-2" }),
+    ).toBeUndefined();
+    expect(
+      customAppRecordId({ workspaceId: "ws-1111111111111111", appId: "notebook" }),
+    ).toBeUndefined();
+    expect(customAppRecordId({ workspaceId: LABS_WORKSPACE_ID, appId: "other" })).toBeUndefined();
   });
   it.each([
     ["http://127.0.0.1:1234", true],

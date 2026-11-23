@@ -205,17 +205,16 @@ export function WorkspaceAppsCatalog({
         const label = pinned ? gt("Unpin app") : gt("Pin app");
         return (
           <>
-            <Menu>
-              <MenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} />}>
-                {pinned ? <IconPinnedOff aria-hidden="true" /> : <IconPin aria-hidden="true" />}
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={() => togglePinnedApp(entry)}>
-                  {pinned ? <IconPinnedOff aria-hidden="true" /> : <IconPin aria-hidden="true" />}
-                  {label}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={label}
+              aria-pressed={pinned}
+              title={label}
+              onClick={() => togglePinnedApp(entry)}
+            >
+              {pinned ? <IconPinnedOff aria-hidden="true" /> : <IconPin aria-hidden="true" />}
+            </Button>
             {entry.workspaceId === LABS_WORKSPACE_ID ? renderAction?.(entry) : null}
           </>
         );

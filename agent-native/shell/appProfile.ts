@@ -486,15 +486,28 @@ export function filterLabsWorkspace(
       };
 }
 
-/** The Labs app a profile id names, from its encoding alone, so any catalog app resolves. */
-function labsAppIdForProfile(profileId: string): string | undefined {
-  const prefix = `${PROFILE_PREFIX}-${LABS_WORKSPACE_ID.length}-${LABS_WORKSPACE_ID}-`;
+/** The workspace and app a profile id names, from its encoding alone, so any catalog app resolves. */
+function decodeAppProfileId(
+  profileId: string,
+): { readonly workspaceId: string; readonly appId: string } | undefined {
+  const prefix = `${PROFILE_PREFIX}-`;
   if (!profileId.startsWith(prefix)) return undefined;
   const rest = profileId.slice(prefix.length);
-  const dash = rest.indexOf("-");
-  const appId = rest.slice(dash + 1);
-  return dash > 0 && Number(rest.slice(0, dash)) === appId.length && SAFE_ID.test(appId)
-    ? appId
+  const wsDash = rest.indexOf("-");
+  const wsLength = Number(rest.slice(0, wsDash));
+  if (!(wsDash > 0 && Number.isInteger(wsLength) && wsLength > 0)) return undefined;
+  const workspaceId = rest.slice(wsDash + 1, wsDash + 1 + wsLength);
+  if (
+    workspaceId.length !== wsLength ||
+    !SAFE_ID.test(workspaceId) ||
+    rest[wsDash + 1 + wsLength] !== "-"
+  )
+    return undefined;
+  const appPart = rest.slice(wsDash + 2 + wsLength);
+  const appDash = appPart.indexOf("-");
+  const appId = appPart.slice(appDash + 1);
+  return appDash > 0 && Number(appPart.slice(0, appDash)) === appId.length && SAFE_ID.test(appId)
+    ? { workspaceId, appId }
     : undefined;
 }
 
@@ -640,7 +653,14 @@ export function registerLocalAppOrigins(
 export function appOriginForProfile(profileId: string): string {
   const local = localAppOrigins.get(profileId);
   if (local) return local;
-  if (labsAppIdForProfile(profileId) !== undefined) return LABS_ORIGIN;
+  const decoded = decodeAppProfileId(profileId);
+  if (decoded?.workspaceId === LABS_WORKSPACE_ID) return LABS_ORIGIN;
+  if (decoded !== undefined) {
+    const connected = connectedWorkspaces.find(
+      (candidate) => candidate.workspaceId === decoded.workspaceId,
+    );
+    if (connected) return connected.origin;
+  }
   const { entries, rejected } = resolveWorkspaceApps(
     [...SYNTHETIC_WORKSPACES, ...connectedWorkspaces],
     DESKTOP_ORIGIN_ALLOWLIST,
@@ -663,13 +683,13 @@ export function appNavigationAllowed(url: string, origin: string): boolean {
 
 // Navigation identities stay app-specific; only the hosted workspace shares storage.
 export function appSessionProfileId(profileId: string): string {
-  if (labsAppIdForProfile(profileId) !== undefined)
+  const decoded = decodeAppProfileId(profileId);
+  if (decoded?.workspaceId === LABS_WORKSPACE_ID)
     return encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session");
-  const workspace = connectedWorkspaces.find((candidate) =>
-    candidate.apps.some(
-      (app) => encodeAppProfileId(candidate.workspaceId, app.appId) === profileId,
-    ),
-  );
+  const workspace =
+    decoded !== undefined
+      ? connectedWorkspaces.find((candidate) => candidate.workspaceId === decoded.workspaceId)
+      : undefined;
   return workspace ? encodeAppProfileId(workspace.workspaceId, "workspace-session") : profileId;
 }
 

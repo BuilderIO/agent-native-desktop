@@ -1,7 +1,7 @@
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
-import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { useWorkspaceAppEntries, workspaceRpcAppId } from "@agent-native/shell";
 import { messageAppFromTurn } from "../../appChatStore";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -707,7 +707,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ? {
             ...rawRecord,
             label: turnApp.displayName,
-            payload: { app: turnApp.displayName, appId: turnApp.appId, url: turnApp.url },
+            payload: {
+              app: turnApp.displayName,
+              appId: workspaceRpcAppId(turnApp),
+              url: turnApp.url,
+            },
           }
         : rawRecord;
     return (

@@ -1,4 +1,12 @@
+import { LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell";
 import type { CustomAppRecord } from "@t3tools/contracts";
+
+// Customize forks Labs apps only; other workspaces' apps have no custom record to look up.
+export function customAppRecordId(
+  entry: Pick<ShellAppEntry, "workspaceId" | "appId" | "catalogId">,
+): string | undefined {
+  return entry.workspaceId === LABS_WORKSPACE_ID ? entry.catalogId : undefined;
+}
 
 export function localPreviewAvailable(environmentUrl: string | null | undefined): boolean {
   if (!environmentUrl) return false;

@@ -135,8 +135,24 @@ export function parseAppCapabilityManifest(value: unknown): AppCapabilityManifes
 }
 
 type AppManifestInstallation = { readonly profileId: string; readonly url: string };
-const installationKey = ({ profileId, url }: AppManifestInstallation) =>
-  JSON.stringify([profileId, url]);
+type ManifestHeaders = Readonly<Record<string, string>>;
+
+// A manifest fetched with one connection's credentials is only served back to that same credential set.
+function credentialScope(headers: ManifestHeaders | undefined): string {
+  if (!headers) return "";
+  const entries = Object.entries(headers)
+    .map(([name, value]) => [name.toLowerCase(), value] as const)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  if (entries.length === 0) return "";
+  let hash = 0x811c9dc5;
+  for (const char of JSON.stringify(entries)) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+const cacheKey = ({ profileId, url }: AppManifestInstallation, headers?: ManifestHeaders) =>
+  JSON.stringify([profileId, url, credentialScope(headers)]);
 
 export function createAppManifestCache(fetchManifest: typeof fetch = (...args) => fetch(...args)) {
   const cache = new Map<
@@ -148,10 +164,13 @@ export function createAppManifestCache(fetchManifest: typeof fetch = (...args) =
     }
   >();
   return {
-    peek: (installation: AppManifestInstallation) =>
-      cache.get(installationKey(installation))?.value,
-    load(installation: AppManifestInstallation): Promise<AppCapabilityManifest | undefined> {
-      const key = installationKey(installation);
+    peek: (installation: AppManifestInstallation, headers?: ManifestHeaders) =>
+      cache.get(cacheKey(installation, headers))?.value,
+    load(
+      installation: AppManifestInstallation,
+      headers?: ManifestHeaders,
+    ): Promise<AppCapabilityManifest | undefined> {
+      const key = cacheKey(installation, headers);
       const current = cache.get(key);
       if (current?.pending) return current.pending;
       if (current && current.expires > performance.now()) return Promise.resolve(current.value);
@@ -163,6 +182,7 @@ export function createAppManifestCache(fetchManifest: typeof fetch = (...args) =
           endpoint.search = "";
           endpoint.hash = "";
           const response = await fetchManifest(endpoint, {
+            ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
             signal: AbortSignal.timeout(1200),
             redirect: "error",
           });

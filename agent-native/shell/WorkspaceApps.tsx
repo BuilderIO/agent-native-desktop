@@ -2398,6 +2398,10 @@ export function WorkspaceAppSurface({
   // Readiness as a ref so window event handlers created once per guest can tell
   // whether the guest is already interactive without re-binding listeners.
   const readyKeyRef = useRef<string | null>(null);
+  // Once a guest has painted, later navigations (link clicks, OAuth redirects) keep its page on screen behind a thin
+  // progress bar; only a guest that has never painted, or one being retried, gets the blocking overlay.
+  const [paintedKey, setPaintedKey] = useState<string | null>(null);
+  const paintedKeyRef = useRef<string | null>(null);
   // A retry, navigation, or unmount bumps the attempt so a late paint or
   // rejection from the previous document cannot clear the next one.
   const attemptRef = useRef(0);
@@ -2546,6 +2550,8 @@ export function WorkspaceAppSurface({
         if (status === "painted") {
           readyKeyRef.current = key;
           setReadyKey((ready) => (ready === key ? ready : key));
+          paintedKeyRef.current = key;
+          setPaintedKey((painted) => (painted === key ? painted : key));
           // The shell adopts the guest's own canvas colour so the frame equals the app beside it. A guest can still
           // repaint after it reports readiness (a sign-in page paints white first, then its own dark theme), so re-read
           // a bounded number of times and keep whichever colour the guest actually settles on.
@@ -2672,7 +2678,7 @@ export function WorkspaceAppSurface({
               : "App navigation blocked. Try signing in again.";
       // A guest that already reported readiness keeps running: warn without a
       // full overlay so its own content and controls stay reachable.
-      if (readyKeyRef.current === key) {
+      if (readyKeyRef.current === key || paintedKeyRef.current === key) {
         setWarning({ key, message });
         return;
       }
@@ -2782,6 +2788,8 @@ export function WorkspaceAppSurface({
     if (current?.partition && guest) {
       brokenGuests.delete(guest);
       setReadyKey(null);
+      setPaintedKey(null);
+      paintedKeyRef.current = null;
       readyKeyRef.current = null;
       const reload = (guest as HTMLElement & { reload?: () => void }).reload;
       if (typeof reload !== "function") {
@@ -2801,6 +2809,8 @@ export function WorkspaceAppSurface({
     // any keychain, session, or profile state.
     setResult(null);
     setReadyKey(null);
+    setPaintedKey(null);
+    paintedKeyRef.current = null;
     readyKeyRef.current = null;
     loadConfig();
   }, [current?.partition, entry.displayName, key, loadConfig]);
@@ -2816,8 +2826,10 @@ export function WorkspaceAppSurface({
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
   const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
   const navigating = useWorkspaceAppNavigating(entry);
-  const isPending =
+  const loading =
     environmentId !== null && (readyKey !== key || navigating) && errorMessage === null;
+  const isPending = loading && paintedKey !== key;
+  const isRefreshing = loading && paintedKey === key;
   const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   const openThisAppChat = () => {
     if (mode === "fullPage") {
@@ -2962,6 +2974,12 @@ export function WorkspaceAppSurface({
               </button>
             ) : null}
           </div>
+        ) : isRefreshing ? (
+          <div
+            role="progressbar"
+            aria-label={`Loading ${entry.displayName}`}
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 bg-primary/70"
+          />
         ) : isPending ? (
           // Keep the native guest compositable while waiting for its first paint.
           <div
