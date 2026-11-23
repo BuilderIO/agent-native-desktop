@@ -1511,6 +1511,11 @@ describe("FleetBoardBridge", () => {
         const status = yield* bridge.getStatus;
         expect(status.boardUrl).toBe("http://127.0.0.1:4601");
         expect(status.hasToken).toBe(true);
+        // Leaving announces offline on the board the CLI moved to, with that board's token.
+        yield* bridge.disconnect;
+        const offline = server.requests.at(-1)!;
+        expect(offline.url.startsWith("http://127.0.0.1:4601")).toBe(true);
+        expect(offline.authHeader).toBe("Bearer tok_second");
       }).pipe(Effect.provide(server.layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );

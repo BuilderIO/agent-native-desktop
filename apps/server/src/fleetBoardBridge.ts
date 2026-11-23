@@ -651,6 +651,11 @@ const make = Effect.gen(function* () {
     if (Option.isNone(raw)) return;
     const stored = textDecoder.decode(raw.value);
     if (stored.startsWith(PAIRED_TOKEN_PREFIX) || stored.trim().length === 0) return;
+    // Re-read just before writing so a token the CLI paired meanwhile is never overwritten.
+    const latest = yield* secretStore
+      .get(FLEET_BOARD_TOKEN_SECRET_NAME)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(latest) || textDecoder.decode(latest.value) !== stored) return;
     yield* writeToken(stored.trim(), boardUrl).pipe(Effect.ignore);
   });
 
@@ -1056,8 +1061,9 @@ const make = Effect.gen(function* () {
   }, connectionLock.withPermit);
 
   const disconnect = Effect.fn("FleetBoardBridge.disconnect")(function* () {
-    const state = yield* ensureLoaded();
-    const token = yield* readToken(state.config?.boardUrl ?? null);
+    // Announce offline on the board that is actually stored now, which the CLI may have changed.
+    const state = yield* syncFromStorage();
+    const token = state.token;
     const wasConnected = state.config !== null || token !== null;
 
     if (state.config !== null && token !== null) {
@@ -1284,6 +1290,8 @@ const make = Effect.gen(function* () {
 
       if (ackOutcome.ok) {
         yield* Ref.update(runtimeRef, (prev) => {
+          // A board switch during the request leaves the new board's ack state untouched.
+          if (prev.config?.boardUrl !== config.boardUrl) return prev;
           const nextAcked = new Set(prev.acknowledgedEventIds);
           for (const id of uniquePendingAckIds) {
             nextAcked.add(id);
@@ -1306,11 +1314,15 @@ const make = Effect.gen(function* () {
         reason: ackOutcome.error.reason,
         message: ackOutcome.error.message,
       };
-      yield* Ref.update(runtimeRef, (prev) => ({
-        ...prev,
-        lastError: ackOutcome.error.message,
-        totalAckFailures: prev.totalAckFailures + 1,
-      }));
+      yield* Ref.update(runtimeRef, (prev) =>
+        prev.config?.boardUrl !== config.boardUrl
+          ? prev
+          : {
+              ...prev,
+              lastError: ackOutcome.error.message,
+              totalAckFailures: prev.totalAckFailures + 1,
+            },
+      );
       return {
         acknowledgedIds: [] as ReadonlyArray<string>,
         ackError,
@@ -1483,6 +1495,8 @@ const make = Effect.gen(function* () {
     // Prioritize urgent `send_now` steers ahead of standard `@mentions`, preserving arrival order within each tier.
     const nextSeen = Array.from(seen).slice(-MAX_SEEN_EVENT_IDS);
     const updatedAfterEnqueue = yield* Ref.updateAndGet(runtimeRef, (prev) => {
+      // Mentions read from one board never enter another board's queue after a switch.
+      if (prev.config?.boardUrl !== config.boardUrl) return prev;
       const merged = [...prev.steerQueue, ...newlyQueued];
       const urgent = merged.filter((item) => item.event.urgency === "send_now");
       const standard = merged.filter((item) => item.event.urgency !== "send_now");
@@ -1505,6 +1519,9 @@ const make = Effect.gen(function* () {
       };
     });
 
+    const switchedDuringPoll = updatedAfterEnqueue.config?.boardUrl !== config.boardUrl;
+    if (switchedDuringPoll) newlyQueued.length = 0;
+
     if (input.onSteerQueued !== undefined) {
       for (const steer of newlyQueued) {
         const maybeEffect = input.onSteerQueued(steer);
@@ -1518,7 +1535,7 @@ const make = Effect.gen(function* () {
     let queuedDeliveries: ReadonlyArray<FleetBoardSteerDeliveryRecord> = [];
     let pendingCount = updatedAfterEnqueue.steerQueue.length;
 
-    if (input.consumer !== undefined) {
+    if (input.consumer !== undefined && !switchedDuringPoll) {
       const drainResult = yield* drainSteerQueueToConsumerInternal(input.consumer, {
         acknowledge: false,
       });
