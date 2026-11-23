@@ -46,7 +46,7 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import * as Schema from "effect/Schema";
-import { isDroppedAppView } from "../../lib/appViewContext";
+import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
 import {
   APP_VIEW_CONTEXT_KIND,
   buildMessageContext,
@@ -282,8 +282,8 @@ export function useQueuedRunEdit(input: {
     // A reply shows above the composer while its message is edited, not as a chip in the text.
     // Only the reply the text still points at: a removed or replaced one stays behind as a record.
     const reply = records.find(isResponseContextRecord);
-    // The automatic pane snapshot described the pane at send time; an edit drops it rather than
-    // present old state as current. Items the user dragged in stay with the message.
+    // The automatic pane snapshot described the pane at send time; an edit drops it and saving
+    // takes a fresh one. Items the user dragged in stay with the message.
     const appViews: UnknownContextRecord[] = [];
     let text = reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText;
     for (const record of records) {
@@ -436,11 +436,19 @@ export function useQueuedRunEdit(input: {
         draftBeforeSave,
         useComposerDraftStore.getState().getComposerDraft(draftTarget),
       );
+    // The pane as it is now, in place of the snapshot the edit dropped.
+    const appView = appViewContextForSend(content.prompt, null, editKey);
     const error = await submitQueuedRunEdit({
       environmentId,
       draftTarget,
       editing,
-      content,
+      content: appView
+        ? {
+            ...content,
+            prompt: `${content.prompt}\n\n${appView.reference}`,
+            appViewContexts: [...(content.appViewContexts ?? []), appView.record],
+          }
+        : content,
       editQueuedRun: editQueuedRunCommand,
       draftChanged,
     });

@@ -3508,13 +3508,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             workspaceAppEntries,
           );
           if (context) {
-            event.preventDefault();
-            event.stopPropagation();
-            event.nativeEvent.stopPropagation();
+            // Consumed only once it lands; a blocked composer leaves the drop to the browser.
             const inserted = insertComposerTextAtEndStable(`${context.reference} `, {
               ensureLeadingBoundary: true,
             });
             if (inserted) {
+              event.preventDefault();
+              event.stopPropagation();
+              event.nativeEvent.stopPropagation();
               addComposerDraftAppViewContexts(composerDraftTarget, [context.record], {
                 appendReference: false,
               });

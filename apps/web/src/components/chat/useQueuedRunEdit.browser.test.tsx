@@ -45,6 +45,7 @@ const mocks = await vi.hoisted(async () => {
     editQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
     promoteQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" }>>(),
     promoteCommand: {},
+    appViewContextForSend: vi.fn<(...args: ReadonlyArray<unknown>) => unknown>(),
     // The projection's runs per thread, written by each test to stand in for the server.
     threadRuns: Atom.family((_key: string) =>
       Atom.make<ReadonlyArray<RunStatus> | null>(null).pipe(Atom.keepAlive),
@@ -55,6 +56,11 @@ const mocks = await vi.hoisted(async () => {
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) =>
     command === mocks.promoteCommand ? mocks.promoteQueuedRun : mocks.editQueuedRun,
+}));
+
+vi.mock("../../lib/appViewContext", async (original) => ({
+  ...(await original<typeof import("../../lib/appViewContext")>()),
+  appViewContextForSend: mocks.appViewContextForSend,
 }));
 
 vi.mock("../../hooks/useSettings", () => ({
@@ -181,6 +187,7 @@ function view(
 function setup() {
   mocks.editQueuedRun.mockReset();
   mocks.promoteQueuedRun.mockReset();
+  mocks.appViewContextForSend.mockReset().mockReturnValue(null);
   useAttachmentUploadStore.setState({ uploadsByImageId: {} });
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   setRuns(THREAD_A, "queued");
@@ -449,6 +456,33 @@ describe("useQueuedRunEdit", () => {
       expect.objectContaining({
         input: expect.objectContaining({
           edit: expect.objectContaining({ context: { version: 1, records: [dropped] } }),
+        }),
+      }),
+    );
+  });
+
+  it("saves the pane as it is now in place of the snapshot the edit dropped", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const fresh = {
+      version: 1 as const,
+      contextId: ComposerContextId.make("fresh-pane"),
+      kind: "app-view",
+      label: "Mail",
+      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home" },
+    };
+    mocks.appViewContextForSend.mockReturnValue({
+      record: fresh,
+      reference: "[Mail](t3-context://app-view/fresh-pane)",
+    });
+    await requireHook(hook).saveEdit(savedContent("changed"), () => {});
+    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          text: expect.stringContaining("t3-context://app-view/fresh-pane"),
+          edit: expect.objectContaining({ context: { version: 1, records: [fresh] } }),
         }),
       }),
     );
