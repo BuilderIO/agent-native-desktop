@@ -51,6 +51,7 @@ import * as ServerConfig from "./config.ts";
 const FLEET_BOARD_CONFIG_FILENAME = "fleet-board.json";
 const FLEET_BOARD_BINDINGS_FILENAME = "fleet-board-bindings.json";
 const MAX_BOARD_THREAD_BINDINGS = 500;
+const MAX_BINDING_BOARDS = 20;
 const FLEET_BOARD_TOKEN_SECRET_NAME = "fleet-board-token";
 const FLEET_BOARD_REQUEST_TIMEOUT = Duration.seconds(10);
 const FLEET_BOARD_ACTIONS_PREFIX = "/_agent-native/actions";
@@ -79,7 +80,9 @@ const textDecoder = new TextDecoder();
 const configJsonCodec = fromJsonStringPretty(Schema.toCodecJson(FleetBoardConnectionConfig));
 const decodeConfigJson = Schema.decodeUnknownEffect(configJsonCodec);
 const bindingsJsonCodec = Schema.fromJsonString(
-  Schema.Struct({ boardUrl: Schema.String, bindings: Schema.Record(Schema.String, Schema.String) }),
+  Schema.Struct({
+    boards: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String)),
+  }),
 );
 const decodeBindingsJson = Schema.decodeUnknownEffect(bindingsJsonCodec);
 const encodeBindingsJson = Schema.encodeUnknownEffect(bindingsJsonCodec);
@@ -554,24 +557,41 @@ const make = Effect.gen(function* () {
   const configPath = path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME);
   const bindingsPath = path.join(serverConfig.stateDir, FLEET_BOARD_BINDINGS_FILENAME);
 
-  // Board-thread bindings survive restarts, scoped to the board that created them.
-  const loadBindings = Effect.fn("FleetBoardBridge.loadBindings")(function* (boardUrl: string) {
+  // Board-thread bindings survive restarts and board switches, kept per board in one file.
+  const bindingsLock = yield* Semaphore.make(1);
+  const readBindingsFile = Effect.fn("FleetBoardBridge.readBindingsFile")(function* () {
     const raw = yield* fileSystem.readFileString(bindingsPath).pipe(Effect.orElseSucceed(() => ""));
-    const stored = yield* decodeBindingsJson(raw).pipe(Effect.orElseSucceed(() => null));
-    return stored !== null && stored.boardUrl === boardUrl ? stored.bindings : {};
+    const empty: { readonly boards: Readonly<Record<string, Readonly<Record<string, string>>>> } = {
+      boards: {},
+    };
+    return yield* decodeBindingsJson(raw).pipe(Effect.orElseSucceed(() => empty));
   });
-  const saveBindings = Effect.fn("FleetBoardBridge.saveBindings")(function* (
-    boardUrl: string,
-    bindings: Readonly<Record<string, string>>,
+  const loadBindings = Effect.fn("FleetBoardBridge.loadBindings")(function* (boardUrl: string) {
+    return (yield* readBindingsFile()).boards[boardUrl] ?? {};
+  });
+  // Writes the current runtime bindings, not a caller's snapshot, so interleaved publishes keep the newest.
+  const persistBindings = Effect.fn("FleetBoardBridge.persistBindings")(function* (
+    remove: string | null,
   ) {
-    const encoded = yield* encodeBindingsJson({ boardUrl, bindings });
+    const state = yield* Ref.get(runtimeRef);
+    const { boards } = yield* readBindingsFile();
+    const next: Record<string, Readonly<Record<string, string>>> = { ...boards };
+    if (remove !== null) delete next[remove];
+    else if (state.config !== null) {
+      delete next[state.config.boardUrl];
+      next[state.config.boardUrl] = state.boardThreadBindings;
+    }
+    const kept = Object.fromEntries(Object.entries(next).slice(-MAX_BINDING_BOARDS));
+    const encoded = yield* encodeBindingsJson({ boards: kept });
     yield* writeFileStringAtomically({ filePath: bindingsPath, contents: `${encoded}\n` }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
     );
-  });
+  }, bindingsLock.withPermit);
   const runtimeRef = yield* Ref.make<BridgeRuntimeState>(INITIAL_RUNTIME_STATE);
   const drainSemaphore = yield* Semaphore.make(1);
+  // A poll reads one board's mentions and acks them on that board, so a board switch waits for it.
+  const connectionLock = yield* Semaphore.make(1);
 
   const readToken = Effect.fn("FleetBoardBridge.readToken")(function* () {
     const raw = yield* secretStore.get(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
@@ -942,15 +962,18 @@ const make = Effect.gen(function* () {
 
     // Event ids, pending steers and thread bindings belong to one board; another board may reuse its ids.
     const sameBoard = existing.config?.boardUrl === boardUrl;
+    const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
     const updated = yield* Ref.updateAndGet(runtimeRef, (prev) => ({
-      ...(sameBoard ? prev : INITIAL_RUNTIME_STATE),
+      ...(sameBoard
+        ? prev
+        : { ...INITIAL_RUNTIME_STATE, boardThreadBindings: savedBindings ?? {} }),
       config: nextConfig,
       lastHeartbeatAt: now,
       lastError: null,
     }));
 
     return toStatus(updated, true);
-  });
+  }, connectionLock.withPermit);
 
   const disconnect = Effect.fn("FleetBoardBridge.disconnect")(function* () {
     const state = yield* ensureLoaded();
@@ -979,10 +1002,10 @@ const make = Effect.gen(function* () {
       );
     }
 
-    yield* fileSystem.remove(bindingsPath).pipe(Effect.ignore);
+    if (state.config !== null) yield* persistBindings(state.config.boardUrl).pipe(Effect.ignore);
     yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
     return { disconnected: wasConnected } satisfies FleetBoardDisconnectResult;
-  });
+  }, connectionLock.withPermit);
 
   const updatePreferences = Effect.fn("FleetBoardBridge.updatePreferences")(function* (
     patch: FleetBoardPreferencesPatch,
@@ -1118,8 +1141,7 @@ const make = Effect.gen(function* () {
             boardThreadBindings: Object.fromEntries(entries.slice(-MAX_BOARD_THREAD_BINDINGS)),
           };
         });
-        if (next.config !== null)
-          yield* saveBindings(next.config.boardUrl, next.boardThreadBindings).pipe(Effect.ignore);
+        if (next.config !== null) yield* persistBindings(null).pipe(Effect.ignore);
       }
     }
 
@@ -1447,7 +1469,7 @@ const make = Effect.gen(function* () {
       acknowledgedIds,
       ackError,
     } satisfies FleetBoardPollMentionsResult;
-  });
+  }, connectionLock.withPermit);
 
   const resolveBoundLocalThreadId = Effect.fn("FleetBoardBridge.resolveBoundLocalThreadId")(
     function* (boardThreadId: string) {
