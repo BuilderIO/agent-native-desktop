@@ -162,6 +162,48 @@ export function makeOrchestrationSteerConsumer(
       .getThreadRecords(threadId, ["runs", "providerThreads", "providerTurns", "providerSessions"])
       .pipe(Effect.orElseSucceed(() => null));
 
+  // One drain resolves every queued steer back to back; they share one scan of local threads
+  // instead of each listing and inspecting them again.
+  const scanUniqueActiveSession = Effect.fn("FleetBoardSteerWorker.scanUniqueActiveSession")(
+    function* () {
+      // Only unsettled threads can be eligible, so the inspection cap counts those, not history.
+      const activeThreads = (yield* runtime
+        .listProjectThreads({ includeSubagents: false })
+        .pipe(Effect.orElseSucceed(() => []))).filter((thread) => thread.settledAt === null);
+
+      if (activeThreads.length > MAX_CANDIDATE_THREADS_TO_INSPECT) {
+        return null;
+      }
+
+      let uniqueSession: FleetBoardBridge.FleetBoardActiveLocalSession | null = null;
+      for (const candidate of activeThreads) {
+        const records = yield* inspectThread(candidate.id);
+        if (records === null || records.thread.archivedAt !== null) continue;
+        const state = resolveSessionSteerState(records);
+        const isEligible =
+          state.isTurnActive ||
+          (records.thread.settledAt === null && records.thread.activeProviderThreadId !== null);
+        if (!isEligible) continue;
+        if (uniqueSession !== null) {
+          return null;
+        }
+        uniqueSession = state;
+      }
+
+      return uniqueSession;
+    },
+  );
+  // Keyed by the drain's resolution context, which the bridge creates once per drain.
+  const scansByDrain = new WeakMap<object, FleetBoardBridge.FleetBoardActiveLocalSession | null>();
+  const uniqueActiveSession = Effect.fn("FleetBoardSteerWorker.uniqueActiveSession")(function* (
+    drain: object | undefined,
+  ) {
+    if (drain !== undefined && scansByDrain.has(drain)) return scansByDrain.get(drain) ?? null;
+    const session = yield* scanUniqueActiveSession();
+    if (drain !== undefined) scansByDrain.set(drain, session);
+    return session;
+  });
+
   const resolveSession = Effect.fn("FleetBoardSteerWorker.resolveSession")(function* (
     event: FleetBoardMentionEvent,
     context?: FleetBoardBridge.FleetBoardSteerResolutionContext,
@@ -205,31 +247,7 @@ export function makeOrchestrationSteerConsumer(
       return null;
     }
 
-    // Only unsettled threads can be eligible, so the inspection cap counts those, not history.
-    const activeThreads = (yield* runtime
-      .listProjectThreads({ includeSubagents: false })
-      .pipe(Effect.orElseSucceed(() => []))).filter((thread) => thread.settledAt === null);
-
-    if (activeThreads.length > MAX_CANDIDATE_THREADS_TO_INSPECT) {
-      return null;
-    }
-
-    let uniqueSession: FleetBoardBridge.FleetBoardActiveLocalSession | null = null;
-    for (const candidate of activeThreads) {
-      const records = yield* inspectThread(candidate.id);
-      if (records === null || records.thread.archivedAt !== null) continue;
-      const state = resolveSessionSteerState(records);
-      const isEligible =
-        state.isTurnActive ||
-        (records.thread.settledAt === null && records.thread.activeProviderThreadId !== null);
-      if (!isEligible) continue;
-      if (uniqueSession !== null) {
-        return null;
-      }
-      uniqueSession = state;
-    }
-
-    return uniqueSession;
+    return yield* uniqueActiveSession(context);
   });
 
   const deliverSteer = Effect.fn("FleetBoardSteerWorker.deliverSteer")(function* (

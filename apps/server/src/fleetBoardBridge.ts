@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import {
   DEFAULT_FLEET_BOARD_PREFERENCES,
   FLEET_BOARD_MAX_ACTIVITY_FILES,
@@ -27,6 +28,7 @@ import {
   parseFleetBoardJoinCommand,
   planFleetBoardSteerDelivery,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "node:crypto";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
@@ -167,14 +169,9 @@ export interface FleetBoardSteerResolutionContext {
   readonly boardUrl?: string | null;
 }
 
-/** Short stable scope for one board, for ids that must not collide across boards. */
+/** Stable 128-bit scope for one board, for durable ids that must not collide across boards. */
 export function fleetBoardScope(boardUrl: string): string {
-  let hash = 0x811c9dc5;
-  for (const char of boardUrl) {
-    hash ^= char.charCodeAt(0);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
+  return NodeCrypto.createHash("sha256").update(boardUrl).digest("base64url").slice(0, 22);
 }
 
 export interface FleetBoardSteerConsumer {
@@ -1029,7 +1026,7 @@ const make = Effect.gen(function* () {
       config: nextConfig,
     }));
     return toStatus(updated, true);
-  });
+  }, connectionLock.withPermit);
 
   const sendHeartbeat = Effect.fn("FleetBoardBridge.sendHeartbeat")(function* (
     input: FleetBoardHeartbeatInput = {},

@@ -1219,16 +1219,19 @@ describe("FleetBoardBridge", () => {
         }).pipe(Effect.provide(restarted.layer));
 
         // Settled history does not count toward the fallback inspection cap.
+        let threadScans = 0;
         const many = makeOrchestrationSteerConsumer({
           listProjectThreads: () =>
-            Effect.succeed([
-              ...Array.from({ length: 30 }, (_, index) => ({
-                id: ThreadId.make(`thread-settled-${index}`),
-                projectId: projectA,
-                settledAt: "2026-11-01T00:00:00.000Z",
-              })),
-              { id: threadA, projectId: projectA, settledAt: null },
-            ]),
+            Effect.sync(() => threadScans++).pipe(
+              Effect.as([
+                ...Array.from({ length: 30 }, (_, index) => ({
+                  id: ThreadId.make(`thread-settled-${index}`),
+                  projectId: projectA,
+                  settledAt: "2026-11-01T00:00:00.000Z",
+                })),
+                { id: threadA, projectId: projectA, settledAt: null },
+              ]),
+            ),
           getThreadRecords: (threadId) =>
             Effect.succeed({
               thread: {
@@ -1245,6 +1248,7 @@ describe("FleetBoardBridge", () => {
             }),
           sendToThread: () => Effect.succeed({ delivery: "started" as const }),
         });
+        const drainContext = { actorName: "claude-desktop" };
         const resolved = yield* many.resolveSession(
           {
             id: "401",
@@ -1257,9 +1261,25 @@ describe("FleetBoardBridge", () => {
             body: "check the failing test",
             createdAt: DateTime.makeUnsafe("2026-11-23T16:00:00.000Z"),
           },
-          { actorName: "claude-desktop" },
+          drainContext,
         );
         expect(resolved?.threadId).toBe(threadA);
+        // A drain's steers share one scan of local threads.
+        yield* many.resolveSession(
+          {
+            id: "402",
+            eventType: "mention",
+            urgency: "mention",
+            sender: "sid",
+            targetActor: "claude-desktop",
+            boardThreadId: null,
+            localThreadId: null,
+            body: "and this one",
+            createdAt: DateTime.makeUnsafe("2026-11-23T16:00:01.000Z"),
+          },
+          drainContext,
+        );
+        expect(threadScans).toBe(1);
 
         // Defense-in-depth: legacy persisted config containing userinfo must never expose userinfo in status or send tokens
         const configPath = path.join(tmpDir, "userdata", "fleet-board.json");
