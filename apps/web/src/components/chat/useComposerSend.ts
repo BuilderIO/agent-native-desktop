@@ -846,8 +846,11 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
-      // The live pane record travels with its reference, so a failed send restores both.
-      appViewContexts: [...composerAppViewContexts, ...(appView ? [appView.record] : [])],
+      // The live pane record travels with its reference, so a failed send restores both; an item
+      // whose chip the user deleted is neither sent nor restored.
+      appViewContexts: [...composerAppViewContexts, ...(appView ? [appView.record] : [])].filter(
+        (record) => promptWithAppView.includes(record.contextId),
+      ),
       replyTo,
     });
     const {
@@ -896,10 +899,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
-        // An app view whose chip the user deleted from the prompt is not sent.
-        appViews: composerAppViewContextsSnapshot.filter((record) =>
-          promptWithAppView.includes(record.contextId),
-        ),
+        appViews: composerAppViewContextsSnapshot,
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
