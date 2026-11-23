@@ -420,7 +420,6 @@ it("pins apps above workspace groups and keeps a failed disconnect available to 
       .closest("li")!;
     await screen.getByRole("button", { name: "Recipes", exact: true }).hover();
     await page.elementLocator(row).getByRole("button", { name: "Pin app", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Pin app", exact: true }).click();
     await vi.waitFor(() =>
       expect(
         screen.container.querySelector('[data-workspace-group="pinned"] [data-app-id="recipes-2"]'),
