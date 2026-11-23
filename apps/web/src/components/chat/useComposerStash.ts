@@ -251,6 +251,7 @@ export function useComposerStash(input: {
     }
     const restoredPrompt = replaceComposerContextReferences(entry.prompt, (reference) => {
       const contextId = rewrittenContextIds.get(reference.contextId);
+      if (contextId === "") return "";
       return contextId
         ? formatInlineContextReference({
             ...reference,

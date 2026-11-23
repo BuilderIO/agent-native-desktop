@@ -322,6 +322,9 @@ export function useComposerContextImport(input: {
             appendReference: false,
           });
           rewritten.set(appView.contextId, appView.contextId);
+        } else {
+          // An empty id tells callers to drop the snapshot's chip from the restored text.
+          rewritten.set(appView.contextId, "");
         }
         continue;
       }
