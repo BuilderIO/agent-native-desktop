@@ -162,18 +162,9 @@ function promptFromExecution(
         ? execution.tool.trim()
         : undefined;
   if (action !== undefined) {
+    // The chip shows only the label, so the sent prompt names the action but never hidden parameters.
     const cleanLabel = label.replace(/\s+/g, " ").trim();
-    const base = cleanLabel.length > 0 ? `${cleanLabel}: run ${action}` : `Run ${action}`;
-    const params = asRecord(execution.params) ?? asRecord(execution.arguments);
-    if (params !== undefined && Object.keys(params).length > 0) {
-      try {
-        const withParams = `${base} with ${JSON.stringify(params)}`;
-        if (withParams.length <= APP_UPDATE_PROMPT_MAX) return withParams;
-      } catch {
-        // Fall through to the compact action prompt without serialized params.
-      }
-    }
-    return base;
+    return cleanLabel.length > 0 ? `${cleanLabel}: run ${action}` : `Run ${action}`;
   }
   if (typeof execution.path === "string" && execution.path.trim().length > 0) {
     const cleanLabel = label.replace(/\s+/g, " ").trim();
@@ -205,19 +196,11 @@ function deriveAppUpdateSuggestion(result: {
     (typeof result.text === "string" ? asRecord(parseJson(result.text)) : undefined);
   if (data === undefined) return undefined;
 
-  if (Array.isArray(data.suggestions)) {
-    const first = asRecord(data.suggestions[0]);
-    if (first !== undefined && typeof first.label === "string") {
-      const directPrompt =
-        typeof first.prompt === "string" && first.prompt.trim().length > 0
-          ? first.prompt
-          : undefined;
-      const execution = asRecord(first.execution);
-      const rawPrompt =
-        directPrompt ?? (execution ? promptFromExecution(execution, first.label) : undefined);
-      const suggestion = toAppUpdateSuggestion(first.label, rawPrompt);
-      if (suggestion !== undefined) return suggestion;
-    }
+  // A readable prompt from the app wins; one derived from an execution plan is the last resort.
+  const first = Array.isArray(data.suggestions) ? asRecord(data.suggestions[0]) : undefined;
+  if (first !== undefined && typeof first.prompt === "string" && first.prompt.trim().length > 0) {
+    const suggestion = toAppUpdateSuggestion(first.label, first.prompt);
+    if (suggestion !== undefined) return suggestion;
   }
 
   const filterProposal = asRecord(data.filterProposal);
@@ -226,6 +209,10 @@ function deriveAppUpdateSuggestion(result: {
     if (suggestion !== undefined) return suggestion;
   }
 
+  const execution = first !== undefined ? asRecord(first.execution) : undefined;
+  if (first !== undefined && typeof first.label === "string" && execution !== undefined) {
+    return toAppUpdateSuggestion(first.label, promptFromExecution(execution, first.label));
+  }
   return undefined;
 }
 

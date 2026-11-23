@@ -2638,7 +2638,8 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
         prompt: expect.stringContaining("add-saved-filter"),
       });
       const executionSuggest = fromExecution.suggest as { label: string; prompt: string };
-      expect(executionSuggest.prompt).toContain("from:github.com");
+      // The chip shows only the label, so the prompt names the action but carries no hidden parameters.
+      expect(executionSuggest.prompt).not.toContain("from:github.com");
       expect(executionSuggest.label.length).toBeLessThanOrEqual(60);
       expect(executionSuggest.prompt.length).toBeLessThanOrEqual(300);
     }),
