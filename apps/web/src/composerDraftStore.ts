@@ -2774,13 +2774,17 @@ function toHydratedThreadDraft(
         : {}),
     })) ?? [];
 
+  // App views are referenced inline only; one whose chip the user deleted stays deleted after reload.
+  const persistedAppViews = (persistedDraft.appViewContexts ?? []).filter((record) =>
+    persistedDraft.prompt.includes(record.contextId),
+  );
   return {
     prompt: ensureInlineContextReferences(persistedDraft.prompt, [
       ...(persistedDraft.reviewComments ?? []).map(reviewCommentContextReference),
       ...(persistedDraft.previewAnnotations ?? []).map(previewAnnotationContextReference),
       ...(persistedDraft.threadContexts ?? []).map(threadContextReference),
       ...(persistedDraft.environmentContexts ?? []).map(environmentContextReference),
-      ...(persistedDraft.appViewContexts ?? []).map(appViewContextReference),
+      ...persistedAppViews.map(appViewContextReference),
       ...files.map(fileContextReference),
     ]),
     images: hydrateImagesFromPersisted(persistedDraft.attachments),
@@ -2797,7 +2801,7 @@ function toHydratedThreadDraft(
     reviewComments: persistedDraft.reviewComments?.map((comment) => ({ ...comment })) ?? [],
     threadContexts: persistedDraft.threadContexts?.map((record) => ({ ...record })) ?? [],
     environmentContexts: persistedDraft.environmentContexts?.map((record) => ({ ...record })) ?? [],
-    appViewContexts: persistedDraft.appViewContexts?.map((record) => ({ ...record })) ?? [],
+    appViewContexts: persistedAppViews.map((record) => ({ ...record })),
     replyTo: persistedDraft.replyTo ?? null,
     modelSelectionByProvider,
     activeProvider,
