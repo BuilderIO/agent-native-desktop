@@ -59,6 +59,7 @@ const FLEET_BOARD_ACTION_HEARTBEAT = "heartbeat-board-actor";
 const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
 const FLEET_BOARD_ACTION_ACK_MENTIONS = "ack-mentions";
 const MAX_SEEN_EVENT_IDS = 1_000;
+const MAX_PENDING_STEERS = 200;
 const MAX_SUMMARY_CHARS = 500;
 const DEFAULT_LEASE_TTL_SECONDS = 300;
 const ACTIVITY_KINDS_GATED_BY_SHARE_PR_ACTIVITY = new Set<FleetBoardActivityKind>([
@@ -570,14 +571,11 @@ const make = Effect.gen(function* () {
     return (yield* readBindingsFile()).boards[boardUrl] ?? {};
   });
   // Writes the current runtime bindings, not a caller's snapshot, so interleaved publishes keep the newest.
-  const persistBindings = Effect.fn("FleetBoardBridge.persistBindings")(function* (
-    remove: string | null,
-  ) {
+  const persistBindings = Effect.fn("FleetBoardBridge.persistBindings")(function* () {
     const state = yield* Ref.get(runtimeRef);
     const { boards } = yield* readBindingsFile();
     const next: Record<string, Readonly<Record<string, string>>> = { ...boards };
-    if (remove !== null) delete next[remove];
-    else if (state.config !== null) {
+    if (state.config !== null) {
       delete next[state.config.boardUrl];
       next[state.config.boardUrl] = state.boardThreadBindings;
     }
@@ -1002,7 +1000,6 @@ const make = Effect.gen(function* () {
       );
     }
 
-    if (state.config !== null) yield* persistBindings(state.config.boardUrl).pipe(Effect.ignore);
     yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
     return { disconnected: wasConnected } satisfies FleetBoardDisconnectResult;
   }, connectionLock.withPermit);
@@ -1134,6 +1131,8 @@ const make = Effect.gen(function* () {
       const localThreadId = input.localThreadId.trim();
       if (boardThreadId.length > 0 && localThreadId.length > 0) {
         const next = yield* Ref.updateAndGet(runtimeRef, (prev) => {
+          // A board switch since this publish began means the binding belongs to the old board.
+          if (prev.config?.boardUrl !== config.boardUrl) return prev;
           const { [boardThreadId]: _previous, ...rest } = prev.boardThreadBindings;
           const entries = Object.entries({ ...rest, [boardThreadId]: localThreadId });
           return {
@@ -1141,7 +1140,7 @@ const make = Effect.gen(function* () {
             boardThreadBindings: Object.fromEntries(entries.slice(-MAX_BOARD_THREAD_BINDINGS)),
           };
         });
-        if (next.config !== null) yield* persistBindings(null).pipe(Effect.ignore);
+        if (next.config?.boardUrl === config.boardUrl) yield* persistBindings().pipe(Effect.ignore);
       }
     }
 
@@ -1342,8 +1341,9 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Delivers and acknowledges against the current board, so a board switch waits for it.
   const drainSteerQueueToConsumer = (consumer: FleetBoardSteerConsumer) =>
-    drainSteerQueueToConsumerInternal(consumer, { acknowledge: true });
+    connectionLock.withPermit(drainSteerQueueToConsumerInternal(consumer, { acknowledge: true }));
 
   const pollUnreadMentions = Effect.fn("FleetBoardBridge.pollUnreadMentions")(function* (
     input: FleetBoardPollMentionsInput = {},
@@ -1379,6 +1379,8 @@ const make = Effect.gen(function* () {
 
     for (const event of parsedEvents) {
       if (seen.has(event.id)) continue;
+      // A full queue leaves the rest unseen and unacknowledged; the board offers them again next poll.
+      if (currentState.steerQueue.length + newlyQueued.length >= MAX_PENDING_STEERS) break;
       seen.add(event.id);
       const decision = planFleetBoardSteerDelivery(event, sessionState);
       const queuedSteer: FleetBoardQueuedSteer = {

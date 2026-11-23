@@ -1194,6 +1194,10 @@ describe("FleetBoardBridge", () => {
           yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
           expect(yield* bridge.resolveBoundLocalThreadId("7")).toBeNull();
+          // Leaving and rejoining the same board keeps its saved bindings.
+          yield* bridge.disconnect;
+          yield* bridge.connect({ boardUrl: "http://127.0.0.1:4100", token: "tok_bind_test" });
+          expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
         }).pipe(Effect.provide(restarted.layer));
 
         // Settled history does not count toward the fallback inspection cap.
