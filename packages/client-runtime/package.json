@@ -263,6 +263,10 @@
       "types": "./src/state/peerLinks.ts",
       "default": "./src/state/peerLinks.ts"
     },
+    "./state/fleetBoard": {
+      "types": "./src/state/fleetBoard.ts",
+      "default": "./src/state/fleetBoard.ts"
+    },
     "./state/environmentHttpAuth": {
       "types": "./src/state/environmentHttpAuth.ts",
       "default": "./src/state/environmentHttpAuth.ts"

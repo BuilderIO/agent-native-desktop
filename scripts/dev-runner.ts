@@ -335,6 +335,16 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
     delete output.T3CODE_HOME;
   }
 
+  // Electron keeps cookies and local storage in its own userData, outside T3CODE_HOME. Rooting it in the
+  // same home keeps one dev desktop's sign-ins, pins and workspaces out of every other dev desktop.
+  if (
+    isDesktopMode &&
+    configuredBaseDir !== undefined &&
+    !baseEnv.AGENT_NATIVE_PROFILE_ROOT?.trim()
+  ) {
+    output.AGENT_NATIVE_PROFILE_ROOT = resolvedBaseDir;
+  }
+
   // Managed T3 service shells leak launcher variables that make dev servers fail version checks.
   // Dev-runner servers are never launcher-managed (serviceLauncherClient.ts resolveStartup).
   delete output.T3_SERVICE_LAUNCHER_CONTEXT;
