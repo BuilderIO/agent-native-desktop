@@ -1,6 +1,15 @@
 /** Inline documents must pass WebView's scheme prefilter before the frame-aware check runs. */
 export const WORKSPACE_APP_ORIGIN_WHITELIST = ["https://*", "http://*", "about:srcdoc"];
 
+export function isWorkspaceAppLink(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "https:" || protocol === "http:" || protocol === "mailto:";
+  } catch {
+    return false;
+  }
+}
+
 /** The native host's document boundary; inline email bodies load in child frames. */
 export function allowsAppViewNavigation(
   url: string,
