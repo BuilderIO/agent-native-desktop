@@ -33,10 +33,8 @@ const APP_VIEW_HREF_PREFIX = formatComposerContextHref(
   "" as ComposerContextId,
 );
 
-const APP_VIEW_HREF_PATTERN = new RegExp(
-  `${APP_VIEW_HREF_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\const deliveredPaneStates = new Map<string, string>();")}([^)\\s"']+)`,
-  "g",
-);
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const APP_VIEW_HREF_PATTERN = new RegExp(`${escapeRegExp(APP_VIEW_HREF_PREFIX)}([^)\\s"']+)`, "g");
 
 const deliveredPaneStates = new Map<string, string>();
 
