@@ -9,6 +9,7 @@ import {
   type FleetBoardConnectionStatus,
   type FleetBoardDisconnectResult,
   FleetBoardError,
+  type FleetBoardErrorReason,
   type FleetBoardHarnessKind,
   FleetBoardLease,
   type FleetBoardMentionEvent,
@@ -18,6 +19,7 @@ import {
   FleetBoardPresenceHeartbeat,
   type FleetBoardPullRequestChip,
   type FleetBoardQueuedSteer,
+  type FleetBoardSteerDeliveryMode,
   type FleetBoardTestResultChip,
   formatFleetBoardProvenance,
   type LocalSessionSteerState,
@@ -40,6 +42,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ServerConfig from "./config.ts";
@@ -47,9 +50,21 @@ import * as ServerConfig from "./config.ts";
 const FLEET_BOARD_CONFIG_FILENAME = "fleet-board.json";
 const FLEET_BOARD_TOKEN_SECRET_NAME = "fleet-board-token";
 const FLEET_BOARD_REQUEST_TIMEOUT = Duration.seconds(10);
+const FLEET_BOARD_ACTIONS_PREFIX = "/_agent-native/actions";
+const FLEET_BOARD_ACTION_HEARTBEAT = "heartbeat-board-actor";
+const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
+const FLEET_BOARD_ACTION_ACK_MENTIONS = "ack-mentions";
 const MAX_SEEN_EVENT_IDS = 1_000;
 const MAX_SUMMARY_CHARS = 500;
 const DEFAULT_LEASE_TTL_SECONDS = 300;
+
+const UNAUTHORIZED_ACTION_ERROR_CODES = new Set([
+  "unauthorized",
+  "unauthenticated",
+  "invalid_token",
+  "forbidden",
+  "expired_token",
+]);
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -63,6 +78,19 @@ const encodeConfigJson = Schema.encodeUnknownEffect(
 const encodeHeartbeat = Schema.encodeSync(FleetBoardPresenceHeartbeat);
 const encodeActivity = Schema.encodeSync(FleetBoardAgentActivity);
 const encodeLease = Schema.encodeSync(FleetBoardLease);
+
+/**
+ * Resolves an `apps/fleet` `/_agent-native/actions/<action>` URL while preserving
+ * any mount prefix in `boardUrl` (for example `https://beta.agent-workspace.builder.io/fleet`).
+ */
+function resolveFleetBoardActionUrl(boardUrl: string, actionName: string): string {
+  const base = boardUrl.trim().replace(/\/+$/, "");
+  const cleanAction = actionName.replace(/^\/+/, "");
+  if (base.endsWith(FLEET_BOARD_ACTIONS_PREFIX)) {
+    return `${base}/${cleanAction}`;
+  }
+  return `${base}${FLEET_BOARD_ACTIONS_PREFIX}/${cleanAction}`;
+}
 
 export interface FleetBoardHeartbeatInput {
   readonly harness?: FleetBoardHarnessKind;
@@ -102,15 +130,82 @@ export interface FleetBoardActivityPublishResult {
   readonly activity: FleetBoardAgentActivity;
 }
 
+export interface FleetBoardActiveLocalSession extends LocalSessionSteerState {
+  readonly threadId: string;
+  readonly projectId?: string;
+}
+
+export interface FleetBoardSteerDeliveryOutcome {
+  /**
+   * `"applied"` when delivered directly into an active or idle session
+   * (`steer_at_tool_boundary` / `deliver_immediate`).
+   * `"queued"` when accepted into the thread's post-turn queue (`queue_after_turn`).
+   */
+  readonly outcome: "applied" | "queued";
+  /** Gas Town Crew invariant: Fleet Board bridge never kills a human-owned local session. */
+  readonly killsSession: false;
+}
+
+export interface FleetBoardSteerConsumer {
+  readonly resolveSession: (
+    event: FleetBoardMentionEvent,
+  ) => Effect.Effect<FleetBoardActiveLocalSession | null, FleetBoardError>;
+  readonly deliverSteer: (
+    session: FleetBoardActiveLocalSession,
+    steer: FleetBoardQueuedSteer,
+  ) => Effect.Effect<FleetBoardSteerDeliveryOutcome, FleetBoardError>;
+}
+
+export interface FleetBoardSteerDeliveryRecord {
+  readonly eventId: string;
+  readonly threadId: string;
+  readonly mode: FleetBoardSteerDeliveryMode;
+  readonly outcome: "applied" | "queued";
+  readonly killsSession: false;
+}
+
+export interface FleetBoardSteerDrainResult {
+  readonly appliedCount: number;
+  readonly queuedCount: number;
+  readonly pendingCount: number;
+  readonly applied: ReadonlyArray<FleetBoardSteerDeliveryRecord>;
+  readonly queued: ReadonlyArray<FleetBoardSteerDeliveryRecord>;
+  readonly errors: ReadonlyArray<{ readonly eventId: string; readonly message: string }>;
+}
+
+export interface FleetBoardAckErrorMetadata {
+  readonly reason: FleetBoardErrorReason;
+  readonly message: string;
+}
+
+export interface FleetBoardBridgeTelemetry {
+  readonly received: number;
+  readonly applied: number;
+  readonly queued: number;
+  readonly pending: number;
+  readonly acknowledged: number;
+  readonly ackFailures: number;
+}
+
 export interface FleetBoardPollMentionsInput {
   readonly session?: LocalSessionSteerState;
   readonly onSteerQueued?: (steer: FleetBoardQueuedSteer) => Effect.Effect<void> | void;
+  readonly consumer?: FleetBoardSteerConsumer;
 }
 
 export interface FleetBoardPollMentionsResult {
   readonly received: number;
+  readonly applied: ReadonlyArray<FleetBoardSteerDeliveryRecord>;
   readonly queued: ReadonlyArray<FleetBoardQueuedSteer>;
+  readonly queuedDeliveries: ReadonlyArray<FleetBoardSteerDeliveryRecord>;
+  readonly telemetry: {
+    readonly received: number;
+    readonly applied: number;
+    readonly queued: number;
+    readonly pending: number;
+  };
   readonly acknowledgedIds: ReadonlyArray<string>;
+  readonly ackError: FleetBoardAckErrorMetadata | null;
 }
 
 interface BridgeRuntimeState {
@@ -120,6 +215,12 @@ interface BridgeRuntimeState {
   readonly lastError: string | null;
   readonly steerQueue: ReadonlyArray<FleetBoardQueuedSteer>;
   readonly seenEventIds: ReadonlyArray<string>;
+  readonly acknowledgedEventIds: ReadonlyArray<string>;
+  readonly totalReceived: number;
+  readonly totalApplied: number;
+  readonly totalQueued: number;
+  readonly totalAcknowledged: number;
+  readonly totalAckFailures: number;
 }
 
 const INITIAL_RUNTIME_STATE: BridgeRuntimeState = {
@@ -129,6 +230,12 @@ const INITIAL_RUNTIME_STATE: BridgeRuntimeState = {
   lastError: null,
   steerQueue: [],
   seenEventIds: [],
+  acknowledgedEventIds: [],
+  totalReceived: 0,
+  totalApplied: 0,
+  totalQueued: 0,
+  totalAcknowledged: 0,
+  totalAckFailures: 0,
 };
 
 function sanitizePaths(paths: ReadonlyArray<string> | undefined, maxCount: number): Array<string> {
@@ -165,12 +272,29 @@ function readOptionalString(
   return null;
 }
 
+function readOptionalId(
+  record: Record<string, unknown>,
+  keys: ReadonlyArray<string>,
+): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed.length > 0) return trimmed;
+    } else if (typeof value === "number" && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+  return null;
+}
+
 function resolveUrgency(record: Record<string, unknown>): FleetBoardMentionUrgency {
-  const rawUrgency = readOptionalString(record, ["urgency", "priority", "delivery_mode"]);
+  const rawUrgency = readOptionalString(record, ["urgency", "priority", "delivery_mode", "reason"]);
   if (
     rawUrgency === "send_now" ||
     rawUrgency === "urgent" ||
     rawUrgency === "immediate" ||
+    rawUrgency === "steer" ||
     record.send_now === true ||
     record.sendNow === true ||
     record.urgent === true
@@ -181,7 +305,7 @@ function resolveUrgency(record: Record<string, unknown>): FleetBoardMentionUrgen
 }
 
 function resolveEventType(record: Record<string, unknown>): FleetBoardMentionEvent["eventType"] {
-  const raw = readOptionalString(record, ["eventType", "event_type", "type"]);
+  const raw = readOptionalString(record, ["eventType", "event_type", "type", "reason"]);
   if (raw === "steer" || raw === "send_now") return "steer";
   if (raw === "board_event") return "board_event";
   return "mention";
@@ -208,14 +332,15 @@ function parseMentionEventsPayload(
   for (const item of items) {
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
-    const id = readOptionalString(record, ["id", "event_id", "eventId"]);
-    const body = readOptionalString(record, ["body", "message", "text", "content"]);
+    const id = readOptionalId(record, ["id", "event_id", "eventId"]);
+    const body = readOptionalString(record, ["body", "excerpt", "message", "text", "content"]);
     if (!id || !body) continue;
     const sender = readOptionalString(record, ["sender", "author", "from", "actor"]) ?? "teammate";
     const targetActor = readOptionalString(record, ["targetActor", "target_actor", "recipient"]);
-    const boardThreadId = readOptionalString(record, [
+    const boardThreadId = readOptionalId(record, [
       "boardThreadId",
       "board_thread_id",
+      "threadId",
       "thread_id",
     ]);
     const localThreadId = readOptionalString(record, ["localThreadId", "local_thread_id"]);
@@ -236,6 +361,48 @@ function parseMentionEventsPayload(
     });
   }
   return events;
+}
+
+function validateActionPayload(
+  payload: unknown,
+  operation: string,
+  options?: { readonly allowArray?: boolean },
+): Effect.Effect<unknown, FleetBoardError> {
+  if (Array.isArray(payload)) {
+    if (options?.allowArray === true) {
+      return Effect.succeed(payload);
+    }
+    return Effect.fail(
+      new FleetBoardError({
+        reason: "network",
+        message: `Fleet Board returned an unexpected array response during ${operation}.`,
+      }),
+    );
+  }
+  if (typeof payload !== "object" || payload === null) {
+    return Effect.fail(
+      new FleetBoardError({
+        reason: "network",
+        message: `Fleet Board returned an unexpected response during ${operation}.`,
+      }),
+    );
+  }
+  const record = payload as Record<string, unknown>;
+  const errorMessage = readOptionalString(record, ["error"]);
+  if (record.ok === false || errorMessage !== null) {
+    const code = (readOptionalString(record, ["errorCode", "code", "error"]) ?? "").toLowerCase();
+    const reason: FleetBoardErrorReason = UNAUTHORIZED_ACTION_ERROR_CODES.has(code)
+      ? "unauthorized"
+      : "network";
+    const detail = readOptionalString(record, ["message", "error"]) ?? `rejected ${operation}`;
+    return Effect.fail(
+      new FleetBoardError({
+        reason,
+        message: `Fleet Board rejected ${operation}: ${detail}`,
+      }),
+    );
+  }
+  return Effect.succeed(record);
 }
 
 function toStatus(state: BridgeRuntimeState, hasToken: boolean): FleetBoardConnectionStatus {
@@ -276,10 +443,22 @@ function toStatus(state: BridgeRuntimeState, hasToken: boolean): FleetBoardConne
   };
 }
 
+function toTelemetry(state: BridgeRuntimeState): FleetBoardBridgeTelemetry {
+  return {
+    received: state.totalReceived,
+    applied: state.totalApplied,
+    queued: state.totalQueued,
+    pending: state.steerQueue.length,
+    acknowledged: state.totalAcknowledged,
+    ackFailures: state.totalAckFailures,
+  };
+}
+
 export class FleetBoardBridge extends Context.Service<
   FleetBoardBridge,
   {
     readonly getStatus: Effect.Effect<FleetBoardConnectionStatus, FleetBoardError>;
+    readonly getTelemetry: Effect.Effect<FleetBoardBridgeTelemetry>;
     readonly connect: (
       input: FleetBoardConnectInput,
     ) => Effect.Effect<FleetBoardConnectionStatus, FleetBoardError>;
@@ -312,6 +491,9 @@ export class FleetBoardBridge extends Context.Service<
     readonly drainSteerQueue: (
       localThreadId?: string,
     ) => Effect.Effect<ReadonlyArray<FleetBoardQueuedSteer>>;
+    readonly drainSteerQueueToConsumer: (
+      consumer: FleetBoardSteerConsumer,
+    ) => Effect.Effect<FleetBoardSteerDrainResult>;
   }
 >()("t3/fleetBoardBridge") {}
 
@@ -326,6 +508,7 @@ const make = Effect.gen(function* () {
 
   const configPath = path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME);
   const runtimeRef = yield* Ref.make<BridgeRuntimeState>(INITIAL_RUNTIME_STATE);
+  const drainSemaphore = yield* Semaphore.make(1);
 
   const readToken = Effect.fn("FleetBoardBridge.readToken")(function* () {
     const raw = yield* secretStore.get(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
@@ -491,6 +674,45 @@ const make = Effect.gen(function* () {
     });
   };
 
+  const postAction = Effect.fn("FleetBoardBridge.postAction")(function* (
+    boardUrl: string,
+    token: string,
+    actionName: string,
+    body: unknown,
+    operation: string,
+    options?: { readonly allowArray?: boolean },
+  ) {
+    const url = resolveFleetBoardActionUrl(boardUrl, actionName);
+    const request = HttpClientRequest.post(url).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.setHeader("Accept", "application/json"),
+      HttpClientRequest.bodyJsonUnsafe(body),
+      HttpClientRequest.setHeader("Content-Type", "application/json"),
+    );
+    const response = yield* httpClient.execute(request).pipe(
+      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
+      Effect.mapError((cause) => mapHttpError(operation, cause)),
+    );
+    const contentType = response.headers["content-type"]?.toLowerCase() ?? "";
+    if (contentType.length > 0 && !contentType.includes("json")) {
+      return yield* new FleetBoardError({
+        reason: "network",
+        message: `Fleet Board returned unexpected content-type "${contentType}" during ${operation}.`,
+      });
+    }
+    const parsed = yield* response.json.pipe(
+      Effect.mapError(
+        (cause) =>
+          new FleetBoardError({
+            reason: "network",
+            message: `Fleet Board returned invalid JSON during ${operation}.`,
+            cause,
+          }),
+      ),
+    );
+    return yield* validateActionPayload(parsed, operation, options);
+  });
+
   const postJson = Effect.fn("FleetBoardBridge.postJson")(function* (
     boardUrl: string,
     token: string,
@@ -498,35 +720,18 @@ const make = Effect.gen(function* () {
     body: unknown,
     operation: string,
   ) {
-    const url = `${boardUrl}${endpointPath}`;
+    const url = `${boardUrl.replace(/\/+$/, "")}${endpointPath}`;
     const request = HttpClientRequest.post(url).pipe(
       HttpClientRequest.bearerToken(token),
       HttpClientRequest.setHeader("Accept", "application/json"),
       HttpClientRequest.bodyJsonUnsafe(body),
+      HttpClientRequest.setHeader("Content-Type", "application/json"),
     );
     const response = yield* httpClient.execute(request).pipe(
       Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
       Effect.mapError((cause) => mapHttpError(operation, cause)),
     );
     return yield* response.json.pipe(Effect.orElseSucceed(() => null));
-  });
-
-  const getJson = Effect.fn("FleetBoardBridge.getJson")(function* (
-    boardUrl: string,
-    token: string,
-    endpointPath: string,
-    operation: string,
-  ) {
-    const url = `${boardUrl}${endpointPath}`;
-    const request = HttpClientRequest.get(url).pipe(
-      HttpClientRequest.bearerToken(token),
-      HttpClientRequest.setHeader("Accept", "application/json"),
-    );
-    const response = yield* httpClient.execute(request).pipe(
-      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
-      Effect.mapError((cause) => mapHttpError(operation, cause)),
-    );
-    return yield* response.json.pipe(Effect.mapError((cause) => mapHttpError(operation, cause)));
   });
 
   const sendHeartbeatWith = Effect.fn("FleetBoardBridge.sendHeartbeatWith")(function* (
@@ -552,10 +757,10 @@ const make = Effect.gen(function* () {
       timestamp: now,
     };
 
-    yield* postJson(
+    yield* postAction(
       config.boardUrl,
       token,
-      "/api/board/heartbeat",
+      FLEET_BOARD_ACTION_HEARTBEAT,
       encodeHeartbeat(heartbeat),
       "presence heartbeat",
     ).pipe(
@@ -581,6 +786,8 @@ const make = Effect.gen(function* () {
     const token = yield* readToken();
     return toStatus(state, token !== null);
   });
+
+  const getTelemetry = Ref.get(runtimeRef).pipe(Effect.map(toTelemetry));
 
   const connect = Effect.fn("FleetBoardBridge.connect")(function* (input: FleetBoardConnectInput) {
     const parsedFromCommand =
@@ -641,7 +848,7 @@ const make = Effect.gen(function* () {
       connectedAt: now,
     };
 
-    // Probe presence before persisting so invalid tokens or unreachable URLs fail cleanly.
+    // Probe and validate the mounted heartbeat action before persisting credentials or reporting connected.
     yield* sendHeartbeatWith(nextConfig, token, { status: "idle" });
     yield* writeToken(token);
     yield* saveConfigToDisk(nextConfig);
@@ -770,7 +977,7 @@ const make = Effect.gen(function* () {
 
   const releaseLease = Effect.fn("FleetBoardBridge.releaseLease")(function* (leaseId: string) {
     const { config, token } = yield* requireConnection();
-    const url = `${config.boardUrl}/api/board/leases/${encodeURIComponent(leaseId)}`;
+    const url = `${config.boardUrl.replace(/\/+$/, "")}/api/board/leases/${encodeURIComponent(leaseId)}`;
     const request = HttpClientRequest.delete(url).pipe(
       HttpClientRequest.bearerToken(token),
       HttpClientRequest.setHeader("Accept", "application/json"),
@@ -823,13 +1030,101 @@ const make = Effect.gen(function* () {
     return { published: true, activity } satisfies FleetBoardActivityPublishResult;
   });
 
+  const drainSteerQueueToConsumer = Effect.fn("FleetBoardBridge.drainSteerQueueToConsumer")(
+    function* (consumer: FleetBoardSteerConsumer) {
+      return yield* drainSemaphore.withPermit(
+        Effect.gen(function* () {
+          const snapshot = (yield* Ref.get(runtimeRef)).steerQueue;
+          const applied: Array<FleetBoardSteerDeliveryRecord> = [];
+          const queued: Array<FleetBoardSteerDeliveryRecord> = [];
+          const errors: Array<{ readonly eventId: string; readonly message: string }> = [];
+
+          for (const steer of snapshot) {
+            const resolved = yield* consumer.resolveSession(steer.event).pipe(
+              Effect.map((session) => ({ ok: true as const, session })),
+              Effect.catch((error) =>
+                Effect.succeed({ ok: false as const, message: error.message }),
+              ),
+            );
+            if (!resolved.ok) {
+              errors.push({ eventId: steer.event.id, message: resolved.message });
+              continue;
+            }
+            if (resolved.session === null) {
+              // Keep in the bridge queue until a matching active local session is available.
+              continue;
+            }
+
+            const decision = planFleetBoardSteerDelivery(steer.event, {
+              isTurnActive: resolved.session.isTurnActive,
+              supportsActiveSteering: resolved.session.supportsActiveSteering,
+            });
+            const plannedSteer: FleetBoardQueuedSteer = {
+              event: steer.event,
+              mode: decision.mode,
+              killsSession: decision.killsSession,
+              queuedAt: steer.queuedAt,
+            };
+
+            const delivery = yield* consumer.deliverSteer(resolved.session, plannedSteer).pipe(
+              Effect.map((result) => ({ ok: true as const, result })),
+              Effect.catch((error) =>
+                Effect.succeed({ ok: false as const, message: error.message }),
+              ),
+            );
+            if (!delivery.ok) {
+              errors.push({ eventId: steer.event.id, message: delivery.message });
+              continue;
+            }
+
+            const record: FleetBoardSteerDeliveryRecord = {
+              eventId: steer.event.id,
+              threadId: resolved.session.threadId,
+              mode: decision.mode,
+              outcome: delivery.result.outcome,
+              killsSession: false,
+            };
+            if (delivery.result.outcome === "applied") {
+              applied.push(record);
+            } else {
+              queued.push(record);
+            }
+
+            yield* Ref.update(runtimeRef, (prev) => ({
+              ...prev,
+              steerQueue: prev.steerQueue.filter((item) => item.event.id !== steer.event.id),
+              totalApplied: prev.totalApplied + (delivery.result.outcome === "applied" ? 1 : 0),
+              totalQueued: prev.totalQueued + (delivery.result.outcome === "queued" ? 1 : 0),
+            }));
+          }
+
+          const pendingCount = (yield* Ref.get(runtimeRef)).steerQueue.length;
+          return {
+            appliedCount: applied.length,
+            queuedCount: queued.length,
+            pendingCount,
+            applied,
+            queued,
+            errors,
+          } satisfies FleetBoardSteerDrainResult;
+        }),
+      );
+    },
+  );
+
   const pollUnreadMentions = Effect.fn("FleetBoardBridge.pollUnreadMentions")(function* (
     input: FleetBoardPollMentionsInput = {},
   ) {
     const { config, token } = yield* requireConnection();
     const now = yield* DateTime.now;
-    const query = `/api/board/list-unread-mentions?actor=${encodeURIComponent(config.actorName)}`;
-    const raw = yield* getJson(config.boardUrl, token, query, "unread mention poll").pipe(
+    const raw = yield* postAction(
+      config.boardUrl,
+      token,
+      FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS,
+      { actor: config.actorName },
+      "unread mention poll",
+      { allowArray: true },
+    ).pipe(
       Effect.tapError((error) =>
         Ref.update(runtimeRef, (prev) => ({
           ...prev,
@@ -845,12 +1140,16 @@ const make = Effect.gen(function* () {
     };
 
     const newlyQueued: Array<FleetBoardQueuedSteer> = [];
-    const ackIds: Array<string> = [];
+    const ackCandidateIds: Array<string> = [];
 
     const currentState = yield* Ref.get(runtimeRef);
     const seen = new Set(currentState.seenEventIds);
+    const acked = new Set(currentState.acknowledgedEventIds);
 
     for (const event of parsedEvents) {
+      if (!acked.has(event.id)) {
+        ackCandidateIds.push(event.id);
+      }
       if (seen.has(event.id)) continue;
       seen.add(event.id);
       const decision = planFleetBoardSteerDelivery(event, sessionState);
@@ -861,12 +1160,11 @@ const make = Effect.gen(function* () {
         queuedAt: now,
       };
       newlyQueued.push(queuedSteer);
-      ackIds.push(event.id);
     }
 
     // Prioritize urgent `send_now` steers ahead of standard `@mentions`, preserving arrival order within each tier.
     const nextSeen = Array.from(seen).slice(-MAX_SEEN_EVENT_IDS);
-    yield* Ref.update(runtimeRef, (prev) => {
+    const updatedAfterEnqueue = yield* Ref.updateAndGet(runtimeRef, (prev) => {
       const merged = [...prev.steerQueue, ...newlyQueued];
       const urgent = merged.filter((item) => item.event.urgency === "send_now");
       const standard = merged.filter((item) => item.event.urgency !== "send_now");
@@ -876,6 +1174,7 @@ const make = Effect.gen(function* () {
         lastError: null,
         steerQueue: [...urgent, ...standard],
         seenEventIds: nextSeen,
+        totalReceived: prev.totalReceived + parsedEvents.length,
       };
     });
 
@@ -888,20 +1187,94 @@ const make = Effect.gen(function* () {
       }
     }
 
-    if (ackIds.length > 0) {
-      yield* postJson(
+    let applied: ReadonlyArray<FleetBoardSteerDeliveryRecord> = [];
+    let queuedDeliveries: ReadonlyArray<FleetBoardSteerDeliveryRecord> = [];
+    let pendingCount = updatedAfterEnqueue.steerQueue.length;
+
+    if (input.consumer !== undefined) {
+      const drainResult = yield* drainSteerQueueToConsumer(input.consumer);
+      applied = drainResult.applied;
+      queuedDeliveries = drainResult.queued;
+      pendingCount = drainResult.pendingCount;
+    }
+
+    let acknowledgedIds: ReadonlyArray<string> = [];
+    let ackError: FleetBoardAckErrorMetadata | null = null;
+
+    if (ackCandidateIds.length > 0) {
+      const ackIdsPayload = ackCandidateIds.map((id) => (/^[1-9]\d*$/.test(id) ? Number(id) : id));
+      const ackOutcome = yield* postAction(
         config.boardUrl,
         token,
-        "/api/board/mentions/ack",
-        { actorName: config.actorName, event_ids: ackIds },
+        FLEET_BOARD_ACTION_ACK_MENTIONS,
+        { actor: config.actorName, ids: ackIdsPayload },
         "mention ack",
-      ).pipe(Effect.catch(() => Effect.void));
+      ).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+      );
+
+      if (ackOutcome.ok) {
+        acknowledgedIds = ackCandidateIds;
+        yield* Ref.update(runtimeRef, (prev) => {
+          const nextAcked = new Set(prev.acknowledgedEventIds);
+          for (const id of ackCandidateIds) {
+            nextAcked.add(id);
+          }
+          return {
+            ...prev,
+            acknowledgedEventIds: Array.from(nextAcked).slice(-MAX_SEEN_EVENT_IDS),
+            totalAcknowledged: prev.totalAcknowledged + ackCandidateIds.length,
+            lastError: null,
+          };
+        });
+      } else {
+        // Never mark failed ack IDs as acknowledged so unacked mentions/steers are retried safely.
+        acknowledgedIds = [];
+        ackError = {
+          reason: ackOutcome.error.reason,
+          message: ackOutcome.error.message,
+        };
+        yield* Ref.update(runtimeRef, (prev) => ({
+          ...prev,
+          lastError: ackOutcome.error.message,
+          totalAckFailures: prev.totalAckFailures + 1,
+        }));
+      }
+    }
+
+    const telemetry = {
+      received: parsedEvents.length,
+      applied: applied.length,
+      queued:
+        input.consumer !== undefined ? queuedDeliveries.length + pendingCount : newlyQueued.length,
+      pending: pendingCount,
+    } as const;
+
+    if (
+      telemetry.received > 0 ||
+      telemetry.applied > 0 ||
+      telemetry.queued > 0 ||
+      ackError !== null
+    ) {
+      yield* Effect.logInfo("Fleet Board mention poll telemetry", {
+        received: telemetry.received,
+        applied: telemetry.applied,
+        queued: telemetry.queued,
+        pending: telemetry.pending,
+        acknowledgedCount: acknowledgedIds.length,
+        ackError: ackError?.message ?? null,
+      });
     }
 
     return {
       received: parsedEvents.length,
+      applied,
       queued: newlyQueued,
-      acknowledgedIds: ackIds,
+      queuedDeliveries,
+      telemetry,
+      acknowledgedIds,
+      ackError,
     } satisfies FleetBoardPollMentionsResult;
   });
 
@@ -927,6 +1300,7 @@ const make = Effect.gen(function* () {
 
   return FleetBoardBridge.of({
     getStatus: getStatus(),
+    getTelemetry,
     connect,
     disconnect: disconnect(),
     updatePreferences,
@@ -937,6 +1311,7 @@ const make = Effect.gen(function* () {
     publishActivity,
     pollUnreadMentions,
     drainSteerQueue,
+    drainSteerQueueToConsumer,
   });
 });
 
