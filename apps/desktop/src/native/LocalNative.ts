@@ -18,7 +18,8 @@ export async function bootLocalNative(options: { stateDir: string; resourcesPath
         .resize({ height: 18 });
       image.setTemplateImage(true);
       tray = new Electron.Tray(image);
-      tray.setTitle("Mic");
+      // Text only when the symbol fails to load; otherwise the item would be invisible.
+      if (image.isEmpty()) tray.setTitle("Mic");
     }
     tray.setToolTip(
       issue ??
