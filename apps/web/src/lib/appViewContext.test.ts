@@ -48,6 +48,17 @@ it("attaches current hand edits to the next turn, only when changed and within a
   expect(
     (await appViewContextForSend("now?", null, "another-thread"))?.record.payload,
   ).toHaveProperty("livePaneState");
+
+  // A dragged-in item keeps the live pane's context; a restored send's own reference does not repeat it.
+  const restored = first!.reference;
+  const href = /\(([^)]+)\)/.exec(restored)![1]!;
+  const droppedId = "dropped-1";
+  const dropped = `[Mail](${href.slice(0, href.lastIndexOf("/") + 1)}${droppedId})`;
+  expect(
+    appViewContextForSend(`about ${dropped}`, null, "test-thread", new Set([droppedId])),
+  ).not.toBeNull();
+  expect(appViewContextForSend(`again ${restored}`, null, "test-thread")).toBeNull();
+
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
   expect(await appViewContextForSend("now?", null, "test-thread")).toBeNull();
 });

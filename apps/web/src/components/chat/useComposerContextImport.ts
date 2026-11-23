@@ -7,11 +7,14 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
+
+const isUnknownContextRecord = Schema.is(UnknownContextRecord);
 import {
   type ComposerContextClipboardFragment,
   type ComposerContextRecord,
   type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  UnknownContextRecord,
 } from "@t3tools/contracts";
 import {
   type ComposerFileAttachment,
@@ -35,6 +38,7 @@ import {
   terminalContextDraftFromRecord,
   terminalContextRecord,
   terminalContextReference,
+  APP_VIEW_CONTEXT_KIND,
 } from "~/lib/composerContextRecords";
 import { assetEnvironment } from "~/state/assets";
 import { copiedComposerAttachmentFile } from "~/lib/copiedComposerAttachments";
@@ -121,6 +125,9 @@ export function useComposerContextImport(input: {
     (store) => store.addPreviewAnnotation,
   );
   const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
+  const addComposerDraftAppViewContexts = useComposerDraftStore(
+    (store) => store.addAppViewContexts,
+  );
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
   );
@@ -305,6 +312,13 @@ export function useComposerContextImport(input: {
           : 0,
     );
     for (const candidate of orderedRecords) {
+      // Stashed or copied app views carry the app page the user dragged in, so they restore as they were.
+      const appView: unknown = candidate;
+      if (isUnknownContextRecord(appView) && appView.kind === APP_VIEW_CONTEXT_KIND) {
+        addComposerDraftAppViewContexts(composerDraftTarget, [appView], { appendReference: false });
+        rewritten.set(appView.contextId, appView.contextId);
+        continue;
+      }
       // Producer ids fold into context ids, so two different excerpts can collide. Only skip
       // when the draft already holds the same payload; a colliding but different record is
       // re-minted under a fresh id so both survive the paste. Threads resolve below.

@@ -33,6 +33,11 @@ const APP_VIEW_HREF_PREFIX = formatComposerContextHref(
   "" as ComposerContextId,
 );
 
+const APP_VIEW_HREF_PATTERN = new RegExp(
+  `${APP_VIEW_HREF_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\const deliveredPaneStates = new Map<string, string>();")}([^)\\s"']+)`,
+  "g",
+);
+
 const deliveredPaneStates = new Map<string, string>();
 
 export interface AppViewContext {
@@ -46,6 +51,7 @@ export function appViewContextForSend(
   prompt: string,
   openingView?: WorkspaceAppView | null,
   scope = "composer",
+  droppedContextIds: ReadonlySet<string> = new Set(),
 ): AppViewContext | null {
   if (effectiveWorkspaceAppMode() !== "panel") return null;
   const view = peekWorkspaceAppView() ?? openingView;
@@ -64,8 +70,12 @@ export function appViewContextForSend(
     bytes.length <= 6000
       ? state
       : new TextDecoder().decode(bytes.slice(0, 5900)) + "\n[pane state truncated]";
-  // A restored failed send already carries its reference; a second one would duplicate the app.
-  if (prompt.includes(APP_VIEW_HREF_PREFIX)) return null;
+  // A restored failed send already carries the live pane's reference; a second one would duplicate the
+  // app. Items the user dragged in are their own references and never stand in for the live pane.
+  const restored = Array.from(prompt.matchAll(APP_VIEW_HREF_PATTERN)).some(
+    (match) => !droppedContextIds.has(match[1]!),
+  );
+  if (restored) return null;
   const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());
   return {
     record: {
