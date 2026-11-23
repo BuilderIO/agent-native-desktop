@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   ChatAttachmentId,
   ComposerContextId,
+  type ComposerContextKind,
   MessageId,
   RunId,
   ThreadId,
@@ -344,15 +345,26 @@ describe("useQueuedRunEdit", () => {
     );
   });
 
-  it("opens an edit with only the thread and machine records its text still mentions", async () => {
+  it("opens an edit with only the thread, machine and app records its text still mentions", async () => {
     const { hook } = setup();
     const thread = threadContextRecord(THREAD_B, "Support Any File Uploads");
     const machine = environmentContextRecord(ENV, "Build box");
     const unreferenced = threadContextRecord(THREAD_A, "Removed earlier");
+    const mailItem = {
+      version: 1 as const,
+      contextId: ComposerContextId.make("mail-item"),
+      kind: "app-view",
+      label: "Invoice",
+      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home?thread=t1" },
+    };
     const messageId = MessageId.make("message-1");
-    const text = `wait for ${formatInlineContextReference(threadContextReference(thread))} on ${formatInlineContextReference(environmentContextReference(machine))}`;
+    const text = `wait for ${formatInlineContextReference(threadContextReference(thread))} on ${formatInlineContextReference(environmentContextReference(machine))} about ${formatInlineContextReference({ kind: "app-view" as ComposerContextKind, contextId: mailItem.contextId, label: "Invoice" })}`;
     const messages = [
-      { id: messageId, text, context: { version: 1, records: [thread, machine, unreferenced] } },
+      {
+        id: messageId,
+        text,
+        context: { version: 1, records: [thread, machine, unreferenced, mailItem] },
+      },
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
 
@@ -362,6 +374,7 @@ describe("useQueuedRunEdit", () => {
     expect(draft?.prompt).toBe(text);
     expect(draft?.threadContexts).toEqual([thread]);
     expect(draft?.environmentContexts).toEqual([machine]);
+    expect(draft?.appViewContexts).toEqual([mailItem]);
   });
 
   it("saves only the thread mentions still in the edited message", async () => {

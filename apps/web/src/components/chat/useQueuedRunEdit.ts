@@ -10,7 +10,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
   type ComposerContextRecord,
-  type UnknownContextRecord,
+  UnknownContextRecord,
   type EnvironmentContextRecord,
   type ResponseContextRecord,
   type EnvironmentId,
@@ -45,7 +45,14 @@ import {
   releaseDraftAttachments,
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
-import { buildMessageContext, isResponseContextRecord } from "../../lib/composerContextRecords";
+import * as Schema from "effect/Schema";
+import {
+  APP_VIEW_CONTEXT_KIND,
+  buildMessageContext,
+  isResponseContextRecord,
+} from "../../lib/composerContextRecords";
+
+const isUnknownContextRecord = Schema.is(UnknownContextRecord);
 import {
   collectInlineContextIds,
   removeInlineContextReference,
@@ -103,8 +110,11 @@ interface QueuedRunEditContent {
   readonly replyTo?: ResponseContextRecord | null;
 }
 
+// App views reload into the draft for editing, so the draft, not the saved message, owns them.
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
+  record.kind === "thread" ||
+  record.kind === "environment" ||
+  (record.kind as string) === APP_VIEW_CONTEXT_KIND;
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
@@ -149,11 +159,9 @@ async function submitQueuedRunEdit(input: {
     if (input.draftChanged())
       return "Draft changed while preparing this message. Review it and save again.";
     // The edit draft owns thread and machine mentions, so a chip removed while editing is dropped.
-    // App views are referenced inline, so one whose chip the edit removed goes with it.
     const keptRecords = (editing.context?.records ?? []).filter(
       (record) =>
         !isDraftOwnedRecord(record) &&
-        ((record.kind as string) !== "app-view" || content.prompt.includes(record.contextId)) &&
         (!("attachmentId" in record) ||
           editing.existingAttachments.some((attachment) => attachment.id === record.attachmentId)),
     );
@@ -285,6 +293,13 @@ export function useQueuedRunEdit(input: {
       target,
       records.filter((record): record is EnvironmentContextRecord => record.kind === "environment"),
     );
+    const appViews: UnknownContextRecord[] = [];
+    for (const record of records) {
+      const candidate: unknown = record;
+      if (isUnknownContextRecord(candidate) && candidate.kind === APP_VIEW_CONTEXT_KIND)
+        appViews.push(candidate);
+    }
+    store.setAppViewContexts(target, appViews);
     if (reply) store.setReplyTo(target, reply);
     const threadRef = { environmentId, threadId: activeThreadId };
     queuedRunEdits.begin(
