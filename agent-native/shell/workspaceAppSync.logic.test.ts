@@ -111,6 +111,16 @@ describe("workspace app sync", () => {
       expect(connected.deps.applyCatalog).toHaveBeenCalledWith(catalog, entry);
       await connected.sync(mail!);
       expect(connected.deps.readCatalog).toHaveBeenCalledTimes(1);
+      // Falls back to the signed-in pane catalog read when Dispatch MCP yields no catalog.
+      const fallback = setup([{ status: "connected" }, { status: "connected" }]);
+      await fallback.sync(entry);
+      expect(fallback.deps.readCatalog).toHaveBeenCalledWith(entry);
+      expect(fallback.deps.pushCatalog).toHaveBeenCalledTimes(1);
+      // Disconnecting and reconnecting a workspace clears its refresh window so the catalog syncs again.
+      expect(connected.deps.pushCatalog).toHaveBeenCalledTimes(2);
+      connected.sync.forgetWorkspace(origin, workspaceId);
+      await connected.sync(entry);
+      expect(connected.deps.pushCatalog).toHaveBeenCalledTimes(3);
     } finally {
       setConnectedDesktopWorkspaces([]);
     }

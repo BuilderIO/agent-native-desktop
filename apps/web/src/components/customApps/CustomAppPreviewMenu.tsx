@@ -1,5 +1,5 @@
 import { isElectron } from "~/env";
-import { useWorkspaceAppEntries, type ShellAppEntry } from "@agent-native/shell";
+import { LABS_WORKSPACE_ID, useWorkspaceAppEntries, type ShellAppEntry } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
@@ -20,7 +20,9 @@ interface Props {
 
 export function CustomAppPreviewMenu(props: Props) {
   const app = useWorkspaceAppEntries().find((entry) => entry.profileId === props.profileId);
-  return app?.catalogId ? <AppPreviewMenu {...props} app={app} appId={app.catalogId} /> : null;
+  return app?.workspaceId === LABS_WORKSPACE_ID && app.catalogId ? (
+    <AppPreviewMenu {...props} app={app} appId={app.catalogId} />
+  ) : null;
 }
 
 function AppPreviewMenu({ app, appId, ...props }: Props & { app: ShellAppEntry; appId: string }) {

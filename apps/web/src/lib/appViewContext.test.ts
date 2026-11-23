@@ -67,6 +67,23 @@ describe("resolveAppViewChipTarget", () => {
     });
   });
 
+  it("finds a connected workspace app by its qualified rpc appId", () => {
+    const fleet = {
+      ...app,
+      workspaceId: "ws-builder",
+      appId: "fleet",
+      displayName: "Fleet",
+      url: "https://agent-workspace.builder.io/fleet",
+    };
+    const url = "https://agent-workspace.builder.io/fleet/runners";
+    expect(
+      resolveAppViewChipTarget({ payload: { appId: "ws-builder:fleet", url } }, "Fleet", [
+        ...entries,
+        fleet,
+      ]),
+    ).toEqual({ entry: fleet, url });
+  });
+
   it("returns null for an app that is not in this build's catalog", () => {
     expect(
       resolveAppViewChipTarget({ payload: { appId: "gone", url: 3 } }, "Gone", entries),

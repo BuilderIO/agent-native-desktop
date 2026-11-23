@@ -207,7 +207,7 @@ const encodeStoredConnection = Schema.encodeSync(StoredConnection);
 const StoredCatalog = Schema.fromJsonString(
   Schema.Union([AppCatalogSetInput, AppCatalogSetInput.fields.apps]),
 );
-const decodeCatalogRows = Schema.decodeUnknownOption(Schema.Array(AppCatalogRow));
+const decodeCatalogRow = Schema.decodeUnknownOption(AppCatalogRow);
 const decodeStoredCatalog = Schema.decodeUnknownOption(StoredCatalog);
 const encodeStoredCatalog = Schema.encodeSync(StoredCatalog);
 
@@ -547,8 +547,16 @@ const make = Effect.gen(function* () {
     );
 
   const manifests = createAppManifestCache();
-  const manifest = Effect.fn("AgentNativeApps.manifest")(function* (entry: AgentNativeAppEntry) {
-    return yield* Effect.promise(() => manifests.load(entry));
+  const manifest = Effect.fn("AgentNativeApps.manifest")(function* (
+    entry: AgentNativeAppEntry,
+    headers?: Readonly<Record<string, string>>,
+  ) {
+    const resolvedHeaders =
+      headers ??
+      Option.map(yield* stored(entry), (connection) => connection.headers).pipe(
+        Option.getOrUndefined,
+      );
+    return yield* Effect.promise(() => manifests.load(entry, resolvedHeaders));
   });
   const describe = Effect.fn("AgentNativeApps.describe")(function* (
     entry: AgentNativeAppEntry,
@@ -568,7 +576,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const connection = yield* stored(entry);
           if (Option.isNone(connection)) return { ...entry, connected: false as const };
-          const capability = yield* manifest(entry);
+          const capability = yield* manifest(entry, connection.value.headers);
           const tools =
             capability === undefined
               ? yield* describe(entry, connection.value).pipe(
@@ -852,10 +860,32 @@ const make = Effect.gen(function* () {
     } satisfies ConnectOutcome;
   });
 
+  const normalizeAppKey = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length === 2 &&
+          typeof parsed[0] === "string" &&
+          typeof parsed[1] === "string"
+        ) {
+          return workspaceRpcAppId({ workspaceId: parsed[0], appId: parsed[1] }).toLowerCase();
+        }
+      } catch {
+        // Fall through to plain app key lookup.
+      }
+    }
+    return trimmed.toLowerCase();
+  };
   const findEntry = (key: string) => {
-    const exact = entries.find((entry) => entry.app === key);
+    const apps = entries.filter((entry) => !entry.app.endsWith(":dispatch"));
+    const exact = apps.find((entry) => entry.app === key);
     if (exact) return exact;
-    const matches = entries.filter((entry) => entry.name.toLowerCase() === key);
+    const byAppId = apps.filter((entry) => entry.app.split(":").at(-1) === key);
+    if (byAppId.length === 1) return byAppId[0];
+    const matches = apps.filter((entry) => entry.name.toLowerCase() === key);
     return matches.length === 1 ? matches[0] : undefined;
   };
   const threadPanes = new Map<string, ThreadPaneObservation>();
@@ -947,7 +977,7 @@ const make = Effect.gen(function* () {
             : undefined;
         if (!Array.isArray(candidates)) return result;
         const origin = new URL(entry.url).origin;
-        const rows = candidates.flatMap((row: unknown) => {
+        const catalog = candidates.flatMap((row: unknown) => {
           if (typeof row !== "object" || row === null) return [];
           const app = row as Record<string, unknown>;
           let path = app.path;
@@ -961,12 +991,20 @@ const make = Effect.gen(function* () {
             }
           }
           if (typeof path !== "string" && typeof app.id === "string") path = `/${app.id}`;
-          return [
-            { path, name: app.name, ...(typeof app.icon === "string" ? { icon: app.icon } : {}) },
-          ];
+          const name =
+            typeof app.name === "string"
+              ? app.name.trim().slice(0, 60)
+              : typeof app.id === "string"
+                ? app.id.trim().slice(0, 60)
+                : "";
+          const decoded = decodeCatalogRow({
+            path,
+            name,
+            ...(typeof app.icon === "string" && app.icon.length <= 40 ? { icon: app.icon } : {}),
+          });
+          return Option.isSome(decoded) ? [decoded.value] : [];
         });
-        const decoded = decodeCatalogRows(rows);
-        return Option.isSome(decoded) ? { ...result, catalog: decoded.value } : result;
+        return catalog.length > 0 ? { ...result, catalog } : result;
       }).pipe(
         Effect.catch((error) =>
           Effect.succeed({
@@ -976,10 +1014,12 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    find: (app) => findEntry(app.trim().toLowerCase()),
+    find: (app) => findEntry(normalizeAppKey(app)),
     findPane: (app) => {
-      const key = app.trim().toLowerCase();
-      return findEntry(key) ?? (key === dispatchEntry.app ? dispatchEntry : undefined);
+      const key = normalizeAppKey(app);
+      if (key === dispatchEntry.app) return dispatchEntry;
+      if (key.endsWith(":dispatch")) return entries.find((entry) => entry.app === key);
+      return findEntry(key);
     },
     isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
       return Option.isSome(yield* stored(entry));

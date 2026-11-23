@@ -307,6 +307,11 @@ it.effect(
                 text: JSON.stringify({
                   apps: [
                     { id: "fleet", name: "Fleet", url: `${origin}/fleet` },
+                    {
+                      id: "for-our-board-we-committed-to-attached-targets-f",
+                      name: "Long board app",
+                      url: `${origin}/for-our-board-we-committed-to-attached-targets-f`,
+                    },
                     { id: "bad", name: "Bad", url: "https://other.example/bad" },
                   ],
                 }),
@@ -325,5 +330,55 @@ it.effect(
       expect(requests.every((url) => url.startsWith(origin))).toBe(true);
       expect(requests.filter((url) => url.endsWith("/device/start"))).toHaveLength(1);
       expect([...secrets.keys()].every((name) => !/[<>:"/\\|?*]/.test(name))).toBe(true);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "resolves connected apps by shell key or unique app id, keeps Dispatch out of find, and authenticates manifest reads",
+  () =>
+    Effect.gen(function* () {
+      secrets.clear();
+      const origin = "https://agent-workspace.builder.io";
+      const workspaceId = connectedWorkspaceId(origin);
+      const fleet = `${workspaceId}:fleet`;
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      yield* apps.setCatalog({
+        apps: [{ path: "/mail-2", name: "Mail" }],
+        workspaces: [
+          {
+            origin,
+            workspaceId,
+            displayName: "agent-workspace.builder.io",
+            apps: [{ path: "/fleet", name: "Fleet Board" }],
+          },
+        ],
+      });
+      expect(apps.find("dispatch")).toBeUndefined();
+      expect(apps.find(`${workspaceId}:dispatch`)).toBeUndefined();
+      expect(apps.findPane("dispatch")?.url).toBe("https://labs.agent-native.com/dispatch");
+      expect(apps.findPane(`${workspaceId}:dispatch`)?.url).toBe(`${origin}/dispatch`);
+      expect(apps.find("fleet")?.app).toBe(fleet);
+      expect(apps.find(JSON.stringify([workspaceId, "fleet"]))?.app).toBe(fleet);
+      expect(apps.find(JSON.stringify(["beta", "mail"]))?.app).toBe("mail");
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input);
+        const auth = new Headers(init?.headers).get("authorization");
+        if (url === `${origin}/fleet/_agent-native/manifest.json`) {
+          if (auth !== "Bearer test") return new Response("Unauthorized", { status: 401 });
+          return json({
+            id: "fleet",
+            displayName: "Fleet Board",
+            guide: "Inspect fleet runners and board jobs.",
+            screens: { board: { path: "/board" } },
+          });
+        }
+        return new Response("Not found", { status: 404 });
+      });
+      // An unauthenticated manifest probe before connection must not cache out the authenticated read.
+      expect(yield* apps.manifest(apps.find(fleet)!)).toBeUndefined();
+      connect(apps.find(fleet)!);
+      expect(yield* apps.runtimeContext("thread")).toContain(
+        `${fleet}: Inspect fleet runners and board jobs.`,
+      );
     }).pipe(Effect.provide(testLayer)),
 );

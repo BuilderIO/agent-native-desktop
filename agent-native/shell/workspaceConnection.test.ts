@@ -23,6 +23,17 @@ it("normalizes the URL, probes its card and preserves the origin for the initial
     connectWorkspace(workspace);
     await expect(discoverWorkspace(origin)).rejects.toMatchObject({ code: "duplicate" });
     expect(probe).toHaveBeenCalledTimes(1);
+    probe.mockResolvedValueOnce({
+      name: "Dispatch",
+      url: "https://agent-workspace.builder.io/dispatch/_agent-native/a2a",
+      capabilities: { connect: true },
+    });
+    const builder = await discoverWorkspace("https://agent-workspace.builder.io");
+    expect(builder).toMatchObject({
+      origin: "https://agent-workspace.builder.io",
+      displayName: "agent-workspace.builder.io",
+      apps: [{ appId: "dispatch", displayName: "Dispatch", startPath: "/dispatch" }],
+    });
   } finally {
     removeConnectedWorkspace(origin);
     vi.unstubAllGlobals();

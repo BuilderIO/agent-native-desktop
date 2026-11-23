@@ -153,34 +153,39 @@ export function WorkspaceAppAutomation({
       );
     };
     void pushCatalog();
+    const sync = createWorkspaceAppSync({
+      readCatalog: readDispatchCatalog,
+      applyCatalog: (value, entry) =>
+        applyWorkspaceDispatchCatalog(value, entry) ? currentCatalogRows() : null,
+      pushCatalog,
+      connect: async (app) => {
+        const result = await runAtomCommand(
+          registry,
+          serverEnvironment.connectApp,
+          { environmentId, input: { app } },
+          { reportFailure: false, reportDefect: false },
+        );
+        return result._tag === "Success"
+          ? result.value
+          : { status: "unavailable", reason: "request_failed" };
+      },
+      approve: authorizeWorkspaceAppDevice,
+      now: () => Date.now(),
+    });
     let lastConnectedWorkspaces = getConnectedWorkspaces();
     const stopPreferences = subscribeWorkspacePreferences(() => {
       const connected = getConnectedWorkspaces();
       if (lastConnectedWorkspaces === connected) return;
+      const nextOrigins = new Set(connected.map((workspace) => workspace.origin));
+      for (const workspace of lastConnectedWorkspaces) {
+        if (!nextOrigins.has(workspace.origin)) {
+          sync.forgetWorkspace(workspace.origin, workspace.workspaceId);
+        }
+      }
       lastConnectedWorkspaces = connected;
       void pushCatalog();
     });
-    const stopSync = onWorkspaceAppGuestReady(
-      createWorkspaceAppSync({
-        readCatalog: readDispatchCatalog,
-        applyCatalog: (value, entry) =>
-          applyWorkspaceDispatchCatalog(value, entry) ? currentCatalogRows() : null,
-        pushCatalog,
-        connect: async (app) => {
-          const result = await runAtomCommand(
-            registry,
-            serverEnvironment.connectApp,
-            { environmentId, input: { app } },
-            { reportFailure: false, reportDefect: false },
-          );
-          return result._tag === "Success"
-            ? result.value
-            : { status: "unavailable", reason: "request_failed" };
-        },
-        approve: authorizeWorkspaceAppDevice,
-        now: () => Date.now(),
-      }),
-    );
+    const stopSync = onWorkspaceAppGuestReady(sync);
     return () => {
       disposed = true;
       unsubscribe();

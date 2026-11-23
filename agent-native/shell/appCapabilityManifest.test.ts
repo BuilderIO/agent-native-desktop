@@ -63,6 +63,22 @@ describe("workspace capability manifests", () => {
     expect(cache.peek(engineering)).toBe(second);
   });
 
+  it("retries an unauthenticated 401 once request headers are supplied", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(async () => new Response("Unauthorized", { status: 401 }))
+      .mockImplementationOnce(async (_url, init) => {
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer token");
+        return Response.json(fleetManifest);
+      });
+    const cache = createAppManifestCache(fetch);
+    const installation = { profileId: "ws-fleet", url: "https://workspace.invalid/fleet" };
+    expect(await cache.load(installation)).toBeUndefined();
+    const loaded = await cache.load(installation, { Authorization: "Bearer token" });
+    expect(loaded?.landing).toBe("/jobs");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("routes qualified Fleet matches and leaves ambiguous names and entity-only prompts alone", () => {
     const manifest = parseAppCapabilityManifest(fleetManifest)!;
     const fleet = {
