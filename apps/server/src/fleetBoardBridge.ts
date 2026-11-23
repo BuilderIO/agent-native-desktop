@@ -1153,10 +1153,23 @@ const make = Effect.gen(function* () {
         const sameBoard =
           current.config?.boardUrl === boardUrl && current.config?.actorName === actorName;
         const savedBindings = sameBoard ? null : yield* loadBindings(nextConfig);
+        // Preferences the caller left out come from what is stored now, not the pre-probe read.
+        const storedPreferences = current.config?.preferences ?? DEFAULT_FLEET_BOARD_PREFERENCES;
+        const savedConfig: FleetBoardConnectionConfig = {
+          ...nextConfig,
+          preferences: {
+            shareActiveWorktreePaths:
+              input.preferences?.shareActiveWorktreePaths ??
+              storedPreferences.shareActiveWorktreePaths,
+            sharePullRequestActivity:
+              input.preferences?.sharePullRequestActivity ??
+              storedPreferences.sharePullRequestActivity,
+          },
+        };
         // If the config can't be saved, put the previous token back so the old connection survives.
         const previousToken = yield* readRawToken();
         yield* writeToken(token, boardUrl);
-        yield* saveConfigToDisk(nextConfig).pipe(
+        yield* saveConfigToDisk(savedConfig).pipe(
           Effect.tapError(() =>
             Option.isSome(previousToken)
               ? secretStore
@@ -1169,7 +1182,7 @@ const make = Effect.gen(function* () {
           ...(sameBoard
             ? prev
             : { ...INITIAL_RUNTIME_STATE, boardThreadBindings: savedBindings ?? [] }),
-          config: nextConfig,
+          config: savedConfig,
           token,
           lastHeartbeatAt: now,
           lastError: null,
@@ -1532,6 +1545,13 @@ const make = Effect.gen(function* () {
               killsSession: decision.killsSession,
               queuedAt: steer.queuedAt,
             };
+
+            // A CLI leave or switch since the drain began stops it before the next delivery.
+            const stillConnected = yield* storageLock(readStorageIntoRuntime()).pipe(
+              Effect.map((stored) => isSameConnection(stored.config, current.config)),
+              Effect.orElseSucceed(() => false),
+            );
+            if (!stillConnected) break;
 
             const delivery = yield* consumer
               .deliverSteer(resolved.session, plannedSteer, resolutionContext)

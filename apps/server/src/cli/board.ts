@@ -91,7 +91,13 @@ const hasQueryToken = (rawUrl: string): boolean => {
 const readJoinToken = Effect.fn("board.readJoinToken")(function* (options: {
   readonly tokenStdin: boolean;
 }) {
-  // A terminal on stdin means a person is typing, even when stdout is piped (e.g. --json).
+  // The prompt draws on stdout, so with stdout piped (e.g. --json) the token must come on stdin.
+  if (!options.tokenStdin && process.stdin.isTTY && !process.stdout.isTTY) {
+    return yield* new FleetBoardError({
+      reason: "missing_token",
+      message: "Output is redirected, so pass the token on stdin with --token-stdin.",
+    });
+  }
   const interactive = !options.tokenStdin && Boolean(process.stdin.isTTY);
   const rawToken = interactive
     ? Redacted.value(
