@@ -70,17 +70,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("t3 board CLI", (
     }),
   );
 
-  it.effect("rejects passing a token in the CLI URL query string", () =>
+  it.effect("rejects passing a token in the CLI URL query string or fragment", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-board-cli-query-" });
 
-      const { exit } = yield* runBoardCli(
-        ["join", "https://fleet.example.com/join?token=tok_in_query", "--base-dir", baseDir],
-        { stdinText: "tok_stdin\n" },
-      );
-
-      assert.isTrue(Exit.isFailure(exit));
+      for (const url of [
+        "https://fleet.example.com/join?token=tok_in_query",
+        "https://fleet.example.com/join#token=tok_in_fragment",
+      ]) {
+        const { exit } = yield* runBoardCli(["join", url, "--base-dir", baseDir], {
+          stdinText: "tok_stdin\n",
+        });
+        assert.isTrue(Exit.isFailure(exit));
+      }
     }),
   );
 

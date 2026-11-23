@@ -1097,8 +1097,20 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // A leave or join the CLI finished during the probe wins over this older join.
         if ((yield* storageFingerprint()) !== before) return yield* changedElsewhere();
+        // If the config can't be saved, put the previous token back so the old connection survives.
+        const previousToken = yield* secretStore
+          .get(FLEET_BOARD_TOKEN_SECRET_NAME)
+          .pipe(Effect.orElseSucceed(() => Option.none()));
         yield* writeToken(token, boardUrl);
-        yield* saveConfigToDisk(nextConfig);
+        yield* saveConfigToDisk(nextConfig).pipe(
+          Effect.tapError(() =>
+            Option.isSome(previousToken)
+              ? secretStore
+                  .set(FLEET_BOARD_TOKEN_SECRET_NAME, previousToken.value)
+                  .pipe(Effect.ignore)
+              : removeToken().pipe(Effect.ignore),
+          ),
+        );
         return yield* Ref.updateAndGet(runtimeRef, (prev) => ({
           ...(sameBoard
             ? prev

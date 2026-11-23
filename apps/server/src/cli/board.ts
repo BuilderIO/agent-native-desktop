@@ -80,7 +80,9 @@ const formatBoardStatus = (status: FleetBoardConnectionStatus): string => {
 
 const hasQueryToken = (rawUrl: string): boolean => {
   try {
-    return new URL(rawUrl.trim()).searchParams.has("token");
+    const url = new URL(rawUrl.trim());
+    // A fragment is still part of the argument the shell records, so #token= is refused too.
+    return url.searchParams.has("token") || new URLSearchParams(url.hash.slice(1)).has("token");
   } catch {
     return false;
   }
