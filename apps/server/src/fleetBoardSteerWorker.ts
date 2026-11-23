@@ -238,7 +238,13 @@ export function makeOrchestrationSteerConsumer(
       return resolveSessionSteerState(target);
     }
 
-    if (event.boardThreadId !== null && runtime.resolveBoundThreadId !== undefined) {
+    // A bound board thread is shared by everyone on it, so it too needs this actor named.
+    if (
+      event.boardThreadId !== null &&
+      event.targetActor !== null &&
+      expectedActor !== null &&
+      runtime.resolveBoundThreadId !== undefined
+    ) {
       const boundThreadId = yield* runtime.resolveBoundThreadId(
         event.boardThreadId,
         context?.boardUrl,

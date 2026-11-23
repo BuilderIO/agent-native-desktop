@@ -1180,6 +1180,23 @@ describe("FleetBoardBridge", () => {
           ]);
           expect(poll.acknowledgedIds).toEqual(["301"]);
           expect(dispatched.map((s) => s.threadId)).toEqual([threadB]);
+          // An untargeted mention on a bound board thread is not let into the bound local thread.
+          expect(
+            yield* consumer.resolveSession(
+              {
+                id: "302",
+                eventType: "mention",
+                urgency: "mention",
+                sender: "sid",
+                targetActor: null,
+                boardThreadId: "99",
+                localThreadId: null,
+                body: "anyone?",
+                createdAt: DateTime.makeUnsafe("2026-11-23T16:00:00.000Z"),
+              },
+              { actorName: "claude-desktop" },
+            ),
+          ).toBeNull();
         }).pipe(Effect.provide(layer));
 
         // Bindings survive a restart; reconnecting the same board keeps them, another board may reuse ids.
