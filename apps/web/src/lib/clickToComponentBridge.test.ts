@@ -198,5 +198,14 @@ describe("clickToComponentBridge", () => {
         },
       ),
     ).toBe(true);
+
+    // A preview that was never given a nonce is trusted by its bound frame and origin alone.
+    const { nonce: _nonce, ...withoutNonce } = validData;
+    expect(
+      isTrustedClickToComponentMessageEvent(
+        { source: previewWindow, origin: "http://localhost:4173", data: withoutNonce },
+        { getExpectedSource: () => previewWindow, expectedOrigin: "http://localhost:4173" },
+      ),
+    ).toBe(true);
   });
 });

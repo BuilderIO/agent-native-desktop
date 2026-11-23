@@ -1,5 +1,5 @@
 import type { PreviewAnnotationPayload, ScopedThreadRef } from "@t3tools/contracts";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import {
@@ -323,8 +323,9 @@ export function useClickToComponentBridge({
   ) => void;
 }) {
   const addPreviewAnnotation = useComposerDraftStore((store) => store.addPreviewAnnotation);
-  const [defaultNonce] = useState(() => randomUUID());
-  const activeNonce = expectedNonce !== undefined ? expectedNonce : defaultNonce;
+  // The preview frame's source and origin are the trust boundary; a nonce is enforced only when the caller
+  // also injected one into the preview, since a page that never received it could not send it.
+  const activeNonce = expectedNonce ?? null;
 
   const handleMessage = useEffectEvent((event: MessageEvent) => {
     const resolvedOrigin =

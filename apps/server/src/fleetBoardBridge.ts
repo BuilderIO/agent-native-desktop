@@ -902,8 +902,10 @@ const make = Effect.gen(function* () {
     yield* writeToken(token);
     yield* saveConfigToDisk(nextConfig);
 
+    // Event ids, pending steers and thread bindings belong to one board; another board may reuse its ids.
+    const sameBoard = existing.config?.boardUrl === boardUrl;
     const updated = yield* Ref.updateAndGet(runtimeRef, (prev) => ({
-      ...prev,
+      ...(sameBoard ? prev : INITIAL_RUNTIME_STATE),
       config: nextConfig,
       lastHeartbeatAt: now,
       lastError: null,
