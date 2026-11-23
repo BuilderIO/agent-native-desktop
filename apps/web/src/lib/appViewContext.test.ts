@@ -54,10 +54,13 @@ it("attaches current hand edits to the next turn, only when changed and within a
   const href = /\(([^)]+)\)/.exec(restored)![1]!;
   const droppedId = "dropped-1";
   const dropped = `[Mail](${href.slice(0, href.lastIndexOf("/") + 1)}${droppedId})`;
+  expect(appViewContextForSend(`about ${dropped}`, null, "test-thread")).not.toBeNull();
+  const restoredId = /\/([^/)]+)\)/.exec(restored)![1]!;
   expect(
-    appViewContextForSend(`about ${dropped}`, null, "test-thread", new Set([droppedId])),
-  ).not.toBeNull();
-  expect(appViewContextForSend(`again ${restored}`, null, "test-thread")).toBeNull();
+    appViewContextForSend(`again ${restored}`, null, "test-thread", new Set([restoredId])),
+  ).toBeNull();
+  // A pasted snapshot reference with no record behind it does not stop a fresh capture.
+  expect(appViewContextForSend(`again ${restored}`, null, "test-thread")).not.toBeNull();
 
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
   expect(await appViewContextForSend("now?", null, "test-thread")).toBeNull();

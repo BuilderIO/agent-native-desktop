@@ -62,7 +62,7 @@ export function appViewContextForSend(
   prompt: string,
   openingView?: WorkspaceAppView | null,
   scope = "composer",
-  droppedContextIds: ReadonlySet<string> = new Set(),
+  livePaneContextIds: ReadonlySet<string> = new Set(),
 ): AppViewContext | null {
   if (effectiveWorkspaceAppMode() !== "panel") return null;
   const view = peekWorkspaceAppView() ?? openingView;
@@ -81,10 +81,10 @@ export function appViewContextForSend(
     bytes.length <= 6000
       ? state
       : new TextDecoder().decode(bytes.slice(0, 5900)) + "\n[pane state truncated]";
-  // A restored failed send already carries the live pane's reference; a second one would duplicate the
-  // app. Items the user dragged in are their own references and never stand in for the live pane.
-  const restored = Array.from(prompt.matchAll(APP_VIEW_HREF_PATTERN)).some(
-    (match) => !droppedContextIds.has(match[1]!),
+  // A restored failed send already holds the live pane's record; a second one would duplicate the
+  // app. Dragged-in items, or a pasted reference with no record behind it, never stand in for it.
+  const restored = Array.from(prompt.matchAll(APP_VIEW_HREF_PATTERN)).some((match) =>
+    livePaneContextIds.has(match[1]!),
   );
   if (restored) return null;
   const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());

@@ -834,8 +834,12 @@ export function useComposerSend(input: ComposerSendInput) {
       promptForSend,
       routedView,
       routeThreadKey,
-      // Only dragged-in items stand apart from the live pane; a restored live record is the pane itself.
-      new Set(composerAppViewContexts.filter(isDroppedAppView).map((record) => record.contextId)),
+      // A live-pane record restored by a failed send is the pane itself; dragged-in items are not.
+      new Set(
+        composerAppViewContexts
+          .filter((record) => !isDroppedAppView(record))
+          .map((record) => record.contextId),
+      ),
     );
     const promptWithAppView = appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend;
     const sendSnapshot = snapshotComposerSend({

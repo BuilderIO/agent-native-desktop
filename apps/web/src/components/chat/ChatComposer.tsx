@@ -1705,6 +1705,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerDraftEnvironmentContexts(composerDraftTarget, nextEnvironments);
     }
 
+    // App items: a deleted chip drops its record, and undo brings it back.
+    const liveAppViewIds = new Set<string>(
+      composerAppViewContexts.map((record) => record.contextId),
+    );
+    const restoredAppViews = [...referenced].flatMap((contextId) => {
+      if (liveAppViewIds.has(contextId)) return [];
+      const record = retained.appViews.get(contextId);
+      return record ? [record] : [];
+    });
+    const nextAppViews = [
+      ...composerAppViewContexts.filter((record) => referenced.has(record.contextId)),
+      ...restoredAppViews,
+    ];
+    for (const record of composerAppViewContexts) {
+      if (!referenced.has(record.contextId)) retained.appViews.set(record.contextId, record);
+    }
+    if (nextAppViews.length !== composerAppViewContexts.length || restoredAppViews.length > 0) {
+      setComposerDraftAppViewContexts(composerDraftTarget, nextAppViews);
+    }
+
     for (const comment of composerReviewComments) {
       const contextId = reviewCommentContextId(comment.id);
       if (!referenced.has(contextId)) {

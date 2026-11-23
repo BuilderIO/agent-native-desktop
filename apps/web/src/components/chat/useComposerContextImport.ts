@@ -7,6 +7,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
+import { isDroppedAppView } from "../../lib/appViewContext";
 
 const isUnknownContextRecord = Schema.is(UnknownContextRecord);
 import {
@@ -315,8 +316,13 @@ export function useComposerContextImport(input: {
       // Stashed or copied app views carry the app page the user dragged in, so they restore as they were.
       const appView: unknown = candidate;
       if (isUnknownContextRecord(appView) && appView.kind === APP_VIEW_CONTEXT_KIND) {
-        addComposerDraftAppViewContexts(composerDraftTarget, [appView], { appendReference: false });
-        rewritten.set(appView.contextId, appView.contextId);
+        // Only dragged-in items come back; a copied message's automatic pane snapshot is stale.
+        if (isDroppedAppView(appView)) {
+          addComposerDraftAppViewContexts(composerDraftTarget, [appView], {
+            appendReference: false,
+          });
+          rewritten.set(appView.contextId, appView.contextId);
+        }
         continue;
       }
       // Producer ids fold into context ids, so two different excerpts can collide. Only skip
