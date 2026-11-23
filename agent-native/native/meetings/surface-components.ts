@@ -112,7 +112,7 @@ function Transcript({
       ? note.segments.map((segment, index) =>
           h(
             "p",
-            { className: "segment", key: index },
+            { className: segment.interim ? "segment interim" : "segment", key: index },
             segment.speaker ? h("b", null, segment.speaker) : null,
             segment.content,
           ),
@@ -129,7 +129,7 @@ function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
           h(
             "div",
             {
-              className: `bubble-row ${segment.source === "microphone" ? "self" : "other"}`,
+              className: `bubble-row ${segment.source === "microphone" ? "self" : "other"}${segment.interim ? " interim" : ""}`,
               key: index,
             },
             segment.speaker ? h("span", { className: "bubble-speaker" }, segment.speaker) : null,
@@ -178,6 +178,8 @@ function MeetingOffer(props: Props & { prefix: string }) {
         "aria-hidden": !!props.offerConsent,
       },
       h("p", { className: "offer-title", title: title || undefined }, title || "Take notes"),
+      props.noticeBody &&
+        h("p", { className: "offer-subtitle", title: props.noticeBody }, props.noticeBody),
       h(
         "div",
         { className: "offer-actions" },

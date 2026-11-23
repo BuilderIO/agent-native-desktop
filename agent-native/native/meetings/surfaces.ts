@@ -1745,7 +1745,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         active.delete("notice");
         stopPointerWatch("notice");
         if (notice && !notice.isDestroyed()) notice.hide();
-        offerTitle = callTitle ?? title;
+        offerTitle = callTitle || title;
         await render("offer", offerTitle, [
           ["start", noticeJoinUrl ? launchAndTakeNotesLabel(noticeJoinApp) : "Take notes"],
           ["dismiss", "Not now"],
@@ -1875,7 +1875,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (lastState && !lastState.recording) await update({ ...lastState, recording: false });
       else hide("dock");
       if (!offerConsent) return;
-      await this.showAskToRecord(offerTitle, "started", undefined, undefined, false);
+      await this.showAskToRecord(offerTitle, "started", undefined, noticeBody, false);
     },
     hideNotice: (preserveConsent = false) => {
       if (!preserveConsent || !offerConsent) hide("notice");

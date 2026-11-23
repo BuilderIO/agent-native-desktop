@@ -111,6 +111,7 @@ export interface MeetingAuxiliary {
     focusPermission?: PermissionKind,
     setup?: MeetingSetupState,
     display?: "repair" | "status",
+    sources?: { systemAudio: boolean },
   ): Promise<void>;
   showPresence(state: PresenceState): Promise<void>;
   showPrivacy(state: PrivacyState): Promise<void>;
@@ -327,9 +328,10 @@ function parseAction(
  * snapshot.
  */
 export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingAuxiliary {
-  const permissionKinds = (options.permissionKinds ?? defaultPermissionKinds).filter(
+  const configuredPermissionKinds = (options.permissionKinds ?? defaultPermissionKinds).filter(
     (kind) => kind !== "calendar",
   );
+  let permissionKinds = configuredPermissionKinds;
   let disposed = false;
   let generation = 0;
   let renderToken = 0;
@@ -794,9 +796,10 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     const setup = setupState;
     const statuses = permissionsStatuses;
     const selected = permissionsSelected;
+    const kinds = permissionKinds;
     return render("permissions", (token) => {
       const base = `aux-action://permissions/${token}`;
-      const rows = permissionKinds
+      const rows = kinds
         .map((kind, index) => {
           const status = statuses[kind];
           const content = `<span>${escapeHtml(permissionLabels[kind])}</span><span class="badge" data-state="${status}">${escapeHtml(statusLabels[status])}</span>`;
@@ -843,10 +846,10 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         setup &&
         setup.calendar === "connected" &&
         setup.notifications === "granted" &&
-        permissionKinds.every((kind) => statuses[kind] === "granted");
+        kinds.every((kind) => statuses[kind] === "granted");
       const summary = ready
         ? "Ready to take notes. Recording starts only when you choose it."
-        : !setup && permissionKinds.every((kind) => statuses[kind] === "granted")
+        : !setup && kinds.every((kind) => statuses[kind] === "granted")
           ? "All requested device permissions are allowed."
           : "Select a permission, then open settings.";
       const html = page(
@@ -876,7 +879,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           if (id === "select") {
             const index = Number(arg);
             if (!Number.isInteger(index)) return;
-            const kind = permissionKinds[index];
+            const kind = kinds[index];
             if (!kind || statuses[kind] === "granted") return;
             if (!live()) return;
             permissionsSelected = kind;
@@ -999,12 +1002,16 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
       meetingSettings = parseMeetingPreferences(preferences);
       return renderSettings();
     },
-    showPermissions(statuses, focusPermission, setup, display = "repair") {
+    showPermissions(statuses, focusPermission, setup, display = "repair", sources) {
       setupAttempt++;
       setupBusy = false;
       setupFailed = false;
       setupState = setup ? { ...setup } : undefined;
       permissionsStatuses = { ...statuses };
+      permissionKinds =
+        sources?.systemAudio === false
+          ? configuredPermissionKinds.filter((kind) => kind !== "system-audio")
+          : configuredPermissionKinds;
       const firstOpen = permissionKinds.find((kind) => permissionsStatuses[kind] !== "granted");
       permissionsSelected =
         focusPermission &&
