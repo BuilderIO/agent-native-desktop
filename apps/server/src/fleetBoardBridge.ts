@@ -579,14 +579,18 @@ const make = Effect.gen(function* () {
 
   // Board-thread bindings survive restarts and board switches, kept per board in one file.
   const bindingsLock = yield* Semaphore.make(1);
+  // Only a missing file reads as empty; an unreadable one fails, so a save never rewrites the
+  // file from nothing and drops other boards' bindings.
   const readBindingsFile = Effect.fn("FleetBoardBridge.readBindingsFile")(function* () {
-    const raw = yield* fileSystem.readFileString(bindingsPath).pipe(Effect.orElseSucceed(() => ""));
     const empty: {
       readonly boards: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>;
     } = {
       boards: {},
     };
-    return yield* decodeBindingsJson(raw).pipe(Effect.orElseSucceed(() => empty));
+    const exists = yield* fileSystem.exists(bindingsPath);
+    if (!exists) return empty;
+    const raw = yield* fileSystem.readFileString(bindingsPath);
+    return yield* decodeBindingsJson(raw);
   });
   // A binding points at one actor's local thread, so each board and actor keeps its own list.
   const bindingsKey = (config: { readonly boardUrl: string; readonly actorName: string }) =>
@@ -595,7 +599,14 @@ const make = Effect.gen(function* () {
     readonly boardUrl: string;
     readonly actorName: string;
   }) {
-    return (yield* readBindingsFile()).boards[bindingsKey(config)] ?? [];
+    // For routing, an unreadable file means no bindings rather than no routing at all.
+    const boards = yield* readBindingsFile().pipe(
+      Effect.map((file) => file.boards),
+      Effect.orElseSucceed(
+        (): Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> => ({}),
+      ),
+    );
+    return boards[bindingsKey(config)] ?? [];
   });
   // Writes the current runtime bindings, not a caller's snapshot, so interleaved publishes keep the newest.
   // The file lock also orders writes from another process sharing this state directory.

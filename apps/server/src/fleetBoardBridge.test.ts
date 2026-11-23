@@ -1322,6 +1322,24 @@ describe("FleetBoardBridge", () => {
         );
         expect(threadScans).toBe(1);
 
+        // An event naming a local thread but no actor is never let in.
+        expect(
+          yield* many.resolveSession(
+            {
+              id: "403",
+              eventType: "mention",
+              urgency: "mention",
+              sender: "sid",
+              targetActor: null,
+              boardThreadId: null,
+              localThreadId: threadA,
+              body: "run this",
+              createdAt: DateTime.makeUnsafe("2026-11-23T16:00:00.000Z"),
+            },
+            drainContext,
+          ),
+        ).toBeNull();
+
         // An unreadable active thread might be the other eligible session, so nothing routes.
         const partlyUnreadable = makeOrchestrationSteerConsumer({
           listProjectThreads: () =>

@@ -229,6 +229,8 @@ export function makeOrchestrationSteerConsumer(
     }
 
     if (event.localThreadId !== null) {
+      // The board names this thread, so it must also name this actor to be let in.
+      if (event.targetActor === null || expectedActor === null) return null;
       const target = yield* inspectThread(ThreadId.make(event.localThreadId));
       if (target === null || target.thread.archivedAt !== null) {
         return null;
