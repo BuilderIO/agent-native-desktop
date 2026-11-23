@@ -543,6 +543,11 @@ describe("connected workspace apps", () => {
       expect(appSessionProfileId(entries[0]!.profileId)).toBe(
         encodeAppProfileId(workspace.workspaceId, "workspace-session"),
       );
+      const laterProfile = encodeAppProfileId(workspace.workspaceId, "later-app");
+      expect(appOriginForProfile(laterProfile)).toBe(origin);
+      expect(appSessionProfileId(laterProfile)).toBe(
+        encodeAppProfileId(workspace.workspaceId, "workspace-session"),
+      );
       setConnectedDesktopWorkspaces([]);
       expect(checkAppOrigin(origin, DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(false);
       expect(() => appOriginForProfile(entries[0]!.profileId)).toThrow();

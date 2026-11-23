@@ -43,7 +43,9 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
       origin === LABS_ORIGIN
         ? await deps.readCatalog(entry).catch(() => null)
         : await authorize(`${entry.workspaceId}:dispatch`, entry).then((result) =>
-            result.status === "connected" ? result.catalog : null,
+            result.status === "connected" && result.catalog?.length
+              ? result.catalog
+              : deps.readCatalog(entry).catch(() => null),
           );
     const rows = deps.applyCatalog(value, entry);
     if (rows) await deps.pushCatalog(rows, entry);
@@ -69,7 +71,7 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
     }
   };
 
-  return (entry: ShellAppEntry): Promise<void> => {
+  const sync = (entry: ShellAppEntry): Promise<void> => {
     try {
       const origin = new URL(entry.url).origin;
       if (origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(origin)) return Promise.resolve();
@@ -78,4 +80,12 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
     }
     return Promise.allSettled([syncCatalog(entry), connect(entry)]).then(() => undefined);
   };
+  return Object.assign(sync, {
+    forgetWorkspace(origin: string, workspaceId: string) {
+      catalogAt.delete(origin);
+      const prefix = `${workspaceId}:`;
+      for (const app of connected) if (app.startsWith(prefix)) connected.delete(app);
+      for (const app of attempts.keys()) if (app.startsWith(prefix)) attempts.delete(app);
+    },
+  });
 }

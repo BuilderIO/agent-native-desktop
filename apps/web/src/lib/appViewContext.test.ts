@@ -67,6 +67,24 @@ describe("resolveAppViewChipTarget", () => {
     });
   });
 
+  it("finds a connected workspace app by its qualified rpc appId", () => {
+    const notebook = {
+      ...app,
+      workspaceId: "ws-0123456789abcdef",
+      appId: "notebook",
+      displayName: "Notebook",
+      url: "https://workspace-a.example/notebook",
+    };
+    const url = "https://workspace-a.example/notebook/notes/1";
+    expect(
+      resolveAppViewChipTarget(
+        { payload: { appId: "ws-0123456789abcdef:notebook", url } },
+        "Notebook",
+        [...entries, notebook],
+      ),
+    ).toEqual({ entry: notebook, url });
+  });
+
   it("returns null for an app that is not in this build's catalog", () => {
     expect(
       resolveAppViewChipTarget({ payload: { appId: "gone", url: 3 } }, "Gone", entries),

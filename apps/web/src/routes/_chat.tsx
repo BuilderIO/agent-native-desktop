@@ -11,6 +11,7 @@ import {
   resolveWorkspaceApps,
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
+  LABS_WORKSPACE_ID,
   openWorkspaceApp,
   openWorkspaceAppSettings,
   reportWorkspaceAppError,
@@ -355,7 +356,7 @@ function ChatRouteLayout() {
 }
 
 const renderCustomAppMenu = (entry: ShellAppEntry, environmentId: EnvironmentId | null) =>
-  environmentId && entry.catalogId ? (
+  environmentId && entry.workspaceId === LABS_WORKSPACE_ID && entry.catalogId ? (
     <CustomAppMenu
       environmentId={environmentId}
       appId={entry.catalogId}
