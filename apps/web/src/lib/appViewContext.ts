@@ -65,6 +65,13 @@ export function appViewContextForSend(
   if (effectiveWorkspaceAppMode() !== "panel") return null;
   const view = peekWorkspaceAppView() ?? openingView;
   if (!view) return null;
+  // A restored failed send already holds the live pane's record; a second one would duplicate the
+  // app. Dragged-in items, or a pasted reference with no record behind it, never stand in for it.
+  // Checked first, so a retry never marks a newer pane state as delivered.
+  const restored = Array.from(prompt.matchAll(APP_VIEW_HREF_PATTERN)).some((match) =>
+    livePaneContextIds.has(match[1]!),
+  );
+  if (restored) return null;
   const state = view.liveState;
   const key = `${scope}:${view.appKey}`;
   const fingerprint = JSON.stringify([view.url, view.selection, state]);
@@ -79,12 +86,6 @@ export function appViewContextForSend(
     bytes.length <= 6000
       ? state
       : new TextDecoder().decode(bytes.slice(0, 5900)) + "\n[pane state truncated]";
-  // A restored failed send already holds the live pane's record; a second one would duplicate the
-  // app. Dragged-in items, or a pasted reference with no record behind it, never stand in for it.
-  const restored = Array.from(prompt.matchAll(APP_VIEW_HREF_PATTERN)).some((match) =>
-    livePaneContextIds.has(match[1]!),
-  );
-  if (restored) return null;
   const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());
   return {
     record: {

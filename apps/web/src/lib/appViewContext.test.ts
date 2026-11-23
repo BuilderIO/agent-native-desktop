@@ -61,6 +61,17 @@ it("attaches current hand edits to the next turn, only when changed and within a
   ).toBeNull();
   // A pasted snapshot reference with no record behind it does not stop a fresh capture.
   expect(appViewContextForSend(`again ${restored}`, null, "test-thread")).not.toBeNull();
+  // A restored retry leaves a newer pane state for the next send.
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
+    ...view,
+    liveState: "Issue title: Retried",
+  });
+  expect(
+    appViewContextForSend(`again ${restored}`, null, "retry-thread", new Set([restoredId])),
+  ).toBeNull();
+  expect(appViewContextForSend("now?", null, "retry-thread")?.record.payload).toHaveProperty(
+    "livePaneState",
+  );
 
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
   expect(await appViewContextForSend("now?", null, "test-thread")).toBeNull();
