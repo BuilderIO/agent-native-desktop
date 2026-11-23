@@ -74,6 +74,8 @@ export interface OrchestrationSteerRuntime {
     Pick<ThreadManagement.ThreadManagementSendResult, "delivery">,
     ThreadSendFailure | FleetBoardError
   >;
+  readonly getTargetActor?: () => Effect.Effect<string | null>;
+  readonly resolveBoundThreadId?: (boardThreadId: string) => Effect.Effect<ThreadId | null>;
 }
 
 function resolveSessionSteerState(
@@ -162,7 +164,23 @@ export function makeOrchestrationSteerConsumer(
 
   const resolveSession = Effect.fn("FleetBoardSteerWorker.resolveSession")(function* (
     event: FleetBoardMentionEvent,
+    context?: FleetBoardBridge.FleetBoardSteerResolutionContext,
   ) {
+    const expectedActor =
+      context?.actorName !== undefined
+        ? context.actorName
+        : runtime.getTargetActor !== undefined
+          ? yield* runtime.getTargetActor()
+          : null;
+
+    if (
+      event.targetActor !== null &&
+      expectedActor !== null &&
+      event.targetActor.trim().toLowerCase() !== expectedActor.trim().toLowerCase()
+    ) {
+      return null;
+    }
+
     if (event.localThreadId !== null) {
       const target = yield* inspectThread(ThreadId.make(event.localThreadId));
       if (target === null || target.thread.archivedAt !== null) {
@@ -171,28 +189,46 @@ export function makeOrchestrationSteerConsumer(
       return resolveSessionSteerState(target);
     }
 
+    if (event.boardThreadId !== null && runtime.resolveBoundThreadId !== undefined) {
+      const boundThreadId = yield* runtime.resolveBoundThreadId(event.boardThreadId);
+      if (boundThreadId !== null) {
+        const target = yield* inspectThread(boundThreadId);
+        if (target === null || target.thread.archivedAt !== null) {
+          return null;
+        }
+        return resolveSessionSteerState(target);
+      }
+    }
+
+    // Without an explicit thread binding, require a matching targetActor and a single unambiguous session.
+    if (event.targetActor === null || expectedActor === null) {
+      return null;
+    }
+
     const activeThreads = yield* runtime
       .listProjectThreads({ includeSubagents: false })
       .pipe(Effect.orElseSucceed(() => []));
 
-    let fallbackIdleSession: FleetBoardBridge.FleetBoardActiveLocalSession | null = null;
-    for (const candidate of activeThreads.slice(0, MAX_CANDIDATE_THREADS_TO_INSPECT)) {
+    if (activeThreads.length > MAX_CANDIDATE_THREADS_TO_INSPECT) {
+      return null;
+    }
+
+    let uniqueSession: FleetBoardBridge.FleetBoardActiveLocalSession | null = null;
+    for (const candidate of activeThreads) {
       const records = yield* inspectThread(candidate.id);
       if (records === null || records.thread.archivedAt !== null) continue;
       const state = resolveSessionSteerState(records);
-      if (state.isTurnActive) {
-        return state;
+      const isEligible =
+        state.isTurnActive ||
+        (records.thread.settledAt === null && records.thread.activeProviderThreadId !== null);
+      if (!isEligible) continue;
+      if (uniqueSession !== null) {
+        return null;
       }
-      if (
-        fallbackIdleSession === null &&
-        records.thread.settledAt === null &&
-        records.thread.activeProviderThreadId !== null
-      ) {
-        fallbackIdleSession = state;
-      }
+      uniqueSession = state;
     }
 
-    return fallbackIdleSession;
+    return uniqueSession;
   });
 
   const deliverSteer = Effect.fn("FleetBoardSteerWorker.deliverSteer")(function* (
@@ -257,6 +293,15 @@ export const layer = Layer.effectDiscard(
       listProjectThreads: (input) => threads.listProjectThreads(input),
       getThreadRecords: (threadId, fields) => projections.getThreadRecords(threadId, fields),
       sendToThread: (input) => threads.sendToThread(input),
+      getTargetActor: () =>
+        bridge.getStatus.pipe(
+          Effect.map((status) => status.actorName),
+          Effect.orElseSucceed(() => null),
+        ),
+      resolveBoundThreadId: (boardThreadId) =>
+        bridge
+          .resolveBoundLocalThreadId(boardThreadId)
+          .pipe(Effect.map((id) => (id !== null ? ThreadId.make(id) : null))),
     });
 
     const runPollCycle = Effect.gen(function* () {

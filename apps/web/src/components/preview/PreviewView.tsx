@@ -252,6 +252,16 @@ export function PreviewView({
     enabled: visible,
     threadRef,
     fallbackPageUrl: url,
+    getExpectedSource: () => {
+      const scopedIframe =
+        serverBodyRef.current?.querySelector<HTMLIFrameElement>("iframe") ??
+        (runtimeTabId
+          ? document.querySelector<HTMLIFrameElement>(
+              `[data-preview-viewport="${CSS.escape(runtimeTabId)}"] iframe`,
+            )
+          : null);
+      return scopedIframe?.contentWindow ?? null;
+    },
   });
   const loading = desktopOverlay?.loading ?? navStatus._tag === "Loading";
   const canGoBack = desktopOverlay?.canGoBack ?? snapshot?.canGoBack ?? false;

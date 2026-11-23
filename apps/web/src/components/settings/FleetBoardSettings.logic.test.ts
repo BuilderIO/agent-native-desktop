@@ -41,11 +41,25 @@ describe("FleetBoardSettings.logic", () => {
     });
   });
 
-  it("returns validation guidance for malformed join commands", () => {
+  it("returns validation guidance for malformed, insecure remote HTTP, or credentialed join commands", () => {
     const preview = resolveFleetBoardJoinPreview("not-a-valid-join", "", "");
     expect(preview.valid).toBe(false);
     expect(preview.error).toContain("board join");
     expect(buildFleetBoardConnectPayload("not-a-valid-join", "", "")).toBeNull();
+
+    expect(
+      resolveFleetBoardJoinPreview("board join http://fleet.team.dev tok_plain_http", "", "").valid,
+    ).toBe(false);
+    expect(
+      resolveFleetBoardJoinPreview(
+        "board join https://alice:secret@fleet.team.dev tok_userinfo",
+        "",
+        "",
+      ).valid,
+    ).toBe(false);
+    expect(
+      resolveFleetBoardJoinPreview("board join http://127.0.0.1:4100 tok_local", "", "").valid,
+    ).toBe(true);
   });
 
   it("formats connection status labels clearly", () => {

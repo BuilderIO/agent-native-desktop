@@ -41,6 +41,7 @@ interface RecordedRequest {
 interface MockResponse {
   readonly status: number;
   readonly body: unknown;
+  readonly rawBody?: string;
   readonly contentType?: string;
 }
 
@@ -66,9 +67,11 @@ const makeTestLayer = (baseDir: string, responder: (req: RecordedRequest) => Moc
       const reply = responder(recorded);
       const contentType = reply.contentType ?? "application/json";
       const responseText =
-        typeof reply.body === "string" && !contentType.includes("json")
-          ? reply.body
-          : JSON.stringify(reply.body);
+        reply.rawBody !== undefined
+          ? reply.rawBody
+          : typeof reply.body === "string" && !contentType.includes("json")
+            ? reply.body
+            : JSON.stringify(reply.body);
       return HttpClientResponse.fromWeb(
         request,
         new Response(responseText, {
@@ -279,10 +282,104 @@ describe("FleetBoardBridge", () => {
           expect(skippedPr.published).toBe(false);
           expect(skippedPr.skippedReason).toBe("pr_activity_disabled");
 
-          // Only connect heartbeat + testChip POSTed (skippedPr never hit the network)
+          const skippedMilestone = yield* bridge.publishActivity({
+            kind: "milestone",
+            summary: "Completed fleet board hardening milestone",
+          });
+          expect(skippedMilestone.published).toBe(false);
+          expect(skippedMilestone.skippedReason).toBe("pr_activity_disabled");
+
+          // Only connect heartbeat + testChip POSTed (skipped PR & milestone never hit the network)
           const activityRequests = requests.filter((r) => r.url.endsWith("/api/board/activity"));
           expect(activityRequests).toHaveLength(1);
         }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "validates lease and activity write responses like postAction and rejects HTML, invalid JSON, and ok:false",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cases: ReadonlyArray<{
+          readonly label: string;
+          readonly response: MockResponse;
+          readonly expectedReason: "network" | "unauthorized";
+        }> = [
+          {
+            label: "HTML fallback",
+            response: {
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: "<!doctype html><html><body>Fallback</body></html>",
+            },
+            expectedReason: "network",
+          },
+          {
+            label: "invalid JSON body",
+            response: {
+              status: 200,
+              contentType: "application/json",
+              body: null,
+              rawBody: "not-json{",
+            },
+            expectedReason: "network",
+          },
+          {
+            label: "ok:false rejection",
+            response: {
+              status: 200,
+              body: { ok: false, error: "conflict", message: "Lease already held" },
+            },
+            expectedReason: "network",
+          },
+          {
+            label: "ok:false unauthorized",
+            response: {
+              status: 200,
+              body: { ok: false, error: "invalid_token", message: "Expired" },
+            },
+            expectedReason: "unauthorized",
+          },
+        ];
+
+        for (const testCase of cases) {
+          const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-write-val-" });
+          const { layer } = makeTestLayer(tmpDir, (req) => {
+            if (req.url.endsWith("/_agent-native/actions/heartbeat-board-actor")) {
+              return { status: 200, body: { ok: true } };
+            }
+            return testCase.response;
+          });
+
+          yield* Effect.gen(function* () {
+            const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+            yield* bridge.connect({
+              boardUrl: "https://fleet.example.com",
+              token: "tok_write_val",
+            });
+
+            const activityErr = yield* bridge
+              .publishActivity({ kind: "test_result", summary: "Tests passed" })
+              .pipe(Effect.flip);
+            expect(activityErr.reason, `publishActivity ${testCase.label}`).toBe(
+              testCase.expectedReason,
+            );
+
+            const claimErr = yield* bridge
+              .claimLease({ leaseId: "lease-1", ownedPaths: ["a.ts"] })
+              .pipe(Effect.flip);
+            expect(claimErr.reason, `claimLease ${testCase.label}`).toBe(testCase.expectedReason);
+
+            const renewErr = yield* bridge.renewLease("lease-1").pipe(Effect.flip);
+            expect(renewErr.reason, `renewLease ${testCase.label}`).toBe(testCase.expectedReason);
+
+            const releaseErr = yield* bridge.releaseLease("lease-1").pipe(Effect.flip);
+            expect(releaseErr.reason, `releaseLease ${testCase.label}`).toBe(
+              testCase.expectedReason,
+            );
+          }).pipe(Effect.provide(layer));
+        }
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -345,7 +442,8 @@ describe("FleetBoardBridge", () => {
 
           expect(poll1.received).toBe(2);
           expect(poll1.queued).toHaveLength(2);
-          expect(poll1.acknowledgedIds).toEqual(["evt-mention-1", "evt-steer-2"]);
+          // Held only in memory (no durable consumer delivery) -> MUST NOT acknowledge on the board!
+          expect(poll1.acknowledgedIds).toEqual([]);
           expect(poll1.ackError).toBeNull();
           expect(poll1.telemetry).toEqual({
             received: 2,
@@ -362,7 +460,7 @@ describe("FleetBoardBridge", () => {
             expect(steer.killsSession).toBe(false);
           }
 
-          // Second poll with identical server events deduplicates cleanly
+          // Second poll with identical server events deduplicates cleanly and still does not ack undelivered events
           const poll2 = yield* bridge.pollUnreadMentions({
             session: { isTurnActive: true, supportsActiveSteering: true },
           });
@@ -391,16 +489,7 @@ describe("FleetBoardBridge", () => {
           const ackRequest = requests.find((r) =>
             r.url.endsWith("/_agent-native/actions/ack-mentions"),
           );
-          expect(ackRequest?.method).toBe("POST");
-          expect(ackRequest?.url).toBe(
-            "https://beta.agent-workspace.builder.io/fleet/_agent-native/actions/ack-mentions",
-          );
-          expect(ackRequest?.authHeader).toBe("Bearer tok_poll_1");
-          expect(ackRequest?.contentType).toBe("application/json");
-          expect(ackRequest?.body).toEqual({
-            actor: "claude-local",
-            ids: ["evt-mention-1", "evt-steer-2"],
-          });
+          expect(ackRequest).toBeUndefined();
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -467,10 +556,27 @@ describe("FleetBoardBridge", () => {
             humanName: "Sami",
           });
 
-          // First poll: ack fails with HTTP 503 -> MUST return acknowledgedIds: [] + ackError metadata!
-          const poll1 = yield* bridge.pollUnreadMentions();
+          const deliveredIds: Array<string> = [];
+          const consumer: FleetBoardBridge.FleetBoardSteerConsumer = {
+            resolveSession: () =>
+              Effect.succeed({
+                threadId: "thread-ack-1",
+                projectId: "proj-ack-1",
+                isTurnActive: false,
+                supportsActiveSteering: true,
+              }),
+            deliverSteer: (_session, steer) =>
+              Effect.sync(() => {
+                deliveredIds.push(steer.event.id);
+                return { outcome: "applied" as const, killsSession: false as const };
+              }),
+          };
+
+          // First poll: delivered durably, then ack fails with HTTP 503 -> MUST return acknowledgedIds: [] + ackError metadata!
+          const poll1 = yield* bridge.pollUnreadMentions({ consumer });
           expect(poll1.received).toBe(2);
           expect(poll1.queued).toHaveLength(2);
+          expect(poll1.applied).toHaveLength(2);
           expect(poll1.acknowledgedIds).toEqual([]);
           expect(poll1.ackError).not.toBeNull();
           expect(poll1.ackError?.reason).toBe("network");
@@ -482,9 +588,10 @@ describe("FleetBoardBridge", () => {
 
           // Second poll: server returns the still-unacked mentions -> bridge does NOT duplicate local steers
           // AND retries ack-mentions, succeeding cleanly!
-          const poll2 = yield* bridge.pollUnreadMentions();
+          const poll2 = yield* bridge.pollUnreadMentions({ consumer });
           expect(poll2.received).toBe(2);
           expect(poll2.queued).toHaveLength(0);
+          expect(deliveredIds).toEqual(["41", "42"]);
           expect(poll2.acknowledgedIds).toEqual(["41", "42"]);
           expect(poll2.ackError).toBeNull();
 
@@ -739,7 +846,7 @@ describe("FleetBoardBridge", () => {
           });
           expect(dispatchedSends[2]?.mode).toBe("queue");
 
-          // 3) No active local session yet: stays pending in bridge queue, then drains immediately once an idle session appears!
+          // 3) No active local session yet: stays pending in bridge queue AND is NOT acknowledged until delivered!
           hasActiveSession = false;
           const poll3 = yield* bridge.pollUnreadMentions({ consumer });
           expect(poll3.telemetry).toEqual({
@@ -748,6 +855,10 @@ describe("FleetBoardBridge", () => {
             queued: 1,
             pending: 1,
           });
+          expect(poll3.acknowledgedIds).toEqual([]);
+
+          const telemetryBeforeDrain = yield* bridge.getTelemetry;
+          expect(telemetryBeforeDrain.acknowledged).toBe(3);
 
           hasActiveSession = true;
           isTurnActive = false;
@@ -773,6 +884,315 @@ describe("FleetBoardBridge", () => {
             ackFailures: 0,
           });
         }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "does not lose pending mentions across restart and never routes untargeted or ambiguous mentions to an arbitrary thread",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-routing-ack-" });
+
+        const projectA = ProjectId.make("proj-a");
+        const projectB = ProjectId.make("proj-b");
+        const threadA = ThreadId.make("thread-a");
+        const threadB = ThreadId.make("thread-b");
+        const ackedByBoard = new Set<string>();
+        const boardMentions = [
+          {
+            id: 201,
+            targetActor: null as string | null,
+            threadId: 70,
+            author: "sami",
+            reason: "mention",
+            excerpt: "Untargeted broadcast without localThreadId",
+            createdAt: "2026-11-23T15:00:00.000Z",
+          },
+          {
+            id: 202,
+            targetActor: "claude-desktop",
+            threadId: 71,
+            author: "sami",
+            reason: "steer",
+            excerpt: "Ambiguous steer across two active projects",
+            createdAt: "2026-11-23T15:00:05.000Z",
+          },
+          {
+            id: 203,
+            targetActor: "other-agent",
+            threadId: 72,
+            author: "sami",
+            reason: "steer",
+            excerpt: "Addressed to a different actor",
+            createdAt: "2026-11-23T15:00:10.000Z",
+          },
+        ];
+
+        const makeBoardResponder =
+          () =>
+          (req: RecordedRequest): MockResponse => {
+            if (req.url.endsWith("/_agent-native/actions/list-unread-mentions")) {
+              return {
+                status: 200,
+                body: {
+                  mentions: boardMentions.filter((m) => !ackedByBoard.has(String(m.id))),
+                },
+              };
+            }
+            if (req.url.endsWith("/_agent-native/actions/ack-mentions")) {
+              const payload = req.body as { readonly ids?: ReadonlyArray<string | number> };
+              for (const id of payload.ids ?? []) {
+                ackedByBoard.add(String(id));
+              }
+              return { status: 200, body: { ok: true } };
+            }
+            return { status: 200, body: { ok: true } };
+          };
+
+        let activeThreadIds: ReadonlyArray<{
+          readonly id: ThreadId;
+          readonly projectId: ProjectId;
+        }> = [
+          { id: threadA, projectId: projectA },
+          { id: threadB, projectId: projectB },
+        ];
+        const dispatched: Array<ThreadManagementSendInput> = [];
+
+        const makeMockConsumer = () =>
+          makeOrchestrationSteerConsumer({
+            listProjectThreads: () =>
+              Effect.succeed(
+                activeThreadIds.map((entry) => ({
+                  id: entry.id,
+                  projectId: entry.projectId,
+                  settledAt: null,
+                })),
+              ),
+            getThreadRecords: (threadId) => {
+              const entry = activeThreadIds.find((item) => item.id === threadId);
+              if (!entry) {
+                return Effect.fail(new FleetBoardError({ reason: "storage", message: "missing" }));
+              }
+              return Effect.succeed({
+                thread: {
+                  id: entry.id,
+                  projectId: entry.projectId,
+                  archivedAt: null,
+                  activeProviderThreadId: ProviderThreadId.make(`pt-${entry.id}`),
+                  settledAt: null,
+                },
+                runs: [
+                  {
+                    id: RunId.make(`run-${entry.id}`),
+                    ordinal: 1,
+                    status: "running",
+                    activeAttemptId: RunAttemptId.make(`att-${entry.id}`),
+                    providerThreadId: ProviderThreadId.make(`pt-${entry.id}`),
+                  } as unknown as OrchestrationV2Run,
+                ],
+                providerThreads: [
+                  {
+                    id: ProviderThreadId.make(`pt-${entry.id}`),
+                    providerSessionId: ProviderSessionId.make(`ps-${entry.id}`),
+                  } as unknown as OrchestrationV2ProviderThread,
+                ],
+                providerTurns: [
+                  {
+                    id: ProviderTurnId.make(`turn-${entry.id}`),
+                    runAttemptId: RunAttemptId.make(`att-${entry.id}`),
+                    status: "running",
+                  } as unknown as OrchestrationV2ProviderTurn,
+                ],
+                providerSessions: [
+                  {
+                    id: ProviderSessionId.make(`ps-${entry.id}`),
+                    capabilities: {
+                      turns: {
+                        supportsActiveSteering: true,
+                        supportsQueuedMessages: true,
+                        supportsInterrupt: true,
+                        supportsSteeringByInterruptRestart: true,
+                      },
+                    },
+                  } as unknown as OrchestrationV2ProviderSession,
+                ],
+              });
+            },
+            sendToThread: (input) =>
+              Effect.sync(() => {
+                dispatched.push(input);
+                return { delivery: "steered" as const };
+              }),
+          });
+
+        // First server lifetime: two active threads across projects -> none of 201/202/203 may route or ack!
+        const firstRun = makeTestLayer(tmpDir, makeBoardResponder());
+        yield* Effect.gen(function* () {
+          const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+          yield* bridge.connect({
+            boardUrl: "https://fleet.example.com",
+            token: "tok_restart_test",
+            actorName: "claude-desktop",
+            humanName: "Steve",
+          });
+
+          const poll = yield* bridge.pollUnreadMentions({ consumer: makeMockConsumer() });
+          expect(poll.applied).toHaveLength(0);
+          expect(poll.queuedDeliveries).toHaveLength(0);
+          expect(poll.telemetry.pending).toBe(3);
+          expect(poll.acknowledgedIds).toEqual([]);
+          expect(dispatched).toHaveLength(0);
+          expect(Array.from(ackedByBoard)).toEqual([]);
+        }).pipe(Effect.provide(firstRun.layer));
+
+        // Simulated restart with fresh bridge layer over the same stateDir, now with only threadB active:
+        // 202 (targeting claude-desktop) is still unread on the board, delivers unambiguously to threadB, and acks ONLY 202!
+        activeThreadIds = [{ id: threadB, projectId: projectB }];
+        const restartedRun = makeTestLayer(tmpDir, makeBoardResponder());
+        yield* Effect.gen(function* () {
+          const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+          const pollAfterRestart = yield* bridge.pollUnreadMentions({
+            consumer: makeMockConsumer(),
+          });
+          expect(pollAfterRestart.applied.map((r) => `${r.eventId}->${r.threadId}`)).toEqual([
+            `202->${threadB}`,
+          ]);
+          expect(pollAfterRestart.acknowledgedIds).toEqual(["202"]);
+          expect(Array.from(ackedByBoard)).toEqual(["202"]);
+          // 201 (no targetActor) and 203 (wrong targetActor) still stay pending and unacked.
+          expect(pollAfterRestart.telemetry.pending).toBe(2);
+        }).pipe(Effect.provide(restartedRun.layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "routes unambiguously via explicit boardThreadId binding across multiple active projects and rejects URL userinfo or remote HTTP",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-binding-url-" });
+
+        const projectA = ProjectId.make("proj-bind-a");
+        const projectB = ProjectId.make("proj-bind-b");
+        const threadA = ThreadId.make("thread-bind-a");
+        const threadB = ThreadId.make("thread-bind-b");
+        const dispatched: Array<ThreadManagementSendInput> = [];
+
+        const { layer } = makeTestLayer(tmpDir, (req) => {
+          if (req.url.endsWith("/_agent-native/actions/list-unread-mentions")) {
+            return {
+              status: 200,
+              body: {
+                mentions: [
+                  {
+                    id: 301,
+                    targetActor: "claude-desktop",
+                    threadId: 99,
+                    author: "sami",
+                    reason: "steer",
+                    excerpt: "Route via board thread 99 binding",
+                    createdAt: "2026-11-23T16:00:00.000Z",
+                  },
+                ],
+              },
+            };
+          }
+          return { status: 200, body: { ok: true } };
+        });
+
+        yield* Effect.gen(function* () {
+          const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+
+          const remoteHttpErr = yield* bridge
+            .connect({ boardUrl: "http://fleet.example.com", token: "tok" })
+            .pipe(Effect.flip);
+          expect(remoteHttpErr.reason).toBe("invalid_board_url");
+
+          const userinfoErr = yield* bridge
+            .connect({ boardUrl: "https://alice:secret@fleet.example.com", token: "tok" })
+            .pipe(Effect.flip);
+          expect(userinfoErr.reason).toBe("invalid_board_url");
+
+          yield* bridge.connect({
+            boardUrl: "http://127.0.0.1:4100",
+            token: "tok_bind_test",
+            actorName: "claude-desktop",
+            humanName: "Steve",
+          });
+
+          // Publish activity linking boardThreadId "99" -> localThreadId threadB
+          yield* bridge.publishActivity({
+            kind: "test_result",
+            summary: "Bound thread B to board thread 99",
+            boardThreadId: "99",
+            localThreadId: threadB,
+          });
+
+          const consumer = makeOrchestrationSteerConsumer({
+            listProjectThreads: () =>
+              Effect.succeed([
+                { id: threadA, projectId: projectA, settledAt: null },
+                { id: threadB, projectId: projectB, settledAt: null },
+              ]),
+            getThreadRecords: (threadId) => {
+              const projectId = threadId === threadA ? projectA : projectB;
+              return Effect.succeed({
+                thread: {
+                  id: threadId,
+                  projectId,
+                  archivedAt: null,
+                  activeProviderThreadId: ProviderThreadId.make(`pt-${threadId}`),
+                  settledAt: null,
+                },
+                runs: [],
+                providerThreads: [],
+                providerTurns: [],
+                providerSessions: [],
+              });
+            },
+            sendToThread: (input) =>
+              Effect.sync(() => {
+                dispatched.push(input);
+                return { delivery: "started" as const };
+              }),
+            resolveBoundThreadId: (boardThreadId) =>
+              bridge
+                .resolveBoundLocalThreadId(boardThreadId)
+                .pipe(Effect.map((id) => (id !== null ? ThreadId.make(id) : null))),
+          });
+
+          const poll = yield* bridge.pollUnreadMentions({ consumer });
+          expect(poll.applied.map((r) => `${r.eventId}->${r.threadId}`)).toEqual([
+            `301->${threadB}`,
+          ]);
+          expect(poll.acknowledgedIds).toEqual(["301"]);
+          expect(dispatched.map((s) => s.threadId)).toEqual([threadB]);
+        }).pipe(Effect.provide(layer));
+
+        // Defense-in-depth: legacy persisted config containing userinfo must never expose userinfo in status or send tokens
+        const configPath = path.join(tmpDir, "userdata", "fleet-board.json");
+        const rawConfig = JSON.parse(yield* fs.readFileString(configPath)) as Record<
+          string,
+          unknown
+        >;
+        yield* fs.writeFileString(
+          configPath,
+          `${JSON.stringify({ ...rawConfig, boardUrl: "https://alice:secret@fleet.example.com" })}\n`,
+        );
+
+        const reloaded = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+        yield* Effect.gen(function* () {
+          const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+          const status = yield* bridge.getStatus;
+          expect(status.boardUrl).toBe("https://fleet.example.com");
+          expect(status.boardUrl).not.toContain("alice");
+          expect(status.boardUrl).not.toContain("secret");
+
+          const hbErr = yield* bridge.sendHeartbeat().pipe(Effect.flip);
+          expect(hbErr.reason).toBe("invalid_board_url");
+        }).pipe(Effect.provide(reloaded.layer));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 

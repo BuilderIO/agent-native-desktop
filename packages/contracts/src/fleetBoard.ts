@@ -228,6 +228,12 @@ export interface ParsedFleetBoardJoinInput {
   readonly host?: string;
 }
 
+const LOOPBACK_BOARD_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function isLoopbackBoardHostname(hostname: string): boolean {
+  return LOOPBACK_BOARD_HOSTNAMES.has(hostname.toLowerCase());
+}
+
 export function formatFleetBoardProvenance(actorName: string, humanName: string): string {
   return `${actorName.trim()} via ${humanName.trim()}`;
 }
@@ -239,7 +245,14 @@ export function normalizeFleetBoardUrl(rawUrl: string): string | null {
   }
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    if (parsed.username.length > 0 || parsed.password.length > 0) {
+      return null;
+    }
+    if (parsed.protocol === "http:") {
+      if (!isLoopbackBoardHostname(parsed.hostname)) {
+        return null;
+      }
+    } else if (parsed.protocol !== "https:") {
       return null;
     }
     parsed.search = "";
@@ -290,9 +303,6 @@ function tryParseJoinUrl(raw: string): ParsedFleetBoardJoinInput | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return null;
-  }
   const token = parsed.searchParams.get("token")?.trim();
   if (!token) {
     return null;
@@ -302,10 +312,11 @@ function tryParseJoinUrl(raw: string): ParsedFleetBoardJoinInput | null {
   const host = parsed.searchParams.get("host")?.trim() || undefined;
   parsed.search = "";
   parsed.hash = "";
-  const boardUrl = parsed
-    .toString()
-    .replace(/\/join\/?$/, "")
-    .replace(/\/+$/, "");
+  const normalized = normalizeFleetBoardUrl(parsed.toString());
+  if (normalized === null) {
+    return null;
+  }
+  const boardUrl = normalized.replace(/\/join\/?$/, "").replace(/\/+$/, "");
   return {
     boardUrl,
     token,
