@@ -134,6 +134,10 @@ export function parseAppCapabilityManifest(value: unknown): AppCapabilityManifes
   };
 }
 
+type AppManifestInstallation = { readonly profileId: string; readonly url: string };
+const installationKey = ({ profileId, url }: AppManifestInstallation) =>
+  JSON.stringify([profileId, url]);
+
 export function createAppManifestCache(fetchManifest: typeof fetch = (...args) => fetch(...args)) {
   const cache = new Map<
     string,
@@ -144,15 +148,17 @@ export function createAppManifestCache(fetchManifest: typeof fetch = (...args) =
     }
   >();
   return {
-    peek: (url: string) => cache.get(url)?.value,
-    load(url: string): Promise<AppCapabilityManifest | undefined> {
-      const current = cache.get(url);
+    peek: (installation: AppManifestInstallation) =>
+      cache.get(installationKey(installation))?.value,
+    load(installation: AppManifestInstallation): Promise<AppCapabilityManifest | undefined> {
+      const key = installationKey(installation);
+      const current = cache.get(key);
       if (current?.pending) return current.pending;
       if (current && current.expires > performance.now()) return Promise.resolve(current.value);
       const pending = (async () => {
         let value = current?.value;
         try {
-          const endpoint = new URL(url);
+          const endpoint = new URL(installation.url);
           endpoint.pathname = endpoint.pathname.replace(/\/$/, "") + "/_agent-native/manifest.json";
           endpoint.search = "";
           endpoint.hash = "";
@@ -165,10 +171,10 @@ export function createAppManifestCache(fetchManifest: typeof fetch = (...args) =
           // Apps without a manifest still work with the connected tool listing.
         }
         if (cache.size >= 1000) cache.delete(cache.keys().next().value!);
-        cache.set(url, { expires: performance.now() + 300_000, ...(value ? { value } : {}) });
+        cache.set(key, { expires: performance.now() + 300_000, ...(value ? { value } : {}) });
         return value;
       })();
-      cache.set(url, { expires: 0, ...(current?.value ? { value: current.value } : {}), pending });
+      cache.set(key, { expires: 0, ...(current?.value ? { value: current.value } : {}), pending });
       return pending;
     },
   };

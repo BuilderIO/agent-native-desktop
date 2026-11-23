@@ -42,6 +42,11 @@ export function planRouteResult(
   if (result.app === "none") return { open: null, disposition: { kind: "chat_only" } };
   const app = installedApp(result.app);
   if (app === null) return { open: null, disposition: { kind: "skipped", reason: "unknown_app" } };
+  if (result.paneChoice !== true)
+    return {
+      open: null,
+      disposition: shownApp === null ? { kind: "chat_only" } : { kind: "kept", app: shownApp },
+    };
   if (app === shownApp) return { open: null, disposition: { kind: "kept", app } };
   return {
     open: app,
@@ -92,7 +97,10 @@ export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
       const plan = planRouteResult(result, run.shownApp(), keywordApp, run.installedApp);
       const target =
         plan.open ??
-        (plan.disposition.kind === "kept" && run.openCurrent?.(plan.disposition.app)
+        (result.status === "ok" &&
+        result.paneChoice === true &&
+        plan.disposition.kind === "kept" &&
+        run.openCurrent?.(plan.disposition.app)
           ? plan.disposition.app
           : null);
       let disposition = plan.disposition;

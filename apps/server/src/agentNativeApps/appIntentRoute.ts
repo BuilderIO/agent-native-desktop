@@ -46,9 +46,10 @@ export function routeResultFromCall(call: AppToolCallResult): AppIntentRouteResu
     typeof value === "object" && value !== null && "confidence" in value
       ? value.confidence
       : undefined;
-  return typeof confidence === "number" && confidence >= APP_ROUTE_CONFIDENCE && confidence <= 1
-    ? decoded.value
-    : { status: "ok", app: "none" };
+  if (!(typeof confidence === "number" && confidence >= APP_ROUTE_CONFIDENCE && confidence <= 1))
+    return { status: "ok", app: "none" };
+  const { paneChoice: _paneChoice, ...proposal } = decoded.value;
+  return proposal;
 }
 
 export function routeResultFromError(error: AgentNativeAppError): AppIntentRouteResult {

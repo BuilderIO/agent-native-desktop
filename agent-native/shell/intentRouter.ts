@@ -339,8 +339,9 @@ export function matchManifestIntent(
       const qualified = app.includes(":") && contains(text, app);
       const aliases = [name, app.split(":").at(-1)!, ...(manifest?.aliases ?? [])];
       const nameInPrompt = aliases.some((alias) => contains(text, alias));
+      const exactAlias = aliases.some((alias) => normalized(alias) === text);
       const named =
-        aliases.some((alias) => normalized(alias) === text) ||
+        exactAlias ||
         (nameInPrompt &&
           !codingPrompt &&
           (explicitPrompt ||
@@ -366,6 +367,10 @@ export function matchManifestIntent(
         {
           app,
           confidence,
+          paneChoice:
+            normalized(app) === text ||
+            exactAlias ||
+            (explicitPrompt && !codingPrompt && (qualified || named || fallback || canonical)),
           path: manifest
             ? manifestRoutePath(manifest, message)
             : fallback

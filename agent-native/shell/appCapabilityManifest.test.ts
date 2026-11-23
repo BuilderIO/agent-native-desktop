@@ -28,17 +28,39 @@ describe("workspace capability manifests", () => {
     using _clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     const fetch = vi.fn(async (_url: RequestInfo | URL) => Response.json(fleetManifest));
     const cache = createAppManifestCache(fetch);
-    const url = "https://workspace.invalid/fleet";
-    const [first, parallel] = await Promise.all([cache.load(url), cache.load(url)]);
+    const installation = { profileId: "fleet", url: "https://workspace.invalid/fleet" };
+    const [first, parallel] = await Promise.all([
+      cache.load(installation),
+      cache.load(installation),
+    ]);
     expect(first?.landing).toBe("/jobs");
     expect(parallel).toBe(first);
     expect(String(fetch.mock.lastCall?.[0])).toContain("/fleet/_agent-native/manifest.json");
     now = 299_999;
-    expect(await cache.load(url)).toBe(first);
+    expect(await cache.load(installation)).toBe(first);
     expect(fetch).toHaveBeenCalledTimes(1);
     now = 300_001;
-    await cache.load(url);
+    await cache.load(installation);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("isolates two installations that share a manifest URL", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(async () => Response.json(fleetManifest))
+      .mockImplementationOnce(async () =>
+        Response.json({ ...fleetManifest, defaultScreen: "/other" }),
+      );
+    const cache = createAppManifestCache(fetch);
+    const url = "https://workspace.invalid/fleet";
+    const labs = { profileId: "labs-fleet", url };
+    const engineering = { profileId: "engineering-fleet", url };
+    const first = await cache.load(labs);
+    const second = await cache.load(engineering);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(first).not.toBe(second);
+    expect(cache.peek(labs)).toBe(first);
+    expect(cache.peek(engineering)).toBe(second);
   });
 
   it("routes qualified Fleet matches and leaves ambiguous names and entity-only prompts alone", () => {

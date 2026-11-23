@@ -99,6 +99,34 @@ interface ThreadPane {
   readonly tabId?: string;
 }
 
+interface ThreadPaneObservation {
+  readonly view: ThreadPane | null;
+  readonly userMessageAt: number | undefined;
+  readonly previous: ThreadPane | null | undefined;
+}
+
+export const paneSelectionTarget = (pane: ThreadPane | null | undefined) =>
+  /^(?:data-(?:mail-thread|thread|event)-id=)(\S+)/.exec(pane?.selection ?? "")?.[1] ??
+  pane?.selection;
+
+export function observeThreadPane(
+  observed: ThreadPaneObservation | undefined,
+  view: ThreadPane | null,
+  userMessageAt: number | undefined,
+) {
+  const changed = observed === undefined || canonicalJson(observed.view) !== canonicalJson(view);
+  const selectionChanged =
+    observed?.view?.appId !== view?.appId ||
+    paneSelectionTarget(observed?.view) !== paneSelectionTarget(view);
+  const previous =
+    observed?.userMessageAt !== userMessageAt
+      ? undefined
+      : selectionChanged
+        ? observed?.view
+        : observed?.previous;
+  return { view, previous, userMessageAt, delta: changed ? view : undefined };
+}
+
 export interface AppActionCaller {
   readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
   readonly resolveCalendarContext?: Effect.Effect<WorkspaceAppPaneContext | undefined>;
@@ -163,6 +191,8 @@ const ACTION_APPROVAL_TTL_MS = 300_000;
 const MAX_APPROVALS = 1000;
 const MAX_APPROVAL_ARGUMENT_BYTES = 64 * 1024;
 const DESCRIPTION_TTL_MS = 5 * 60_000;
+const installationKey = (entry: AgentNativeAppEntry) =>
+  JSON.stringify([entry.profileId, entry.url]);
 const secretName = (app: string) => `agent-native-app-${encodeURIComponent(app)}`;
 // Not under `agent-native-app-`, so no app id can collide with it.
 const CATALOG_KEY = "agent-native-desktop-catalog";
@@ -210,7 +240,14 @@ export class AgentNativeApps extends Context.Service<
     readonly rememberThreadPane: (
       threadId: string,
       pane: ThreadPane | null,
-    ) => Effect.Effect<ThreadPane | null | undefined>;
+      userMessageAt: number | undefined,
+    ) => Effect.Effect<
+      | {
+          readonly previous: ThreadPane | null | undefined;
+          readonly delta: ThreadPane | null | undefined;
+        }
+      | undefined
+    >;
     readonly runtimeContext: (scope: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     /** Adopts the installed-app list the desktop read from Dispatch; an unusable list keeps the last one. */
@@ -412,6 +449,10 @@ const make = Effect.gen(function* () {
       readonly url: string;
     }
   >();
+  const cachedDescription = (entry: AgentNativeAppEntry) => {
+    const cached = descriptions.get(entry.profileId);
+    return cached?.url === entry.mcpUrl ? cached : undefined;
+  };
   const read = new Set<string>();
   const paneContexts = new Map<string, WorkspaceAppPaneContext>();
   const calendarResolutions = new Map<string, Effect.Effect<void>>();
@@ -419,8 +460,9 @@ const make = Effect.gen(function* () {
     entry: AgentNativeAppEntry,
     caller: AppActionCaller,
   ) {
-    if (paneContexts.get(entry.app)?.calendarId || !caller.resolveCalendarContext) return;
-    let pending = calendarResolutions.get(entry.url);
+    const installation = installationKey(entry);
+    if (paneContexts.get(installation)?.calendarId || !caller.resolveCalendarContext) return;
+    let pending = calendarResolutions.get(installation);
     if (!pending) {
       pending = yield* Effect.cached(
         caller.resolveCalendarContext.pipe(
@@ -430,16 +472,17 @@ const make = Effect.gen(function* () {
             Effect.sync(() => {
               if (!context?.calendarId) {
                 // A guest that was still loading may answer on the next call.
-                calendarResolutions.delete(entry.url);
+                calendarResolutions.delete(installation);
                 return;
               }
-              if (!paneContexts.get(entry.app)?.calendarId) paneContexts.set(entry.app, context);
+              if (!paneContexts.get(installation)?.calendarId)
+                paneContexts.set(installation, context);
             }),
           ),
           Effect.asVoid,
         ),
       );
-      calendarResolutions.set(entry.url, pending);
+      calendarResolutions.set(installation, pending);
     }
     yield* pending;
   });
@@ -505,18 +548,17 @@ const make = Effect.gen(function* () {
 
   const manifests = createAppManifestCache();
   const manifest = Effect.fn("AgentNativeApps.manifest")(function* (entry: AgentNativeAppEntry) {
-    return yield* Effect.promise(() => manifests.load(entry.url));
+    return yield* Effect.promise(() => manifests.load(entry));
   });
   const describe = Effect.fn("AgentNativeApps.describe")(function* (
     entry: AgentNativeAppEntry,
     connection: AgentNativeAppConnection,
   ) {
     const now = yield* Clock.currentTimeMillis;
-    const cached = descriptions.get(entry.app);
-    if (cached !== undefined && cached.url === entry.mcpUrl && now - cached.at < DESCRIPTION_TTL_MS)
-      return cached.value;
+    const cached = cachedDescription(entry);
+    if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
     const value = yield* withConnection(entry, (signal) => describeApp(connection, fetch, signal));
-    descriptions.set(entry.app, { at: now, value, url: entry.mcpUrl });
+    descriptions.set(entry.profileId, { at: now, value, url: entry.mcpUrl });
     return value;
   });
   const registrations = Effect.fn("AgentNativeApps.registrations")(function* () {
@@ -535,7 +577,7 @@ const make = Effect.gen(function* () {
                   Effect.orElseSucceed(Option.none),
                   Effect.map(Option.getOrUndefined),
                 )
-              : descriptions.get(entry.app)?.value.tools;
+              : cachedDescription(entry)?.value.tools;
           return { ...entry, connected: true as const, manifest: capability, tools };
         }),
       { concurrency: 12 },
@@ -619,9 +661,13 @@ const make = Effect.gen(function* () {
     const apps = isAppsListRequest(input.message) ? [] : yield* registrations();
     const deterministic = matchManifestIntent(input.message, apps, input.openApp);
     const result: AppIntentRouteResult = isAppsListRequest(input.message)
-      ? { status: "ok", app: workspaceDispatch?.app ?? "dispatch" }
+      ? { status: "ok", app: workspaceDispatch?.app ?? "dispatch", paneChoice: true }
       : deterministic
-        ? { status: "ok", app: deterministic.app }
+        ? {
+            status: "ok",
+            app: deterministic.app,
+            ...(deterministic.paneChoice ? { paneChoice: true } : {}),
+          }
         : yield* Effect.gen(function* () {
             const dispatches = [
               dispatchEntry,
@@ -812,25 +858,25 @@ const make = Effect.gen(function* () {
     const matches = entries.filter((entry) => entry.name.toLowerCase() === key);
     return matches.length === 1 ? matches[0] : undefined;
   };
-  const threadPanes = new Map<string, ThreadPane | null>();
+  const threadPanes = new Map<string, ThreadPaneObservation>();
   return AgentNativeApps.of({
-    rememberThreadPane: Effect.fn("AgentNativeApps.rememberThreadPane")((threadId, pane) =>
-      Effect.sync(() => {
-        if (pane && !entries.some((entry) => entry.app === pane.appId)) return undefined;
-        const previous = threadPanes.get(threadId);
-        if (previous !== undefined && canonicalJson(previous) === canonicalJson(pane))
-          return undefined;
-        threadPanes.delete(threadId);
-        threadPanes.set(threadId, pane);
-        if (threadPanes.size > 200) threadPanes.delete(threadPanes.keys().next().value!);
-        return pane;
-      }),
+    rememberThreadPane: Effect.fn("AgentNativeApps.rememberThreadPane")(
+      (threadId, pane, userMessageAt) =>
+        Effect.sync(() => {
+          if (pane && !entries.some((entry) => entry.app === pane.appId)) return undefined;
+          const observed = observeThreadPane(threadPanes.get(threadId), pane, userMessageAt);
+          threadPanes.delete(threadId);
+          threadPanes.set(threadId, observed);
+          if (threadPanes.size > 200) threadPanes.delete(threadPanes.keys().next().value!);
+          return observed;
+        }),
     ),
     rememberPaneContext: Effect.fn("AgentNativeApps.rememberPaneContext")(
       function (entry, context) {
         return Effect.sync(() => {
-          if (context === undefined) paneContexts.delete(entry.app);
-          else paneContexts.set(entry.app, context);
+          const installation = installationKey(entry);
+          if (context === undefined) paneContexts.delete(installation);
+          else paneContexts.set(installation, context);
         });
       },
     ),
@@ -839,17 +885,22 @@ const make = Effect.gen(function* () {
       const context = buildAppGuideContext(
         apps
           .filter((entry) => entry.connected)
-          .map((entry) => ({ ...entry, context: paneContexts.get(entry.app) })),
+          .map((entry) => ({ ...entry, context: paneContexts.get(installationKey(entry)) })),
         apps.filter((entry) => !entry.connected),
       );
       for (const { app, tools } of context.deliveredTools) {
-        for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
+        const installation = apps.find((entry) => entry.app === app);
+        if (installation)
+          for (const tool of tools)
+            read.add(canonicalJson([scope, installationKey(installation), tool]));
       }
+      const calendar = apps.find((entry) => entry.app === "calendar");
+      const calendarTimeZone = calendar && paneContexts.get(installationKey(calendar))?.timeZone;
       const date = appDateContext(
         yield* Clock.currentTimeMillis,
-        paneContexts.get("calendar")?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        calendarTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       );
-      const pane = threadPanes.get(scope);
+      const pane = threadPanes.get(scope)?.view;
       const active = pane
         ? "\nLast observed workspace pane: " + pane.appId + " (" + pane.url + ")."
         : "";
@@ -952,7 +1003,7 @@ const make = Effect.gen(function* () {
     connect,
     describe,
     manifest,
-    lastTools: (entry) => descriptions.get(entry.app)?.value.tools,
+    lastTools: (entry) => cachedDescription(entry)?.value.tools,
     listActionApprovals: Effect.fn("AgentNativeApps.listActionApprovals")(
       function* (input, environmentId) {
         prune(yield* Clock.currentTimeMillis);
@@ -1082,7 +1133,7 @@ const make = Effect.gen(function* () {
             (args.operation === "create" && args.calendarId === undefined);
           if (ownTarget || (typeof args.calendarId === "string" && args.calendarId.includes("@")))
             yield* resolveOwnCalendar(entry, caller);
-          const ownCalendar = paneContexts.get(entry.app);
+          const ownCalendar = paneContexts.get(installationKey(entry));
           if (
             ownTarget ||
             (typeof args.calendarId === "string" &&
@@ -1104,7 +1155,7 @@ const make = Effect.gen(function* () {
         // Same listing the turn grant was admitted from; a missing one falls back like prepare does.
         const hostedReview =
           isTurnGrantApp(entry.app, entry.url) &&
-          isTurnGrantTool(entry.app, tool, descriptions.get(entry.app)?.value.tools);
+          isTurnGrantTool(entry.app, tool, cachedDescription(entry)?.value.tools);
         const gated =
           !hostedReview && appActionAsksThePerson(tool, snapshot) && !(yield* readNoApprovals());
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
@@ -1258,7 +1309,7 @@ const make = Effect.gen(function* () {
         ),
     ),
     markRead: (scope, entry, tool) => {
-      const key = JSON.stringify([scope, entry.app, tool]);
+      const key = JSON.stringify([scope, installationKey(entry), tool]);
       if (read.has(key)) return true;
       read.add(key);
       return false;
@@ -1266,7 +1317,7 @@ const make = Effect.gen(function* () {
     trackHeld: (scope, entry, tool, args, held) => {
       const now = clock.currentTimeMillisUnsafe();
       prune(now);
-      const key = canonicalJson([scope, entry.app, tool, args]);
+      const key = canonicalJson([scope, installationKey(entry), tool, args]);
       if (encoder.encode(key).byteLength > MAX_APPROVAL_ARGUMENT_BYTES) return false;
       const expiresAt = heldCalls.get(key);
       heldCalls.delete(key);
