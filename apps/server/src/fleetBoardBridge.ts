@@ -659,6 +659,23 @@ const make = Effect.gen(function* () {
     yield* writeToken(stored.trim(), boardUrl).pipe(Effect.ignore);
   });
 
+  // What another process could change: the stored board and the raw stored token. Mutations
+  // commit only if this is unchanged since they started (compare-before-write across processes).
+  const storageFingerprint = Effect.fn("FleetBoardBridge.storageFingerprint")(function* () {
+    const diskConfig = yield* loadConfigFromDisk();
+    const raw = yield* secretStore
+      .get(FLEET_BOARD_TOKEN_SECRET_NAME)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    // A newline can't appear in a board URL, so it separates the two parts unambiguously.
+    return `${diskConfig?.boardUrl ?? ""}\n${Option.isSome(raw) ? textDecoder.decode(raw.value) : ""}`;
+  });
+  const changedElsewhere = () =>
+    new FleetBoardError({
+      reason: "not_connected",
+      message:
+        "The Fleet Board connection changed in another process. Check the status and try again.",
+    });
+
   const removeToken = Effect.fn("FleetBoardBridge.removeToken")(function* () {
     yield* secretStore.remove(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
       Effect.mapError(
@@ -788,8 +805,10 @@ const make = Effect.gen(function* () {
         if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
         const storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
         const current = yield* Ref.get(runtimeRef);
-        const switched = diskConfig !== null && current.config?.boardUrl !== diskConfig.boardUrl;
-        const bindings = switched ? yield* loadBindings(diskConfig.boardUrl) : null;
+        // Joining another board or leaving altogether both start the runtime over.
+        const switched = current.config?.boardUrl !== diskConfig?.boardUrl;
+        const bindings =
+          switched && diskConfig !== null ? yield* loadBindings(diskConfig.boardUrl) : null;
         return yield* Ref.updateAndGet(runtimeRef, (prev) =>
           switched
             ? {
@@ -1036,6 +1055,7 @@ const make = Effect.gen(function* () {
       connectedAt: now,
     };
 
+    const before = yield* loadLock.withPermit(storageFingerprint());
     // Probe and validate the mounted heartbeat action before persisting credentials or reporting connected.
     yield* sendHeartbeatWith(nextConfig, token, { status: "idle" });
     // Event ids, pending steers and thread bindings belong to one board; another board may reuse its ids.
@@ -1043,6 +1063,8 @@ const make = Effect.gen(function* () {
     const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
     const updated = yield* loadLock.withPermit(
       Effect.gen(function* () {
+        // A leave or join the CLI finished during the probe wins over this older join.
+        if ((yield* storageFingerprint()) !== before) return yield* changedElsewhere();
         yield* writeToken(token, boardUrl);
         yield* saveConfigToDisk(nextConfig);
         return yield* Ref.updateAndGet(runtimeRef, (prev) => ({
@@ -1063,6 +1085,7 @@ const make = Effect.gen(function* () {
   const disconnect = Effect.fn("FleetBoardBridge.disconnect")(function* () {
     // Announce offline on the board that is actually stored now, which the CLI may have changed.
     const state = yield* syncFromStorage();
+    const beforeDisconnect = yield* loadLock.withPermit(storageFingerprint());
     const token = state.token;
     const wasConnected = state.config !== null || token !== null;
 
@@ -1073,22 +1096,29 @@ const make = Effect.gen(function* () {
       );
     }
 
-    yield* removeToken();
-    const exists = yield* fileSystem.exists(configPath).pipe(Effect.orElseSucceed(() => false));
-    if (exists) {
-      yield* fileSystem.remove(configPath).pipe(
-        Effect.mapError(
-          (cause) =>
-            new FleetBoardError({
-              reason: "storage",
-              message: "Could not remove the Fleet Board configuration file.",
-              cause,
-            }),
-        ),
-      );
-    }
-
-    yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
+    const cleared = yield* loadLock.withPermit(
+      Effect.gen(function* () {
+        // A join the CLI made during the offline heartbeat is left in place.
+        if ((yield* storageFingerprint()) !== beforeDisconnect) return false;
+        yield* removeToken();
+        const exists = yield* fileSystem.exists(configPath).pipe(Effect.orElseSucceed(() => false));
+        if (exists) {
+          yield* fileSystem.remove(configPath).pipe(
+            Effect.mapError(
+              (cause) =>
+                new FleetBoardError({
+                  reason: "storage",
+                  message: "Could not remove the Fleet Board configuration file.",
+                  cause,
+                }),
+            ),
+          );
+        }
+        yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
+        return true;
+      }),
+    );
+    if (!cleared) return yield* changedElsewhere();
     return { disconnected: wasConnected } satisfies FleetBoardDisconnectResult;
   }, connectionLock.withPermit);
 
@@ -1105,11 +1135,15 @@ const make = Effect.gen(function* () {
           patch.sharePullRequestActivity ?? config.preferences.sharePullRequestActivity,
       },
     };
-    yield* saveConfigToDisk(nextConfig);
-    const updated = yield* Ref.updateAndGet(runtimeRef, (prev) => ({
-      ...prev,
-      config: nextConfig,
-    }));
+    const updated = yield* loadLock.withPermit(
+      Effect.gen(function* () {
+        // Never write these preferences over a board another process joined meanwhile.
+        const stored = yield* loadConfigFromDisk();
+        if (stored?.boardUrl !== config.boardUrl) return yield* changedElsewhere();
+        yield* saveConfigToDisk(nextConfig);
+        return yield* Ref.updateAndGet(runtimeRef, (prev) => ({ ...prev, config: nextConfig }));
+      }),
+    );
     return toStatus(updated, true);
   }, connectionLock.withPermit);
 
@@ -1335,7 +1369,8 @@ const make = Effect.gen(function* () {
       return yield* drainSemaphore.withPermit(
         Effect.gen(function* () {
           const current = yield* Ref.get(runtimeRef);
-          const snapshot = current.steerQueue;
+          // While disconnected nothing is delivered; a leave also cleared the old board's queue.
+          const snapshot = current.config === null ? [] : current.steerQueue;
           const resolutionContext: FleetBoardSteerResolutionContext = {
             actorName: current.config?.actorName ?? null,
             boardUrl: current.config?.boardUrl ?? null,
@@ -1497,23 +1532,30 @@ const make = Effect.gen(function* () {
     const updatedAfterEnqueue = yield* Ref.updateAndGet(runtimeRef, (prev) => {
       // Mentions read from one board never enter another board's queue after a switch.
       if (prev.config?.boardUrl !== config.boardUrl) return prev;
-      const merged = [...prev.steerQueue, ...newlyQueued];
-      const urgent = merged.filter((item) => item.event.urgency === "send_now");
-      const standard = merged.filter((item) => item.event.urgency !== "send_now");
-      // A full queue makes room by forgetting its oldest entries, standard before urgent. They stay
-      // unacknowledged on the board, which offers them again, so stuck steers never block new ones.
-      const overflow = Math.max(0, merged.length - MAX_PENDING_STEERS);
-      const evictStandard = Math.min(overflow, standard.length);
-      const evicted = [
-        ...standard.slice(0, evictStandard),
-        ...urgent.slice(0, overflow - evictStandard),
+      // A full queue makes room by forgetting older entries before newer arrivals, standard
+      // before urgent within each. They stay unacknowledged on the board, which offers them again,
+      // so a stuck backlog never blocks new mentions.
+      const overflow = Math.max(
+        0,
+        prev.steerQueue.length + newlyQueued.length - MAX_PENDING_STEERS,
+      );
+      const byEvictionOrder = [
+        ...prev.steerQueue.filter((item) => item.event.urgency !== "send_now"),
+        ...prev.steerQueue.filter((item) => item.event.urgency === "send_now"),
+        ...newlyQueued.filter((item) => item.event.urgency !== "send_now"),
+        ...newlyQueued.filter((item) => item.event.urgency === "send_now"),
       ];
-      const evictedIds = new Set(evicted.map((item) => item.event.id));
+      const evictedIds = new Set(byEvictionOrder.slice(0, overflow).map((item) => item.event.id));
+      const kept = [...prev.steerQueue, ...newlyQueued].filter(
+        (item) => !evictedIds.has(item.event.id),
+      );
+      const urgent = kept.filter((item) => item.event.urgency === "send_now");
+      const standard = kept.filter((item) => item.event.urgency !== "send_now");
       return {
         ...prev,
         lastMentionPollAt: now,
         lastError: null,
-        steerQueue: [...urgent.slice(overflow - evictStandard), ...standard.slice(evictStandard)],
+        steerQueue: [...urgent, ...standard],
         seenEventIds: nextSeen.filter((id) => !evictedIds.has(id)),
         totalReceived: prev.totalReceived + parsedEvents.length,
       };

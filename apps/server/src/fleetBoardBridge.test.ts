@@ -1519,4 +1519,27 @@ describe("FleetBoardBridge", () => {
       }).pipe(Effect.provide(server.layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("does not save preferences over a board the CLI joined meanwhile", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-prefs-race-" });
+      const server = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      const cli = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* bridge.connect({ boardUrl: "http://127.0.0.1:4700", token: "tok_one" });
+        // The server reads its connection, then the CLI joins another board before it saves.
+        yield* bridge.getStatus;
+        yield* Effect.gen(function* () {
+          const other = yield* FleetBoardBridge.FleetBoardBridge;
+          yield* other.connect({ boardUrl: "http://127.0.0.1:4701", token: "tok_two" });
+        }).pipe(Effect.provide(cli.layer));
+        yield* bridge.updatePreferences({ sharePullRequestActivity: false });
+        const status = yield* bridge.getStatus;
+        expect(status.boardUrl).toBe("http://127.0.0.1:4701");
+        expect(status.hasToken).toBe(true);
+      }).pipe(Effect.provide(server.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
