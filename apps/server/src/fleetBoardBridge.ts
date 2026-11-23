@@ -62,6 +62,7 @@ const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
 const FLEET_BOARD_ACTION_ACK_MENTIONS = "ack-mentions";
 const MAX_SEEN_EVENT_IDS = 1_000;
 const MAX_PENDING_STEERS = 200;
+const PAIRED_TOKEN_PREFIX = "fleet-board-token/v2\n";
 const MAX_SUMMARY_CHARS = 500;
 const DEFAULT_LEASE_TTL_SECONDS = 300;
 const ACTIVITY_KINDS_GATED_BY_SHARE_PR_ACTIVITY = new Set<FleetBoardActivityKind>([
@@ -598,7 +599,9 @@ const make = Effect.gen(function* () {
   const connectionLock = yield* Semaphore.make(1);
   const loadLock = yield* Semaphore.make(1);
 
-  const readToken = Effect.fn("FleetBoardBridge.readToken")(function* () {
+  // The stored token names the board it belongs to. The CLI joins from another process and writes
+  // the token before the config, so a reader pairs them only when they agree.
+  const readToken = Effect.fn("FleetBoardBridge.readToken")(function* (boardUrl: string | null) {
     const raw = yield* secretStore.get(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
       Effect.mapError(
         (cause) =>
@@ -609,13 +612,23 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
-    if (Option.isNone(raw)) return null;
-    const token = textDecoder.decode(raw.value).trim();
-    return token.length > 0 ? token : null;
+    if (Option.isNone(raw) || boardUrl === null) return null;
+    const stored = textDecoder.decode(raw.value);
+    if (!stored.startsWith(PAIRED_TOKEN_PREFIX)) {
+      // A token saved before pairing existed: the only board on disk is its board.
+      const legacy = stored.trim();
+      return legacy.length > 0 ? legacy : null;
+    }
+    const [storedBoardUrl = "", token = ""] = stored.slice(PAIRED_TOKEN_PREFIX.length).split("\n");
+    return storedBoardUrl === boardUrl && token.trim().length > 0 ? token.trim() : null;
   });
 
-  const writeToken = Effect.fn("FleetBoardBridge.writeToken")(function* (token: string) {
-    yield* secretStore.set(FLEET_BOARD_TOKEN_SECRET_NAME, textEncoder.encode(token)).pipe(
+  const writeToken = Effect.fn("FleetBoardBridge.writeToken")(function* (
+    token: string,
+    boardUrl: string,
+  ) {
+    const paired = `${PAIRED_TOKEN_PREFIX}${boardUrl}\n${token}`;
+    yield* secretStore.set(FLEET_BOARD_TOKEN_SECRET_NAME, textEncoder.encode(paired)).pipe(
       Effect.mapError(
         (cause) =>
           new FleetBoardError({
@@ -722,7 +735,7 @@ const make = Effect.gen(function* () {
         const diskConfig = yield* loadConfigFromDisk();
         if (diskConfig === null) return latest;
         const bindings = yield* loadBindings(diskConfig.boardUrl);
-        const token = yield* readToken();
+        const token = yield* readToken(diskConfig.boardUrl);
         return yield* Ref.updateAndGet(runtimeRef, (prev) =>
           prev.config === null
             ? { ...prev, config: diskConfig, token, boardThreadBindings: bindings }
@@ -738,7 +751,7 @@ const make = Effect.gen(function* () {
     const state = yield* loadLock.withPermit(
       Effect.gen(function* () {
         const diskConfig = yield* loadConfigFromDisk();
-        const storedToken = yield* readToken();
+        const storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
         const current = yield* Ref.get(runtimeRef);
         const switched = diskConfig !== null && current.config?.boardUrl !== diskConfig.boardUrl;
         const bindings = switched ? yield* loadBindings(diskConfig.boardUrl) : null;
@@ -924,7 +937,7 @@ const make = Effect.gen(function* () {
 
   const getStatus = Effect.fn("FleetBoardBridge.getStatus")(function* () {
     const state = yield* ensureLoaded();
-    const token = yield* readToken();
+    const token = yield* readToken(state.config?.boardUrl ?? null);
     return toStatus(state, token !== null);
   });
 
@@ -997,7 +1010,7 @@ const make = Effect.gen(function* () {
     const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
     const updated = yield* loadLock.withPermit(
       Effect.gen(function* () {
-        yield* writeToken(token);
+        yield* writeToken(token, boardUrl);
         yield* saveConfigToDisk(nextConfig);
         return yield* Ref.updateAndGet(runtimeRef, (prev) => ({
           ...(sameBoard
@@ -1016,7 +1029,7 @@ const make = Effect.gen(function* () {
 
   const disconnect = Effect.fn("FleetBoardBridge.disconnect")(function* () {
     const state = yield* ensureLoaded();
-    const token = yield* readToken();
+    const token = yield* readToken(state.config?.boardUrl ?? null);
     const wasConnected = state.config !== null || token !== null;
 
     if (state.config !== null && token !== null) {

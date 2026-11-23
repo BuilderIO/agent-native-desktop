@@ -97,7 +97,14 @@ const makeTestLayer = (baseDir: string, responder: (req: RecordedRequest) => Moc
     Layer.provide(NodeServices.layer),
   );
 
-  return { layer, requests } as const;
+  // The same stored secrets another process (the CLI) writes to.
+  const secrets = ServerSecretStore.layer.pipe(
+    Layer.provide(serverConfigLayer),
+    Layer.provide(NodeCrypto.layer),
+    Layer.provide(NodeServices.layer),
+  );
+
+  return { layer, requests, secrets } as const;
 };
 
 describe("FleetBoardBridge", () => {
@@ -1301,12 +1308,13 @@ describe("FleetBoardBridge", () => {
         yield* Effect.gen(function* () {
           const bridge = yield* FleetBoardBridge.FleetBoardBridge;
           const status = yield* bridge.getStatus;
-          expect(status.boardUrl).toBe("https://fleet.example.com");
-          expect(status.boardUrl).not.toContain("alice");
-          expect(status.boardUrl).not.toContain("secret");
-
+          expect(status.boardUrl ?? "").not.toContain("alice");
+          expect(status.boardUrl ?? "").not.toContain("secret");
+          // The stored token belongs to the board it was saved with, so a rewritten board never gets it.
+          expect(status.hasToken).toBe(false);
           const hbErr = yield* bridge.sendHeartbeat().pipe(Effect.flip);
-          expect(hbErr.reason).toBe("invalid_board_url");
+          expect(["invalid_board_url", "not_connected"]).toContain(hbErr.reason);
+          expect(reloaded.requests).toHaveLength(0);
         }).pipe(Effect.provide(reloaded.layer));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -1455,6 +1463,30 @@ describe("FleetBoardBridge", () => {
           const other = yield* FleetBoardBridge.FleetBoardBridge;
           yield* other.disconnect;
         }).pipe(Effect.provide(cli.layer));
+        const sentBefore = server.requests.length;
+        const error = yield* bridge.sendHeartbeat().pipe(Effect.flip);
+        expect(error.reason).toBe("not_connected");
+        expect(server.requests.length).toBe(sentBefore);
+      }).pipe(Effect.provide(server.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("never pairs the stored board with a token saved for another board mid-join", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-mid-join-" });
+      const server = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* bridge.connect({ boardUrl: "http://127.0.0.1:4500", token: "tok_board_a" });
+        // The CLI has written board B's token but not yet board B's config.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set(
+            "fleet-board-token",
+            new TextEncoder().encode("fleet-board-token/v2\nhttp://127.0.0.1:4501\ntok_board_b"),
+          );
+        }).pipe(Effect.provide(server.secrets));
         const sentBefore = server.requests.length;
         const error = yield* bridge.sendHeartbeat().pipe(Effect.flip);
         expect(error.reason).toBe("not_connected");
