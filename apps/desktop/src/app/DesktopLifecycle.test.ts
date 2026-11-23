@@ -21,6 +21,7 @@ import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { registerWorkspaceGuest } from "../window/WorkspaceAppClose.ts";
+import { setQuitConfirmation } from "./QuitConfirmation.ts";
 
 function layerElectronApp(
   appListeners: Map<string, (...args: readonly unknown[]) => void>,
@@ -179,6 +180,57 @@ describe("DesktopLifecycle", () => {
           yield* Effect.promise(() => blocked);
           assert.deepEqual(events, ["prevent"]);
           assert.isFalse(yield* Ref.get(state.quitting));
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+  it.effect("asks before quitting and keeps running when the person cancels", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const events: string[] = [];
+      const answers: boolean[] = [false, true];
+      let asked = 0;
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(listeners)),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow(Effect.sync(() => events.push("destroy")))),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+            isDevelopment: false,
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              setQuitConfirmation(() => {
+                asked++;
+                return Promise.resolve(answers.shift()!);
+              }),
+            ),
+            (release) => Effect.sync(release),
+          );
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          const state = yield* DesktopState.DesktopState;
+          const quit = () =>
+            listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
+
+          quit();
+          yield* Effect.promise(() => Promise.resolve());
+          assert.deepEqual(events, ["prevent"]);
+          assert.isFalse(yield* Ref.get(state.quitting));
+
+          quit();
+          yield* Effect.promise(() => Promise.resolve());
+          yield* Effect.yieldNow;
+          assert.equal(asked, 2);
+          assert.isTrue(yield* Ref.get(state.quitting));
+          assert.include(events, "destroy");
         }),
       ).pipe(Effect.provide(layer));
     }),

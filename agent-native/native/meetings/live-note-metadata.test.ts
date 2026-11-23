@@ -26,7 +26,7 @@ NodeTest.test(
     for (const source of ["system", "microphone"] as const) {
       const result = await readWith({ source, startMs: 0 });
       NodeAssert.deepEqual(result.segments[0], {
-        speaker: null,
+        speaker: source === "microphone" ? "You" : null,
         content: "Words",
         source,
         startMs: 0,
