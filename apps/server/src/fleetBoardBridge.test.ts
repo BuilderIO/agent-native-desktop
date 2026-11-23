@@ -1293,6 +1293,48 @@ describe("FleetBoardBridge", () => {
         );
         expect(threadScans).toBe(1);
 
+        // An unreadable active thread might be the other eligible session, so nothing routes.
+        const partlyUnreadable = makeOrchestrationSteerConsumer({
+          listProjectThreads: () =>
+            Effect.succeed([
+              { id: threadA, projectId: projectA, settledAt: null },
+              { id: ThreadId.make("thread-unreadable"), projectId: projectA, settledAt: null },
+            ]),
+          getThreadRecords: (threadId) =>
+            threadId === threadA
+              ? Effect.succeed({
+                  thread: {
+                    id: threadId,
+                    projectId: projectA,
+                    archivedAt: null,
+                    activeProviderThreadId: ProviderThreadId.make(`pt-${threadId}`),
+                    settledAt: null,
+                  },
+                  runs: [],
+                  providerThreads: [],
+                  providerTurns: [],
+                  providerSessions: [],
+                })
+              : Effect.fail(new FleetBoardError({ reason: "storage", message: "unreadable" })),
+          sendToThread: () => Effect.succeed({ delivery: "started" as const }),
+        });
+        expect(
+          yield* partlyUnreadable.resolveSession(
+            {
+              id: "402",
+              eventType: "mention",
+              urgency: "mention",
+              sender: "sid",
+              targetActor: "claude-desktop",
+              boardThreadId: null,
+              localThreadId: null,
+              body: "check the failing test",
+              createdAt: DateTime.makeUnsafe("2026-11-23T16:00:00.000Z"),
+            },
+            { actorName: "claude-desktop" },
+          ),
+        ).toBeNull();
+
         // Defense-in-depth: legacy persisted config containing userinfo must never expose userinfo in status or send tokens
         const configPath = path.join(tmpDir, "userdata", "fleet-board.json");
         const rawConfig = JSON.parse(yield* fs.readFileString(configPath)) as Record<

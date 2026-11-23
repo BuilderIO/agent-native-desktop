@@ -550,7 +550,10 @@ export class FleetBoardBridge extends Context.Service<
     readonly drainSteerQueueToConsumer: (
       consumer: FleetBoardSteerConsumer,
     ) => Effect.Effect<FleetBoardSteerDrainResult>;
-    readonly resolveBoundLocalThreadId: (boardThreadId: string) => Effect.Effect<string | null>;
+    readonly resolveBoundLocalThreadId: (
+      boardThreadId: string,
+      boardUrl?: string | null,
+    ) => Effect.Effect<string | null>;
   }
 >()("t3/fleetBoardBridge") {}
 
@@ -581,21 +584,25 @@ const make = Effect.gen(function* () {
     return (yield* readBindingsFile()).boards[boardUrl] ?? [];
   });
   // Writes the current runtime bindings, not a caller's snapshot, so interleaved publishes keep the newest.
-  const persistBindings = Effect.fn("FleetBoardBridge.persistBindings")(function* () {
-    const state = yield* Ref.get(runtimeRef);
-    const { boards } = yield* readBindingsFile();
-    const next: Record<string, ReadonlyArray<readonly [string, string]>> = { ...boards };
-    if (state.config !== null) {
-      delete next[state.config.boardUrl];
-      next[state.config.boardUrl] = state.boardThreadBindings;
-    }
-    const kept = Object.fromEntries(Object.entries(next).slice(-MAX_BINDING_BOARDS));
-    const encoded = yield* encodeBindingsJson({ boards: kept });
-    yield* writeFileStringAtomically({ filePath: bindingsPath, contents: `${encoded}\n` }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
-  }, bindingsLock.withPermit);
+  // The file lock also orders writes from another process sharing this state directory.
+  const persistBindings = Effect.fn("FleetBoardBridge.persistBindings")(
+    function* () {
+      const state = yield* Ref.get(runtimeRef);
+      const { boards } = yield* readBindingsFile();
+      const next: Record<string, ReadonlyArray<readonly [string, string]>> = { ...boards };
+      if (state.config !== null) {
+        delete next[state.config.boardUrl];
+        next[state.config.boardUrl] = state.boardThreadBindings;
+      }
+      const kept = Object.fromEntries(Object.entries(next).slice(-MAX_BINDING_BOARDS));
+      const encoded = yield* encodeBindingsJson({ boards: kept });
+      yield* writeFileStringAtomically({ filePath: bindingsPath, contents: `${encoded}\n` }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+    },
+    (task) => bindingsLock.withPermit(withFileLock(FLEET_BOARD_BINDINGS_FILENAME, task)),
+  );
   const runtimeRef = yield* Ref.make<BridgeRuntimeState>(INITIAL_RUNTIME_STATE);
   const drainSemaphore = yield* Semaphore.make(1);
   // A poll reads one board's mentions and acks them on that board, so a board switch waits for it.
@@ -604,33 +611,33 @@ const make = Effect.gen(function* () {
   // The CLI joins and leaves from its own process, so storage reads and writes also take a lock
   // file both processes honour; the semaphore only orders this process's own fibers.
   const storageLock = <A, E, R>(task: Effect.Effect<A, E, R>) =>
-    loadLock.withPermit(
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* fileSystem
-            .makeDirectory(serverConfig.stateDir, { recursive: true })
-            .pipe(Effect.ignore);
-          yield* Effect.acquireRelease(
-            Effect.tryPromise({
-              try: () =>
-                lockFile(path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME), {
-                  realpath: false,
-                  stale: 30_000,
-                  update: 5_000,
-                  retries: { retries: 100, factor: 1, minTimeout: 50, maxTimeout: 50 },
-                }),
-              catch: (cause) =>
-                new FleetBoardError({
-                  reason: "storage",
-                  message: "Could not lock the Fleet Board connection. Try again.",
-                  cause,
-                }),
-            }),
-            (release) => Effect.promise(() => release()).pipe(Effect.ignore),
-          );
-          return yield* task;
-        }),
-      ),
+    loadLock.withPermit(withFileLock(FLEET_BOARD_CONFIG_FILENAME, task));
+  const withFileLock = <A, E, R>(fileName: string, task: Effect.Effect<A, E, R>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* fileSystem
+          .makeDirectory(serverConfig.stateDir, { recursive: true })
+          .pipe(Effect.ignore);
+        yield* Effect.acquireRelease(
+          Effect.tryPromise({
+            try: () =>
+              lockFile(path.join(serverConfig.stateDir, fileName), {
+                realpath: false,
+                stale: 30_000,
+                update: 5_000,
+                retries: { retries: 100, factor: 1, minTimeout: 50, maxTimeout: 50 },
+              }),
+            catch: (cause) =>
+              new FleetBoardError({
+                reason: "storage",
+                message: "Could not lock the Fleet Board connection. Try again.",
+                cause,
+              }),
+          }),
+          (release) => Effect.promise(() => release()).pipe(Effect.ignore),
+        );
+        return yield* task;
+      }),
     );
 
   // The stored token names the board it belongs to. The CLI joins from another process and writes
@@ -1119,13 +1126,16 @@ const make = Effect.gen(function* () {
     const before = yield* storageLock(storageFingerprint());
     // Probe and validate the mounted heartbeat action before persisting credentials or reporting connected.
     yield* sendHeartbeatWith(nextConfig, token, { status: "idle" });
-    // Event ids, pending steers and thread bindings belong to one board; another board may reuse its ids.
-    const sameBoard = existing.config?.boardUrl === boardUrl;
-    const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
     const updated = yield* storageLock(
       Effect.gen(function* () {
         // A leave or join the CLI finished during the probe wins over this older join.
         if ((yield* storageFingerprint()) !== before) return yield* changedElsewhere();
+        // Event ids, pending steers and bindings belong to one board and actor, judged from what
+        // is stored now rather than from a runtime read before the probe.
+        const current = yield* readStorageIntoRuntime();
+        const sameBoard =
+          current.config?.boardUrl === boardUrl && current.config?.actorName === actorName;
+        const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
         // If the config can't be saved, put the previous token back so the old connection survives.
         const previousToken = yield* readRawToken();
         yield* writeToken(token, boardUrl);
@@ -1617,11 +1627,14 @@ const make = Effect.gen(function* () {
 
     // Prioritize urgent `send_now` steers ahead of standard `@mentions`, preserving arrival order within each tier.
     const nextSeen = Array.from(seen).slice(-MAX_SEEN_EVENT_IDS);
+    // Same board under another actor is another connection too, so both must still match.
+    const sameConnection = (current: FleetBoardConnectionConfig | null) =>
+      current?.boardUrl === config.boardUrl && current?.actorName === config.actorName;
     // A join or leave in another process during the request shows up here and drops the results.
     yield* syncFromStorage().pipe(Effect.ignore);
     const updatedAfterEnqueue = yield* Ref.updateAndGet(runtimeRef, (prev) => {
       // Mentions read from one board never enter another board's queue after a switch.
-      if (prev.config?.boardUrl !== config.boardUrl) return prev;
+      if (!sameConnection(prev.config)) return prev;
       // A full queue makes room by forgetting older entries before newer arrivals, standard
       // before urgent within each. They stay unacknowledged on the board, which offers them again,
       // so a stuck backlog never blocks new mentions.
@@ -1651,7 +1664,7 @@ const make = Effect.gen(function* () {
       };
     });
 
-    const switchedDuringPoll = updatedAfterEnqueue.config?.boardUrl !== config.boardUrl;
+    const switchedDuringPoll = !sameConnection(updatedAfterEnqueue.config);
     if (switchedDuringPoll) newlyQueued.length = 0;
 
     if (input.onSteerQueued !== undefined) {
@@ -1681,7 +1694,7 @@ const make = Effect.gen(function* () {
     const { acknowledgedIds, ackError } = yield* acknowledgeDeliveredEventIds(
       config,
       token,
-      stateAfterDrain.config?.boardUrl === config.boardUrl ? stateAfterDrain.deliveredEventIds : [],
+      sameConnection(stateAfterDrain.config) ? stateAfterDrain.deliveredEventIds : [],
     );
 
     const telemetry = {
@@ -1720,10 +1733,12 @@ const make = Effect.gen(function* () {
   }, connectionLock.withPermit);
 
   const resolveBoundLocalThreadId = Effect.fn("FleetBoardBridge.resolveBoundLocalThreadId")(
-    function* (boardThreadId: string) {
+    function* (boardThreadId: string, boardUrl?: string | null) {
       const key = boardThreadId.trim();
       if (key.length === 0) return null;
       const state = yield* ensureLoaded().pipe(Effect.catch(() => Ref.get(runtimeRef)));
+      // A drain for one board never reads another board's bindings.
+      if (boardUrl != null && state.config?.boardUrl !== boardUrl) return null;
       return (
         state.boardThreadBindings.findLast(([boardThreadId]) => boardThreadId === key)?.[1] ?? null
       );

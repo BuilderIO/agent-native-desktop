@@ -75,7 +75,10 @@ export interface OrchestrationSteerRuntime {
     ThreadSendFailure | FleetBoardError
   >;
   readonly getTargetActor?: () => Effect.Effect<string | null>;
-  readonly resolveBoundThreadId?: (boardThreadId: string) => Effect.Effect<ThreadId | null>;
+  readonly resolveBoundThreadId?: (
+    boardThreadId: string,
+    boardUrl?: string | null,
+  ) => Effect.Effect<ThreadId | null>;
 }
 
 function resolveSessionSteerState(
@@ -178,7 +181,9 @@ export function makeOrchestrationSteerConsumer(
       let uniqueSession: FleetBoardBridge.FleetBoardActiveLocalSession | null = null;
       for (const candidate of activeThreads) {
         const records = yield* inspectThread(candidate.id);
-        if (records === null || records.thread.archivedAt !== null) continue;
+        // An unreadable candidate might be the other eligible session, so nothing is unique.
+        if (records === null) return null;
+        if (records.thread.archivedAt !== null) continue;
         const state = resolveSessionSteerState(records);
         const isEligible =
           state.isTurnActive ||
@@ -232,7 +237,10 @@ export function makeOrchestrationSteerConsumer(
     }
 
     if (event.boardThreadId !== null && runtime.resolveBoundThreadId !== undefined) {
-      const boundThreadId = yield* runtime.resolveBoundThreadId(event.boardThreadId);
+      const boundThreadId = yield* runtime.resolveBoundThreadId(
+        event.boardThreadId,
+        context?.boardUrl,
+      );
       if (boundThreadId !== null) {
         const target = yield* inspectThread(boundThreadId);
         if (target === null || target.thread.archivedAt !== null) {
@@ -322,9 +330,9 @@ export const layer = Layer.effectDiscard(
           Effect.map((status) => status.actorName),
           Effect.orElseSucceed(() => null),
         ),
-      resolveBoundThreadId: (boardThreadId) =>
+      resolveBoundThreadId: (boardThreadId, boardUrl) =>
         bridge
-          .resolveBoundLocalThreadId(boardThreadId)
+          .resolveBoundLocalThreadId(boardThreadId, boardUrl)
           .pipe(Effect.map((id) => (id !== null ? ThreadId.make(id) : null))),
     });
 
