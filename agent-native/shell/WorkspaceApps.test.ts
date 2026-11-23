@@ -1,3 +1,4 @@
+import type { AppIntentRouteResult } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { WORKSPACE_APP_STALE_WRITE_NOTE } from "./workspaceAppScreen";
 import {
@@ -1326,42 +1327,46 @@ it("routes only available apps in the pane's environment and preserves full-wind
   expect(unavailable.useWorkspaceApp()).toBeNull();
 });
 
-it("starts the hosted route without waiting, then opens or switches the pane from its answer", async () => {
+it("starts routing without waiting and only opens the pane for a current, explicit choice", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const { EnvironmentId } = await import("@t3tools/contracts");
   const environmentId = EnvironmentId.make("route-environment");
   app.setWorkspaceAppEnvironment(environmentId);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
-  let answer!: (result: { status: "ok"; app: string }) => void;
+  let answer!: (result: AppIntentRouteResult) => void;
   const call = vi.fn(
     () =>
-      new Promise<{ status: "ok"; app: string }>((resolve) => {
+      new Promise<AppIntentRouteResult>((resolve) => {
         answer = resolve;
       }),
   );
-  // No keyword matches: nothing opens until the route answers, and the send is not held up.
-  const routing = app.beginWorkspaceAppRouting("did Dana get back to me", environmentId, {
+  const routing = app.beginWorkspaceAppRouting("open Mail", environmentId, {
     call,
   });
   expect(call).toHaveBeenCalledTimes(1);
   expect(routing?.view).toBeNull();
   expect(app.useWorkspaceApp()).toBeNull();
-  answer({ status: "ok", app: "mail" });
+  answer({ status: "ok", app: "mail", paneChoice: true });
   expect((await routing!.settled).disposition).toEqual({ kind: "opened", app: "mail" });
   await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("mail"));
+
+  const proposal = app.beginWorkspaceAppRouting("did Dana get back to me", environmentId, { call });
+  answer({ status: "ok", app: "tasks" });
+  expect((await proposal!.settled).disposition).toEqual({ kind: "kept", app: "mail" });
+  expect(app.useWorkspaceApp()?.appId).toBe("mail");
 
   // A tool commit invalidates a pending route before its response can change the pane.
   const second = app.beginWorkspaceAppRouting("show my tasks", environmentId, { call });
   expect(second?.view).toBeNull();
   expect(app.useWorkspaceApp()?.appId).toBe("mail");
   app.cancelWorkspaceAppRouting();
-  answer({ status: "ok", app: "tasks" });
+  answer({ status: "ok", app: "tasks", paneChoice: true });
   expect((await second!.settled).disposition).toEqual({ kind: "skipped", reason: "stale" });
   expect(app.useWorkspaceApp()?.appId).toBe("mail");
 
   // not_configured and none leave the pane alone.
   const third = app.beginWorkspaceAppRouting("tell me a joke", environmentId, { call });
-  answer({ status: "ok", app: "none" } as never);
+  answer({ status: "ok", app: "none" });
   expect((await third!.settled).disposition.kind).toBe("chat_only");
   expect(app.useWorkspaceApp()?.appId).toBe("mail");
 });
@@ -1382,7 +1387,7 @@ it("cancels a committed route that is still waiting to switch panes", async () =
   const original = app.useWorkspaceApp()?.appId;
 
   const route = app.beginWorkspaceAppRouting("open Calendar", environmentId, {
-    call: async () => ({ status: "ok", app: "calendar" }),
+    call: async () => ({ status: "ok", app: "calendar", paneChoice: true }),
   });
   await vi.waitFor(() => expect(finishClose).toBeTypeOf("function"));
   app.cancelWorkspaceAppRouting();
@@ -1441,7 +1446,7 @@ it("opens Dispatch /apps on cold start, over an open pane, and when keyword pre-
   await app.showWorkspaceAppBesideChat(designEntry);
   vi.stubGlobal("localStorage", { getItem: () => "off" });
   const routing = app.beginWorkspaceAppRouting("show my apps", environmentId, {
-    call: async () => ({ status: "ok", app: "dispatch" }),
+    call: async () => ({ status: "ok", app: "dispatch", paneChoice: true }),
   });
   expect(routing?.view).toBeNull();
   expect((await routing!.settled).disposition).toEqual({
@@ -1593,6 +1598,44 @@ it.each([undefined, "/drafts"])(
     expect(guest.executeJavaScript).not.toHaveBeenCalled();
   },
 );
+
+it("uses only the selected guest's child tab and discards a claim superseded by a pane switch", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const mail = app.entries.find((entry) => entry.appId === "mail")!;
+  const calendar = app.entries.find((entry) => entry.appId === "calendar")!;
+  await app.openWorkspaceApp(mail, "panel");
+  let resolveMailClaim!: (claim: { tabId: string }) => void;
+  const claimMail = vi.fn(
+    (_script: string) =>
+      new Promise<{ tabId: string }>((resolve) => {
+        resolveMailClaim = resolve;
+      }),
+  );
+  const claimCalendar = vi.fn(async (_script: string) => ({ tabId: "calendar-child" }));
+  const mailGuest = { executeJavaScript: claimMail };
+  const calendarGuest = { executeJavaScript: claimCalendar };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(mail) }, querySelector: () => mailGuest },
+      { dataset: { workspaceApp: shellAppKey(calendar) }, querySelector: () => calendarGuest },
+    ],
+  });
+
+  await expect(
+    app.claimWorkspaceAppPaneTab({ app: "calendar", baseUrl: calendar.url }),
+  ).resolves.toEqual({ code: "pane_not_available" });
+  expect(claimCalendar).not.toHaveBeenCalled();
+  const pending = app.claimWorkspaceAppPaneTab({ app: "mail", baseUrl: mail.url });
+  expect(claimMail.mock.calls[0]?.[0]).toContain(
+    "/_agent-native/application-state/browser-tab-used",
+  );
+  await app.openWorkspaceApp(calendar, "panel");
+  resolveMailClaim({ tabId: "mail-child" });
+  await expect(pending).resolves.toEqual({ code: "pane_not_available" });
+  await expect(
+    app.claimWorkspaceAppPaneTab({ app: "calendar", baseUrl: calendar.url }),
+  ).resolves.toEqual({ tabId: "calendar-child" });
+});
 
 it("brings a written app forward instead of refreshing it unseen", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });

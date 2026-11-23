@@ -54,3 +54,9 @@ export const MAIL_PANE_FALLBACK =
   ' Pane not rendered yet: if tool search lists Mail\'s "list-mail-for-chat", answer from it ({folder:"inbox",split:"important"} or {query}); otherwise say Mail is still loading and retry once.';
 
 export type PaneSettleOutcome = "ack" | "dom-settled" | "timeout" | "error";
+
+export interface PaneSettleDetails {
+  readonly paneSettleOutcome?: PaneSettleOutcome;
+  readonly paneSettleMs?: number;
+  readonly paneSettleFallbackMs?: number;
+}

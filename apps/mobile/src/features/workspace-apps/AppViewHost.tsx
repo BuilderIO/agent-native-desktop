@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
+import { Platform, Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
 import { WebView } from "react-native-webview";
 
@@ -23,7 +23,12 @@ import { appViewPool as pool, workspaceAppSnapshots } from "./warmRuntime";
 import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 import { useAppForeground } from "../../lib/appState";
-import { allowsAppViewNavigation, WORKSPACE_APP_ORIGIN_WHITELIST } from "./appViewNavigation";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import {
+  allowsAppViewNavigation,
+  isWorkspaceAppLink,
+  WORKSPACE_APP_ORIGIN_WHITELIST,
+} from "./appViewNavigation";
 import { surfaceVisibilityScript } from "@agent-native/shell/surfaceVisibility";
 
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
@@ -134,6 +139,10 @@ function HostedPage(props: {
       });
   };
 
+  const openExternalLink = (url: string) => {
+    void tryOpenExternalUrl(url, "workspace-app");
+  };
+
   const icon = findCatalogApp(baseUrl)?.icon;
   return (
     <Animated.View
@@ -198,9 +207,34 @@ function HostedPage(props: {
               return false;
             }
             if (allowsAppViewNavigation(request.url, baseUrl, request.isTopFrame)) return true;
+            if (
+              interactive &&
+              foreground &&
+              request.navigationType === "click" &&
+              isWorkspaceAppLink(request.url)
+            ) {
+              openExternalLink(request.url);
+              return false;
+            }
             setNotice(OTHER_SITE);
             return false;
           }}
+          onOpenWindow={
+            Platform.OS === "ios"
+              ? ({ nativeEvent: { targetUrl } }) => {
+                  if (!interactive || !foreground || !isWorkspaceAppLink(targetUrl)) return;
+                  if (isGoogleAuthStart(targetUrl, origin) || isGoogleConsent(targetUrl)) {
+                    startGoogleSignIn(targetUrl);
+                  } else if (allowsAppViewNavigation(targetUrl, baseUrl)) {
+                    void evaluator
+                      .evaluate(`location.assign(${JSON.stringify(targetUrl)})`)
+                      .catch(() => setNotice(LOAD_FAILED));
+                  } else {
+                    openExternalLink(targetUrl);
+                  }
+                }
+              : undefined
+          }
           originWhitelist={WORKSPACE_APP_ORIGIN_WHITELIST}
           setSupportMultipleWindows={false}
           sharedCookiesEnabled

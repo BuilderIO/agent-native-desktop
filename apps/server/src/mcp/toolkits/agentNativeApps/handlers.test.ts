@@ -10,6 +10,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -18,6 +19,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -131,6 +133,7 @@ const run = <A, E>(
     readonly approveOnConnect?: boolean;
     readonly onPaneContext?: (context: unknown) => void;
     readonly livePaneResponse?: () => unknown;
+    readonly latestUserAuthoredMessageAt?: () => DateTime.Utc | null;
     /** Answers one pane request itself (a tab claim, say); undefined keeps the default page. */
     readonly paneResponse?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
@@ -139,10 +142,20 @@ const run = <A, E>(
 ) => {
   const connectionReads = new Map<string, number>();
   const heldCalls = new Set<string>();
+  const threadPanes = new Map<string, ReturnType<typeof AgentNativeApps.observeThreadPane>>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     lastTools: () => undefined,
     manifest: () => Effect.undefined,
-    rememberThreadPane: (_threadId, pane) => Effect.succeed(pane),
+    rememberThreadPane: (id, pane, userMessageAt) =>
+      Effect.sync(() => {
+        const observed = AgentNativeApps.observeThreadPane(
+          threadPanes.get(id),
+          pane,
+          userMessageAt,
+        );
+        threadPanes.set(id, observed);
+        return observed;
+      }),
     rememberPaneContext: (_entry, context) =>
       Effect.sync(() => appsOverrides.onPaneContext?.(context)),
     list: appsOverrides.list ?? (() => [calendar]),
@@ -251,7 +264,15 @@ const run = <A, E>(
     Effect.provide(
       McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, agentNativeAppsHandlersLayer).pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provideMerge(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.sync(() => ({
+                ...McpToolAccessTestkit.liveThreadShell(id),
+                latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
+              })),
+          }),
+        ),
         Layer.provide(layerApps),
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(layerBroker),
@@ -265,43 +286,94 @@ const run = <A, E>(
 const text = (result: McpSchema.CallToolResult) =>
   result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
 
-it.effect("uses this pane's tab and carries an edit made during an app call", () => {
-  const pane = {
-    appId: "calendar",
-    title: "Calendar",
-    url: calendar.url + "/day/2026/11/21",
-    selection: "",
-    liveState: "Planning meeting",
-    tabId: "pane-tab",
-  };
-  let edit = pane.liveState;
-  return run(
-    ["preview"],
-    (call) =>
-      Effect.gen(function* () {
-        const result = yield* call("agent_native_app_call", {
-          app: "calendar",
-          tool: "list-events",
-          arguments: {},
-        });
-        expect(result.structuredContent).toMatchObject({
-          status: "ok",
-          paneContext: { ...pane, liveState: "Planning meeting moved to Friday" },
-        });
-      }),
-    [],
-    undefined,
-    {
-      livePaneResponse: () => ({ view: { ...pane, liveState: edit }, tabId: pane.tabId }),
-      call: (_tool, _args, _entry, caller) =>
-        Effect.sync(() => {
-          expect(caller.browserTabId).toBe(pane.tabId);
-          edit = "Planning meeting moved to Friday";
-          return { isError: false, text: "Calendar events" };
+const callResult = (result: McpSchema.CallToolResult) =>
+  result.structuredContent as Record<string, unknown>;
+
+it.effect(
+  "carries a two-tab edit into the next action and asks if the selection moved again",
+  () => {
+    const firstTab = {
+      appId: "calendar",
+      title: "Calendar",
+      url: calendar.url + "/day/2026/11/21",
+      selection: "data-event-id=event-1 Planning meeting",
+      liveState: "Planning meeting",
+      tabId: "first-tab",
+    };
+    const secondTab = {
+      ...firstTab,
+      selection: "data-event-id=event-2 Planning meeting",
+      liveState: "Planning meeting moved to Friday",
+      tabId: "second-tab",
+    };
+    const appResult = { executionReceipt: { version: 1, objectId: "event-2", status: "accepted" } };
+    let pane = firstTab;
+    let authoredAt = DateTime.makeUnsafe(1000);
+    const writes: Array<{ args: unknown; tabId: string | undefined }> = [];
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "list-events",
+            arguments: {},
+          });
+          const payload = callResult(result);
+          expect(payload).toMatchObject({ status: "ok", paneContext: secondTab });
+          expect(payload.structured).toEqual(appResult);
+          const context = payload.paneContext as typeof secondTab | undefined;
+          const selectedId = context?.selection.match(/^data-event-id=(\S+)/)?.[1];
+          expect(selectedId).toBe("event-2");
+          const change = {
+            app: "calendar",
+            tool: "move-event",
+            arguments: { eventId: selectedId },
+          };
+          const changed = yield* call("agent_native_app_call", change);
+          expect(changed.structuredContent).toMatchObject({ status: "ok" });
+          expect(writes).toEqual([{ args: { eventId: "event-2" }, tabId: secondTab.tabId }]);
+
+          pane = firstTab;
+          const ambiguity = {
+            status: "error",
+            text: expect.stringContaining("confirm"),
+            paneContext: firstTab,
+          };
+          const stale = yield* call("agent_native_app_call", change);
+          expect(stale.structuredContent).toMatchObject(ambiguity);
+          const retried = yield* call("agent_native_app_call", change);
+          expect(retried.structuredContent).toMatchObject(ambiguity);
+          expect(writes).toHaveLength(1);
+
+          authoredAt = DateTime.makeUnsafe(2000);
+          const confirmed = yield* call("agent_native_app_call", change);
+          expect(confirmed.structuredContent).toMatchObject({ status: "ok" });
+          expect(writes).toHaveLength(2);
         }),
-    },
-  );
-});
+      [],
+      undefined,
+      {
+        livePaneResponse: () => ({ view: pane, claimedTabId: pane.tabId }),
+        latestUserAuthoredMessageAt: () => authoredAt,
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "claimTab"
+            ? { tabId: pane.tabId }
+            : undefined,
+        call: (tool, args, _entry, caller) =>
+          Effect.sync(() => {
+            if (tool === "list-events") {
+              expect(caller.browserTabId).toBe(firstTab.tabId);
+              pane = secondTab;
+              return { isError: false, text: "Calendar events", structured: appResult };
+            }
+            writes.push({ args, tabId: caller.browserTabId });
+            return { isError: false, text: "Moved event" };
+          }),
+      },
+    );
+  },
+);
 
 describe("agent_native_app_open", () => {
   // Retired expectation, in the open: without the browser capability this used to fail (the
@@ -1154,9 +1226,6 @@ it.effect("delivers a write schema before execution and calls only after it was 
     },
   );
 });
-
-const callResult = (result: McpSchema.CallToolResult) =>
-  result.structuredContent as Record<string, unknown>;
 
 it.effect.each([
   ...[undefined, "/drafts/{id}", "/draft/{id}", "/social"].map((show) => ({

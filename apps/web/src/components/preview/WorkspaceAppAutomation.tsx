@@ -9,7 +9,6 @@ import {
   cancelWorkspaceAppRouting,
   effectiveWorkspaceAppMode,
   peekWorkspaceAppView,
-  workspaceAppTabId,
   authorizeWorkspaceAppDevice,
   claimWorkspaceAppPaneTab,
   createWorkspaceAppSync,
@@ -36,6 +35,7 @@ const decodeInput = Schema.decodeUnknownSync(
       baseUrl: Schema.String,
       operation: Schema.Literal("liveContext"),
       commit: Schema.optionalKey(Schema.Boolean),
+      claimTab: Schema.optionalKey(Schema.Boolean),
       observe: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({ ...WorkspaceAppPaneInput.fields, writeId: Schema.optionalKey(Schema.String) }),
@@ -84,26 +84,30 @@ export function WorkspaceAppAutomation({
                 : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
             )
               cancelWorkspaceAppRouting();
-            response =
-              input.operation === "liveContext"
-                ? visibleThread
-                  ? {
-                      ...(input.observe
-                        ? {
-                            view:
-                              effectiveWorkspaceAppMode() === "panel"
-                                ? peekWorkspaceAppView()
-                                : null,
-                          }
-                        : {}),
-                      tabId: await workspaceAppTabId(input.baseUrl),
-                    }
-                  : {}
-                : input.operation === "approveDevice"
+            if (input.operation === "liveContext") {
+              const visiblePane = () =>
+                effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null;
+              const claimed =
+                visibleThread &&
+                input.claimTab &&
+                input.observe &&
+                visiblePane()?.appId === input.app
+                  ? await claimWorkspaceAppPaneTab(input)
+                  : undefined;
+              const view = visiblePane();
+              response = isVisible(request.threadId)
+                ? {
+                    ...(input.observe ? { view } : {}),
+                    ...(claimed && "tabId" in claimed && view?.appId === input.app
+                      ? { claimedTabId: claimed.tabId }
+                      : {}),
+                  }
+                : {};
+            } else {
+              response =
+                input.operation === "approveDevice"
                   ? await approveWorkspaceAppDevicePane(input, visibleThread)
-                  : input.operation === "readContext" ||
-                      input.operation === "claimTab" ||
-                      visibleThread
+                  : input.operation === "readContext" || visibleThread
                     ? input.operation === "mintTurnGrant"
                       ? await mintWorkspaceAppPaneTurnGrant(input)
                       : input.operation === "claimTab"
@@ -116,6 +120,7 @@ export function WorkspaceAppAutomation({
                         message:
                           "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
                       };
+            }
           } catch {
             response = {
               app: "app",

@@ -35,12 +35,22 @@ const run = (
 
 describe("route outcomes", () => {
   it.each([
-    ["ok with an app", { status: "ok", app: "mail" }, "mail", "opened"],
+    ["ok with an app", { status: "ok", app: "mail", paneChoice: true }, "mail", "opened"],
     ["ok with none", { status: "ok", app: "none" }, null, "chat_only"],
     ["not_configured", { status: "not_configured", reason: "x" }, null, "skipped"],
     ["failed", { status: "failed", reason: "x" }, null, "skipped"],
-    ["an app that is not installed", { status: "ok", app: "crm-2" }, null, "skipped"],
-    ["a Labs catalog id", { status: "ok", app: "content-2" }, "content", "opened"],
+    [
+      "an app that is not installed",
+      { status: "ok", app: "crm-2", paneChoice: true },
+      null,
+      "skipped",
+    ],
+    [
+      "a Labs catalog id",
+      { status: "ok", app: "content-2", paneChoice: true },
+      "content",
+      "opened",
+    ],
   ] as const)("%s", async (_name, result, opened, kind) => {
     const { open, promise } = run(result);
     const record = await promise;
@@ -52,6 +62,18 @@ describe("route outcomes", () => {
   it("never guesses an app when the route has no answer", async () => {
     const { open, promise } = run({ status: "failed", reason: "x" });
     expect(await promise).toMatchObject({ route: "unrouted", outcome: "failed" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("records a hosted proposal without switching the visible pane", async () => {
+    const { open, promise } = run(
+      { status: "ok", app: "calendar" },
+      { request: { message: "am I free tomorrow?", openApp: "mail" }, shownApp: () => "mail" },
+    );
+    expect(await promise).toMatchObject({
+      route: "calendar",
+      disposition: { kind: "kept", app: "mail" },
+    });
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -97,7 +119,7 @@ describe("parallel start", () => {
     );
     expect(call).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();
-    answer({ status: "ok", app: "calendar" });
+    answer({ status: "ok", app: "calendar", paneChoice: true });
     await promise;
     expect(open).toHaveBeenCalledWith("calendar");
   });
@@ -106,7 +128,7 @@ describe("parallel start", () => {
 describe("switch on disagreement", () => {
   it("switches from the keyword guess to the route's app", async () => {
     const { open, promise } = run(
-      { status: "ok", app: "calendar" },
+      { status: "ok", app: "calendar", paneChoice: true },
       { keywordApp: () => "mail", shownApp: () => "mail" },
     );
     expect((await promise).disposition).toEqual({ kind: "switched", from: "mail", to: "calendar" });
@@ -115,7 +137,7 @@ describe("switch on disagreement", () => {
 
   it("leaves the pane alone when the route agrees with it", async () => {
     const { open, promise } = run(
-      { status: "ok", app: "mail" },
+      { status: "ok", app: "mail", paneChoice: true },
       { keywordApp: () => "mail", shownApp: () => "mail" },
     );
     expect((await promise).disposition).toEqual({ kind: "kept", app: "mail" });
@@ -124,7 +146,7 @@ describe("switch on disagreement", () => {
 
   it("does not move a pane the agent or person changed meanwhile", async () => {
     const { open, promise } = run(
-      { status: "ok", app: "calendar" },
+      { status: "ok", app: "calendar", paneChoice: true },
       { keywordApp: () => "mail", isCurrent: () => false },
     );
     expect((await promise).disposition).toEqual({ kind: "skipped", reason: "stale" });
@@ -149,18 +171,18 @@ describe("context-aware routes", () => {
     ["show what i dictated", "voice"],
     ["how's indexing going", "automations"],
     ["show my saved insights", "product-analytics"],
-  ])("%s defers its implicit destination to Dispatch", async (message, hosted) => {
+  ])("%s can record an implicit proposal without opening it", async (message, hosted) => {
     const { open, promise } = run(
       { status: "ok", app: hosted },
       { request: { message }, installedApp: (id) => id, shownApp: () => null },
     );
     expect((await promise).route).toBe(hosted);
-    expect(open).toHaveBeenCalledExactlyOnceWith(hosted);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("opens only the destination committed by the routing service", async () => {
     const { open, promise } = run(
-      { status: "ok", app: "calendar" },
+      { status: "ok", app: "calendar", paneChoice: true },
       { request: { message: "open calendar", openApp: "mail" }, shownApp: () => "mail" },
     );
     expect((await promise).disposition).toEqual({ kind: "switched", from: "mail", to: "calendar" });
@@ -194,7 +216,7 @@ describe("follow-up context", () => {
     ["write an email to Avery about the renewal", "crm", "mail"],
   ])("allows a clear switch: %s", async (message, app, expected) => {
     const { open, promise } = run(
-      { status: "ok", app: expected },
+      { status: "ok", app: expected, paneChoice: true },
       {
         request: { message, openApp: app },
         shownApp: () => app,
@@ -259,7 +281,7 @@ describe("previousTurnText", () => {
       })),
     );
     const { call, promise } = run(
-      { status: "ok", app: "social" },
+      { status: "ok", app: "social", paneChoice: true },
       {
         request: { message: "add post the social post there", openApp: "tasks", previousTurn },
         shownApp: () => "tasks",
