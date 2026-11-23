@@ -63,7 +63,7 @@ describe("workspace capability manifests", () => {
     expect(cache.peek(engineering)).toBe(second);
   });
 
-  it("retries an unauthenticated 401 once request headers are supplied", async () => {
+  it("retries an unauthenticated 401 with credentials and keeps each credential set's manifest apart", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockImplementationOnce(async () => new Response("Unauthorized", { status: 401 }))
@@ -77,6 +77,10 @@ describe("workspace capability manifests", () => {
     const loaded = await cache.load(installation, { Authorization: "Bearer token" });
     expect(loaded?.landing).toBe("/jobs");
     expect(fetch).toHaveBeenCalledTimes(2);
+    // The credentialed manifest is never served to a caller without those credentials.
+    expect(cache.peek(installation)).toBeUndefined();
+    expect(cache.peek(installation, { Authorization: "Bearer other" })).toBeUndefined();
+    expect(cache.peek(installation, { authorization: "Bearer token" })).toBe(loaded);
   });
 
   it("routes qualified Fleet matches and leaves ambiguous names and entity-only prompts alone", () => {
