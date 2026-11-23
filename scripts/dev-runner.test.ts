@@ -94,6 +94,33 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       }),
     );
 
+    it.effect("roots a desktop's Electron profile in its own home unless one is set", () =>
+      Effect.gen(function* () {
+        const input = {
+          serverOffset: 0,
+          webOffset: 0,
+          t3Home: "/tmp/t3code-dev-runner-profile",
+          browser: undefined,
+          autoBootstrapProjectFromCwd: undefined,
+          logWebSocketEvents: undefined,
+          host: undefined,
+          port: undefined,
+          devUrl: undefined,
+        } as const;
+        const desktop = yield* createDevRunnerEnv({ ...input, mode: "dev:desktop", baseEnv: {} });
+        const web = yield* createDevRunnerEnv({ ...input, mode: "dev", baseEnv: {} });
+        const explicit = yield* createDevRunnerEnv({
+          ...input,
+          mode: "dev:desktop",
+          baseEnv: { AGENT_NATIVE_PROFILE_ROOT: "/tmp/qa-profile" },
+        });
+
+        assert.equal(desktop.AGENT_NATIVE_PROFILE_ROOT, desktop.T3CODE_HOME);
+        assert.equal(web.AGENT_NATIVE_PROFILE_ROOT, undefined);
+        assert.equal(explicit.AGENT_NATIVE_PROFILE_ROOT, "/tmp/qa-profile");
+      }),
+    );
+
     it.effect("turns product analytics off unless the developer opts in", () =>
       Effect.gen(function* () {
         const input = {
