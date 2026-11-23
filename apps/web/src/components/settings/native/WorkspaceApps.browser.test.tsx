@@ -688,7 +688,7 @@ it("keeps a ready guest mounted without replaying loading on an away/back switch
   expect(reload).not.toHaveBeenCalled();
 });
 
-it("replays the loader on a main-frame cross-document navigation and ignores stale paints", async () => {
+it("keeps a painted page visible behind a progress bar across cross-document navigations and ignores stale paints", async () => {
   installBridge();
   const entry = entries[0]!;
   await using screen = await render(
@@ -699,7 +699,8 @@ it("replays the loader on a main-frame cross-document navigation and ignores sta
     await openWorkspaceApp(entry);
   });
   const guest = loadedGuest(screen.container, entry);
-  const status = () => appSurface(screen.container, entry).querySelector('[role="status"]');
+  const status = () => appSurface(screen.container, entry).querySelector('[role="progressbar"]');
+  const overlay = () => appSurface(screen.container, entry).querySelector('[role="status"]');
 
   // The first document paints and the loader clears.
   await act(async () => {
@@ -732,8 +733,8 @@ it("replays the loader on a main-frame cross-document navigation and ignores sta
         : Promise.resolve(true),
   });
 
-  // The app redirects to sign-in: a new main-frame document must replay the
-  // loader until it paints.
+  // The app redirects to sign-in: the painted page stays up with a thin progress
+  // bar, never the blocking loader, until the new document paints.
   await act(async () => {
     dispatchStartNavigation(guest, {
       url: "https://sign-in.example/",
@@ -742,6 +743,7 @@ it("replays the loader on a main-frame cross-document navigation and ignores sta
     });
   });
   expect(status()).not.toBeNull();
+  expect(overlay()).toBeNull();
 
   // The sign-in document reports DOM ready and starts a deferred probe.
   await act(async () => {
@@ -764,6 +766,7 @@ it("replays the loader on a main-frame cross-document navigation and ignores sta
     await Promise.resolve();
   });
   expect(status()).not.toBeNull();
+  expect(overlay()).toBeNull();
 
   // The final document paints and hides the loader.
   await act(async () => {
@@ -789,7 +792,8 @@ it("restores a painted document when an aborted cross-document navigation stops 
     await openWorkspaceApp(entry);
   });
   const guest = loadedGuest(screen.container, entry);
-  const status = () => appSurface(screen.container, entry).querySelector('[role="status"]');
+  const status = () => appSurface(screen.container, entry).querySelector('[role="progressbar"]');
+  const overlay = () => appSurface(screen.container, entry).querySelector('[role="status"]');
 
   // The first document paints and the loader clears.
   await act(async () => {
@@ -798,7 +802,7 @@ it("restores a painted document when an aborted cross-document navigation stops 
   await flushFirstPaint();
   expect(status()).toBeNull();
 
-  // A cross-document navigation replays the loader, then aborts (window.stop()
+  // A cross-document navigation shows the progress bar, then aborts (window.stop()
   // or a download) without committing, leaving the painted document on screen.
   await act(async () => {
     dispatchStartNavigation(guest, {
@@ -808,11 +812,13 @@ it("restores a painted document when an aborted cross-document navigation stops 
     });
   });
   expect(status()).not.toBeNull();
+  expect(overlay()).toBeNull();
   await act(async () => {
     dispatchFail(guest, true, -3);
   });
   expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
   expect(status()).not.toBeNull();
+  expect(overlay()).toBeNull();
 
   // The settled current document is probed again and restores the painted view.
   await act(async () => {
@@ -833,7 +839,8 @@ it("fences a late probe from a superseded aborted navigation", async () => {
     await openWorkspaceApp(entry);
   });
   const guest = loadedGuest(screen.container, entry);
-  const status = () => appSurface(screen.container, entry).querySelector('[role="status"]');
+  const status = () => appSurface(screen.container, entry).querySelector('[role="progressbar"]');
+  const overlay = () => appSurface(screen.container, entry).querySelector('[role="status"]');
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
@@ -863,6 +870,7 @@ it("fences a late probe from a superseded aborted navigation", async () => {
   await flushFirstPaint();
   expect(paints).toHaveLength(1);
   expect(status()).not.toBeNull();
+  expect(overlay()).toBeNull();
 
   // A superseding navigation fences that probe, so its late paint is ignored.
   await act(async () => {
@@ -878,6 +886,7 @@ it("fences a late probe from a superseded aborted navigation", async () => {
   });
   await flushFirstPaint();
   expect(status()).not.toBeNull();
+  expect(overlay()).toBeNull();
 
   // The superseding navigation settles and its own probe paints.
   await act(async () => {
