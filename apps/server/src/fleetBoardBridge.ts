@@ -59,6 +59,8 @@ const FLEET_BOARD_TOKEN_SECRET_NAME = "fleet-board-token";
 const FLEET_BOARD_REQUEST_TIMEOUT = Duration.seconds(10);
 const FLEET_BOARD_ACTIONS_PREFIX = "/_agent-native/actions";
 const FLEET_BOARD_ACTION_HEARTBEAT = "heartbeat-board-actor";
+const INVALID_STORED_BOARD_URL_MESSAGE =
+  "Stored Fleet Board URL is invalid. Reconnect with an HTTPS URL (or loopback HTTP for development) without URL credentials.";
 const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
 const FLEET_BOARD_ACTION_ACK_MENTIONS = "ack-mentions";
 const MAX_SEEN_EVENT_IDS = 1_000;
@@ -844,29 +846,30 @@ const make = Effect.gen(function* () {
 
   // Stored config and token are the source of truth: the CLI joins and leaves from another
   // process. Both are read together under the load lock, so a reader never mixes two boards.
-  const syncFromStorage = Effect.fn("FleetBoardBridge.syncFromStorage")(function* () {
-    return yield* storageLock(
-      Effect.gen(function* () {
-        const diskConfig = yield* loadConfigFromDisk();
-        if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
-        const storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
-        const current = yield* Ref.get(runtimeRef);
-        // Joining another board or leaving altogether both start the runtime over.
-        const switched = current.config?.boardUrl !== diskConfig?.boardUrl;
-        const bindings =
-          switched && diskConfig !== null ? yield* loadBindings(diskConfig.boardUrl) : null;
-        return yield* Ref.updateAndGet(runtimeRef, (prev) =>
-          switched
-            ? {
-                ...INITIAL_RUNTIME_STATE,
-                config: diskConfig,
-                token: storedToken,
-                boardThreadBindings: bindings ?? [],
-              }
-            : { ...prev, config: diskConfig, token: storedToken },
-        );
-      }),
+  const readStorageIntoRuntime = Effect.fn("FleetBoardBridge.readStorageIntoRuntime")(function* () {
+    const diskConfig = yield* loadConfigFromDisk();
+    if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
+    const storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
+    const current = yield* Ref.get(runtimeRef);
+    // Joining another board, rejoining as another actor, or leaving all start the runtime over.
+    const switched =
+      current.config?.boardUrl !== diskConfig?.boardUrl ||
+      current.config?.actorName !== diskConfig?.actorName;
+    const bindings =
+      switched && diskConfig !== null ? yield* loadBindings(diskConfig.boardUrl) : null;
+    return yield* Ref.updateAndGet(runtimeRef, (prev) =>
+      switched
+        ? {
+            ...INITIAL_RUNTIME_STATE,
+            config: diskConfig,
+            token: storedToken,
+            boardThreadBindings: bindings ?? [],
+          }
+        : { ...prev, config: diskConfig, token: storedToken },
     );
+  });
+  const syncFromStorage = Effect.fn("FleetBoardBridge.syncFromStorage")(function* () {
+    return yield* storageLock(readStorageIntoRuntime());
   });
 
   const connectionFrom = Effect.fn("FleetBoardBridge.connectionFrom")(function* (
@@ -877,8 +880,7 @@ const make = Effect.gen(function* () {
     if (normalizedBoardUrl === null) {
       return yield* new FleetBoardError({
         reason: "invalid_board_url",
-        message:
-          "Stored Fleet Board URL is invalid. Reconnect with an HTTPS URL (or loopback HTTP for development) without URL credentials.",
+        message: INVALID_STORED_BOARD_URL_MESSAGE,
       });
     }
     return {
@@ -943,6 +945,19 @@ const make = Effect.gen(function* () {
     return yield* validateActionPayload(parsed, operation, options);
   });
 
+  // The timeout covers the body as well as the headers, so a stalled peer can't hold connectionLock.
+  const sendWithTimeout = <A>(
+    request: HttpClientRequest.HttpClientRequest,
+    operation: string,
+    read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, FleetBoardError>,
+  ) =>
+    httpClient.execute(request).pipe(
+      Effect.mapError((cause) => mapHttpError(operation, cause)),
+      Effect.flatMap(read),
+      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
+      Effect.catchTags({ TimeoutError: (cause) => Effect.fail(mapHttpError(operation, cause)) }),
+    );
+
   const postAction = Effect.fn("FleetBoardBridge.postAction")(function* (
     boardUrl: string,
     token: string,
@@ -958,11 +973,9 @@ const make = Effect.gen(function* () {
       HttpClientRequest.bodyJsonUnsafe(body),
       HttpClientRequest.setHeader("Content-Type", "application/json"),
     );
-    const response = yield* httpClient.execute(request).pipe(
-      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
-      Effect.mapError((cause) => mapHttpError(operation, cause)),
+    return yield* sendWithTimeout(request, operation, (response) =>
+      parseValidatedJsonResponse(response, operation, options),
     );
-    return yield* parseValidatedJsonResponse(response, operation, options);
   });
 
   const postJson = Effect.fn("FleetBoardBridge.postJson")(function* (
@@ -979,11 +992,9 @@ const make = Effect.gen(function* () {
       HttpClientRequest.bodyJsonUnsafe(body),
       HttpClientRequest.setHeader("Content-Type", "application/json"),
     );
-    const response = yield* httpClient.execute(request).pipe(
-      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
-      Effect.mapError((cause) => mapHttpError(operation, cause)),
+    return yield* sendWithTimeout(request, operation, (response) =>
+      parseValidatedJsonResponse(response, operation),
     );
-    return yield* parseValidatedJsonResponse(response, operation);
   });
 
   const sendHeartbeatWith = Effect.fn("FleetBoardBridge.sendHeartbeatWith")(function* (
@@ -1036,7 +1047,11 @@ const make = Effect.gen(function* () {
   // Status reflects the stored connection, including joins and leaves the CLI made elsewhere.
   const getStatus = Effect.fn("FleetBoardBridge.getStatus")(function* () {
     const state = yield* syncFromStorage();
-    return toStatus(state, state.token !== null);
+    const status = toStatus(state, state.token !== null);
+    if (state.config !== null && normalizeFleetBoardUrl(state.config.boardUrl) === null) {
+      return { ...status, state: "error", lastError: INVALID_STORED_BOARD_URL_MESSAGE } as const;
+    }
+    return status;
   });
 
   const getTelemetry = Ref.get(runtimeRef).pipe(Effect.map(toTelemetry));
@@ -1140,8 +1155,9 @@ const make = Effect.gen(function* () {
 
   const disconnect = Effect.fn("FleetBoardBridge.disconnect")(function* () {
     // Announce offline on the board that is actually stored now, which the CLI may have changed.
-    const state = yield* syncFromStorage();
-    const beforeDisconnect = yield* storageLock(storageFingerprint());
+    const { state, beforeDisconnect } = yield* storageLock(
+      Effect.all({ state: readStorageIntoRuntime(), beforeDisconnect: storageFingerprint() }),
+    );
     const token = state.token;
     const wasConnected = state.config !== null || token !== null;
 
@@ -1162,8 +1178,10 @@ const make = Effect.gen(function* () {
         // A join the CLI made during the offline heartbeat is left in place.
         if ((yield* storageFingerprint()) !== beforeDisconnect) return false;
         // Config first: if its removal fails, the token is still there for it.
-        const exists = yield* fileSystem.exists(configPath).pipe(Effect.orElseSucceed(() => false));
-        if (exists) {
+        const savedConfigText = yield* fileSystem
+          .readFileString(configPath)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (savedConfigText !== null) {
           yield* fileSystem.remove(configPath).pipe(
             Effect.mapError(
               (cause) =>
@@ -1175,7 +1193,18 @@ const make = Effect.gen(function* () {
             ),
           );
         }
-        yield* removeToken();
+        // A failed token removal puts the config back, so disconnect is all or nothing.
+        yield* removeToken().pipe(
+          Effect.tapError(() =>
+            savedConfigText === null
+              ? Effect.void
+              : writeFileStringAtomically({ filePath: configPath, contents: savedConfigText }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                  Effect.ignore,
+                ),
+          ),
+        );
         yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
         return true;
       }),
@@ -1277,13 +1306,9 @@ const make = Effect.gen(function* () {
       HttpClientRequest.bearerToken(token),
       HttpClientRequest.setHeader("Accept", "application/json"),
     );
-    const response = yield* httpClient.execute(request).pipe(
-      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
-      Effect.mapError((cause) => mapHttpError("lease release", cause)),
+    yield* sendWithTimeout(request, "lease release", (response) =>
+      response.status === 204 ? Effect.void : parseValidatedJsonResponse(response, "lease release"),
     );
-    if (response.status !== 204) {
-      yield* parseValidatedJsonResponse(response, "lease release");
-    }
     return { released: true } as const;
   });
 

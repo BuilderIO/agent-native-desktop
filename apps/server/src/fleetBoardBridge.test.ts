@@ -1575,4 +1575,35 @@ describe("FleetBoardBridge", () => {
       }).pipe(Effect.provide(first.layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+  it.effect("reports a stored board URL that requests would reject as an error", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-legacy-http-" });
+      const server = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* bridge.connect({ boardUrl: "http://127.0.0.1:4900", token: "tok_legacy" });
+      }).pipe(Effect.provide(server.layer));
+      // A legacy config on plain HTTP to a remote host, with its legacy unpaired token.
+      const path = yield* Path.Path;
+      const configPath = path.join(tmpDir, "userdata", "fleet-board.json");
+      const rawConfig = JSON.parse(yield* fs.readFileString(configPath)) as Record<string, unknown>;
+      yield* fs.writeFileString(
+        configPath,
+        `${JSON.stringify({ ...rawConfig, boardUrl: "http://fleet.example.com" })}\n`,
+      );
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        yield* store.set("fleet-board-token", new TextEncoder().encode("tok_legacy"));
+      }).pipe(Effect.provide(server.secrets));
+      const reloaded = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        const status = yield* bridge.getStatus;
+        expect(status.state).toBe("error");
+        expect(status.lastError).toContain("invalid");
+        expect(reloaded.requests).toHaveLength(0);
+      }).pipe(Effect.provide(reloaded.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
