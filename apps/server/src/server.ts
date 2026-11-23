@@ -101,6 +101,7 @@ import * as TurnGrants from "./agentNativeApps/TurnGrants.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as FleetBoardBridge from "./fleetBoardBridge.ts";
+import * as FleetBoardSteerWorker from "./fleetBoardSteerWorker.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as DesktopNativeHost from "./agent-native/DesktopNativeHost.ts";
@@ -928,7 +929,6 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(PeerLinks.layer),
     ),
   ),
-  Layer.provide(FleetBoardBridge.layer),
   Layer.provide(
     SpeechService.layer.pipe(
       Layer.provide(layerServerSettings),
@@ -1387,10 +1387,12 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
+      FleetBoardSteerWorker.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
       HeapSnapshot.layer,
     );
 
     return layerServerApplication.pipe(
+      Layer.provide(FleetBoardBridge.layer),
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
