@@ -640,6 +640,20 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // A token saved before pairing is re-saved with the board on disk the first time it is read,
+  // so the unverified window closes after one read.
+  const pairLegacyToken = Effect.fn("FleetBoardBridge.pairLegacyToken")(function* (
+    boardUrl: string,
+  ) {
+    const raw = yield* secretStore
+      .get(FLEET_BOARD_TOKEN_SECRET_NAME)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(raw)) return;
+    const stored = textDecoder.decode(raw.value);
+    if (stored.startsWith(PAIRED_TOKEN_PREFIX) || stored.trim().length === 0) return;
+    yield* writeToken(stored.trim(), boardUrl).pipe(Effect.ignore);
+  });
+
   const removeToken = Effect.fn("FleetBoardBridge.removeToken")(function* () {
     yield* secretStore.remove(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
       Effect.mapError(
@@ -748,9 +762,25 @@ const make = Effect.gen(function* () {
   const requireConnection = Effect.fn("FleetBoardBridge.requireConnection")(function* () {
     // Stored config and token are the source of truth: the CLI joins and leaves from another
     // process. Both are read together under the load lock, so a request never mixes two boards.
-    const state = yield* loadLock.withPermit(
+    const state = yield* syncFromStorage();
+    const token = state.token;
+    if (state.config === null || token === null) {
+      return yield* new FleetBoardError({
+        reason: "not_connected",
+        message:
+          "Not connected to a Fleet Board. Run `t3 board join <url>` or connect in Settings.",
+      });
+    }
+    return yield* connectionFrom(state.config, token);
+  });
+
+  // Stored config and token are the source of truth: the CLI joins and leaves from another
+  // process. Both are read together under the load lock, so a reader never mixes two boards.
+  const syncFromStorage = Effect.fn("FleetBoardBridge.syncFromStorage")(function* () {
+    return yield* loadLock.withPermit(
       Effect.gen(function* () {
         const diskConfig = yield* loadConfigFromDisk();
+        if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
         const storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
         const current = yield* Ref.get(runtimeRef);
         const switched = diskConfig !== null && current.config?.boardUrl !== diskConfig.boardUrl;
@@ -767,15 +797,13 @@ const make = Effect.gen(function* () {
         );
       }),
     );
-    const token = state.token;
-    if (state.config === null || token === null) {
-      return yield* new FleetBoardError({
-        reason: "not_connected",
-        message:
-          "Not connected to a Fleet Board. Run `t3 board join <url>` or connect in Settings.",
-      });
-    }
-    const normalizedBoardUrl = normalizeFleetBoardUrl(state.config.boardUrl);
+  });
+
+  const connectionFrom = Effect.fn("FleetBoardBridge.connectionFrom")(function* (
+    config: FleetBoardConnectionConfig,
+    token: string,
+  ) {
+    const normalizedBoardUrl = normalizeFleetBoardUrl(config.boardUrl);
     if (normalizedBoardUrl === null) {
       return yield* new FleetBoardError({
         reason: "invalid_board_url",
@@ -785,9 +813,9 @@ const make = Effect.gen(function* () {
     }
     return {
       config:
-        normalizedBoardUrl === state.config.boardUrl
-          ? state.config
-          : { ...state.config, boardUrl: normalizedBoardUrl },
+        normalizedBoardUrl === config.boardUrl
+          ? config
+          : { ...config, boardUrl: normalizedBoardUrl },
       token,
     } as const;
   });
@@ -935,10 +963,10 @@ const make = Effect.gen(function* () {
     return heartbeat;
   });
 
+  // Status reflects the stored connection, including joins and leaves the CLI made elsewhere.
   const getStatus = Effect.fn("FleetBoardBridge.getStatus")(function* () {
-    const state = yield* ensureLoaded();
-    const token = yield* readToken(state.config?.boardUrl ?? null);
-    return toStatus(state, token !== null);
+    const state = yield* syncFromStorage();
+    return toStatus(state, state.token !== null);
   });
 
   const getTelemetry = Ref.get(runtimeRef).pipe(Effect.map(toTelemetry));
@@ -1358,6 +1386,8 @@ const make = Effect.gen(function* () {
             }
 
             yield* Ref.update(runtimeRef, (prev) => {
+              // A board switch during delivery leaves the new board's state untouched.
+              if (prev.config?.boardUrl !== current.config?.boardUrl) return prev;
               const nextDelivered = new Set(prev.deliveredEventIds);
               nextDelivered.add(steer.event.id);
               return {
@@ -1370,16 +1400,21 @@ const make = Effect.gen(function* () {
             });
           }
 
+          // Acknowledge on the board these steers came from, and only while it is still connected;
+          // otherwise they stay unread there and the board offers them again.
           const afterDrain = yield* Ref.get(runtimeRef);
-          if (options.acknowledge && afterDrain.deliveredEventIds.length > 0) {
-            const connection = yield* requireConnection().pipe(Effect.orElseSucceed(() => null));
-            if (connection !== null) {
-              yield* acknowledgeDeliveredEventIds(
-                connection.config,
-                connection.token,
-                afterDrain.deliveredEventIds,
-              );
-            }
+          if (
+            options.acknowledge &&
+            afterDrain.deliveredEventIds.length > 0 &&
+            current.config !== null &&
+            current.token !== null &&
+            afterDrain.config?.boardUrl === current.config.boardUrl
+          ) {
+            yield* acknowledgeDeliveredEventIds(
+              current.config,
+              current.token,
+              afterDrain.deliveredEventIds,
+            );
           }
 
           const pendingCount = (yield* Ref.get(runtimeRef)).steerQueue.length;
@@ -1497,7 +1532,7 @@ const make = Effect.gen(function* () {
     const { acknowledgedIds, ackError } = yield* acknowledgeDeliveredEventIds(
       config,
       token,
-      stateAfterDrain.deliveredEventIds,
+      stateAfterDrain.config?.boardUrl === config.boardUrl ? stateAfterDrain.deliveredEventIds : [],
     );
 
     const telemetry = {

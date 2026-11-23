@@ -1494,4 +1494,24 @@ describe("FleetBoardBridge", () => {
       }).pipe(Effect.provide(server.layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("reports a board the CLI joined from another process", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-cli-join-" });
+      const server = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      const cli = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* bridge.connect({ boardUrl: "http://127.0.0.1:4600", token: "tok_first" });
+        yield* Effect.gen(function* () {
+          const other = yield* FleetBoardBridge.FleetBoardBridge;
+          yield* other.connect({ boardUrl: "http://127.0.0.1:4601", token: "tok_second" });
+        }).pipe(Effect.provide(cli.layer));
+        const status = yield* bridge.getStatus;
+        expect(status.boardUrl).toBe("http://127.0.0.1:4601");
+        expect(status.hasToken).toBe(true);
+      }).pipe(Effect.provide(server.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
