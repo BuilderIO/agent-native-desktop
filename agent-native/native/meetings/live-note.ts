@@ -32,6 +32,8 @@ export type LiveMeetingSegment = {
   clientRecordingId?: string;
   chunkSeq?: number;
   interim?: true;
+  /** The on-device preview's still-revisable words, shown dimmed after `content`. */
+  tentative?: string;
 };
 
 export type LiveMeetingNote = {

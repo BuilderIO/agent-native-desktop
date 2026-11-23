@@ -9,6 +9,7 @@ import {
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
+import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
 import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-levels.ts";
 
@@ -55,6 +56,8 @@ export function createMeetingFlow(options: {
   onRemoteStop?: (recordingId: string) => void;
   onUploadWarning?: (warning: boolean, error?: unknown) => void;
   onTranscript?: (event: MeetingTranscriptEvent) => void;
+  /** Streams live preview to on-device recognition; tracks without it use cloud preview. */
+  openLocalSpeech?: OpenLocalSpeech;
   onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
   onRecoveryNeeded?: () => void;
   /** One line per lifecycle decision, so a vanished widget always says why. */
@@ -281,6 +284,7 @@ export function createMeetingFlow(options: {
           },
           ...(options.onUploadWarning ? { onUploadWarning: options.onUploadWarning } : {}),
           ...(options.onTranscript ? { onTranscript: options.onTranscript } : {}),
+          ...(options.openLocalSpeech ? { openLocalSpeech: options.openLocalSpeech } : {}),
         },
       );
       owner = run;
