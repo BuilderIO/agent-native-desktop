@@ -681,6 +681,7 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotations: composerPreviewAnnotations,
           threadContexts: composerThreadContexts,
           environmentContexts: composerEnvironmentContexts,
+          appViewContexts: composerAppViewContexts,
           replyTo,
         },
         setThreadError,

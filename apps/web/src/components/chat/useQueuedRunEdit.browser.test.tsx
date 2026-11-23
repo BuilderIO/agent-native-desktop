@@ -2,6 +2,7 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   EnvironmentId,
   ChatAttachmentId,
+  ComposerContextId,
   MessageId,
   RunId,
   ThreadId,
@@ -388,6 +389,36 @@ describe("useQueuedRunEdit", () => {
       expect.objectContaining({
         input: expect.objectContaining({
           edit: expect.objectContaining({ context: { version: 1, records: [kept] } }),
+        }),
+      }),
+    );
+  });
+
+  it("saves a dragged-in app item with the edit and drops one whose chip was removed", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const appView = (id: string) => ({
+      version: 1 as const,
+      contextId: ComposerContextId.make(id),
+      kind: "app-view",
+      label: "Mail",
+      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home?thread=t1" },
+    });
+    const dropped = appView("dropped-item");
+    const deleted = appView("deleted-item");
+    await requireHook(hook).saveEdit(
+      {
+        ...savedContent("about [Mail](t3-context://app-view/dropped-item)"),
+        appViewContexts: [dropped, deleted],
+      },
+      () => {},
+    );
+    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          edit: expect.objectContaining({ context: { version: 1, records: [dropped] } }),
         }),
       }),
     );
