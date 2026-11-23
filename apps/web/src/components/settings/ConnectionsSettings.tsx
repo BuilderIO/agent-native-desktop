@@ -45,6 +45,7 @@ import { searchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { FleetBoardSettings } from "./FleetBoardSettings";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
@@ -1741,6 +1742,13 @@ function ConnectionsSettingsContent({
           environmentId={environment.environmentId}
           environmentLabel={peerLinkHosts.length > 1 ? environment.label : null}
           isSearchTarget={index === 0}
+        />
+      ))}
+      {loadBalancingEnvironments.map((environment) => (
+        <FleetBoardSettings
+          key={environment.environmentId}
+          environmentId={environment.environmentId}
+          environmentLabel={loadBalancingEnvironments.length > 1 ? environment.label : null}
         />
       ))}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />

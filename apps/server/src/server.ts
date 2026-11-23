@@ -100,6 +100,7 @@ import * as AgentNativeApps from "./agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "./agentNativeApps/TurnGrants.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as FleetBoardBridge from "./fleetBoardBridge.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as DesktopNativeHost from "./agent-native/DesktopNativeHost.ts";
@@ -927,6 +928,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(PeerLinks.layer),
     ),
   ),
+  Layer.provide(FleetBoardBridge.layer),
   Layer.provide(
     SpeechService.layer.pipe(
       Layer.provide(layerServerSettings),
