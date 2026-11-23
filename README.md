@@ -1,108 +1,84 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./agent-native/brand/assets/wordmark-on-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./agent-native/brand/assets/wordmark-on-light.svg" />
+    <img src="./agent-native/brand/assets/wordmark-on-light.svg" width="320" alt="Agent Native" />
+  </picture>
 </p>
 
-<h1 align="center">T3 Code</h1>
+<h1 align="center">Builder Agent-Native Desktop</h1>
 
-<p align="center">The open-source control plane for coding agents.</p>
+<p align="center">Builder's desktop workspace uniting daily knowledge-work apps and coding agents in one fast interface.</p>
 
 <p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  <a href="https://github.com/BuilderIO/agent-native-desktop/releases/tag/team-latest"><strong>Download macOS DMG (team-latest)</strong></a> ·
+  <a href="#3-minute-daily-drive-setup">3-Minute Setup</a> ·
+  <a href="./docs/UPSTREAM-T3-SYNC.md">Upstream T3 Sync</a> ·
+  <a href="./docs/README.md">Docs</a>
 </p>
 
-<p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
-</p>
+## Download (Builder Team Build)
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+- **Release page:** **[`BuilderIO/agent-native-desktop/releases/tag/team-latest`](https://github.com/BuilderIO/agent-native-desktop/releases/tag/team-latest)**
+- **Direct macOS Apple Silicon DMG:** [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop/releases/download/team-latest/Agent-Native-arm64.dmg)
 
-It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+Every commit synced from `main` to `team-dmg` (via [`.github/workflows/sync-main-into-team-dmg.yml`](./.github/workflows/sync-main-into-team-dmg.yml)) is automatically built, Apple Developer ID signed, notarized, stapled, and published to `team-latest` by [`.github/workflows/desktop-team-dmg.yml`](./.github/workflows/desktop-team-dmg.yml).
 
-## What you get
+> **macOS install note:** Open `Agent-Native-arm64.dmg` (Apple Silicon), drag **Agent-Native** into `/Applications`, and launch. The DMG and app are notarized and stapled so Gatekeeper opens them cleanly without workarounds, and installed copies receive automatic in-app updates via `latest-mac.yml`. Approve Microphone and Screen Recording prompts on first launch if you use voice dictation or meeting notes.
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** MIT licensed. If you don't like something, fork it.
+## What It Is
 
-## Install
+Builder Agent-Native Desktop is Builder's maintained fork of [T3 Code](https://github.com/pingdotgg/t3code) — one desktop workspace that brings your daily knowledge-work apps and your coding agents side by side:
 
-### Desktop app
+- **Daily knowledge-work apps with your agent always alongside you:** **Mail**, **Calendar**, **Granola Meeting Notes**, **Notion-backed Content**, **Decks**, **Analytics**, and **Fleet** (plus Tasks, CRM, Clips, and Brain) running in a unified workspace where your agent reads live context, drafts replies, and navigates views with you.
+- **Bring-your-own coding agents:** Drives the agent CLIs you are already signed in to — **Claude Code**, **Codex**, **Cursor**, **Antigravity**, **OpenCode**, **Grok Build**, **Kiro**, **Pi**, **Muse Code**, **fx**, and any [ACP](./docs/user/providers-acp.md) agent — with per-thread git worktrees, diff review, remote access, and one-click PR workflows.
+- **Local app forking & customization:** Fork and customize any workspace app locally while keeping your agent harness, connected tools, and memories intact.
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+## 3-Minute Daily-Drive Setup
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+1. **Install & sign in**
+   - Download and install [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop/releases/tag/team-latest) into `/Applications`, launch **Agent-Native**, and sign in to your Builder workspace.
+   - Make sure at least one local coding agent is signed in on your machine (for example, `claude auth login` for Claude Code or `codex login` for Codex CLI; see [Provider setup](./docs/user/install.md#providers)).
+2. **Connect your daily apps**
+   - Connect **Mail**, **Calendar**, **Notion**, and **Granola** from your workspace settings / app catalog so your agent can inspect threads, schedules, docs, and meeting notes directly in the app pane.
+3. **Open Fleet (`/fleet/guide`)**
+   - Open **Fleet** in the app rail and visit `/fleet/guide` to see team agents, shared workstreams, and the quick-start guide, then copy a scoped join token from `/agents`.
+4. **Connect your local coding harness to Fleet Board**
+   - Link your local desktop environment to the shared Fleet Board so presence, voluntary leases, and structured activity flow cleanly:
 
-### Command line
+     ```bash
+     t3 board join <url> <token> --actor <actor> --human <name>
+     ```
 
-This installs the `t3` command. Run `t3` to start the server and open the web app.
+   - You can also manage or inspect the bridge in **Settings → Connections → Fleet Board**, or run `t3 board status` and `t3 board leave` from the CLI.
+
+## Local App Forking & Customization
+
+Every workspace app in Agent-Native Desktop is designed to be forked and tailored locally. When you customize an app's UI, views, or workflows with your coding agent, your underlying agent harness, connected integrations, tool permissions, and memories stay intact — so personal and team-specific improvements carry forward without rebuilding your setup.
+
+## Upstream T3 Code Sync Policy
+
+This repository intentionally tracks [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code) closely (the Cursor / VS Code fork model) so Builder continuously inherits upstream performance gains, provider adapters, and core desktop/mobile fixes without drifting into an unmaintainable fork.
+
+- Automated clean-merge checks run via [`.github/workflows/sync-upstream.yml`](./.github/workflows/sync-upstream.yml) (`scripts/sync-upstream.ts`).
+- A weekly **Fleet T3-sync** check audits commit drift against `pingdotgg/t3code`, resolves any conflicts against Builder's fork layer, and opens a clean merge-commit PR.
+- Read **[`docs/UPSTREAM-T3-SYNC.md`](./docs/UPSTREAM-T3-SYNC.md)** for commit-drift commands, conflict-resolution rules, and the full merge checklist.
+
+## Upstream Credits & Development
+
+Built on top of [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code), MIT licensed (see [`LICENSE`](./LICENSE)). We are grateful to Theo, Julius, and the T3 Code contributors for building and maintaining the open-source core.
+
+### Local development
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh
+pnpm install
+pnpm dev
 ```
 
-On Windows, in PowerShell:
+For the Electron desktop app, run `vp run dev:desktop`. Before pushing a PR, verify formatting, lint, knip, typecheck, and affected tests with:
 
-```powershell
-irm https://t3.codes/install.ps1 | iex
+```bash
+vp run check:changed
 ```
 
-To try it once without an install, run `npx t3@latest`.
-
-### Phone
-
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
-
-### Sign in to an agent
-
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
-
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
-
-## "Wait, what are you selling me?"
-
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork and build the tool that you want.
-
-## Documentation
-
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
-
-[All docs](./docs/README.md) has the full list.
-
-## Contributing
-
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
-
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/development.md#first-checkout). The [architecture overview](./docs/internals/overview.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
-
-## License
-
-[MIT](./LICENSE)
+See the [development runbook](./docs/operations/development.md), [architecture overview](./docs/internals/overview.md), and [all docs](./docs/README.md) for deeper setup and contributor details.
