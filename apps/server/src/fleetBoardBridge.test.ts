@@ -1184,6 +1184,11 @@ describe("FleetBoardBridge", () => {
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBe(threadB);
           yield* bridge.connect({ boardUrl: "http://127.0.0.1:4200", token: "tok_other_board" });
           expect(yield* bridge.resolveBoundLocalThreadId("99")).toBeNull();
+          // After a switch every request pairs the new board's URL with the new board's token.
+          yield* bridge.sendHeartbeat();
+          const heartbeat = restarted.requests.at(-1)!;
+          expect(heartbeat.url.startsWith("http://127.0.0.1:4200")).toBe(true);
+          expect(heartbeat.authHeader).toBe("Bearer tok_other_board");
           // Publishing on the other board keeps the first board's saved bindings, and switching back restores them.
           yield* bridge.publishActivity({
             kind: "test_result",

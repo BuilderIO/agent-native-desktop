@@ -240,6 +240,8 @@ export interface FleetBoardPollMentionsResult {
 
 interface BridgeRuntimeState {
   readonly config: FleetBoardConnectionConfig | null;
+  /** The token for `config`, held with it so a request never pairs one board's URL with another's token. */
+  readonly token: string | null;
   readonly lastHeartbeatAt: DateTime.Utc | null;
   readonly lastMentionPollAt: DateTime.Utc | null;
   readonly lastError: string | null;
@@ -258,6 +260,7 @@ interface BridgeRuntimeState {
 
 const INITIAL_RUNTIME_STATE: BridgeRuntimeState = {
   config: null,
+  token: null,
   lastHeartbeatAt: null,
   lastMentionPollAt: null,
   lastError: null,
@@ -593,6 +596,7 @@ const make = Effect.gen(function* () {
   const drainSemaphore = yield* Semaphore.make(1);
   // A poll reads one board's mentions and acks them on that board, so a board switch waits for it.
   const connectionLock = yield* Semaphore.make(1);
+  const loadLock = yield* Semaphore.make(1);
 
   const readToken = Effect.fn("FleetBoardBridge.readToken")(function* () {
     const raw = yield* secretStore.get(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
@@ -707,20 +711,31 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Disk config and token are read together, never between a connect's two writes.
   const ensureLoaded = Effect.fn("FleetBoardBridge.ensureLoaded")(function* () {
     const current = yield* Ref.get(runtimeRef);
     if (current.config !== null) return current;
-    const diskConfig = yield* loadConfigFromDisk();
-    if (diskConfig === null) return current;
-    const bindings = yield* loadBindings(diskConfig.boardUrl);
-    return yield* Ref.updateAndGet(runtimeRef, (prev) =>
-      prev.config === null ? { ...prev, config: diskConfig, boardThreadBindings: bindings } : prev,
+    return yield* loadLock.withPermit(
+      Effect.gen(function* () {
+        const latest = yield* Ref.get(runtimeRef);
+        if (latest.config !== null) return latest;
+        const diskConfig = yield* loadConfigFromDisk();
+        if (diskConfig === null) return latest;
+        const bindings = yield* loadBindings(diskConfig.boardUrl);
+        const token = yield* readToken();
+        return yield* Ref.updateAndGet(runtimeRef, (prev) =>
+          prev.config === null
+            ? { ...prev, config: diskConfig, token, boardThreadBindings: bindings }
+            : prev,
+        );
+      }),
     );
   });
 
   const requireConnection = Effect.fn("FleetBoardBridge.requireConnection")(function* () {
+    // Config and token come from one snapshot, so a concurrent board switch can't mix them.
     const state = yield* ensureLoaded();
-    const token = yield* readToken();
+    const token = state.token;
     if (state.config === null || token === null) {
       return yield* new FleetBoardError({
         reason: "not_connected",
@@ -958,20 +973,24 @@ const make = Effect.gen(function* () {
 
     // Probe and validate the mounted heartbeat action before persisting credentials or reporting connected.
     yield* sendHeartbeatWith(nextConfig, token, { status: "idle" });
-    yield* writeToken(token);
-    yield* saveConfigToDisk(nextConfig);
-
     // Event ids, pending steers and thread bindings belong to one board; another board may reuse its ids.
     const sameBoard = existing.config?.boardUrl === boardUrl;
     const savedBindings = sameBoard ? null : yield* loadBindings(boardUrl);
-    const updated = yield* Ref.updateAndGet(runtimeRef, (prev) => ({
-      ...(sameBoard
-        ? prev
-        : { ...INITIAL_RUNTIME_STATE, boardThreadBindings: savedBindings ?? [] }),
-      config: nextConfig,
-      lastHeartbeatAt: now,
-      lastError: null,
-    }));
+    const updated = yield* loadLock.withPermit(
+      Effect.gen(function* () {
+        yield* writeToken(token);
+        yield* saveConfigToDisk(nextConfig);
+        return yield* Ref.updateAndGet(runtimeRef, (prev) => ({
+          ...(sameBoard
+            ? prev
+            : { ...INITIAL_RUNTIME_STATE, boardThreadBindings: savedBindings ?? [] }),
+          config: nextConfig,
+          token,
+          lastHeartbeatAt: now,
+          lastError: null,
+        }));
+      }),
+    );
 
     return toStatus(updated, true);
   }, connectionLock.withPermit);
