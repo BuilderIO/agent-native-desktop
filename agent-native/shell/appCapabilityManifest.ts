@@ -143,18 +143,30 @@ export function createAppManifestCache(fetchManifest: typeof fetch = (...args) =
     string,
     {
       expires: number;
+      authenticated: boolean;
       value?: AppCapabilityManifest;
       pending?: Promise<AppCapabilityManifest | undefined>;
+      pendingAuthenticated?: boolean;
     }
   >();
   return {
     peek: (installation: AppManifestInstallation) =>
       cache.get(installationKey(installation))?.value,
-    load(installation: AppManifestInstallation): Promise<AppCapabilityManifest | undefined> {
+    load(
+      installation: AppManifestInstallation,
+      headers?: Readonly<Record<string, string>>,
+    ): Promise<AppCapabilityManifest | undefined> {
       const key = installationKey(installation);
+      const authenticated = headers !== undefined && Object.keys(headers).length > 0;
       const current = cache.get(key);
-      if (current?.pending) return current.pending;
-      if (current && current.expires > performance.now()) return Promise.resolve(current.value);
+      if (current?.pending && (!authenticated || current.pendingAuthenticated))
+        return current.pending;
+      if (
+        current &&
+        current.expires > performance.now() &&
+        (current.value !== undefined || !authenticated || current.authenticated)
+      )
+        return Promise.resolve(current.value);
       const pending = (async () => {
         let value = current?.value;
         try {
@@ -163,6 +175,7 @@ export function createAppManifestCache(fetchManifest: typeof fetch = (...args) =
           endpoint.search = "";
           endpoint.hash = "";
           const response = await fetchManifest(endpoint, {
+            ...(authenticated ? { headers } : {}),
             signal: AbortSignal.timeout(1200),
             redirect: "error",
           });
@@ -171,10 +184,20 @@ export function createAppManifestCache(fetchManifest: typeof fetch = (...args) =
           // Apps without a manifest still work with the connected tool listing.
         }
         if (cache.size >= 1000) cache.delete(cache.keys().next().value!);
-        cache.set(key, { expires: performance.now() + 300_000, ...(value ? { value } : {}) });
+        cache.set(key, {
+          expires: performance.now() + 300_000,
+          authenticated: authenticated || (current?.authenticated ?? false),
+          ...(value ? { value } : {}),
+        });
         return value;
       })();
-      cache.set(key, { expires: 0, ...(current?.value ? { value: current.value } : {}), pending });
+      cache.set(key, {
+        expires: 0,
+        authenticated: current?.authenticated ?? false,
+        ...(current?.value ? { value: current.value } : {}),
+        pending,
+        pendingAuthenticated: authenticated,
+      });
       return pending;
     },
   };
