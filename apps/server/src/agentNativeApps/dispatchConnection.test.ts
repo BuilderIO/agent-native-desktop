@@ -334,51 +334,64 @@ it.effect(
 );
 
 it.effect(
-  "resolves connected apps by shell key or unique app id, keeps Dispatch out of find, and authenticates manifest reads",
+  "resolves connected apps by shell key or unique app id across workspaces, keeps Dispatch out of find, and authenticates manifest reads",
   () =>
     Effect.gen(function* () {
       secrets.clear();
-      const origin = "https://agent-workspace.builder.io";
-      const workspaceId = connectedWorkspaceId(origin);
-      const fleet = `${workspaceId}:fleet`;
+      const originA = "https://workspace-a.example";
+      const originB = "https://workspace-b.example";
+      const workspaceA = connectedWorkspaceId(originA);
+      const workspaceB = connectedWorkspaceId(originB);
+      const notebook = `${workspaceA}:notebook`;
+      const inventory = `${workspaceB}:inventory`;
       const apps = yield* AgentNativeApps.AgentNativeApps;
       yield* apps.setCatalog({
         apps: [{ path: "/mail-2", name: "Mail" }],
         workspaces: [
           {
-            origin,
-            workspaceId,
-            displayName: "agent-workspace.builder.io",
-            apps: [{ path: "/fleet", name: "Fleet Board" }],
+            origin: originA,
+            workspaceId: workspaceA,
+            displayName: "workspace-a.example",
+            apps: [{ path: "/notebook", name: "Field Notebook" }],
+          },
+          {
+            origin: originB,
+            workspaceId: workspaceB,
+            displayName: "Warehouse Ops",
+            apps: [{ path: "/inventory", name: "Stock Inventory" }],
           },
         ],
       });
       expect(apps.find("dispatch")).toBeUndefined();
-      expect(apps.find(`${workspaceId}:dispatch`)).toBeUndefined();
+      expect(apps.find(`${workspaceA}:dispatch`)).toBeUndefined();
+      expect(apps.find(`${workspaceB}:dispatch`)).toBeUndefined();
       expect(apps.findPane("dispatch")?.url).toBe("https://labs.agent-native.com/dispatch");
-      expect(apps.findPane(`${workspaceId}:dispatch`)?.url).toBe(`${origin}/dispatch`);
-      expect(apps.find("fleet")?.app).toBe(fleet);
-      expect(apps.find(JSON.stringify([workspaceId, "fleet"]))?.app).toBe(fleet);
+      expect(apps.findPane(`${workspaceA}:dispatch`)?.url).toBe(`${originA}/dispatch`);
+      expect(apps.findPane(`${workspaceB}:dispatch`)?.url).toBe(`${originB}/dispatch`);
+      expect(apps.find("notebook")?.app).toBe(notebook);
+      expect(apps.find(JSON.stringify([workspaceA, "notebook"]))?.app).toBe(notebook);
+      expect(apps.find("inventory")?.app).toBe(inventory);
+      expect(apps.find(JSON.stringify([workspaceB, "inventory"]))?.app).toBe(inventory);
       expect(apps.find(JSON.stringify(["beta", "mail"]))?.app).toBe("mail");
       using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const url = String(input);
         const auth = new Headers(init?.headers).get("authorization");
-        if (url === `${origin}/fleet/_agent-native/manifest.json`) {
+        if (url === `${originB}/inventory/_agent-native/manifest.json`) {
           if (auth !== "Bearer test") return new Response("Unauthorized", { status: 401 });
           return json({
-            id: "fleet",
-            displayName: "Fleet Board",
-            guide: "Inspect fleet runners and board jobs.",
-            screens: { board: { path: "/board" } },
+            id: "inventory",
+            displayName: "Stock Inventory",
+            guide: "Track warehouse stock levels and restock orders.",
+            screens: { stock: { path: "/stock" } },
           });
         }
         return new Response("Not found", { status: 404 });
       });
       // An unauthenticated manifest probe before connection must not cache out the authenticated read.
-      expect(yield* apps.manifest(apps.find(fleet)!)).toBeUndefined();
-      connect(apps.find(fleet)!);
+      expect(yield* apps.manifest(apps.find(inventory)!)).toBeUndefined();
+      connect(apps.find(inventory)!);
       expect(yield* apps.runtimeContext("thread")).toContain(
-        `${fleet}: Inspect fleet runners and board jobs.`,
+        `${inventory}: Track warehouse stock levels and restock orders.`,
       );
     }).pipe(Effect.provide(testLayer)),
 );

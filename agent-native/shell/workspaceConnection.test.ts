@@ -25,13 +25,13 @@ it("normalizes the URL, probes its card and preserves the origin for the initial
     expect(probe).toHaveBeenCalledTimes(1);
     probe.mockResolvedValueOnce({
       name: "Dispatch",
-      url: "https://agent-workspace.builder.io/dispatch/_agent-native/a2a",
+      url: "https://workspace-a.example/dispatch/_agent-native/a2a",
       capabilities: { connect: true },
     });
-    const builder = await discoverWorkspace("https://agent-workspace.builder.io");
-    expect(builder).toMatchObject({
-      origin: "https://agent-workspace.builder.io",
-      displayName: "agent-workspace.builder.io",
+    const genericCard = await discoverWorkspace("https://workspace-a.example");
+    expect(genericCard).toMatchObject({
+      origin: "https://workspace-a.example",
+      displayName: "workspace-a.example",
       apps: [{ appId: "dispatch", displayName: "Dispatch", startPath: "/dispatch" }],
     });
   } finally {

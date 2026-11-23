@@ -68,20 +68,21 @@ describe("resolveAppViewChipTarget", () => {
   });
 
   it("finds a connected workspace app by its qualified rpc appId", () => {
-    const fleet = {
+    const notebook = {
       ...app,
-      workspaceId: "ws-builder",
-      appId: "fleet",
-      displayName: "Fleet",
-      url: "https://agent-workspace.builder.io/fleet",
+      workspaceId: "ws-0123456789abcdef",
+      appId: "notebook",
+      displayName: "Notebook",
+      url: "https://workspace-a.example/notebook",
     };
-    const url = "https://agent-workspace.builder.io/fleet/runners";
+    const url = "https://workspace-a.example/notebook/notes/1";
     expect(
-      resolveAppViewChipTarget({ payload: { appId: "ws-builder:fleet", url } }, "Fleet", [
-        ...entries,
-        fleet,
-      ]),
-    ).toEqual({ entry: fleet, url });
+      resolveAppViewChipTarget(
+        { payload: { appId: "ws-0123456789abcdef:notebook", url } },
+        "Notebook",
+        [...entries, notebook],
+      ),
+    ).toEqual({ entry: notebook, url });
   });
 
   it("returns null for an app that is not in this build's catalog", () => {
