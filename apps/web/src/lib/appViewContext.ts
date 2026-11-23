@@ -40,6 +40,17 @@ const APP_VIEW_HREF_PATTERN = new RegExp(
 
 const deliveredPaneStates = new Map<string, string>();
 
+/** True for an item the user dragged in, which names its own app and page. */
+export function isDroppedAppView(record: unknown): boolean {
+  if (typeof record !== "object" || record === null || !("payload" in record)) return false;
+  const payload = (record as { readonly payload: unknown }).payload;
+  return (
+    typeof payload === "object" &&
+    payload !== null &&
+    (payload as Record<string, unknown>).note === DROPPED_APP_VIEW_NOTE
+  );
+}
+
 export interface AppViewContext {
   readonly record: UnknownContextRecord;
   /** The inline link that makes the record part of the message the agent receives. */

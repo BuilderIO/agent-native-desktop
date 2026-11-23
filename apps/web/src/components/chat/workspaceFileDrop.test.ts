@@ -107,7 +107,7 @@ describe("makeWorkspaceFileDropHandlers", () => {
     expect(addFiles).not.toHaveBeenCalled();
   });
 
-  it("does not prevent default on drop when onUriDrop declines a non-app URL", () => {
+  it("still cancels the browser's navigation when onUriDrop declines a non-app URL", () => {
     const handlers = makeWorkspaceFileDropHandlers({
       setDragActive: vi.fn(),
       addFiles: vi.fn(),
@@ -119,6 +119,6 @@ describe("makeWorkspaceFileDropHandlers", () => {
       data: { "text/uri-list": "https://example.com/unrelated" },
     });
     handlers.onDrop(drop);
-    expect(drop.preventDefault).not.toHaveBeenCalled();
+    expect(drop.preventDefault).toHaveBeenCalled();
   });
 });

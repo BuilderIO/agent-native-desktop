@@ -103,9 +103,9 @@ export function makeWorkspaceFileDropHandlers(host: WorkspaceFileDropHost) {
       if (isUriDrag(event, host)) {
         const uriList = event.dataTransfer.getData?.("text/uri-list") ?? "";
         const plainText = event.dataTransfer.getData?.("text/plain") ?? "";
-        if (host.onUriDrop?.(uriList, plainText)) {
-          event.preventDefault();
-        }
+        // Drag-over accepted this drop, so the browser must not navigate to an unrecognized URL either.
+        event.preventDefault();
+        host.onUriDrop?.(uriList, plainText);
       }
     },
   };

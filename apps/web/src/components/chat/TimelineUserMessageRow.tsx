@@ -4,6 +4,7 @@ import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-actio
 import { useWorkspaceAppEntries, workspaceRpcAppId } from "@agent-native/shell";
 import { messageAppFromTurn } from "../../appChatStore";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
+import { isDroppedAppView } from "../../lib/appViewContext";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import {
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
@@ -711,7 +712,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       turnApp !== null &&
       (rawAppId === workspaceRpcAppId(turnApp) || reference.label === turnApp.displayName);
     const replaceWithTurnApp =
-      reference.kind === "app-view" && turnApp !== null && (!rawRecord || !sameAppAsTurn);
+      reference.kind === "app-view" &&
+      turnApp !== null &&
+      !isDroppedAppView(rawRecord) &&
+      (!rawRecord || !sameAppAsTurn);
     const messageAppRecord = replaceWithTurnApp
       ? {
           ...rawRecord,

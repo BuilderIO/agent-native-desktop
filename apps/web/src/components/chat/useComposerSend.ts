@@ -893,7 +893,13 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
-        appViews: [...composerAppViewContextsSnapshot, ...(appView ? [appView.record] : [])],
+        // A dragged item whose chip the user deleted from the prompt is not sent.
+        appViews: [
+          ...composerAppViewContextsSnapshot.filter((record) =>
+            promptForSend.includes(record.contextId),
+          ),
+          ...(appView ? [appView.record] : []),
+        ],
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
