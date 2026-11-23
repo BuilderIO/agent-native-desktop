@@ -37,6 +37,14 @@ it("attaches current hand edits to the next turn, only when changed and within a
   );
   expect(send("retry", null, "abort-thread")?.record.payload).toHaveProperty("livePaneState");
   expect(send("after", null, "abort-thread")?.record.payload).not.toHaveProperty("livePaneState");
+  // A dispatched send that then fails undoes its mark, so the next one carries the state again.
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
+    ...view,
+    liveState: "Issue title: Failed",
+  });
+  appViewContextForSend("fails", null, "abort-thread")?.markDelivered()();
+  expect(send("retry", null, "abort-thread")?.record.payload).toHaveProperty("livePaneState");
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(view);
   const first = send("what's the task called now?", null, "test-thread");
   expect(first?.record.payload).toMatchObject({
     livePaneState: expect.stringContaining("Review tonight"),

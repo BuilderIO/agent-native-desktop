@@ -473,9 +473,11 @@ describe("useQueuedRunEdit", () => {
       label: "Mail",
       payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home" },
     };
+    const markDelivered = vi.fn(() => () => {});
     mocks.appViewContextForSend.mockReturnValue({
       record: fresh,
       reference: "[Mail](t3-context://app-view/fresh-pane)",
+      markDelivered,
     });
     await requireHook(hook).saveEdit(savedContent("changed"), () => {});
     expect(mocks.editQueuedRun).toHaveBeenCalledWith(
@@ -486,6 +488,8 @@ describe("useQueuedRunEdit", () => {
         }),
       }),
     );
+    // Saved, so the next send does not repeat the same state.
+    expect(markDelivered).toHaveBeenCalledTimes(1);
   });
 
   it("adds terminal context to the queued message being edited", async () => {

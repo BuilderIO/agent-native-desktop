@@ -1202,7 +1202,7 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
     // Every check that can abort the send is behind us, so the pane state is now on its way.
-    appView?.markDelivered();
+    const undoPaneDelivery = appView?.markDelivered();
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);
     } else {
@@ -1514,6 +1514,8 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      // The agent may never have seen the pane state, so the next send carries it again.
+      undoPaneDelivery?.();
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
           draftId,

@@ -454,6 +454,7 @@ export function useQueuedRunEdit(input: {
       editQueuedRun: editQueuedRunCommand,
       draftChanged,
     });
+    if (error === null) appView?.markDelivered();
     const changedAfterSave = error === null && draftChanged();
     setThreadError(
       editing.threadId,

@@ -53,8 +53,9 @@ export interface AppViewContext {
   readonly record: UnknownContextRecord;
   /** The inline link that makes the record part of the message the agent receives. */
   readonly reference: string;
-  /** Records the pane state as received; called once the send is dispatched, never before. */
-  readonly markDelivered: () => void;
+  /** Records the pane state as received once a send is dispatched; the result undoes it if the
+   * send then fails. */
+  readonly markDelivered: () => () => void;
 }
 
 /** A dragged-in item: it names its own page, so it has no pane state to mark delivered. */
@@ -86,11 +87,18 @@ export function appViewContextForSend(
     state !== undefined &&
     (options.replacesSnapshot === true || deliveredPaneStates.get(key) !== fingerprint);
   const markDelivered = () => {
-    if (state === undefined) return;
+    if (state === undefined) return () => {};
+    const previous = deliveredPaneStates.get(key);
     deliveredPaneStates.delete(key);
     deliveredPaneStates.set(key, fingerprint);
     if (deliveredPaneStates.size > 100)
       deliveredPaneStates.delete(deliveredPaneStates.keys().next().value!);
+    return () => {
+      // A newer send may have recorded its own state since; that one stands.
+      if (deliveredPaneStates.get(key) !== fingerprint) return;
+      if (previous === undefined) deliveredPaneStates.delete(key);
+      else deliveredPaneStates.set(key, previous);
+    };
   };
   const bytes = new TextEncoder().encode(state ?? "");
   const compact =
