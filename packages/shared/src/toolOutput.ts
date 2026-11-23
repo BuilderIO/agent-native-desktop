@@ -147,12 +147,17 @@ function readCompactAppView(value: unknown): CompactAppView | undefined {
     app.length > MAX_APP_ID_LENGTH ||
     typeof url !== "string" ||
     url.length === 0 ||
-    url.length > MAX_APP_URL_LENGTH ||
-    !URL.canParse(url)
+    url.length > MAX_APP_URL_LENGTH
   ) {
     return undefined;
   }
-  const parsed = new URL(url);
+  // URL.canParse is missing in older Safari, so parse under a guard instead.
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
   if (
     (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
     parsed.username ||

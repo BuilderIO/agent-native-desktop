@@ -46,6 +46,7 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import * as Schema from "effect/Schema";
+import { isDroppedAppView } from "../../lib/appViewContext";
 import {
   APP_VIEW_CONTEXT_KIND,
   buildMessageContext,
@@ -281,7 +282,16 @@ export function useQueuedRunEdit(input: {
     // A reply shows above the composer while its message is edited, not as a chip in the text.
     // Only the reply the text still points at: a removed or replaced one stays behind as a record.
     const reply = records.find(isResponseContextRecord);
-    const text = reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText;
+    // The automatic pane snapshot described the pane at send time; an edit drops it rather than
+    // present old state as current. Items the user dragged in stay with the message.
+    const appViews: UnknownContextRecord[] = [];
+    let text = reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText;
+    for (const record of records) {
+      const candidate: unknown = record;
+      if (!isUnknownContextRecord(candidate) || candidate.kind !== APP_VIEW_CONTEXT_KIND) continue;
+      if (isDroppedAppView(candidate)) appViews.push(candidate);
+      else text = removeInlineContextReference(text, candidate.contextId).prompt;
+    }
     const store = useComposerDraftStore.getState();
     store.clearComposerContent(target);
     store.setPrompt(target, text);
@@ -293,12 +303,6 @@ export function useQueuedRunEdit(input: {
       target,
       records.filter((record): record is EnvironmentContextRecord => record.kind === "environment"),
     );
-    const appViews: UnknownContextRecord[] = [];
-    for (const record of records) {
-      const candidate: unknown = record;
-      if (isUnknownContextRecord(candidate) && candidate.kind === APP_VIEW_CONTEXT_KIND)
-        appViews.push(candidate);
-    }
     store.setAppViewContexts(target, appViews);
     if (reply) store.setReplyTo(target, reply);
     const threadRef = { environmentId, threadId: activeThreadId };

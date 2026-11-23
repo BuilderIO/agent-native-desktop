@@ -1,4 +1,5 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { DROPPED_APP_VIEW_NOTE } from "../../lib/appViewContext";
 import {
   EnvironmentId,
   ChatAttachmentId,
@@ -355,20 +356,36 @@ describe("useQueuedRunEdit", () => {
       contextId: ComposerContextId.make("mail-item"),
       kind: "app-view",
       label: "Invoice",
-      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home?thread=t1" },
+      payload: {
+        app: "Mail",
+        appId: "mail-2",
+        url: "https://app.test/mail-2/home?thread=t1",
+        note: DROPPED_APP_VIEW_NOTE,
+      },
+    };
+    // The automatic pane snapshot from send time is dropped from the edit, chip and all.
+    const paneSnapshot = {
+      version: 1 as const,
+      contextId: ComposerContextId.make("pane-snapshot"),
+      kind: "app-view",
+      label: "Mail",
+      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home" },
     };
     const messageId = MessageId.make("message-1");
     const text = `wait for ${formatInlineContextReference(threadContextReference(thread))} on ${formatInlineContextReference(environmentContextReference(machine))} about ${formatInlineContextReference({ kind: "app-view" as ComposerContextKind, contextId: mailItem.contextId, label: "Invoice" })}`;
+    const sentText = `${text}\n\n${formatInlineContextReference({ kind: "app-view" as ComposerContextKind, contextId: paneSnapshot.contextId, label: "Mail" })}`;
     const messages = [
       {
         id: messageId,
-        text,
-        context: { version: 1, records: [thread, machine, unreferenced, mailItem] },
+        text: sentText,
+        context: { version: 1, records: [thread, machine, unreferenced, mailItem, paneSnapshot] },
       },
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
 
-    await act(() => requireHook(hook).beginEdit({ runId: RUN, messageId, text, attachments: [] }));
+    await act(() =>
+      requireHook(hook).beginEdit({ runId: RUN, messageId, text: sentText, attachments: [] }),
+    );
 
     const draft = useComposerDraftStore.getState().getComposerDraft(requireHook(hook).draftTarget);
     expect(draft?.prompt).toBe(text);
