@@ -41,6 +41,13 @@ import {
   PeerLinkSummary,
 } from "./peerLink.ts";
 import {
+  FleetBoardConnectInput,
+  FleetBoardConnectionStatus,
+  FleetBoardDisconnectResult,
+  FleetBoardError,
+  FleetBoardPreferencesPatch,
+} from "./fleetBoard.ts";
+import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
   ChatGptImportProfileInput,
@@ -571,6 +578,10 @@ export const WS_METHODS = {
   peerLinksLink: "peerLinks.link",
   peerLinksUnlink: "peerLinks.unlink",
   peerLinksAnswerRequest: "peerLinks.answerRequest",
+  fleetBoardGetStatus: "fleetBoard.getStatus",
+  fleetBoardConnect: "fleetBoard.connect",
+  fleetBoardDisconnect: "fleetBoard.disconnect",
+  fleetBoardUpdatePreferences: "fleetBoard.updatePreferences",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
@@ -966,6 +977,30 @@ const WsPeerLinksUnlinkRpc = Rpc.make(WS_METHODS.peerLinksUnlink, {
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
   payload: PeerLinkRequestAnswerInput,
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsFleetBoardGetStatusRpc = Rpc.make(WS_METHODS.fleetBoardGetStatus, {
+  payload: Schema.Struct({}),
+  success: FleetBoardConnectionStatus,
+  error: Schema.Union([FleetBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsFleetBoardConnectRpc = Rpc.make(WS_METHODS.fleetBoardConnect, {
+  payload: FleetBoardConnectInput,
+  success: FleetBoardConnectionStatus,
+  error: Schema.Union([FleetBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsFleetBoardDisconnectRpc = Rpc.make(WS_METHODS.fleetBoardDisconnect, {
+  payload: Schema.Struct({}),
+  success: FleetBoardDisconnectResult,
+  error: Schema.Union([FleetBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsFleetBoardUpdatePreferencesRpc = Rpc.make(WS_METHODS.fleetBoardUpdatePreferences, {
+  payload: FleetBoardPreferencesPatch,
+  success: FleetBoardConnectionStatus,
+  error: Schema.Union([FleetBoardError, EnvironmentAuthorizationError]),
 });
 
 // No in-tree caller; installed Swift TestFlight builds still request it.
@@ -2380,6 +2415,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,
   WsPeerLinksAnswerRequestRpc,
+  WsFleetBoardGetStatusRpc,
+  WsFleetBoardConnectRpc,
+  WsFleetBoardDisconnectRpc,
+  WsFleetBoardUpdatePreferencesRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerSearchAcpRegistryRpc,
