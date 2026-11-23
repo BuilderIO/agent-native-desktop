@@ -196,7 +196,7 @@ import {
   environmentContextReference,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
-import { appViewContextFromDrop, type AppViewContext } from "~/lib/appViewContext";
+import { appViewContextFromDrop, type AppViewDrop } from "~/lib/appViewContext";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
@@ -305,7 +305,7 @@ export interface ChatComposerHandle {
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
   addDroppedFolders: (folders: File[]) => void;
-  addDroppedAppView: (context: AppViewContext) => boolean;
+  addDroppedAppView: (context: AppViewDrop) => boolean;
   hasPendingAttachments: () => boolean;
   insertTextAtEnd: (
     text: string,
@@ -3125,7 +3125,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
       },
       addDroppedFolders: addComposerFoldersStable,
-      addDroppedAppView: (context: AppViewContext) => {
+      addDroppedAppView: (context: AppViewDrop) => {
         const inserted = insertComposerTextAtEndStable(`${context.reference} `, {
           ensureLeadingBoundary: true,
         });

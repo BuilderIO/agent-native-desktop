@@ -1201,6 +1201,8 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
+    // Every check that can abort the send is behind us, so the pane state is now on its way.
+    appView?.markDelivered();
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);
     } else {

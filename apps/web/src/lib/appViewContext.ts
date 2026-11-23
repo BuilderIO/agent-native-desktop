@@ -53,7 +53,12 @@ export interface AppViewContext {
   readonly record: UnknownContextRecord;
   /** The inline link that makes the record part of the message the agent receives. */
   readonly reference: string;
+  /** Records the pane state as received; called once the send is dispatched, never before. */
+  readonly markDelivered: () => void;
 }
+
+/** A dragged-in item: it names its own page, so it has no pane state to mark delivered. */
+export type AppViewDrop = Pick<AppViewContext, "record" | "reference">;
 
 /** Null unless an app is showing beside the chat and its last read still belongs to that app. */
 export function appViewContextForSend(
@@ -61,8 +66,7 @@ export function appViewContextForSend(
   openingView?: WorkspaceAppView | null,
   scope = "composer",
   livePaneContextIds: ReadonlySet<string> = new Set(),
-  // A queued edit replaces a snapshot that carried the state, so it always carries it too, and
-  // leaves the delivered fingerprint alone in case the save fails.
+  // A queued edit replaces a snapshot that carried the state, so it always carries it too.
   options: { readonly replacesSnapshot?: boolean } = {},
 ): AppViewContext | null {
   if (effectiveWorkspaceAppMode() !== "panel") return null;
@@ -81,11 +85,13 @@ export function appViewContextForSend(
   const changed =
     state !== undefined &&
     (options.replacesSnapshot === true || deliveredPaneStates.get(key) !== fingerprint);
-  if (state !== undefined && options.replacesSnapshot !== true) {
+  const markDelivered = () => {
+    if (state === undefined) return;
+    deliveredPaneStates.delete(key);
     deliveredPaneStates.set(key, fingerprint);
     if (deliveredPaneStates.size > 100)
       deliveredPaneStates.delete(deliveredPaneStates.keys().next().value!);
-  }
+  };
   const bytes = new TextEncoder().encode(state ?? "");
   const compact =
     bytes.length <= 6000
@@ -118,6 +124,7 @@ export function appViewContextForSend(
       contextId,
       label: view.displayName,
     }),
+    markDelivered,
   };
 }
 
@@ -165,7 +172,7 @@ export function appViewContextFromDrop(
   uriList: string,
   plainText: string,
   entries: readonly ShellAppEntry[],
-): AppViewContext | null {
+): AppViewDrop | null {
   const candidate = firstUriFromList(uriList);
   if (!candidate || !/^[a-z][a-z\d+.-]*:/i.test(candidate)) return null;
 

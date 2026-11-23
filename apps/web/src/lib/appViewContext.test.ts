@@ -26,73 +26,74 @@ it("attaches current hand edits to the next turn, only when changed and within a
     tabId: "tasks-guest-tab",
   };
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(view);
-  const first = appViewContextForSend("what's the task called now?", null, "test-thread");
+  // A dispatched send marks its pane state delivered; one that aborts first does not.
+  const send = (...args: Parameters<typeof appViewContextForSend>) => {
+    const context = appViewContextForSend(...args);
+    context?.markDelivered();
+    return context;
+  };
+  expect(appViewContextForSend("aborted", null, "abort-thread")?.record.payload).toHaveProperty(
+    "livePaneState",
+  );
+  expect(send("retry", null, "abort-thread")?.record.payload).toHaveProperty("livePaneState");
+  expect(send("after", null, "abort-thread")?.record.payload).not.toHaveProperty("livePaneState");
+  const first = send("what's the task called now?", null, "test-thread");
   expect(first?.record.payload).toMatchObject({
     livePaneState: expect.stringContaining("Review tonight"),
     tabId: "tasks-guest-tab",
   });
-  const same = await appViewContextForSend("and now?", null, "test-thread");
+  const same = await send("and now?", null, "test-thread");
   expect(same?.record.payload).not.toHaveProperty("livePaneState");
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({ ...view, title: "New title" });
-  expect(
-    (await appViewContextForSend("now?", null, "test-thread"))?.record.payload,
-  ).not.toHaveProperty("livePaneState");
+  expect((await send("now?", null, "test-thread"))?.record.payload).not.toHaveProperty(
+    "livePaneState",
+  );
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
     ...view,
     liveState: "Issue title: Hand edited again " + "界".repeat(8000),
   });
-  const changed = await appViewContextForSend("and now?", null, "test-thread");
+  const changed = await send("and now?", null, "test-thread");
   const payload = changed?.record.payload as Record<string, unknown>;
   expect(payload.livePaneState).toContain("Hand edited again");
   expect(new TextEncoder().encode(String(payload.livePaneState)).length).toBeLessThanOrEqual(6500);
-  expect(
-    (await appViewContextForSend("now?", null, "another-thread"))?.record.payload,
-  ).toHaveProperty("livePaneState");
+  expect((await send("now?", null, "another-thread"))?.record.payload).toHaveProperty(
+    "livePaneState",
+  );
 
   // A dragged-in item keeps the live pane's context; a restored send's own reference does not repeat it.
   const restored = first!.reference;
   const href = /\(([^)]+)\)/.exec(restored)![1]!;
   const droppedId = "dropped-1";
   const dropped = `[Mail](${href.slice(0, href.lastIndexOf("/") + 1)}${droppedId})`;
-  expect(appViewContextForSend(`about ${dropped}`, null, "test-thread")).not.toBeNull();
+  expect(send(`about ${dropped}`, null, "test-thread")).not.toBeNull();
   const restoredId = /\/([^/)]+)\)/.exec(restored)![1]!;
-  expect(
-    appViewContextForSend(`again ${restored}`, null, "test-thread", new Set([restoredId])),
-  ).toBeNull();
+  expect(send(`again ${restored}`, null, "test-thread", new Set([restoredId]))).toBeNull();
   // A pasted snapshot reference with no record behind it does not stop a fresh capture.
-  expect(appViewContextForSend(`again ${restored}`, null, "test-thread")).not.toBeNull();
+  expect(send(`again ${restored}`, null, "test-thread")).not.toBeNull();
   // A restored retry leaves a newer pane state for the next send.
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
     ...view,
     liveState: "Issue title: Retried",
   });
-  expect(
-    appViewContextForSend(`again ${restored}`, null, "retry-thread", new Set([restoredId])),
-  ).toBeNull();
-  expect(appViewContextForSend("now?", null, "retry-thread")?.record.payload).toHaveProperty(
-    "livePaneState",
-  );
+  expect(send(`again ${restored}`, null, "retry-thread", new Set([restoredId]))).toBeNull();
+  expect(send("now?", null, "retry-thread")?.record.payload).toHaveProperty("livePaneState");
 
   // A queued edit's capture always carries the state and leaves the fingerprint for the next send.
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
     ...view,
     liveState: "Issue title: Edited",
   });
-  expect(appViewContextForSend("now?", null, "edit-thread")?.record.payload).toHaveProperty(
-    "livePaneState",
-  );
+  expect(send("now?", null, "edit-thread")?.record.payload).toHaveProperty("livePaneState");
   for (let attempt = 0; attempt < 2; attempt++) {
     expect(
       appViewContextForSend("edit", null, "edit-thread", new Set(), { replacesSnapshot: true })
         ?.record.payload,
     ).toHaveProperty("livePaneState");
   }
-  expect(appViewContextForSend("later", null, "edit-thread")?.record.payload).not.toHaveProperty(
-    "livePaneState",
-  );
+  expect(send("later", null, "edit-thread")?.record.payload).not.toHaveProperty("livePaneState");
 
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
-  expect(await appViewContextForSend("now?", null, "test-thread")).toBeNull();
+  expect(await send("now?", null, "test-thread")).toBeNull();
 });
 
 describe("resolveAppViewChipTarget", () => {
