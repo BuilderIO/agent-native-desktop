@@ -461,6 +461,14 @@ function stripBoardUrlUserinfo(boardUrl: string): string {
   }
 }
 
+/** One connection is one board and one actor; queue and ack state never cross either. */
+function isSameConnection(
+  a: { readonly boardUrl: string; readonly actorName: string } | null | undefined,
+  b: { readonly boardUrl: string; readonly actorName: string } | null | undefined,
+): boolean {
+  return a != null && b != null && a.boardUrl === b.boardUrl && a.actorName === b.actorName;
+}
+
 function toStatus(state: BridgeRuntimeState, hasToken: boolean): FleetBoardConnectionStatus {
   const cfg = state.config;
   if (!cfg || !hasToken) {
@@ -1443,8 +1451,8 @@ const make = Effect.gen(function* () {
 
       if (ackOutcome.ok) {
         yield* Ref.update(runtimeRef, (prev) => {
-          // A board switch during the request leaves the new board's ack state untouched.
-          if (prev.config?.boardUrl !== config.boardUrl) return prev;
+          // A board or actor switch during the request leaves the new connection's ack state untouched.
+          if (!isSameConnection(prev.config, config)) return prev;
           const nextAcked = new Set(prev.acknowledgedEventIds);
           for (const id of uniquePendingAckIds) {
             nextAcked.add(id);
@@ -1468,7 +1476,7 @@ const make = Effect.gen(function* () {
         message: ackOutcome.error.message,
       };
       yield* Ref.update(runtimeRef, (prev) =>
-        prev.config?.boardUrl !== config.boardUrl
+        !isSameConnection(prev.config, config)
           ? prev
           : {
               ...prev,
@@ -1552,8 +1560,8 @@ const make = Effect.gen(function* () {
             }
 
             yield* Ref.update(runtimeRef, (prev) => {
-              // A board switch during delivery leaves the new board's state untouched.
-              if (prev.config?.boardUrl !== current.config?.boardUrl) return prev;
+              // A board or actor switch during delivery leaves the new connection's state untouched.
+              if (!isSameConnection(prev.config, current.config)) return prev;
               const nextDelivered = new Set(prev.deliveredEventIds);
               nextDelivered.add(steer.event.id);
               return {
@@ -1574,7 +1582,7 @@ const make = Effect.gen(function* () {
             afterDrain.deliveredEventIds.length > 0 &&
             current.config !== null &&
             current.token !== null &&
-            afterDrain.config?.boardUrl === current.config.boardUrl
+            isSameConnection(afterDrain.config, current.config)
           ) {
             yield* acknowledgeDeliveredEventIds(
               current.config,

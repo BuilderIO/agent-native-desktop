@@ -91,7 +91,8 @@ const hasQueryToken = (rawUrl: string): boolean => {
 const readJoinToken = Effect.fn("board.readJoinToken")(function* (options: {
   readonly tokenStdin: boolean;
 }) {
-  const interactive = !options.tokenStdin && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  // A terminal on stdin means a person is typing, even when stdout is piped (e.g. --json).
+  const interactive = !options.tokenStdin && Boolean(process.stdin.isTTY);
   const rawToken = interactive
     ? Redacted.value(
         yield* Prompt.run(
