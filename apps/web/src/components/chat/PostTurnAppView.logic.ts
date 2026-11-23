@@ -50,6 +50,22 @@ function compactOnce(output: unknown) {
 }
 
 /** A run still in progress has no final answer yet, so its chip waits until it completes. */
+function urlBelongsToApp(appId: string, url: string, appEntries: readonly ShellAppEntry[]) {
+  const entry = appEntries.find((candidate) => workspaceRpcAppId(candidate) === appId);
+  if (!entry) return false;
+  try {
+    const page = new URL(url);
+    const base = new URL(entry.url);
+    const basePath = base.pathname.replace(/\/$/, "");
+    return (
+      page.origin === base.origin &&
+      (page.pathname === basePath || page.pathname.startsWith(`${basePath}/`))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function postTurnAppViewsByMessage(
   entries: ReadonlyArray<TimelineEntry>,
   appEntries: readonly ShellAppEntry[],
@@ -89,7 +105,10 @@ export function postTurnAppViewsByMessage(
     if (!output || output.isError) continue;
 
     if (output.appView) {
-      viewByRun.set(item.runId, { appId: output.appView.app, url: output.appView.url });
+      // Only a page inside the named app becomes its chip; anything else would open somewhere else.
+      if (urlBelongsToApp(output.appView.app, output.appView.url, appEntries)) {
+        viewByRun.set(item.runId, { appId: output.appView.app, url: output.appView.url });
+      }
       continue;
     }
 

@@ -107,7 +107,7 @@ it("picks the final navigated or mutated app URL for each completed assistant tu
   expect(running.get(MessageId.make("a1-final"))).toEqual({ appId: mail.appId, url: splitUrl });
 });
 
-it("ignores read-only screen reads, failed calls, unchanged follows, and streaming answers", () => {
+it("ignores read-only screen reads, failed calls, unchanged follows, streaming answers, and pages outside the app", () => {
   const { entries, mail, message, tool } = fixture();
   const url = `${mail.url}/home?destination=mail&split=important`;
   const timeline: TimelineEntry[] = [
@@ -151,6 +151,15 @@ it("ignores read-only screen reads, failed calls, unchanged follows, and streami
       { appView: { app: mail.appId, url } },
     ),
     message("a2-streaming", "assistant", "run-2", true),
+    message("u3", "user", "run-3"),
+    tool(
+      "t6",
+      "agent_native_app_call",
+      "run-3",
+      { app: mail.appId, tool: "add-mail-split" },
+      { appView: { app: mail.appId, url: "https://elsewhere.example/home" } },
+    ),
+    message("a3", "assistant", "run-3"),
   ];
 
   const views = postTurnAppViewsByMessage(timeline, entries);
