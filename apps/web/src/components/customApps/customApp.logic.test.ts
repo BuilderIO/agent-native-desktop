@@ -74,10 +74,10 @@ describe("custom app selection", () => {
     ).toBe("mail-2");
     expect(
       customAppRecordId({ workspaceId: "ws-0123456789abcdef", appId: "mail", catalogId: "mail-2" }),
-    ).toBe("ws-0123456789abcdef:mail");
-    expect(customAppRecordId({ workspaceId: "ws-1111111111111111", appId: "notebook" })).toBe(
-      "ws-1111111111111111:notebook",
-    );
+    ).toBeUndefined();
+    expect(
+      customAppRecordId({ workspaceId: "ws-1111111111111111", appId: "notebook" }),
+    ).toBeUndefined();
     expect(customAppRecordId({ workspaceId: LABS_WORKSPACE_ID, appId: "other" })).toBeUndefined();
   });
   it.each([

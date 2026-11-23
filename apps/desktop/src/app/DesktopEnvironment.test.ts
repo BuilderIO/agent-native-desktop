@@ -50,6 +50,17 @@ describe("DesktopEnvironment", () => {
         assert.equal(isolated.homeDirectory, defaultInput.homeDirectory);
         assert.equal(isolated.appDataDirectory, "/proof/profile/Library/Application Support");
         assert.equal(isolated.stateDir, "/proof/profile/.t3-proof/userdata");
+        // An inherited platform root must not pull isolated data back into the real profile.
+        const linux = yield* makeEnvironment(
+          { platform: "linux" },
+          { AGENT_NATIVE_PROFILE_ROOT: "/proof/profile", XDG_CONFIG_HOME: "/home/alice/.config" },
+        );
+        assert.equal(linux.appDataDirectory, "/proof/profile/.config");
+        const windows = yield* makeEnvironment(
+          { platform: "win32" },
+          { AGENT_NATIVE_PROFILE_ROOT: "/proof/profile", APPDATA: "/Users/alice/AppData/Roaming" },
+        );
+        assert.equal(windows.appDataDirectory, "/proof/profile/AppData/Roaming");
         const normal = yield* makeEnvironment({}, { T3CODE_HOME: "/custom/state" });
         assert.equal(
           normal.appDataDirectory,
