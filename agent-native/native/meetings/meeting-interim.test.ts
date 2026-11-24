@@ -57,7 +57,7 @@ function form(url: string, init: RequestInit) {
 }
 
 NodeTest.test(
-  "cuts successive three-second WAVs from a growing checkpoint and across chunk rolls",
+  "cuts a one-second first WAV, then three-second WAVs, from a growing checkpoint and across chunk rolls",
   async (t) => {
     const options = await fixture(t);
     const checkpoint = NodePath.join(options.directory, "microphone-0.part");
@@ -87,12 +87,13 @@ NodeTest.test(
     });
     await NodeFSP.writeFile(checkpoint, wav(1, 2));
     await interim.poll();
-    NodeAssert.equal(audio.length, 0);
+    await interim.poll();
+    NodeAssert.equal(audio.length, 1);
 
     const growing = wav(1, 2, 3, 4, 5, 6, 7);
     await NodeFSP.appendFile(checkpoint, growing.subarray(wav(1, 2).length));
     await interim.poll();
-    NodeAssert.equal(audio.length, 0, "samples beyond the flushed data length are not eligible");
+    NodeAssert.equal(audio.length, 1, "samples beyond the flushed data length are not eligible");
     const writer = await NodeFSP.open(checkpoint, "r+");
     try {
       await writer.write(growing.subarray(40, 44), 0, 4, 40);
@@ -105,13 +106,14 @@ NodeTest.test(
     await NodeFSP.writeFile(NodePath.join(options.directory, "microphone-1.part"), wav(8, 9, 10));
     await interim.poll();
     await interim.poll();
-    NodeAssert.deepEqual(audio, [wav(1, 2, 3), wav(4, 5, 6), wav(8, 9, 10)]);
+    NodeAssert.deepEqual(audio, [wav(1), wav(2, 3, 4), wav(5, 6, 7), wav(8, 9, 10)]);
     NodeAssert.deepEqual(
       events.map((event) => event.kind === "interim" && [event.seq, event.startMs, event.text]),
       [
         [0, 0, "window 1"],
-        [0, 3000, "window 2"],
-        [1, 10000, "window 3"],
+        [0, 1000, "window 2"],
+        [0, 4000, "window 3"],
+        [1, 10000, "window 4"],
       ],
     );
   },

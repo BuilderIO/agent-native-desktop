@@ -508,6 +508,29 @@ NodeTest.test("an old call-end grace period cannot stop a replacement recording"
   await f.desktop.dispose();
 });
 
+NodeTest.test(
+  "a detected call starts on-device speech for both tracks before the recording asks for it",
+  async () => {
+    let opened = 0;
+    const f = fixture({
+      openLocalSpeech: async () => {
+        opened++;
+        return { send: () => {}, close: () => {} };
+      },
+    });
+    await f.desktop.enable();
+    NodeAssert.equal(opened, 0);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(opened, 2);
+    const handlers = { open() {}, message() {}, closed() {} };
+    await f.flow().openLocalSpeech!(handlers);
+    await f.flow().openLocalSpeech!(handlers);
+    NodeAssert.equal(opened, 2, "the recording takes the warm streams instead of opening more");
+    await f.desktop.dispose();
+  },
+);
+
 NodeTest.test("ended notice cannot start after its authorization was delayed", async () => {
   const f = fixture();
   await f.desktop.enable();
