@@ -1,4 +1,5 @@
 import { createContext, use, useId, useState, type ReactNode } from "react";
+import { useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import type { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
@@ -34,6 +35,7 @@ function SuggestionChip({
   suggestion: Suggestion;
   onSend: (prompt: string) => Promise<void>;
 }) {
+  const gt = useGT();
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
@@ -51,7 +53,7 @@ function SuggestionChip({
           setError(null);
           await onSend(suggestion.prompt).catch(() => {
             setSent(false);
-            setError("Could not send. Try again.");
+            setError(gt("Could not send. Try again."));
           });
         }}
       >

@@ -34,7 +34,7 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { CompactBrandTitle } from "../../components/CompactBrandTitle";
 
@@ -57,7 +57,7 @@ export function WorkspaceSettingsList(props: { readonly inlineSearch?: boolean }
           {props.inlineSearch ? (
             // The shell has no header; the build's name shows here only.
             <View className="h-11 flex-row items-center px-4">
-              <CompactBrandTitle accessibilityLabel="Agent-Native, Settings" fit />
+              <SettingsBrandTitle />
             </View>
           ) : null}
           {props.inlineSearch ? <WorkspaceSettingsSearch /> : null}
@@ -65,6 +65,16 @@ export function WorkspaceSettingsList(props: { readonly inlineSearch?: boolean }
         </I18nProvider>
       </View>
     </SettingsSidebarContext>
+  );
+}
+
+function SettingsBrandTitle() {
+  const gt = useGT();
+  return (
+    <CompactBrandTitle
+      accessibilityLabel={gt("{product}, Settings", { product: "Agent-Native" })}
+      fit
+    />
   );
 }
 
@@ -106,17 +116,6 @@ function SettingsListContent() {
 }
 
 export function SettingsListScreen(props: {
-  readonly sidebar: boolean;
-  readonly selected: string | null;
-}) {
-  return (
-    <I18nProvider>
-      <TranslatedSettingsListScreen {...props} />
-    </I18nProvider>
-  );
-}
-
-function TranslatedSettingsListScreen(props: {
   readonly sidebar: boolean;
   readonly selected: string | null;
 }) {
@@ -213,6 +212,7 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
   const gt = useGT();
+  const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
@@ -231,6 +231,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
       ...indexSections,
     ],
     query,
+    m,
   );
 
   return (
@@ -348,6 +349,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
 }
 
 function useOverflowRows(): SettingsListRow[] {
+  const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -357,7 +359,7 @@ function useOverflowRows(): SettingsListRow[] {
   return tabs.map((tab) => ({
     id: tab,
     icon: NAVIGATION_TAB_ICONS[tab],
-    label: WORKSPACE_TAB_LABELS[tab],
+    label: m(WORKSPACE_TAB_LABELS[tab]),
     onPress: () => selectTab(tab),
   }));
 }

@@ -77,7 +77,7 @@ export function ThreadTimeline({
   return (
     <PostTurnAppViewProvider views={postTurnAppViews}>
       <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
-        <MessagesTimeline {...timelineProps} timelineEntries={displayedEntries} />
+        <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
       </AppUpdateSuggestionProvider>
     </PostTurnAppViewProvider>
   );

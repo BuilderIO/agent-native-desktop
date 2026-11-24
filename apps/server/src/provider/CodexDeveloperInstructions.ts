@@ -1,3 +1,4 @@
+import type { AgentFeedbackMode } from "@t3tools/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -37,6 +38,7 @@ tools.mcp__t3_code__agent_native_app_open({app: string, navigate?: Record<string
 Await the call and text(result.structuredContent ?? result). Read status and pane before answering. If a binding is unavailable, discover it once.`;
 
 export interface CodexRuntimeInfo {
+  readonly agentFeedback?: AgentFeedbackMode;
   readonly model: string;
   readonly workspaceApps?: string | undefined;
   readonly modelName?: string | undefined;

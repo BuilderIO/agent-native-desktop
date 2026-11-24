@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { CustomAppMenu } from "../components/customApps/CustomAppMenu";
 import { useCustomWorkspaceApps } from "../components/customApps/useCustomWorkspaceApps";
 import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
@@ -157,7 +159,7 @@ function ChatRouteLayout() {
       },
       (error: unknown) => {
         reportWorkspaceAppError(
-          error instanceof Error ? error.message : "Could not open the workspace app.",
+          error instanceof Error ? error.message : m(msg("Could not open the workspace app.")),
         );
       },
     );
@@ -258,7 +260,7 @@ function ChatRouteLayout() {
         openPreview,
       }).catch((error: unknown) =>
         reportWorkspaceAppError(
-          error instanceof Error ? error.message : "Could not open the workspace app.",
+          error instanceof Error ? error.message : m(msg("Could not open the workspace app.")),
         ),
       );
       return;
@@ -271,7 +273,7 @@ function ChatRouteLayout() {
       reportWorkspaceAppError(
         cause instanceof Error && cause.message.length > 0
           ? cause.message
-          : `Could not open ${entry.displayName}.`,
+          : m(msg("Could not open {name}.", { name: entry.displayName })),
       );
     });
   });
@@ -448,7 +450,9 @@ function handleThreadRouteSelection(
   if (nextApp && nextApp !== currentApp)
     void showWorkspaceAppBesideChat(nextApp).catch((cause: unknown) => {
       reportWorkspaceAppError(
-        cause instanceof Error ? cause.message : `Could not open ${nextApp.displayName}.`,
+        cause instanceof Error
+          ? cause.message
+          : m(msg("Could not open {name}.", { name: nextApp.displayName })),
       );
     });
 }

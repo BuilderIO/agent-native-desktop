@@ -5,6 +5,7 @@ import {
   showWorkspaceAppBesideChat,
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
+import { T, Var, useGT } from "gt-react";
 import { AppWindowIcon } from "lucide-react";
 import { resolveAppViewChipTarget } from "../../lib/appViewContext";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
@@ -17,6 +18,7 @@ export function AppViewChipButton(props: {
   copyMarkdown?: string;
   fallbackUnresolved?: boolean;
 }) {
+  const gt = useGT();
   const entries = useWorkspaceAppEntries();
   const target = resolveAppViewChipTarget(props.record, props.label, entries);
   if (!target) {
@@ -25,9 +27,9 @@ export function AppViewChipButton(props: {
       <ContextChipShell
         icon={<AppWindowIcon />}
         label={props.label}
-        aria-label={`App, ${props.label}`}
+        aria-label={gt("App, {label}", { label: props.label })}
         data-markdown-copy={props.copyMarkdown}
-        tooltip="The agent was shown what you had open in this app."
+        tooltip={gt("The agent was shown what you had open in this app.")}
       />
     );
   }
@@ -41,7 +43,7 @@ export function AppViewChipButton(props: {
       reportWorkspaceAppError(
         cause instanceof Error && cause.message.length > 0
           ? cause.message
-          : `Could not open ${entry.displayName}.`,
+          : gt("Could not open {name}.", { name: entry.displayName }),
       );
     }
   };
@@ -51,7 +53,7 @@ export function AppViewChipButton(props: {
         render={
           <ContextChip
             render={<button type="button" />}
-            aria-label={`Open ${entry.displayName}`}
+            aria-label={gt("Open {name}", { name: entry.displayName })}
             data-markdown-copy={props.copyMarkdown}
             onClick={() => void open()}
           >
@@ -60,7 +62,11 @@ export function AppViewChipButton(props: {
           </ContextChip>
         }
       />
-      <TooltipPopup side="top">Open {entry.displayName}</TooltipPopup>
+      <TooltipPopup side="top">
+        <T>
+          Open <Var>{entry.displayName}</Var>
+        </T>
+      </TooltipPopup>
     </Tooltip>
   );
 }

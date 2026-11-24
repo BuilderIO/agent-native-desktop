@@ -23,6 +23,7 @@ import {
 } from "../../state/use-composer-drafts";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { AGENT_NATIVE_DRAFT_KEY } from "../bottom-row/bottomRow";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 
 const CARD_RADIUS = 28;
 const MIN_LINES = 3;
@@ -32,15 +33,19 @@ const CONTROL_SIZE = 44;
 const SUGGESTIONS = [
   {
     icon: { ios: "envelope", android: "chat" },
-    label: "Summarize inbox",
+    label: msg("Summarize inbox"),
     prompt: "Summarize my inbox.",
   },
   {
     icon: { ios: "calendar", android: "check" },
-    label: "Today's calendar",
+    label: msg("Today's calendar"),
     prompt: "What's on my calendar today?",
   },
-  { icon: { ios: "checklist", android: "edit" }, label: "Draft a task", prompt: "Draft a task: " },
+  {
+    icon: { ios: "checklist", android: "edit" },
+    label: msg("Draft a task"),
+    prompt: "Draft a task: ",
+  },
 ] as const;
 
 /** A big prompt card centered on an empty screen, with a greeting above and a few starters below. */
@@ -49,6 +54,8 @@ export function NewChatScreen(props: {
   readonly bottomInset: number;
   readonly onSend: (text: string) => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const bodyText = useScaledTextRole("body");
   const foreground = useUniwindTheme()["--color-foreground"];
@@ -104,7 +111,7 @@ export function NewChatScreen(props: {
             className="mb-6 text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
           >
-            What can I help with?
+            <T>What can I help with?</T>
           </Text>
           <Animated.View style={cardStyle}>
             <GlassSurface
@@ -122,12 +129,12 @@ export function NewChatScreen(props: {
                       ref={editorRef}
                       multiline
                       value={text}
-                      placeholder="Ask anything"
+                      placeholder={gt("Ask anything")}
                       onChangeText={(value) => setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value)}
                       onFocus={() => setFocused(true)}
                       onBlur={() => setFocused(false)}
                       onSubmit={send}
-                      submitTitle="Send"
+                      submitTitle={gt("Send")}
                       contentInsetVertical={inset}
                       scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
                       onContentSizeChange={(size) => setContentHeight(size.height)}
@@ -139,7 +146,7 @@ export function NewChatScreen(props: {
                 <View className="flex-row items-center justify-between px-2 pb-2">
                   {/* Same as the bottom bar: Agent Native has no attachments yet. */}
                   <Pressable
-                    accessibilityLabel="Add attachment"
+                    accessibilityLabel={gt("Add attachment")}
                     accessibilityRole="button"
                     className="items-center justify-center rounded-full active:opacity-70"
                     style={{ width: CONTROL_SIZE, height: CONTROL_SIZE }}
@@ -152,7 +159,7 @@ export function NewChatScreen(props: {
                     />
                   </Pressable>
                   <ComposerActionButton
-                    accessibilityLabel="Send"
+                    accessibilityLabel={gt("Send")}
                     icon="arrow.up"
                     variant="primary"
                     disabled={!hasText}
@@ -168,7 +175,7 @@ export function NewChatScreen(props: {
                 <Pressable
                   key={suggestion.label}
                   accessibilityRole="button"
-                  accessibilityLabel={suggestion.label}
+                  accessibilityLabel={m(suggestion.label)}
                   onPress={() => {
                     setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, suggestion.prompt);
                     editorRef.current?.focus();
@@ -181,7 +188,9 @@ export function NewChatScreen(props: {
                     tintColorClassName="accent-icon"
                     type="monochrome"
                   />
-                  <Text className="text-xs font-t3-medium text-foreground">{suggestion.label}</Text>
+                  <Text className="text-xs font-t3-medium text-foreground">
+                    {m(suggestion.label)}
+                  </Text>
                 </Pressable>
               ))}
             </View>

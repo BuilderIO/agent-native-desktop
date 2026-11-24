@@ -53,6 +53,7 @@ import {
   setBottomRowHeight,
   useBottomRowMetrics,
 } from "./bottomRow";
+import { useGT } from "gt-react-native";
 
 const CONTROL_SIZE = 44;
 /** The chat bar's height under an open app: the app's own bottom nav sits right above it. */
@@ -67,6 +68,7 @@ const EXPAND_MS = 240;
  * expand into a horizontally scrollable grid while collapsing the prompt bar.
  */
 export function AgentNativeBottomRow() {
+  const gt = useGT();
   const chat = useAgentNativeChat();
   const { gap, keyboardOffset } = useBottomRowMetrics();
   const workspace = useWorkspaceTabs()!;
@@ -196,7 +198,7 @@ export function AgentNativeBottomRow() {
       <View className="flex-row items-end">
         {focused ? (
           <Pressable
-            accessibilityLabel="Add attachment"
+            accessibilityLabel={gt("Add attachment")}
             accessibilityRole="button"
             className="items-center justify-center rounded-full active:opacity-70"
             style={{ width: controlSize, height: controlSize }}
@@ -212,7 +214,7 @@ export function AgentNativeBottomRow() {
             multiline
             value={text}
             readOnly={!signedIn}
-            placeholder={signedIn ? "Ask anything" : "Sign in to chat"}
+            placeholder={signedIn ? gt("Ask anything") : gt("Sign in to chat")}
             onChangeText={(value) => setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value)}
             onFocus={() => {
               setFocused(true);
@@ -220,7 +222,7 @@ export function AgentNativeBottomRow() {
             }}
             onBlur={() => setFocused(false)}
             onSubmit={() => send()}
-            submitTitle="Send"
+            submitTitle={gt("Send")}
             contentInsetVertical={inset}
             scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
             onContentSizeChange={(size) => setContentHeight(size.height)}
@@ -229,7 +231,7 @@ export function AgentNativeBottomRow() {
           />
           {signedIn ? null : (
             <Pressable
-              accessibilityLabel="Sign in to chat"
+              accessibilityLabel={gt("Sign in to chat")}
               accessibilityRole="button"
               onPress={showChats}
               style={{ position: "absolute", inset: 0 }}
@@ -245,14 +247,14 @@ export function AgentNativeBottomRow() {
         ) : null}
         {chat.running ? (
           <ComposerActionButton
-            accessibilityLabel="Stop agent"
+            accessibilityLabel={gt("Stop agent")}
             icon="stop.fill"
             variant="danger"
             onPress={chat.stop}
           />
         ) : (
           <ComposerActionButton
-            accessibilityLabel="Send"
+            accessibilityLabel={gt("Send")}
             icon="arrow.up"
             variant="primary"
             disabled={!hasText || !signedIn}
@@ -301,7 +303,7 @@ export function AgentNativeBottomRow() {
             {wideAppsExpanded ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Expand prompt bar"
+                accessibilityLabel={gt("Expand prompt bar")}
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                   setWideAppsExpanded(false);
@@ -360,7 +362,7 @@ export function AgentNativeBottomRow() {
             >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="New chat"
+                accessibilityLabel={gt("New chat")}
                 hitSlop={4}
                 onPress={startNewChat}
               >
