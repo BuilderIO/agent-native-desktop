@@ -2,6 +2,7 @@ import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
 import { CALL_END_GRACE_MS, createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
+import { ChunkUploadError } from "./meeting-chunk-recording.ts";
 import type { createMeetingFlow } from "./flow.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
@@ -2612,6 +2613,46 @@ NodeTest.test("the feature stays off when the account configures no timeouts", a
 });
 
 NodeTest.test(
+  "a missing transcription connection names the fix on the pill and marks the timeline once",
+  async () => {
+    const lines: string[] = [];
+    const f = fixture({ log: (line: string) => lines.push(line) });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    const blocked = new ChunkUploadError(
+      "Meeting chunk upload failed (400): transcription_not_configured",
+      true,
+      400,
+      "transcription_not_configured",
+    );
+    f.flow().onUploadWarning?.(true, blocked);
+    f.flow().onUploadWarning?.(true, blocked);
+    await tick();
+    NodeAssert.equal(
+      f.views.at(-1)?.transcriptionWarning,
+      "Transcription paused — reconnect Builder.io in Settings. Audio is kept.",
+    );
+    f.flow().onUploadWarning?.(
+      true,
+      new ChunkUploadError("Meeting chunk upload failed (503)", true, 503),
+    );
+    await tick();
+    NodeAssert.equal(f.views.at(-1)?.transcriptionWarning, "Transcription is retrying");
+    const marks = lines
+      .filter((line) => line.includes('"event":"transcription.blocked"'))
+      .map((line) => JSON.parse(line.slice("meetings.timeline ".length)) as { reason: string });
+    NodeAssert.deepEqual(
+      marks.map((entry) => entry.reason),
+      ["transcription_not_configured"],
+    );
+    f.flow().onUploadWarning?.(false);
+    await tick();
+    NodeAssert.equal(f.views.at(-1)?.transcriptionWarning, undefined);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
   "a flow error during a recording reaches the widget as a warning, not a hide",
   async () => {
     const f = fixture();
@@ -2620,7 +2661,11 @@ NodeTest.test(
     f.flowState("error");
     await tick();
     const view = f.views.findLast((entry) => entry.transcriptionWarning);
-    NodeAssert.equal(view?.transcriptionWarning, true, "the warning reaches the surfaces");
+    NodeAssert.equal(
+      view?.transcriptionWarning,
+      "Transcription stopped",
+      "the warning reaches the surfaces",
+    );
     NodeAssert.equal(view?.recording, false, "and the state itself says the recording stopped");
     await f.desktop.dispose();
   },

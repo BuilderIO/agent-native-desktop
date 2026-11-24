@@ -32,6 +32,7 @@ import {
 } from "./identity.ts";
 import { createMeetingFlow, type MeetingState } from "./flow.ts";
 import { createLocalSpeechPool } from "./meeting-local-stream.ts";
+import { ChunkUploadError } from "./meeting-chunk-recording.ts";
 import { MeetingWidgetTranscript } from "./meeting-widget-transcript.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import {
@@ -263,7 +264,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const mark = (event: string, detail: Record<string, unknown> = {}) =>
     options.log?.(meetingTimelineLine(event, detail));
-  let transcriptionWarning = false;
+  let transcriptionWarning: string | undefined;
+  let markedBlocked = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
   let inactivityStop: { minutes: number } | null = null;
   let inactivityStoppedNote: string | undefined;
@@ -356,7 +358,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     inactivityStoppedNote = undefined;
   };
   const clearLive = () => {
-    transcriptionWarning = false;
+    transcriptionWarning = undefined;
+    markedBlocked = false;
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = undefined;
     liveAbort?.abort();
@@ -644,10 +647,20 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       mark("stop.requested", { reason: "server", note: recordingNote });
       void finish(flowOwner, recordingEpoch).catch(report);
     },
-    onUploadWarning(warning) {
+    onUploadWarning(warning, error) {
       if (!flowOwner || !current(flowOwner) || !recording) return;
-      if (transcriptionWarning === warning) return;
-      transcriptionWarning = warning;
+      const reason = error instanceof ChunkUploadError ? error.errorCode : undefined;
+      if (warning && !markedBlocked) {
+        markedBlocked = true;
+        mark("transcription.blocked", { reason: reason ?? "upload_failed", note: recordingNote });
+      }
+      const next = !warning
+        ? undefined
+        : reason === "transcription_not_configured"
+          ? "Transcription paused — reconnect Builder.io in Settings. Audio is kept."
+          : "Transcription is retrying";
+      if (transcriptionWarning === next) return;
+      transcriptionWarning = next;
       void draw();
     },
     onAudioLevels(levels) {
@@ -726,7 +739,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       // spinner and adding the pill's `!` badge (nub 6959-6972, 6025-6033, 8345-8346); hiding it here
       // is the "widget disappeared mid-call" report. clearLive() drops the note, so this is decided from
       // the note that was live when the error arrived.
-      transcriptionWarning = state === "error" && hadLiveNote;
+      transcriptionWarning = state === "error" && hadLiveNote ? "Transcription stopped" : undefined;
       options.onState?.(state);
       if (state === "recording") {
         void refreshLiveNote().catch(report);

@@ -104,13 +104,15 @@ type Active = {
   fatal: Error | null;
 };
 
-class ChunkUploadError extends Error {
+export class ChunkUploadError extends Error {
   readonly retryable: boolean;
   readonly status: number | undefined;
-  constructor(message: string, retryable: boolean, status?: number) {
+  readonly errorCode: string | undefined;
+  constructor(message: string, retryable: boolean, status?: number, errorCode?: string) {
     super(message);
     this.retryable = retryable;
     this.status = status;
+    this.errorCode = errorCode;
   }
 }
 
@@ -576,7 +578,7 @@ export class MeetingChunkRecording {
             response.status === 408 ||
             response.status === 429 ||
             response.status >= 500);
-      throw new ChunkUploadError(message, retryable, response.status);
+      throw new ChunkUploadError(message, retryable, response.status, errorCode);
     }
     const bodyBytes = await response.arrayBuffer();
     this.validate(active.context);
