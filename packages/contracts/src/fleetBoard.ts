@@ -10,6 +10,61 @@ const FLEET_BOARD_SUMMARY_MAX_CHARS = 500;
 const FLEET_BOARD_MENTION_BODY_MAX_CHARS = 8_000;
 export const FLEET_BOARD_MAX_OWNED_PATHS = 64;
 export const FLEET_BOARD_MAX_ACTIVITY_FILES = 32;
+export const FLEET_BOARD_REDEEM_CODE_RE = /^br_[A-Za-z0-9_-]{32}$/;
+
+const OWNED_PATH_SEGMENT = String.raw`(?!\.\.?(?:/|$))[A-Za-z0-9._@()[\]+-]+`;
+export const FLEET_BOARD_OWNED_PATH_RE = new RegExp(
+  `^${OWNED_PATH_SEGMENT}(?:/${OWNED_PATH_SEGMENT})*$`,
+);
+
+export const FLEET_BOARD_HEARTBEAT_CANONICAL_KEYS = [
+  "activeBranch",
+  "activeRepo",
+  "activeWorktree",
+  "actor",
+  "harness",
+  "host",
+  "human",
+  "ownedPaths",
+  "provenance",
+  "sessionId",
+  "status",
+  "threadId",
+  "timestamp",
+] as const;
+
+export const FLEET_BOARD_HEARTBEAT_GOLDEN_FIXTURES = {
+  joinProbe: {
+    actor: "claude-local",
+    human: "sid",
+    provenance: "claude-local via sid",
+    harness: "claude-code",
+    host: "sid-mbp",
+    sessionId: null,
+    threadId: null,
+    activeRepo: null,
+    activeBranch: null,
+    activeWorktree: null,
+    ownedPaths: [],
+    status: "idle",
+    timestamp: "2026-11-24T12:00:00.000Z",
+  },
+  activeRun: {
+    actor: "decks-fixer",
+    human: "sid",
+    provenance: "decks-fixer via sid",
+    harness: "claude-code",
+    host: "sid-mbp",
+    sessionId: "sess_01abc",
+    threadId: "thread_42",
+    activeRepo: "BuilderIO/builder-agent-native-workspace",
+    activeBranch: "fix/connect-harness",
+    activeWorktree: "/worktrees/connect-harness",
+    ownedPaths: ["apps/decks/app/lib/export.ts", "packages/shared/src/index.ts"],
+    status: "running",
+    timestamp: "2026-11-24T12:05:00.000Z",
+  },
+} as const;
 
 const BoundedString = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const ShortName = TrimmedNonEmptyString.check(Schema.isMaxLength(FLEET_BOARD_NAME_MAX_CHARS));
@@ -22,8 +77,10 @@ export const FleetBoardHarnessKind = Schema.Literals([
   "cursor",
   "antigravity",
   "opencode",
+  "desktop",
   "t3-code",
   "acp",
+  "local",
 ]);
 export type FleetBoardHarnessKind = typeof FleetBoardHarnessKind.Type;
 
@@ -99,17 +156,17 @@ export const FleetBoardDisconnectResult = Schema.Struct({
 export type FleetBoardDisconnectResult = typeof FleetBoardDisconnectResult.Type;
 
 export const FleetBoardPresenceHeartbeat = Schema.Struct({
-  actorName: ShortName,
-  humanName: ShortName,
+  actor: ShortName,
+  human: ShortName,
   provenance: BoundedString(FLEET_BOARD_NAME_MAX_CHARS * 2 + 16),
   host: ShortName,
   harness: FleetBoardHarnessKind,
   sessionId: Schema.NullOr(BoundedString(128)),
   threadId: Schema.NullOr(BoundedString(128)),
-  repo: Schema.NullOr(BoundedString(256)),
-  branch: Schema.NullOr(BoundedString(256)),
-  worktree: Schema.NullOr(BoundedString(FLEET_BOARD_PATH_MAX_CHARS)),
-  owned_paths: Schema.Array(BoundedPath).check(Schema.isMaxLength(FLEET_BOARD_MAX_OWNED_PATHS)),
+  activeRepo: Schema.NullOr(BoundedString(256)),
+  activeBranch: Schema.NullOr(BoundedString(256)),
+  activeWorktree: Schema.NullOr(BoundedString(FLEET_BOARD_PATH_MAX_CHARS)),
+  ownedPaths: Schema.Array(BoundedPath).check(Schema.isMaxLength(FLEET_BOARD_MAX_OWNED_PATHS)),
   status: Schema.Literals(["idle", "running", "waiting", "offline"]),
   timestamp: Schema.DateTimeUtc,
 });

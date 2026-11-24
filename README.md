@@ -44,13 +44,13 @@ Builder Agent-Native Desktop is Builder's maintained fork of [T3 Code](https://g
 3. **Open Fleet (`/fleet/guide`)**
    - Open **Fleet** in the app rail and visit `/fleet/guide` to see team agents, shared workstreams, and the quick-start guide, then copy a scoped join token from `/agents`.
 4. **Connect your local coding harness to Fleet Board**
-   - Link your local desktop environment to the shared Fleet Board so presence, voluntary leases, and structured activity flow cleanly:
+   - Link your local environment to the shared Fleet Board using the standalone `@agent-native/fleet` CLI (prompts securely for your scoped token or single-use redeem code — never pass tokens in CLI arguments). Agent-Native Desktop automatically detects and joins any board connected via `@agent-native/fleet`:
 
      ```bash
-     t3 board join <url> <token> --actor <actor> --human <name>
+     npx @agent-native/fleet join <url> --actor <actor> --human <name>
      ```
 
-   - You can also manage or inspect the bridge in **Settings → Connections → Fleet Board**, or run `t3 board status` and `t3 board leave` from the CLI.
+   - You can also expose Fleet heartbeats, file locks, and steering to Claude Code, Codex, Cursor, or Antigravity via MCP (`npx @agent-native/fleet mcp`), or inspect the bridge in **Settings → Connections → Fleet Board**.
 
 ## Local App Forking & Customization
 

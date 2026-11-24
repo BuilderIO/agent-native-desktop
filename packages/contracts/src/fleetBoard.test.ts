@@ -1,6 +1,10 @@
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  FLEET_BOARD_HEARTBEAT_CANONICAL_KEYS,
+  FLEET_BOARD_HEARTBEAT_GOLDEN_FIXTURES,
+  FleetBoardPresenceHeartbeat,
   formatFleetBoardProvenance,
   normalizeFleetBoardUrl,
   parseFleetBoardJoinCommand,
@@ -113,6 +117,22 @@ describe("fleetBoard contracts", () => {
 
     it("formats actor via human provenance", () => {
       expect(formatFleetBoardProvenance("claude-code", "Sami")).toBe("claude-code via Sami");
+    });
+
+    it("encodes FleetBoardPresenceHeartbeat with the exact canonical @agent-native/fleet keys", () => {
+      const decode = Schema.decodeUnknownSync(Schema.toCodecJson(FleetBoardPresenceHeartbeat));
+      const encode = Schema.encodeSync(Schema.toCodecJson(FleetBoardPresenceHeartbeat));
+      for (const fixture of Object.values(FLEET_BOARD_HEARTBEAT_GOLDEN_FIXTURES)) {
+        const decoded = decode(fixture);
+        const encoded = encode(decoded) as Record<string, unknown>;
+        expect(Object.keys(encoded).sort()).toEqual([...FLEET_BOARD_HEARTBEAT_CANONICAL_KEYS]);
+        expect(encoded).not.toHaveProperty("actorName");
+        expect(encoded).not.toHaveProperty("humanName");
+        expect(encoded).not.toHaveProperty("owned_paths");
+        expect(encoded).not.toHaveProperty("repo");
+        expect(encoded).not.toHaveProperty("branch");
+        expect(encoded).not.toHaveProperty("worktree");
+      }
     });
   });
 
