@@ -123,6 +123,7 @@ export interface SurfaceActions {
    * `silencedAppIdsForImpromptuNotifications` (main index.js 157641-157647, `turn_off_notifications_for_app`).
    */
   silenceDetectedApp?(id: string): void;
+  offerClosed?(reason: "dismissed" | "expired"): void;
 }
 export interface MenuEntry {
   label: string;
@@ -305,9 +306,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     offerRunStarted = Date.now();
     noticeExpiry = setTimeout(() => {
       noticeExpiry = undefined;
-      if (current() && token === noticeToken) hide("notice");
+      if (current() && token === noticeToken) expireOffer();
     }, offerRemaining);
     noticeExpiry.unref();
+  }
+  function expireOffer() {
+    options.actions.offerClosed?.("expired");
+    hide("notice");
   }
   function hoverOffer(hovered: boolean) {
     if (offerHovered === hovered) return;
@@ -479,7 +484,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     notes: () => options.actions.openNotes(),
     settings: () => options.actions.openSettings(),
     quick: () => options.actions.openQuickChat?.(),
-    dismiss: () => hide("notice"),
+    dismiss: () => {
+      if (recordingOffer) options.actions.offerClosed?.("dismissed");
+      hide("notice");
+    },
     // The notice's disclosure chevron and its backdrop both toggle the menu; every row then closes the
     // notice the way the original's rows do before they dispatch.
     menu: () => {
@@ -1794,7 +1802,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ? 240_000
               : Math.max(0, startsAt + 240_000 - Date.now());
         noticeExpiry = setTimeout(() => {
-          if (current() && token === noticeToken) hide("notice");
+          if (current() && token === noticeToken) expireOffer();
         }, lifetime);
         noticeExpiry.unref();
       }

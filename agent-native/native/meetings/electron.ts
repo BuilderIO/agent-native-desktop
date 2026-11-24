@@ -252,7 +252,7 @@ export function bootMeetingDesktopElectron(
   };
 }
 
-export { meetingSettingsAdapter } from "./desktop.ts";
+export { meetingSettingsAdapter, MEETING_TIMELINE_PREFIX, meetingTimelineLine } from "./desktop.ts";
 
 export { bootMeetingImagePreview, type MeetingImagePreviewOptions } from "./image-preview.ts";
 
