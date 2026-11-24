@@ -1609,6 +1609,8 @@ it.effect("launches the editor and the file manager a macOS user's Open-in contr
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-editors-darwin-" });
+    // Reveal refuses a missing path, so the project folder must really exist.
+    const projectDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-project-darwin-" });
     // `open` is what darwin's file-manager option runs; the shim keeps PATH hermetic.
     for (const name of ["cursor", "code", "open"]) {
       const executable = path.join(binDir, name);
@@ -1619,11 +1621,11 @@ it.effect("launches the editor and the file manager a macOS user's Open-in contr
     const spawned: ChildProcess.StandardCommand[] = [];
     yield* Effect.gen(function* () {
       const launcher = yield* ExternalLauncher.ExternalLauncher;
-      yield* launcher.launchEditor({ editor: "cursor", cwd: "/Users/steve/project" });
-      yield* launcher.launchEditor({ editor: "vscode", cwd: "/Users/steve/project" });
+      yield* launcher.launchEditor({ editor: "cursor", cwd: projectDir });
+      yield* launcher.launchEditor({ editor: "vscode", cwd: projectDir });
       yield* launcher.launchEditor({
         editor: "file-manager",
-        cwd: "/Users/steve/project",
+        cwd: projectDir,
         reveal: true,
       });
     }).pipe(
@@ -1640,10 +1642,11 @@ it.effect("launches the editor and the file manager a macOS user's Open-in contr
     assert.deepEqual(
       spawned.map((command) => ({ command: command.command, args: command.args })),
       [
-        // the launcher resolves executables through SpawnExecutableResolution (identity in this layer)
-        { command: "cursor", args: ["--classic", "/Users/steve/project"] },
-        { command: "code", args: ["/Users/steve/project"] },
-        { command: "open", args: ["-R", "/Users/steve/project"] },
+        // Cursor is probed for its version before it is launched; a folder opens in a new window.
+        { command: path.join(binDir, "cursor"), args: ["--version"] },
+        { command: "cursor", args: ["--classic", "--new-window", projectDir] },
+        { command: "code", args: ["--new-window", projectDir] },
+        { command: "open", args: ["-R", projectDir] },
       ],
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

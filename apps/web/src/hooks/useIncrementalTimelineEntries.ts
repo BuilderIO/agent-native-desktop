@@ -41,5 +41,4 @@ export function useIncrementalTimelineEntries(
   );
   setState({ threadKey, locale, projection });
   return projection.entries;
-  /* oxlint-enable react/refs */
 }
