@@ -88,16 +88,14 @@ export function appViewContextForSend(
     (options.replacesSnapshot === true || deliveredPaneStates.get(key) !== fingerprint);
   const markDelivered = () => {
     if (state === undefined) return () => {};
-    const previous = deliveredPaneStates.get(key);
     deliveredPaneStates.delete(key);
     deliveredPaneStates.set(key, fingerprint);
     if (deliveredPaneStates.size > 100)
       deliveredPaneStates.delete(deliveredPaneStates.keys().next().value!);
+    // Undo forgets rather than restores: an older mark may belong to a send that failed too.
     return () => {
       // A newer send may have recorded its own state since; that one stands.
-      if (deliveredPaneStates.get(key) !== fingerprint) return;
-      if (previous === undefined) deliveredPaneStates.delete(key);
-      else deliveredPaneStates.set(key, previous);
+      if (deliveredPaneStates.get(key) === fingerprint) deliveredPaneStates.delete(key);
     };
   };
   const bytes = new TextEncoder().encode(state ?? "");

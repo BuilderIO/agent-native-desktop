@@ -45,6 +45,16 @@ it("attaches current hand edits to the next turn, only when changed and within a
   appViewContextForSend("fails", null, "abort-thread")?.markDelivered()();
   expect(send("retry", null, "abort-thread")?.record.payload).toHaveProperty("livePaneState");
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(view);
+  // Two overlapping sends that both fail leave neither state marked, in either undo order.
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({ ...view, liveState: "Issue title: One" });
+  const undoOne = appViewContextForSend("one", null, "overlap-thread")!.markDelivered();
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({ ...view, liveState: "Issue title: Two" });
+  const undoTwo = appViewContextForSend("two", null, "overlap-thread")!.markDelivered();
+  undoOne();
+  undoTwo();
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({ ...view, liveState: "Issue title: One" });
+  expect(send("again", null, "overlap-thread")?.record.payload).toHaveProperty("livePaneState");
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(view);
   const first = send("what's the task called now?", null, "test-thread");
   expect(first?.record.payload).toMatchObject({
     livePaneState: expect.stringContaining("Review tonight"),
