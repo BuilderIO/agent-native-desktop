@@ -79,6 +79,13 @@ transcription falls behind. The preference is saved on this device and only appl
 to models that support native streaming. Other models can process long recordings in chunks at pauses
 while you record; models with built-in long-form support transcribe when you stop.
 
+On macOS desktop, Meeting Notes uses the same models for its live transcript. When a
+**Live preview** model is downloaded on this computer's environment, the recording widget
+transcribes both your microphone and the call audio on this computer as you speak. Each
+track loads its own copy of the model while you record. Without one, the preview comes from
+the meeting server a few seconds behind. Either way, the saved transcript still comes from
+the meeting server.
+
 ## Dictate
 
 Press the microphone in the composer, or `mod+shift+d` (`mod` is Command on

@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
 import { MeetingInterim } from "./meeting-interim.ts";
+import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 
 type CapabilityApp = { id: string };
@@ -147,6 +148,7 @@ export class MeetingChunkRecording {
   private readonly onRemoteStop: (() => void) | undefined;
   private readonly onUploadWarning: ((warning: boolean, error?: unknown) => void) | undefined;
   private readonly onTranscript: ((event: MeetingTranscriptEvent) => void) | undefined;
+  private readonly openLocalSpeech: OpenLocalSpeech | undefined;
   constructor(
     router: CaptureRouter,
     context: () => Context | null,
@@ -163,6 +165,7 @@ export class MeetingChunkRecording {
       onRemoteStop?: () => void;
       onUploadWarning?: (warning: boolean, error?: unknown) => void;
       onTranscript?: (event: MeetingTranscriptEvent) => void;
+      openLocalSpeech?: OpenLocalSpeech;
     },
   ) {
     if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
@@ -178,6 +181,7 @@ export class MeetingChunkRecording {
     this.onRemoteStop = callbacks?.onRemoteStop;
     this.onUploadWarning = callbacks?.onUploadWarning;
     this.onTranscript = callbacks?.onTranscript;
+    this.openLocalSpeech = callbacks?.openLocalSpeech;
   }
 
   private validate(context: Owned): void {
@@ -334,6 +338,7 @@ export class MeetingChunkRecording {
           emit,
           report: (error) =>
             this.log(`capture: ${error instanceof Error ? error.message : "Preview unavailable"}`),
+          openLocalSpeech: this.openLocalSpeech,
         });
         active.interim.start(store.manifest.captureStartedAtUnixMs);
       }

@@ -6,15 +6,45 @@ type ChunkIdentity = MeetingTranscriptIdentity & { track: ChunkTrack; seq: numbe
 export type MeetingTranscriptEvent = ChunkIdentity &
   (
     | { kind: "interim"; startMs: number; text: string }
+    | {
+        kind: "local";
+        revision: number;
+        /** Recording offset of the newest audio this text covers. */
+        startMs: number;
+        committed: string;
+        tentative: string;
+      }
     | { kind: "final"; segments: { startMs: number; text: string }[] }
   );
 
+/** Splits a chunk's running text into sentences, each with its stable and still-revisable parts. */
+function sentences(committed: string, tentative: string) {
+  const text = committed + tentative;
+  const parts: { content: string; tentative: string }[] = [];
+  let at = 0;
+  for (const part of text.match(/[^.!?]*[.!?]+["')\]]*|[^.!?]+$/g) ?? []) {
+    const split = Math.max(0, Math.min(part.length, committed.length - at));
+    at += part.length;
+    let stable = part.slice(0, split).trimStart();
+    let revisable = part.slice(split).trimEnd();
+    if (!revisable) stable = stable.trimEnd();
+    if (!stable) revisable = revisable.trimStart();
+    if (stable || revisable) parts.push({ content: stable, tentative: revisable });
+  }
+  return parts;
+}
+
 const tailSize = 8;
+const PREVIEW_WINDOW_MS = 3000;
 
 export class MeetingWidgetTranscript {
   private readonly identity: MeetingTranscriptIdentity;
   private readonly previews = new Map<string, Map<number, LiveMeetingSegment>>();
   private readonly finals = new Map<string, LiveMeetingSegment[]>();
+  private readonly local = new Map<
+    string,
+    { revision: number; firstSeen: number[]; segments: LiveMeetingSegment[] }
+  >();
   private readonly committed = new Set<string>();
 
   constructor(identity: MeetingTranscriptIdentity) {
@@ -36,13 +66,29 @@ export class MeetingWidgetTranscript {
       speaker,
       source: event.track,
     });
-    if (event.kind === "interim") {
+    if (event.kind === "local") {
+      const previous = this.local.get(key);
+      if (previous && previous.revision >= event.revision) return false;
+      // A sentence keeps the time it first appeared so the two tracks interleave as people speak.
+      const firstSeen = previous?.firstSeen ?? [];
+      const segments = sentences(event.committed, event.tentative).map((sentence, index) => ({
+        ...line((firstSeen[index] ??= event.startMs), sentence.content),
+        ...(sentence.tentative ? { tentative: sentence.tentative } : {}),
+      }));
+      this.local.set(key, { revision: event.revision, firstSeen, segments });
+      const takeover = firstSeen[0];
+      const windows = this.previews.get(key);
+      if (windows && takeover !== undefined)
+        for (const start of windows.keys())
+          if (start + PREVIEW_WINDOW_MS > takeover) windows.delete(start);
+    } else if (event.kind === "interim") {
       const windows = this.previews.get(key) ?? new Map<number, LiveMeetingSegment>();
       windows.set(event.startMs, { ...line(event.startMs, event.text), interim: true });
       this.previews.set(key, windows);
     } else {
       this.committed.add(key);
       this.previews.delete(key);
+      this.local.delete(key);
       if (event.segments.length) {
         this.finals.set(
           key,
@@ -67,13 +113,14 @@ export class MeetingWidgetTranscript {
       const key = `${segment.source}:${segment.chunkSeq}`;
       this.committed.add(key);
       if (this.previews.delete(key)) changed = true;
+      if (this.local.delete(key)) changed = true;
       if (this.finals.delete(key)) changed = true;
     }
     return changed;
   }
 
   note(saved: LiveMeetingNote): LiveMeetingNote {
-    if (!this.previews.size && !this.finals.size) return saved;
+    if (!this.previews.size && !this.local.size && !this.finals.size) return saved;
     const earlier: LiveMeetingSegment[] = [];
     const current: LiveMeetingSegment[] = [];
     for (const segment of saved.segments)
@@ -81,6 +128,7 @@ export class MeetingWidgetTranscript {
         segment,
       );
     for (const windows of this.previews.values()) current.push(...windows.values());
+    for (const local of this.local.values()) current.push(...local.segments);
     for (const final of this.finals.values()) current.push(...final);
     current.sort(
       (a, b) =>

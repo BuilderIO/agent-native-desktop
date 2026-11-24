@@ -74,6 +74,11 @@ export interface OrchestrationSteerRuntime {
     Pick<ThreadManagement.ThreadManagementSendResult, "delivery">,
     ThreadSendFailure | FleetBoardError
   >;
+  readonly getTargetActor?: () => Effect.Effect<string | null>;
+  readonly resolveBoundThreadId?: (
+    boardThreadId: string,
+    boardUrl?: string | null,
+  ) => Effect.Effect<ThreadId | null>;
 }
 
 function resolveSessionSteerState(
@@ -160,10 +165,72 @@ export function makeOrchestrationSteerConsumer(
       .getThreadRecords(threadId, ["runs", "providerThreads", "providerTurns", "providerSessions"])
       .pipe(Effect.orElseSucceed(() => null));
 
+  // One drain resolves every queued steer back to back; they share one scan of local threads
+  // instead of each listing and inspecting them again.
+  const scanUniqueActiveSession = Effect.fn("FleetBoardSteerWorker.scanUniqueActiveSession")(
+    function* () {
+      // Only unsettled threads can be eligible, so the inspection cap counts those, not history.
+      const activeThreads = (yield* runtime
+        .listProjectThreads({ includeSubagents: false })
+        .pipe(Effect.orElseSucceed(() => []))).filter((thread) => thread.settledAt === null);
+
+      if (activeThreads.length > MAX_CANDIDATE_THREADS_TO_INSPECT) {
+        return null;
+      }
+
+      let uniqueSession: FleetBoardBridge.FleetBoardActiveLocalSession | null = null;
+      for (const candidate of activeThreads) {
+        const records = yield* inspectThread(candidate.id);
+        // An unreadable candidate might be the other eligible session, so nothing is unique.
+        if (records === null) return null;
+        if (records.thread.archivedAt !== null) continue;
+        const state = resolveSessionSteerState(records);
+        const isEligible =
+          state.isTurnActive ||
+          (records.thread.settledAt === null && records.thread.activeProviderThreadId !== null);
+        if (!isEligible) continue;
+        if (uniqueSession !== null) {
+          return null;
+        }
+        uniqueSession = state;
+      }
+
+      return uniqueSession;
+    },
+  );
+  // Keyed by the drain's resolution context, which the bridge creates once per drain.
+  const scansByDrain = new WeakMap<object, FleetBoardBridge.FleetBoardActiveLocalSession | null>();
+  const uniqueActiveSession = Effect.fn("FleetBoardSteerWorker.uniqueActiveSession")(function* (
+    drain: object | undefined,
+  ) {
+    if (drain !== undefined && scansByDrain.has(drain)) return scansByDrain.get(drain) ?? null;
+    const session = yield* scanUniqueActiveSession();
+    if (drain !== undefined) scansByDrain.set(drain, session);
+    return session;
+  });
+
   const resolveSession = Effect.fn("FleetBoardSteerWorker.resolveSession")(function* (
     event: FleetBoardMentionEvent,
+    context?: FleetBoardBridge.FleetBoardSteerResolutionContext,
   ) {
+    const expectedActor =
+      context?.actorName !== undefined
+        ? context.actorName
+        : runtime.getTargetActor !== undefined
+          ? yield* runtime.getTargetActor()
+          : null;
+
+    if (
+      event.targetActor !== null &&
+      expectedActor !== null &&
+      event.targetActor.trim().toLowerCase() !== expectedActor.trim().toLowerCase()
+    ) {
+      return null;
+    }
+
     if (event.localThreadId !== null) {
+      // The board names this thread, so it must also name this actor to be let in.
+      if (event.targetActor === null || expectedActor === null) return null;
       const target = yield* inspectThread(ThreadId.make(event.localThreadId));
       if (target === null || target.thread.archivedAt !== null) {
         return null;
@@ -171,33 +238,38 @@ export function makeOrchestrationSteerConsumer(
       return resolveSessionSteerState(target);
     }
 
-    const activeThreads = yield* runtime
-      .listProjectThreads({ includeSubagents: false })
-      .pipe(Effect.orElseSucceed(() => []));
-
-    let fallbackIdleSession: FleetBoardBridge.FleetBoardActiveLocalSession | null = null;
-    for (const candidate of activeThreads.slice(0, MAX_CANDIDATE_THREADS_TO_INSPECT)) {
-      const records = yield* inspectThread(candidate.id);
-      if (records === null || records.thread.archivedAt !== null) continue;
-      const state = resolveSessionSteerState(records);
-      if (state.isTurnActive) {
-        return state;
-      }
-      if (
-        fallbackIdleSession === null &&
-        records.thread.settledAt === null &&
-        records.thread.activeProviderThreadId !== null
-      ) {
-        fallbackIdleSession = state;
+    // A bound board thread is shared by everyone on it, so it too needs this actor named.
+    if (
+      event.boardThreadId !== null &&
+      event.targetActor !== null &&
+      expectedActor !== null &&
+      runtime.resolveBoundThreadId !== undefined
+    ) {
+      const boundThreadId = yield* runtime.resolveBoundThreadId(
+        event.boardThreadId,
+        context?.boardUrl,
+      );
+      if (boundThreadId !== null) {
+        const target = yield* inspectThread(boundThreadId);
+        if (target === null || target.thread.archivedAt !== null) {
+          return null;
+        }
+        return resolveSessionSteerState(target);
       }
     }
 
-    return fallbackIdleSession;
+    // Without an explicit thread binding, require a matching targetActor and a single unambiguous session.
+    if (event.targetActor === null || expectedActor === null) {
+      return null;
+    }
+
+    return yield* uniqueActiveSession(context);
   });
 
   const deliverSteer = Effect.fn("FleetBoardSteerWorker.deliverSteer")(function* (
     session: FleetBoardBridge.FleetBoardActiveLocalSession,
     steer: FleetBoardQueuedSteer,
+    context?: FleetBoardBridge.FleetBoardSteerResolutionContext,
   ): Effect.fn.Return<FleetBoardBridge.FleetBoardSteerDeliveryOutcome, FleetBoardError> {
     const projectId = session.projectId;
     if (projectId === undefined) {
@@ -207,11 +279,15 @@ export function makeOrchestrationSteerConsumer(
       });
     }
 
+    // Command receipts are durable, so a reused event id on another board must not replay one.
+    const boardScope = context?.boardUrl
+      ? `${FleetBoardBridge.fleetBoardScope(context.boardUrl)}:`
+      : "";
     const baseSendInput = {
       projectId: ProjectId.make(projectId),
-      commandId: CommandId.make(`fleet-board:steer:${steer.event.id}`),
+      commandId: CommandId.make(`fleet-board:${boardScope}steer:${steer.event.id}`),
       threadId: ThreadId.make(session.threadId),
-      messageId: MessageId.make(`fleet-board:${steer.event.id}`),
+      messageId: MessageId.make(`fleet-board:${boardScope}${steer.event.id}`),
       text: formatFleetBoardSteerMessage(steer),
       attachments: [] as const,
       createdBy: "agent" as const,
@@ -257,6 +333,15 @@ export const layer = Layer.effectDiscard(
       listProjectThreads: (input) => threads.listProjectThreads(input),
       getThreadRecords: (threadId, fields) => projections.getThreadRecords(threadId, fields),
       sendToThread: (input) => threads.sendToThread(input),
+      getTargetActor: () =>
+        bridge.getStatus.pipe(
+          Effect.map((status) => status.actorName),
+          Effect.orElseSucceed(() => null),
+        ),
+      resolveBoundThreadId: (boardThreadId, boardUrl) =>
+        bridge
+          .resolveBoundLocalThreadId(boardThreadId, boardUrl)
+          .pipe(Effect.map((id) => (id !== null ? ThreadId.make(id) : null))),
     });
 
     const runPollCycle = Effect.gen(function* () {

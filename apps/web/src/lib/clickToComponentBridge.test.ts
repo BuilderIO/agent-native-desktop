@@ -5,7 +5,9 @@ import {
   CLICK_TO_COMPONENT_SOURCE,
   clickToComponentToElementSelection,
   clickToComponentToPreviewAnnotation,
+  isTrustedClickToComponentMessageEvent,
   parseClickToComponentMessage,
+  resolveExpectedPreviewOrigin,
 } from "./clickToComponentBridge";
 
 describe("clickToComponentBridge", () => {
@@ -108,11 +110,102 @@ describe("clickToComponentBridge", () => {
     expect(annotation?.elements[0]?.element.htmlPreview).toBe("<form>Connect</form>");
   });
 
-  it("generates a syntactically valid self-contained click-to-component injector script", () => {
-    const script = buildClickToComponentInjectorScript();
+  it("generates a syntactically valid self-contained click-to-component injector script with nonce and targetOrigin", () => {
+    const script = buildClickToComponentInjectorScript({
+      nonce: "preview-nonce-123",
+      targetOrigin: "http://localhost:5173",
+    });
     expect(script).toContain(CLICK_TO_COMPONENT_SOURCE);
     expect(script).toContain("component-detected");
     expect(script).toContain("toggle-inspect");
+    expect(script).toContain('"preview-nonce-123"');
+    expect(script).toContain('"http://localhost:5173"');
     expect(() => new Function(script)).not.toThrow();
+  });
+
+  it("validates event.source, event.origin, and per-preview nonce and fails closed without a bound sender", () => {
+    const previewWindow = {} as MessageEventSource;
+    const otherWindow = {} as MessageEventSource;
+    const validData = {
+      source: CLICK_TO_COMPONENT_SOURCE,
+      type: "component-detected",
+      nonce: "nonce-abc",
+      payload: { component: "Button", htmlPreview: "<button>Go</button>" },
+    };
+
+    expect(resolveExpectedPreviewOrigin("http://localhost:4173/dashboard?tab=1")).toBe(
+      "http://localhost:4173",
+    );
+    expect(resolveExpectedPreviewOrigin("about:blank")).toBeNull();
+    expect(resolveExpectedPreviewOrigin("")).toBeNull();
+
+    // Fail closed when neither expectedSource nor expectedNonce is active
+    expect(
+      isTrustedClickToComponentMessageEvent(
+        { source: previewWindow, origin: "http://localhost:4173", data: validData },
+        { getExpectedSource: () => null, expectedOrigin: "http://localhost:4173" },
+      ),
+    ).toBe(false);
+
+    // Reject wrong event.source
+    expect(
+      isTrustedClickToComponentMessageEvent(
+        { source: otherWindow, origin: "http://localhost:4173", data: validData },
+        {
+          expectedSource: previewWindow,
+          expectedOrigin: "http://localhost:4173",
+          expectedNonce: "nonce-abc",
+        },
+      ),
+    ).toBe(false);
+
+    // Reject wrong event.origin
+    expect(
+      isTrustedClickToComponentMessageEvent(
+        { source: previewWindow, origin: "https://evil.example", data: validData },
+        {
+          expectedSource: previewWindow,
+          expectedOrigin: "http://localhost:4173",
+          expectedNonce: "nonce-abc",
+        },
+      ),
+    ).toBe(false);
+
+    // Reject missing or wrong nonce
+    expect(
+      isTrustedClickToComponentMessageEvent(
+        {
+          source: previewWindow,
+          origin: "http://localhost:4173",
+          data: { ...validData, nonce: "wrong" },
+        },
+        {
+          expectedSource: previewWindow,
+          expectedOrigin: "http://localhost:4173",
+          expectedNonce: "nonce-abc",
+        },
+      ),
+    ).toBe(false);
+
+    // Accept when source, origin, and nonce all match
+    expect(
+      isTrustedClickToComponentMessageEvent(
+        { source: previewWindow, origin: "http://localhost:4173", data: validData },
+        {
+          getExpectedSource: () => previewWindow,
+          expectedOrigin: "http://localhost:4173",
+          expectedNonce: "nonce-abc",
+        },
+      ),
+    ).toBe(true);
+
+    // A preview that was never given a nonce is trusted by its bound frame and origin alone.
+    const { nonce: _nonce, ...withoutNonce } = validData;
+    expect(
+      isTrustedClickToComponentMessageEvent(
+        { source: previewWindow, origin: "http://localhost:4173", data: withoutNonce },
+        { getExpectedSource: () => previewWindow, expectedOrigin: "http://localhost:4173" },
+      ),
+    ).toBe(true);
   });
 });
