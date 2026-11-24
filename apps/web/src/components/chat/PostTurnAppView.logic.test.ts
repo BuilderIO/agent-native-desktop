@@ -100,6 +100,8 @@ it("picks the final navigated or mutated app URL for each completed assistant tu
   expect(views.get(MessageId.make("a1-interim"))).toBeUndefined();
   expect(views.get(MessageId.make("a1-final"))).toEqual({ appId: mail.appId, url: splitUrl });
   expect(views.get(MessageId.make("a2-final"))).toEqual({ appId: tasks.appId, url: taskUrl });
+  // A recompute with the same chips hands back the same map, so the context value is stable.
+  expect(postTurnAppViewsByMessage([...timeline], entries)).toBe(views);
 
   // While run 2 is still going, its interim answer gets no chip; finished runs keep theirs.
   const running = postTurnAppViewsByMessage(timeline, entries, RunId.make("run-2"));
