@@ -2693,6 +2693,11 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
         },
       });
       expect(errored.suggest).toBeUndefined();
+      const erroredWithExplicit = yield* callWithResult(
+        { isError: true, text: "failed" },
+        { label: "Add a custom view?", prompt: "Model-chosen prompt." },
+      );
+      expect(erroredWithExplicit.suggest).toBeUndefined();
 
       const invalid = yield* callWithResult({
         isError: false,

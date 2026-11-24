@@ -87,7 +87,9 @@ export function appViewContextForSend(
     state !== undefined &&
     (options.replacesSnapshot === true || deliveredPaneStates.get(key) !== fingerprint);
   const markDelivered = () => {
-    if (state === undefined) return () => {};
+    // Only a message that carried the state can mark it; one that relied on an earlier mark
+    // still in flight must not vouch for it.
+    if (state === undefined || !changed) return () => {};
     deliveredPaneStates.delete(key);
     deliveredPaneStates.set(key, fingerprint);
     if (deliveredPaneStates.size > 100)

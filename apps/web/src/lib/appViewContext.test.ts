@@ -45,6 +45,18 @@ it("attaches current hand edits to the next turn, only when changed and within a
   appViewContextForSend("fails", null, "abort-thread")?.markDelivered()();
   expect(send("retry", null, "abort-thread")?.record.payload).toHaveProperty("livePaneState");
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(view);
+  // A send that relied on an earlier in-flight mark does not vouch for state it never carried.
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({
+    ...view,
+    liveState: "Issue title: Lean",
+  });
+  const carrying = appViewContextForSend("first", null, "lean-thread")!;
+  const undoCarrying = carrying.markDelivered();
+  const leaning = appViewContextForSend("second", null, "lean-thread")!;
+  expect(leaning.record.payload).not.toHaveProperty("livePaneState");
+  undoCarrying();
+  leaning.markDelivered();
+  expect(send("third", null, "lean-thread")?.record.payload).toHaveProperty("livePaneState");
   // Two overlapping sends that both fail leave neither state marked, in either undo order.
   vi.mocked(shell.peekWorkspaceAppView).mockReturnValue({ ...view, liveState: "Issue title: One" });
   const undoOne = appViewContextForSend("one", null, "overlap-thread")!.markDelivered();

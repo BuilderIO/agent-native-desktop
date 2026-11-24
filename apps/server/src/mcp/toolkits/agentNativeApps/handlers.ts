@@ -1460,7 +1460,18 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }).pipe(
       Effect.map((result) => {
-        const suggest = input.suggest ?? deriveAppUpdateSuggestion(result);
+        // The agent's own suggestion rides on a success or on the write-schema step that precedes
+        // the real call; a failed or pending call offers nothing to click.
+        const schemaStep =
+          result.status === "error" &&
+          "structured" in result &&
+          typeof result.structured === "object" &&
+          result.structured !== null &&
+          "inputSchema" in result.structured;
+        const suggest =
+          result.status === "ok" || schemaStep
+            ? (input.suggest ?? deriveAppUpdateSuggestion(result))
+            : undefined;
         return {
           ...result,
           ...(suggest === undefined ? {} : { suggest }),
