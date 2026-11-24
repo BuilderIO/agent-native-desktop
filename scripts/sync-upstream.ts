@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalConsole:off - A standalone CI script that shells out to git and gh.
 // Merges upstream into a dated sync branch and opens one PR, or aborts and updates one
 // conflict tracking issue. Never rebases or force-pushes; git config is per command only.
-// Usage: node scripts/sync-upstream.ts --upstream <url> [--base main] [--dry-run]
+// Usage: node scripts/sync-upstream.ts --upstream <url> [--base main] [--max-behind-hours 24] [--dry-run]
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
@@ -29,6 +29,41 @@ export function decide(input: {
     throw new Error("git merge failed without leaving unmerged paths; see the log above");
   }
   return { kind: "clean" };
+}
+
+/**
+ * Hours since the oldest upstream commit that base does not have yet, or 0 when base has
+ * them all. `oldestMissingCommitSeconds` is the committer time of the oldest missing commit on
+ * upstream's first-parent history, `null` for none.
+ */
+export function hoursBehind(oldestMissingCommitSeconds: number | null, now: Date): number {
+  if (oldestMissingCommitSeconds === null) return 0;
+  return Math.max(0, (now.getTime() / 1000 - oldestMissingCommitSeconds) / 3600);
+}
+
+/**
+ * Why this run must fail, or `null` when it may pass. Only "upstream is already in base"
+ * passes without a PR: a conflict fails even though it filed the tracking issue, and base
+ * that has stayed behind upstream past the limit fails whatever this run did, so an open
+ * sync PR that never lands cannot look healthy forever.
+ */
+export function syncFailure(input: {
+  decision: Decision;
+  hoursBehind: number;
+  maxBehindHours: number;
+}): string | null {
+  const reasons: string[] = [];
+  if (input.decision.kind === "conflict") {
+    reasons.push(
+      `merging upstream conflicts in ${input.decision.files.length} file(s); see the "${ISSUE_TITLE}" issue`,
+    );
+  }
+  if (input.hoursBehind > input.maxBehindHours) {
+    reasons.push(
+      `base is ${Math.floor(input.hoursBehind)}h behind upstream (limit ${input.maxBehindHours}h)`,
+    );
+  }
+  return reasons.length === 0 ? null : `Upstream sync failed: ${reasons.join("; ")}.`;
 }
 
 export type Landing = "land" | "wait" | "blocked";
@@ -146,6 +181,7 @@ interface Options {
   upstreamBranch: string;
   base: string;
   prefix: string;
+  maxBehindHours: number;
   dryRun: boolean;
 }
 
@@ -155,6 +191,7 @@ export function parseArgs(argv: string[]): Options {
     upstreamBranch: "main",
     base: "main",
     prefix: "sync/upstream",
+    maxBehindHours: 24,
     dryRun: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -168,7 +205,13 @@ export function parseArgs(argv: string[]): Options {
     else if (arg === "--upstream-branch") options.upstreamBranch = value();
     else if (arg === "--base") options.base = value();
     else if (arg === "--prefix") options.prefix = value();
-    else if (arg === "--dry-run") options.dryRun = true;
+    else if (arg === "--max-behind-hours") {
+      const hours = Number(value());
+      if (!Number.isFinite(hours) || hours <= 0) {
+        throw new Error("--max-behind-hours needs a positive number");
+      }
+      options.maxBehindHours = hours;
+    } else if (arg === "--dry-run") options.dryRun = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (!options.upstream) throw new Error("--upstream is required");
@@ -326,6 +369,37 @@ function landIfGreen(prNumber: number): boolean {
 
 function main() {
   const options = parseArgs(process.argv.slice(2));
+  const decision = sync(options);
+  // Measured after sync() so a sync PR it just landed counts.
+  const upstreamRef = `refs/remotes/upstream-sync/${options.upstreamBranch}`;
+  git([
+    "fetch",
+    "--no-tags",
+    "origin",
+    `+refs/heads/${options.base}:refs/remotes/origin/${options.base}`,
+  ]);
+  const oldest = git([
+    "log",
+    "--format=%ct",
+    // First parent: when each commit reached upstream main, not when a merged branch began.
+    "--first-parent",
+    "--reverse",
+    `refs/remotes/origin/${options.base}..${upstreamRef}`,
+  ]).stdout.split("\n")[0];
+  const behind = hoursBehind(oldest ? Number(oldest) : null, new Date());
+  say(`Base is ${behind.toFixed(1)}h behind upstream (limit ${options.maxBehindHours}h).`);
+  const failure = syncFailure({
+    decision,
+    hoursBehind: behind,
+    maxBehindHours: options.maxBehindHours,
+  });
+  if (failure) {
+    say(`::error::${failure}`);
+    throw new Error(failure);
+  }
+}
+
+function sync(options: Options): Decision {
   const { base, prefix, dryRun } = options;
   const upstreamRef = `refs/remotes/upstream-sync/${options.upstreamBranch}`;
   git(["fetch", "--no-tags", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`]);
@@ -406,7 +480,7 @@ function main() {
   }
   const decision = decide({ upstreamContained, mergeSucceeded, unmerged });
 
-  if (decision.kind === "noop" || !range) {
+  if (decision.kind === "noop") {
     say(
       `No-op: ${options.upstream} ${options.upstreamBranch} (${upstreamSha.slice(0, 12)}) is already in ${target}.`,
     );
@@ -420,8 +494,9 @@ function main() {
         `Upstream is merged into \`${base}\`; closing.${runUrl ? ` ${runUrl}` : ""}`,
       ]);
     }
-    return;
+    return decision;
   }
+  if (!range) throw new Error("sync: no merge range for a merge that ran");
   const { mergeBase } = range;
 
   if (decision.kind === "conflict") {
@@ -430,7 +505,7 @@ function main() {
       `Conflict: ${decision.files.length} file(s) conflict merging ${range.commits} upstream commits (${mergeBase.slice(0, 12)}..${upstreamSha.slice(0, 12)}).`,
     );
     say(["", "```", ...decision.files, "```"].join("\n"));
-    if (dryRun) return;
+    if (dryRun) return decision;
     try {
       const body = issueBody(range, decision.files, runUrl);
       const issue = openTrackingIssue();
@@ -451,7 +526,7 @@ function main() {
       );
       throw error;
     }
-    return;
+    return decision;
   }
 
   if (decision.kind === "clean") {
@@ -467,7 +542,7 @@ function main() {
     say(`Clean merge: ${range.commits} upstream commits, ${files} files.`);
     if (dryRun) {
       git(["merge", "--abort"]);
-      return;
+      return decision;
     }
     git([
       "commit",
@@ -500,6 +575,7 @@ function main() {
         `Upstream now merges cleanly; see the sync PR.${runUrl ? ` ${runUrl}` : ""}`,
       ]);
   }
+  return decision;
 }
 
 if (import.meta.main) {

@@ -372,8 +372,10 @@ green on a `sync/upstream-*` branch) to merge `pingdotgg/t3code` `main` into thi
 open, later runs add to it. Each run first merges the open sync PR with a merge commit, never a
 squash, when it is mergeable and every check is green, then syncs whatever upstream added since.
 Pending checks wait for the next run; a failing check leaves the PR open. A conflicting merge is
-aborted, nothing is pushed, and the one open "Upstream sync conflicts" issue lists the files and the
-upstream range. If main moves under an open sync PR and no longer merges into it, the PR stays open,
+aborted, nothing is pushed, the one open "Upstream sync conflicts" issue lists the files and the
+upstream range, and the run fails. The run also fails while `main` is missing an upstream commit
+older than 24 hours (`--max-behind-hours`), whatever else it did, so a stuck sync PR turns the
+workflow red. Only "upstream is already in `main`" passes without a PR. If main moves under an open sync PR and no longer merges into it, the PR stays open,
 the same issue lists the files, and the run fails. To resolve either, run `git merge --no-ff
 upstream/main` (or `origin/main` into the sync branch) in a task worktree and land the result with a
 merge commit. Add

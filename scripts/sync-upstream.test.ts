@@ -8,12 +8,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   branchName,
   decide,
+  hoursBehind,
   issueBody,
   landing,
   parseArgs,
   parseUnmerged,
   prTitle,
   syncDate,
+  syncFailure,
   type Range,
 } from "./sync-upstream.ts";
 
@@ -50,6 +52,42 @@ describe("decide", () => {
 
   it("requires a merge result when upstream is not contained", () => {
     expect(() => decide({ upstreamContained: false })).toThrow(/merge result is required/);
+  });
+});
+
+describe("syncFailure", () => {
+  const fresh = { hoursBehind: 2, maxBehindHours: 24 };
+
+  it("passes only when upstream is already in base or a fresh merge was opened", () => {
+    expect(syncFailure({ decision: { kind: "noop" }, ...fresh })).toBeNull();
+    expect(syncFailure({ decision: { kind: "clean" }, ...fresh })).toBeNull();
+  });
+
+  // 11/19-11/24: every run hit 234 conflicts, edited the tracking issue, and exited 0.
+  it("fails a conflict even after the tracking issue is filed", () => {
+    expect(
+      syncFailure({ decision: { kind: "conflict", files: ["a.ts", "b.ts"] }, ...fresh }),
+    ).toMatch(/conflicts in 2 file\(s\)/);
+  });
+
+  it("fails when base stays behind upstream past the limit, whatever the run did", () => {
+    for (const decision of [{ kind: "noop" }, { kind: "clean" }] as const) {
+      expect(syncFailure({ decision, hoursBehind: 30, maxBehindHours: 24 })).toMatch(
+        /30h behind upstream \(limit 24h\)/,
+      );
+    }
+  });
+});
+
+describe("hoursBehind", () => {
+  const now = new Date("2026-11-24T12:00:00Z");
+
+  it("is zero when base has every upstream commit", () => {
+    expect(hoursBehind(null, now)).toBe(0);
+  });
+
+  it("counts from the oldest upstream commit base is missing", () => {
+    expect(hoursBehind(Date.parse("2026-11-19T12:00:00Z") / 1000, now)).toBe(120);
   });
 });
 
@@ -157,14 +195,17 @@ describe("parseArgs", () => {
       upstreamBranch: "main",
       base: "main",
       prefix: "sync/upstream",
+      maxBehindHours: 24,
       dryRun: false,
     });
+    expect(parseArgs(["--upstream", "u", "--max-behind-hours", "6"]).maxBehindHours).toBe(6);
   });
 
   it("rejects missing values and unknown flags", () => {
     expect(() => parseArgs([])).toThrow(/--upstream is required/);
     expect(() => parseArgs(["--upstream"])).toThrow(/needs a value/);
     expect(() => parseArgs(["--upstream", "u", "--force"])).toThrow(/Unknown argument/);
+    expect(() => parseArgs(["--upstream", "u", "--max-behind-hours", "0"])).toThrow(/positive/);
   });
 });
 

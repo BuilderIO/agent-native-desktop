@@ -1,8 +1,10 @@
 name: Sync upstream
 
 # Merges pingdotgg/t3code main into a dated sync branch, opens one PR, and merges it
-# (merge commit) once its checks are green. A conflict keeps the PR open and updates one
-# tracking issue; nothing is force-merged. See docs/operations/development.md.
+# (merge commit) once its checks are green. A conflict updates one tracking issue and fails
+# the run, and so does main staying more than 24h behind upstream (an open sync PR that never
+# lands included); nothing is force-merged. Only "upstream is already in main" passes without a
+# PR. See docs/operations/development.md.
 on:
   schedule:
     - cron: "23 * * * *"
@@ -80,4 +82,4 @@ jobs:
           GH_ISSUES_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && '--dry-run' || '' }}
-        run: node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git $DRY_RUN
+        run: node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git --max-behind-hours 24 $DRY_RUN
