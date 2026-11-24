@@ -1241,6 +1241,8 @@ export function useComposerSend(input: ComposerSendInput) {
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
         draftChangedDuringPreparation,
+        // A model that never got the message may never have seen the pane state either.
+        onFailedSelections: () => undoPaneDelivery?.(),
       });
       return;
     }
