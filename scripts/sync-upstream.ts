@@ -33,7 +33,8 @@ export function decide(input: {
 
 /**
  * Hours since the oldest upstream commit that base does not have yet, or 0 when base has
- * them all. `oldestMissingCommitSeconds` is that commit's committer time, `null` for none.
+ * them all. `oldestMissingCommitSeconds` is the committer time of the oldest missing commit on
+ * upstream's first-parent history, `null` for none.
  */
 export function hoursBehind(oldestMissingCommitSeconds: number | null, now: Date): number {
   if (oldestMissingCommitSeconds === null) return 0;
@@ -380,6 +381,8 @@ function main() {
   const oldest = git([
     "log",
     "--format=%ct",
+    // First parent: when each commit reached upstream main, not when a merged branch began.
+    "--first-parent",
     "--reverse",
     `refs/remotes/origin/${options.base}..${upstreamRef}`,
   ]).stdout.split("\n")[0];
