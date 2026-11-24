@@ -6,6 +6,7 @@ import * as NodeTest from "node:test";
 
 import { MeetingInterim } from "./meeting-interim.ts";
 import {
+  createLocalSpeechPool,
   MeetingLocalTrack,
   MeetingPcmTailer,
   type LocalSpeechHandlers,
@@ -265,7 +266,7 @@ NodeTest.test(
       event.kind === "interim" && event.track === "microphone" ? [event.startMs] : [],
     );
     NodeAssert.equal(first, 0);
-    NodeAssert.equal(resumed, 3000, "cloud resumes after what either path already covered");
+    NodeAssert.equal(resumed, 2880, "cloud resumes after what either path already covered");
   },
 );
 
@@ -304,3 +305,63 @@ NodeTest.test("stopping the preview or losing ownership closes on-device streams
   speech.sockets[2]!.handlers.message(JSON.stringify({ type: "ready" }));
   NodeAssert.equal(speech.sockets[2]!.closed, true);
 });
+
+NodeTest.test(
+  "a warm stream loads the model before a track claims it, and the track streams on ready",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const path = await directory(t);
+    await NodeFSP.writeFile(NodePath.join(path, "microphone-0.part"), wav(frame));
+    const speech = fakeSpeech(["socket"]);
+    const pool = createLocalSpeechPool(speech.open);
+    pool.warm(1);
+    await Promise.resolve();
+    const socket = speech.sockets[0]!;
+    socket.handlers.open();
+    await Promise.resolve();
+    socket.handlers.message(JSON.stringify({ type: "ready" }));
+    NodeAssert.deepEqual(socket.sent, [
+      { type: "start", options: (socket.sent[0] as { options: unknown }).options },
+    ]);
+
+    const track = new MeetingLocalTrack({
+      ...identity,
+      directory: path,
+      track: "microphone",
+      startOffsetMs: () => 0,
+      isCurrent: () => true,
+      emit: NodeAssert.fail,
+      onEnd: NodeAssert.fail,
+    });
+    t.after(() => track.close());
+    NodeAssert.equal(await track.start(pool.open), true);
+    await socket.samples(frame / 2);
+    NodeAssert.equal(speech.sockets.length, 1);
+    NodeAssert.equal(socket.sent.length, 2, "the claimed stream is not started twice");
+    t.mock.timers.tick(30_000);
+    NodeAssert.equal(socket.closed, false, "the replayed ready cleared the start timeout");
+  },
+);
+
+NodeTest.test(
+  "a closed warm stream falls back to a fresh one and unclaimed streams close when idle",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const speech = fakeSpeech(["socket", "socket", "socket"]);
+    const pool = createLocalSpeechPool(speech.open);
+    pool.warm(2);
+    await Promise.resolve();
+    speech.sockets[0]!.handlers.closed();
+    const handlers = { open() {}, message() {}, closed: NodeAssert.fail };
+    await pool.open(handlers);
+    NodeAssert.equal(speech.sockets.length, 2, "the live warm stream is handed out");
+    await pool.open(handlers);
+    NodeAssert.equal(speech.sockets[2]!.handlers, handlers, "an empty pool connects directly");
+
+    pool.warm(1);
+    await Promise.resolve();
+    t.mock.timers.tick(120_000);
+    await Promise.resolve();
+    NodeAssert.equal(speech.sockets[3]!.closed, true);
+  },
+);

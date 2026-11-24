@@ -31,6 +31,7 @@ import {
   MeetingIdentityRevokedError,
 } from "./identity.ts";
 import { createMeetingFlow, type MeetingState } from "./flow.ts";
+import { createLocalSpeechPool } from "./meeting-local-stream.ts";
 import { MeetingWidgetTranscript } from "./meeting-widget-transcript.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import {
@@ -587,9 +588,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
     }
   }
+  const localSpeech = options.openLocalSpeech && createLocalSpeechPool(options.openLocalSpeech);
   const flow = (options.createFlow ?? createMeetingFlow)({
     ...(options.log === undefined ? {} : { log: options.log }),
     ...options,
+    ...(localSpeech ? { openLocalSpeech: localSpeech.open } : {}),
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
     onTranscript(event) {
       if (!flowOwner || !current(flowOwner) || !recording || !widgetTranscript?.update(event))
@@ -769,6 +772,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       )
         return;
       const callNotice = notice.event.source !== "calendar";
+      if (callNotice) localSpeech?.warm(preferences.systemAudio ? 2 : 1);
       const configuredCooldown = options.callNoticeCooldownMs;
       const cooldown =
         configuredCooldown !== undefined &&

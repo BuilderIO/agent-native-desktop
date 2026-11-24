@@ -20,6 +20,8 @@ const speechOptions = {
   speechRemoveFillerWords: true,
   speechSilenceFiltering: true,
 };
+const startCommand = JSON.stringify({ type: "start", options: speechOptions });
+const warmIdleMs = 120_000;
 
 /** The flushed PCM byte count a capture WAV header declares, or undefined for any other format. */
 export function captureDataBytes(header: Buffer): number | undefined {
@@ -152,6 +154,71 @@ export function connectLocalSpeech(url: string, handlers: LocalSpeechHandlers): 
   return { send: (data) => socket.send(data), close: () => socket.close() };
 }
 
+/** A stream started before any track needs it; its events wait until a track claims it. */
+class WarmLocalSpeech {
+  readonly socket: Promise<LocalSpeechSocket | undefined>;
+  closed = false;
+  private handlers: LocalSpeechHandlers | undefined;
+  private readonly messages: string[] = [];
+
+  constructor(open: OpenLocalSpeech, onClosed: () => void) {
+    this.socket = open({
+      open: () => void this.socket.then((socket) => socket?.send(startCommand)),
+      message: (data) => {
+        if (this.handlers) this.handlers.message(data);
+        else this.messages.push(data);
+      },
+      closed: () => {
+        if (this.handlers) return this.handlers.closed();
+        this.closed = true;
+        onClosed();
+      },
+    }).catch(() => undefined);
+  }
+
+  claim(handlers: LocalSpeechHandlers): void {
+    // The claiming track only holds the socket once open() resolves, so it must see "ready" after that.
+    setImmediate(() => {
+      this.handlers = handlers;
+      for (const message of this.messages.splice(0)) handlers.message(message);
+      if (this.closed) handlers.closed();
+    });
+  }
+}
+
+/**
+ * Loads on-device models before a recording asks for them: `warm` starts streams, and `open` hands
+ * one out when it is waiting, else connects a fresh one. Unclaimed streams close after two minutes.
+ */
+export function createLocalSpeechPool(open: OpenLocalSpeech) {
+  let waiting: WarmLocalSpeech[] = [];
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const release = () => {
+    for (const stream of waiting.splice(0)) void stream.socket.then((socket) => socket?.close());
+  };
+  return {
+    warm(count: number): void {
+      if (waiting.length >= count) return;
+      clearTimeout(idle);
+      idle = setTimeout(release, warmIdleMs);
+      idle.unref();
+      while (waiting.length < count) {
+        const stream: WarmLocalSpeech = new WarmLocalSpeech(open, () => {
+          waiting = waiting.filter((candidate) => candidate !== stream);
+        });
+        waiting.push(stream);
+      }
+    },
+    open: (async (handlers) => {
+      const stream = waiting.shift();
+      const socket = await stream?.socket;
+      if (!stream || !socket || stream.closed) return open(handlers);
+      stream.claim(handlers);
+      return socket;
+    }) satisfies OpenLocalSpeech,
+  };
+}
+
 type TrackOptions = MeetingTranscriptIdentity & {
   directory: string;
   track: ChunkTrack;
@@ -187,7 +254,7 @@ export class MeetingLocalTrack {
     let socket;
     try {
       socket = await open({
-        open: () => this.socket?.send(JSON.stringify({ type: "start", options: speechOptions })),
+        open: () => this.socket?.send(startCommand),
         message: (data) => this.receive(data),
         closed: () => this.fail(new Error("On-device transcription closed")),
       });
