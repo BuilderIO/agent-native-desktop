@@ -10,6 +10,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
+import { CustomAppBadge } from "./customApps/CustomAppBadge";
 import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { WorkspaceAppsCatalog } from "./WorkspaceAppsCatalog";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
@@ -3730,6 +3731,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}
+        renderBadge={(entry) =>
+          primaryEnvironmentId && entry.catalogId ? (
+            <CustomAppBadge environmentId={primaryEnvironmentId} appId={entry.catalogId} />
+          ) : null
+        }
         renderAction={(entry) =>
           primaryEnvironmentId && entry.catalogId ? (
             <CustomAppMenu
