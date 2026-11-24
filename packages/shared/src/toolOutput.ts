@@ -207,8 +207,9 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
-    if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
+    // A failed, pending, or schema-only call offers nothing to act on, so it shows no chip.
     if (data.status !== "error" && data.status !== "needs_approval") {
+      if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
       const appView =
         readCompactAppView(data.appView) ??
         readCompactAppView(data.pane) ??

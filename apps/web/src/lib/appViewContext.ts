@@ -38,6 +38,11 @@ const APP_VIEW_HREF_PATTERN = new RegExp(`${escapeRegExp(APP_VIEW_HREF_PREFIX)}(
 
 const deliveredPaneStates = new Map<string, string>();
 
+/** Forgets every delivered pane state, e.g. after a queued message is cancelled unsent. */
+export function forgetDeliveredPaneStates(): void {
+  deliveredPaneStates.clear();
+}
+
 /** True for an item the user dragged in, which names its own app and page. */
 export function isDroppedAppView(record: unknown): boolean {
   if (typeof record !== "object" || record === null || !("payload" in record)) return false;

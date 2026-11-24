@@ -77,6 +77,13 @@ describe("compactDynamicToolOutput", () => {
       ).toEqual({ isError: true, threadId: "thread-1" });
     }
     expect(compactDynamicToolOutput({ suggest: { label: "Bad", prompt: "x" } })).toBeUndefined();
+    // A schema-only or failed app call keeps its suggestion off the chip.
+    expect(
+      compactDynamicToolOutput({
+        status: "error",
+        suggest: { label: "Add a saved view?", prompt: "Save this Calendar workflow." },
+      })?.suggest,
+    ).toBeUndefined();
     expect(compactDynamicToolOutput("Private plain text")).toBeUndefined();
     expect(compactDynamicToolOutput({ result: { body: "Private result" } })).toBeUndefined();
     const approval = {
