@@ -95,7 +95,7 @@ const MIC_DROP_GRACE: Duration = Duration::from_secs(8);
 
 const MIC_UNREADABLE_GRACE: Duration = Duration::from_secs(45);
 
-const CALL_END: Duration = Duration::from_secs(30);
+const CALL_END: Duration = Duration::from_secs(2);
 
 const COOLDOWN_SECS: i64 = 8 * 60;
 
@@ -113,11 +113,66 @@ const RECONCILE_MAX_PAGES: usize = 5;
 
 type BrowserProcessKey = (i32, &'static str);
 
-const STRONG_VC_BUNDLES: &[(&str, &str, &str)] = &[
-    ("us.zoom.xos", "zoom", "Zoom meeting detected"),
-    ("us.zoom.ZoomClips", "zoom", "Zoom meeting detected"),
-    ("com.microsoft.teams2", "teams", "Teams meeting detected"),
-    ("com.microsoft.teams", "teams", "Teams meeting detected"),
+const NATIVE_CALL_APPS: &[(&str, &str, &[&str])] = &[
+    ("zoom", "Zoom", &["us.zoom.xos", "us.zoom.ZoomClips"]),
+    (
+        "teams",
+        "Microsoft Teams",
+        &["com.microsoft.teams2", "com.microsoft.teams"],
+    ),
+    ("slack", "Slack", &["com.tinyspeck.slackmacgap"]),
+    (
+        "webex",
+        "Webex",
+        &["com.cisco.webexmeetingsapp", "Cisco-Systems.Spark"],
+    ),
+    ("whatsapp", "WhatsApp", &["net.whatsapp.WhatsApp"]),
+    ("8x8", "8x8 Work", &["com.electron.8x8---virtual-office"]),
+    (
+        "aircall",
+        "Aircall",
+        &["io.aircall.phone", "io.aircall.workspace"],
+    ),
+    (
+        "facetime",
+        "FaceTime",
+        &["com.apple.FaceTime", "com.apple.avconferenced"],
+    ),
+    ("voov", "VooV Meeting", &["com.tencent.tencentmeeting"]),
+    ("tuple", "Tuple", &["app.tuple.app"]),
+    ("discord", "Discord", &["com.hnc.Discord"]),
+    ("dialpad", "Dialpad", &["com.electron.dialpad"]),
+    (
+        "dialpad-meetings",
+        "Dialpad Meetings",
+        &["com.electron.uberconference"],
+    ),
+    ("gather", "Gather", &["com.gather.Gather"]),
+    ("gather-v2", "Gather V2", &["com.gather.GatherV2"]),
+    ("clickup", "ClickUp", &["com.clickup.desktop-app"]),
+    ("lark", "Lark", &["com.larksuite.larkApp"]),
+    ("roam", "Roam", &["inc.wonder.roam"]),
+    ("ringcentral", "RingCentral", &["com.ringcentral.glip"]),
+    (
+        "telemost",
+        "Yandex Telemost",
+        &["ru.yandex.desktop.telemost"],
+    ),
+    (
+        "meet",
+        "Google Meet",
+        &["com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"],
+    ),
+    (
+        "meet-chrome-beta",
+        "Google Meet",
+        &["com.google.Chrome.beta.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"],
+    ),
+    (
+        "meet-dia",
+        "Google Meet",
+        &["company.thebrowser.dia.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"],
+    ),
 ];
 
 const BROWSER_PLATFORM_TITLES: &[(&str, &str)] = &[
@@ -596,13 +651,15 @@ impl DetectionEngine {
             .map(|(platform, _)| platform);
         let candidate = active_browser_candidate(front);
         let mut events = Vec::new();
-        for (platform, _) in platform_titles() {
-            let mic =
-                crate::call_activity::call_app_uses_microphone(&bundles_for_platform(platform));
+        let native_microphones = crate::call_activity::NativeMicrophoneSnapshot::read();
+        for &(platform, _, bundles) in NATIVE_CALL_APPS {
+            let mic = native_microphones.microphone_for(bundles);
             if let Some(platform) =
                 self.observe_native(now, platform, mic, front_platform == Some(platform))
             {
-                events.push(detection_event(&platform, DetectionEvidence::Strong, None));
+                let mut event = detection_event(&platform, DetectionEvidence::Strong, None);
+                event["bundleId"] = serde_json::json!(bundles[0]);
+                events.push(event);
             }
         }
         events.extend(self.take_ended());
@@ -705,27 +762,19 @@ async fn run_watcher(app: AppHandle) {
 }
 
 fn match_vc_bundle(bundle: &str) -> Option<(&'static str, &'static str)> {
-    STRONG_VC_BUNDLES
+    NATIVE_CALL_APPS
         .iter()
-        .find(|(id, _, _)| *id == bundle)
-        .map(|(_, platform, title)| (*platform, *title))
+        .find(|(_, _, bundles)| bundles.iter().any(|id| id.eq_ignore_ascii_case(bundle)))
+        .map(|(platform, name, _)| (*platform, *name))
 }
 
-fn platform_titles() -> Vec<(&'static str, &'static str)> {
-    let mut out: Vec<(&'static str, &'static str)> = Vec::new();
-    for (_, platform, title) in STRONG_VC_BUNDLES {
-        if !out.iter().any(|(known, _)| known == platform) {
-            out.push((*platform, *title));
-        }
-    }
-    out
-}
-
+#[cfg(test)]
 fn bundles_for_platform(platform: &str) -> Vec<String> {
-    STRONG_VC_BUNDLES
+    NATIVE_CALL_APPS
         .iter()
-        .filter(|(_, candidate, _)| *candidate == platform)
-        .map(|(bundle_id, _, _)| bundle_id.to_lowercase())
+        .find(|(candidate, _, _)| *candidate == platform)
+        .into_iter()
+        .flat_map(|(_, _, bundles)| bundles.iter().map(|id| id.to_ascii_lowercase()))
         .collect()
 }
 
@@ -894,10 +943,11 @@ async fn tick_macos(
         })
         .collect();
 
-    let mut confirmed: Option<(&'static str, &'static str, Option<&'static str>)> = None;
+    let mut confirmed = None;
     let mut deferred: Vec<&'static str> = Vec::new();
-    for (platform, fallback) in platform_titles() {
-        let mic = crate::call_activity::call_app_uses_microphone(&bundles_for_platform(platform));
+    let native_microphones = crate::call_activity::NativeMicrophoneSnapshot::read();
+    for &(platform, app_name, bundles) in NATIVE_CALL_APPS {
+        let mic = native_microphones.microphone_for(bundles);
         let frontmost = front_platform == Some(platform);
 
         let state = app
@@ -930,7 +980,7 @@ async fn tick_macos(
 
         if call_state == CallState::Live && !g.is_suppressed(platform, now_ts) {
             if confirmed.is_none() {
-                confirmed = Some((platform, fallback, None));
+                confirmed = Some((platform, format!("{app_name} meeting detected"), None));
             } else {
                 deferred.push(platform);
             }
@@ -970,7 +1020,7 @@ async fn tick_macos(
     };
     for (platform, title, browser_bundle_id) in browser_confirmed {
         if confirmed.is_none() {
-            confirmed = Some((platform, title, browser_bundle_id));
+            confirmed = Some((platform, title.to_string(), browser_bundle_id));
         } else {
             deferred.push(platform);
         }
@@ -1071,10 +1121,7 @@ async fn tick_macos(
     // is already recording. Installing the payload before startup is announced
     // makes that ordering impossible rather than unlikely.
     if show_widget {
-        let title = meeting
-            .title
-            .clone()
-            .unwrap_or_else(|| fallback_title.to_string());
+        let title = meeting.title.clone().unwrap_or(fallback_title);
         let notify_platform = meeting
             .platform
             .clone()
@@ -1156,7 +1203,7 @@ mod tests {
         assert!(teams.contains(&"com.microsoft.teams2".to_string()));
         assert!(!teams.iter().any(|id| id.contains("zoom")));
 
-        assert!(bundles_for_platform("webex").is_empty());
+        assert!(bundles_for_platform("unknown").is_empty());
     }
 
     #[test]
@@ -1324,10 +1371,11 @@ mod tests {
 
     #[test]
     fn every_platform_is_sampled_once() {
-        let platforms = platform_titles();
-        assert_eq!(platforms.len(), 2);
-        assert!(platforms.iter().any(|(p, _)| *p == "zoom"));
-        assert!(platforms.iter().any(|(p, _)| *p == "teams"));
+        let platforms: std::collections::HashSet<_> = NATIVE_CALL_APPS
+            .iter()
+            .map(|(platform, _, _)| platform)
+            .collect();
+        assert_eq!(platforms.len(), NATIVE_CALL_APPS.len());
     }
 
     #[test]
@@ -1466,7 +1514,7 @@ mod tests {
 
         assert!(
             evidence.take_call_ended(),
-            "no stream for 30s ends the call even with the window still front"
+            "a released stream ends the call even with the window still front"
         );
         assert!(
             !evidence.take_call_ended(),
@@ -1535,13 +1583,12 @@ mod tests {
         let now = Instant::now();
         let mut evidence = CallEvidence::default();
         evidence.observe(ago(now, 40), Some(true), false);
-        evidence.observe(ago(now, 20), Some(false), false);
-        evidence.observe(ago(now, 12), Some(false), false);
+        evidence.observe(ago(now, 11), Some(false), false);
         evidence.observe(ago(now, 10), Some(true), false);
 
         assert!(
             !evidence.take_call_ended(),
-            "a 10s gap is a blip, not the end of the call"
+            "a gap shorter than the end threshold is a blip, not the end of the call"
         );
         assert!(
             evidence.mic_is_authoritative(now),
@@ -2536,6 +2583,65 @@ mod evidence_tests {
     use super::*;
 
     #[test]
+    fn native_bundle_lookup_and_microphone_candidates_cover_call_apps() {
+        for (bundle, platform) in [
+            ("com.tinyspeck.slackmacgap", "slack"),
+            ("com.cisco.webexmeetingsapp", "webex"),
+            ("com.microsoft.teams", "teams"),
+            ("net.whatsapp.WhatsApp", "whatsapp"),
+            ("com.apple.FaceTime", "facetime"),
+            ("com.gather.GatherV2", "gather-v2"),
+            ("ru.yandex.desktop.telemost", "telemost"),
+        ] {
+            assert_eq!(
+                match_vc_bundle(bundle).map(|(key, _)| key),
+                Some(platform),
+                "{bundle}"
+            );
+            assert!(
+                bundles_for_platform(platform).contains(&bundle.to_lowercase()),
+                "{bundle}"
+            );
+        }
+        assert!(bundles_for_platform("facetime").contains(&"com.apple.avconferenced".to_string()));
+        assert_eq!(match_vc_bundle("com.microsoft.edgemac"), None);
+        assert_eq!(match_vc_bundle("com.tinyspeck.slackmacgap.unrelated"), None);
+    }
+
+    #[test]
+    fn recognizes_browser_apps_without_relaxing_the_meeting_url_requirement() {
+        for browser in [
+            "com.google.chrome.beta",
+            "company.thebrowser.dia",
+            "com.microsoft.edgemac",
+            "com.brave.browser",
+            "net.imput.helium",
+            "com.vivaldi.vivaldi",
+            "app.zen-browser.zen",
+            "com.operasoftware.opera",
+            "ai.perplexity.comet",
+            "com.openai.atlas",
+        ] {
+            assert_eq!(
+                crate::call_activity::supported_browser_bundle_id(browser),
+                Some(browser)
+            );
+            assert_eq!(
+                crate::call_activity::supported_browser_bundle_id(&format!("{browser}.helper")),
+                None
+            );
+        }
+        assert_eq!(
+            platform_for_browser_url("https://meet.google.com/abc-defg-hij"),
+            Some("meet")
+        );
+        assert_eq!(
+            platform_for_browser_url("https://meet.google.com.example.org/"),
+            None
+        );
+    }
+
+    #[test]
     fn only_strong_evidence_may_auto_start() {
         assert!(DetectionEvidence::Strong.allows_auto_start());
         assert!(!DetectionEvidence::BrowserProcessOnly.allows_auto_start());
@@ -2585,6 +2691,21 @@ mod engine_end_tests {
         );
         engine.observe_native(now + Duration::from_secs(80), "call", None, false);
         assert!(engine.take_ended().is_empty());
+    }
+    #[test]
+    fn a_call_ends_two_seconds_after_the_app_releases_the_mic() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        engine.observe_native(now, "call", Some(true), true);
+        engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true);
+        engine.observe_native(now + Duration::from_secs(5), "call", Some(false), true);
+        engine.observe_native(now + Duration::from_secs(6), "call", Some(false), true);
+        assert!(engine.take_ended().is_empty(), "one second of release is a blip");
+        engine.observe_native(now + Duration::from_secs(7), "call", Some(false), true);
+        assert_eq!(
+            engine.take_ended(),
+            vec![serde_json::json!({"type":"ended","source":"native","platform":"call"})]
+        );
     }
     #[test]
     fn browser_end_retains_bundle_identity() {

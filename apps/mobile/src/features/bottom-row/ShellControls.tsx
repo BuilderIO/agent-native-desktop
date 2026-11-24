@@ -7,6 +7,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import type { AppSurface } from "../workspace-apps/appViewSurface";
+import { useGT } from "gt-react-native";
 
 /** One icon button inside a capsule. */
 export const SHELL_ICON_SIZE = 40;
@@ -82,23 +83,28 @@ export function ShellIconButton(props: {
  * the bottom of that column belongs to the chat bar alone.
  */
 export function WorkspaceRail() {
+  const gt = useGT();
   const navigation = useAppNavigation();
   const selectTab = useSelectWorkspaceTab();
   return (
     <IconCapsule>
       <ShellIconButton
-        label="Chats"
+        label={gt("Chats")}
         symbol="text.bubble"
         selected={navigation.selectedTab === "threads"}
         onPress={() => navigation.dispatch({ type: "tab", tab: "chats" })}
       />
       <ShellIconButton
-        label="Apps"
+        label={gt("Apps")}
         symbol="square.grid.2x2"
         selected={navigation.selectedTab === "apps"}
         onPress={() => navigation.dispatch({ type: "tab", tab: "apps" })}
       />
-      <ShellIconButton label="Settings" symbol="gearshape" onPress={() => selectTab("settings")} />
+      <ShellIconButton
+        label={gt("Settings")}
+        symbol="gearshape"
+        onPress={() => selectTab("settings")}
+      />
     </IconCapsule>
   );
 }
@@ -107,12 +113,13 @@ export const APP_CONTROLS_WIDTH = capsuleWidth(3);
 
 /** The open app's own controls, beside the chat bar: there is no header over the app. */
 export function AppControls(props: { readonly surface: AppSurface; readonly height: number }) {
+  const gt = useGT();
   const { surface } = props;
   return (
     <IconCapsule height={props.height}>
-      <ShellIconButton label="Back to apps" symbol="chevron.left" onPress={surface.onBack} />
-      <ShellIconButton label="Reload" symbol="arrow.clockwise" onPress={surface.onReload} />
-      <ShellIconButton label="Chat" symbol="bubble.left" onPress={surface.onChat} />
+      <ShellIconButton label={gt("Back to apps")} symbol="chevron.left" onPress={surface.onBack} />
+      <ShellIconButton label={gt("Reload")} symbol="arrow.clockwise" onPress={surface.onReload} />
+      <ShellIconButton label={gt("Chat")} symbol="bubble.left" onPress={surface.onChat} />
     </IconCapsule>
   );
 }

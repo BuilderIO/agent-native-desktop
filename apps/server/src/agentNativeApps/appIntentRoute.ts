@@ -1,3 +1,4 @@
+import { APP_ROUTE_CONFIDENCE } from "../../../../agent-native/shell/intentRouter.ts";
 import { AppIntentRouteResult, type AppIntentRouteInput } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -37,8 +38,18 @@ export function routeResultFromCall(call: AppToolCallResult): AppIntentRouteResu
     return MISSING_ACTION.test(call.text)
       ? { status: "not_configured", reason: "action_missing" }
       : failed(call.text.slice(0, 200) || "action_error");
-  const decoded = decodeResult(call.structured ?? parseJson(call.text));
-  return Option.isSome(decoded) ? decoded.value : failed("invalid_response");
+  const value = call.structured ?? parseJson(call.text);
+  const decoded = decodeResult(value);
+  if (Option.isNone(decoded)) return failed("invalid_response");
+  if (decoded.value.status !== "ok" || decoded.value.app === "none") return decoded.value;
+  const confidence =
+    typeof value === "object" && value !== null && "confidence" in value
+      ? value.confidence
+      : undefined;
+  if (!(typeof confidence === "number" && confidence >= APP_ROUTE_CONFIDENCE && confidence <= 1))
+    return { status: "ok", app: "none" };
+  const { paneChoice: _paneChoice, ...proposal } = decoded.value;
+  return proposal;
 }
 
 export function routeResultFromError(error: AgentNativeAppError): AppIntentRouteResult {

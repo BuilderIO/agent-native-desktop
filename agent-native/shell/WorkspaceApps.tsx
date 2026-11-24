@@ -1,3 +1,5 @@
+import { createAppManifestCache } from "./appCapabilityManifest";
+import { manifestRoutePath } from "./intentRouter";
 import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
 import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
@@ -45,7 +47,7 @@ import {
   searchWorkspaceAppContent,
   workspaceAppObjectUrl,
 } from "./workspaceAppReveal";
-import { readWorkspaceAppLiveState } from "./workspaceAppLiveState";
+import { attachLivePaneView, type LivePaneSnapshot } from "./workspaceAppLiveView";
 import {
   workspaceAppScreen,
   WORKSPACE_APP_SCREEN_LIMIT,
@@ -57,6 +59,8 @@ import {
   WORKSPACE_APP_SHOW_SETTLE_MS,
   WORKSPACE_APP_PARTIAL_NOTE,
   judgeWorkspaceAppRead,
+  type PaneSettleDetails,
+  type PaneSettleOutcome,
   workspaceAppContentRendered,
 } from "./workspaceAppPaneRead";
 import type {
@@ -71,12 +75,7 @@ import {
   isAppsListRequest,
   isExplicitPaneNavigationRequest,
 } from "./intentRouter";
-import {
-  runAppIntentRoute,
-  withDispatchApproval,
-  type AppRouteCall,
-  type AppRouteRecord,
-} from "./appIntentRoute";
+import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import { syncHostedWorkspaces } from "./workspaceConnection";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
@@ -364,6 +363,39 @@ let cachedApps: CachedWorkspaceApp[] =
 let cacheEnvironment: EnvironmentId | null = null;
 const retiringApps = new Map<string, Promise<boolean>>();
 let cacheClock = 0;
+const appManifests = createAppManifestCache();
+const APP_RECENCY_KEY = "agent-native:recent-workspace-apps:v1";
+
+function recentAppKeys(): string[] {
+  try {
+    const value: unknown = JSON.parse(layoutStorage.getItem(APP_RECENCY_KEY) ?? "[]");
+    return Array.isArray(value)
+      ? value.filter((key): key is string => typeof key === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberRecentWorkspaceApp(entry: ShellAppEntry) {
+  const key = shellAppKey(entry);
+  try {
+    layoutStorage.setItem(
+      APP_RECENCY_KEY,
+      JSON.stringify([key, ...recentAppKeys().filter((other) => other !== key)].slice(0, 50)),
+    );
+  } catch {}
+}
+
+function recentWorkspaceApps(entries: readonly ShellAppEntry[]) {
+  const catalog = new Map(entries.map((entry) => [shellAppKey(entry), entry]));
+  return recentAppKeys()
+    .flatMap((key) => {
+      const entry = catalog.get(key);
+      return entry ? [entry] : [];
+    })
+    .slice(0, 6);
+}
 let cancelAppPreload: (() => void) | null = null;
 
 export function startWorkspaceAppPreload(): () => void {
@@ -372,17 +404,9 @@ export function startWorkspaceAppPreload(): () => void {
     return () => {};
   const request = selectionRequest;
   const environment = cacheEnvironment;
-  const queue = [
-    ["mail", "/home"],
-    ["calendar", "/"],
-    ["tasks", "/my-issues"],
-    ["analytics", "/home"],
-    ["slides", "/"],
-    ["meeting-notes", "/my-notes"],
-  ].flatMap(([id, path]) => {
-    const entry = workspaceAppEntries().find((entry) => entry.appId === id);
-    return entry && path ? [{ entry, url: resolveWorkspaceAppPath(entry.url, path) }] : [];
-  });
+  const entries = workspaceAppEntries();
+  for (const entry of entries) void appManifests.load(entry);
+  const queue = recentWorkspaceApps(entries);
   let timer: number | undefined;
   let idle: number | undefined;
   let stopped = false;
@@ -414,7 +438,7 @@ export function startWorkspaceAppPreload(): () => void {
         if (document.visibilityState !== "visible") return;
         const next = queue.shift();
         // The live entry, so a deployment chosen after the queue was built is used.
-        const entry = next && lookup(shellAppKey(next.entry));
+        const entry = next && lookup(shellAppKey(next));
         if (
           next &&
           entry &&
@@ -422,7 +446,7 @@ export function startWorkspaceAppPreload(): () => void {
           !cachedApps.some((app) => shellAppKey(app.entry) === shellAppKey(entry)) &&
           !retiringApps.has(shellAppKey(entry))
         ) {
-          initialAppUrls.set(shellAppKey(entry), next.url);
+          initialAppUrls.set(shellAppKey(entry), coldStartUrl(entry));
           cachedApps = [
             { entry, environmentId: environment, guestId: null, lastUsed: 0 },
             ...cachedApps,
@@ -628,14 +652,17 @@ export function applyWorkspaceAppLayout(
 export async function openWorkspaceApp(
   entry: ShellAppEntry,
   mode?: WorkspaceAppMode,
-  options?: { persist?: boolean },
+  options?: { persist?: boolean; canCommit?: () => boolean },
 ): Promise<WorkspaceAppSelectionReceipt | null> {
   // An app shortcut or an app-pane switch must not change whether the chat is open, so the sticky
   // layout wins unless the caller names one explicitly.
   mode ??= appMode;
+  const canCommit = () => options?.canCommit?.() !== false;
+  if (!canCommit()) return null;
   pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
+  void appManifests.load(validated);
   if (hasPerGuestClose()) {
     const request = nextSelectionRequest();
     setCacheError(null);
@@ -643,10 +670,10 @@ export async function openWorkspaceApp(
     const key = shellAppKey(validated);
     const pending = retiringApps.get(key);
     if (pending) await pending;
-    if (request !== selectionRequest) return null;
+    if (request !== selectionRequest || !canCommit()) return null;
     const previous = cachedApps.find((app) => shellAppKey(app.entry) === key);
     if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
-      if (!(await retireApp(previous)) || request !== selectionRequest) {
+      if (!(await retireApp(previous)) || request !== selectionRequest || !canCommit()) {
         setCacheError(
           "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
         );
@@ -656,27 +683,31 @@ export async function openWorkspaceApp(
     if (cachedApps.some((app) => shellAppKey(app.entry) === key)) {
       // A retained guest is already mounted: select it synchronously and paint.
       cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock);
+      rememberRecentWorkspaceApp(validated);
       setSelected(validated);
       notify();
       return { appId: validated.appId, generation: request };
     }
     const protectedKeys = new Set([key]);
     if (selected) protectedKeys.add(shellAppKey(selected));
-    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return null;
+    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest || !canCommit())
+      return null;
     cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock).map((app) =>
       shellAppKey(app.entry) === key && cacheEnvironment !== null
         ? { ...app, environmentId: cacheEnvironment }
         : app,
     );
+    rememberRecentWorkspaceApp(validated);
     setSelected(validated);
     notify();
     return { appId: validated.appId, generation: request };
   }
   const request = nextSelectionRequest();
   if (selected && shellAppKey(selected) !== shellAppKey(validated)) {
-    if (!(await allowLegacyAppClose()) || request !== selectionRequest) return null;
+    if (!(await allowLegacyAppClose()) || request !== selectionRequest || !canCommit()) return null;
   }
   applyWorkspaceAppLayout(mode, options);
+  rememberRecentWorkspaceApp(validated);
   setSelected(validated);
   return { appId: validated.appId, generation: request };
 }
@@ -785,13 +816,10 @@ export interface WorkspaceAppView {
   /** Highlighted text, else the item the app marks as selected or current. Empty when neither exists. */
   readonly selection: string;
   readonly liveState?: string;
-  readonly revision?: number;
+  readonly tabId?: string;
 }
 
-const liveViewReads = new WeakMap<
-  HTMLElement,
-  { fingerprint: string; state: string | undefined }
->();
+const liveWorkspaceViews = new WeakMap<HTMLElement, LivePaneSnapshot>();
 const VIEW_SELECTION_LIMIT = 2000;
 // Runs in the app page. Text the person highlighted wins; otherwise the row or item the app itself
 // marks as selected, which is how list-based apps (mail, tasks) show what the person is on.
@@ -811,63 +839,22 @@ export function peekWorkspaceAppView(): WorkspaceAppView | null {
   const guest = selectedGuest();
   if (!entry || !guest?.getURL) return null;
   try {
+    const url = guest.getURL();
+    resolveWorkspaceAppPath(entry.url, url);
+    if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
+    const live = liveWorkspaceViews.get(guest);
     return {
       appKey: shellAppKey(entry),
       appId: workspaceRpcAppId(entry),
       displayName: entry.displayName,
-      url: guest.getURL(),
+      url,
       title: guest.getTitle?.() ?? "",
       selection: "",
+      ...(live?.url === url ? live : {}),
     };
   } catch {
     // A guest that is still attaching has no address to report yet.
     return null;
-  }
-}
-
-/** The open app's page plus what the person has selected in it. Null when the page cannot answer. */
-export async function readWorkspaceAppView(): Promise<WorkspaceAppView | null> {
-  const view = peekWorkspaceAppView();
-  if (!view) return null;
-  try {
-    const guest = selectedGuest();
-    if (!guest?.executeJavaScript || !selected) return view;
-    const entry = selected;
-    await workspaceAppCapabilitySettled(guest, 1500);
-    const state = await guest.executeJavaScript(`(async () => {
-      (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
-      const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, 6000);
-      const quietMs = performance.now() - (window.__agentNativePaneRequests?.lastInputAt ?? -Infinity) < ${TYPED_SETTLE_QUIET_MS} ? ${TYPED_SETTLE_QUIET_MS} : 150;
-      await (${waitForWorkspaceAppScreen.toString()})(snapshot, undefined, 1500, quietMs);
-      const dom = snapshot();
-      return { url: dom.url, title: dom.title, selection: ${VIEW_SELECTION_SCRIPT}, liveState: dom.screen, revision: dom.revision };
-    })()`);
-    if (selected !== entry || peekWorkspaceAppView()?.url !== (state as WorkspaceAppView)?.url)
-      return null;
-    const current = state as WorkspaceAppView;
-    const fingerprint = JSON.stringify([
-      current.url,
-      current.selection,
-      current.liveState,
-      current.revision,
-    ]);
-    const previous = liveViewReads.get(guest);
-    const appState =
-      previous?.fingerprint === fingerprint
-        ? previous.state
-        : ((await guest.executeJavaScript(
-            `(${readWorkspaceAppLiveState.toString()})(${JSON.stringify(entry.url)})`,
-          )) as string | undefined);
-    liveViewReads.set(guest, { fingerprint, state: appState });
-    if (selected !== entry || peekWorkspaceAppView()?.url !== current.url) return null;
-    return {
-      ...view,
-      ...current,
-      liveState: [appState, current.liveState].filter(Boolean).join("\n"),
-    };
-  } catch {
-    // Mid-navigation the page cannot run the read; the app and address are still worth sending.
-    return view;
   }
 }
 
@@ -903,7 +890,7 @@ export async function approveWorkspaceAppDevicePane(
   input: WorkspaceAppPaneInput,
   threadVisible: boolean,
 ): Promise<{ readonly approved: boolean }> {
-  const entry = workspaceAppEntryFor(input.baseUrl);
+  const entry = workspaceAppEntryFor(input.baseUrl, input.app);
   if (!entry || input.approvalUrl === undefined) return { approved: false };
   if (await authorizeWorkspaceAppDevice(entry, input.approvalUrl)) return { approved: true };
   if (!threadVisible || guestFor(entry)) return { approved: false };
@@ -925,27 +912,6 @@ export async function authorizeWorkspaceAppDevice(
   approvalUrl: string,
 ): Promise<boolean> {
   return authorizeDeviceFromGuests(approvalUrl, new URL(entry.url).origin, guestFor(entry));
-}
-
-/**
- * Approves Dispatch's access request. Dispatch is not an app the person opens, so any open page of
- * an installed app on the same site (the person's own signed-in session) answers it.
- */
-export async function authorizeDispatchDevice(approvalUrl: string): Promise<boolean> {
-  let origin: string;
-  try {
-    origin = new URL(approvalUrl).origin;
-  } catch {
-    return false;
-  }
-  const installed = workspaceAppEntries().some((entry) => {
-    try {
-      return new URL(entry.url).origin === origin;
-    } catch {
-      return false;
-    }
-  });
-  return installed && authorizeDeviceFromGuests(approvalUrl, origin, null);
 }
 
 async function authorizeDeviceFromGuests(
@@ -1115,14 +1081,15 @@ const initialAppUrls = new Map<string, string>();
 
 /** A saved page of an app, moved onto the deployment its entry now points at (prod or a custom build). */
 // These apps answer their bare base URL with a redirect, a second full document; start at home.
-const COLD_START_PATHS: Readonly<Record<string, string>> = {
+const LEGACY_LANDING_PATHS: Readonly<Record<string, string>> = {
   mail: "/home",
   content: "/home",
   dispatch: "/apps",
 };
 
 export function coldStartUrl(
-  entry: Pick<ShellAppEntry, "appId" | "url"> & Partial<Pick<ShellAppEntry, "workspaceId">>,
+  entry: Pick<ShellAppEntry, "appId" | "url"> &
+    Partial<Pick<ShellAppEntry, "workspaceId" | "profileId">>,
 ): string {
   if (entry.workspaceId) {
     try {
@@ -1135,9 +1102,14 @@ export function coldStartUrl(
       /* Missing storage uses the app's default page. */
     }
   }
-  const path = Object.hasOwn(COLD_START_PATHS, entry.appId)
-    ? COLD_START_PATHS[entry.appId]
+  const manifest = entry.profileId
+    ? appManifests.peek({ profileId: entry.profileId, url: entry.url })
     : undefined;
+  const path = manifest
+    ? manifest.landing
+    : Object.hasOwn(LEGACY_LANDING_PATHS, entry.appId)
+      ? LEGACY_LANDING_PATHS[entry.appId]
+      : undefined;
   return path ? resolveWorkspaceAppPath(entry.url, path) : entry.url;
 }
 
@@ -1314,11 +1286,7 @@ export interface WorkspaceAppRouting {
   readonly settled: Promise<AppRouteRecord>;
 }
 
-/**
- * Called from a foreground send. The hosted route starts first and is never awaited by the send:
- * the keyword pre-open runs in the same tick, and the route's answer opens or switches the pane
- * when it arrives. Null when no pane can open here.
- */
+/** The routing service commits one app while the turn starts beside the current pane. */
 export function beginWorkspaceAppRouting(
   message: string,
   environmentId: EnvironmentId,
@@ -1332,49 +1300,76 @@ export function beginWorkspaceAppRouting(
     ...(route.previousTurn === undefined ? {} : { previousTurn: route.previousTurn }),
   };
   const generation = ++appRouteGeneration;
-  let view: WorkspaceAppRouting["view"] = null;
-  let selectionAtOpen = selectionRequest;
-  // The hosted call starts inside this first statement, before the keyword pre-open below. Both
-  // outcomes are read after the call settles, by which time the pre-open has run.
+  const selectionAtOpen = selectionRequest;
+  const isCurrent = () =>
+    generation === appRouteGeneration &&
+    cacheEnvironment === environmentId &&
+    selectionAtOpen === selectionRequest;
+  const installedEntry = (app: string) =>
+    workspaceAppEntries().find((entry) => workspaceRpcAppId(entry) === app);
   const settled = runAppIntentRoute({
     request,
-    call: withDispatchApproval(route.call, authorizeDispatchDevice),
-    keywordApp: () => view?.appId ?? null,
+    call: route.call,
+    keywordApp: () => null,
     shownApp: () => (selected ? workspaceRpcAppId(selected) : null),
-    installedApp: (app) => {
-      const entry = workspaceAppEntries().find(
-        (entry) => workspaceRpcAppId(entry) === app || entry.catalogId === app,
-      );
-      return entry ? workspaceRpcAppId(entry) : null;
-    },
-    isCurrent: () =>
-      generation === appRouteGeneration &&
-      cacheEnvironment === environmentId &&
-      selectionAtOpen === selectionRequest,
-    open: (app) => {
-      const entry = workspaceAppEntries().find((candidate) => workspaceRpcAppId(candidate) === app);
-      if (!entry) return;
-      const intent = classifyAppIntent(message, new Date(), selected?.appId);
-      const url =
-        intent?.appId === entry.appId
-          ? resolveWorkspaceAppPath(entry.url, intent.deepLink)
-          : undefined;
-      void showWorkspaceAppBesideChat(entry, url).catch(() => {
-        reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
-      });
+    openCurrent: () => isExplicitPaneNavigationRequest(message) || isAppsListRequest(message),
+    installedApp: (app) => (installedEntry(app) ? app : null),
+    isCurrent,
+    open: async (app) => {
+      const entry = installedEntry(app);
+      if (!entry) return false;
+      const appsList = isAppsListRequest(message);
+      const manifest = appsList
+        ? undefined
+        : (appManifests.peek(entry) ?? (await appManifests.load(entry)));
+      if (!isCurrent()) return false;
+      const legacy = manifest ? null : classifyAppIntent(message, new Date(), selected?.appId);
+      const path = appsList
+        ? "/apps"
+        : legacy?.appId === app
+          ? legacy.deepLink
+          : manifest
+            ? manifestRoutePath(manifest, message)
+            : undefined;
+      const url = path === undefined ? undefined : resolveWorkspaceAppPath(entry.url, path);
+      if (app === openApp && !path) return true;
+      try {
+        const shown = await showWorkspaceAppBesideChat(
+          entry,
+          url,
+          () => generation === appRouteGeneration && cacheEnvironment === environmentId,
+        );
+        const search = legacy?.search;
+        if (shown && search)
+          await readWorkspaceAppPane({
+            app,
+            baseUrl: entry.url,
+            search,
+            show: true,
+          });
+        return shown;
+      } catch {
+        reportWorkspaceAppError("Could not open " + entry.displayName + ".");
+        return false;
+      }
     },
     now: () => performance.now(),
   });
-  view = routeWorkspaceAppIntent(message, environmentId);
-  selectionAtOpen = selectionRequest;
-  return { view, settled };
+  return { view: null, settled };
 }
 let appRouteGeneration = 0;
+
+export function cancelWorkspaceAppRouting(): void {
+  appRouteGeneration += 1;
+  appNavigationRequest += 1;
+}
 
 /** Base-only agent opens preserve the current page; explicit paths may refine it. */
 export async function showWorkspaceAppBesideChat(
   requested: ShellAppEntry,
   requestedUrl?: string,
+  canCommit?: () => boolean,
+  onSettle?: (outcome: Exclude<PaneSettleOutcome, "error">, elapsedMs: number) => void,
 ): Promise<boolean> {
   if (selected && effectiveWorkspaceAppMode() === "fullPage") return false;
   // A saved page may predate a switch between the prod and custom deployments.
@@ -1416,7 +1411,7 @@ export async function showWorkspaceAppBesideChat(
   };
   // A cold guest starts at the requested view, avoiding a base-page load and its provider reads.
   if (target && !guestFor(entry)) initialAppUrls.set(key, target);
-  const receipt = await openWorkspaceApp(entry, "panel");
+  const receipt = await openWorkspaceApp(entry, "panel", canCommit ? { canCommit } : undefined);
   if (!receipt || receipt.generation !== selectionRequest) {
     if (initialAppUrls.get(key) === target) initialAppUrls.delete(key);
     finishNavigation();
@@ -1431,7 +1426,11 @@ export async function showWorkspaceAppBesideChat(
   }
   const navigate = async (): Promise<boolean> => {
     await workspaceAppCapabilitySettled(guest, 4000);
-    if (receipt.generation !== selectionRequest || navigationRequest !== appNavigationRequest)
+    if (
+      receipt.generation !== selectionRequest ||
+      navigationRequest !== appNavigationRequest ||
+      canCommit?.() === false
+    )
       return false;
     try {
       let current: string | undefined;
@@ -1471,19 +1470,20 @@ export async function showWorkspaceAppBesideChat(
         return true;
       }
       // These apps use React Router, so the page changes in place unless the loaded document crashed.
+      const settleStarted = performance.now();
       const navStatus = await guest.executeJavaScript?.(
         `(async () => {
           (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
           const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
           const before = snapshot();
           if (before.serverError) return "server_error";
-          ${inDocumentNavigation(destination.href)}
-          await (${waitForWorkspaceAppScreen.toString()})(snapshot, before.contentKey);
-          return "ok";
+          return (${waitForWorkspaceAppScreen.toString()})(snapshot, before.contentKey, ${WORKSPACE_APP_SHOW_SETTLE_MS}, 150, false, { url: ${JSON.stringify(destination.href)}, begin: () => { ${inDocumentNavigation(destination.href)} } });
         })()`,
       );
       if (navStatus === "server_error") {
         await reloadWorkspaceAppGuest(guest, destination.href);
+      } else if (navStatus === "ack" || navStatus === "dom-settled" || navStatus === "timeout") {
+        onSettle?.(navStatus, performance.now() - settleStarted);
       }
     } catch {
       reportWorkspaceAppError(`Could not open ${entry.displayName}. Retry opening it.`);
@@ -1495,6 +1495,7 @@ export async function showWorkspaceAppBesideChat(
 }
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
+let paneReadRevision = 0;
 
 /** Longer than a search box's debounce, so typed queries are read with their results. */
 const TYPED_SETTLE_QUIET_MS = 700;
@@ -1505,7 +1506,7 @@ const CALENDAR_TRUNCATED_NOTE =
 export async function mintWorkspaceAppPaneTurnGrant(
   input: WorkspaceAppPaneInput,
 ): Promise<WorkspaceAppTurnGrantResult> {
-  const entry = workspaceAppEntryFor(input.baseUrl);
+  const entry = workspaceAppEntryFor(input.baseUrl, input.app);
   if (!entry || !desktopNative()) return { code: "pane_not_available" };
   try {
     if (!guestFor(entry)) {
@@ -1526,17 +1527,22 @@ export async function mintWorkspaceAppPaneTurnGrant(
 }
 
 export async function claimWorkspaceAppPaneTab(
-  input: WorkspaceAppPaneInput,
+  input: Pick<WorkspaceAppPaneInput, "app" | "baseUrl">,
 ): Promise<WorkspaceAppTabClaimResult> {
-  const entry = workspaceAppEntryFor(input.baseUrl);
-  if (!entry || !desktopNative()) return { code: "pane_not_available" };
+  const entry = workspaceAppEntryFor(input.baseUrl, input.app);
+  if (!entry || !desktopNative() || !selected || shellAppKey(selected) !== shellAppKey(entry))
+    return { code: "pane_not_available" };
+  const selection = selectionRequest;
   try {
-    // Only a visible, mounted pane can take the claim; opening one here would hide a failed show.
+    // Claim the mounted guest without changing the app selection.
     const guest = guestFor(entry);
     if (!guest?.executeJavaScript) return { code: "pane_not_available" };
-    return (await guest.executeJavaScript(
+    const result = (await guest.executeJavaScript(
       `(${claimWorkspaceAppTab.toString()})(${JSON.stringify(entry.url)})`,
     )) as WorkspaceAppTabClaimResult;
+    return selectionRequest === selection && selectedGuest() === guest
+      ? result
+      : { code: "pane_not_available" };
   } catch {
     return { code: "pane_not_available" };
   }
@@ -1624,21 +1630,41 @@ async function readWorkspaceAppIdentity(
 
 /** Reads the workspace guest, never the preview browser's cookie jar. */
 export async function readWorkspaceAppPane(
-  input: WorkspaceAppPaneInput,
-): Promise<WorkspaceAppPaneResult> {
-  const entry = workspaceAppEntryFor(input.baseUrl);
+  input: WorkspaceAppPaneInput & { readonly writeId?: string },
+): Promise<WorkspaceAppPaneResult & PaneSettleDetails> {
+  const entry = workspaceAppEntryFor(input.baseUrl, input.app);
+  let settleOutcome: PaneSettleOutcome | undefined;
+  let settleMs = 0;
+  let fallbackMs = 0;
+  const recordSettle = (outcome: Exclude<PaneSettleOutcome, "error">, elapsedMs: number) => {
+    settleOutcome = outcome;
+    settleMs += elapsedMs;
+    if (outcome !== "ack") fallbackMs += elapsedMs;
+  };
+  const settleTiming = () =>
+    settleOutcome === undefined
+      ? {}
+      : { paneSettleMs: Math.round(settleMs), paneSettleFallbackMs: Math.round(fallbackMs) };
   const fail = (
     code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
     message: string,
-  ): WorkspaceAppPaneResult => ({
+  ): WorkspaceAppPaneResult & PaneSettleDetails => ({
     app: input.app,
     status: "error",
+    paneSettleOutcome: "error",
+    ...settleTiming(),
     code,
     message:
       code === "navigation_failed" && input.app === "mail" ? message + MAIL_PANE_FALLBACK : message,
   });
   // Even a no-path read owns the visible view and supersedes a delayed earlier reveal.
-  if (input.operation !== "readContext") appNavigationRequest += 1;
+  if (input.operation !== "readContext") {
+    appNavigationRequest += 1;
+    paneReadRevision += 1;
+  }
+  const readRevision = paneReadRevision;
+  const isCurrentRead = () => readRevision === paneReadRevision;
+  const superseded = () => fail("navigation_failed", "A newer pane choice replaced this request.");
   const onScreen = entry !== undefined && selectedWorkspaceAppKey() === shellAppKey(entry);
   // A read made elsewhere leaves an app already showing that route alone, without reading it.
   if (entry && input.follow && onScreen && desktopNative()) {
@@ -1691,6 +1717,13 @@ export async function readWorkspaceAppPane(
         "pane_not_available",
         "The write succeeded; no mounted pane is available to refresh.",
       );
+    const selectedAtRefresh = selectionRequest;
+    const navigationAtRefresh = appNavigationRequest;
+    const isCurrentRefresh = () =>
+      isCurrentRead() &&
+      selectedAtRefresh === selectionRequest &&
+      navigationAtRefresh === appNavigationRequest &&
+      guest === guestFor(entry);
     try {
       // The write's day is shown in place: tool-done refetches the app's data, so the pane never reloads.
       let refreshTarget: string | null = null;
@@ -1719,24 +1752,39 @@ export async function readWorkspaceAppPane(
         refreshTarget = null;
       }
       await workspaceAppCapabilitySettled(guest, 4000);
-      return (await guest.executeJavaScript(`(async () => {
+      if (!isCurrentRefresh()) return superseded();
+      const result = (await guest.executeJavaScript(`(async () => {
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)});
         const previous = snapshot().contentKey;
-        ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
-        window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
-        const settled = await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS}, 300, ${refreshTarget === null});
+        const started = performance.now();
+        const outcome = await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS}, 300, ${refreshTarget === null}, {
+          url: ${JSON.stringify(refreshTarget ?? undefined)},
+          writeId: ${JSON.stringify(input.writeId)},
+          begin: () => {
+            ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
+            window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, writeId: ${JSON.stringify(input.writeId)}, completedSideEffect: true, isError: false } }));
+          },
+        });
+        const elapsedMs = performance.now() - started;
         (${revealWorkspaceAppObject.toString()})();
         const current = snapshot();
         const notes = [
-          current.writePending || !settled ? ${JSON.stringify(WORKSPACE_APP_STALE_WRITE_NOTE)} : null,
+          current.writePending || outcome === "timeout" ? ${JSON.stringify(WORKSPACE_APP_STALE_WRITE_NOTE)} : null,
           current.busy || current.pendingRequests ? ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} : null,
         ].filter(Boolean);
-        return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, ...(notes.length ? { note: notes.join(" ") } : {}) };
-      })()`)) as WorkspaceAppPaneResult;
+        return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, paneSettleOutcome: outcome, elapsedMs, ...(notes.length ? { note: notes.join(" ") } : {}) };
+      })()`)) as WorkspaceAppPaneResult & {
+        paneSettleOutcome: Exclude<PaneSettleOutcome, "error">;
+        elapsedMs: number;
+      };
+      const { elapsedMs, ...pane } = result;
+      recordSettle(pane.paneSettleOutcome, elapsedMs);
+      return isCurrentRefresh() ? { ...pane, ...settleTiming() } : superseded();
     } catch {
+      if (!isCurrentRefresh()) return superseded();
       return fail(
-        "pane_not_available",
+        "navigation_failed",
         "The write succeeded; its mounted pane could not be refreshed.",
       );
     }
@@ -1754,15 +1802,32 @@ export async function readWorkspaceAppPane(
   }
   retryPaneRead = () => readWorkspaceAppPane(input);
   reportWorkspaceAppError(null);
-  if (
-    (selectedWorkspaceAppKey() !== shellAppKey(entry) || currentWorkspaceAppMode() !== "panel") &&
-    (await openWorkspaceApp(entry, "panel")) === null
-  )
-    return fail("navigation_failed", "The app could not be shown. Retry opening it.");
+  if (selectedWorkspaceAppKey() !== shellAppKey(entry) || currentWorkspaceAppMode() !== "panel") {
+    if (
+      !(await showWorkspaceAppBesideChat(
+        entry,
+        input.path === undefined ? undefined : target,
+        isCurrentRead,
+        recordSettle,
+      ))
+    )
+      return isCurrentRead()
+        ? fail("navigation_failed", "The app could not be shown. Retry opening it.")
+        : superseded();
+  }
+  const selectedAtRead = selectionRequest;
+  const navigationAtRead = appNavigationRequest;
   const guest = await waitForWorkspaceAppGuest(entry);
   if (!guest?.executeJavaScript)
     return fail("navigation_failed", "The visible app did not mount. Use Retry in the pane.");
+  const isCurrentPane = () =>
+    isCurrentRead() &&
+    selectedAtRead === selectionRequest &&
+    navigationAtRead === appNavigationRequest &&
+    selectedWorkspaceAppKey() === shellAppKey(entry) &&
+    guest === guestFor(entry);
   await workspaceAppCapabilitySettled(guest);
+  if (!isCurrentPane()) return superseded();
   const snapshot = () =>
     guest.executeJavaScript!(
       `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)})`,
@@ -1771,12 +1836,21 @@ export async function readWorkspaceAppPane(
   const budgetMs = input.show ? WORKSPACE_APP_SHOW_SETTLE_MS : WORKSPACE_APP_LOAD_WAIT_MS;
   let budgetEnd = performance.now() + budgetMs;
   const remainingMs = () => Math.max(1, budgetEnd - performance.now());
-  let settleExpired = false;
-  const settle = async (previousContent?: string, timeoutMs?: number, quietMs?: number) => {
+  const settle = async (
+    previousContent?: string,
+    timeoutMs?: number,
+    quietMs?: number,
+    begin?: string,
+    url?: string,
+  ) => {
+    if (!isCurrentPane()) throw new Error("A newer pane choice replaced this request.");
+    const started = performance.now();
     const settled = await guest.executeJavaScript!(
-      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(timeoutMs ?? 2500, remainingMs()))}, ${quietMs ?? 150}, ${input.toolDone !== undefined})`,
+      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(timeoutMs ?? 2500, remainingMs()))}, ${quietMs ?? 150}, ${input.toolDone !== undefined}, { url: ${JSON.stringify(url)}, writeId: ${JSON.stringify(input.writeId)}, begin: () => { ${begin ?? ""} } })`,
     );
-    settleExpired = settled === false;
+    if (settled === "ack" || settled === "dom-settled" || settled === "timeout")
+      recordSettle(settled, performance.now() - started);
+    if (!isCurrentPane()) throw new Error("A newer pane choice replaced this request.");
   };
   try {
     await guest.executeJavaScript(
@@ -1835,12 +1909,12 @@ export async function readWorkspaceAppPane(
     }
     if (input.toolDone && !recoveredByReload) {
       const previousContent = current.contentKey;
-      await guest.executeJavaScript(
-        `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
-      );
+      const notify = `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, writeId: ${JSON.stringify(input.writeId)}, completedSideEffect: true, isError: false } }));`;
       if (input.path === undefined || workspaceAppLocationMatches(target, current.url)) {
-        await settle(previousContent);
+        await settle(previousContent, undefined, undefined, notify);
         current = await snapshot();
+      } else {
+        await guest.executeJavaScript(notify);
       }
     }
     if (current.signIn)
@@ -1855,8 +1929,7 @@ export async function readWorkspaceAppPane(
         await guest.executeJavaScript(
           `document.querySelector('[role="dialog"][aria-label="Search your workspace"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
         );
-      await guest.executeJavaScript(inDocumentNavigation(target));
-      await settle(previous.contentKey);
+      await settle(previous.contentKey, undefined, undefined, inDocumentNavigation(target), target);
       current = await snapshot();
       if (!workspaceAppLocationMatches(target, current.url)) {
         // The app's router redirected or rewrote the route. Its page is the answer; reloading would land there again.
@@ -1959,13 +2032,14 @@ export async function readWorkspaceAppPane(
         "The requested page did not render in the visible pane. Retry opening it.",
       );
     }
+    if (!isCurrentPane()) return superseded();
     if (input.toolDone) {
       await guest.executeJavaScript(`(${revealWorkspaceAppObject.toString()})()`);
       current = await snapshot();
     }
     clearWorkspaceAppPaneError();
     const notes = [
-      current.writePending || (input.toolDone && settleExpired)
+      current.writePending || (input.toolDone && settleOutcome === "timeout")
         ? WORKSPACE_APP_STALE_WRITE_NOTE
         : null,
       current.truncated && input.app === "calendar" ? CALENDAR_TRUNCATED_NOTE : null,
@@ -1973,17 +2047,22 @@ export async function readWorkspaceAppPane(
       redirectNote,
       interactionNote,
     ].filter((note) => note !== null);
+    const context = (await guest.executeJavaScript(
+      `(${workspaceAppContext.toString()})()`,
+    )) as ReturnType<typeof workspaceAppContext>;
+    if (!isCurrentPane()) return superseded();
     return {
       app: input.app,
       url: current.url,
       title: current.title,
       screen: current.screen,
+      paneSettleOutcome: settleOutcome ?? (verdict === "partial" ? "timeout" : "dom-settled"),
+      ...settleTiming(),
       ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
-      context: (await guest.executeJavaScript(
-        `(${workspaceAppContext.toString()})()`,
-      )) as ReturnType<typeof workspaceAppContext>,
+      context,
     };
   } catch {
+    if (!isCurrentPane()) return superseded();
     reportPaneReadError("The app could not be read. Retry opening it.");
     clearPaneErrorWhenRendered(guest, entry.url);
     return fail("navigation_failed", "The visible app could not be read. Retry opening it.");
@@ -2319,6 +2398,10 @@ export function WorkspaceAppSurface({
   // Readiness as a ref so window event handlers created once per guest can tell
   // whether the guest is already interactive without re-binding listeners.
   const readyKeyRef = useRef<string | null>(null);
+  // Once a guest has painted, later navigations (link clicks, OAuth redirects) keep its page on screen behind a thin
+  // progress bar; only a guest that has never painted, or one being retried, gets the blocking overlay.
+  const [paintedKey, setPaintedKey] = useState<string | null>(null);
+  const paintedKeyRef = useRef<string | null>(null);
   // A retry, navigation, or unmount bumps the attempt so a late paint or
   // rejection from the previous document cannot clear the next one.
   const attemptRef = useRef(0);
@@ -2363,6 +2446,19 @@ export function WorkspaceAppSurface({
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
   useWorkspaceAppKeyboardFocus(guestRef, current?.partition, active && visible);
+  useLayoutEffect(() => {
+    const guest = guestRef.current as WorkspaceAppGuest | null;
+    if (!active || !visible || !current?.partition || !guest?.getURL || !guest.executeJavaScript)
+      return;
+    return attachLivePaneView(
+      guest as Parameters<typeof attachLivePaneView>[0],
+      entry.url,
+      "() => (" + workspaceAppScreen.toString() + ")(" + JSON.stringify(entry.url) + ", 4500)",
+      "() => " + VIEW_SELECTION_SCRIPT,
+      (view) => liveWorkspaceViews.set(guest, view),
+    );
+  }, [entry.url, current?.partition, active, visible]);
+
   useLayoutEffect(() => {
     const guest = guestRef.current as
       | (HTMLElement & {
@@ -2454,6 +2550,8 @@ export function WorkspaceAppSurface({
         if (status === "painted") {
           readyKeyRef.current = key;
           setReadyKey((ready) => (ready === key ? ready : key));
+          paintedKeyRef.current = key;
+          setPaintedKey((painted) => (painted === key ? painted : key));
           // The shell adopts the guest's own canvas colour so the frame equals the app beside it. A guest can still
           // repaint after it reports readiness (a sign-in page paints white first, then its own dark theme), so re-read
           // a bounded number of times and keep whichever colour the guest actually settles on.
@@ -2580,7 +2678,7 @@ export function WorkspaceAppSurface({
               : "App navigation blocked. Try signing in again.";
       // A guest that already reported readiness keeps running: warn without a
       // full overlay so its own content and controls stay reachable.
-      if (readyKeyRef.current === key) {
+      if (readyKeyRef.current === key || paintedKeyRef.current === key) {
         setWarning({ key, message });
         return;
       }
@@ -2690,6 +2788,8 @@ export function WorkspaceAppSurface({
     if (current?.partition && guest) {
       brokenGuests.delete(guest);
       setReadyKey(null);
+      setPaintedKey(null);
+      paintedKeyRef.current = null;
       readyKeyRef.current = null;
       const reload = (guest as HTMLElement & { reload?: () => void }).reload;
       if (typeof reload !== "function") {
@@ -2709,6 +2809,8 @@ export function WorkspaceAppSurface({
     // any keychain, session, or profile state.
     setResult(null);
     setReadyKey(null);
+    setPaintedKey(null);
+    paintedKeyRef.current = null;
     readyKeyRef.current = null;
     loadConfig();
   }, [current?.partition, entry.displayName, key, loadConfig]);
@@ -2724,8 +2826,10 @@ export function WorkspaceAppSurface({
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
   const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
   const navigating = useWorkspaceAppNavigating(entry);
-  const isPending =
+  const loading =
     environmentId !== null && (readyKey !== key || navigating) && errorMessage === null;
+  const isPending = loading && paintedKey !== key;
+  const isRefreshing = loading && paintedKey === key;
   const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   const openThisAppChat = () => {
     if (mode === "fullPage") {
@@ -2870,6 +2974,12 @@ export function WorkspaceAppSurface({
               </button>
             ) : null}
           </div>
+        ) : isRefreshing ? (
+          <div
+            role="progressbar"
+            aria-label={`Loading ${entry.displayName}`}
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 bg-primary/70"
+          />
         ) : isPending ? (
           // Keep the native guest compositable while waiting for its first paint.
           <div

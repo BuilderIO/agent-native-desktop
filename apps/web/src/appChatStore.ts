@@ -1,10 +1,21 @@
+import {
+  effectiveWorkspaceAppMode,
+  openWorkspaceApp,
+  reportWorkspaceAppError,
+  selectedWorkspaceAppKey,
+  shellAppKey,
+  type ShellAppEntry,
+  type WorkspaceAppMode,
+} from "@agent-native/shell";
 import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { m } from "~/i18n/messages";
 import { useComposerDraftStore, type DraftId } from "./composerDraftStore";
 import { resolveAppChat, type AppChatRef } from "./lib/appChat.logic";
 import type { NewThreadHandler } from "./hooks/useHandleNewThread";
@@ -104,12 +115,15 @@ export function readThreadApp(threadKey: string | null): string | null {
  * Show the app's own chat: the one it last showed while that still belongs to it, else a new one
  * started for the app, which becomes its current chat.
  */
-export async function showAppChat(input: {
-  readonly appKey: string;
+interface AppChatNavigation {
   readonly router: AnyRouter;
   readonly projectRef: ScopedProjectRef | null;
   readonly handleNewThread: NewThreadHandler;
-}): Promise<void> {
+}
+
+export async function showAppChat(
+  input: AppChatNavigation & { readonly appKey: string },
+): Promise<void> {
   const drafts = useComposerDraftStore.getState();
   const choice = resolveAppChat({
     appKey: input.appKey,
@@ -133,10 +147,26 @@ export async function showAppChat(input: {
     return;
   }
   if (!input.projectRef) return;
-  const created = await input.handleNewThread(input.projectRef, { originApp: input.appKey });
-  // A reused draft can already be on screen, so no route change records it.
-  if (created)
-    useAppChatStore.getState().remember(input.appKey, { kind: "draft", draftId: created.draftId });
+  await input.handleNewThread(input.projectRef, { fresh: true, originApp: input.appKey });
+}
+
+export async function openAppWithChat(
+  input: AppChatNavigation & { readonly entry: ShellAppEntry; readonly mode: WorkspaceAppMode },
+): Promise<void> {
+  const appKey = shellAppKey(input.entry);
+  try {
+    // Switch the chat first so the previous chat keeps its last app.
+    if (input.mode === "panel") await showAppChat({ ...input, appKey });
+    if (selectedWorkspaceAppKey() !== appKey || effectiveWorkspaceAppMode() !== input.mode) {
+      await openWorkspaceApp(input.entry, input.mode, { persist: false });
+    }
+  } catch (cause) {
+    reportWorkspaceAppError(
+      cause instanceof Error
+        ? cause.message
+        : m(msg("Could not open {name}.", { name: input.entry.displayName })),
+    );
+  }
 }
 
 // Index once per structural update; each message reads only its own turn, never the thread's last app.

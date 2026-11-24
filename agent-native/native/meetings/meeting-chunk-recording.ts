@@ -4,6 +4,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
+import { MeetingInterim } from "./meeting-interim.ts";
+import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
+import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 
 type CapabilityApp = { id: string };
 type CapabilityResult =
@@ -91,6 +94,7 @@ type Owned = Context & { session?: BoundCaptureSession };
 type Active = {
   context: Owned;
   store: MeetingChunkStore;
+  interim?: MeetingInterim;
   abort: AbortController;
   running: boolean;
   finalized: boolean;
@@ -143,6 +147,8 @@ export class MeetingChunkRecording {
   private readonly log: (line: string) => void;
   private readonly onRemoteStop: (() => void) | undefined;
   private readonly onUploadWarning: ((warning: boolean, error?: unknown) => void) | undefined;
+  private readonly onTranscript: ((event: MeetingTranscriptEvent) => void) | undefined;
+  private readonly openLocalSpeech: OpenLocalSpeech | undefined;
   constructor(
     router: CaptureRouter,
     context: () => Context | null,
@@ -158,6 +164,8 @@ export class MeetingChunkRecording {
     callbacks?: {
       onRemoteStop?: () => void;
       onUploadWarning?: (warning: boolean, error?: unknown) => void;
+      onTranscript?: (event: MeetingTranscriptEvent) => void;
+      openLocalSpeech?: OpenLocalSpeech;
     },
   ) {
     if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
@@ -172,6 +180,8 @@ export class MeetingChunkRecording {
     this.log = log;
     this.onRemoteStop = callbacks?.onRemoteStop;
     this.onUploadWarning = callbacks?.onUploadWarning;
+    this.onTranscript = callbacks?.onTranscript;
+    this.openLocalSpeech = callbacks?.openLocalSpeech;
   }
 
   private validate(context: Owned): void {
@@ -253,6 +263,7 @@ export class MeetingChunkRecording {
     let nativeStartAttempted = false;
     try {
       if (this.bindSession) context.session = await this.bindSession(current);
+      const emit = context.session ? this.onTranscript : undefined;
       await NodeFSP.mkdir(NodePath.dirname(directory), { recursive: true, mode: 0o700 });
       store = await MeetingChunkStore.create(directory, {
         version: 1,
@@ -264,6 +275,7 @@ export class MeetingChunkRecording {
         finalized: false,
         systemAudio: this.captureSystem,
         firstChunkDurationMs: 10000,
+        ...(emit ? { interimRegistration: "possible" } : {}),
         chunks: [],
       });
       const validate = () => {
@@ -306,9 +318,34 @@ export class MeetingChunkRecording {
       this.active = active;
       validate();
       this.schedule(active, 0);
+      if (emit) {
+        active.interim = new MeetingInterim({
+          directory,
+          baseUrl: context.baseUrl,
+          documentId,
+          clientRecordingId: id,
+          tracks: this.captureSystem ? ["microphone", "system"] : ["microphone"],
+          startOffsetMs: (seq) => active.store.startOffsetMs({ seq }),
+          isCurrent: () => {
+            try {
+              this.validate(context);
+              return this.active === active;
+            } catch {
+              return false;
+            }
+          },
+          fetch: this.send(active),
+          emit,
+          report: (error) =>
+            this.log(`capture: ${error instanceof Error ? error.message : "Preview unavailable"}`),
+          openLocalSpeech: this.openLocalSpeech,
+        });
+        active.interim.start(store.manifest.captureStartedAtUnixMs);
+      }
     } catch (error) {
       if (this.active) {
         const active = this.active;
+        active.interim?.close();
         active.running = false;
         try {
           await this.stopNative(active);
@@ -347,8 +384,13 @@ export class MeetingChunkRecording {
   }
 
   async interrupt(): Promise<void> {
+    this.stopInterim();
     const context = this.active?.context ?? this.pendingContext;
     if (context) await this.terminateCapture(context.app.id);
+  }
+
+  stopInterim(): void {
+    this.active?.interim?.stop();
   }
 
   private schedule(active: Active, delay: number): void {
@@ -509,6 +551,8 @@ export class MeetingChunkRecording {
         this.log(`capture: server requested stop on ${chunk.track}#${chunk.seq}; stopping capture`);
         this.validate(active.context);
         await active.store.uploaded(chunk);
+        active.interim?.stop();
+        this.publishFinal(active, chunk, []);
         this.onRemoteStop?.();
         return;
       }
@@ -534,9 +578,22 @@ export class MeetingChunkRecording {
             response.status >= 500);
       throw new ChunkUploadError(message, retryable, response.status);
     }
-    await response.arrayBuffer();
+    const bodyBytes = await response.arrayBuffer();
     this.validate(active.context);
     await active.store.uploaded(chunk);
+    if (active.interim) this.publishFinal(active, chunk, readFinalSegments(bodyBytes));
+  }
+
+  private publishFinal(
+    active: Active,
+    chunk: StoredChunk,
+    segments: { startMs: number; text: string }[],
+  ): void {
+    try {
+      active.interim?.final(chunk.track, chunk.seq, segments);
+    } catch (error) {
+      this.log(`capture: ${error instanceof Error ? error.message : "Final preview unavailable"}`);
+    }
   }
 
   private async finish(active: Active): Promise<void> {
@@ -615,6 +672,7 @@ export class MeetingChunkRecording {
       await this.recover();
       return;
     }
+    active.interim?.stop();
     active.running = false;
     if (active.timer) clearTimeout(active.timer);
     active.timer = null;
@@ -644,12 +702,14 @@ export class MeetingChunkRecording {
       this.logPending(active, "finalize");
       await this.finish(active);
     } finally {
+      active.interim?.close();
       if (this.active === active) this.active = null;
     }
   }
 
   /** Stop local capture and background work while retaining recoverable audio. */
   async suspend(): Promise<void> {
+    this.active?.interim?.close();
     this.epoch++;
     this.cancelling = true;
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
@@ -679,6 +739,7 @@ export class MeetingChunkRecording {
 
   discard(): Promise<void> {
     if (this.discarding) return this.discarding;
+    this.active?.interim?.close();
     const owner =
       this.active?.context ?? this.pendingContext ?? this.recoveryContext ?? this.lastContext;
     const work = this.discardFor(owner);
@@ -703,7 +764,7 @@ export class MeetingChunkRecording {
         if (this.stopping) await this.stopping.catch(() => {});
         if (active.worker) await active.worker.catch(() => {});
         if (!active.finalized) await this.stopNative(active);
-        await NodeFSP.rm(active.store.directory, { recursive: true, force: true });
+        await this.discardJournal(active.store);
         if (this.active === active) this.active = null;
       }
       if (this.recovering) await this.recovering.catch(() => {});
@@ -730,9 +791,52 @@ export class MeetingChunkRecording {
       const store = await MeetingChunkStore.load(directory);
       if (store.manifest.scope === owner.scope && store.manifest.appId === owner.app.id) {
         await MeetingChunkStore.waitForLease(directory);
-        await NodeFSP.rm(directory, { recursive: true, force: true });
+        await this.discardJournal(store);
       }
     }
+  }
+
+  private async discardJournal(store: MeetingChunkStore): Promise<void> {
+    if (!store.manifest.interimRegistration) {
+      await NodeFSP.rm(store.directory, { recursive: true, force: true });
+      return;
+    }
+    if (store.manifest.interimRegistration !== "discard") {
+      store.manifest.interimRegistration = "discard";
+      store.manifest.chunks = [];
+      await store.save();
+    }
+    const names = await NodeFSP.readdir(store.directory);
+    await Promise.all(
+      names
+        .filter((name) => name !== "manifest.json")
+        .map((name) =>
+          NodeFSP.rm(NodePath.join(store.directory, name), { recursive: true, force: true }),
+        ),
+    );
+  }
+
+  private async finishDiscard(active: Active): Promise<void> {
+    const { documentId, id: clientRecordingId } = active.store.manifest;
+    const response = await this.send(active)(
+      meetingAppEndpoint(active.context.baseUrl, "/_agent-native/actions/discard-meeting-recording")
+        .href,
+      {
+        method: "POST",
+        credentials: "include",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" },
+        body: JSON.stringify({ documentId, clientRecordingId }),
+        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
+      },
+    );
+    if (!response.ok && response.status !== 404)
+      throw new ChunkUploadError(
+        `Meeting recording discard failed (${response.status})`,
+        response.status === 408 || response.status === 429 || response.status >= 500,
+      );
+    this.validate(active.context);
+    await NodeFSP.rm(active.store.directory, { recursive: true, force: true });
   }
 
   recover(): Promise<void> {
@@ -808,7 +912,11 @@ export class MeetingChunkRecording {
     if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
     this.validate(context);
     if (store.manifest.appId !== context.app.id) throw new Error("Invalid meeting recording owner");
-    if (store.manifest.scope !== context.scope) return;
+    if (
+      store.manifest.scope !== context.scope ||
+      (store.manifest.abandoned && store.manifest.interimRegistration !== "discard")
+    )
+      return;
     if (!meetingJournalMatchesApp(store.manifest.baseUrl, context.baseUrl))
       throw new Error("Meeting recording server changed");
     const owned: Owned = { ...context };
@@ -828,6 +936,11 @@ export class MeetingChunkRecording {
     };
     this.active = active;
     const work = (async () => {
+      if (store.manifest.interimRegistration === "discard") {
+        await this.discardJournal(store);
+        await this.finishDiscard(active);
+        return;
+      }
       await store.discover(true);
       if (!store.manifest.finalized) store.manifest.interrupted = true;
       store.manifest.finalized = true;
@@ -838,6 +951,10 @@ export class MeetingChunkRecording {
         // Recovery is where a failed recording is retried after a relaunch; if it fails again the log
         // must say so, never a silent done.
         this.logPending(active, "recovery failed");
+        if (error instanceof ChunkUploadError && error.status === 404) {
+          store.manifest.abandoned = true;
+          await store.save();
+        }
         throw error;
       }
       this.logPending(active, "recovery");
@@ -849,5 +966,33 @@ export class MeetingChunkRecording {
     } finally {
       if (this.active === active) this.active = null;
     }
+  }
+}
+
+function readFinalSegments(bytes: ArrayBuffer): { startMs: number; text: string }[] {
+  try {
+    const data: unknown = JSON.parse(Buffer.from(bytes).toString());
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("finalSegments" in data) ||
+      !Array.isArray(data.finalSegments)
+    )
+      return [];
+    return data.finalSegments.flatMap((segment: unknown) =>
+      segment &&
+      typeof segment === "object" &&
+      "startMs" in segment &&
+      typeof segment.startMs === "number" &&
+      Number.isFinite(segment.startMs) &&
+      segment.startMs >= 0 &&
+      "text" in segment &&
+      typeof segment.text === "string" &&
+      segment.text.trim()
+        ? [{ startMs: segment.startMs, text: segment.text.slice(0, 2000) }]
+        : [],
+    );
+  } catch {
+    return [];
   }
 }

@@ -12,6 +12,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { IconDots } from "@tabler/icons-react";
+import { msg, T, useGT, Var } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { Badge } from "~/components/ui/badge";
@@ -35,6 +36,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ensureLocalApi } from "~/localApi";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
+import { m } from "~/i18n/messages";
 import { customAppMenuState, localPreviewAvailable } from "./customApp.logic";
 import {
   customAppsGithubAuth,
@@ -62,7 +64,7 @@ function reportFailure(result: AtomCommandResult<unknown, unknown>) {
     const error = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: "Could not update custom app",
+      title: m(msg("Could not update custom app")),
       description: error instanceof Error ? error.message : String(error),
     });
   }
@@ -77,12 +79,15 @@ function ResolveConflictsItem({
   appName: string;
   disabled: boolean;
 }) {
+  const gt = useGT();
   const { handleNewThread, defaultProjectRef } = useHandleNewThread();
   const projectRef = defaultProjectRef?.environmentId === environmentId ? defaultProjectRef : null;
   return (
     <MenuItem
       disabled={disabled || !projectRef}
-      title={!projectRef ? "Open a project in this environment to resolve conflicts" : undefined}
+      title={
+        !projectRef ? gt("Open a project in this environment to resolve conflicts") : undefined
+      }
       onClick={() => {
         if (projectRef) {
           void handleNewThread(projectRef, {
@@ -91,7 +96,7 @@ function ResolveConflictsItem({
         }
       }}
     >
-      Resolve conflicts with AI
+      <T>Resolve conflicts with AI</T>
     </MenuItem>
   );
 }
@@ -107,6 +112,7 @@ export function CustomAppMenu({
   appName: string;
   showRowStatus?: boolean;
 }) {
+  const gt = useGT();
   const state = useEnvironmentQuery(customAppsState({ environmentId, input: {} }));
   const record = state.data?.apps[appId];
   const menu = customAppMenuState(record);
@@ -155,7 +161,7 @@ export function CustomAppMenu({
     }
   };
   const unavailable = busy || !state.isSuccess;
-  const permissionReason = "This connection does not have permission to change custom apps";
+  const permissionReason = gt("This connection does not have permission to change custom apps");
   const selectReason = !canSelect ? permissionReason : menu.customDisabledReason;
   const resyncReason = !canResync ? permissionReason : menu.changesDisabledReason;
   const revertReason = !canRevert ? permissionReason : menu.changesDisabledReason;
@@ -177,15 +183,18 @@ export function CustomAppMenu({
     if (result._tag === "Success" && result.value.conflicts.length > 0) {
       toastManager.add({
         type: "error",
-        title: "Sync needs conflict resolution",
-        description: `Conflicting files: ${result.value.conflicts.join(", ")}. Ask the AI to resolve them, then publish again.`,
+        title: gt("Sync needs conflict resolution"),
+        description: gt(
+          "Conflicting files: {files}. Ask the AI to resolve them, then publish again.",
+          { files: result.value.conflicts.join(", ") },
+        ),
       });
     }
   };
   const reset = async () => {
     if (unavailable || revertReason) return;
     const confirmed = await requestConfirmDialog(
-      `Revert ${appName} to prod? Deletes your custom changes`,
+      gt("Revert {appName} to prod? Deletes your custom changes", { appName }),
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -220,7 +229,13 @@ export function CustomAppMenu({
         }}
       >
         <MenuTrigger
-          render={<Button variant="ghost" size="icon-xs" aria-label={`${appName} versions`} />}
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={gt("{appName} versions", { appName })}
+            />
+          }
         >
           <IconDots className="size-4" />
         </MenuTrigger>
@@ -228,9 +243,9 @@ export function CustomAppMenu({
           <MenuGroup>
             <MenuGroupLabel>
               {state.error
-                ? "Custom version unavailable"
+                ? gt("Custom version unavailable")
                 : !state.isSuccess
-                  ? "Loading custom version…"
+                  ? gt("Loading custom version…")
                   : menu.status}
             </MenuGroupLabel>
             <MenuRadioGroup
@@ -242,7 +257,7 @@ export function CustomAppMenu({
               >
                 <MenuRadioItem value="prod" disabled={unavailable || !record || !canSelect}>
                   <span className="flex items-center justify-between gap-3">
-                    Production
+                    <T>Production</T>
                     <MenuRadioItemIndicator />
                   </span>
                 </MenuRadioItem>
@@ -250,7 +265,7 @@ export function CustomAppMenu({
               <DisabledReason reason={selectReason}>
                 <MenuRadioItem value="custom" disabled={unavailable || selectReason !== null}>
                   <span className="flex items-center justify-between gap-3">
-                    My version
+                    <T>My version</T>
                     <MenuRadioItemIndicator />
                   </span>
                 </MenuRadioItem>
@@ -262,8 +277,13 @@ export function CustomAppMenu({
             <>
               {deviceCode ? (
                 <p role="status" className="max-w-64 px-2 py-1.5 text-xs">
-                  Enter <span className="font-mono font-medium">{deviceCode.code}</span> at{" "}
-                  {deviceCode.url.replace("https://", "")}
+                  <T>
+                    Enter{" "}
+                    <span className="font-mono font-medium">
+                      <Var>{deviceCode.code}</Var>
+                    </span>{" "}
+                    at <Var>{deviceCode.url.replace("https://", "")}</Var>
+                  </T>
                 </p>
               ) : null}
               <MenuItem
@@ -278,21 +298,25 @@ export function CustomAppMenu({
             </>
           ) : null}
           {!record && state.isSuccess ? (
-            <MenuItem disabled>Ask the AI to change this app</MenuItem>
+            <MenuItem disabled>
+              <T>Ask the AI to change this app</T>
+            </MenuItem>
           ) : null}
           {menu.showSwitchToProduction ? (
             <MenuItem disabled={unavailable || !canSelect} onClick={() => void changeMode("prod")}>
-              Switch to production app
+              <T>Switch to production app</T>
             </MenuItem>
           ) : null}
           <MenuItem
             disabled={unavailable || !allowLocal || (record?.localPreview ? !canStop : !canPrepare)}
             title={
-              !allowLocal ? "Local editing requires this desktop’s primary environment" : undefined
+              !allowLocal
+                ? gt("Local editing requires this desktop’s primary environment")
+                : undefined
             }
             onClick={() => void localEditing()}
           >
-            {record?.localPreview ? "Stop local editing" : "Prepare local editing"}
+            {record?.localPreview ? gt("Stop local editing") : gt("Prepare local editing")}
           </MenuItem>
           {record ? (
             <>
@@ -301,7 +325,7 @@ export function CustomAppMenu({
                 title={resyncReason ?? undefined}
                 onClick={() => void sync()}
               >
-                Sync latest production updates
+                <T>Sync latest production updates</T>
               </MenuItem>
               <MenuItem
                 variant="destructive"
@@ -309,14 +333,16 @@ export function CustomAppMenu({
                 title={revertReason ?? undefined}
                 onClick={() => void reset()}
               >
-                Revert to prod
+                <T>Revert to prod</T>
               </MenuItem>
             </>
           ) : null}
           {menu.conflicts.length > 0 ? (
             <MenuGroup>
               <MenuSeparator />
-              <MenuGroupLabel>Conflicting files</MenuGroupLabel>
+              <MenuGroupLabel>
+                <T>Conflicting files</T>
+              </MenuGroupLabel>
               <ul className="max-w-72 px-2 py-1 text-xs text-muted-foreground">
                 {menu.conflicts.map((path) => (
                   <li key={path} className="break-words">

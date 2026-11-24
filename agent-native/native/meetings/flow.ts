@@ -8,6 +8,8 @@ import {
 } from "./identity.ts";
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
+import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
+import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
 import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-levels.ts";
 
@@ -53,6 +55,9 @@ export function createMeetingFlow(options: {
   onSilence?: (recordingId: string) => void;
   onRemoteStop?: (recordingId: string) => void;
   onUploadWarning?: (warning: boolean, error?: unknown) => void;
+  onTranscript?: (event: MeetingTranscriptEvent) => void;
+  /** Streams live preview to on-device recognition; tracks without it use cloud preview. */
+  openLocalSpeech?: OpenLocalSpeech;
   onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
   onRecoveryNeeded?: () => void;
   /** One line per lifecycle decision, so a vanished widget always says why. */
@@ -74,9 +79,9 @@ export function createMeetingFlow(options: {
     if (disposed || run.abort.signal.aborted || owner !== run || options.session() !== run.session)
       throw new MeetingOwnerChangedError();
   };
-  const validate = async (run: Owner) => {
+  const validate = async (run: Owner, signal = run.abort.signal) => {
     synchronousCheck(run);
-    const identity = await readMeetingIdentity(run.session, origin, run.abort.signal);
+    const identity = await readMeetingIdentity(run.session, origin, signal);
     if (identity !== run.identity) throw new MeetingOwnerChangedError();
     synchronousCheck(run);
   };
@@ -108,6 +113,7 @@ export function createMeetingFlow(options: {
     run: Owner,
     captureFailure?: { reason: string; helperDisconnected: boolean },
   ) => {
+    run.recording.stopInterim();
     stopWatchingCapture(run);
     if (captureFailure)
       log(`capture: ${captureFailure.reason}; keeping the recording for recovery`);
@@ -250,12 +256,12 @@ export function createMeetingFlow(options: {
         assertValid: () => synchronousCheck(run),
         fetch: async (url, init) => {
           if (new URL(url).origin !== origin) throw new Error("Invalid meeting server");
-          await validate(run);
-          const response = await session.fetch(url, {
-            ...init,
-            signal: AbortSignal.any([run.abort.signal, ...(init.signal ? [init.signal] : [])]),
-          });
-          await validate(run);
+          const signal = init.signal
+            ? AbortSignal.any([run.abort.signal, init.signal])
+            : run.abort.signal;
+          await validate(run, signal);
+          const response = await session.fetch(url, { ...init, signal });
+          await validate(run, signal);
           return response;
         },
       };
@@ -277,6 +283,8 @@ export function createMeetingFlow(options: {
             if (current) options.onRemoteStop?.(current.clientRecordingId);
           },
           ...(options.onUploadWarning ? { onUploadWarning: options.onUploadWarning } : {}),
+          ...(options.onTranscript ? { onTranscript: options.onTranscript } : {}),
+          ...(options.openLocalSpeech ? { openLocalSpeech: options.openLocalSpeech } : {}),
         },
       );
       owner = run;
@@ -476,6 +484,7 @@ export function createMeetingFlow(options: {
       if (disposed) return;
       const run = owner;
       if (run) {
+        run.recording.stopInterim();
         stopWatchingCapture(run);
         try {
           await validate(run);

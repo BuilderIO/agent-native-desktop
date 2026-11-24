@@ -19,10 +19,13 @@ export interface ChunkManifest {
   baseUrl: string;
   finalized: boolean;
   interrupted?: boolean;
+  /** Its note is gone from the server; the audio stays on disk but is never re-sent. */
+  abandoned?: boolean;
   /** Absent in older journals: both tracks remain required. */
   systemAudio?: boolean;
   /** Absent in older journals, whose first chunk is a full minute. */
   firstChunkDurationMs?: 10000;
+  interimRegistration?: "possible" | "discard";
   /** Absent in legacy journals or when the helper could not read its clock. */
   captureStartedAtUnixMs?: number;
   chunks: StoredChunk[];
@@ -100,8 +103,12 @@ export class MeetingChunkStore {
       typeof record.baseUrl !== "string" ||
       typeof record.finalized !== "boolean" ||
       (record.interrupted !== undefined && typeof record.interrupted !== "boolean") ||
+      (record.abandoned !== undefined && typeof record.abandoned !== "boolean") ||
       (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
       (record.firstChunkDurationMs !== undefined && record.firstChunkDurationMs !== 10000) ||
+      (record.interimRegistration !== undefined &&
+        record.interimRegistration !== "possible" &&
+        record.interimRegistration !== "discard") ||
       (record.captureStartedAtUnixMs !== undefined &&
         (!Number.isSafeInteger(record.captureStartedAtUnixMs) ||
           (record.captureStartedAtUnixMs as number) <= 0)) ||
@@ -230,7 +237,7 @@ export class MeetingChunkStore {
     await NodeFSP.unlink(this.file(chunk));
   }
 
-  startOffsetMs(chunk: StoredChunk): number {
+  startOffsetMs(chunk: Pick<StoredChunk, "seq">): number {
     return chunk.seq === 0
       ? 0
       : (this.manifest.firstChunkDurationMs ?? 60000) + (chunk.seq - 1) * 60000;

@@ -3,6 +3,7 @@ import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { UsageRouteScreen } from "../../usage/UsageRouteScreen";
 import { AppsTabScreen } from "../../workspace-apps/AppsTabScreen";
 import { AgentNativeChatScreen } from "../../agent-native-chat/AgentNativeChatScreen";
+import { WorkflowsScreen } from "../../workflows/WorkflowsScreen";
 
 export function WorkspaceExtraTab(props: {
   tab: Exclude<NavigationTab, "threads" | "pullRequests" | "issues">;
@@ -12,7 +13,7 @@ export function WorkspaceExtraTab(props: {
   return (
     <>
       <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
-      <UsageRouteScreen workspace />
+      {props.tab === "workflows" ? <WorkflowsScreen /> : <UsageRouteScreen workspace />}
     </>
   );
 }

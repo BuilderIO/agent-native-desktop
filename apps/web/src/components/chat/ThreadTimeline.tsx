@@ -1,3 +1,4 @@
+import { useWorkspaceAppEntries } from "@agent-native/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
@@ -12,6 +13,8 @@ import {
 import { AppUpdateSuggestionProvider } from "./AppUpdateSuggestion";
 import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { PostTurnAppViewProvider } from "./PostTurnAppView";
+import { postTurnAppViewsByMessage } from "./PostTurnAppView.logic";
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -58,13 +61,24 @@ export function ThreadTimeline({
     }
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
+  const workspaceAppEntries = useWorkspaceAppEntries();
+  const latestRun = timelineProps.latestRun;
+  // Failed, cancelled and interrupted runs are finished too; only an unfinished run has no final answer.
+  const activeRunId = latestRun && latestRun.completedAt === null ? latestRun.runId : null;
+  const postTurnAppViews = postTurnAppViewsByMessage(
+    displayedEntries,
+    workspaceAppEntries,
+    activeRunId,
+  );
   const suggestion =
     timelineProps.isWorking || !timelineProps.canOperateThread || syncing
       ? null
       : latestAppUpdateSuggestion(displayedEntries, timelineProps.latestRun);
   return (
-    <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
-      <MessagesTimeline {...timelineProps} timelineEntries={displayedEntries} />
-    </AppUpdateSuggestionProvider>
+    <PostTurnAppViewProvider views={postTurnAppViews}>
+      <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
+        <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      </AppUpdateSuggestionProvider>
+    </PostTurnAppViewProvider>
   );
 }

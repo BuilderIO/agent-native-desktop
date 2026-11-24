@@ -36,3 +36,29 @@ it("keeps the full catalog for server sync and restores Labs apps without losing
     setShowLabsApps(false);
   }
 });
+
+it("uses the resolved app identity when installations share an override URL", () => {
+  const override = "http://127.0.0.1:4173/app";
+  try {
+    applyDispatchCatalog([
+      { path: "/mail-2", name: "Mail" },
+      { path: "/calendar-2", name: "Calendar" },
+    ]);
+    const mail = workspaceAppEntries().find((entry) => entry.appId === "mail")!;
+    const calendar = workspaceAppEntries().find((entry) => entry.appId === "calendar")!;
+    setWorkspaceAppUrlOverrides(
+      new Map([
+        [mail.profileId, override],
+        [calendar.profileId, override],
+      ]),
+    );
+    expect(workspaceAppEntryFor(override)).toBeUndefined();
+    expect(workspaceAppEntryFor(override, "calendar")?.profileId).toBe(calendar.profileId);
+    expect(workspaceAppEntryFor(mail.url, "mail")?.url).toBe(override);
+    expect(workspaceAppEntryFor(mail.url, "calendar")).toBeUndefined();
+  } finally {
+    setDesktopCatalog(null);
+    setWorkspaceAppUrlOverrides(new Map());
+    setShowLabsApps(false);
+  }
+});

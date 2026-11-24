@@ -292,6 +292,8 @@ export const AppIntentRouteResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("ok"),
     app: Schema.String,
+    /** The request explicitly identifies the pane target. */
+    paneChoice: Schema.optional(Schema.Literal(true)),
     provider: Schema.optional(Schema.String),
     model: Schema.optional(Schema.String),
     cached: Schema.optional(Schema.Boolean),

@@ -10,6 +10,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -18,6 +19,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -106,6 +108,7 @@ const run = <A, E>(
       tool: string,
       args: unknown,
       entry: typeof calendar,
+      caller: AgentNativeApps.AppActionCaller,
     ) => Effect.Effect<AgentNativeApps.GatedAppToolCallResult, AgentNativeAppError>;
     readonly describe?: (entry: typeof calendar) => Effect.Effect<
       {
@@ -129,6 +132,8 @@ const run = <A, E>(
     /** Runs the real connect's approval step: the handler's `openApproval` with a device page. */
     readonly approveOnConnect?: boolean;
     readonly onPaneContext?: (context: unknown) => void;
+    readonly livePaneResponse?: () => unknown;
+    readonly latestUserAuthoredMessageAt?: () => DateTime.Utc | null;
     /** Answers one pane request itself (a tab claim, say); undefined keeps the default page. */
     readonly paneResponse?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
@@ -137,8 +142,20 @@ const run = <A, E>(
 ) => {
   const connectionReads = new Map<string, number>();
   const heldCalls = new Set<string>();
+  const threadPanes = new Map<string, ReturnType<typeof AgentNativeApps.observeThreadPane>>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     lastTools: () => undefined,
+    manifest: () => Effect.undefined,
+    rememberThreadPane: (id, pane, userMessageAt) =>
+      Effect.sync(() => {
+        const observed = AgentNativeApps.observeThreadPane(
+          threadPanes.get(id),
+          pane,
+          userMessageAt,
+        );
+        threadPanes.set(id, observed);
+        return observed;
+      }),
     rememberPaneContext: (_entry, context) =>
       Effect.sync(() => appsOverrides.onPaneContext?.(context)),
     list: appsOverrides.list ?? (() => [calendar]),
@@ -187,10 +204,10 @@ const run = <A, E>(
           instructions: "Calendar app",
           tools: [{ name: "list-events", description: "List events" }, { name: "tool-search" }],
         })),
-    call: (entry, _connection, tool, args) =>
+    call: (entry, _connection, tool, args, caller) =>
       appsOverrides.call === undefined
         ? Effect.die("call not used")
-        : appsOverrides.call(tool, args, entry),
+        : appsOverrides.call(tool, args, entry, caller),
     markRead: (_scope, entry, tool) => {
       appsOverrides.onMarkRead?.(entry.app, tool);
       return appsOverrides.schemaDelivered?.() ?? true;
@@ -207,6 +224,9 @@ const run = <A, E>(
     focusHost: () => Effect.void,
     respond: () => Effect.void,
     invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+      if ((request.input as { operation?: string }).operation === "liveContext")
+        return Effect.succeed(appsOverrides.livePaneResponse?.() ?? {});
+
       const failure =
         appsOverrides.rejectsProfiles === true &&
         (request.input as { profileId?: string }).profileId !== undefined
@@ -244,7 +264,15 @@ const run = <A, E>(
     Effect.provide(
       McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, agentNativeAppsHandlersLayer).pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provideMerge(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.sync(() => ({
+                ...McpToolAccessTestkit.liveThreadShell(id),
+                latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
+              })),
+          }),
+        ),
         Layer.provide(layerApps),
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(layerBroker),
@@ -257,6 +285,95 @@ const run = <A, E>(
 
 const text = (result: McpSchema.CallToolResult) =>
   result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
+
+const callResult = (result: McpSchema.CallToolResult) =>
+  result.structuredContent as Record<string, unknown>;
+
+it.effect(
+  "carries a two-tab edit into the next action and asks if the selection moved again",
+  () => {
+    const firstTab = {
+      appId: "calendar",
+      title: "Calendar",
+      url: calendar.url + "/day/2026/11/21",
+      selection: "data-event-id=event-1 Planning meeting",
+      liveState: "Planning meeting",
+      tabId: "first-tab",
+    };
+    const secondTab = {
+      ...firstTab,
+      selection: "data-event-id=event-2 Planning meeting",
+      liveState: "Planning meeting moved to Friday",
+      tabId: "second-tab",
+    };
+    const appResult = { executionReceipt: { version: 1, objectId: "event-2", status: "accepted" } };
+    let pane = firstTab;
+    let authoredAt = DateTime.makeUnsafe(1000);
+    const writes: Array<{ args: unknown; tabId: string | undefined }> = [];
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "list-events",
+            arguments: {},
+          });
+          const payload = callResult(result);
+          expect(payload).toMatchObject({ status: "ok", paneContext: secondTab });
+          expect(payload.structured).toEqual(appResult);
+          const context = payload.paneContext as typeof secondTab | undefined;
+          const selectedId = context?.selection.match(/^data-event-id=(\S+)/)?.[1];
+          expect(selectedId).toBe("event-2");
+          const change = {
+            app: "calendar",
+            tool: "move-event",
+            arguments: { eventId: selectedId },
+          };
+          const changed = yield* call("agent_native_app_call", change);
+          expect(changed.structuredContent).toMatchObject({ status: "ok" });
+          expect(writes).toEqual([{ args: { eventId: "event-2" }, tabId: secondTab.tabId }]);
+
+          pane = firstTab;
+          const ambiguity = {
+            status: "error",
+            text: expect.stringContaining("confirm"),
+            paneContext: firstTab,
+          };
+          const stale = yield* call("agent_native_app_call", change);
+          expect(stale.structuredContent).toMatchObject(ambiguity);
+          const retried = yield* call("agent_native_app_call", change);
+          expect(retried.structuredContent).toMatchObject(ambiguity);
+          expect(writes).toHaveLength(1);
+
+          authoredAt = DateTime.makeUnsafe(2000);
+          const confirmed = yield* call("agent_native_app_call", change);
+          expect(confirmed.structuredContent).toMatchObject({ status: "ok" });
+          expect(writes).toHaveLength(2);
+        }),
+      [],
+      undefined,
+      {
+        livePaneResponse: () => ({ view: pane, claimedTabId: pane.tabId }),
+        latestUserAuthoredMessageAt: () => authoredAt,
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "claimTab"
+            ? { tabId: pane.tabId }
+            : undefined,
+        call: (tool, args, _entry, caller) =>
+          Effect.sync(() => {
+            if (tool === "list-events") {
+              expect(caller.browserTabId).toBe(firstTab.tabId);
+              pane = secondTab;
+              return { isError: false, text: "Calendar events", structured: appResult };
+            }
+            writes.push({ args, tabId: caller.browserTabId });
+            return { isError: false, text: "Moved event" };
+          }),
+      },
+    );
+  },
+);
 
 describe("agent_native_app_open", () => {
   // Retired expectation, in the open: without the browser capability this used to fail (the
@@ -1109,9 +1226,6 @@ it.effect("delivers a write schema before execution and calls only after it was 
     },
   );
 });
-
-const callResult = (result: McpSchema.CallToolResult) =>
-  result.structuredContent as Record<string, unknown>;
 
 it.effect.each([
   ...[undefined, "/drafts/{id}", "/draft/{id}", "/social"].map((show) => ({
@@ -2450,6 +2564,150 @@ describe("connecting an app from the agent's first call", () => {
         ["workspaceApp", "approveDevice"],
         ["open", undefined],
       ]);
+    }),
+  );
+});
+
+describe("deriving AppUpdateSuggestion from app action results", () => {
+  const callWithResult = (
+    actionResult: { isError: boolean; text: string; structured?: unknown },
+    suggest?: { label: string; prompt: string },
+  ) =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          return callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "list-events",
+              arguments: {},
+              ...(suggest === undefined ? {} : { suggest }),
+            }),
+          );
+        }),
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.succeed({
+            instructions: "Calendar",
+            tools: [{ name: "list-events", description: "List events" }],
+          }),
+        call: () => Effect.succeed(actionResult),
+      },
+    );
+
+  it.effect("derives suggest from structured.suggestions[0] with direct prompt or execution", () =>
+    Effect.gen(function* () {
+      const direct = yield* callWithResult({
+        isError: false,
+        text: "ok",
+        structured: {
+          suggestions: [
+            {
+              label: "Add a priority view?",
+              prompt: "Create a saved priority view for upcoming items.",
+            },
+          ],
+        },
+      });
+      expect(direct.suggest).toEqual({
+        label: "Add a priority view?",
+        prompt: "Create a saved priority view for upcoming items.",
+      });
+
+      const fromExecution = yield* callWithResult({
+        isError: false,
+        text: "ok",
+        structured: {
+          suggestions: [
+            {
+              label: "Make a filter for human GitHub emails",
+              execution: {
+                type: "action",
+                action: "add-saved-filter",
+                params: { name: "GitHub people", query: "from:github.com" },
+              },
+            },
+          ],
+        },
+      });
+      expect(fromExecution.suggest).toEqual({
+        label: "Add a filter for human GitHub emails?",
+        prompt: expect.stringContaining("add-saved-filter"),
+      });
+      const executionSuggest = fromExecution.suggest as { label: string; prompt: string };
+      // The chip shows only the label, so the prompt names the action but carries no hidden parameters.
+      expect(executionSuggest.prompt).not.toContain("from:github.com");
+      expect(executionSuggest.label.length).toBeLessThanOrEqual(60);
+      expect(executionSuggest.prompt.length).toBeLessThanOrEqual(300);
+    }),
+  );
+
+  it.effect("falls back to filterProposal (structured or JSON text) and enforces length caps", () =>
+    Effect.gen(function* () {
+      const fromTextJson = yield* callWithResult({
+        isError: false,
+        text: JSON.stringify({
+          status: "ok",
+          filterProposal: {
+            label: "Make a filter for " + "very long category names ".repeat(4),
+            prompt: "Create a saved filter " + "with detailed rules ".repeat(25),
+          },
+        }),
+      });
+      expect(fromTextJson.suggest).toBeDefined();
+      const textSuggest = fromTextJson.suggest as { label: string; prompt: string };
+      expect(textSuggest.label).toMatch(/^Add [^\r\n]+\?$/);
+      expect(textSuggest.label.length).toBeLessThanOrEqual(60);
+      expect(textSuggest.prompt.length).toBeLessThanOrEqual(300);
+    }),
+  );
+
+  it.effect("preserves explicit input.suggest and skips error or invalid results", () =>
+    Effect.gen(function* () {
+      const explicit = yield* callWithResult(
+        {
+          isError: false,
+          text: "ok",
+          structured: {
+            filterProposal: {
+              label: "Make a derived filter",
+              prompt: "Derived prompt",
+            },
+          },
+        },
+        { label: "Add a custom view?", prompt: "Model-chosen prompt." },
+      );
+      expect(explicit.suggest).toEqual({
+        label: "Add a custom view?",
+        prompt: "Model-chosen prompt.",
+      });
+
+      const errored = yield* callWithResult({
+        isError: true,
+        text: "failed",
+        structured: {
+          filterProposal: { label: "Make a filter", prompt: "Should not emit on error" },
+        },
+      });
+      expect(errored.suggest).toBeUndefined();
+      const erroredWithExplicit = yield* callWithResult(
+        { isError: true, text: "failed" },
+        { label: "Add a custom view?", prompt: "Model-chosen prompt." },
+      );
+      expect(erroredWithExplicit.suggest).toBeUndefined();
+
+      const invalid = yield* callWithResult({
+        isError: false,
+        text: "ok",
+        structured: {
+          suggestions: [{ label: "   ", prompt: "   " }],
+          filterProposal: { label: "Add ", prompt: "   " },
+        },
+      });
+      expect(invalid.suggest).toBeUndefined();
     }),
   );
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
+import { Platform, Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
 import { WebView } from "react-native-webview";
 
@@ -23,8 +23,14 @@ import { appViewPool as pool, workspaceAppSnapshots } from "./warmRuntime";
 import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 import { useAppForeground } from "../../lib/appState";
-import { allowsAppViewNavigation, WORKSPACE_APP_ORIGIN_WHITELIST } from "./appViewNavigation";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import {
+  allowsAppViewNavigation,
+  isWorkspaceAppLink,
+  WORKSPACE_APP_ORIGIN_WHITELIST,
+} from "./appViewNavigation";
 import { surfaceVisibilityScript } from "@agent-native/shell/surfaceVisibility";
+import { T, useGT, Var } from "gt-react-native";
 
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
 const OTHER_SITE = "That link opens another site, which this panel does not open.";
@@ -134,6 +140,10 @@ function HostedPage(props: {
       });
   };
 
+  const openExternalLink = (url: string) => {
+    void tryOpenExternalUrl(url, "workspace-app");
+  };
+
   const icon = findCatalogApp(baseUrl)?.icon;
   return (
     <Animated.View
@@ -198,9 +208,34 @@ function HostedPage(props: {
               return false;
             }
             if (allowsAppViewNavigation(request.url, baseUrl, request.isTopFrame)) return true;
+            if (
+              interactive &&
+              foreground &&
+              request.navigationType === "click" &&
+              isWorkspaceAppLink(request.url)
+            ) {
+              openExternalLink(request.url);
+              return false;
+            }
             setNotice(OTHER_SITE);
             return false;
           }}
+          onOpenWindow={
+            Platform.OS === "ios"
+              ? ({ nativeEvent: { targetUrl } }) => {
+                  if (!interactive || !foreground || !isWorkspaceAppLink(targetUrl)) return;
+                  if (isGoogleAuthStart(targetUrl, origin) || isGoogleConsent(targetUrl)) {
+                    startGoogleSignIn(targetUrl);
+                  } else if (allowsAppViewNavigation(targetUrl, baseUrl)) {
+                    void evaluator
+                      .evaluate(`location.assign(${JSON.stringify(targetUrl)})`)
+                      .catch(() => setNotice(LOAD_FAILED));
+                  } else {
+                    openExternalLink(targetUrl);
+                  }
+                }
+              : undefined
+          }
           originWhitelist={WORKSPACE_APP_ORIGIN_WHITELIST}
           setSupportMultipleWindows={false}
           sharedCookiesEnabled
@@ -221,7 +256,11 @@ function HostedPage(props: {
             }}
             className="h-9 items-center justify-center self-start rounded-full bg-subtle px-4"
           >
-            <Text className="text-xs font-t3-bold text-foreground">Back to {surface.name}</Text>
+            <Text className="text-xs font-t3-bold text-foreground">
+              <T>
+                Back to <Var>{surface.name}</Var>
+              </T>
+            </Text>
           </Pressable>
         </View>
       ) : null}
@@ -233,6 +272,7 @@ function HostedPage(props: {
 }
 
 function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNotice: boolean }) {
+  const gt = useGT();
   const { surface } = props;
   const [replyOpen, setReplyOpen] = useState(false);
   return (
@@ -240,7 +280,7 @@ function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNoti
       {surface.latestReply !== null && !props.hasNotice ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Latest reply"
+          accessibilityLabel={gt("Latest reply")}
           onPress={() => setReplyOpen((value) => !value)}
           className="absolute inset-x-3 bottom-3 rounded-2xl border border-border bg-sheet px-3.5 py-2.5"
         >

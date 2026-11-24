@@ -121,7 +121,7 @@ describe("plain new chat project selection", () => {
     ],
     ["scratch", undefined, null, null, null],
   ] as const)(
-    "uses %s without a picker or app origin",
+    "uses %s without a picker",
     async (_, activeThread, activeDraftThread, defaultProjectRef, expected) => {
       const handleNewThread = vi.fn(async () => ({}));
       const startScratch = vi.fn(async () => undefined);
@@ -136,7 +136,10 @@ describe("plain new chat project selection", () => {
         startScratch,
       );
       if (expected) {
-        expect(handleNewThread).toHaveBeenCalledExactlyOnceWith(expected, { fresh: true });
+        expect(handleNewThread).toHaveBeenCalledExactlyOnceWith(expected, {
+          fresh: true,
+          originApp: "mail",
+        });
         expect(startScratch).not.toHaveBeenCalled();
       } else {
         expect(handleNewThread).not.toHaveBeenCalled();

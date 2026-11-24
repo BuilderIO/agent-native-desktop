@@ -47,6 +47,27 @@ const response = (result: unknown) =>
   });
 const success = { content: [{ type: "text", text: "done" }] };
 
+it.effect("passes the pane's tab ID through MCP without changing the stored connection", () =>
+  Effect.gen(function* () {
+    const apps = yield* AgentNativeApps.AgentNativeApps;
+    const tabs: (string | null)[] = [];
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      tabs.push(new Headers(init?.headers).get("x-agent-native-browser-tab"));
+      return response(success);
+    });
+    yield* apps.call(
+      entry,
+      connection,
+      "view-screen",
+      {},
+      { ...caller, browserTabId: "pane-tab_1" },
+    );
+    yield* apps.call(entry, connection, "view-screen", {}, caller);
+    expect(tabs).toEqual(["pane-tab_1", null]);
+    expect(connection.headers).toEqual({});
+  }).pipe(Effect.provide(testLayer)),
+);
+
 describe("Labs app catalog", () => {
   it.effect("restores and hides the saved catalog on live setting changes without refetching", () =>
     Effect.gen(function* () {
@@ -358,6 +379,9 @@ describe("injected app schemas", () => {
     "credits only connected apps delivered to this thread and preserves discovery for other tools",
     () =>
       Effect.gen(function* () {
+        using _outbound = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async () => new Response("missing", { status: 404 }));
         const apps = yield* AgentNativeApps.AgentNativeApps;
         const mail = apps.find("mail")!;
         const calendar = apps.find("calendar")!;
@@ -375,6 +399,11 @@ describe("injected app schemas", () => {
         expect(apps.markRead("thread-a", mail, "manage-gmail-draft")).toBe(true);
         expect(apps.markRead("thread-a", mail, "manage-gmail-thread")).toBe(true);
         expect(apps.markRead("thread-b", mail, "manage-gmail-draft")).toBe(false);
+        const overrideUrl = "http://127.0.0.1:4173/mail";
+        const overridden = { ...mail, url: overrideUrl, mcpUrl: overrideUrl + "/mcp" };
+        yield* apps.rememberPaneContext(overridden, { accountEmail: "other@example.com" });
+        expect(yield* apps.runtimeContext("thread-a")).not.toContain("other@example.com");
+        expect(apps.markRead("thread-a", overridden, "manage-gmail-draft")).toBe(false);
         expect(apps.markRead("thread-a", calendar, "manage-event")).toBe(false);
         expect(apps.markRead("thread-a", mail, "other-write")).toBe(false);
         expect(apps.markRead("thread-a", mail, "other-write")).toBe(true);

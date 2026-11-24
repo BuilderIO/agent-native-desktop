@@ -348,6 +348,99 @@ NodeTest.test("an injected menu feed keeps detection from constructing a second 
   NodeAssert.equal(released, 2);
 });
 
+NodeTest.test("quitting during a recording asks first and finishes it only on Quit", async () => {
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request(): Promise<unknown>;
+    stop(): Promise<void>;
+  };
+  helper.request = async () => ({ started: true });
+  helper.stop = async () => {};
+  const session = {
+    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
+  };
+  const asked: { message: string; detail: string; buttons: string[] }[] = [];
+  const answers: number[] = [];
+  let stops = 0;
+  const electron = {
+    Menu: { buildFromTemplate: (value: unknown) => value },
+    screen: {
+      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 100, height: 100 } }),
+    },
+    BrowserWindow: class {
+      webContents = { on() {} };
+      setFocusable() {}
+      setBounds() {}
+      async loadURL() {}
+      showInactive() {}
+      hide() {}
+      isDestroyed() {
+        return false;
+      }
+      destroy() {}
+    },
+    app: { getName: () => "Agent-Native", on() {}, removeListener() {} },
+    dialog: {
+      showMessageBox: async (box: { message: string; detail: string; buttons: string[] }) => {
+        asked.push(box);
+        return { response: answers.shift()! };
+      },
+    },
+  } as unknown as MeetingElectronHost;
+  const desktop = bootMeetingDesktopElectron({
+    electron,
+    trayIcon: "fixture",
+    trayFeed: { setTitle() {}, setContextMenu() {}, release() {} },
+    executable: "",
+    stateDir: "",
+    origin: "https://example.invalid",
+    session: () => session,
+    selectedNoteId: () => null,
+    permissionGranted: async () => true,
+    detectionPermissionGranted: async () => true,
+    calendarPolling: false,
+    createDetectionHelper: () => helper,
+    createFlow: (flow) => ({
+      start: async () => flow.onState("recording"),
+      startNew: async () => flow.onState("recording"),
+      stop: async () => {
+        stops++;
+        flow.onState("ready");
+      },
+      cancel: async () => {},
+      dispose: async () => {},
+    }),
+    openNote() {},
+    openNotes() {},
+    openSettings() {},
+    openQuickChat() {},
+    onError(error) {
+      throw error;
+    },
+  });
+  await desktop.enable();
+  await desktop.startRecording();
+
+  answers.push(1);
+  NodeAssert.equal(await desktop.confirmQuit(), false);
+  NodeAssert.equal(stops, 0, "Cancel keeps recording");
+  NodeAssert.deepEqual(asked[0], {
+    type: "question",
+    message: "Stop transcribing?",
+    detail: "Closing Agent-Native will stop transcription.",
+    buttons: ["Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+
+  answers.push(0);
+  NodeAssert.equal(await desktop.confirmQuit(), true);
+  NodeAssert.equal(stops, 1, "Quit finishes the recording before the app goes");
+  NodeAssert.equal(desktop.confirmQuit(), null, "nothing to ask once nothing is recording");
+  NodeAssert.equal(asked.length, 2);
+  await desktop.dispose();
+});
+
 // Retired delivery contract: calendar and call offers use the owned window alone.
 // Full prior fixture and assertions are retained; the custom-window test covers the replacement.
 NodeTest.skip(

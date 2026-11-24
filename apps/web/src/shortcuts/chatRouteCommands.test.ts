@@ -1,11 +1,20 @@
+import {
+  currentWorkspaceAppMode,
+  hideWorkspaceApp,
+  selectedWorkspaceAppKey,
+  shellAppKey,
+  workspaceAppEntries,
+} from "@agent-native/shell";
 import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { openAppWithChat } from "../appChatStore";
 import * as commandPalette from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import * as previewActions from "../components/preview/previewActionBus";
 import * as settings from "../hooks/useSettings";
+import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
@@ -108,6 +117,74 @@ describe("chat.new", () => {
   });
 });
 
+it.each(["panel", "fullPage"] as const)(
+  "starts a fresh app chat from %s and restores each app's unsent draft",
+  async (mode) => {
+    const fixture = project("chat-continuity");
+    const projectRef = { environmentId: fixture.environmentId, projectId: fixture.id };
+    using _projects = vi.spyOn(entities, "readProjects").mockReturnValue([fixture]);
+    using _project = vi.spyOn(entities, "readProject").mockReturnValue(fixture);
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 404 }));
+    const mail = workspaceAppEntries().find((entry) => entry.appId === "mail")!;
+    const calendar = workspaceAppEntries().find((entry) => entry.appId === "calendar")!;
+    const drafts = useComposerDraftStore.getState();
+    const openedDrafts = new Set<DraftId>();
+    const state = { location: { href: "/" }, matches: [{ params: {} as { draftId?: DraftId } }] };
+    const currentDraftId = () => state.matches[0]!.params.draftId!;
+    const router = {
+      state,
+      navigate: async ({ params }: { params: { draftId: DraftId } }) => {
+        openedDrafts.add(params.draftId);
+        state.location.href = `/draft/${params.draftId}`;
+        state.matches[0]!.params = params;
+      },
+    } as unknown as AnyRouter;
+    const handleNewThread = createNewThreadHandler(router);
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => {
+      hideWorkspaceApp();
+      for (const draftId of openedDrafts) drafts.clearDraftThread(draftId);
+    });
+    cleanup.defer(installChatRouteCommands(router));
+    const openApp = (entry: typeof mail, mode: "panel" | "fullPage" = "panel") =>
+      openAppWithChat({ entry, mode, router, projectRef, handleNewThread });
+
+    await openApp(mail);
+    const mailDraft = currentDraftId();
+    expect(drafts.getDraftSession(mailDraft)?.originApp).toBe(shellAppKey(mail));
+    drafts.setPrompt(mailDraft, "Unsent Mail draft");
+
+    await openApp(calendar);
+    expect(drafts.getDraftSession(mailDraft)?.originApp).toBe(shellAppKey(mail));
+    expect(drafts.getComposerDraft(mailDraft)?.prompt).toBe("Unsent Mail draft");
+    const previousCalendarDraft = currentDraftId();
+    drafts.setPrompt(previousCalendarDraft, "Earlier Calendar draft");
+    await openApp(calendar, mode);
+
+    dispatcher.dispatchMenuAction("chat.new");
+    await vi.waitFor(() => {
+      expect(currentDraftId()).not.toBe(previousCalendarDraft);
+      expect(currentWorkspaceAppMode()).toBe("panel");
+      expect(selectedWorkspaceAppKey()).toBe(shellAppKey(calendar));
+    });
+    const newCalendarDraft = currentDraftId();
+    expect(drafts.getDraftSession(newCalendarDraft)?.originApp).toBe(shellAppKey(calendar));
+    expect(drafts.getComposerDraft(newCalendarDraft)?.prompt ?? "").toBe("");
+    drafts.setPrompt(newCalendarDraft, "Unsent Calendar draft");
+
+    await openApp(mail);
+    expect(currentDraftId()).toBe(mailDraft);
+    expect(drafts.getComposerDraft(mailDraft)?.prompt).toBe("Unsent Mail draft");
+
+    await openApp(calendar);
+    expect(currentDraftId()).toBe(newCalendarDraft);
+    expect(drafts.getComposerDraft(newCalendarDraft)?.prompt).toBe("Unsent Calendar draft");
+    expect(drafts.getComposerDraft(previousCalendarDraft)?.prompt).toBe("Earlier Calendar draft");
+  },
+);
+
 describe("preview commands", () => {
   it.each([
     { command: "preview.find", action: "find" },
@@ -135,5 +212,24 @@ describe("preview commands", () => {
     Object.assign({}, ...register.mock.calls.map((call) => call[0]))[command](event);
 
     expect(dispatch).toHaveBeenCalledWith(action);
+  });
+
+  it("preview.find leaves the key unclaimed on non-thread chat routes", () => {
+    using dispatch = vi.spyOn(previewActions, "dispatchPreviewAction").mockImplementation(() => {});
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const router = {
+      state: { matches: [{ routeId: "/_chat/pull-requests", params: {} }] },
+    } as unknown as AnyRouter;
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as KeyboardEvent;
+
+    const result = Object.assign({}, ...register.mock.calls.map((call) => call[0]))[
+      "preview.find"
+    ]!(event);
+
+    expect(result).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });

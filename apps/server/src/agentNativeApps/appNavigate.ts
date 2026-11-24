@@ -1,3 +1,8 @@
+import {
+  resolveManifestPath,
+  type AppCapabilityManifest,
+} from "../../../../agent-native/shell/appCapabilityManifest.ts";
+
 /**
  * Every hosted app is built on the framework contract: `navigate` moves the app's own UI to a
  * view or object client-side, and `view-screen` reports where it is. Both act on the browser tab
@@ -7,7 +12,38 @@
 export const PANE_TAB_TOOLS: ReadonlySet<string> = new Set(["navigate", "view-screen"]);
 
 /** Apps whose write results map to `navigate` arguments without reading the app's schema. */
-export const EXPLICIT_NAVIGATE_APPS: ReadonlySet<string> = new Set(["mail", "calendar"]);
+export function usesLegacyNavigate(app: string, manifest: AppCapabilityManifest | undefined) {
+  return manifest === undefined && (app === "mail" || app === "calendar");
+}
+
+export function manifestActionPath(
+  manifest: AppCapabilityManifest | undefined,
+  action: string,
+  args: Args,
+) {
+  const targets = manifest?.screens.filter((screen) => screen.actions.includes(action)) ?? [];
+  return targets.length === 1 ? resolveManifestPath(targets[0]!.path, args) : undefined;
+}
+
+export function appViewPolicy(
+  manifest: AppCapabilityManifest | undefined,
+  app: string,
+  tool: string,
+  write: boolean,
+) {
+  if (manifest === undefined) {
+    return write && ["mail", "tasks", "calendar"].includes(app) && tool !== "manage-gmail-draft"
+      ? "keep"
+      : "reveal";
+  }
+  const category = tool === "navigate" ? "navigate" : write ? "write" : "read";
+  return (
+    manifest.viewPolicy[tool] ??
+    manifest.viewPolicy[category] ??
+    manifest.viewPolicy.default ??
+    (category === "navigate" ? "open" : "reveal")
+  );
+}
 
 type Args = Readonly<Record<string, unknown>>;
 

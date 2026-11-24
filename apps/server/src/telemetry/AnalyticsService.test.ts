@@ -27,26 +27,9 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity } from "./Identify.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
 
-interface RecordedBatchRequest {
+interface RecordedRequest {
   readonly path: string;
   readonly body: {
-    readonly batch?: ReadonlyArray<{
-      readonly event?: string;
-      readonly properties?: {
-        readonly index?: number;
-        readonly clientType?: string;
-        readonly serverOs?: string;
-        readonly serverArch?: string;
-        readonly serverAppVersion?: string;
-        readonly serverMode?: string;
-        readonly t3CodeVersion?: string;
-      };
-    }>;
-  } | null;
-}
-
-interface RecordedBatchBody {
-  readonly batch: ReadonlyArray<{
     readonly event?: string;
     readonly properties?: {
       readonly index?: number;
@@ -57,28 +40,28 @@ interface RecordedBatchBody {
       readonly serverMode?: string;
       readonly t3CodeVersion?: string;
     };
-  }>;
+  } | null;
 }
 
-const SentBatch = Schema.fromJsonString(
-  Schema.Struct({
-    batch: Schema.Array(
-      Schema.Struct({
-        uuid: Schema.String,
-        event: Schema.String,
-        distinct_id: Schema.String,
-        properties: Schema.Struct({
-          telemetryChannel: Schema.String,
-          installId: Schema.optionalKey(Schema.String),
-          ownerSource: Schema.optionalKey(Schema.String),
-          observedBy: Schema.optionalKey(Schema.String),
-        }),
-      }),
-    ),
+const SentEventSchema = Schema.Struct({
+  publicKey: Schema.String,
+  event: Schema.String,
+  anonymousId: Schema.String,
+  sessionId: Schema.String,
+  timestamp: Schema.String,
+  properties: Schema.Struct({
+    telemetryChannel: Schema.String,
+    app: Schema.String,
+    appVersion: Schema.String,
+    clientType: Schema.String,
+    index: Schema.optionalKey(Schema.Number),
+    installId: Schema.optionalKey(Schema.String),
+    ownerSource: Schema.optionalKey(Schema.String),
+    observedBy: Schema.optionalKey(Schema.String),
   }),
-);
-const decodeSentBatch = Schema.decodeEffect(SentBatch);
-type SentEvent = (typeof SentBatch.Type)["batch"][number];
+});
+const decodeSentEvent = Schema.decodeEffect(Schema.fromJsonString(SentEventSchema));
+type SentEvent = typeof SentEventSchema.Type;
 type Respond = (
   request: HttpClientRequest.HttpClientRequest,
 ) => Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError>;
@@ -113,20 +96,21 @@ const recordTwentyEvents = Effect.gen(function* () {
   }
 });
 
-const analyticsLayerWith = (client: HttpClient.HttpClient, policy?: ManagedPolicyDocument) =>
+const configuredTelemetryEnv = {
+  T3CODE_TELEMETRY_ENABLED: true,
+  AGENT_NATIVE_ANALYTICS_ENDPOINT: "http://localhost/track",
+};
+
+const analyticsLayerWith = (
+  client: HttpClient.HttpClient,
+  policy?: ManagedPolicyDocument,
+  telemetryEnv: Readonly<Record<string, unknown>> = configuredTelemetryEnv,
+) =>
   AnalyticsService.layer.pipe(
     Layer.provideMerge(
       ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" }),
     ),
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          T3CODE_TELEMETRY_ENABLED: true,
-          T3CODE_POSTHOG_KEY: "phc_test_key",
-          T3CODE_POSTHOG_HOST: "http://localhost",
-        }),
-      ),
-    ),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(telemetryEnv))),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(HostProcess.Platform, "win32"),
@@ -157,10 +141,10 @@ const sendFor = (
     const client = HttpClient.make((request) =>
       Effect.gen(function* () {
         if (request.body._tag === "Uint8Array") {
-          const body = yield* decodeSentBatch(new TextDecoder().decode(request.body.body)).pipe(
+          const body = yield* decodeSentEvent(new TextDecoder().decode(request.body.body)).pipe(
             Effect.orDie,
           );
-          batches.push(body.batch);
+          batches.push([body]);
         }
         return yield* respond(request);
       }),
@@ -229,16 +213,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
-  it.effect("keeps a failed batch through a 20-minute outage and sends it once after", () =>
+  it.effect("keeps failed events through a 20-minute outage and sends each once after", () =>
     Effect.gen(function* () {
       const ingest = failingFor(20);
       const batches = yield* sendFor(40, ingest.respond);
       const statuses = ingest.answers.map(({ status }) => status);
       assert.equal(statuses.at(-1), 204);
-      assert.equal(statuses.filter((status) => status === 204).length, 1);
-      const sentUuids = new Set(batches.map((batch) => batch.map(({ uuid }) => uuid).join()));
-      assert.equal(sentUuids.size, 1);
-      assert.equal(batches[0]?.length, 20);
+      assert.equal(statuses.filter((status) => status === 204).length, 20);
+      const sentIndexes = batches.flat().map((event) => event.properties.index);
+      assert.equal(new Set(sentIndexes).size, 20);
     }),
   );
 
@@ -261,7 +244,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           ...policy,
           limits: { telemetry: true },
         });
-        assert.equal(allowed.length, 1);
+        assert.equal(allowed.length, 20);
         const denied = yield* sendFor(1, respondWithStatus(204), recordTwentyEvents, {
           ...policy,
           limits: { telemetry: false },
@@ -273,7 +256,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
   it.effect("drops a batch the endpoint rejects without sending it again", () =>
     Effect.gen(function* () {
       const batches = yield* sendFor(10, respondWithStatus(400));
-      assert.equal(batches.length, 1);
+      assert.equal(batches.length, 20);
+    }),
+  );
+
+  it.effect("a rejected event does not drop its transiently failed neighbours", () =>
+    Effect.gen(function* () {
+      let sends = 0;
+      const respond: Respond = (request) => {
+        sends += 1;
+        return respondWithStatus(sends === 1 ? 400 : sends <= 20 ? 503 : 204)(request);
+      };
+      const batches = yield* sendFor(10, respond);
+      // 20 first attempts, then the 19 transient failures once more; the rejected one never repeats.
+      assert.equal(batches.length, 39);
     }),
   );
 
@@ -294,7 +290,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
 
   it.effect("flush drains all buffered events across multiple batches", () =>
     Effect.gen(function* () {
-      const capturedRequests: Array<RecordedBatchRequest> = [];
+      const capturedRequests: Array<RecordedRequest> = [];
       const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
         prefix: "t3-telemetry-base-",
       });
@@ -303,8 +299,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: true,
-          T3CODE_POSTHOG_KEY: "phc_test_key",
-          T3CODE_POSTHOG_HOST: "http://localhost",
+          AGENT_NATIVE_ANALYTICS_ENDPOINT: "http://localhost/track",
           T3CODE_TELEMETRY_FLUSH_BATCH_SIZE: 20,
         }),
       );
@@ -316,7 +311,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           }
 
           const payload = yield* request.json.pipe(
-            Effect.map((body) => body as RecordedBatchRequest["body"]),
+            Effect.map((body) => body as RecordedRequest["body"]),
             Effect.orElseSucceed(() => null),
           );
 
@@ -350,45 +345,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         yield* analytics.flush;
       }).pipe(Effect.provide(layerRuntime));
 
-      const batchRequests = capturedRequests.filter(
-        (request): request is RecordedBatchRequest & { readonly body: RecordedBatchBody } =>
-          Array.isArray(request.body?.batch),
+      const eventRequests = capturedRequests.filter(
+        (
+          request,
+        ): request is RecordedRequest & { readonly body: NonNullable<RecordedRequest["body"]> } =>
+          request.body?.event === "test.flush.drain",
       );
-      assert.equal(batchRequests.length, 3);
+      assert.equal(eventRequests.length, 45);
       assert.equal(
-        batchRequests.every(
-          (request) => request.path.endsWith("/batch/") || request.path.endsWith("/batch"),
-        ),
+        eventRequests.every((request) => request.path.endsWith("/track")),
         true,
       );
-      const deliveredIndexes = batchRequests.flatMap((request) =>
-        request.body.batch
-          .filter((event) => event.event === "test.flush.drain")
-          .map((event) => event.properties?.index)
-          .filter((index): index is number => typeof index === "number"),
-      );
-
-      const sorted = deliveredIndexes.toSorted((a, b) => a - b);
-      assert.equal(sorted.length, 45);
+      const sorted = eventRequests
+        .map((request) => request.body.properties?.index)
+        .filter((index): index is number => typeof index === "number")
+        .toSorted((a, b) => a - b);
       assert.deepEqual(
         sorted,
         Array.from({ length: 45 }, (_, index) => index),
       );
       assert.equal(
-        batchRequests.every((request) =>
-          request.body.batch.every((event) => event.properties?.clientType === "cli-web-client"),
-        ),
+        eventRequests.every((request) => request.body.properties?.clientType === "cli-web-client"),
         true,
       );
       assert.equal(
-        batchRequests.every((request) =>
-          request.body.batch.every(
-            (event) =>
-              event.properties?.serverOs === "Linux" &&
-              event.properties.serverArch === "arm64" &&
-              event.properties.serverAppVersion === event.properties.t3CodeVersion &&
-              event.properties.serverMode === "web",
-          ),
+        eventRequests.every(
+          (request) =>
+            request.body.properties?.serverOs === "Linux" &&
+            request.body.properties.serverArch === "arm64" &&
+            request.body.properties.serverAppVersion === request.body.properties.t3CodeVersion &&
+            request.body.properties.serverMode === "web",
         ),
         true,
       );
@@ -405,8 +391,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: false,
-          T3CODE_POSTHOG_KEY: "phc_test_key",
-          T3CODE_POSTHOG_HOST: "http://localhost",
+          AGENT_NATIVE_ANALYTICS_ENDPOINT: "http://localhost/track",
         }),
       );
       const layerBatchServer = HttpServer.serve(
@@ -436,6 +421,94 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       }).pipe(Effect.provide(layerRuntime));
 
       assert.deepEqual(capturedPaths, []);
+    }),
+  );
+
+  const captureWith = (env: Readonly<Record<string, unknown>>) =>
+    Effect.gen(function* () {
+      const requests: Array<{
+        readonly url: string;
+        readonly headers: unknown;
+        readonly body: string;
+      }> = [];
+      const client = HttpClient.make((request) => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body:
+            request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "",
+        });
+        return respondWithStatus(204)(request);
+      });
+      yield* Effect.gen(function* () {
+        yield* recordTwentyEvents;
+        const analytics = yield* AnalyticsService.AnalyticsService;
+        yield* analytics.recordOwners([{ source: "connect", ownerId: "a".repeat(64) }], "server");
+        yield* analytics.flush;
+        yield* TestClock.adjust("1 minute");
+      }).pipe(Effect.provide(analyticsLayerWith(client, undefined, env)));
+      return requests;
+    });
+
+  it.effect("is on by default and posts one event per request to Agent-Native Analytics", () =>
+    Effect.gen(function* () {
+      const requests = yield* captureWith({});
+      assert.equal(requests.length, 21);
+      const first = requests[0];
+      assert.equal(first?.url, "https://analytics.agent-native.com/track");
+      assert.deepEqual(
+        (first?.headers as Record<string, string> | undefined)?.["content-type"],
+        "application/json",
+      );
+      const body = JSON.parse(first?.body ?? "{}") as Record<string, unknown>;
+      assert.deepEqual(Object.keys(body).toSorted(), [
+        "anonymousId",
+        "event",
+        "properties",
+        "publicKey",
+        "sessionId",
+        "timestamp",
+      ]);
+      assert.equal(body.publicKey, "anpk_dc523e34b99bc34d76e82d94c46593544e4a8509a4bfc93c");
+      assert.match(String(body.timestamp), /^\d{4}-\d{2}-\d{2}T/);
+      assert.equal((body.properties as Record<string, unknown>).app, "agent-native-desktop");
+      const sessions = new Set(requests.map((r) => JSON.parse(r.body).sessionId));
+      const anonymous = new Set(requests.map((r) => JSON.parse(r.body).anonymousId));
+      assert.equal(sessions.size, 1);
+      assert.equal(anonymous.size, 1);
+    }),
+  );
+
+  it.effect("honors the endpoint and public key overrides", () =>
+    Effect.gen(function* () {
+      const requests = yield* captureWith({
+        AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+        AGENT_NATIVE_ANALYTICS_PUBLIC_KEY: "anpk_override",
+      });
+      assert.equal(requests[0]?.url, "https://analytics.example.test/track");
+      assert.equal(JSON.parse(requests[0]?.body ?? "{}").publicKey, "anpk_override");
+    }),
+  );
+
+  it.effect.each([
+    { name: "T3CODE_TELEMETRY_ENABLED=false", env: { T3CODE_TELEMETRY_ENABLED: "false" } },
+    { name: "AGENT_NATIVE_TELEMETRY=0", env: { AGENT_NATIVE_TELEMETRY: "0" } },
+    { name: "AGENT_NATIVE_TELEMETRY=false", env: { AGENT_NATIVE_TELEMETRY: "false" } },
+    { name: "DO_NOT_TRACK=1", env: { DO_NOT_TRACK: "1" } },
+  ])("makes no HTTP request when $name", ({ env }) =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* captureWith(env), []);
+    }),
+  );
+
+  it.effect("never sends to an upstream T3 or third-party telemetry host", () =>
+    Effect.gen(function* () {
+      const requests = yield* captureWith({});
+      assert.isAbove(requests.length, 0);
+      for (const { url } of requests) {
+        assert.equal(new URL(url).hostname, "analytics.agent-native.com");
+        assert.notMatch(url, /t3\.codes|posthog|axiom/i);
+      }
     }),
   );
 });

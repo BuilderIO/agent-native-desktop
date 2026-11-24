@@ -26,6 +26,7 @@ export function createMeetingDesktopHost(options: {
   backgroundProof: boolean;
   owner(): Owner | undefined;
   permissions(): Promise<PermissionStatuses>;
+  captureSources?(): { systemAudio: boolean } | undefined;
   setup?: {
     read(): Promise<MeetingSetupState>;
     connectCalendar(isCurrent: () => boolean): void | Promise<void>;
@@ -201,7 +202,15 @@ export function createMeetingDesktopHost(options: {
           setup = { calendar: "unavailable", notifications: "unknown" };
         }
       }
-      if (current()) await auxiliary.showPermissions(statuses, undefined, setup, "status");
+      if (current()) {
+        await auxiliary.showPermissions(
+          statuses,
+          undefined,
+          setup,
+          "status",
+          options.captureSources?.(),
+        );
+      }
     }
     let permissions = JSON.stringify(options.capturePermissions());
     const monitor = setInterval(() => {

@@ -11,6 +11,8 @@ import {
   installTextDecoderStreamMarker,
   withDecodedEventStream,
 } from "./streamShims";
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 installAbortSignalAny();
 installUrlCanParse();
@@ -143,7 +145,7 @@ export async function listThreads(): Promise<ChatThreadSummary[]> {
     return [
       {
         id: r.id,
-        title: typeof r.title === "string" && r.title ? r.title : "New chat",
+        title: typeof r.title === "string" && r.title ? r.title : m(msg("New chat")),
         updatedAt: updated,
       },
     ];

@@ -151,14 +151,20 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
   const profileDirectory = Option.getOrElse(config.isolatedProfileRoot, () => homeDirectory);
+  // An isolated profile wins over an inherited APPDATA or XDG_CONFIG_HOME, which would share the real one.
+  const isolated = Option.isSome(config.isolatedProfileRoot);
   const appDataDirectory =
     input.platform === "win32"
-      ? Option.getOrElse(config.appDataDirectory, () =>
-          path.join(profileDirectory, "AppData", "Roaming"),
-        )
+      ? isolated
+        ? path.join(profileDirectory, "AppData", "Roaming")
+        : Option.getOrElse(config.appDataDirectory, () =>
+            path.join(profileDirectory, "AppData", "Roaming"),
+          )
       : input.platform === "darwin"
         ? path.join(profileDirectory, "Library", "Application Support")
-        : Option.getOrElse(config.xdgConfigHome, () => path.join(profileDirectory, ".config"));
+        : isolated
+          ? path.join(profileDirectory, ".config")
+          : Option.getOrElse(config.xdgConfigHome, () => path.join(profileDirectory, ".config"));
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
     joinPath: path.join,

@@ -41,10 +41,23 @@ export type MeetingElectronHost = {
     removeListener(event: "suspend", listener: () => void): unknown;
   };
   app?: {
+    getName(): string;
     on(event: "before-quit", listener: () => void): unknown;
     removeListener(event: "before-quit", listener: () => void): unknown;
   };
+  dialog?: {
+    showMessageBox(options: {
+      type: "question";
+      message: string;
+      detail: string;
+      buttons: string[];
+      defaultId: number;
+      cancelId: number;
+    }): Promise<{ response: number }>;
+  };
 };
+
+const QUIT_FINISH_LIMIT_MS = 20_000;
 
 export function meetingWidgetDisplay(screen: MeetingElectronHost["screen"]) {
   let anchor: Point | undefined;
@@ -169,11 +182,30 @@ export function bootMeetingDesktopElectron(
     if (!terminated) void desktop.systemWillSleep().catch(options.onError);
   };
   electron.powerMonitor?.on("suspend", stopOnSleep);
+  let askingToQuit = false;
   // Quit signs the session out before this module is disposed, so finish the recording first.
+  // While confirmQuit is asking, disposing would suspend the recording the person may keep.
   const finishOnQuit = () => {
-    if (!terminated) void desktop.dispose().catch(options.onError);
+    if (!terminated && !askingToQuit) void desktop.dispose().catch(options.onError);
   };
   electron.app?.on("before-quit", finishOnQuit);
+  async function askAndFinish(dialog: NonNullable<MeetingElectronHost["dialog"]>) {
+    const { response } = await dialog.showMessageBox({
+      type: "question",
+      message: "Stop transcribing?",
+      detail: `Closing ${electron.app?.getName() ?? "the app"} will stop transcription.`,
+      buttons: ["Quit", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response !== 0) return false;
+    // An unsent tail stays in the journal, so a slow upload must not hold the quit open.
+    await Promise.race([
+      desktop.finish("quit").catch(options.onError),
+      new Promise((resolve) => setTimeout(resolve, QUIT_FINISH_LIMIT_MS).unref()),
+    ]);
+    return true;
+  }
   function stopSampling() {
     if (sampling) clearInterval(sampling);
     sampling = undefined;
@@ -199,6 +231,14 @@ export function bootMeetingDesktopElectron(
     async revoke() {
       stopSampling();
       await desktop.revoke();
+    },
+    /** Null when nothing is recording; otherwise resolves false when the person cancels the quit. */
+    confirmQuit(): Promise<boolean> | null {
+      if (terminated || !desktop.recordingState().recording || !electron.dialog) return null;
+      askingToQuit = true;
+      return askAndFinish(electron.dialog).finally(() => {
+        askingToQuit = false;
+      });
     },
     async dispose() {
       terminated = true;
@@ -246,5 +286,7 @@ export { meetingProviderIcon } from "./provider-icons.ts";
 export { meetingAppJoinLink, meetingAppInstalled } from "./join-link.ts";
 
 export { readMeetingIdentity } from "./identity.ts";
+
+export { connectLocalSpeech, type OpenLocalSpeech } from "./meeting-local-stream.ts";
 
 export { type MeetingPreferences } from "./preferences.ts";

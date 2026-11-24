@@ -76,14 +76,17 @@ export async function discoverWorkspace(input: string): Promise<ConnectedWorkspa
   } catch {
     throw new WorkspaceConnectionError("not-workspace");
   }
+  const cardName = name.trim().slice(0, 60);
+  const displayName =
+    cardName.toLowerCase() === "dispatch" ? new URL(origin).host.slice(0, 60) : cardName;
   return {
     origin,
     workspaceId: connectedWorkspaceId(origin),
-    displayName: name.trim().slice(0, 60),
+    displayName,
     apps: [
       {
         appId: "dispatch",
-        displayName: name.trim().slice(0, 60),
+        displayName: cardName,
         origin,
         startPath: "/dispatch",
         catalogId: "dispatch",

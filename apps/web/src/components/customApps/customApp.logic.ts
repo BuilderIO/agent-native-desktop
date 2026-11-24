@@ -1,4 +1,14 @@
+import { LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell";
 import type { CustomAppRecord } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+
+// Customize forks Labs apps only; other workspaces' apps have no custom record to look up.
+export function customAppRecordId(
+  entry: Pick<ShellAppEntry, "workspaceId" | "appId" | "catalogId">,
+): string | undefined {
+  return entry.workspaceId === LABS_WORKSPACE_ID ? entry.catalogId : undefined;
+}
 
 export function localPreviewAvailable(environmentUrl: string | null | undefined): boolean {
   if (!environmentUrl) return false;
@@ -48,12 +58,12 @@ export function customAppMenuState(record: CustomAppRecord | undefined) {
     customDisabledReason: !record
       ? missingReason
       : !ready
-        ? "Wait for a successful custom build"
+        ? m(msg("Wait for a successful custom build"))
         : null,
     changesDisabledReason: !record
       ? missingReason
       : record.build.state === "pending"
-        ? "Wait for the current build to finish"
+        ? m(msg("Wait for the current build to finish"))
         : null,
   };
 }

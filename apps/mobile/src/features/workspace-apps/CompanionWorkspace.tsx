@@ -6,6 +6,7 @@ import { runOnJS, useSharedValue } from "react-native-reanimated";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { companionLayout, COMPANION_CHAT_MIN_WIDTH } from "./companionLayout";
 import { useCompanion } from "./companionStore";
+import { useGT } from "gt-react-native";
 
 type CompanionSplit = NonNullable<ReturnType<typeof companionLayout>> & {
   /** The chat column's left edge in the window. */
@@ -18,6 +19,7 @@ export function CompanionWorkspace(props: {
   readonly companionKey: string;
   readonly children: ReactNode;
 }) {
+  const gt = useGT();
   const window = useWindowDimensions();
   const metrics = useNativeLayoutMetrics();
   const companion = useCompanion(props.companionKey);
@@ -64,8 +66,8 @@ export function CompanionWorkspace(props: {
               <View
                 accessible
                 accessibilityRole="adjustable"
-                accessibilityLabel="Chat width"
-                accessibilityHint="Drag to resize the chat and app panes"
+                accessibilityLabel={gt("Chat width")}
+                accessibilityHint={gt("Drag to resize the chat and app panes")}
                 accessibilityValue={{
                   min: COMPANION_CHAT_MIN_WIDTH,
                   max: bounds.width - 332,

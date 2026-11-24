@@ -61,7 +61,7 @@ jobs:
 
       - name: Typecheck the server
         working-directory: src
-        run: pnpm --filter t3 run typecheck
+        run: pnpm exec vp run --filter t3 typecheck
 
       - name: Typecheck the web UI
         working-directory: src

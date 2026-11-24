@@ -23,15 +23,22 @@ export class RecordingTimingAccessDeniedError extends RecordingTimingUnavailable
   }
 }
 
+export type LiveMeetingSegment = {
+  speaker: string | null;
+  content: string;
+  source?: "microphone" | "system" | null;
+  /** Sample-relative milliseconds; never a wall-clock timestamp. */
+  startMs?: number | null;
+  clientRecordingId?: string;
+  chunkSeq?: number;
+  interim?: true;
+  /** The on-device preview's still-revisable words, shown dimmed after `content`. */
+  tentative?: string;
+};
+
 export type LiveMeetingNote = {
   title: string;
-  segments: {
-    speaker: string | null;
-    content: string;
-    source?: "microphone" | "system" | null;
-    /** Sample-relative milliseconds; never a wall-clock timestamp. */
-    startMs?: number | null;
-  }[];
+  segments: LiveMeetingSegment[];
   phase: "loading" | "ready" | "unavailable";
   recordingTiming?: RecordingTiming;
   recordingStopRequested?: boolean;
@@ -103,10 +110,18 @@ export async function readLiveMeetingNote(options: {
       )
         throw new Error("Invalid live transcript segment");
       tail.push({
-        speaker: segment.speaker?.slice(0, 100) ?? null,
+        speaker:
+          segment.source === "microphone"
+            ? "You"
+            : typeof segment.speakerName === "string"
+              ? segment.speakerName.slice(0, 100)
+              : (segment.speaker?.slice(0, 100) ?? null),
         content: segment.content.slice(0, 2000),
         ...(segment.source !== undefined ? { source: segment.source } : {}),
         ...(segment.startMs !== undefined ? { startMs: segment.startMs } : {}),
+        ...(typeof segment.clientRecordingId === "string" && Number.isSafeInteger(segment.chunkSeq)
+          ? { clientRecordingId: segment.clientRecordingId, chunkSeq: segment.chunkSeq }
+          : {}),
       });
       if (tail.length > 8) tail.shift();
     }

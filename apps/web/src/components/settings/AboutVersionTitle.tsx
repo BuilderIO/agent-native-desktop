@@ -1,4 +1,6 @@
 import { formatBuildVersion } from "@t3tools/shared/buildVersion";
+import { msg, T, useGT } from "gt-react";
+
 import { APP_BUILT_AT, APP_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { InlineButton } from "../ui/button";
@@ -6,13 +8,18 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export function AboutVersionTitle() {
+  const gt = useGT();
   const { copyToClipboard } = useCopyToClipboard<void>({
-    target: "version",
+    target: {
+      target: "version",
+      unavailableMessage: msg("Clipboard API is unavailable while copying version."),
+      failureMessage: msg("Failed to copy version to the clipboard."),
+    },
     onError: (error) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not copy version",
+          title: gt("Could not copy version"),
           description: error.message,
         }),
       );
@@ -21,14 +28,16 @@ export function AboutVersionTitle() {
 
   return (
     <span className="inline-flex items-baseline gap-2">
-      <span>Version</span>
+      <span>
+        <T>Version</T>
+      </span>
       <code className="text-2xs font-medium">
         <Tooltip>
           <TooltipTrigger
             render={
               <InlineButton
                 tone="muted"
-                aria-label={`Copy version ${APP_VERSION}`}
+                aria-label={gt("Copy version {version}", { version: APP_VERSION })}
                 onClick={() =>
                   copyToClipboard(formatBuildVersion(APP_VERSION, APP_BUILT_AT), undefined)
                 }
@@ -37,7 +46,9 @@ export function AboutVersionTitle() {
               </InlineButton>
             }
           />
-          <TooltipPopup>Copy version</TooltipPopup>
+          <TooltipPopup>
+            <T>Copy version</T>
+          </TooltipPopup>
         </Tooltip>
       </code>
     </span>

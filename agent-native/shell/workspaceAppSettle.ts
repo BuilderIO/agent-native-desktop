@@ -1,22 +1,70 @@
 // @effect-diagnostics globalTimers:off -- Serialized DOM guest code has no Effect runtime.
 import type { workspaceAppScreen } from "./workspaceAppScreen";
 
+type TrackedGuest = Window & {
+  __agentNativePaneRequests?: {
+    pending: number;
+    revision: number;
+    receiptRevision: number;
+    lastInputAt: number;
+    screenAcks: Map<string, { detail: unknown; revision: number }>;
+  };
+};
+
 // Serialized into the guest so cached route content cannot outrun its fresh read.
 export function trackWorkspaceAppRequests(baseUrl: string) {
-  const guest = window as Window & {
-    __agentNativePaneRequests?: {
-      pending: number;
-      revision: number;
-      lastInputAt: number;
-    };
-  };
+  const guest = window as TrackedGuest;
   if (guest.__agentNativePaneRequests) return;
-  const requests = { pending: 0, revision: 0, lastInputAt: -Infinity };
+  const requests = {
+    pending: 0,
+    revision: 0,
+    receiptRevision: 0,
+    lastInputAt: -Infinity,
+    screenAcks: new Map<string, { detail: unknown; revision: number }>(),
+  };
+  const remember = (detail: unknown) => {
+    if (
+      typeof detail !== "object" ||
+      detail === null ||
+      !("writeId" in detail) ||
+      typeof detail.writeId !== "string" ||
+      !detail.writeId ||
+      detail.writeId.length > 256
+    )
+      return;
+    const { screenAcks } = requests;
+    screenAcks.set(detail.writeId, { detail, revision: requests.receiptRevision });
+    if (screenAcks.size > 16) screenAcks.delete(screenAcks.keys().next().value!);
+  };
+  window.addEventListener("agent-native:screen-settled", (event) => {
+    if (event.target === window) remember((event as CustomEvent<unknown>).detail);
+  });
+  window.addEventListener("message", (event: MessageEvent) => {
+    if (
+      event.source === window &&
+      event.origin === location.origin &&
+      event.data?.type === "agent-native:screen-settled"
+    )
+      remember(event.data);
+  });
   const changed = (event: Event) => {
     requests.revision++;
     if (event.type === "input") requests.lastInputAt = performance.now();
+    // Tool completion wakes the guest to render this write. User edits and route changes
+    // supersede a pending receipt instead.
+    if (event.type !== "agent-native:tool-done") {
+      requests.receiptRevision++;
+      requests.screenAcks.clear();
+    }
   };
-  for (const event of ["input", "change", "popstate", "agent-native:tool-done"])
+  for (const event of [
+    "input",
+    "change",
+    "click",
+    "popstate",
+    "hashchange",
+    "agent-native:tool-done",
+  ])
     window.addEventListener(event, changed, true);
   guest.__agentNativePaneRequests = requests;
   const originalFetch = window.fetch.bind(window);
@@ -50,34 +98,66 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
 // Ready means the written fields match (or content changed when a previous key is given),
 // no loading markers show, and the DOM stays quiet briefly; the deadline returns what is there.
 // Typed text waits longer: search boxes debounce before their first request.
+type ScreenProbe = () => Pick<
+  ReturnType<typeof workspaceAppScreen>,
+  "screen" | "contentKey" | "busy"
+> &
+  Partial<Pick<ReturnType<typeof workspaceAppScreen>, "writePending">>;
+type SettleOptions = {
+  readonly url?: string;
+  readonly writeId?: string;
+  readonly begin?: () => void;
+};
+
 export function waitForWorkspaceAppScreen(
-  snapshot: () => Pick<ReturnType<typeof workspaceAppScreen>, "screen" | "contentKey" | "busy"> &
-    Partial<Pick<ReturnType<typeof workspaceAppScreen>, "writePending">>,
+  snapshot: ScreenProbe,
   previousContent?: string,
-  timeoutMs = 2500,
+  timeoutMs?: number,
+  quietMs?: number,
+  confirmedWrite?: boolean,
+): Promise<boolean>;
+export function waitForWorkspaceAppScreen(
+  snapshot: ScreenProbe,
+  previousContent: string | undefined,
+  timeoutMs: number,
+  quietMs: number,
+  confirmedWrite: boolean,
+  options: SettleOptions,
+): Promise<"ack" | "dom-settled" | "timeout">;
+export function waitForWorkspaceAppScreen(
+  snapshot: ScreenProbe,
+  previousContent?: string,
+  timeoutMs = 1200,
   quietMs = 150,
   confirmedWrite = false,
+  options?: SettleOptions,
 ) {
   // Composer text is already rendered; only search fields need the debounce allowance.
   const quietDelay =
     quietMs >= 700 && document.activeElement?.matches('textarea,[contenteditable="true"]')
       ? 150
       : quietMs;
-  return new Promise<boolean>((resolve) => {
+  return new Promise<boolean | "ack" | "dom-settled" | "timeout">((resolve, reject) => {
+    let finished = false;
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let readyContent: string | undefined;
     let waitForRequests = true;
     let waitForChange = previousContent !== undefined;
-    const finish = (expired = false) => {
+    const finish = (expired = false, acknowledged = false) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(quiet);
       clearTimeout(deadline);
       clearTimeout(requestDeadline);
       clearTimeout(changeDeadline);
       observer.disconnect();
       window.removeEventListener("agent-native:pane-request-state", ready);
-      resolve(!expired);
+      window.removeEventListener("agent-native:screen-settled", onScreenSettled);
+      window.removeEventListener("message", onMessage);
+      resolve(options ? (acknowledged ? "ack" : expired ? "timeout" : "dom-settled") : !expired);
     };
     const ready = () => {
+      if (finished) return;
       const current = snapshot();
       const requests = (window as Window & { __agentNativePaneRequests?: { pending: number } })
         .__agentNativePaneRequests;
@@ -105,6 +185,52 @@ export function waitForWorkspaceAppScreen(
       readyContent = current.contentKey;
       quiet = setTimeout(finish, quietDelay);
     };
+    const guest = window as TrackedGuest;
+    const requests = guest.__agentNativePaneRequests;
+    let receiptRevision = requests?.receiptRevision;
+    const canonicalUrl = (value: string) => {
+      const url = new URL(value, location.href);
+      url.searchParams.delete("__an_embed_token");
+      url.searchParams.sort();
+      return url.href;
+    };
+    const expectedUrl = options ? canonicalUrl(options.url ?? window.location.href) : undefined;
+    const ack = (value: unknown, revision = requests?.receiptRevision) => {
+      const writeId = options?.writeId;
+      if (
+        !writeId ||
+        !requests ||
+        revision === undefined ||
+        revision !== receiptRevision ||
+        revision !== requests.receiptRevision ||
+        typeof value !== "object" ||
+        value === null ||
+        !("writeId" in value) ||
+        value.writeId !== writeId ||
+        !("url" in value) ||
+        typeof value.url !== "string"
+      )
+        return;
+      try {
+        const currentUrl = canonicalUrl(location.href);
+        if (currentUrl !== expectedUrl || canonicalUrl(value.url) !== currentUrl) return;
+      } catch {
+        return;
+      }
+      requests.screenAcks.delete(writeId);
+      finish(false, true);
+    };
+    const onScreenSettled = (event: Event) => {
+      if (event.target === window) ack((event as CustomEvent<unknown>).detail);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.source === window &&
+        event.origin === location.origin &&
+        event.data?.type === "agent-native:screen-settled"
+      )
+        ack(event.data);
+    };
     const observer = new MutationObserver(ready);
     const deadline = setTimeout(() => finish(true), timeoutMs);
     // A stuck read cannot monopolize a rendered pane's settle window.
@@ -113,7 +239,7 @@ export function waitForWorkspaceAppScreen(
         waitForRequests = false;
         ready();
       },
-      Math.min(1500, timeoutMs),
+      Math.min(800, Math.max(0, timeoutMs - quietDelay - 1)),
     );
     // Showing the view that is already up changes nothing; stop expecting a change.
     const changeDeadline = setTimeout(
@@ -141,6 +267,23 @@ export function waitForWorkspaceAppScreen(
         "selected",
       ],
     });
+    if (options) {
+      window.addEventListener("agent-native:screen-settled", onScreenSettled);
+      window.addEventListener("message", onMessage);
+      try {
+        options.begin?.();
+        // A synchronous in-document navigation is part of this request. Any later user
+        // change supersedes its receipt, even if the location returns to the same URL.
+        receiptRevision = requests?.receiptRevision;
+        if (options.writeId) {
+          const cached = requests?.screenAcks.get(options.writeId);
+          if (cached) ack(cached.detail, cached.revision);
+        }
+      } catch (error) {
+        reject(error);
+        finish(true);
+      }
+    }
     ready();
   });
 }

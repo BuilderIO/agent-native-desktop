@@ -26,11 +26,15 @@ export const SEND_TO_USER_MAX_LENGTH = 4_000;
 const MAX_PARSED_BYTES = 16_384;
 const MAX_METADATA_BYTES = 8_192;
 const MAX_ID_LENGTH = 256;
+const MAX_APP_ID_LENGTH = 80;
+const MAX_APP_URL_LENGTH = 2_048;
 const MAX_THREADS = 100;
 const MAX_CONTENT_BLOCKS = 32;
 const MAX_ENVELOPE_DEPTH = 4;
 const MAX_ENVELOPE_NODES = 128;
 const encoder = new TextEncoder();
+// Antigravity's terminal tool prefixes an `acp-mcp-call` result's stdout with timestamps and exit status.
+const TERMINAL_OUTPUT_MARKER = "\nCommand output:\n";
 
 interface ResultReadBudget {
   remainingBytes: number;
@@ -45,8 +49,15 @@ interface ResultEnvelope {
 
 const isAppUpdateSuggestion = Schema.is(AppUpdateSuggestion);
 
+export interface CompactAppView {
+  readonly app: string;
+  readonly url: string;
+}
+
 interface CompactToolOutput {
   suggest?: AppUpdateSuggestion;
+  appView?: CompactAppView;
+  navigationPath?: string;
   isError?: true;
   threadId?: string;
   messageId?: string;
@@ -110,7 +121,12 @@ function readResult(value: unknown, budget: ResultReadBudget, depth = 0): Result
     value.is_error === true ||
     value._tag === "OrchestratorMcpFailure" ||
     value.error != null;
-  const content = value.structuredContent ?? value.content;
+  const terminal = typeof value.output === "string" ? value.output : "";
+  const marker = terminal.indexOf(TERMINAL_OUTPUT_MARKER);
+  const content =
+    value.structuredContent ??
+    value.content ??
+    (marker === -1 ? undefined : terminal.slice(marker + TERMINAL_OUTPUT_MARKER.length));
   if (content !== undefined) {
     const nested = readResult(content, budget, depth + 1);
     return { ...nested, failed: failed || nested.failed };
@@ -125,6 +141,69 @@ function boundedId(value: unknown): string | undefined {
   return Array.from(value).join("");
 }
 
+function readCompactAppView(value: unknown): CompactAppView | undefined {
+  if (!Predicate.isObject(value)) return undefined;
+  if (value.status === "error" || value.status === "needs_approval" || value.unchanged === true) {
+    return undefined;
+  }
+  const app = value.app;
+  const url = value.url;
+  if (
+    typeof app !== "string" ||
+    app.trim() === "" ||
+    app.length > MAX_APP_ID_LENGTH ||
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_APP_URL_LENGTH
+  ) {
+    return undefined;
+  }
+  // URL.canParse is missing in older Safari, so parse under a guard instead.
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    parsed.username ||
+    parsed.password
+  ) {
+    return undefined;
+  }
+  return { app: Array.from(app).join(""), url: Array.from(url).join("") };
+}
+
+function readNavigationPath(value: unknown): string | undefined {
+  if (
+    typeof value !== "string" ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.length > MAX_APP_URL_LENGTH
+  ) {
+    return undefined;
+  }
+  return Array.from(value).join("");
+}
+
+function extractNavigationPath(data: Record<PropertyKey, unknown>): string | undefined {
+  const direct = readNavigationPath(data.navigationPath);
+  if (direct !== undefined) return direct;
+  const containers = [data, Predicate.isObject(data.structured) ? data.structured : undefined];
+  for (const container of containers) {
+    if (!container) continue;
+    for (const key of ["navigation", "navigated"] as const) {
+      const nested = container[key];
+      if (Predicate.isObject(nested)) {
+        const path = readNavigationPath(nested.path);
+        if (path !== undefined) return path;
+      }
+    }
+  }
+  return undefined;
+}
+
 export function compactDynamicToolOutput(value: unknown): CompactToolOutput | undefined {
   const budget: ResultReadBudget = {
     remainingBytes: MAX_PARSED_BYTES,
@@ -135,7 +214,20 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
-    if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
+    // A failed, pending, or schema-only call offers nothing to act on, so it shows no chip.
+    if (data.status !== "error" && data.status !== "needs_approval") {
+      if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
+      const appView =
+        readCompactAppView(data.appView) ??
+        readCompactAppView(data.pane) ??
+        readCompactAppView(data);
+      if (appView !== undefined) {
+        output.appView = appView;
+      } else {
+        const navigationPath = extractNavigationPath(data);
+        if (navigationPath !== undefined) output.navigationPath = navigationPath;
+      }
+    }
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
@@ -202,6 +294,10 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     output[MCP_APP_OUTPUT_KEY] = rest;
   }
   if (oversized()) delete output[MCP_APP_OUTPUT_KEY];
+  if (oversized()) {
+    delete output.appView;
+    delete output.navigationPath;
+  }
   return Object.keys(output).length === 0 ? undefined : output;
 }
 
@@ -252,6 +348,26 @@ export function previewRecordingIdFromToolItem(item: {
   return result.failed || budget.exceeded ? undefined : boundedId(result.data?.id);
 }
 
+/**
+ * Compact structured result a T3 MCP tool carries on its turn item.
+ * Preserves every metadata field clients, summaries, and attachment retention read.
+ */
+export function compactT3McpToolOutput(
+  toolName: string | null | undefined,
+  value: unknown,
+): Record<string, unknown> | undefined {
+  const resolved = resolveT3McpToolId(toolName);
+  if (resolved === null) return undefined;
+  const compact = compactDynamicToolOutput(value);
+  if (resolved === "preview_recording_stop" && !compact?.isError) {
+    const recordingId = previewRecordingIdFromToolItem({ toolName: resolved, output: value });
+    if (recordingId !== undefined) {
+      return { ...compact, id: recordingId };
+    }
+  }
+  return compact === undefined ? undefined : { ...compact };
+}
+
 /** Accept app references only when server and tool match the item, so tools cannot impersonate another app source. */
 export function mcpAppFromToolItem(item: {
   readonly toolName: string | null | undefined;
@@ -280,6 +396,19 @@ export function toolOutputIndicatesFailure(text: string): boolean {
       (/is not recognized/i.test(text) && /the term '/i.test(text)) ||
       /exit(?:ed)? with exit code\s+[1-9]\d*/i.test(text) ||
       /exit code\s*[:\s]\s*[1-9]\d*\b/i.test(text))
+  );
+}
+
+/** Whether a command failed. A reported exit code outranks text in its output. */
+export function commandIndicatesFailure(command: {
+  readonly exitCode?: number | undefined;
+  readonly outputIndicatesFailure?: boolean | undefined;
+  readonly output?: string | undefined;
+}): boolean {
+  if (command.exitCode !== undefined) return command.exitCode !== 0;
+  return (
+    command.outputIndicatesFailure === true ||
+    (command.output !== undefined && toolOutputIndicatesFailure(command.output.slice(0, 32_768)))
   );
 }
 

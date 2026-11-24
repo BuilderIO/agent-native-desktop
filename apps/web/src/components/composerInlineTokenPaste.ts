@@ -80,6 +80,8 @@ export function importPastedComposerText(
     return id ? ComposerContextId.make(id) : undefined;
   };
   const text = replaceComposerContextReferences(pastedText, (occurrence) => {
+    // The import mapped a record it deliberately skipped to "", so its chip is dropped.
+    if (rewrittenIds.get(occurrence.contextId) === "") return "";
     const contextId = nextId(occurrence.contextId);
     return contextId
       ? formatComposerContextReference({

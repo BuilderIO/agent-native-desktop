@@ -1,6 +1,7 @@
 import {
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   type EnvironmentSpeechModel,
+  type EnvironmentSpeechModelDownload,
   type EnvironmentSpeechStatus,
   type SpeechAcceleration,
   type SpeechModelUnloadTimeout,
@@ -22,7 +23,11 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { makeSpeechTextCorrector, normalizeSpeechCustomWords } from "./customWords.ts";
+import {
+  makeSpeechTextCorrector,
+  normalizeSpeechCustomWords,
+  speechRecognitionWords,
+} from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import {
   DEFAULT_SPEECH_MODEL_ID,
@@ -129,12 +134,23 @@ export type SpeechStream = {
   readonly finish: Effect.Effect<string, SpeechError>;
 };
 
+export type MeetingSpeechStream = {
+  readonly feed: SpeechStream["feed"];
+  /** Finalizes the current segment's text and starts the next segment on the same worker. */
+  readonly segment: Effect.Effect<string, SpeechError>;
+};
+
+/** One per captured meeting track; each loads its own model instance. */
+const MAX_MEETING_STREAMS = 2;
+
 export class SpeechService extends Context.Service<
   SpeechService,
   {
     readonly status: Effect.Effect<EnvironmentSpeechStatus, SpeechError>;
     readonly models: (includeBenchmarks: boolean) => Effect.Effect<SpeechModels, SpeechError>;
-    readonly downloadModel: (modelId: string) => Effect.Effect<SpeechModels, SpeechError>;
+    readonly downloadModel: (
+      modelId: string,
+    ) => Effect.Effect<Required<EnvironmentSpeechModelDownload>, SpeechError>;
     readonly selectModel: (modelId: string) => Effect.Effect<SpeechModels, SpeechError>;
     readonly cancelDownload: (modelId: string) => Effect.Effect<SpeechModels, SpeechError>;
     readonly removeModel: (modelId: string) => Effect.Effect<SpeechModels, SpeechError>;
@@ -148,6 +164,10 @@ export class SpeechService extends Context.Service<
     readonly startStream: (
       options: SpeechTranscriptionOptions,
     ) => Effect.Effect<SpeechStream, SpeechError, Scope.Scope>;
+    /** Runs outside the voice input slot, so meetings and dictation never block each other. */
+    readonly startMeetingStream: (
+      options: SpeechTranscriptionOptions,
+    ) => Effect.Effect<MeetingSpeechStream, SpeechError, Scope.Scope>;
     readonly updateAcceleration: (
       acceleration: SpeechAcceleration,
     ) => Effect.Effect<EnvironmentSpeechStatus, SpeechError>;
@@ -197,6 +217,7 @@ const make = Effect.gen(function* () {
       }
     | undefined;
   let activeTranscriptions = 0;
+  let meetingStreams = 0;
   // One native request at a time; the slot is a promise so unload waits for it.
   let activeOperation: Promise<unknown> | undefined;
   const operationBusy = () => Boolean(activeOperation || downloading);
@@ -579,6 +600,30 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const streamBeginOptions = (
+    loaded: LoadedModel,
+    language: string,
+    translateToEnglish: boolean,
+    recognitionWords: ReadonlyArray<string>,
+  ) => {
+    const vocabulary =
+      loaded.supportsVocabulary && !translateToEnglish && recognitionWords.length
+        ? recognitionWords
+        : undefined;
+    const hint = nativeSpeechLanguage(loaded.languages, language);
+    return {
+      vocabulary,
+      options: {
+        timestamps: "none" as const,
+        ...(hint ? { language: hint } : {}),
+        ...(translateToEnglish
+          ? { task: "translate" as const, targetLanguage: "en" as const }
+          : {}),
+        ...(vocabulary ? { vocabulary } : {}),
+      },
+    };
+  };
+
   const silenceModelPath = Effect.fn("SpeechService.silenceModelPath")(function* (
     loaded: LoadedModel,
     options: SpeechTranscriptionOptions,
@@ -623,9 +668,10 @@ const make = Effect.gen(function* () {
             const vadPath = yield* silenceModelPath(loaded, options, false);
             const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
             const customWords = dictionary.map(({ term }) => term);
+            const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
             // The vocabulary capability guarantees plain transcription, not translation.
             const vocabularyFor = (inference: LoadedModel) =>
-              inference.supportsVocabulary && !translateToEnglish ? customWords : [];
+              inference.supportsVocabulary && !translateToEnglish ? recognitionWords : [];
             const transcribeWith = (inference: LoadedModel) =>
               Effect.tryPromise({
                 try: (signal) => {
@@ -640,7 +686,9 @@ const make = Effect.gen(function* () {
                       ...(translateToEnglish
                         ? { task: "translate" as const, targetLanguage: "en" as const }
                         : {}),
-                      ...(vocabularyFor(inference).length > 0 ? { vocabulary: customWords } : {}),
+                      ...(vocabularyFor(inference).length > 0
+                        ? { vocabulary: recognitionWords }
+                        : {}),
                     },
                     options.speechSilenceFiltering,
                     vadPath,
@@ -750,6 +798,7 @@ const make = Effect.gen(function* () {
     const language = effectiveSpeechLanguage(definition, options.speechLanguage);
     const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
     const customWords = dictionary.map(({ term }) => term);
+    const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
     let correct = makeSpeechTextCorrector(customWords, dictionary);
     const modelPath = yield* installedModelPath(definition);
     let streamModel = yield* attempt(operation, () =>
@@ -764,22 +813,9 @@ const make = Effect.gen(function* () {
         !streamModel.supportsStreaming &&
         streamModel.supportsTranslation &&
         language !== "en";
-      const vocabulary =
-        streamModel.supportsVocabulary && !translateToEnglish && customWords.length
-          ? customWords
-          : undefined;
-      const hint = nativeSpeechLanguage(streamModel.languages, language);
-      await streamModel.begin(
-        {
-          timestamps: "none",
-          ...(hint ? { language: hint } : {}),
-          ...(translateToEnglish ? { task: "translate", targetLanguage: "en" } : {}),
-          ...(vocabulary ? { vocabulary } : {}),
-        },
-        options.speechSilenceFiltering,
-        vadPath,
-      );
-      correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, dictionary);
+      const begin = streamBeginOptions(streamModel, language, translateToEnglish, recognitionWords);
+      await streamModel.begin(begin.options, options.speechSilenceFiltering, vadPath);
+      correct = makeSpeechTextCorrector(begin.vocabulary ? [] : customWords, dictionary);
       started = true;
     };
     // Audio already fed is kept so a CPU restart can replay it; the limit caps it at one recording.
@@ -882,6 +918,107 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const meetingModel = Effect.fn("SpeechService.meetingModel")(function* (
+    settings: SettingsSnapshot,
+  ) {
+    const selected = selectedModel(settings);
+    for (const candidate of [selected, ...SPEECH_MODELS]) {
+      if (candidate.supportsStreaming && (yield* store.isReady(candidate))) return candidate;
+    }
+    return yield* new SpeechModelNotFoundError({ modelId: selected.id });
+  });
+
+  // Stream setup shares the public startMeetingStream span.
+  const openMeetingStream = Effect.fnUntraced(function* (options: SpeechTranscriptionOptions) {
+    const operation = "meeting transcription";
+    yield* requireSupported;
+    yield* Effect.acquireRelease(
+      Effect.suspend(() => {
+        if (closing || meetingStreams >= MAX_MEETING_STREAMS)
+          return Effect.fail(new SpeechBusyError({ operation }));
+        meetingStreams += 1;
+        return Effect.void;
+      }),
+      () =>
+        Effect.sync(() => {
+          meetingStreams -= 1;
+        }),
+    );
+    const settings = yield* readSettings(operation);
+    const definition = yield* meetingModel(settings);
+    const modelPath = yield* installedModelPath(definition);
+    const acceleration =
+      settings.speechAcceleration === "auto" && autoCpuModel === definition.id
+        ? "cpu"
+        : settings.speechAcceleration;
+    // @effect-diagnostics-next-line abortControllerInEffect:off - Closing the stream must kill a model load the caller fiber no longer awaits.
+    const controller = new AbortController();
+    let worker: LoadedModel | undefined;
+    yield* Effect.addFinalizer(() =>
+      Effect.promise(async () => {
+        controller.abort();
+        await worker?.dispose();
+      }),
+    );
+    const loaded = yield* attempt(operation, () =>
+      loadNativeSpeechModel(
+        modelPath,
+        AbortSignal.any([controller.signal, lifetime.signal]),
+        undefined,
+        acceleration,
+      ),
+    );
+    worker = loaded;
+    const language = effectiveSpeechLanguage(definition, options.speechLanguage);
+    const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
+    const customWords = dictionary.map(({ term }) => term);
+    const begin = streamBeginOptions(loaded, language, false, customWords);
+    const correct = makeSpeechTextCorrector(begin.vocabulary ? [] : customWords, dictionary);
+    const vadPath = yield* silenceModelPath(loaded, options, true);
+    const restart = () => loaded.begin(begin.options, options.speechSilenceFiltering, vadPath);
+    yield* attempt(operation, restart);
+    let segmentBytes = 0;
+    // Native revisions restart with each segment; clients see one increasing sequence.
+    let revisionBase = 0;
+    let lastRevision = 0;
+    const stream: MeetingSpeechStream = {
+      feed: (bytes) =>
+        attempt(operation, async () => {
+          if (segmentBytes + bytes.byteLength > MAX_SPEECH_BYTES)
+            throw new SpeechInvalidAudioError({
+              byteLength: bytes.byteLength,
+              message: "Meeting segment audio limit exceeded.",
+            });
+          const pcm = decodeSpeechPcm(bytes);
+          segmentBytes += bytes.byteLength;
+          const update = await loaded.feed(pcm);
+          lastRevision = update.revision;
+          return {
+            revision: revisionBase + update.revision,
+            text: update.text
+              ? {
+                  committed: correct(update.text.committed),
+                  tentative: correct(update.text.tentative),
+                }
+              : null,
+          };
+        }),
+      segment: attempt(operation, async () => {
+        const text = await loaded.finish();
+        revisionBase += lastRevision;
+        lastRevision = 0;
+        segmentBytes = 0;
+        await restart();
+        return finalizeTranscript(
+          correct(text),
+          options,
+          language === "auto" ? undefined : language,
+        );
+      }),
+    };
+    return stream;
+  });
+
   return SpeechService.of({
     status: freshStatus("status"),
     models: readModels,
@@ -894,24 +1031,32 @@ const make = Effect.gen(function* () {
         Effect.onError((cause) => Scope.close(session, Exit.failCause(cause))),
       );
     }),
-    downloadModel: Effect.fn("SpeechService.downloadModel")((modelId) =>
-      requireSupported.pipe(
-        Effect.andThen(download(modelId)),
-        Effect.catchTags({ SpeechDownloadCancelledError: () => Effect.void }),
-        Effect.andThen(modelsEffect),
-      ),
-    ),
+    startMeetingStream: Effect.fn("SpeechService.startMeetingStream")(function* (options) {
+      const session = yield* Scope.fork(yield* Effect.scope);
+      return yield* openMeetingStream(options).pipe(
+        Scope.provide(session),
+        Effect.onError((cause) => Scope.close(session, Exit.failCause(cause))),
+      );
+    }),
+    downloadModel: Effect.fn("SpeechService.downloadModel")(function* (modelId) {
+      yield* requireSupported;
+      const cancelled = yield* download(modelId).pipe(
+        Effect.as(false),
+        Effect.catchTags({ SpeechDownloadCancelledError: () => Effect.succeed(true) }),
+      );
+      return { ...(yield* modelsEffect), cancelled };
+    }),
     selectModel: Effect.fn("SpeechService.selectModel")((modelId) =>
       exclusive(
         "model selection",
-        attempt("model selection", async () => {
-          if (!getSpeechModel(modelId)) throw new SpeechModelNotFoundError({ modelId });
-          await disposeModel();
+        Effect.gen(function* () {
+          const definition = getSpeechModel(modelId);
+          if (!definition || !(yield* store.isReady(definition)))
+            return yield* new SpeechModelNotFoundError({ modelId });
+          yield* attempt("model selection", () => disposeModel());
+          yield* writeSettings("model selection", { speechModelId: modelId });
         }),
-      ).pipe(
-        Effect.andThen(writeSettings("model selection", { speechModelId: modelId })),
-        Effect.andThen(modelsEffect),
-      ),
+      ).pipe(Effect.andThen(modelsEffect)),
     ),
     cancelDownload: Effect.fn("SpeechService.cancelDownload")((modelId) =>
       Effect.suspend(() =>
@@ -921,40 +1066,30 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.andThen(modelsEffect)),
     ),
     removeModel: Effect.fn("SpeechService.removeModel")((modelId) =>
-      readSettings("model removal").pipe(
-        Effect.flatMap((settings) =>
-          exclusive(
-            "model removal",
-            Effect.gen(function* () {
-              const definition = getSpeechModel(modelId);
-              if (!definition) return yield* new SpeechModelNotFoundError({ modelId });
-              yield* attempt("model removal", async () => {
-                await loading?.catch(() => undefined);
-                if (loadedModelId === modelId) await disposeModel();
-              });
-              yield* store
-                .remove(definition)
-                .pipe(Effect.mapError((cause) => speechError("model removal", cause)));
-              if (selectedModel(settings).id !== modelId) return undefined;
-              const candidates = yield* Effect.forEach(
-                SPEECH_MODELS.filter((candidate) => candidate.id !== modelId),
-                (candidate) =>
-                  store.isReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
-                { concurrency: "unbounded" },
-              );
-              return candidates.find(({ ready }) => ready)?.candidate.id;
-            }),
-          ).pipe(
-            Effect.flatMap((replacementId) =>
-              replacementId
-                ? writeSettings("model removal", { speechModelId: replacementId }).pipe(
-                    Effect.andThen(modelsEffect),
-                  )
-                : modelsEffect,
-            ),
-          ),
-        ),
-      ),
+      exclusive(
+        "model removal",
+        Effect.gen(function* () {
+          const settings = yield* readSettings("model removal");
+          const definition = getSpeechModel(modelId);
+          if (!definition) return yield* new SpeechModelNotFoundError({ modelId });
+          yield* attempt("model removal", async () => {
+            await loading?.catch(() => undefined);
+            if (loadedModelId === modelId) await disposeModel();
+          });
+          yield* store
+            .remove(definition)
+            .pipe(Effect.mapError((cause) => speechError("model removal", cause)));
+          if (selectedModel(settings).id !== modelId) return;
+          const candidates = yield* Effect.forEach(
+            SPEECH_MODELS.filter((candidate) => candidate.id !== modelId),
+            (candidate) =>
+              store.isReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
+            { concurrency: "unbounded" },
+          );
+          const replacement = candidates.find(({ ready }) => ready)?.candidate;
+          if (replacement) yield* writeSettings("model removal", { speechModelId: replacement.id });
+        }),
+      ).pipe(Effect.andThen(modelsEffect)),
     ),
     linkModels: Effect.fn("SpeechService.linkModels")(function* (source) {
       yield* requireSupported;

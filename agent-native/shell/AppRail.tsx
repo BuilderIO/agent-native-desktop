@@ -1,21 +1,23 @@
 import { IconLayoutSidebarLeftExpand } from "@tabler/icons-react";
 import type { ReactElement, ReactNode } from "react";
 import { AppIcon } from "./AppIcon";
-import { shellAppKey } from "./appProfile";
+import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { useWorkspaceAppEntries } from "./useWorkspaceAppEntries";
 import {
   closeWorkspaceApp,
-  openWorkspaceApp,
   useWorkspaceApp,
   useWorkspaceAppMode,
+  type WorkspaceAppMode,
 } from "./WorkspaceApps";
 
 export function WorkspaceAppRail({
   onExpand,
+  onOpen,
   renderTooltip,
   connectAction,
 }: {
   onExpand: () => void;
+  onOpen: (entry: ShellAppEntry, mode: WorkspaceAppMode) => void;
   connectAction?: ReactNode;
   renderTooltip: (label: string, control: ReactElement) => ReactNode;
 }) {
@@ -68,7 +70,7 @@ export function WorkspaceAppRail({
                     if (active) void closeWorkspaceApp();
                     // The rail carries the layout that is showing; it does not decide the saved one, or a session-only
                     // full width (a sidebar click) would be written down the first time any rail icon is used.
-                    else void openWorkspaceApp(entry, mode, { persist: false });
+                    else onOpen(entry, mode);
                   }}
                   className={`${controlClass}${active ? " bg-sidebar-row-active" : ""}`}
                 >

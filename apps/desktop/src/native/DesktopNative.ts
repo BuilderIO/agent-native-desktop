@@ -63,8 +63,11 @@ import { desktopGatewayPortFrom, installGatewayOriginHeader } from "./DesktopGat
 import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
-import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
-import { readMeetingCapturePermissions } from "./MeetingPermissionStatus.ts";
+import {
+  MAC_PERMISSION_SETTINGS_URLS,
+  meetingCapturePermissionGranted,
+  readMeetingCapturePermissions,
+} from "./MeetingPermissionStatus.ts";
 import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
 import { voiceStatusError, type NativeStatusError } from "./NativeStatusError.ts";
 import {
@@ -85,6 +88,8 @@ import {
 } from "@agent-native/native/meeting-desktop-electron";
 import { bootCalendarForSession } from "@agent-native/native/calendar";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
+import { createMeetingLocalSpeech } from "./MeetingLocalSpeech.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import {
   FIRST_LAUNCH_MARKER_FILE,
@@ -93,6 +98,7 @@ import {
 } from "../app/FirstLaunchProvenance.ts";
 import { resolveStartupLogin, STARTUP_LOGIN_STATUS_UNAVAILABLE } from "./StartupLoginDefault.ts";
 import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
+import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
 
 const NativePreferences = Schema.fromJsonString(
   Schema.Struct({
@@ -380,6 +386,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let wantsVoice = saved.voice;
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
+  const releaseQuitConfirmation = setQuitConfirmation(() => meeting?.confirmQuit() ?? null);
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
   let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
   // Read once the recorder is up, and re-read after the menu's own toggle; the check item is the only consumer.
@@ -1046,10 +1053,25 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       ...readMeetingCapturePermissions(Electron.systemPreferences),
       calendar: "unknown" as const,
     };
-  const meetingPermissionGranted = async () =>
-    captureStatuses().microphone === "granted" && captureStatuses()["system-audio"] === "granted";
+  const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
+  const openLocalSpeech = createMeetingLocalSpeech(() =>
+    Effect.runPromiseWith(context)(
+      Effect.gen(function* () {
+        const primary = (yield* backendPool.list).find(
+          (instance) => instance.id === DesktopBackendPool.PRIMARY_INSTANCE_ID,
+        );
+        const config = primary ? Option.getOrUndefined(yield* primary.currentConfig) : undefined;
+        if (!primary || !config) return undefined;
+        return {
+          httpBaseUrl: config.httpBaseUrl,
+          token: yield* localAuth.getBearerTokenFor(primary),
+        };
+      }).pipe(Effect.timeout("15 seconds")),
+    ),
+  );
   meeting = bootMeetingDesktopElectron({
     log: logMeeting,
+    openLocalSpeech,
     // A recording with no call end to stop it (a manual note, a call left open) runs until someone stops it without these.
     inactivityTimeouts: () => ({ warningMs: 10 * 60_000, autoStopMs: 15 * 60_000 }),
     calendarNoteFor: async (eventId) => {
@@ -1139,12 +1161,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     session: () => selectSession(meetingOrigin),
     selectedNoteId: selectedNote,
     permissionGranted: async (sources) => {
+      const selectedSources = sources ?? meeting?.captureSources();
       const epoch = bindingEpoch;
       const owned = selectSession(meetingOrigin);
       const identity = await readMeetingIdentity(owned, meetingOrigin);
       const current = () =>
         !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
-      await captureAccess.prepare(current, sources);
+      await captureAccess.prepare(current, selectedSources);
       if (
         !current() ||
         (await readMeetingIdentity(owned, meetingOrigin)) !== identity ||
@@ -1153,7 +1176,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         throw new Error("Meeting session changed");
       meetingHost?.invalidate();
       meetingHost?.observe();
-      return meetingPermissionGranted();
+      return meetingCapturePermissionGranted(captureStatuses(), selectedSources);
     },
     // The watcher reads calendar/activity metadata; capture grants are checked at recording demand.
     detectionPermissionGranted: async () => true,
@@ -1291,6 +1314,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       logMeeting("permissions changed during a recording; keeping the surfaces and the recording");
     },
     permissions: async () => captureStatuses(),
+    captureSources: () => meeting?.captureSources(),
     async openPermissionSettings(kind, isCurrent) {
       if (!isCurrent()) return;
       if (fixture) {
@@ -2118,6 +2142,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     restoredListeners.clear();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
     for (const dispose of gatewayOriginDisposers.splice(0)) dispose();
+    releaseQuitConfirmation();
     await Promise.allSettled([
       voiceSetupOwner?.dispose(),
       voiceOwner.dispose(),

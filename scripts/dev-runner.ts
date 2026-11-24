@@ -329,10 +329,24 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       `http://${isDesktopMode ? DESKTOP_DEV_LOOPBACK_HOST : "localhost"}:${webPort}`,
   };
 
-  if (configuredBaseDir !== undefined) {
+  const path = yield* Path.Path;
+  // The server stores an explicit home's state in userdata, which for ~/.t3 is the live
+  // install. Left implicit, dev state goes to ~/.t3/dev.
+  const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".t3");
+  if (configuredBaseDir !== undefined && !isLiveHome) {
     output.T3CODE_HOME = resolvedBaseDir;
   } else {
     delete output.T3CODE_HOME;
+  }
+
+  // Electron keeps cookies and local storage in its own userData, outside T3CODE_HOME. Rooting it in the
+  // same home keeps one dev desktop's sign-ins, pins and workspaces out of every other dev desktop.
+  if (
+    isDesktopMode &&
+    configuredBaseDir !== undefined &&
+    !baseEnv.AGENT_NATIVE_PROFILE_ROOT?.trim()
+  ) {
+    output.AGENT_NATIVE_PROFILE_ROOT = resolvedBaseDir;
   }
 
   // Managed T3 service shells leak launcher variables that make dev servers fail version checks.
@@ -921,8 +935,10 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     extendEnv: false,
     shell: spawnCommand.shell,
     // Its own process group: teardown signals the whole group, because vp
-    // does not pass SIGTERM on to Vite and the server.
-    detached: true,
+    // does not pass SIGTERM on to Vite and the server. Windows tears down with
+    // taskkill /T instead, and a detached shell there leaves vp to open a
+    // visible console of its own.
+    detached: (yield* HostProcess.Platform) !== "win32",
     forceKillAfter: "1500 millis",
   }).pipe(
     Effect.mapError(

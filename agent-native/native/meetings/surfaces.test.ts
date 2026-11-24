@@ -823,6 +823,18 @@ NodeTest.test("the notice body is the caller's time range, not the phase word", 
   f.surfaces.dispose();
 });
 
+NodeTest.test("the compact offer displays the detected call heading and app subtitle", async () => {
+  const f = fixture(false, undefined, undefined, undefined, true);
+  try {
+    await f.surfaces.showAskToRecord("Huddle detected", "started", undefined, "Slack", false, "");
+    const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+    NodeAssert.match(html, /class="offer-title"[^>]*>Huddle detected</);
+    NodeAssert.match(html, />Slack</);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
 NodeTest.test("the notice rail is dashed without a calendar event", async () => {
   const f = fixture();
   await f.surfaces.showAskToRecord("QA test detected", "started", undefined, undefined, false);

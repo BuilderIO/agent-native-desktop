@@ -81,6 +81,79 @@ it("accepts the headerless layouts and rejects load failures, blank apps and dis
   expect(names(hostedWorkspaceChecks(phoneApp, { kind: "app", page }))).toEqual([]);
   expect(names(hostedWorkspaceChecks(grid, { kind: "grid" }))).toEqual([]);
   expect(names(hostedWorkspaceChecks(split, { kind: "app", page }))).toEqual([]);
+  const dock = {
+    ...phoneApp,
+    nodes: [
+      node(0, {
+        type: "Button",
+        label: "New chat",
+        rect: { x: 16, y: 608, width: 48, height: 44 },
+      }),
+      node(1, {
+        type: "Button",
+        label: "Show pinned apps",
+        rect: { x: 360, y: 608, width: 44, height: 44 },
+      }),
+      node(3, { label: "Ask anything", rect: { x: 80, y: 608, width: 270, height: 44 } }),
+      node(4, { type: "WebView", rect: { x: 0, y: 0, width: 466, height: 600 } }),
+    ],
+  };
+  expect(names(hostedWorkspaceChecks(dock, { kind: "app", page }))).toEqual([]);
+  const expandedDock = {
+    ...dock,
+    nodes: [
+      node(99, {
+        type: "Other",
+        label: "Expand prompt bar",
+        rect: { x: 0, y: 0, width: 466, height: 678 },
+      }),
+      ...dock.nodes.map((item) => {
+        if (item.label === "Show pinned apps") return { ...item, label: "Collapse all apps" };
+        if (item.label === "Ask anything")
+          return { ...item, type: "Button", label: "Expand prompt bar" };
+        return item;
+      }),
+    ],
+  };
+  expect(names(hostedWorkspaceChecks(expandedDock, { kind: "app", page }))).toEqual([]);
+  expect(
+    names(
+      hostedWorkspaceChecks(
+        { ...dock, nodes: dock.nodes.filter((node) => node.label !== "New chat") },
+        { kind: "app", page },
+      ),
+    ),
+  ).toContain("dock navigation available");
+  expect(
+    names(
+      hostedWorkspaceChecks(
+        {
+          ...dock,
+          nodes: dock.nodes.map((node) =>
+            node.label === "Show pinned apps"
+              ? { ...node, rect: { x: 180, y: 608, width: 44, height: 44 } }
+              : node,
+          ),
+        },
+        { kind: "app", page },
+      ),
+    ),
+  ).toContain("prompt beside app dock");
+  expect(
+    names(
+      hostedWorkspaceChecks(
+        {
+          ...dock,
+          nodes: dock.nodes.map((node) =>
+            node.type === "WebView"
+              ? { ...node, rect: { x: 0, y: 0, width: 466, height: 660 } }
+              : node,
+          ),
+        },
+        { kind: "app", page },
+      ),
+    ),
+  ).toContain("app clear of shell controls");
   expect(names(hostedWorkspaceChecks(split, { kind: "chat" }))).toEqual(["Chats screen opened"]);
 
   expect(

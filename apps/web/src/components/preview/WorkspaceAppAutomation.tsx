@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext } from "@effect/atom-react";
 import {
@@ -6,6 +8,9 @@ import {
   getConnectedWorkspaces,
   subscribeWorkspacePreferences,
   approveWorkspaceAppDevicePane,
+  cancelWorkspaceAppRouting,
+  effectiveWorkspaceAppMode,
+  peekWorkspaceAppView,
   authorizeWorkspaceAppDevice,
   claimWorkspaceAppPaneTab,
   createWorkspaceAppSync,
@@ -21,13 +26,32 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useEffectEvent } from "react";
 import { previewEnvironment } from "~/state/preview";
 import { useServerConfigs } from "~/state/entities";
 
-const decodeInput = Schema.decodeUnknownSync(WorkspaceAppPaneInput);
+const decodeInput = Schema.decodeUnknownSync(
+  Schema.Union([
+    Schema.Struct({
+      app: Schema.String,
+      baseUrl: Schema.String,
+      operation: Schema.Literal("liveContext"),
+      commit: Schema.optionalKey(Schema.Boolean),
+      claimTab: Schema.optionalKey(Schema.Boolean),
+      observe: Schema.optionalKey(Schema.Boolean),
+    }),
+    Schema.Struct({ ...WorkspaceAppPaneInput.fields, writeId: Schema.optionalKey(Schema.String) }),
+  ]),
+);
 
-export function WorkspaceAppAutomation({ environmentId }: { environmentId: EnvironmentId | null }) {
+export function WorkspaceAppAutomation({
+  environmentId,
+  visibleThreadId,
+}: {
+  environmentId: EnvironmentId | null;
+  visibleThreadId: string | null;
+}) {
+  const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const registry = useContext(RegistryContext);
   const configs = useServerConfigs();
   const showLabsApps =
@@ -54,32 +78,60 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
           let response;
           try {
             const input = decodeInput(request.input);
-            const route = location.hash;
-            response =
-              input.operation === "approveDevice"
-                ? await approveWorkspaceAppDevicePane(input, route.includes(request.threadId))
-                : input.operation === "readContext" ||
-                    input.operation === "claimTab" ||
-                    (input.toolDone && input.path === undefined) ||
-                    route.includes(request.threadId)
-                  ? input.operation === "mintTurnGrant"
-                    ? await mintWorkspaceAppPaneTurnGrant(input)
-                    : input.operation === "claimTab"
-                      ? await claimWorkspaceAppPaneTab(input)
-                      : await readWorkspaceAppPane(input)
-                  : {
-                      app: input.app,
-                      status: "error" as const,
-                      code: "pane_not_available" as const,
-                      message:
-                        "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
-                    };
+            const visibleThread = isVisible(request.threadId);
+            if (
+              visibleThread &&
+              (input.operation === "liveContext"
+                ? input.commit
+                : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
+            )
+              cancelWorkspaceAppRouting();
+            if (input.operation === "liveContext") {
+              const visiblePane = () =>
+                effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null;
+              const claimed =
+                visibleThread &&
+                input.claimTab &&
+                input.observe &&
+                visiblePane()?.appId === input.app
+                  ? await claimWorkspaceAppPaneTab(input)
+                  : undefined;
+              const view = visiblePane();
+              response = isVisible(request.threadId)
+                ? {
+                    ...(input.observe ? { view } : {}),
+                    ...(claimed && "tabId" in claimed && view?.appId === input.app
+                      ? { claimedTabId: claimed.tabId }
+                      : {}),
+                  }
+                : {};
+            } else {
+              response =
+                input.operation === "approveDevice"
+                  ? await approveWorkspaceAppDevicePane(input, visibleThread)
+                  : input.operation === "readContext" || visibleThread
+                    ? input.operation === "mintTurnGrant"
+                      ? await mintWorkspaceAppPaneTurnGrant(input)
+                      : input.operation === "claimTab"
+                        ? await claimWorkspaceAppPaneTab(input)
+                        : await readWorkspaceAppPane(input)
+                    : {
+                        app: input.app,
+                        status: "error" as const,
+                        code: "pane_not_available" as const,
+                        message: m(
+                          msg(
+                            "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
+                          ),
+                        ),
+                      };
+            }
           } catch {
             response = {
               app: "app",
               status: "error" as const,
               code: "invalid_request" as const,
-              message: "The pane request was invalid.",
+              message: m(msg("The pane request was invalid.")),
             };
           }
           if (disposed) return;
@@ -106,34 +158,39 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
       );
     };
     void pushCatalog();
+    const sync = createWorkspaceAppSync({
+      readCatalog: readDispatchCatalog,
+      applyCatalog: (value, entry) =>
+        applyWorkspaceDispatchCatalog(value, entry) ? currentCatalogRows() : null,
+      pushCatalog,
+      connect: async (app) => {
+        const result = await runAtomCommand(
+          registry,
+          serverEnvironment.connectApp,
+          { environmentId, input: { app } },
+          { reportFailure: false, reportDefect: false },
+        );
+        return result._tag === "Success"
+          ? result.value
+          : { status: "unavailable", reason: "request_failed" };
+      },
+      approve: authorizeWorkspaceAppDevice,
+      now: () => Date.now(),
+    });
     let lastConnectedWorkspaces = getConnectedWorkspaces();
     const stopPreferences = subscribeWorkspacePreferences(() => {
       const connected = getConnectedWorkspaces();
       if (lastConnectedWorkspaces === connected) return;
+      const nextOrigins = new Set(connected.map((workspace) => workspace.origin));
+      for (const workspace of lastConnectedWorkspaces) {
+        if (!nextOrigins.has(workspace.origin)) {
+          sync.forgetWorkspace(workspace.origin, workspace.workspaceId);
+        }
+      }
       lastConnectedWorkspaces = connected;
       void pushCatalog();
     });
-    const stopSync = onWorkspaceAppGuestReady(
-      createWorkspaceAppSync({
-        readCatalog: readDispatchCatalog,
-        applyCatalog: (value, entry) =>
-          applyWorkspaceDispatchCatalog(value, entry) ? currentCatalogRows() : null,
-        pushCatalog,
-        connect: async (app) => {
-          const result = await runAtomCommand(
-            registry,
-            serverEnvironment.connectApp,
-            { environmentId, input: { app } },
-            { reportFailure: false, reportDefect: false },
-          );
-          return result._tag === "Success"
-            ? result.value
-            : { status: "unavailable", reason: "request_failed" };
-        },
-        approve: authorizeWorkspaceAppDevice,
-        now: () => Date.now(),
-      }),
-    );
+    const stopSync = onWorkspaceAppGuestReady(sync);
     return () => {
       disposed = true;
       unsubscribe();
