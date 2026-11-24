@@ -7,6 +7,9 @@ metadata only: provider, model, reasoning effort, permission mode, turn and requ
 durations, release channel, app version and platform, and token counts when available. Prompts,
 responses, file paths, file contents, emails and credentials are never sent. The install id is a
 random value stored in the app's state directory; no provider login file is read to build it.
+When a T3 Connect account or a device is linked to the install, an `install.owner_observed` event
+also carries a one-way hash of that account or device id, which lets the same account or device be
+matched across installs. Provider (OpenAI or Claude) account ids are never sent.
 
 To opt out, set any of `T3CODE_TELEMETRY_ENABLED=false`, `AGENT_NATIVE_TELEMETRY=0` (or `false`),
 or `DO_NOT_TRACK=1` in the environment before starting the app or server. For testing, point

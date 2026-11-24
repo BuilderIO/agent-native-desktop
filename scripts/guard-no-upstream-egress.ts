@@ -42,29 +42,90 @@ const SKIPPED_PATHS = [
   /^scripts\/guard-no-upstream-egress\.ts$/,
 ];
 
-// A workflow never runs in this fork only when every job that starts without `needs:` carries the
-// upstream-repository gate in its own job-level `if:`; every other job waits on one of those. A gate
-// elsewhere in the text (a step, an env expression) exempts nothing.
-function isUpstreamOnlyWorkflow(lines: ReadonlyArray<string>): boolean {
+interface WorkflowJob {
+  readonly condition: string;
+  readonly needs: ReadonlyArray<string>;
+}
+
+function parseJobs(lines: ReadonlyArray<string>): Map<string, WorkflowJob> | null {
   const jobsStart = lines.findIndex((line) => /^jobs:\s*$/.test(line));
-  if (jobsStart < 0) return false;
-  const roots: Array<{ gated: boolean }> = [];
-  let current: { gated: boolean; hasNeeds: boolean } | null = null;
-  const close = () => {
-    if (current !== null && !current.hasNeeds) roots.push(current);
-  };
+  if (jobsStart < 0) return null;
+  const jobs = new Map<string, { condition: string; needs: string[] }>();
+  let current: { condition: string; needs: string[] } | null = null;
+  let block: "if" | "needs" | null = null;
   for (const line of lines.slice(jobsStart + 1)) {
     if (/^[A-Za-z]/.test(line)) break;
-    if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(line)) {
-      close();
-      current = { gated: false, hasNeeds: false };
-    } else if (current !== null) {
-      if (/^ {4}needs:/.test(line)) current.hasNeeds = true;
-      if (/^ {4}if:/.test(line) && line.includes(UPSTREAM_REPOSITORY_GATE)) current.gated = true;
+    const id = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
+    if (id) {
+      current = { condition: "", needs: [] };
+      jobs.set(id[1]!, current);
+      block = null;
+      continue;
+    }
+    if (current === null) continue;
+    const key = /^ {4}([A-Za-z_-]+):\s*(.*)$/.exec(line);
+    if (key) {
+      block = key[1] === "if" ? "if" : key[1] === "needs" ? "needs" : null;
+      if (block === "if") current.condition = key[2]!.replace(/^[|>][-+]?$/, "");
+      if (block === "needs") current.needs.push(...(key[2]!.match(/[A-Za-z0-9_-]+/g) ?? []));
+    } else if (block === "if" && /^ {6}/.test(line)) {
+      current.condition += ` ${line.trim()}`;
+    } else if (block === "needs" && /^ {6}/.test(line)) {
+      current.needs.push(...(line.match(/[A-Za-z0-9_-]+/g) ?? []));
     }
   }
-  close();
-  return roots.length > 0 && roots.every((job) => job.gated);
+  return jobs;
+}
+
+// True when every top-level `||` alternative of the condition satisfies `requires`.
+function everyAlternative(condition: string, requires: (alternative: string) => boolean): boolean {
+  const alternatives: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < condition.length; i += 1) {
+    const char = condition[i];
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+    else if (depth === 0 && condition.startsWith("||", i)) {
+      alternatives.push(condition.slice(start, i));
+      start = i + 2;
+    }
+  }
+  alternatives.push(condition.slice(start));
+  return alternatives.every(requires);
+}
+
+// A workflow is exempt only when the text proves every job is skipped in this fork: each job either
+// carries the gate in a job-level `if:` that every `||` branch requires, or waits on a proven-skipped
+// job with no condition (default success()) or a condition whose every branch needs that job to have
+// succeeded. A gate elsewhere in the text exempts nothing.
+function isUpstreamOnlyWorkflow(lines: ReadonlyArray<string>): boolean {
+  const jobs = parseJobs(lines);
+  if (jobs === null || jobs.size === 0) return false;
+  const skipped = new Set<string>();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [id, job] of jobs) {
+      if (skipped.has(id)) continue;
+      const gated =
+        job.condition !== "" &&
+        everyAlternative(job.condition, (part) => part.includes(UPSTREAM_REPOSITORY_GATE));
+      // The job's own condition cannot run it after a skipped dependency: it either has none
+      // (default success()) or every branch needs a skipped dependency to have succeeded.
+      const blocked =
+        job.needs.some((need) => skipped.has(need)) &&
+        (job.condition === "" ||
+          everyAlternative(job.condition, (part) =>
+            [...skipped].some((need) => part.includes(`needs.${need}.result == 'success'`)),
+          ));
+      if (gated || blocked) {
+        skipped.add(id);
+        changed = true;
+      }
+    }
+  }
+  return skipped.size === jobs.size;
 }
 
 function fail(message: string): never {

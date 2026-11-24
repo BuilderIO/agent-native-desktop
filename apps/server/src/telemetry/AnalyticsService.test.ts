@@ -260,6 +260,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
+  it.effect("a rejected event does not drop its transiently failed neighbours", () =>
+    Effect.gen(function* () {
+      let sends = 0;
+      const respond: Respond = (request) => {
+        sends += 1;
+        return respondWithStatus(sends === 1 ? 400 : sends <= 20 ? 503 : 204)(request);
+      };
+      const batches = yield* sendFor(10, respond);
+      // 20 first attempts, then the 19 transient failures once more; the rejected one never repeats.
+      assert.equal(batches.length, 39);
+    }),
+  );
+
   it.effect("shutdown stops waiting for a telemetry endpoint that never answers", () =>
     Effect.gen(function* () {
       const scope = yield* Scope.make();

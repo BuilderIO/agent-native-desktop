@@ -323,15 +323,23 @@ export const make = Effect.gen(function* () {
       const batchAttempts = delivery.batchAttempts + 1;
       const firstFailedAt = delivery.batchAttempts === 0 ? now : delivery.firstFailedAt;
       const retryAt = now + retryDelayMs(failures, yield* Random.next);
-      const failedEvents = failedSends.map(({ event }) => event);
-      const error = firstFailure.error;
-      const rejected =
+      const isRejected = (error: (typeof failedSends)[number]["error"]) =>
         error._tag === "HttpClientError" &&
         error.reason._tag === "StatusCodeError" &&
         REJECTED_BATCH_STATUSES.has(error.reason.response.status);
-      if (!rejected && now - firstFailedAt < MAX_BATCH_RETRY_MS) {
+      // A permanent rejection of one event never drops a transiently failed neighbour.
+      const rejectedSends = failedSends.filter(({ error }) => isRejected(error));
+      const retryable = failedSends.filter(({ error }) => !isRejected(error));
+      const retryableEvents = retryable.map(({ event }) => event);
+      if (rejectedSends.length > 0) {
+        yield* Effect.logWarning("Dropped telemetry events the endpoint rejected", {
+          events: rejectedSends.length,
+          cause: rejectedSends[0]!.error,
+        });
+      }
+      if (retryable.length > 0 && now - firstFailedAt < MAX_BATCH_RETRY_MS) {
         yield* Ref.set(deliveryRef, {
-          failedBatch: failedEvents,
+          failedBatch: retryableEvents,
           batchAttempts,
           firstFailedAt,
           failures,
@@ -339,7 +347,7 @@ export const make = Effect.gen(function* () {
         });
         yield* Effect.logDebug("Failed to send telemetry batch; will retry", {
           attempt: batchAttempts,
-          cause: error,
+          cause: retryable[0]!.error,
         });
         return;
       }
@@ -350,12 +358,13 @@ export const make = Effect.gen(function* () {
         failures,
         retryAt,
       });
-      yield* Effect.logWarning(
-        rejected
-          ? "Dropped telemetry batch the endpoint rejected"
-          : "Dropped telemetry batch after repeated send failures",
-        { events: failedEvents.length, attempts: batchAttempts, cause: error },
-      );
+      if (retryable.length > 0) {
+        yield* Effect.logWarning("Dropped telemetry batch after repeated send failures", {
+          events: retryableEvents.length,
+          attempts: batchAttempts,
+          cause: retryable[0]!.error,
+        });
+      }
       return;
     }
   }).pipe(flushLock.withPermit);
