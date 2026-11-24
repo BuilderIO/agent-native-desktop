@@ -35,6 +35,8 @@ import {
   type ProviderOptionSelection,
   type ScopedThreadRef,
   type ServerProvider,
+  ComposerContextId,
+  type ComposerContextKind,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 
@@ -792,6 +794,41 @@ describe("composerDraftStore thread contexts", () => {
       attached,
     ]);
     expect(hydrated.draftsByThreadKey[scopedThreadKey(threadRef)]?.prompt).toBe(draft?.prompt);
+  });
+});
+
+describe("composerDraftStore app views", () => {
+  const threadId = ThreadId.make("thread-with-app-item");
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+  const appItem = (id: string) => ({
+    version: 1 as const,
+    contextId: ComposerContextId.make(id),
+    kind: "app-view" as ComposerContextKind,
+    label: "Invoice",
+    payload: { app: "Mail", url: "https://app.test/mail-2/home?thread=t1" },
+  });
+
+  beforeEach(resetComposerDraftStore);
+
+  it("keeps a dragged-in item's chip deleted after a reload", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "About");
+    store.addAppViewContexts(threadRef, [appItem("kept-item"), appItem("deleted-item")]);
+    const withBoth = draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt ?? "";
+    const deletedChip = withBoth.match(/\[Invoice\]\([^)]*deleted-item\)/)?.[0] ?? "";
+    expect(deletedChip).not.toBe("");
+    store.setPrompt(threadRef, withBoth.replace(deletedChip, ""));
+
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const hydrated = merge(
+      JSON.parse(
+        JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+      ),
+      useComposerDraftStore.getInitialState(),
+    );
+    const restored = hydrated.draftsByThreadKey[scopedThreadKey(threadRef)];
+    expect(restored?.appViewContexts.map((record) => record.contextId)).toEqual(["kept-item"]);
+    expect(restored?.prompt).not.toContain("deleted-item");
   });
 });
 

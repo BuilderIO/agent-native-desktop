@@ -26,6 +26,8 @@ export const SEND_TO_USER_MAX_LENGTH = 4_000;
 const MAX_PARSED_BYTES = 16_384;
 const MAX_METADATA_BYTES = 8_192;
 const MAX_ID_LENGTH = 256;
+const MAX_APP_ID_LENGTH = 80;
+const MAX_APP_URL_LENGTH = 2_048;
 const MAX_THREADS = 100;
 const MAX_CONTENT_BLOCKS = 32;
 const MAX_ENVELOPE_DEPTH = 4;
@@ -45,8 +47,15 @@ interface ResultEnvelope {
 
 const isAppUpdateSuggestion = Schema.is(AppUpdateSuggestion);
 
+export interface CompactAppView {
+  readonly app: string;
+  readonly url: string;
+}
+
 interface CompactToolOutput {
   suggest?: AppUpdateSuggestion;
+  appView?: CompactAppView;
+  navigationPath?: string;
   isError?: true;
   threadId?: string;
   messageId?: string;
@@ -125,6 +134,69 @@ function boundedId(value: unknown): string | undefined {
   return Array.from(value).join("");
 }
 
+function readCompactAppView(value: unknown): CompactAppView | undefined {
+  if (!Predicate.isObject(value)) return undefined;
+  if (value.status === "error" || value.status === "needs_approval" || value.unchanged === true) {
+    return undefined;
+  }
+  const app = value.app;
+  const url = value.url;
+  if (
+    typeof app !== "string" ||
+    app.trim() === "" ||
+    app.length > MAX_APP_ID_LENGTH ||
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_APP_URL_LENGTH
+  ) {
+    return undefined;
+  }
+  // URL.canParse is missing in older Safari, so parse under a guard instead.
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    parsed.username ||
+    parsed.password
+  ) {
+    return undefined;
+  }
+  return { app: Array.from(app).join(""), url: Array.from(url).join("") };
+}
+
+function readNavigationPath(value: unknown): string | undefined {
+  if (
+    typeof value !== "string" ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.length > MAX_APP_URL_LENGTH
+  ) {
+    return undefined;
+  }
+  return Array.from(value).join("");
+}
+
+function extractNavigationPath(data: Record<PropertyKey, unknown>): string | undefined {
+  const direct = readNavigationPath(data.navigationPath);
+  if (direct !== undefined) return direct;
+  const containers = [data, Predicate.isObject(data.structured) ? data.structured : undefined];
+  for (const container of containers) {
+    if (!container) continue;
+    for (const key of ["navigation", "navigated"] as const) {
+      const nested = container[key];
+      if (Predicate.isObject(nested)) {
+        const path = readNavigationPath(nested.path);
+        if (path !== undefined) return path;
+      }
+    }
+  }
+  return undefined;
+}
+
 export function compactDynamicToolOutput(value: unknown): CompactToolOutput | undefined {
   const budget: ResultReadBudget = {
     remainingBytes: MAX_PARSED_BYTES,
@@ -135,7 +207,20 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
-    if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
+    // A failed, pending, or schema-only call offers nothing to act on, so it shows no chip.
+    if (data.status !== "error" && data.status !== "needs_approval") {
+      if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
+      const appView =
+        readCompactAppView(data.appView) ??
+        readCompactAppView(data.pane) ??
+        readCompactAppView(data);
+      if (appView !== undefined) {
+        output.appView = appView;
+      } else {
+        const navigationPath = extractNavigationPath(data);
+        if (navigationPath !== undefined) output.navigationPath = navigationPath;
+      }
+    }
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
@@ -202,6 +287,10 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     output[MCP_APP_OUTPUT_KEY] = rest;
   }
   if (oversized()) delete output[MCP_APP_OUTPUT_KEY];
+  if (oversized()) {
+    delete output.appView;
+    delete output.navigationPath;
+  }
   return Object.keys(output).length === 0 ? undefined : output;
 }
 

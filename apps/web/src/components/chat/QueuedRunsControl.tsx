@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { forgetDeliveredPaneStates } from "../../lib/appViewContext";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -236,6 +237,8 @@ export function QueuedRunsControl({
       environmentId: props.environmentId,
       input: { threadId: props.threadId, runId },
     });
+    // The cancelled message may have been the one carrying the pane state.
+    forgetDeliveredPaneStates();
     setBusyRunId(null);
   };
 

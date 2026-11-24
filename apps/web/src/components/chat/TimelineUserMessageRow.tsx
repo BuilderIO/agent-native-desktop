@@ -4,6 +4,7 @@ import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-actio
 import { useWorkspaceAppEntries, workspaceRpcAppId } from "@agent-native/shell";
 import { messageAppFromTurn } from "../../appChatStore";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
+import { isDroppedAppView } from "../../lib/appViewContext";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import {
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
@@ -700,28 +701,36 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           ? (userFiles.find((file) => file.id === record.attachmentId) ?? null)
           : null;
     const rawRecord = resolvedContext.recordsById.get(reference.contextId);
-    const messageAppRecord =
+    const rawAppId =
+      rawRecord &&
+      "payload" in rawRecord &&
+      typeof rawRecord.payload === "object" &&
+      rawRecord.payload !== null
+        ? (rawRecord.payload as Record<string, unknown>).appId
+        : undefined;
+    const sameAppAsTurn =
+      turnApp !== null &&
+      (rawAppId === workspaceRpcAppId(turnApp) || reference.label === turnApp.displayName);
+    const replaceWithTurnApp =
       reference.kind === "app-view" &&
-      turnApp &&
-      (!rawRecord || reference.label !== turnApp.displayName)
-        ? {
-            ...rawRecord,
-            label: turnApp.displayName,
-            payload: {
-              app: turnApp.displayName,
-              appId: workspaceRpcAppId(turnApp),
-              url: turnApp.url,
-            },
-          }
-        : rawRecord;
+      turnApp !== null &&
+      !isDroppedAppView(rawRecord) &&
+      (!rawRecord || !sameAppAsTurn);
+    const messageAppRecord = replaceWithTurnApp
+      ? {
+          ...rawRecord,
+          label: turnApp.displayName,
+          payload: {
+            app: turnApp.displayName,
+            appId: workspaceRpcAppId(turnApp),
+            url: turnApp.url,
+          },
+        }
+      : rawRecord;
     return (
       <span data-thread-find-ignore>
         <UserMessageContextReferenceChip
-          reference={
-            reference.kind === "app-view" && turnApp
-              ? { ...reference, label: turnApp.displayName }
-              : reference
-          }
+          reference={replaceWithTurnApp ? { ...reference, label: turnApp.displayName } : reference}
           record={record}
           rawRecord={messageAppRecord}
           annotationImage={annotationImage}

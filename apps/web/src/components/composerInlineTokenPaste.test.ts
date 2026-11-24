@@ -42,6 +42,34 @@ describe("importPastedComposerText", () => {
     expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment!.records]);
   });
 
+  it("drops the chip of a record the import deliberately skipped", () => {
+    const target = threadChipCopyTarget(thread, "Fix the login flow");
+    const snapshot = {
+      version: 1 as const,
+      contextId: "pane-snapshot",
+      kind: "app-view",
+      label: "Mail",
+      payload: { app: "Mail", url: "https://app.test/mail-2/home" },
+    };
+    const fragment = { ...target.fragment!, records: [...target.fragment!.records, snapshot] };
+    const text = importPastedComposerText(
+      clipboard({
+        "text/plain": `See ${target.value} [Mail](t3-context://v1/app-view/pane-snapshot)`,
+        [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(
+          fragment as ComposerContextClipboardFragment,
+        )!,
+      }),
+      (pasted) =>
+        new Map(
+          pasted.records.map((record) => [
+            record.contextId,
+            record.kind === "app-view" ? "" : record.contextId,
+          ]),
+        ),
+    );
+    expect(text).toBe(`See ${chip("Fix the login flow")} `);
+  });
+
   it("makes a chip of a v2 link pasted without T3's clipboard format", () => {
     const text = importPastedComposerText(
       clipboard({ "text/plain": "[Login](t3-thread://v2/env-1/thread-1)" }),
