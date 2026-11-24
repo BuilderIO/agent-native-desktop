@@ -215,36 +215,131 @@ export function clickToComponentToPreviewAnnotation(
   return elementContextToPreviewAnnotation(selection, id, pickedAt);
 }
 
+export interface ClickToComponentMessageValidation {
+  readonly expectedSource?: MessageEventSource | null | undefined;
+  readonly getExpectedSource?: (() => MessageEventSource | null) | undefined;
+  readonly expectedOrigin?: string | null | undefined;
+  readonly expectedNonce?: string | null | undefined;
+}
+
+export function resolveExpectedPreviewOrigin(pageUrl: string | null | undefined): string | null {
+  const trimmed = pageUrl?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.origin && parsed.origin !== "null" ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates that a `click-to-component` `MessageEvent` came from the expected preview frame
+ * (matching `event.source`, `event.origin` when known, and/or per-preview `nonce`). Fails closed
+ * if neither an expected source nor a non-empty nonce is configured.
+ */
+export function isTrustedClickToComponentMessageEvent(
+  event: Pick<MessageEvent, "source" | "origin" | "data">,
+  validation: ClickToComponentMessageValidation,
+): boolean {
+  const hasSourceCheck =
+    validation.expectedSource !== undefined || validation.getExpectedSource !== undefined;
+  const resolvedSource =
+    validation.expectedSource !== undefined
+      ? validation.expectedSource
+      : (validation.getExpectedSource?.() ?? null);
+  const expectedNonce = validation.expectedNonce?.trim() || null;
+
+  // Fail closed when no concrete sender binding is active.
+  if (resolvedSource === null && expectedNonce === null) {
+    return false;
+  }
+
+  if (hasSourceCheck) {
+    if (resolvedSource === null || event.source === null || event.source !== resolvedSource) {
+      return false;
+    }
+  }
+
+  const expectedOrigin = validation.expectedOrigin?.trim() || null;
+  if (expectedOrigin !== null && expectedOrigin !== "null" && event.origin !== expectedOrigin) {
+    return false;
+  }
+
+  if (expectedNonce !== null) {
+    if (typeof event.data !== "object" || event.data === null) {
+      return false;
+    }
+    const envelope = event.data as Record<string, unknown>;
+    if (envelope.nonce !== expectedNonce) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Returns a lightweight, self-contained browser script (inspired by vibe-kanban's
  * click-to-component bridge) that inspects React, Vue, Svelte, Astro, or HTML elements
  * and posts `{ component, file, line, htmlPreview }` back to the embedder window.
  */
-export function buildClickToComponentInjectorScript(): string {
-  return `(function(){'use strict';if(window.__t3ClickToComponentInstalled)return;window.__t3ClickToComponentInstalled=true;var SOURCE='${CLICK_TO_COMPONENT_SOURCE}';var active=false;var overlay=null;var label=null;function trunc(s,n){return s.length>n?s.slice(0,n)+'...':s;}function htmlPreview(el){var tag=(el.tagName||'element').toLowerCase();var attrs='';if(el.attributes){for(var i=0;i<el.attributes.length;i++){var a=el.attributes[i];attrs+=' '+a.name+'="'+trunc(a.value,50)+'"';}}var text=(el.innerText||'').trim();if(text.length>100)text=text.slice(0,100)+'...';return text?'<'+tag+attrs+'>\\n  '+text+'\\n</'+tag+'>':'<'+tag+attrs+' />';}function findReact(el){var keys=Object.keys(el);for(var i=0;i<keys.length;i++){if(keys[i].indexOf('__reactFiber$')===0||keys[i].indexOf('__reactInternalInstance$')===0){var f=el[keys[i]];while(f){if(typeof f.type==='function'||(f.type&&typeof f.type==='object')){var name=f.type.displayName||f.type.name;if(name&&name[0]!=='_'){var src=f._debugSource||(f._debugOwner&&f._debugOwner._debugSource)||null;return{framework:'react',component:name,file:src&&src.fileName?src.fileName:null,line:src&&src.lineNumber!=null?src.lineNumber:null,column:src&&src.columnNumber!=null?src.columnNumber:null};}}f=f.return;}}}return null;}function findVue(el){var cur=el;for(var d=0;cur&&d<30;d++){var inst=(cur.__VUE__&&cur.__VUE__[0])||cur.__vueParentComponent;if(inst&&inst.type){var t=inst.type;return{framework:'vue',component:t.displayName||t.name||t.__name||'VueComponent',file:t.__file||null,line:null,column:null};}cur=cur.parentElement;}return null;}function findSvelte(el){var cur=el;for(var d=0;cur&&d<30;d++){if(cur.__svelte_meta&&cur.__svelte_meta.loc){var loc=cur.__svelte_meta.loc;var base=String(loc.file||'').split('/').pop()||'SvelteComponent';return{framework:'svelte',component:base.replace(/\\.svelte$/,''),file:loc.file||null,line:loc.line!=null?loc.line:null,column:loc.column!=null?loc.column:null};}cur=cur.parentElement;}return null;}function findAstro(el){var island=el.closest&&el.closest('astro-island');if(!island)return null;var file=island.getAttribute('component-url')||null;var base=file?file.split('?')[0].split('/').pop():'AstroIsland';return{framework:'astro',component:(base||'AstroIsland').replace(/\\.[^.]+$/,''),file:file,line:null,column:null};}function detect(el){var tag=(el.tagName||'element').toLowerCase();var info=findAstro(el)||findReact(el)||findVue(el)||findSvelte(el)||{framework:'html',component:tag,file:null,line:null,column:null};return{framework:info.framework,component:info.component,file:info.file,line:info.line,column:info.column,tagName:tag,pageUrl:window.location.href,pageTitle:document.title||null,htmlPreview:htmlPreview(el)};}function ensureOverlay(){if(overlay)return;overlay=document.createElement('div');overlay.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #3b82f6;background:rgba(59,130,246,0.1);display:none;';label=document.createElement('div');label.style.cssText='position:absolute;top:-22px;left:0;background:#3b82f6;color:#fff;font-size:11px;padding:2px 6px;border-radius:3px;font-family:system-ui,sans-serif;white-space:nowrap;';overlay.appendChild(label);document.body.appendChild(overlay);}function onOver(e){if(!active)return;var el=e.target;if(!el||el===overlay||(overlay&&overlay.contains(el)))return;ensureOverlay();var r=el.getBoundingClientRect();overlay.style.display='block';overlay.style.top=r.top+'px';overlay.style.left=r.left+'px';overlay.style.width=r.width+'px';overlay.style.height=r.height+'px';label.textContent=detect(el).component;}function onClick(e){if(!active)return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();var el=e.target;setActive(false);if(!el||el===overlay)return;try{window.parent.postMessage({source:SOURCE,type:'component-detected',version:2,payload:detect(el)},'*');}catch(_){}}function setActive(next){if(active===next)return;active=!!next;if(active){ensureOverlay();document.body.style.cursor='crosshair';document.addEventListener('mouseover',onOver,true);document.addEventListener('click',onClick,true);}else{document.removeEventListener('mouseover',onOver,true);document.removeEventListener('click',onClick,true);document.body.style.cursor='';if(overlay&&overlay.parentNode)overlay.parentNode.removeChild(overlay);overlay=null;label=null;}}window.addEventListener('message',function(ev){if(!ev.data||ev.data.source!==SOURCE)return;if(ev.data.type==='toggle-inspect')setActive(ev.data.payload&&ev.data.payload.active);});})();`;
+export function buildClickToComponentInjectorScript(options?: {
+  readonly nonce?: string;
+  readonly targetOrigin?: string;
+}): string {
+  const serializedNonce = JSON.stringify(options?.nonce?.trim() || null);
+  const serializedTargetOrigin = JSON.stringify(options?.targetOrigin?.trim() || "*");
+  return `(function(){'use strict';if(window.__t3ClickToComponentInstalled)return;window.__t3ClickToComponentInstalled=true;var SOURCE='${CLICK_TO_COMPONENT_SOURCE}';var NONCE=${serializedNonce};var TARGET_ORIGIN=${serializedTargetOrigin};var active=false;var overlay=null;var label=null;function trunc(s,n){return s.length>n?s.slice(0,n)+'...':s;}function htmlPreview(el){var tag=(el.tagName||'element').toLowerCase();var attrs='';if(el.attributes){for(var i=0;i<el.attributes.length;i++){var a=el.attributes[i];attrs+=' '+a.name+'="'+trunc(a.value,50)+'"';}}var text=(el.innerText||'').trim();if(text.length>100)text=text.slice(0,100)+'...';return text?'<'+tag+attrs+'>\\n  '+text+'\\n</'+tag+'>':'<'+tag+attrs+' />';}function findReact(el){var keys=Object.keys(el);for(var i=0;i<keys.length;i++){if(keys[i].indexOf('__reactFiber$')===0||keys[i].indexOf('__reactInternalInstance$')===0){var f=el[keys[i]];while(f){if(typeof f.type==='function'||(f.type&&typeof f.type==='object')){var name=f.type.displayName||f.type.name;if(name&&name[0]!=='_'){var src=f._debugSource||(f._debugOwner&&f._debugOwner._debugSource)||null;return{framework:'react',component:name,file:src&&src.fileName?src.fileName:null,line:src&&src.lineNumber!=null?src.lineNumber:null,column:src&&src.columnNumber!=null?src.columnNumber:null};}}f=f.return;}}}return null;}function findVue(el){var cur=el;for(var d=0;cur&&d<30;d++){var inst=(cur.__VUE__&&cur.__VUE__[0])||cur.__vueParentComponent;if(inst&&inst.type){var t=inst.type;return{framework:'vue',component:t.displayName||t.name||t.__name||'VueComponent',file:t.__file||null,line:null,column:null};}cur=cur.parentElement;}return null;}function findSvelte(el){var cur=el;for(var d=0;cur&&d<30;d++){if(cur.__svelte_meta&&cur.__svelte_meta.loc){var loc=cur.__svelte_meta.loc;var base=String(loc.file||'').split('/').pop()||'SvelteComponent';return{framework:'svelte',component:base.replace(/\\.svelte$/,''),file:loc.file||null,line:loc.line!=null?loc.line:null,column:loc.column!=null?loc.column:null};}cur=cur.parentElement;}return null;}function findAstro(el){var island=el.closest&&el.closest('astro-island');if(!island)return null;var file=island.getAttribute('component-url')||null;var base=file?file.split('?')[0].split('/').pop():'AstroIsland';return{framework:'astro',component:(base||'AstroIsland').replace(/\\.[^.]+$/,''),file:file,line:null,column:null};}function detect(el){var tag=(el.tagName||'element').toLowerCase();var info=findAstro(el)||findReact(el)||findVue(el)||findSvelte(el)||{framework:'html',component:tag,file:null,line:null,column:null};return{framework:info.framework,component:info.component,file:info.file,line:info.line,column:info.column,tagName:tag,pageUrl:window.location.href,pageTitle:document.title||null,htmlPreview:htmlPreview(el)};}function ensureOverlay(){if(overlay)return;overlay=document.createElement('div');overlay.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #3b82f6;background:rgba(59,130,246,0.1);display:none;';label=document.createElement('div');label.style.cssText='position:absolute;top:-22px;left:0;background:#3b82f6;color:#fff;font-size:11px;padding:2px 6px;border-radius:3px;font-family:system-ui,sans-serif;white-space:nowrap;';overlay.appendChild(label);document.body.appendChild(overlay);}function onOver(e){if(!active)return;var el=e.target;if(!el||el===overlay||(overlay&&overlay.contains(el)))return;ensureOverlay();var r=el.getBoundingClientRect();overlay.style.display='block';overlay.style.top=r.top+'px';overlay.style.left=r.left+'px';overlay.style.width=r.width+'px';overlay.style.height=r.height+'px';label.textContent=detect(el).component;}function onClick(e){if(!active)return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();var el=e.target;setActive(false);if(!el||el===overlay)return;try{var msg={source:SOURCE,type:'component-detected',version:2,payload:detect(el)};if(NONCE)msg.nonce=NONCE;window.parent.postMessage(msg,TARGET_ORIGIN);}catch(_){}}function setActive(next){if(active===next)return;active=!!next;if(active){ensureOverlay();document.body.style.cursor='crosshair';document.addEventListener('mouseover',onOver,true);document.addEventListener('click',onClick,true);}else{document.removeEventListener('mouseover',onOver,true);document.removeEventListener('click',onClick,true);document.body.style.cursor='';if(overlay&&overlay.parentNode)overlay.parentNode.removeChild(overlay);overlay=null;label=null;}}window.addEventListener('message',function(ev){if(!ev.data||ev.data.source!==SOURCE)return;if(NONCE&&ev.data.nonce!==NONCE)return;if(ev.data.type==='toggle-inspect')setActive(ev.data.payload&&ev.data.payload.active);});})();`;
 }
 
 /**
- * Subscribes to `click-to-component` postMessage events from a preview iframe/webview
+ * Subscribes to `click-to-component` postMessage events from a trusted preview iframe/webview
  * and attaches `{ component, file, line, htmlPreview }` straight into the active thread composer.
  */
 export function useClickToComponentBridge({
   enabled,
   threadRef,
   fallbackPageUrl,
+  expectedSource,
+  getExpectedSource,
+  expectedOrigin,
+  expectedNonce,
   onDetected,
 }: {
   readonly enabled: boolean;
   readonly threadRef: ScopedThreadRef;
   readonly fallbackPageUrl: string;
+  readonly expectedSource?: MessageEventSource | null;
+  readonly getExpectedSource?: () => MessageEventSource | null;
+  readonly expectedOrigin?: string | null;
+  readonly expectedNonce?: string | null;
   readonly onDetected?: (
     payload: ClickToComponentPayload,
     annotation: PreviewAnnotationPayload,
   ) => void;
 }) {
   const addPreviewAnnotation = useComposerDraftStore((store) => store.addPreviewAnnotation);
+  // The preview frame's source and origin are the trust boundary; a nonce is enforced only when the caller
+  // also injected one into the preview, since a page that never received it could not send it.
+  const activeNonce = expectedNonce ?? null;
 
   const handleMessage = useEffectEvent((event: MessageEvent) => {
+    const resolvedOrigin =
+      expectedOrigin !== undefined ? expectedOrigin : resolveExpectedPreviewOrigin(fallbackPageUrl);
+    if (
+      !isTrustedClickToComponentMessageEvent(event, {
+        expectedSource,
+        getExpectedSource,
+        expectedOrigin: resolvedOrigin,
+        expectedNonce: activeNonce,
+      })
+    ) {
+      return;
+    }
     const payload = parseClickToComponentMessage(event.data);
     if (!payload) return;
     const annotation = clickToComponentToPreviewAnnotation(payload, {
@@ -264,4 +359,6 @@ export function useClickToComponentBridge({
       window.removeEventListener("message", listener);
     };
   }, [enabled]);
+
+  return { nonce: activeNonce } as const;
 }

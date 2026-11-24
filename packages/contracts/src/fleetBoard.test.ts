@@ -54,10 +54,35 @@ describe("fleetBoard contracts", () => {
       });
     });
 
-    it("rejects non-http URLs and missing tokens", () => {
+    it("rejects non-http URLs, remote plain HTTP URLs, URL userinfo, and missing tokens", () => {
       expect(parseFleetBoardJoinCommand("board join javascript:alert(1) tok")).toBeNull();
+      expect(parseFleetBoardJoinCommand("board join http://fleet.example.com tok")).toBeNull();
+      expect(
+        parseFleetBoardJoinCommand("http://fleet.example.com/join?token=tok_insecure"),
+      ).toBeNull();
+      expect(
+        parseFleetBoardJoinCommand("board join https://user:pass@fleet.example.com tok"),
+      ).toBeNull();
+      expect(
+        parseFleetBoardJoinCommand("https://user:pass@fleet.example.com/join?token=tok_creds"),
+      ).toBeNull();
       expect(parseFleetBoardJoinCommand("board join https://fleet.example.com")).toBeNull();
       expect(parseFleetBoardJoinCommand("   ")).toBeNull();
+    });
+
+    it("allows plain HTTP join inputs for loopback development hosts", () => {
+      expect(parseFleetBoardJoinCommand("board join http://localhost:4100 tok_local")).toEqual({
+        boardUrl: "http://localhost:4100",
+        token: "tok_local",
+      });
+      expect(parseFleetBoardJoinCommand("board join http://[::1]:4100 tok_v6")).toEqual({
+        boardUrl: "http://[::1]:4100",
+        token: "tok_v6",
+      });
+      expect(parseFleetBoardJoinCommand("http://127.0.0.1:4100/join?token=tok_loopback")).toEqual({
+        boardUrl: "http://127.0.0.1:4100",
+        token: "tok_loopback",
+      });
     });
   });
 
@@ -67,6 +92,23 @@ describe("fleetBoard contracts", () => {
         "https://fleet.example.com/api",
       );
       expect(normalizeFleetBoardUrl("ftp://fleet.example.com")).toBeNull();
+    });
+
+    it("rejects plain http URLs except loopback hosts", () => {
+      expect(normalizeFleetBoardUrl("http://fleet.example.com")).toBeNull();
+      expect(normalizeFleetBoardUrl("http://10.0.0.15:4100/fleet")).toBeNull();
+      expect(normalizeFleetBoardUrl("http://127.0.0.1:4100/fleet/")).toBe(
+        "http://127.0.0.1:4100/fleet",
+      );
+      expect(normalizeFleetBoardUrl("http://localhost:4100/")).toBe("http://localhost:4100");
+      expect(normalizeFleetBoardUrl("http://[::1]:4100/")).toBe("http://[::1]:4100");
+    });
+
+    it("rejects URLs containing username or password userinfo", () => {
+      expect(normalizeFleetBoardUrl("https://alice:secret@fleet.example.com")).toBeNull();
+      expect(normalizeFleetBoardUrl("https://alice@fleet.example.com")).toBeNull();
+      expect(normalizeFleetBoardUrl("https://:secret@fleet.example.com")).toBeNull();
+      expect(normalizeFleetBoardUrl("http://alice:secret@127.0.0.1:4100")).toBeNull();
     });
 
     it("formats actor via human provenance", () => {

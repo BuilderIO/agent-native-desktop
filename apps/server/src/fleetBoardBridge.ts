@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import {
   DEFAULT_FLEET_BOARD_PREFERENCES,
   FLEET_BOARD_MAX_ACTIVITY_FILES,
@@ -27,6 +28,8 @@ import {
   parseFleetBoardJoinCommand,
   planFleetBoardSteerDelivery,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "node:crypto";
+import { lock as lockFile } from "proper-lockfile";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
@@ -37,6 +40,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -48,15 +52,26 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ServerConfig from "./config.ts";
 
 const FLEET_BOARD_CONFIG_FILENAME = "fleet-board.json";
+const FLEET_BOARD_BINDINGS_FILENAME = "fleet-board-bindings.json";
+const MAX_BOARD_THREAD_BINDINGS = 500;
+const MAX_BINDING_BOARDS = 20;
 const FLEET_BOARD_TOKEN_SECRET_NAME = "fleet-board-token";
 const FLEET_BOARD_REQUEST_TIMEOUT = Duration.seconds(10);
 const FLEET_BOARD_ACTIONS_PREFIX = "/_agent-native/actions";
 const FLEET_BOARD_ACTION_HEARTBEAT = "heartbeat-board-actor";
+const INVALID_STORED_BOARD_URL_MESSAGE =
+  "Stored Fleet Board URL is invalid. Reconnect with an HTTPS URL (or loopback HTTP for development) without URL credentials.";
 const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
 const FLEET_BOARD_ACTION_ACK_MENTIONS = "ack-mentions";
 const MAX_SEEN_EVENT_IDS = 1_000;
+const MAX_PENDING_STEERS = 200;
+const PAIRED_TOKEN_PREFIX = "fleet-board-token/v2\n";
 const MAX_SUMMARY_CHARS = 500;
 const DEFAULT_LEASE_TTL_SECONDS = 300;
+const ACTIVITY_KINDS_GATED_BY_SHARE_PR_ACTIVITY = new Set<FleetBoardActivityKind>([
+  "pr_opened",
+  "milestone",
+]);
 
 const UNAUTHORIZED_ACTION_ERROR_CODES = new Set([
   "unauthorized",
@@ -69,15 +84,22 @@ const UNAUTHORIZED_ACTION_ERROR_CODES = new Set([
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-const decodeConfigJson = Schema.decodeUnknownEffect(
-  fromJsonStringPretty(FleetBoardConnectionConfig),
+const configJsonCodec = fromJsonStringPretty(Schema.toCodecJson(FleetBoardConnectionConfig));
+const decodeConfigJson = Schema.decodeUnknownEffect(configJsonCodec);
+const bindingsJsonCodec = Schema.fromJsonString(
+  Schema.Struct({
+    boards: Schema.Record(
+      Schema.String,
+      Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+    ),
+  }),
 );
-const encodeConfigJson = Schema.encodeUnknownEffect(
-  fromJsonStringPretty(FleetBoardConnectionConfig),
-);
-const encodeHeartbeat = Schema.encodeSync(FleetBoardPresenceHeartbeat);
-const encodeActivity = Schema.encodeSync(FleetBoardAgentActivity);
-const encodeLease = Schema.encodeSync(FleetBoardLease);
+const decodeBindingsJson = Schema.decodeUnknownEffect(bindingsJsonCodec);
+const encodeBindingsJson = Schema.encodeUnknownEffect(bindingsJsonCodec);
+const encodeConfigJson = Schema.encodeUnknownEffect(configJsonCodec);
+const encodeHeartbeat = Schema.encodeSync(Schema.toCodecJson(FleetBoardPresenceHeartbeat));
+const encodeActivity = Schema.encodeSync(Schema.toCodecJson(FleetBoardAgentActivity));
+const encodeLease = Schema.encodeSync(Schema.toCodecJson(FleetBoardLease));
 
 /**
  * Resolves an `apps/fleet` `/_agent-native/actions/<action>` URL while preserving
@@ -146,13 +168,25 @@ export interface FleetBoardSteerDeliveryOutcome {
   readonly killsSession: false;
 }
 
+export interface FleetBoardSteerResolutionContext {
+  readonly actorName?: string | null;
+  readonly boardUrl?: string | null;
+}
+
+/** Stable 128-bit scope for one board, for durable ids that must not collide across boards. */
+export function fleetBoardScope(boardUrl: string): string {
+  return NodeCrypto.createHash("sha256").update(boardUrl).digest("base64url").slice(0, 22);
+}
+
 export interface FleetBoardSteerConsumer {
   readonly resolveSession: (
     event: FleetBoardMentionEvent,
+    context?: FleetBoardSteerResolutionContext,
   ) => Effect.Effect<FleetBoardActiveLocalSession | null, FleetBoardError>;
   readonly deliverSteer: (
     session: FleetBoardActiveLocalSession,
     steer: FleetBoardQueuedSteer,
+    context?: FleetBoardSteerResolutionContext,
   ) => Effect.Effect<FleetBoardSteerDeliveryOutcome, FleetBoardError>;
 }
 
@@ -210,12 +244,17 @@ export interface FleetBoardPollMentionsResult {
 
 interface BridgeRuntimeState {
   readonly config: FleetBoardConnectionConfig | null;
+  /** The token for `config`, held with it so a request never pairs one board's URL with another's token. */
+  readonly token: string | null;
   readonly lastHeartbeatAt: DateTime.Utc | null;
   readonly lastMentionPollAt: DateTime.Utc | null;
   readonly lastError: string | null;
   readonly steerQueue: ReadonlyArray<FleetBoardQueuedSteer>;
   readonly seenEventIds: ReadonlyArray<string>;
+  readonly deliveredEventIds: ReadonlyArray<string>;
   readonly acknowledgedEventIds: ReadonlyArray<string>;
+  /** [boardThreadId, localThreadId] pairs, oldest first, so the cap always evicts the oldest. */
+  readonly boardThreadBindings: ReadonlyArray<readonly [string, string]>;
   readonly totalReceived: number;
   readonly totalApplied: number;
   readonly totalQueued: number;
@@ -225,12 +264,15 @@ interface BridgeRuntimeState {
 
 const INITIAL_RUNTIME_STATE: BridgeRuntimeState = {
   config: null,
+  token: null,
   lastHeartbeatAt: null,
   lastMentionPollAt: null,
   lastError: null,
   steerQueue: [],
   seenEventIds: [],
+  deliveredEventIds: [],
   acknowledgedEventIds: [],
+  boardThreadBindings: [],
   totalReceived: 0,
   totalApplied: 0,
   totalQueued: 0,
@@ -405,6 +447,28 @@ function validateActionPayload(
   return Effect.succeed(record);
 }
 
+function stripBoardUrlUserinfo(boardUrl: string): string {
+  try {
+    const parsed = new URL(boardUrl);
+    if (parsed.username.length === 0 && parsed.password.length === 0) {
+      return boardUrl;
+    }
+    parsed.username = "";
+    parsed.password = "";
+    return parsed.toString().replace(/\/+$/, "");
+  } catch {
+    return boardUrl;
+  }
+}
+
+/** One connection is one board and one actor; queue and ack state never cross either. */
+function isSameConnection(
+  a: { readonly boardUrl: string; readonly actorName: string } | null | undefined,
+  b: { readonly boardUrl: string; readonly actorName: string } | null | undefined,
+): boolean {
+  return a != null && b != null && a.boardUrl === b.boardUrl && a.actorName === b.actorName;
+}
+
 function toStatus(state: BridgeRuntimeState, hasToken: boolean): FleetBoardConnectionStatus {
   const cfg = state.config;
   if (!cfg || !hasToken) {
@@ -427,7 +491,7 @@ function toStatus(state: BridgeRuntimeState, hasToken: boolean): FleetBoardConne
   }
   return {
     state: state.lastError !== null ? "error" : "connected",
-    boardUrl: cfg.boardUrl,
+    boardUrl: stripBoardUrlUserinfo(cfg.boardUrl),
     humanName: cfg.humanName,
     actorName: cfg.actorName,
     provenance: formatFleetBoardProvenance(cfg.actorName, cfg.humanName),
@@ -494,6 +558,10 @@ export class FleetBoardBridge extends Context.Service<
     readonly drainSteerQueueToConsumer: (
       consumer: FleetBoardSteerConsumer,
     ) => Effect.Effect<FleetBoardSteerDrainResult>;
+    readonly resolveBoundLocalThreadId: (
+      boardThreadId: string,
+      boardUrl?: string | null,
+    ) => Effect.Effect<string | null>;
   }
 >()("t3/fleetBoardBridge") {}
 
@@ -507,10 +575,103 @@ const make = Effect.gen(function* () {
   const defaultUsername = (yield* HostProcess.Username)?.trim() || "engineer";
 
   const configPath = path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME);
+  const bindingsPath = path.join(serverConfig.stateDir, FLEET_BOARD_BINDINGS_FILENAME);
+
+  // Board-thread bindings survive restarts and board switches, kept per board in one file.
+  const bindingsLock = yield* Semaphore.make(1);
+  // Only a missing file reads as empty; an unreadable one fails, so a save never rewrites the
+  // file from nothing and drops other boards' bindings.
+  const readBindingsFile = Effect.fn("FleetBoardBridge.readBindingsFile")(function* () {
+    const empty: {
+      readonly boards: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>;
+    } = {
+      boards: {},
+    };
+    const exists = yield* fileSystem.exists(bindingsPath);
+    if (!exists) return empty;
+    const raw = yield* fileSystem.readFileString(bindingsPath);
+    return yield* decodeBindingsJson(raw);
+  });
+  // A binding points at one actor's local thread, so each board and actor keeps its own list.
+  const bindingsKey = (config: { readonly boardUrl: string; readonly actorName: string }) =>
+    `${config.boardUrl}\n${config.actorName}`;
+  const loadBindings = Effect.fn("FleetBoardBridge.loadBindings")(function* (config: {
+    readonly boardUrl: string;
+    readonly actorName: string;
+  }) {
+    // For routing, an unreadable file means no bindings rather than no routing at all.
+    const boards = yield* readBindingsFile().pipe(
+      Effect.map((file) => file.boards),
+      Effect.orElseSucceed(
+        (): Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> => ({}),
+      ),
+    );
+    return boards[bindingsKey(config)] ?? [];
+  });
+  // Writes the current runtime bindings, not a caller's snapshot, so interleaved publishes keep the newest.
+  // The file lock also orders writes from another process sharing this state directory.
+  const persistBindings = Effect.fn("FleetBoardBridge.persistBindings")(
+    function* () {
+      const state = yield* Ref.get(runtimeRef);
+      const { boards } = yield* readBindingsFile();
+      const next: Record<string, ReadonlyArray<readonly [string, string]>> = { ...boards };
+      if (state.config !== null) {
+        const key = bindingsKey(state.config);
+        // Keep bindings another process saved for this board and actor since this one loaded.
+        const ours = new Set(state.boardThreadBindings.map(([boardThreadId]) => boardThreadId));
+        const theirs = (next[key] ?? []).filter(([boardThreadId]) => !ours.has(boardThreadId));
+        delete next[key];
+        next[key] = [...theirs, ...state.boardThreadBindings].slice(-MAX_BOARD_THREAD_BINDINGS);
+      }
+      const kept = Object.fromEntries(Object.entries(next).slice(-MAX_BINDING_BOARDS));
+      const encoded = yield* encodeBindingsJson({ boards: kept });
+      yield* writeFileStringAtomically({ filePath: bindingsPath, contents: `${encoded}\n` }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+    },
+    (task) => bindingsLock.withPermit(withFileLock(FLEET_BOARD_BINDINGS_FILENAME, task)),
+  );
   const runtimeRef = yield* Ref.make<BridgeRuntimeState>(INITIAL_RUNTIME_STATE);
   const drainSemaphore = yield* Semaphore.make(1);
+  // A poll reads one board's mentions and acks them on that board, so a board switch waits for it.
+  const connectionLock = yield* Semaphore.make(1);
+  const loadLock = yield* Semaphore.make(1);
+  // The CLI joins and leaves from its own process, so storage reads and writes also take a lock
+  // file both processes honour; the semaphore only orders this process's own fibers.
+  const storageLock = <A, E, R>(task: Effect.Effect<A, E, R>) =>
+    loadLock.withPermit(withFileLock(FLEET_BOARD_CONFIG_FILENAME, task));
+  const withFileLock = <A, E, R>(fileName: string, task: Effect.Effect<A, E, R>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* fileSystem
+          .makeDirectory(serverConfig.stateDir, { recursive: true })
+          .pipe(Effect.ignore);
+        yield* Effect.acquireRelease(
+          Effect.tryPromise({
+            try: () =>
+              lockFile(path.join(serverConfig.stateDir, fileName), {
+                realpath: false,
+                stale: 30_000,
+                update: 5_000,
+                retries: { retries: 100, factor: 1, minTimeout: 50, maxTimeout: 50 },
+              }),
+            catch: (cause) =>
+              new FleetBoardError({
+                reason: "storage",
+                message: "Could not lock the Fleet Board connection. Try again.",
+                cause,
+              }),
+          }),
+          (release) => Effect.promise(() => release()).pipe(Effect.ignore),
+        );
+        return yield* task;
+      }),
+    );
 
-  const readToken = Effect.fn("FleetBoardBridge.readToken")(function* () {
+  // The stored token names the board it belongs to. The CLI joins from another process and writes
+  // the token before the config, so a reader pairs them only when they agree.
+  const readToken = Effect.fn("FleetBoardBridge.readToken")(function* (boardUrl: string | null) {
     const raw = yield* secretStore.get(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
       Effect.mapError(
         (cause) =>
@@ -521,13 +682,23 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
-    if (Option.isNone(raw)) return null;
-    const token = textDecoder.decode(raw.value).trim();
-    return token.length > 0 ? token : null;
+    if (Option.isNone(raw) || boardUrl === null) return null;
+    const stored = textDecoder.decode(raw.value);
+    if (!stored.startsWith(PAIRED_TOKEN_PREFIX)) {
+      // A token saved before pairing existed: the only board on disk is its board.
+      const legacy = stored.trim();
+      return legacy.length > 0 ? legacy : null;
+    }
+    const [storedBoardUrl = "", token = ""] = stored.slice(PAIRED_TOKEN_PREFIX.length).split("\n");
+    return storedBoardUrl === boardUrl && token.trim().length > 0 ? token.trim() : null;
   });
 
-  const writeToken = Effect.fn("FleetBoardBridge.writeToken")(function* (token: string) {
-    yield* secretStore.set(FLEET_BOARD_TOKEN_SECRET_NAME, textEncoder.encode(token)).pipe(
+  const writeToken = Effect.fn("FleetBoardBridge.writeToken")(function* (
+    token: string,
+    boardUrl: string,
+  ) {
+    const paired = `${PAIRED_TOKEN_PREFIX}${boardUrl}\n${token}`;
+    yield* secretStore.set(FLEET_BOARD_TOKEN_SECRET_NAME, textEncoder.encode(paired)).pipe(
       Effect.mapError(
         (cause) =>
           new FleetBoardError({
@@ -538,6 +709,56 @@ const make = Effect.gen(function* () {
       ),
     );
   });
+
+  // A token saved before pairing is re-saved with the board on disk the first time it is read,
+  // so the unverified window closes after one read.
+  const pairLegacyToken = Effect.fn("FleetBoardBridge.pairLegacyToken")(function* (
+    boardUrl: string,
+  ) {
+    const raw = yield* secretStore
+      .get(FLEET_BOARD_TOKEN_SECRET_NAME)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(raw)) return;
+    const stored = textDecoder.decode(raw.value);
+    if (stored.startsWith(PAIRED_TOKEN_PREFIX) || stored.trim().length === 0) return;
+    // Re-read just before writing so a token the CLI paired meanwhile is never overwritten.
+    const latest = yield* secretStore
+      .get(FLEET_BOARD_TOKEN_SECRET_NAME)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(latest) || textDecoder.decode(latest.value) !== stored) return;
+    yield* writeToken(stored.trim(), boardUrl).pipe(Effect.ignore);
+  });
+
+  // Fails on a store error rather than reading as "no token", so nothing is overwritten blind.
+  const readRawToken = () =>
+    secretStore.get(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
+      Effect.mapError(
+        (cause) =>
+          new FleetBoardError({
+            reason: "storage",
+            message: "Could not read the stored Fleet Board token.",
+            cause,
+          }),
+      ),
+    );
+
+  // What another process could change: the stored board and the raw stored token. Mutations
+  // commit only if this is unchanged since they started (compare-before-write across processes).
+  const storageFingerprint = Effect.fn("FleetBoardBridge.storageFingerprint")(function* () {
+    // The whole stored config, not just its board, so a same-board rejoin with new identity or
+    // preferences also counts as a change.
+    const configText = yield* fileSystem
+      .readFileString(configPath)
+      .pipe(Effect.orElseSucceed(() => ""));
+    const raw = yield* readRawToken();
+    return `${configText.length}:${configText}${Option.isSome(raw) ? textDecoder.decode(raw.value) : ""}`;
+  });
+  const changedElsewhere = () =>
+    new FleetBoardError({
+      reason: "not_connected",
+      message:
+        "The Fleet Board connection changed in another process. Check the status and try again.",
+    });
 
   const removeToken = Effect.fn("FleetBoardBridge.removeToken")(function* () {
     yield* secretStore.remove(FLEET_BOARD_TOKEN_SECRET_NAME).pipe(
@@ -623,27 +844,87 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Disk config and token are read together, never between a connect's two writes.
   const ensureLoaded = Effect.fn("FleetBoardBridge.ensureLoaded")(function* () {
     const current = yield* Ref.get(runtimeRef);
     if (current.config !== null) return current;
-    const diskConfig = yield* loadConfigFromDisk();
-    if (diskConfig === null) return current;
-    return yield* Ref.updateAndGet(runtimeRef, (prev) =>
-      prev.config === null ? { ...prev, config: diskConfig } : prev,
+    return yield* storageLock(
+      Effect.gen(function* () {
+        const latest = yield* Ref.get(runtimeRef);
+        if (latest.config !== null) return latest;
+        const diskConfig = yield* loadConfigFromDisk();
+        if (diskConfig === null) return latest;
+        const bindings = yield* loadBindings(diskConfig);
+        const token = yield* readToken(diskConfig.boardUrl);
+        return yield* Ref.updateAndGet(runtimeRef, (prev) =>
+          prev.config === null
+            ? { ...prev, config: diskConfig, token, boardThreadBindings: bindings }
+            : prev,
+        );
+      }),
     );
   });
 
   const requireConnection = Effect.fn("FleetBoardBridge.requireConnection")(function* () {
-    const state = yield* ensureLoaded();
-    const token = yield* readToken();
+    // Stored config and token are the source of truth: the CLI joins and leaves from another
+    // process. Both are read together under the load lock, so a request never mixes two boards.
+    const state = yield* syncFromStorage();
+    const token = state.token;
     if (state.config === null || token === null) {
       return yield* new FleetBoardError({
         reason: "not_connected",
         message:
-          "Not connected to a Fleet Board. Run `t3 board join <url> <token>` or connect in Settings.",
+          "Not connected to a Fleet Board. Run `t3 board join <url>` or connect in Settings.",
       });
     }
-    return { config: state.config, token } as const;
+    return yield* connectionFrom(state.config, token);
+  });
+
+  // Stored config and token are the source of truth: the CLI joins and leaves from another
+  // process. Both are read together under the load lock, so a reader never mixes two boards.
+  const readStorageIntoRuntime = Effect.fn("FleetBoardBridge.readStorageIntoRuntime")(function* () {
+    const diskConfig = yield* loadConfigFromDisk();
+    if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
+    const storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
+    const current = yield* Ref.get(runtimeRef);
+    // Joining another board, rejoining as another actor, or leaving all start the runtime over.
+    const switched =
+      current.config?.boardUrl !== diskConfig?.boardUrl ||
+      current.config?.actorName !== diskConfig?.actorName;
+    const bindings = switched && diskConfig !== null ? yield* loadBindings(diskConfig) : null;
+    return yield* Ref.updateAndGet(runtimeRef, (prev) =>
+      switched
+        ? {
+            ...INITIAL_RUNTIME_STATE,
+            config: diskConfig,
+            token: storedToken,
+            boardThreadBindings: bindings ?? [],
+          }
+        : { ...prev, config: diskConfig, token: storedToken },
+    );
+  });
+  const syncFromStorage = Effect.fn("FleetBoardBridge.syncFromStorage")(function* () {
+    return yield* storageLock(readStorageIntoRuntime());
+  });
+
+  const connectionFrom = Effect.fn("FleetBoardBridge.connectionFrom")(function* (
+    config: FleetBoardConnectionConfig,
+    token: string,
+  ) {
+    const normalizedBoardUrl = normalizeFleetBoardUrl(config.boardUrl);
+    if (normalizedBoardUrl === null) {
+      return yield* new FleetBoardError({
+        reason: "invalid_board_url",
+        message: INVALID_STORED_BOARD_URL_MESSAGE,
+      });
+    }
+    return {
+      config:
+        normalizedBoardUrl === config.boardUrl
+          ? config
+          : { ...config, boardUrl: normalizedBoardUrl },
+      token,
+    } as const;
   });
 
   const mapHttpError = (operation: string, cause: unknown): FleetBoardError => {
@@ -674,25 +955,11 @@ const make = Effect.gen(function* () {
     });
   };
 
-  const postAction = Effect.fn("FleetBoardBridge.postAction")(function* (
-    boardUrl: string,
-    token: string,
-    actionName: string,
-    body: unknown,
+  const parseValidatedJsonResponse = Effect.fnUntraced(function* (
+    response: HttpClientResponse.HttpClientResponse,
     operation: string,
     options?: { readonly allowArray?: boolean },
   ) {
-    const url = resolveFleetBoardActionUrl(boardUrl, actionName);
-    const request = HttpClientRequest.post(url).pipe(
-      HttpClientRequest.bearerToken(token),
-      HttpClientRequest.setHeader("Accept", "application/json"),
-      HttpClientRequest.bodyJsonUnsafe(body),
-      HttpClientRequest.setHeader("Content-Type", "application/json"),
-    );
-    const response = yield* httpClient.execute(request).pipe(
-      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
-      Effect.mapError((cause) => mapHttpError(operation, cause)),
-    );
     const contentType = response.headers["content-type"]?.toLowerCase() ?? "";
     if (contentType.length > 0 && !contentType.includes("json")) {
       return yield* new FleetBoardError({
@@ -713,6 +980,39 @@ const make = Effect.gen(function* () {
     return yield* validateActionPayload(parsed, operation, options);
   });
 
+  // The timeout covers the body as well as the headers, so a stalled peer can't hold connectionLock.
+  const sendWithTimeout = <A>(
+    request: HttpClientRequest.HttpClientRequest,
+    operation: string,
+    read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, FleetBoardError>,
+  ) =>
+    httpClient.execute(request).pipe(
+      Effect.mapError((cause) => mapHttpError(operation, cause)),
+      Effect.flatMap(read),
+      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
+      Effect.catchTags({ TimeoutError: (cause) => Effect.fail(mapHttpError(operation, cause)) }),
+    );
+
+  const postAction = Effect.fn("FleetBoardBridge.postAction")(function* (
+    boardUrl: string,
+    token: string,
+    actionName: string,
+    body: unknown,
+    operation: string,
+    options?: { readonly allowArray?: boolean },
+  ) {
+    const url = resolveFleetBoardActionUrl(boardUrl, actionName);
+    const request = HttpClientRequest.post(url).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.setHeader("Accept", "application/json"),
+      HttpClientRequest.bodyJsonUnsafe(body),
+      HttpClientRequest.setHeader("Content-Type", "application/json"),
+    );
+    return yield* sendWithTimeout(request, operation, (response) =>
+      parseValidatedJsonResponse(response, operation, options),
+    );
+  });
+
   const postJson = Effect.fn("FleetBoardBridge.postJson")(function* (
     boardUrl: string,
     token: string,
@@ -727,11 +1027,9 @@ const make = Effect.gen(function* () {
       HttpClientRequest.bodyJsonUnsafe(body),
       HttpClientRequest.setHeader("Content-Type", "application/json"),
     );
-    const response = yield* httpClient.execute(request).pipe(
-      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
-      Effect.mapError((cause) => mapHttpError(operation, cause)),
+    return yield* sendWithTimeout(request, operation, (response) =>
+      parseValidatedJsonResponse(response, operation),
     );
-    return yield* response.json.pipe(Effect.orElseSucceed(() => null));
   });
 
   const sendHeartbeatWith = Effect.fn("FleetBoardBridge.sendHeartbeatWith")(function* (
@@ -781,10 +1079,14 @@ const make = Effect.gen(function* () {
     return heartbeat;
   });
 
+  // Status reflects the stored connection, including joins and leaves the CLI made elsewhere.
   const getStatus = Effect.fn("FleetBoardBridge.getStatus")(function* () {
-    const state = yield* ensureLoaded();
-    const token = yield* readToken();
-    return toStatus(state, token !== null);
+    const state = yield* syncFromStorage();
+    const status = toStatus(state, state.token !== null);
+    if (state.config !== null && normalizeFleetBoardUrl(state.config.boardUrl) === null) {
+      return { ...status, state: "error", lastError: INVALID_STORED_BOARD_URL_MESSAGE } as const;
+    }
+    return status;
   });
 
   const getTelemetry = Ref.get(runtimeRef).pipe(Effect.map(toTelemetry));
@@ -810,7 +1112,8 @@ const make = Effect.gen(function* () {
     if (boardUrl === null) {
       return yield* new FleetBoardError({
         reason: "invalid_board_url",
-        message: "Enter a valid HTTP or HTTPS Fleet Board URL.",
+        message:
+          "Enter a valid HTTPS Fleet Board URL (plain HTTP is allowed only for loopback development URLs, and URL credentials are not allowed).",
       });
     }
 
@@ -848,72 +1151,148 @@ const make = Effect.gen(function* () {
       connectedAt: now,
     };
 
+    const before = yield* storageLock(storageFingerprint());
     // Probe and validate the mounted heartbeat action before persisting credentials or reporting connected.
     yield* sendHeartbeatWith(nextConfig, token, { status: "idle" });
-    yield* writeToken(token);
-    yield* saveConfigToDisk(nextConfig);
-
-    const updated = yield* Ref.updateAndGet(runtimeRef, (prev) => ({
-      ...prev,
-      config: nextConfig,
-      lastHeartbeatAt: now,
-      lastError: null,
-    }));
+    const updated = yield* storageLock(
+      Effect.gen(function* () {
+        // A leave or join the CLI finished during the probe wins over this older join.
+        if ((yield* storageFingerprint()) !== before) return yield* changedElsewhere();
+        // Event ids, pending steers and bindings belong to one board and actor, judged from what
+        // is stored now rather than from a runtime read before the probe.
+        const current = yield* readStorageIntoRuntime();
+        const sameBoard =
+          current.config?.boardUrl === boardUrl && current.config?.actorName === actorName;
+        const savedBindings = sameBoard ? null : yield* loadBindings(nextConfig);
+        // Preferences the caller left out come from what is stored now, not the pre-probe read.
+        const storedPreferences = current.config?.preferences ?? DEFAULT_FLEET_BOARD_PREFERENCES;
+        const savedConfig: FleetBoardConnectionConfig = {
+          ...nextConfig,
+          preferences: {
+            shareActiveWorktreePaths:
+              input.preferences?.shareActiveWorktreePaths ??
+              storedPreferences.shareActiveWorktreePaths,
+            sharePullRequestActivity:
+              input.preferences?.sharePullRequestActivity ??
+              storedPreferences.sharePullRequestActivity,
+          },
+        };
+        // If the config can't be saved, put the previous token back so the old connection survives.
+        const previousToken = yield* readRawToken();
+        yield* writeToken(token, boardUrl);
+        yield* saveConfigToDisk(savedConfig).pipe(
+          Effect.tapError(() =>
+            Option.isSome(previousToken)
+              ? secretStore
+                  .set(FLEET_BOARD_TOKEN_SECRET_NAME, previousToken.value)
+                  .pipe(Effect.ignore)
+              : removeToken().pipe(Effect.ignore),
+          ),
+        );
+        return yield* Ref.updateAndGet(runtimeRef, (prev) => ({
+          ...(sameBoard
+            ? prev
+            : { ...INITIAL_RUNTIME_STATE, boardThreadBindings: savedBindings ?? [] }),
+          config: savedConfig,
+          token,
+          lastHeartbeatAt: now,
+          lastError: null,
+        }));
+      }),
+    );
 
     return toStatus(updated, true);
-  });
+  }, connectionLock.withPermit);
 
   const disconnect = Effect.fn("FleetBoardBridge.disconnect")(function* () {
-    const state = yield* ensureLoaded();
-    const token = yield* readToken();
+    // Announce offline on the board that is actually stored now, which the CLI may have changed.
+    const { state, beforeDisconnect } = yield* storageLock(
+      Effect.all({ state: readStorageIntoRuntime(), beforeDisconnect: storageFingerprint() }),
+    );
+    const token = state.token;
     const wasConnected = state.config !== null || token !== null;
 
     if (state.config !== null && token !== null) {
-      // Best-effort offline announcement; never blocks disconnecting locally.
-      yield* sendHeartbeatWith(state.config, token, { status: "offline" }).pipe(
-        Effect.catch(() => Effect.void),
+      // Best-effort offline announcement, only to a URL normal requests would accept.
+      const connection = yield* connectionFrom(state.config, token).pipe(
+        Effect.orElseSucceed(() => null),
       );
+      if (connection !== null) {
+        yield* sendHeartbeatWith(connection.config, connection.token, { status: "offline" }).pipe(
+          Effect.catch(() => Effect.void),
+        );
+      }
     }
 
-    yield* removeToken();
-    const exists = yield* fileSystem.exists(configPath).pipe(Effect.orElseSucceed(() => false));
-    if (exists) {
-      yield* fileSystem.remove(configPath).pipe(
-        Effect.mapError(
-          (cause) =>
-            new FleetBoardError({
-              reason: "storage",
-              message: "Could not remove the Fleet Board configuration file.",
-              cause,
-            }),
-        ),
-      );
-    }
-
-    yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
+    const cleared = yield* storageLock(
+      Effect.gen(function* () {
+        // A join the CLI made during the offline heartbeat is left in place.
+        if ((yield* storageFingerprint()) !== beforeDisconnect) return false;
+        // Config first: if its removal fails, the token is still there for it.
+        const savedConfigText = yield* fileSystem
+          .readFileString(configPath)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (savedConfigText !== null) {
+          yield* fileSystem.remove(configPath).pipe(
+            Effect.mapError(
+              (cause) =>
+                new FleetBoardError({
+                  reason: "storage",
+                  message: "Could not remove the Fleet Board configuration file.",
+                  cause,
+                }),
+            ),
+          );
+        }
+        // A failed token removal puts the config back, so disconnect is all or nothing.
+        yield* removeToken().pipe(
+          Effect.tapError(() =>
+            savedConfigText === null
+              ? Effect.void
+              : writeFileStringAtomically({ filePath: configPath, contents: savedConfigText }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                  Effect.ignore,
+                ),
+          ),
+        );
+        yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
+        return true;
+      }),
+    );
+    if (!cleared) return yield* changedElsewhere();
     return { disconnected: wasConnected } satisfies FleetBoardDisconnectResult;
-  });
+  }, connectionLock.withPermit);
 
   const updatePreferences = Effect.fn("FleetBoardBridge.updatePreferences")(function* (
     patch: FleetBoardPreferencesPatch,
   ) {
     const { config } = yield* requireConnection();
-    const nextConfig: FleetBoardConnectionConfig = {
-      ...config,
-      preferences: {
-        shareActiveWorktreePaths:
-          patch.shareActiveWorktreePaths ?? config.preferences.shareActiveWorktreePaths,
-        sharePullRequestActivity:
-          patch.sharePullRequestActivity ?? config.preferences.sharePullRequestActivity,
-      },
-    };
-    yield* saveConfigToDisk(nextConfig);
-    const updated = yield* Ref.updateAndGet(runtimeRef, (prev) => ({
-      ...prev,
-      config: nextConfig,
-    }));
+    const updated = yield* storageLock(
+      Effect.gen(function* () {
+        // Apply the patch to the latest stored config, and never to a board joined meanwhile.
+        const stored = yield* loadConfigFromDisk();
+        if (
+          stored === null ||
+          stored.boardUrl !== config.boardUrl ||
+          stored.actorName !== config.actorName
+        )
+          return yield* changedElsewhere();
+        const nextConfig: FleetBoardConnectionConfig = {
+          ...stored,
+          preferences: {
+            shareActiveWorktreePaths:
+              patch.shareActiveWorktreePaths ?? stored.preferences.shareActiveWorktreePaths,
+            sharePullRequestActivity:
+              patch.sharePullRequestActivity ?? stored.preferences.sharePullRequestActivity,
+          },
+        };
+        yield* saveConfigToDisk(nextConfig);
+        return yield* Ref.updateAndGet(runtimeRef, (prev) => ({ ...prev, config: nextConfig }));
+      }),
+    );
     return toStatus(updated, true);
-  });
+  }, connectionLock.withPermit);
 
   const sendHeartbeat = Effect.fn("FleetBoardBridge.sendHeartbeat")(function* (
     input: FleetBoardHeartbeatInput = {},
@@ -982,9 +1361,8 @@ const make = Effect.gen(function* () {
       HttpClientRequest.bearerToken(token),
       HttpClientRequest.setHeader("Accept", "application/json"),
     );
-    yield* httpClient.execute(request).pipe(
-      Effect.timeout(FLEET_BOARD_REQUEST_TIMEOUT),
-      Effect.mapError((cause) => mapHttpError("lease release", cause)),
+    yield* sendWithTimeout(request, "lease release", (response) =>
+      response.status === 204 ? Effect.void : parseValidatedJsonResponse(response, "lease release"),
     );
     return { released: true } as const;
   });
@@ -995,6 +1373,7 @@ const make = Effect.gen(function* () {
     const { config, token } = yield* requireConnection();
     const now = yield* DateTime.now;
     const sharePaths = config.preferences.shareActiveWorktreePaths;
+    const sharePrAndMilestoneActivity = config.preferences.sharePullRequestActivity;
     const activity: FleetBoardAgentActivity = {
       kind: input.kind,
       summary: clampSummary(input.summary),
@@ -1008,11 +1387,38 @@ const make = Effect.gen(function* () {
       branch: input.branch ?? null,
       files: sharePaths ? sanitizePaths(input.files, FLEET_BOARD_MAX_ACTIVITY_FILES) : [],
       testResult: input.testResult ?? null,
-      pullRequest: input.pullRequest ?? null,
+      pullRequest: sharePrAndMilestoneActivity ? (input.pullRequest ?? null) : null,
       createdAt: now,
     };
 
-    if (input.kind === "pr_opened" && !config.preferences.sharePullRequestActivity) {
+    if (input.boardThreadId && input.localThreadId) {
+      const boardThreadId = input.boardThreadId.trim();
+      const localThreadId = input.localThreadId.trim();
+      if (boardThreadId.length > 0 && localThreadId.length > 0) {
+        const next = yield* Ref.updateAndGet(runtimeRef, (prev) => {
+          // A board or actor switch since this publish began means the binding belongs to the old one.
+          if (
+            prev.config?.boardUrl !== config.boardUrl ||
+            prev.config?.actorName !== config.actorName
+          )
+            return prev;
+          const rest = prev.boardThreadBindings.filter(([key]) => key !== boardThreadId);
+          return {
+            ...prev,
+            boardThreadBindings: [...rest, [boardThreadId, localThreadId] as const].slice(
+              -MAX_BOARD_THREAD_BINDINGS,
+            ),
+          };
+        });
+        if (
+          next.config?.boardUrl === config.boardUrl &&
+          next.config?.actorName === config.actorName
+        )
+          yield* persistBindings().pipe(Effect.ignore);
+      }
+    }
+
+    if (ACTIVITY_KINDS_GATED_BY_SHARE_PR_ACTIVITY.has(input.kind) && !sharePrAndMilestoneActivity) {
       return {
         published: false,
         skippedReason: "pr_activity_disabled",
@@ -1030,17 +1436,102 @@ const make = Effect.gen(function* () {
     return { published: true, activity } satisfies FleetBoardActivityPublishResult;
   });
 
-  const drainSteerQueueToConsumer = Effect.fn("FleetBoardBridge.drainSteerQueueToConsumer")(
-    function* (consumer: FleetBoardSteerConsumer) {
+  const acknowledgeDeliveredEventIds = Effect.fn("FleetBoardBridge.acknowledgeDeliveredEventIds")(
+    function* (
+      config: FleetBoardConnectionConfig,
+      token: string,
+      candidateIds: ReadonlyArray<string>,
+    ) {
+      const current = yield* Ref.get(runtimeRef);
+      const acked = new Set(current.acknowledgedEventIds);
+      const uniquePendingAckIds: Array<string> = [];
+      const seenCandidate = new Set<string>();
+      for (const id of candidateIds) {
+        if (!acked.has(id) && !seenCandidate.has(id)) {
+          seenCandidate.add(id);
+          uniquePendingAckIds.push(id);
+        }
+      }
+      if (uniquePendingAckIds.length === 0) {
+        return {
+          acknowledgedIds: [] as ReadonlyArray<string>,
+          ackError: null as FleetBoardAckErrorMetadata | null,
+        };
+      }
+
+      const ackIdsPayload = uniquePendingAckIds.map((id) =>
+        /^[1-9]\d*$/.test(id) ? Number(id) : id,
+      );
+      const ackOutcome = yield* postAction(
+        config.boardUrl,
+        token,
+        FLEET_BOARD_ACTION_ACK_MENTIONS,
+        { actor: config.actorName, ids: ackIdsPayload },
+        "mention ack",
+      ).pipe(
+        Effect.map(() => ({ ok: true as const })),
+        Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+      );
+
+      if (ackOutcome.ok) {
+        yield* Ref.update(runtimeRef, (prev) => {
+          // A board or actor switch during the request leaves the new connection's ack state untouched.
+          if (!isSameConnection(prev.config, config)) return prev;
+          const nextAcked = new Set(prev.acknowledgedEventIds);
+          for (const id of uniquePendingAckIds) {
+            nextAcked.add(id);
+          }
+          return {
+            ...prev,
+            acknowledgedEventIds: Array.from(nextAcked).slice(-MAX_SEEN_EVENT_IDS),
+            totalAcknowledged: prev.totalAcknowledged + uniquePendingAckIds.length,
+            lastError: null,
+          };
+        });
+        return {
+          acknowledgedIds: uniquePendingAckIds as ReadonlyArray<string>,
+          ackError: null as FleetBoardAckErrorMetadata | null,
+        };
+      }
+
+      // Never mark failed ack IDs as acknowledged so unacked deliveries are retried safely.
+      const ackError: FleetBoardAckErrorMetadata = {
+        reason: ackOutcome.error.reason,
+        message: ackOutcome.error.message,
+      };
+      yield* Ref.update(runtimeRef, (prev) =>
+        !isSameConnection(prev.config, config)
+          ? prev
+          : {
+              ...prev,
+              lastError: ackOutcome.error.message,
+              totalAckFailures: prev.totalAckFailures + 1,
+            },
+      );
+      return {
+        acknowledgedIds: [] as ReadonlyArray<string>,
+        ackError,
+      };
+    },
+  );
+
+  const drainSteerQueueToConsumerInternal = Effect.fn("FleetBoardBridge.drainSteerQueueToConsumer")(
+    function* (consumer: FleetBoardSteerConsumer, options: { readonly acknowledge: boolean }) {
       return yield* drainSemaphore.withPermit(
         Effect.gen(function* () {
-          const snapshot = (yield* Ref.get(runtimeRef)).steerQueue;
+          const current = yield* Ref.get(runtimeRef);
+          // While disconnected nothing is delivered; a leave also cleared the old board's queue.
+          const snapshot = current.config === null ? [] : current.steerQueue;
+          const resolutionContext: FleetBoardSteerResolutionContext = {
+            actorName: current.config?.actorName ?? null,
+            boardUrl: current.config?.boardUrl ?? null,
+          };
           const applied: Array<FleetBoardSteerDeliveryRecord> = [];
           const queued: Array<FleetBoardSteerDeliveryRecord> = [];
           const errors: Array<{ readonly eventId: string; readonly message: string }> = [];
 
           for (const steer of snapshot) {
-            const resolved = yield* consumer.resolveSession(steer.event).pipe(
+            const resolved = yield* consumer.resolveSession(steer.event, resolutionContext).pipe(
               Effect.map((session) => ({ ok: true as const, session })),
               Effect.catch((error) =>
                 Effect.succeed({ ok: false as const, message: error.message }),
@@ -1051,7 +1542,7 @@ const make = Effect.gen(function* () {
               continue;
             }
             if (resolved.session === null) {
-              // Keep in the bridge queue until a matching active local session is available.
+              // Keep in the bridge queue (and unacknowledged) until a matching local session is unambiguous.
               continue;
             }
 
@@ -1066,12 +1557,21 @@ const make = Effect.gen(function* () {
               queuedAt: steer.queuedAt,
             };
 
-            const delivery = yield* consumer.deliverSteer(resolved.session, plannedSteer).pipe(
-              Effect.map((result) => ({ ok: true as const, result })),
-              Effect.catch((error) =>
-                Effect.succeed({ ok: false as const, message: error.message }),
-              ),
+            // A CLI leave or switch since the drain began stops it before the next delivery.
+            const stillConnected = yield* storageLock(readStorageIntoRuntime()).pipe(
+              Effect.map((stored) => isSameConnection(stored.config, current.config)),
+              Effect.orElseSucceed(() => false),
             );
+            if (!stillConnected) break;
+
+            const delivery = yield* consumer
+              .deliverSteer(resolved.session, plannedSteer, resolutionContext)
+              .pipe(
+                Effect.map((result) => ({ ok: true as const, result })),
+                Effect.catch((error) =>
+                  Effect.succeed({ ok: false as const, message: error.message }),
+                ),
+              );
             if (!delivery.ok) {
               errors.push({ eventId: steer.event.id, message: delivery.message });
               continue;
@@ -1090,12 +1590,36 @@ const make = Effect.gen(function* () {
               queued.push(record);
             }
 
-            yield* Ref.update(runtimeRef, (prev) => ({
-              ...prev,
-              steerQueue: prev.steerQueue.filter((item) => item.event.id !== steer.event.id),
-              totalApplied: prev.totalApplied + (delivery.result.outcome === "applied" ? 1 : 0),
-              totalQueued: prev.totalQueued + (delivery.result.outcome === "queued" ? 1 : 0),
-            }));
+            yield* Ref.update(runtimeRef, (prev) => {
+              // A board or actor switch during delivery leaves the new connection's state untouched.
+              if (!isSameConnection(prev.config, current.config)) return prev;
+              const nextDelivered = new Set(prev.deliveredEventIds);
+              nextDelivered.add(steer.event.id);
+              return {
+                ...prev,
+                steerQueue: prev.steerQueue.filter((item) => item.event.id !== steer.event.id),
+                deliveredEventIds: Array.from(nextDelivered).slice(-MAX_SEEN_EVENT_IDS),
+                totalApplied: prev.totalApplied + (delivery.result.outcome === "applied" ? 1 : 0),
+                totalQueued: prev.totalQueued + (delivery.result.outcome === "queued" ? 1 : 0),
+              };
+            });
+          }
+
+          // Acknowledge on the board these steers came from, and only while it is still connected;
+          // otherwise they stay unread there and the board offers them again.
+          const afterDrain = yield* Ref.get(runtimeRef);
+          if (
+            options.acknowledge &&
+            afterDrain.deliveredEventIds.length > 0 &&
+            current.config !== null &&
+            current.token !== null &&
+            isSameConnection(afterDrain.config, current.config)
+          ) {
+            yield* acknowledgeDeliveredEventIds(
+              current.config,
+              current.token,
+              afterDrain.deliveredEventIds,
+            );
           }
 
           const pendingCount = (yield* Ref.get(runtimeRef)).steerQueue.length;
@@ -1111,6 +1635,16 @@ const make = Effect.gen(function* () {
       );
     },
   );
+
+  // Delivers and acknowledges against the current board, so a board switch waits for it.
+  // It syncs first: a leave or switch the CLI made since the last poll drops the old queue.
+  const drainSteerQueueToConsumer = (consumer: FleetBoardSteerConsumer) =>
+    connectionLock.withPermit(
+      syncFromStorage().pipe(
+        Effect.ignore,
+        Effect.andThen(drainSteerQueueToConsumerInternal(consumer, { acknowledge: true })),
+      ),
+    );
 
   const pollUnreadMentions = Effect.fn("FleetBoardBridge.pollUnreadMentions")(function* (
     input: FleetBoardPollMentionsInput = {},
@@ -1140,16 +1674,11 @@ const make = Effect.gen(function* () {
     };
 
     const newlyQueued: Array<FleetBoardQueuedSteer> = [];
-    const ackCandidateIds: Array<string> = [];
 
     const currentState = yield* Ref.get(runtimeRef);
     const seen = new Set(currentState.seenEventIds);
-    const acked = new Set(currentState.acknowledgedEventIds);
 
     for (const event of parsedEvents) {
-      if (!acked.has(event.id)) {
-        ackCandidateIds.push(event.id);
-      }
       if (seen.has(event.id)) continue;
       seen.add(event.id);
       const decision = planFleetBoardSteerDelivery(event, sessionState);
@@ -1164,19 +1693,50 @@ const make = Effect.gen(function* () {
 
     // Prioritize urgent `send_now` steers ahead of standard `@mentions`, preserving arrival order within each tier.
     const nextSeen = Array.from(seen).slice(-MAX_SEEN_EVENT_IDS);
+    // Same board under another actor is another connection too, so both must still match.
+    const sameConnection = (current: FleetBoardConnectionConfig | null) =>
+      current?.boardUrl === config.boardUrl && current?.actorName === config.actorName;
+    // A join or leave in another process during the request shows up here and drops the results.
+    yield* syncFromStorage().pipe(Effect.ignore);
     const updatedAfterEnqueue = yield* Ref.updateAndGet(runtimeRef, (prev) => {
-      const merged = [...prev.steerQueue, ...newlyQueued];
-      const urgent = merged.filter((item) => item.event.urgency === "send_now");
-      const standard = merged.filter((item) => item.event.urgency !== "send_now");
+      // Mentions read from one board never enter another board's queue after a switch.
+      if (!sameConnection(prev.config)) return prev;
+      // A full queue makes room by forgetting older entries before newer arrivals, standard
+      // before urgent within each. They stay unacknowledged on the board, which offers them again,
+      // so a stuck backlog never blocks new mentions.
+      const overflow = Math.max(
+        0,
+        prev.steerQueue.length + newlyQueued.length - MAX_PENDING_STEERS,
+      );
+      const byEvictionOrder = [
+        ...prev.steerQueue.filter((item) => item.event.urgency !== "send_now"),
+        ...prev.steerQueue.filter((item) => item.event.urgency === "send_now"),
+        ...newlyQueued.filter((item) => item.event.urgency !== "send_now"),
+        ...newlyQueued.filter((item) => item.event.urgency === "send_now"),
+      ];
+      const evictedIds = new Set(byEvictionOrder.slice(0, overflow).map((item) => item.event.id));
+      const kept = [...prev.steerQueue, ...newlyQueued].filter(
+        (item) => !evictedIds.has(item.event.id),
+      );
+      const urgent = kept.filter((item) => item.event.urgency === "send_now");
+      const standard = kept.filter((item) => item.event.urgency !== "send_now");
       return {
         ...prev,
         lastMentionPollAt: now,
         lastError: null,
         steerQueue: [...urgent, ...standard],
-        seenEventIds: nextSeen,
+        seenEventIds: nextSeen.filter((id) => !evictedIds.has(id)),
         totalReceived: prev.totalReceived + parsedEvents.length,
       };
     });
+
+    const switchedDuringPoll = !sameConnection(updatedAfterEnqueue.config);
+    if (switchedDuringPoll) newlyQueued.length = 0;
+    // Mentions a full queue evicted at once are not reported or announced as queued.
+    const keptIds = new Set(updatedAfterEnqueue.steerQueue.map((item) => item.event.id));
+    for (let index = newlyQueued.length - 1; index >= 0; index--) {
+      if (!keptIds.has(newlyQueued[index]!.event.id)) newlyQueued.splice(index, 1);
+    }
 
     if (input.onSteerQueued !== undefined) {
       for (const steer of newlyQueued) {
@@ -1191,57 +1751,22 @@ const make = Effect.gen(function* () {
     let queuedDeliveries: ReadonlyArray<FleetBoardSteerDeliveryRecord> = [];
     let pendingCount = updatedAfterEnqueue.steerQueue.length;
 
-    if (input.consumer !== undefined) {
-      const drainResult = yield* drainSteerQueueToConsumer(input.consumer);
+    if (input.consumer !== undefined && !switchedDuringPoll) {
+      const drainResult = yield* drainSteerQueueToConsumerInternal(input.consumer, {
+        acknowledge: false,
+      });
       applied = drainResult.applied;
       queuedDeliveries = drainResult.queued;
       pendingCount = drainResult.pendingCount;
     }
 
-    let acknowledgedIds: ReadonlyArray<string> = [];
-    let ackError: FleetBoardAckErrorMetadata | null = null;
-
-    if (ackCandidateIds.length > 0) {
-      const ackIdsPayload = ackCandidateIds.map((id) => (/^[1-9]\d*$/.test(id) ? Number(id) : id));
-      const ackOutcome = yield* postAction(
-        config.boardUrl,
-        token,
-        FLEET_BOARD_ACTION_ACK_MENTIONS,
-        { actor: config.actorName, ids: ackIdsPayload },
-        "mention ack",
-      ).pipe(
-        Effect.map(() => ({ ok: true as const })),
-        Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
-      );
-
-      if (ackOutcome.ok) {
-        acknowledgedIds = ackCandidateIds;
-        yield* Ref.update(runtimeRef, (prev) => {
-          const nextAcked = new Set(prev.acknowledgedEventIds);
-          for (const id of ackCandidateIds) {
-            nextAcked.add(id);
-          }
-          return {
-            ...prev,
-            acknowledgedEventIds: Array.from(nextAcked).slice(-MAX_SEEN_EVENT_IDS),
-            totalAcknowledged: prev.totalAcknowledged + ackCandidateIds.length,
-            lastError: null,
-          };
-        });
-      } else {
-        // Never mark failed ack IDs as acknowledged so unacked mentions/steers are retried safely.
-        acknowledgedIds = [];
-        ackError = {
-          reason: ackOutcome.error.reason,
-          message: ackOutcome.error.message,
-        };
-        yield* Ref.update(runtimeRef, (prev) => ({
-          ...prev,
-          lastError: ackOutcome.error.message,
-          totalAckFailures: prev.totalAckFailures + 1,
-        }));
-      }
-    }
+    // Acknowledge only events that were durably delivered to a consumer; never ack pending in-memory steers.
+    const stateAfterDrain = yield* Ref.get(runtimeRef);
+    const { acknowledgedIds, ackError } = yield* acknowledgeDeliveredEventIds(
+      config,
+      token,
+      sameConnection(stateAfterDrain.config) ? stateAfterDrain.deliveredEventIds : [],
+    );
 
     const telemetry = {
       received: parsedEvents.length,
@@ -1276,7 +1801,20 @@ const make = Effect.gen(function* () {
       acknowledgedIds,
       ackError,
     } satisfies FleetBoardPollMentionsResult;
-  });
+  }, connectionLock.withPermit);
+
+  const resolveBoundLocalThreadId = Effect.fn("FleetBoardBridge.resolveBoundLocalThreadId")(
+    function* (boardThreadId: string, boardUrl?: string | null) {
+      const key = boardThreadId.trim();
+      if (key.length === 0) return null;
+      const state = yield* ensureLoaded().pipe(Effect.catch(() => Ref.get(runtimeRef)));
+      // A drain for one board never reads another board's bindings.
+      if (boardUrl != null && state.config?.boardUrl !== boardUrl) return null;
+      return (
+        state.boardThreadBindings.findLast(([boardThreadId]) => boardThreadId === key)?.[1] ?? null
+      );
+    },
+  );
 
   const drainSteerQueue = Effect.fn("FleetBoardBridge.drainSteerQueue")(function* (
     localThreadId?: string,
@@ -1312,6 +1850,7 @@ const make = Effect.gen(function* () {
     pollUnreadMentions,
     drainSteerQueue,
     drainSteerQueueToConsumer,
+    resolveBoundLocalThreadId,
   });
 });
 
