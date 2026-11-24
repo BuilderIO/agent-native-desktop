@@ -22,6 +22,7 @@ export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false, ho
     (settingsOpen && !hostedChat) ||
     (!settingsOpen &&
       tab !== "usage" &&
+      tab !== "workflows" &&
       tab !== "builder" &&
       tab !== "apps" &&
       !(tab === "threads" && hostedChat))
@@ -63,6 +64,7 @@ export function initialWorkspaceTabsState(
       apps: emptyTab(),
       pullRequests: emptyTab(),
       issues: emptyTab(),
+      workflows: emptyTab(),
       usage: emptyTab(),
       settings: emptyTab(),
     },
@@ -90,7 +92,7 @@ export function workspaceTabsReducer(
           selectionRevision: state.selectionRevision + 1,
         };
   const tab = action.tab ?? state.selectedTab;
-  if (tab === "usage") return state;
+  if (tab === "usage" || tab === "workflows") return state;
   const current = state.tabs[tab];
   let next: WorkspaceTabState;
   switch (action.type) {

@@ -326,12 +326,13 @@ function AgentNativeChatContent() {
             onChangeDraftMessage={(value) => setComposerDraftText(DRAFT_KEY, value)}
             onPickDraftMedia={noopAsync}
             onPickDraftFiles={noopAsync}
-            onNativePasteImages={noopAsync}
+            onNativePasteImages={async () => false}
             onNativePasteText={noopAsync}
             onRemoveDraftImage={noop}
             onStopThread={chat.stop}
             onResumeQueue={null}
             offersSideChat={false}
+            onSendCommand={async () => null}
             onSendMessage={async () => {
               const text = getComposerDraftSnapshot(DRAFT_KEY).text.trim();
               if (text.length === 0) return null;
