@@ -1,7 +1,7 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
-import { createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
+import { CALL_END_GRACE_MS, createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
 import type { createMeetingFlow } from "./flow.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
@@ -1482,7 +1482,7 @@ NodeTest.test(
 );
 
 NodeTest.test(
-  "a matching call end stops after a grace period, while another call end is ignored",
+  "a matching call end stops two seconds later, while another call end is ignored",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const f = fixture();
@@ -1499,7 +1499,7 @@ NodeTest.test(
     f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
     await tick();
     NodeAssert.equal(f.notices.includes("end"), false);
-    t.mock.timers.tick(4999);
+    t.mock.timers.tick(1999);
     await tick();
     NodeAssert.equal(f.calls.includes("stop"), false);
     t.mock.timers.tick(1);
@@ -1575,10 +1575,10 @@ NodeTest.test("a call returning during the end grace period keeps recording", as
   await f.desktop.startRecordingNote("qa-note");
   f.helper.emit("meetings.detect.ended", call);
   await tick();
-  t.mock.timers.tick(4000);
+  t.mock.timers.tick(CALL_END_GRACE_MS - 1);
   f.helper.emit("meetings.detect.detected", call);
   await tick();
-  t.mock.timers.tick(1000);
+  t.mock.timers.tick(1);
   await tick();
   NodeAssert.equal(f.calls.includes("stop"), false);
   NodeAssert.equal(f.desktop.recordingState().recording, true);

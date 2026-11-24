@@ -99,6 +99,7 @@ export type DesktopMeetingOptions = Omit<
 };
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
+export const CALL_END_GRACE_MS = 2000;
 
 /** The app's own locale, so notice times read the way the rest of the app reads them. */
 function noticeTimeRange(
@@ -932,12 +933,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           recordingCallPlatform !== expectedPlatform
         )
           return;
-        options.log?.(
-          "meetings: the recorded call ended; stopping after the five-second grace period",
-        );
+        options.log?.("meetings: the recorded call ended; stopping after the grace period");
         mark("stop.requested", { reason: "call-ended", note: recordingNote });
         void finish(run, version).catch(report);
-      }, 5000);
+      }, CALL_END_GRACE_MS);
       callEndTimer.unref();
     },
     onAbstain(event) {
