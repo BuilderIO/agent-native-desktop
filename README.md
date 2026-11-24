@@ -64,6 +64,10 @@ This repository intentionally tracks [`pingdotgg/t3code`](https://github.com/pin
 - A weekly **Fleet T3-sync** check audits commit drift against `pingdotgg/t3code`, resolves any conflicts against Builder's fork layer, and opens a clean merge-commit PR.
 - Read **[`docs/UPSTREAM-T3-SYNC.md`](./docs/UPSTREAM-T3-SYNC.md)** for commit-drift commands, conflict-resolution rules, and the full merge checklist.
 
+## Usage Analytics
+
+This fork sends nothing to upstream T3 (Theo) or to third-party telemetry services. Usage analytics go to Builder's own Agent-Native Analytics (`analytics.agent-native.com`) and are metadata only: provider, model, reasoning effort, durations, token counts, app version and platform, tied to a random per-install id. Prompts, responses, file paths, file contents, emails and credentials are never sent. Opt out with `T3CODE_TELEMETRY_ENABLED=false`, `AGENT_NATIVE_TELEMETRY=0` or `DO_NOT_TRACK=1`; see [`docs/user/telemetry.md`](./docs/user/telemetry.md). CI runs `scripts/guard-no-upstream-egress.ts` so an upstream sync cannot bring upstream telemetry back.
+
 ## Upstream Credits & Development
 
 Built on top of [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code), MIT licensed (see [`LICENSE`](./LICENSE)). We are grateful to Theo, Julius, and the T3 Code contributors for building and maintaining the open-source core.

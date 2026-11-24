@@ -36,6 +36,7 @@
     "report:server": "node scripts/server-metrics.ts",
     "lint": "vp lint --report-unused-disable-directives",
     "i18n:untranslated": "node scripts/i18n-untranslated.ts",
+    "guard:no-upstream-egress": "node scripts/guard-no-upstream-egress.ts",
     "knip": "knip --preprocessor ./scripts/knip-schemas.ts",
     "knip:check": "vp run knip:check:all",
     "knip:check:files": "knip --include files,dependencies --no-config-hints",

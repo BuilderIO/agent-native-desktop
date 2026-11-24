@@ -1,13 +1,22 @@
 # Product usage data
 
-The T3 Code server sends product usage events to T3 Code's own endpoint at `ingest.t3.codes`,
-associated with a hashed account or installation identifier. To count how many installations one person
-uses, the server also sends hashed account identifiers: your T3 Connect account, your OpenAI and
-Claude accounts when you are signed in, and a random identifier for each device that connects. The endpoint keeps a copy of each
-event and forwards events to PostHog. Events include the provider, model, reasoning effort,
-permission mode, turn and request results, duration, release channel, and token counts when
-available. Child-agent token counts are reported separately from the main agent's. Events include
-the model ID the provider used, including custom models and models served by a custom endpoint.
+This fork sends no telemetry to upstream T3, PostHog or Axiom. It sends
+usage analytics to Builder's own Agent-Native Analytics (`https://analytics.agent-native.com/track`),
+each event as one JSON POST carrying a random per-install id and a per-run session id. Events are
+metadata only: provider, model, reasoning effort, permission mode, turn and request results,
+durations, release channel, app version, platform and, when running under WSL, the WSL distribution
+name (a value you choose, so it may identify your machine), and token counts when available. Prompts,
+responses, file paths, file contents, emails and credentials are never sent. The install id is a
+random value stored in the app's state directory; no provider login file is read to build it.
+When a T3 Connect account or a device is linked to the install, an `install.owner_observed` event
+also carries a one-way hash of that account or device id, which lets the same account or device be
+matched across installs. Provider (OpenAI or Claude) account ids are never sent.
+
+To opt out, set any of `T3CODE_TELEMETRY_ENABLED=false`, `AGENT_NATIVE_TELEMETRY=0` (or `false`),
+or `DO_NOT_TRACK=1` in the environment before starting the app or server. For testing, point
+events elsewhere with `AGENT_NATIVE_ANALYTICS_ENDPOINT` and `AGENT_NATIVE_ANALYTICS_PUBLIC_KEY`.
+`scripts/guard-no-upstream-egress.ts` runs in CI to keep upstream telemetry hosts and keys out of
+the tree.
 
 Product events do not include prompts, responses, file contents, authentication tokens, conversation IDs,
 raw provider events, or child-agent output. The one exception is [agent feedback](#agent-feedback),
@@ -15,7 +24,7 @@ which is off unless you turn it on.
 
 ## Agent feedback
 
-Agent feedback lets agents tell the T3 team about T3 Code: a T3 tool or `t3` command that did not
+Agent feedback lets agents report problems with Agent-Native to Agent-Native Analytics: a T3 tool or `t3` command that did not
 do what they expected, a confusing instruction, or a missing capability. Choose a mode in
 **Agent feedback** in **Settings > Labs**:
 
@@ -68,8 +77,8 @@ separate from product events. Depending on the client version, traces can includ
 timings, environment identifiers and the connected machine's name. Failed spans can include error
 messages and stack traces; error text can quote a value the app was handling.
 
-To disable product events and relay tracing from the server, set
-`T3CODE_TELEMETRY_ENABLED=false` in its environment before starting it. Relay tracing also stops
+T3 Connect and relay tracing are upstream's hosted service and are off in this fork. To disable
+product events from the server, use the opt-outs above. Relay tracing also stops
 when `T3CODE_OTEL_SDK_DISABLED` or `OTEL_SDK_DISABLED` turns OpenTelemetry export off.
 
 An administrator can turn product events and relay tracing off in the server and desktop app with
