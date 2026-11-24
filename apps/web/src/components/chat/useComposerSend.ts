@@ -99,7 +99,7 @@ import {
   ensureInlineContextReferences,
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
-import { appViewContextForSend } from "../../lib/appViewContext";
+import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
 import {
   buildMessageContext,
   previewAnnotationContextReference,
@@ -531,6 +531,7 @@ export function useComposerSend(input: ComposerSendInput) {
         sendCtx.reviewComments.length > 0 ||
         sendCtx.threadContexts.length > 0 ||
         sendCtx.environmentContexts.length > 0 ||
+        sendCtx.appViewContexts.length > 0 ||
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo
       ) {
         toastManager.add(
@@ -607,6 +608,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      appViewContexts: composerAppViewContexts,
       selectedProvider: ctxSelectedProvider,
       selectedModel: ctxSelectedModel,
       selectedProviderModels: ctxSelectedProviderModels,
@@ -679,6 +681,7 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotations: composerPreviewAnnotations,
           threadContexts: composerThreadContexts,
           environmentContexts: composerEnvironmentContexts,
+          appViewContexts: composerAppViewContexts,
           replyTo,
         },
         setThreadError,
@@ -699,7 +702,8 @@ export function useComposerSend(input: ComposerSendInput) {
         composerPreviewAnnotations.length +
         composerReviewComments.length +
         composerThreadContexts.length +
-        composerEnvironmentContexts.length,
+        composerEnvironmentContexts.length +
+        composerAppViewContexts.length,
     });
     const feedbackCommand =
       ctxSelectedProvider === "codex" &&
@@ -709,7 +713,8 @@ export function useComposerSend(input: ComposerSendInput) {
       composerPreviewAnnotations.length === 0 &&
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
-      composerEnvironmentContexts.length === 0
+      composerEnvironmentContexts.length === 0 &&
+      composerAppViewContexts.length === 0
         ? parseCodexFeedbackCommand(trimmed)
         : null;
     if (feedbackCommand && multipleModelSelections === null) {
@@ -825,9 +830,20 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
     void routing?.settled.then((record) => markTurnRoute(routeThreadKey, record));
     const routedView = routing?.view ?? null;
-    const appView = await appViewContextForSend(promptForSend, routedView, routeThreadKey);
+    const appView = await appViewContextForSend(
+      promptForSend,
+      routedView,
+      routeThreadKey,
+      // A live-pane record restored by a failed send is the pane itself; dragged-in items are not.
+      new Set(
+        composerAppViewContexts
+          .filter((record) => !isDroppedAppView(record))
+          .map((record) => record.contextId),
+      ),
+    );
+    const promptWithAppView = appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend;
     const sendSnapshot = snapshotComposerSend({
-      prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
+      prompt: promptWithAppView,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -836,6 +852,11 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      // The live pane record travels with its reference, so a failed send restores both; an item
+      // whose chip the user deleted is neither sent nor restored.
+      appViewContexts: [...composerAppViewContexts, ...(appView ? [appView.record] : [])].filter(
+        (record) => promptWithAppView.includes(record.contextId),
+      ),
       replyTo,
     });
     const {
@@ -846,6 +867,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewCommentsSnapshot,
       threadContexts: composerThreadContextsSnapshot,
       environmentContexts: composerEnvironmentContextsSnapshot,
+      appViewContexts: composerAppViewContextsSnapshot,
       messageText: messageTextForSend,
     } = sendSnapshot;
     const {
@@ -883,7 +905,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
-        appViews: appView ? [appView.record] : [],
+        appViews: composerAppViewContextsSnapshot,
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
@@ -1179,6 +1201,8 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
+    // Every check that can abort the send is behind us, so the pane state is now on its way.
+    const undoPaneDelivery = appView?.markDelivered();
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);
     } else {
@@ -1217,6 +1241,8 @@ export function useComposerSend(input: ComposerSendInput) {
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
         draftChangedDuringPreparation,
+        // A model that never got the message may never have seen the pane state either.
+        onFailedSelections: () => undoPaneDelivery?.(),
       });
       return;
     }
@@ -1490,6 +1516,8 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      // The agent may never have seen the pane state, so the next send carries it again.
+      undoPaneDelivery?.();
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
           draftId,

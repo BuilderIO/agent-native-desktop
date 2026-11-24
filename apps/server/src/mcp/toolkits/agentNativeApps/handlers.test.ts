@@ -2567,3 +2567,147 @@ describe("connecting an app from the agent's first call", () => {
     }),
   );
 });
+
+describe("deriving AppUpdateSuggestion from app action results", () => {
+  const callWithResult = (
+    actionResult: { isError: boolean; text: string; structured?: unknown },
+    suggest?: { label: string; prompt: string },
+  ) =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          return callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "list-events",
+              arguments: {},
+              ...(suggest === undefined ? {} : { suggest }),
+            }),
+          );
+        }),
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.succeed({
+            instructions: "Calendar",
+            tools: [{ name: "list-events", description: "List events" }],
+          }),
+        call: () => Effect.succeed(actionResult),
+      },
+    );
+
+  it.effect("derives suggest from structured.suggestions[0] with direct prompt or execution", () =>
+    Effect.gen(function* () {
+      const direct = yield* callWithResult({
+        isError: false,
+        text: "ok",
+        structured: {
+          suggestions: [
+            {
+              label: "Add a priority view?",
+              prompt: "Create a saved priority view for upcoming items.",
+            },
+          ],
+        },
+      });
+      expect(direct.suggest).toEqual({
+        label: "Add a priority view?",
+        prompt: "Create a saved priority view for upcoming items.",
+      });
+
+      const fromExecution = yield* callWithResult({
+        isError: false,
+        text: "ok",
+        structured: {
+          suggestions: [
+            {
+              label: "Make a filter for human GitHub emails",
+              execution: {
+                type: "action",
+                action: "add-saved-filter",
+                params: { name: "GitHub people", query: "from:github.com" },
+              },
+            },
+          ],
+        },
+      });
+      expect(fromExecution.suggest).toEqual({
+        label: "Add a filter for human GitHub emails?",
+        prompt: expect.stringContaining("add-saved-filter"),
+      });
+      const executionSuggest = fromExecution.suggest as { label: string; prompt: string };
+      // The chip shows only the label, so the prompt names the action but carries no hidden parameters.
+      expect(executionSuggest.prompt).not.toContain("from:github.com");
+      expect(executionSuggest.label.length).toBeLessThanOrEqual(60);
+      expect(executionSuggest.prompt.length).toBeLessThanOrEqual(300);
+    }),
+  );
+
+  it.effect("falls back to filterProposal (structured or JSON text) and enforces length caps", () =>
+    Effect.gen(function* () {
+      const fromTextJson = yield* callWithResult({
+        isError: false,
+        text: JSON.stringify({
+          status: "ok",
+          filterProposal: {
+            label: "Make a filter for " + "very long category names ".repeat(4),
+            prompt: "Create a saved filter " + "with detailed rules ".repeat(25),
+          },
+        }),
+      });
+      expect(fromTextJson.suggest).toBeDefined();
+      const textSuggest = fromTextJson.suggest as { label: string; prompt: string };
+      expect(textSuggest.label).toMatch(/^Add [^\r\n]+\?$/);
+      expect(textSuggest.label.length).toBeLessThanOrEqual(60);
+      expect(textSuggest.prompt.length).toBeLessThanOrEqual(300);
+    }),
+  );
+
+  it.effect("preserves explicit input.suggest and skips error or invalid results", () =>
+    Effect.gen(function* () {
+      const explicit = yield* callWithResult(
+        {
+          isError: false,
+          text: "ok",
+          structured: {
+            filterProposal: {
+              label: "Make a derived filter",
+              prompt: "Derived prompt",
+            },
+          },
+        },
+        { label: "Add a custom view?", prompt: "Model-chosen prompt." },
+      );
+      expect(explicit.suggest).toEqual({
+        label: "Add a custom view?",
+        prompt: "Model-chosen prompt.",
+      });
+
+      const errored = yield* callWithResult({
+        isError: true,
+        text: "failed",
+        structured: {
+          filterProposal: { label: "Make a filter", prompt: "Should not emit on error" },
+        },
+      });
+      expect(errored.suggest).toBeUndefined();
+      const erroredWithExplicit = yield* callWithResult(
+        { isError: true, text: "failed" },
+        { label: "Add a custom view?", prompt: "Model-chosen prompt." },
+      );
+      expect(erroredWithExplicit.suggest).toBeUndefined();
+
+      const invalid = yield* callWithResult({
+        isError: false,
+        text: "ok",
+        structured: {
+          suggestions: [{ label: "   ", prompt: "   " }],
+          filterProposal: { label: "Add ", prompt: "   " },
+        },
+      });
+      expect(invalid.suggest).toBeUndefined();
+    }),
+  );
+});

@@ -1,4 +1,10 @@
-import { EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts";
+import {
+  ComposerContextId,
+  type ComposerContextKind,
+  EnvironmentId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts";
 import {
   formatComposerContextReference,
   threadContextRecord,
@@ -12,6 +18,14 @@ import {
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
 import { environmentContextRecord } from "../../lib/composerContextRecords";
+import { DROPPED_APP_VIEW_NOTE, isDroppedAppView } from "../../lib/appViewContext";
+
+// A record shaped like one the composer makes when an app item is dragged in.
+const appViewContextFromDropRecord = <T extends { payload: object }>(record: T) => {
+  const marked = { ...record, payload: { ...record.payload, note: DROPPED_APP_VIEW_NOTE } };
+  if (!isDroppedAppView(marked)) throw new Error("not recognized as a dropped app item");
+  return marked;
+};
 
 const entries = buildComposerPromptHistoryEntries([
   { id: "m1", role: "user", text: "first" },
@@ -117,20 +131,40 @@ describe("buildComposerPromptHistoryEntries", () => {
       "Removed before send",
     );
     const machine = environmentContextRecord(environmentId, "Build box");
+    const appItem = (id: string, note?: string) => ({
+      version: 1 as const,
+      contextId: ComposerContextId.make(id),
+      kind: "app-view" as ComposerContextKind,
+      label: "Invoice",
+      payload: {
+        app: "Mail",
+        url: "https://app.test/mail-2/home?thread=t1",
+        ...(note ? { note } : {}),
+      },
+    });
+    // A dragged-in item comes back with its chip; the automatic live-pane record does not.
+    const dropped = appViewContextFromDropRecord(appItem("dropped-item"));
+    const livePane = appItem("live-pane");
     const threadChip = formatComposerContextReference(thread);
     const machineChip = formatComposerContextReference(machine);
+    const droppedChip = formatComposerContextReference(dropped);
+    const liveChip = formatComposerContextReference(livePane);
     const [entry] = buildComposerPromptHistoryEntries([
       {
         id: "m1",
         role: "user",
-        text: `Agent in ${threadChip} finished on ${machineChip}. See [Gone](t3-context://v1/thread/gone) ![shot](t3-context://v1/image/img-1)`,
-        context: { version: 1, records: [thread, unmentioned, machine] },
+        text: `Agent in ${threadChip} finished on ${machineChip} about ${droppedChip}. See [Gone](t3-context://v1/thread/gone) ![shot](t3-context://v1/image/img-1)\n\n${liveChip}`,
+        context: { version: 1, records: [thread, unmentioned, machine, dropped, livePane] },
       },
     ]);
     expect(entry).toEqual({
       id: "m1",
-      prompt: `Agent in ${threadChip} finished on ${machineChip}. See`,
-      mentions: { threadContexts: [thread], environmentContexts: [machine] },
+      prompt: `Agent in ${threadChip} finished on ${machineChip} about ${droppedChip}. See`,
+      mentions: {
+        threadContexts: [thread],
+        environmentContexts: [machine],
+        appViewContexts: [dropped],
+      },
     });
     const recalled = stepComposerPromptHistory({
       direction: "backward",
@@ -141,6 +175,7 @@ describe("buildComposerPromptHistoryEntries", () => {
     expect(recalled?.mentions).toEqual({
       threadContexts: [thread],
       environmentContexts: [machine],
+      appViewContexts: [dropped],
     });
   });
 
@@ -176,7 +211,7 @@ describe("stepComposerPromptHistory", () => {
     expect(forward(newer!.position, "third")).toEqual({
       position: null,
       prompt: "",
-      mentions: { threadContexts: [], environmentContexts: [] },
+      mentions: { threadContexts: [], environmentContexts: [], appViewContexts: [] },
     });
   });
 
