@@ -44,13 +44,13 @@ Builder Agent-Native Desktop is Builder's maintained fork of [T3 Code](https://g
 3. **Open Fleet (`/fleet/guide`)**
    - Open **Fleet** in the app rail and visit `/fleet/guide` to see team agents, shared workstreams, and the quick-start guide, then copy a scoped join token from `/agents`.
 4. **Connect your local coding harness to Fleet Board**
-   - Link your local desktop environment to the shared Fleet Board so presence, voluntary leases, and structured activity flow cleanly:
+   - Link your local environment to the shared Fleet Board using the standalone `@agent-native/fleet` CLI (prompts securely for your scoped token or single-use redeem code — never pass tokens in CLI arguments). Agent-Native Desktop automatically detects and joins any board connected via `@agent-native/fleet`:
 
      ```bash
-     t3 board join <url> <token> --actor <actor> --human <name>
+     npx @agent-native/fleet join <url> --actor <actor> --human <name>
      ```
 
-   - You can also manage or inspect the bridge in **Settings → Connections → Fleet Board**, or run `t3 board status` and `t3 board leave` from the CLI.
+   - You can also expose Fleet heartbeats, file locks, and steering to Claude Code, Codex, Cursor, or Antigravity via MCP (`npx @agent-native/fleet mcp`), or inspect the bridge in **Settings → Connections → Fleet Board**.
 
 ## Local App Forking & Customization
 
@@ -63,6 +63,10 @@ This repository intentionally tracks [`pingdotgg/t3code`](https://github.com/pin
 - Automated clean-merge checks run via [`.github/workflows/sync-upstream.yml`](./.github/workflows/sync-upstream.yml) (`scripts/sync-upstream.ts`).
 - A weekly **Fleet T3-sync** check audits commit drift against `pingdotgg/t3code`, resolves any conflicts against Builder's fork layer, and opens a clean merge-commit PR.
 - Read **[`docs/UPSTREAM-T3-SYNC.md`](./docs/UPSTREAM-T3-SYNC.md)** for commit-drift commands, conflict-resolution rules, and the full merge checklist.
+
+## Usage Analytics
+
+This fork sends nothing to upstream T3 (Theo) or to third-party telemetry services. Usage analytics go to Builder's own Agent-Native Analytics (`analytics.agent-native.com`) and are metadata only: provider, model, reasoning effort, durations, token counts, app version and platform, tied to a random per-install id. Prompts, responses, file paths, file contents, emails and credentials are never sent. Opt out with `T3CODE_TELEMETRY_ENABLED=false`, `AGENT_NATIVE_TELEMETRY=0` or `DO_NOT_TRACK=1`; see [`docs/user/telemetry.md`](./docs/user/telemetry.md). CI runs `scripts/guard-no-upstream-egress.ts` so an upstream sync cannot bring upstream telemetry back.
 
 ## Upstream Credits & Development
 

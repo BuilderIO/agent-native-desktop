@@ -144,7 +144,7 @@ describe("FleetBoardBridge", () => {
           expect(requests[0]?.authHeader).toBe("Bearer fbt_live_token_123");
           expect(requests[0]?.contentType).toBe("application/json");
 
-          // Heartbeat with owned_paths while sharing is enabled
+          // Heartbeat with canonical ownedPaths while sharing is enabled
           const hb = yield* bridge.sendHeartbeat({
             repo: "BuilderIO/agent-native-desktop",
             branch: "feat/fleet-board",
@@ -156,10 +156,29 @@ describe("FleetBoardBridge", () => {
             status: "running",
           });
           expect(hb.provenance).toBe("codex-local via Sami");
-          expect(hb.owned_paths).toEqual(["apps/server/src/fleetBoardBridge.ts"]);
-          expect(hb.worktree).toBe("/worktrees/fleet-board");
+          expect(hb.ownedPaths).toEqual(["apps/server/src/fleetBoardBridge.ts"]);
+          expect(hb.activeWorktree).toBe("/worktrees/fleet-board");
+          expect(hb.activeRepo).toBe("BuilderIO/agent-native-desktop");
+          expect(hb.activeBranch).toBe("feat/fleet-board");
+          // Verify exact canonical wire keys on the HTTP body (zero legacy keys)
+          const hbBody = requests[1]?.body as Record<string, unknown>;
+          expect(Object.keys(hbBody).sort()).toEqual([
+            "activeBranch",
+            "activeRepo",
+            "activeWorktree",
+            "actor",
+            "harness",
+            "host",
+            "human",
+            "ownedPaths",
+            "provenance",
+            "sessionId",
+            "status",
+            "threadId",
+            "timestamp",
+          ]);
 
-          // Disable worktree path sharing -> owned_paths & worktree must be redacted
+          // Disable worktree path sharing -> ownedPaths & activeWorktree must be redacted
           const updated = yield* bridge.updatePreferences({ shareActiveWorktreePaths: false });
           expect(updated.preferences.shareActiveWorktreePaths).toBe(false);
 
@@ -170,8 +189,8 @@ describe("FleetBoardBridge", () => {
             ownedPaths: ["apps/server/src/fleetBoardBridge.ts"],
             status: "running",
           });
-          expect(privateHb.owned_paths).toEqual([]);
-          expect(privateHb.worktree).toBeNull();
+          expect(privateHb.ownedPaths).toEqual([]);
+          expect(privateHb.activeWorktree).toBeNull();
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -1711,5 +1730,158 @@ describe("FleetBoardBridge", () => {
         expect(reloaded.requests).toHaveLength(0);
       }).pipe(Effect.provide(reloaded.layer));
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("exchanges single-use br_ redeem codes before sending the join heartbeat", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-redeem-" });
+      const redeemCode = `br_${"a".repeat(32)}`;
+      const issuedRunToken = `bt_${"b".repeat(43)}`;
+      const server = makeTestLayer(tmpDir, (req) => {
+        if (req.url.endsWith("/_agent-native/actions/redeem-board-token")) {
+          expect(req.authHeader).toBeUndefined();
+          expect(req.body).toEqual({ code: redeemCode });
+          return {
+            status: 200,
+            body: {
+              tokenId: "11111111-1111-4111-8111-111111111111",
+              token: issuedRunToken,
+              channel: "decks-2/",
+              role: "worker",
+              expiresAt: "2026-11-25T00:00:00.000Z",
+            },
+          };
+        }
+        if (req.url.endsWith("/_agent-native/actions/heartbeat-board-actor")) {
+          expect(req.authHeader).toBe(`Bearer ${issuedRunToken}`);
+          return { status: 200, body: { ok: true } };
+        }
+        return { status: 404, body: { error: "not_found" } };
+      });
+
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        const status = yield* bridge.connect({
+          boardUrl: "https://agent-workspace.builder.io/fleet",
+          token: redeemCode,
+          actorName: "claude-local",
+          humanName: "sid",
+          harness: "claude-code",
+        });
+        expect(status.state).toBe("connected");
+        expect(server.requests).toHaveLength(2);
+        expect(server.requests[0]?.url).toBe(
+          "https://agent-workspace.builder.io/fleet/_agent-native/actions/redeem-board-token",
+        );
+        expect(server.requests[1]?.url).toBe(
+          "https://agent-workspace.builder.io/fleet/_agent-native/actions/heartbeat-board-actor",
+        );
+      }).pipe(Effect.provide(server.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "auto-joins from shared @agent-native/fleet credentials when Desktop has no local config yet",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-autojoin-" });
+        const sharedFleetDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "agent-native-fleet-shared-",
+        });
+        const sharedToken = `bt_${"s".repeat(43)}`;
+        yield* fs.writeFileString(
+          path.join(sharedFleetDir, "connection.json"),
+          `${JSON.stringify({
+            endpointUrl: "https://agent-workspace.builder.io/fleet",
+            actor: "claude-local",
+            human: "sid",
+            host: "sid-mbp",
+            harness: "claude-code",
+            connectedAt: "2026-11-24T12:00:00.000Z",
+          })}\n`,
+        );
+        yield* fs.writeFileString(
+          path.join(sharedFleetDir, "credential.token"),
+          `agent-native-presence-token/v1\nhttps://agent-workspace.builder.io/fleet\n${sharedToken}\n`,
+        );
+
+        const server = makeTestLayer(tmpDir, () => ({ status: 200, body: { ok: true } }));
+        const layerWithEnv = FleetBoardBridge.layer.pipe(
+          Layer.provide(ServerSecretStore.layer),
+          Layer.provide(ServerConfig.ServerConfig.layerTest(tmpDir, tmpDir)),
+          Layer.provide(
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make((request) =>
+                Effect.sync(() => {
+                  const auth = request.headers.authorization;
+                  expect(auth).toBe(`Bearer ${sharedToken}`);
+                  return HttpClientResponse.fromWeb(
+                    request,
+                    new Response(JSON.stringify({ ok: true }), {
+                      status: 200,
+                      headers: { "content-type": "application/json" },
+                    }),
+                  );
+                }),
+              ),
+            ),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(HostProcess.Hostname, "dev-workstation"),
+              Layer.succeed(HostProcess.Username, "sami"),
+              Layer.succeed(HostProcess.Environment, { AGENT_NATIVE_FLEET_HOME: sharedFleetDir }),
+            ),
+          ),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(NodeServices.layer),
+        );
+
+        yield* Effect.gen(function* () {
+          const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+          const status = yield* bridge.getStatus;
+          expect(status.state).toBe("connected");
+          expect(status.boardUrl).toBe("https://agent-workspace.builder.io/fleet");
+          expect(status.provenance).toBe("claude-local via sid");
+          expect(status.host).toBe("sid-mbp");
+          expect(status.harness).toBe("claude-code");
+          const hb = yield* bridge.sendHeartbeat({ status: "running" });
+          expect(hb.actor).toBe("claude-local");
+          expect(hb.human).toBe("sid");
+
+          // Auto-imported connections support preference updates cleanly.
+          const updatedPrefs = yield* bridge.updatePreferences({
+            shareActiveWorktreePaths: false,
+          });
+          expect(updatedPrefs.preferences.shareActiveWorktreePaths).toBe(false);
+
+          // Explicit Desktop disconnect stays disconnected rather than bouncing back.
+          const left = yield* bridge.disconnect;
+          expect(left.disconnected).toBe(true);
+          const afterLeave = yield* bridge.getStatus;
+          expect(afterLeave.state).toBe("disconnected");
+
+          // A fresh CLI join with a newer connectedAt timestamp auto-imports cleanly again.
+          yield* fs.writeFileString(
+            path.join(sharedFleetDir, "connection.json"),
+            `${JSON.stringify({
+              endpointUrl: "https://agent-workspace.builder.io/fleet",
+              actor: "claude-local",
+              human: "sid",
+              host: "sid-mbp",
+              harness: "claude-code",
+              connectedAt: "2026-11-24T12:15:00.000Z",
+            })}\n`,
+          );
+          const rejoined = yield* bridge.getStatus;
+          expect(rejoined.state).toBe("connected");
+          expect(rejoined.boardUrl).toBe("https://agent-workspace.builder.io/fleet");
+        }).pipe(Effect.provide(layerWithEnv));
+        expect(server.requests).toHaveLength(0);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
