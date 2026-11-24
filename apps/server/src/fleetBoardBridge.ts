@@ -65,6 +65,7 @@ const FLEET_BOARD_ACTION_HEARTBEAT = "heartbeat-board-actor";
 const SHARED_FLEET_CONFIG_FILENAME = "connection.json";
 const SHARED_FLEET_TOKEN_FILENAME = "credential.token";
 const SHARED_FLEET_TOKEN_PREFIX = "agent-native-presence-token/v1\n";
+const SHARED_FLEET_DISMISSED_FILENAME = "fleet-board-shared-dismissed";
 const INVALID_STORED_BOARD_URL_MESSAGE =
   "Stored Fleet Board URL is invalid. Reconnect with an HTTPS URL (or loopback HTTP for development) without URL credentials.";
 const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
@@ -601,6 +602,30 @@ const make = Effect.gen(function* () {
 
   const configPath = path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME);
   const bindingsPath = path.join(serverConfig.stateDir, FLEET_BOARD_BINDINGS_FILENAME);
+  const dismissedSharedPath = path.join(serverConfig.stateDir, SHARED_FLEET_DISMISSED_FILENAME);
+
+  const sharedConnectionSignature = (config: FleetBoardConnectionConfig): string =>
+    `${config.boardUrl}\n${DateTime.formatIso(config.connectedAt)}`;
+
+  const readDismissedSharedSignature = () =>
+    fileSystem.readFileString(dismissedSharedPath).pipe(
+      Effect.map((raw) => raw.trim()),
+      Effect.orElseSucceed(() => ""),
+    );
+
+  const writeDismissedSharedSignature = (signature: string) =>
+    fileSystem.makeDirectory(serverConfig.stateDir, { recursive: true }).pipe(
+      Effect.andThen(
+        writeFileStringAtomically({
+          filePath: dismissedSharedPath,
+          contents: `${signature}\n`,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
+      ),
+      Effect.ignore,
+    );
 
   const resolveSharedFleetConfigDir = (): string | null => {
     const explicit = hostEnv.AGENT_NATIVE_FLEET_HOME?.trim();
@@ -1002,11 +1027,20 @@ const make = Effect.gen(function* () {
     let diskConfig = yield* loadConfigFromDisk();
     if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
     let storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
-    if (diskConfig === null || storedToken === null) {
+    // Only auto-import from the shared @agent-native/fleet CLI config when Desktop has no
+    // local config at all (never silently replace an existing local board whose token is absent),
+    // and honor explicit Desktop disconnects until a newer CLI join occurs.
+    if (diskConfig === null) {
       const shared = yield* loadSharedFleetCliConnection();
       if (shared !== null) {
-        diskConfig = shared.config;
-        storedToken = shared.token;
+        const signature = sharedConnectionSignature(shared.config);
+        const dismissed = yield* readDismissedSharedSignature();
+        if (dismissed !== signature) {
+          yield* writeToken(shared.token, shared.config.boardUrl).pipe(Effect.ignore);
+          yield* saveConfigToDisk(shared.config).pipe(Effect.ignore);
+          diskConfig = shared.config;
+          storedToken = shared.token;
+        }
       }
     }
     const current = yield* Ref.get(runtimeRef);
@@ -1404,6 +1438,12 @@ const make = Effect.gen(function* () {
                 ),
           ),
         );
+        // Suppress re-importing the currently stored shared @agent-native/fleet CLI session
+        // until the user runs a fresh CLI join with a new connectedAt timestamp.
+        const shared = yield* loadSharedFleetCliConnection();
+        if (shared !== null) {
+          yield* writeDismissedSharedSignature(sharedConnectionSignature(shared.config));
+        }
         yield* Ref.set(runtimeRef, INITIAL_RUNTIME_STATE);
         return true;
       }),

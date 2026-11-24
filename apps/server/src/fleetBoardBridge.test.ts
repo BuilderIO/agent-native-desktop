@@ -1852,6 +1852,34 @@ describe("FleetBoardBridge", () => {
           const hb = yield* bridge.sendHeartbeat({ status: "running" });
           expect(hb.actor).toBe("claude-local");
           expect(hb.human).toBe("sid");
+
+          // Auto-imported connections support preference updates cleanly.
+          const updatedPrefs = yield* bridge.updatePreferences({
+            shareActiveWorktreePaths: false,
+          });
+          expect(updatedPrefs.preferences.shareActiveWorktreePaths).toBe(false);
+
+          // Explicit Desktop disconnect stays disconnected rather than bouncing back.
+          const left = yield* bridge.disconnect;
+          expect(left.disconnected).toBe(true);
+          const afterLeave = yield* bridge.getStatus;
+          expect(afterLeave.state).toBe("disconnected");
+
+          // A fresh CLI join with a newer connectedAt timestamp auto-imports cleanly again.
+          yield* fs.writeFileString(
+            path.join(sharedFleetDir, "connection.json"),
+            `${JSON.stringify({
+              endpointUrl: "https://agent-workspace.builder.io/fleet",
+              actor: "claude-local",
+              human: "sid",
+              host: "sid-mbp",
+              harness: "claude-code",
+              connectedAt: "2026-11-24T12:15:00.000Z",
+            })}\n`,
+          );
+          const rejoined = yield* bridge.getStatus;
+          expect(rejoined.state).toBe("connected");
+          expect(rejoined.boardUrl).toBe("https://agent-workspace.builder.io/fleet");
         }).pipe(Effect.provide(layerWithEnv));
         expect(server.requests).toHaveLength(0);
       }).pipe(Effect.provide(NodeServices.layer)),
