@@ -126,5 +126,29 @@ export function postTurnAppViewsByMessage(
     const messageId = finalAssistantByRun.get(runId);
     if (messageId !== undefined) byMessage.set(messageId, view);
   }
-  return byMessage;
+  return stableViews(byMessage);
+}
+
+const EMPTY_VIEWS: ReadonlyMap<MessageId, PostTurnAppView> = new Map();
+let lastViews: ReadonlyMap<MessageId, PostTurnAppView> = EMPTY_VIEWS;
+
+// The timeline recomputes this on every streamed update; handing back the same map while the
+// chips are unchanged keeps the context value stable, so assistant rows do not all re-render.
+function stableViews(
+  next: ReadonlyMap<MessageId, PostTurnAppView>,
+): ReadonlyMap<MessageId, PostTurnAppView> {
+  if (next.size === 0) return EMPTY_VIEWS;
+  if (next.size === lastViews.size) {
+    let same = true;
+    for (const [messageId, view] of next) {
+      const previous = lastViews.get(messageId);
+      if (previous?.appId !== view.appId || previous.url !== view.url) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return lastViews;
+  }
+  lastViews = next;
+  return next;
 }
