@@ -3,6 +3,8 @@ import {
   DEFAULT_FLEET_BOARD_PREFERENCES,
   FLEET_BOARD_MAX_ACTIVITY_FILES,
   FLEET_BOARD_MAX_OWNED_PATHS,
+  FLEET_BOARD_OWNED_PATH_RE,
+  FLEET_BOARD_REDEEM_CODE_RE,
   FleetBoardAgentActivity,
   type FleetBoardActivityKind,
   type FleetBoardConnectInput,
@@ -11,7 +13,7 @@ import {
   type FleetBoardDisconnectResult,
   FleetBoardError,
   type FleetBoardErrorReason,
-  type FleetBoardHarnessKind,
+  FleetBoardHarnessKind,
   FleetBoardLease,
   type FleetBoardMentionEvent,
   type FleetBoardMentionUrgency,
@@ -58,7 +60,11 @@ const MAX_BINDING_BOARDS = 20;
 const FLEET_BOARD_TOKEN_SECRET_NAME = "fleet-board-token";
 const FLEET_BOARD_REQUEST_TIMEOUT = Duration.seconds(10);
 const FLEET_BOARD_ACTIONS_PREFIX = "/_agent-native/actions";
+const FLEET_BOARD_ACTION_REDEEM = "redeem-board-token";
 const FLEET_BOARD_ACTION_HEARTBEAT = "heartbeat-board-actor";
+const SHARED_FLEET_CONFIG_FILENAME = "connection.json";
+const SHARED_FLEET_TOKEN_FILENAME = "credential.token";
+const SHARED_FLEET_TOKEN_PREFIX = "agent-native-presence-token/v1\n";
 const INVALID_STORED_BOARD_URL_MESSAGE =
   "Stored Fleet Board URL is invalid. Reconnect with an HTTPS URL (or loopback HTTP for development) without URL credentials.";
 const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
@@ -86,6 +92,7 @@ const textDecoder = new TextDecoder();
 
 const configJsonCodec = fromJsonStringPretty(Schema.toCodecJson(FleetBoardConnectionConfig));
 const decodeConfigJson = Schema.decodeUnknownEffect(configJsonCodec);
+const decodeUnknownJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const bindingsJsonCodec = Schema.fromJsonString(
   Schema.Struct({
     boards: Schema.Record(
@@ -118,6 +125,9 @@ export interface FleetBoardHeartbeatInput {
   readonly harness?: FleetBoardHarnessKind;
   readonly sessionId?: string | null;
   readonly threadId?: string | null;
+  readonly activeRepo?: string | null;
+  readonly activeBranch?: string | null;
+  readonly activeWorktree?: string | null;
   readonly repo?: string | null;
   readonly branch?: string | null;
   readonly worktree?: string | null;
@@ -285,10 +295,21 @@ function sanitizePaths(paths: ReadonlyArray<string> | undefined, maxCount: numbe
   const seen = new Set<string>();
   const out: Array<string> = [];
   for (const raw of paths) {
-    const trimmed = raw.trim();
-    if (trimmed.length === 0 || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed.slice(0, 512));
+    const normalized = raw
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^\/+|\/+$/g, "")
+      .replace(/\/{2,}/g, "/");
+    if (
+      normalized.length === 0 ||
+      normalized.length > 240 ||
+      !FLEET_BOARD_OWNED_PATH_RE.test(normalized) ||
+      seen.has(normalized)
+    ) {
+      continue;
+    }
+    seen.add(normalized);
+    out.push(normalized);
     if (out.length >= maxCount) break;
   }
   return out;
@@ -573,9 +594,104 @@ const make = Effect.gen(function* () {
   const httpClient = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
   const defaultHostname = (yield* HostProcess.Hostname).trim() || "local-host";
   const defaultUsername = (yield* HostProcess.Username)?.trim() || "engineer";
+  const hostEnv = Option.getOrElse(
+    yield* Effect.serviceOption(HostProcess.Environment),
+    () => ({}) as Record<string, string | undefined>,
+  );
 
   const configPath = path.join(serverConfig.stateDir, FLEET_BOARD_CONFIG_FILENAME);
   const bindingsPath = path.join(serverConfig.stateDir, FLEET_BOARD_BINDINGS_FILENAME);
+
+  const resolveSharedFleetConfigDir = (): string | null => {
+    const explicit = hostEnv.AGENT_NATIVE_FLEET_HOME?.trim();
+    if (explicit) return path.resolve(explicit);
+    const xdg = hostEnv.XDG_CONFIG_HOME?.trim();
+    if (xdg) return path.join(path.resolve(xdg), "agent-native", "fleet");
+    const home = hostEnv.HOME?.trim();
+    if (home) return path.join(path.resolve(home), ".agent-native", "fleet");
+    return null;
+  };
+
+  /**
+   * Auto-imports a live connection created via `npx @agent-native/fleet join`
+   * (`~/.agent-native/fleet/connection.json` + `credential.token`) when Desktop
+   * does not have its own local Fleet Board config saved yet.
+   */
+  const loadSharedFleetCliConnection = Effect.fn("FleetBoardBridge.loadSharedFleetCliConnection")(
+    function* () {
+      const sharedDir = resolveSharedFleetConfigDir();
+      if (sharedDir === null) return null;
+      const sharedConfigPath = path.join(sharedDir, SHARED_FLEET_CONFIG_FILENAME);
+      const sharedTokenPath = path.join(sharedDir, SHARED_FLEET_TOKEN_FILENAME);
+      const hasConfig = yield* fileSystem
+        .exists(sharedConfigPath)
+        .pipe(Effect.orElseSucceed(() => false));
+      const hasToken = yield* fileSystem
+        .exists(sharedTokenPath)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!hasConfig || !hasToken) return null;
+
+      const rawConfig = yield* fileSystem
+        .readFileString(sharedConfigPath)
+        .pipe(Effect.orElseSucceed(() => ""));
+      const rawToken = yield* fileSystem
+        .readFileString(sharedTokenPath)
+        .pipe(Effect.orElseSucceed(() => ""));
+      if (!rawConfig || !rawToken) return null;
+
+      const decoded = yield* decodeUnknownJson(rawConfig).pipe(Effect.orElseSucceed(() => null));
+      if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) return null;
+      const parsed = decoded as Record<string, unknown>;
+
+      const endpointUrl =
+        typeof parsed.endpointUrl === "string" ? normalizeFleetBoardUrl(parsed.endpointUrl) : null;
+      const actor = typeof parsed.actor === "string" ? parsed.actor.trim() : "";
+      const human = typeof parsed.human === "string" ? parsed.human.trim() : "";
+      const host =
+        typeof parsed.host === "string" && parsed.host.trim().length > 0
+          ? parsed.host.trim()
+          : defaultHostname;
+      const rawHarness = typeof parsed.harness === "string" ? parsed.harness.trim() : "local";
+      const harness: FleetBoardHarnessKind = (
+        FleetBoardHarnessKind.literals as ReadonlyArray<string>
+      ).includes(rawHarness)
+        ? (rawHarness as FleetBoardHarnessKind)
+        : "local";
+      const fallbackNow = yield* DateTime.now;
+      const connectedAt =
+        typeof parsed.connectedAt === "string"
+          ? Option.getOrElse(DateTime.make(parsed.connectedAt), () => fallbackNow)
+          : fallbackNow;
+      if (!endpointUrl || !actor || !human) return null;
+
+      let token: string | null = null;
+      if (rawToken.startsWith(SHARED_FLEET_TOKEN_PREFIX)) {
+        const rest = rawToken.slice(SHARED_FLEET_TOKEN_PREFIX.length);
+        const nl = rest.indexOf("\n");
+        if (nl !== -1) {
+          const storedUrl = normalizeFleetBoardUrl(rest.slice(0, nl));
+          const candidate = rest.slice(nl + 1).trim();
+          if (storedUrl === endpointUrl && candidate.length > 0) {
+            token = candidate;
+          }
+        }
+      } else if (rawToken.trim().length > 0) {
+        token = rawToken.trim();
+      }
+      if (token === null) return null;
+
+      const config: FleetBoardConnectionConfig = {
+        boardUrl: endpointUrl,
+        actorName: actor,
+        humanName: human,
+        host,
+        harness,
+        preferences: DEFAULT_FLEET_BOARD_PREFERENCES,
+        connectedAt,
+      };
+      return { config, token } as const;
+    },
+  );
 
   // Board-thread bindings survive restarts and board switches, kept per board in one file.
   const bindingsLock = yield* Semaphore.make(1);
@@ -883,9 +999,16 @@ const make = Effect.gen(function* () {
   // Stored config and token are the source of truth: the CLI joins and leaves from another
   // process. Both are read together under the load lock, so a reader never mixes two boards.
   const readStorageIntoRuntime = Effect.fn("FleetBoardBridge.readStorageIntoRuntime")(function* () {
-    const diskConfig = yield* loadConfigFromDisk();
+    let diskConfig = yield* loadConfigFromDisk();
     if (diskConfig !== null) yield* pairLegacyToken(diskConfig.boardUrl);
-    const storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
+    let storedToken = yield* readToken(diskConfig?.boardUrl ?? null);
+    if (diskConfig === null || storedToken === null) {
+      const shared = yield* loadSharedFleetCliConnection();
+      if (shared !== null) {
+        diskConfig = shared.config;
+        storedToken = shared.token;
+      }
+    }
     const current = yield* Ref.get(runtimeRef);
     // Joining another board, rejoining as another actor, or leaving all start the runtime over.
     const switched =
@@ -1040,17 +1163,17 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     const sharePaths = config.preferences.shareActiveWorktreePaths;
     const heartbeat: FleetBoardPresenceHeartbeat = {
-      actorName: config.actorName,
-      humanName: config.humanName,
+      actor: config.actorName,
+      human: config.humanName,
       provenance: formatFleetBoardProvenance(config.actorName, config.humanName),
       host: config.host,
       harness: input.harness ?? config.harness,
       sessionId: input.sessionId ?? null,
       threadId: input.threadId ?? null,
-      repo: input.repo ?? null,
-      branch: input.branch ?? null,
-      worktree: sharePaths ? (input.worktree ?? null) : null,
-      owned_paths: sharePaths ? sanitizePaths(input.ownedPaths, FLEET_BOARD_MAX_OWNED_PATHS) : [],
+      activeRepo: input.activeRepo ?? input.repo ?? null,
+      activeBranch: input.activeBranch ?? input.branch ?? null,
+      activeWorktree: sharePaths ? (input.activeWorktree ?? input.worktree ?? null) : null,
+      ownedPaths: sharePaths ? sanitizePaths(input.ownedPaths, FLEET_BOARD_MAX_OWNED_PATHS) : [],
       status: input.status ?? "idle",
       timestamp: now,
     };
@@ -1117,12 +1240,37 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const token = (input.token ?? parsedFromCommand?.token ?? "").trim();
-    if (token.length === 0) {
+    const rawToken = (input.token ?? parsedFromCommand?.token ?? "").trim();
+    if (rawToken.length === 0) {
       return yield* new FleetBoardError({
         reason: "missing_token",
         message: "A scoped Fleet Board token is required to join.",
       });
+    }
+
+    // Exchange single-use br_... redeem codes for a bt_... run token before probing heartbeat.
+    let token = rawToken;
+    if (FLEET_BOARD_REDEEM_CODE_RE.test(rawToken)) {
+      const redeemUrl = resolveFleetBoardActionUrl(boardUrl, FLEET_BOARD_ACTION_REDEEM);
+      const redeemReq = HttpClientRequest.post(redeemUrl).pipe(
+        HttpClientRequest.setHeader("Accept", "application/json"),
+        HttpClientRequest.bodyJsonUnsafe({ code: rawToken }),
+        HttpClientRequest.setHeader("Content-Type", "application/json"),
+      );
+      const redeemed = yield* sendWithTimeout(redeemReq, "redeem board token", (response) =>
+        parseValidatedJsonResponse(response, "redeem board token"),
+      );
+      const exchanged =
+        typeof redeemed === "object" && redeemed !== null
+          ? readOptionalString(redeemed as Record<string, unknown>, ["token"])
+          : null;
+      if (exchanged === null) {
+        return yield* new FleetBoardError({
+          reason: "network",
+          message: "Fleet Board did not return a run token when redeeming the single-use code.",
+        });
+      }
+      token = exchanged;
     }
 
     const harness: FleetBoardHarnessKind = input.harness ?? "t3-code";
