@@ -12,7 +12,10 @@ import * as Scope from "effect/Scope";
 import * as Exit from "effect/Exit";
 import * as PlatformError from "effect/PlatformError";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts";
+import {
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  SPEECH_STREAM_MAX_CHUNK_BYTES,
+} from "@t3tools/contracts";
 import * as ServerSettings from "../serverSettings.ts";
 import { listNativeSpeechGpuDevices } from "./native.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
@@ -122,6 +125,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   loadNative.mockReset();
   native.finish.mockReset();
+  native.begin.mockReset();
+  native.feed.mockReset();
   native.backend = "Vulkan0";
   native.supportsVocabulary = false;
   native.supportsStreaming = true;
@@ -944,4 +949,59 @@ it.effect("does not restart a stream cancelled while native finalization is pend
     expect(loadNative).toHaveBeenCalledOnce();
     expect(native.reset).toHaveBeenCalledOnce();
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("runs two meeting streams on their own workers beside voice input", () =>
+  Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    const options = DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS;
+    yield* Effect.gen(function* () {
+      const microphone = yield* speech.startMeetingStream(options);
+      const system = yield* speech.startMeetingStream(options);
+      expect(yield* Effect.flip(speech.startMeetingStream(options))).toMatchObject({
+        _tag: "SpeechBusyError",
+      });
+      const voice = yield* speech.startStream(options);
+      expect(yield* Effect.flip(speech.startStream(options))).toMatchObject({
+        _tag: "SpeechBusyError",
+      });
+      expect(loadNative).toHaveBeenCalledTimes(3);
+      expect((yield* microphone.feed(pcm())).text).toEqual({ committed: "", tentative: "hello" });
+      yield* system.feed(pcm());
+      expect(yield* voice.finish).toBe("hello");
+    }).pipe(Effect.scoped);
+    expect(native.dispose).toHaveBeenCalledTimes(2);
+    yield* Effect.all([
+      speech.startMeetingStream(options),
+      speech.startMeetingStream(options),
+    ]).pipe(Effect.scoped);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("continues a meeting stream across segments past the voice input limit", () =>
+  Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    let nativeRevision = 0;
+    native.begin.mockImplementation(async () => {
+      nativeRevision = 0;
+    });
+    native.feed.mockImplementation(async () => ({
+      revision: ++nativeRevision,
+      text: { committed: "", tentative: "" },
+    }));
+    const second = new Uint8Array(SPEECH_STREAM_MAX_CHUNK_BYTES);
+    const stream = yield* speech.startMeetingStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+    const revisions: number[] = [];
+    for (let segment = 0; segment < 6; segment++) {
+      for (let seconds = 0; seconds < 60; seconds++)
+        revisions.push((yield* stream.feed(second)).revision);
+      expect(yield* stream.segment).toBe("hello");
+    }
+    expect(revisions).toEqual(Array.from({ length: 360 }, (_, index) => index + 1));
+    expect(native.begin).toHaveBeenCalledTimes(7);
+    for (let seconds = 0; seconds < 300; seconds++) yield* stream.feed(second);
+    expect(yield* Effect.flip(stream.feed(second))).toMatchObject({
+      _tag: "SpeechInvalidAudioError",
+    });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );

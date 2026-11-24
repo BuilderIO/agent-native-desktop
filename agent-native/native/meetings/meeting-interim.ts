@@ -5,6 +5,11 @@ import { meetingAppEndpoint } from "./app-endpoint.ts";
 import { MeetingIdentityRefusedError, MeetingIdentityRevokedError } from "./identity.ts";
 import type { CaptureFetch } from "./meeting-chunk-recording.ts";
 import type { ChunkTrack } from "./meeting-chunk-store.ts";
+import {
+  captureDataBytes,
+  MeetingLocalTrack,
+  type OpenLocalSpeech,
+} from "./meeting-local-stream.ts";
 import type {
   MeetingTranscriptEvent,
   MeetingTranscriptIdentity,
@@ -24,25 +29,16 @@ type Options = MeetingTranscriptIdentity & {
   fetch: CaptureFetch;
   emit(event: MeetingTranscriptEvent): void;
   report(error: unknown): void;
+  openLocalSpeech?: OpenLocalSpeech | undefined;
 };
 
 async function readCaptureWindow(filePath: string, offset: number) {
   const file = await NodeFSP.open(filePath, "r");
   try {
     const wav = Buffer.alloc(headerBytes + windowBytes);
-    if (
-      (await file.read(wav, 0, headerBytes, 0)).bytesRead !== headerBytes ||
-      wav.toString("ascii", 0, 4) !== "RIFF" ||
-      wav.toString("ascii", 8, 16) !== "WAVEfmt " ||
-      wav.readUInt32LE(16) !== 16 ||
-      wav.readUInt16LE(20) !== 1 ||
-      wav.readUInt16LE(22) !== 1 ||
-      wav.readUInt32LE(24) !== 16000 ||
-      wav.readUInt16LE(34) !== 16 ||
-      wav.toString("ascii", 36, 40) !== "data" ||
-      offset + windowBytes > wav.readUInt32LE(40)
-    )
-      return;
+    if ((await file.read(wav, 0, headerBytes, 0)).bytesRead !== headerBytes) return;
+    const declared = captureDataBytes(wav);
+    if (declared === undefined || offset + windowBytes > declared) return;
     const { bytesRead } = await file.read(wav, headerBytes, windowBytes, headerBytes + offset);
     if (bytesRead !== windowBytes) return;
     wav.writeUInt32LE(wav.length - 8, 4);
@@ -61,6 +57,10 @@ export class MeetingInterim {
   private readonly unavailable = new Set<ChunkTrack>();
   private readonly next = new Map<string, number>();
   private readonly finalized = new Set<string>();
+  private readonly local = new Map<ChunkTrack, MeetingLocalTrack>();
+  private readonly localSpeaking = new Set<ChunkTrack>();
+  /** Where a failed on-device track stopped, so cloud preview picks up from there. */
+  private readonly resume = new Map<ChunkTrack, { seq: number; offset: number }>();
   private registration?: Promise<void>;
   private timer?: ReturnType<typeof setInterval>;
   private closed = false;
@@ -77,10 +77,38 @@ export class MeetingInterim {
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(15000)]);
     this.registration = this.register(captureStartedAtUnixMs, signal).catch((error: unknown) => {
       this.handleError(error);
-      this.stop();
+      for (const track of this.options.tracks) this.unavailable.add(track);
+      if (this.timer) clearInterval(this.timer);
     });
     this.timer = setInterval(() => void this.poll(), 1000);
     this.timer.unref();
+    const open = this.options.openLocalSpeech;
+    if (open)
+      for (const track of this.options.tracks)
+        void this.startLocal(track, open).catch((error: unknown) => this.handleError(error));
+  }
+
+  private async startLocal(track: ChunkTrack, open: OpenLocalSpeech) {
+    const local: MeetingLocalTrack = new MeetingLocalTrack({
+      ...this.identity,
+      directory: this.options.directory,
+      track,
+      startOffsetMs: this.options.startOffsetMs,
+      isCurrent: () => this.current() && !this.abort.signal.aborted,
+      emit: (event) => {
+        if (this.local.get(track) === local) this.localSpeaking.add(track);
+        this.options.emit(event);
+      },
+      onEnd: (error, position) => {
+        if (this.local.get(track) !== local) return;
+        this.local.delete(track);
+        this.localSpeaking.delete(track);
+        if (position) this.resume.set(track, position);
+        this.handleError(error);
+      },
+    });
+    this.local.set(track, local);
+    if (!(await local.start(open)) && this.local.get(track) === local) this.local.delete(track);
   }
 
   private async register(captureStartedAtUnixMs: number | undefined, signal: AbortSignal) {
@@ -131,8 +159,10 @@ export class MeetingInterim {
     if (!this.current() || this.abort.signal.aborted) return;
     await this.registration;
     if (!this.current() || this.abort.signal.aborted) return;
+    // Cloud keeps a track covered while its on-device model is still loading.
     const tracks = this.options.tracks.filter(
-      (track) => !this.busy.has(track) && !this.unavailable.has(track),
+      (track) =>
+        !this.busy.has(track) && !this.unavailable.has(track) && !this.localSpeaking.has(track),
     );
     if (!tracks.length) return;
     const names = NodeFSP.readdir(this.options.directory);
@@ -152,8 +182,9 @@ export class MeetingInterim {
       for (const { name, seq } of files) {
         if (!this.current() || this.abort.signal.aborted) return;
         const key = `${track}:${seq}`;
-        if (this.finalized.has(key)) continue;
-        const offset = this.next.get(key) ?? 0;
+        const resume = this.resume.get(track);
+        if (this.finalized.has(key) || (resume && seq < resume.seq)) continue;
+        const offset = this.next.get(key) ?? (resume?.seq === seq ? resume.offset : 0);
         let audio;
         try {
           audio = await readCaptureWindow(NodePath.join(this.options.directory, name), offset);
@@ -232,6 +263,9 @@ export class MeetingInterim {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.abort.abort();
+    for (const local of this.local.values()) local.close();
+    this.local.clear();
+    this.localSpeaking.clear();
   }
 
   close(): void {

@@ -88,6 +88,8 @@ import {
 } from "@agent-native/native/meeting-desktop-electron";
 import { bootCalendarForSession } from "@agent-native/native/calendar";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
+import { createMeetingLocalSpeech } from "./MeetingLocalSpeech.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import {
   FIRST_LAUNCH_MARKER_FILE,
@@ -1051,8 +1053,25 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       ...readMeetingCapturePermissions(Electron.systemPreferences),
       calendar: "unknown" as const,
     };
+  const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
+  const openLocalSpeech = createMeetingLocalSpeech(() =>
+    Effect.runPromiseWith(context)(
+      Effect.gen(function* () {
+        const primary = (yield* backendPool.list).find(
+          (instance) => instance.id === DesktopBackendPool.PRIMARY_INSTANCE_ID,
+        );
+        const config = primary ? Option.getOrUndefined(yield* primary.currentConfig) : undefined;
+        if (!primary || !config) return undefined;
+        return {
+          httpBaseUrl: config.httpBaseUrl,
+          token: yield* localAuth.getBearerTokenFor(primary),
+        };
+      }).pipe(Effect.timeout("15 seconds")),
+    ),
+  );
   meeting = bootMeetingDesktopElectron({
     log: logMeeting,
+    openLocalSpeech,
     // A recording with no call end to stop it (a manual note, a call left open) runs until someone stops it without these.
     inactivityTimeouts: () => ({ warningMs: 10 * 60_000, autoStopMs: 15 * 60_000 }),
     calendarNoteFor: async (eventId) => {

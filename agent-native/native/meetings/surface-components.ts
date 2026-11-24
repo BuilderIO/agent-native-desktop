@@ -115,6 +115,7 @@ function Transcript({
             { className: segment.interim ? "segment interim" : "segment", key: index },
             segment.speaker ? h("b", null, segment.speaker) : null,
             segment.content,
+            segment.tentative ? h("span", { className: "tentative" }, segment.tentative) : null,
           ),
         )
       : h("p", { className: "empty", role: "status" }, message),
@@ -133,7 +134,12 @@ function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
               key: index,
             },
             segment.speaker ? h("span", { className: "bubble-speaker" }, segment.speaker) : null,
-            h("p", { className: "speech-bubble" }, segment.content),
+            h(
+              "p",
+              { className: "speech-bubble" },
+              segment.content,
+              segment.tentative ? h("span", { className: "tentative" }, segment.tentative) : null,
+            ),
           ),
         )
       : h(

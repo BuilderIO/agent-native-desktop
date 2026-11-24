@@ -287,4 +287,6 @@ export { meetingAppJoinLink, meetingAppInstalled } from "./join-link.ts";
 
 export { readMeetingIdentity } from "./identity.ts";
 
+export { connectLocalSpeech, type OpenLocalSpeech } from "./meeting-local-stream.ts";
+
 export { type MeetingPreferences } from "./preferences.ts";

@@ -154,3 +154,85 @@ NodeTest.test(
     NodeAssert.equal(transcript.note(saved).segments.at(-1)?.content, "new recording");
   },
 );
+
+NodeTest.test(
+  "splits on-device text into timed sentences that interleave tracks until the chunk is final",
+  () => {
+    const transcript = new MeetingWidgetTranscript(identity);
+    const local = (
+      track: "microphone" | "system",
+      revision: number,
+      startMs: number,
+      committed: string,
+      tentative: string,
+    ) =>
+      transcript.update({
+        ...identity,
+        kind: "local",
+        track,
+        seq: 0,
+        revision,
+        startMs,
+        committed,
+        tentative,
+      });
+    const lines = () =>
+      transcript
+        .note(note)
+        .segments.map(({ content, tentative, speaker, startMs }) => [
+          startMs,
+          speaker,
+          content,
+          tentative ?? "",
+        ]);
+    local("microphone", 1, 500, "", "Hello");
+    local("system", 1, 900, "Hi there.", "");
+    local("microphone", 2, 1600, "Hello everyone. Shall", " we start");
+    NodeAssert.equal(local("microphone", 2, 1700, "stale", ""), false);
+    NodeAssert.deepEqual(lines(), [
+      [500, "You", "Hello everyone.", ""],
+      [900, "System audio", "Hi there.", ""],
+      [1600, "You", "Shall", " we start"],
+    ]);
+
+    transcript.update({
+      ...identity,
+      kind: "final",
+      track: "microphone",
+      seq: 0,
+      segments: [{ startMs: 0, text: "Hello everyone. Shall we start?" }],
+    });
+    NodeAssert.equal(local("microphone", 3, 2000, "late", ""), false);
+    NodeAssert.deepEqual(lines(), [
+      [0, "You", "Hello everyone. Shall we start?", ""],
+      [900, "System audio", "Hi there.", ""],
+    ]);
+  },
+);
+
+NodeTest.test("on-device text replaces only the cloud preview windows it overlaps", () => {
+  const transcript = new MeetingWidgetTranscript(identity);
+  for (const [startMs, text] of [
+    [0, "early words"],
+    [3000, "middle words"],
+    [6000, "late words"],
+  ] as const)
+    transcript.update({ ...identity, kind: "interim", track: "microphone", seq: 0, startMs, text });
+  transcript.update({
+    ...identity,
+    kind: "local",
+    track: "microphone",
+    seq: 0,
+    revision: 1,
+    startMs: 4000,
+    committed: "Local words.",
+    tentative: "",
+  });
+  NodeAssert.deepEqual(
+    transcript.note(note).segments.map(({ startMs, content }) => [startMs, content]),
+    [
+      [0, "early words"],
+      [4000, "Local words."],
+    ],
+  );
+});

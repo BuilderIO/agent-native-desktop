@@ -267,6 +267,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let liveNote: LiveMeetingNote | undefined;
   let widgetTranscript: MeetingWidgetTranscript | undefined;
   let markedInterim = false;
+  let markedLocal = false;
   let liveOffset = 0;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveAbort: AbortController | undefined;
@@ -355,6 +356,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     liveNote = undefined;
     widgetTranscript = undefined;
     markedInterim = false;
+    markedLocal = false;
     recordingNote = undefined;
     recordingId = undefined;
     timingDeniedRecordingId = undefined;
@@ -595,6 +597,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (event.kind === "interim" && !markedInterim) {
         markedInterim = true;
         mark("transcript.interim", { note: event.documentId });
+      }
+      if (event.kind === "local" && !markedLocal) {
+        markedLocal = true;
+        mark("transcript.local", { note: event.documentId, track: event.track });
       }
       void draw();
       if (event.kind === "final" && !event.segments.length) void refreshLiveNote().catch(report);
