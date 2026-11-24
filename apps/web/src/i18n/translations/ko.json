@@ -3241,7 +3241,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "(이 페이지를 연 컴퓨터)"]
+      "c": [
+        " ",
+        "(이 페이지를 연 컴퓨터)"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3253,7 +3256,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
+      "c": [
+        " ",
+        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -5271,6 +5277,7 @@
   "c752acb0b7088295": "연결됨",
   "a097631b7acab9d8": "승인 대기 중…",
   "aabd9632196ee7e5": "다시 연결하는 중…",
+  "6e3afaac1743fc63": "Using my version",
   "9ac8062f1e17e22b": "Could not update custom app",
   "6525e961c04372bb": "Open a project in this environment to resolve conflicts",
   "37aded30faad7208": "This connection does not have permission to change custom apps",

@@ -3242,7 +3242,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3254,7 +3257,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -5288,6 +5294,7 @@
   "c752acb0b7088295": "Connecté",
   "a097631b7acab9d8": "En attente d’approbation…",
   "aabd9632196ee7e5": "Reconnexion…",
+  "6e3afaac1743fc63": "Using my version",
   "9ac8062f1e17e22b": "Could not update custom app",
   "6525e961c04372bb": "Open a project in this environment to resolve conflicts",
   "37aded30faad7208": "This connection does not have permission to change custom apps",

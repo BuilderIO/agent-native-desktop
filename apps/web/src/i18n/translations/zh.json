@@ -3246,7 +3246,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "位于打开此页面的计算机上"]
+      "c": [
+        " ",
+        "位于打开此页面的计算机上"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3258,7 +3261,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 运行它的任何人都会获得此访问权限"]
+      "c": [
+        " ",
+        "· 运行它的任何人都会获得此访问权限"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "请只批准你刚刚发起的登录。",
@@ -5294,6 +5300,7 @@
   "c752acb0b7088295": "已连接",
   "a097631b7acab9d8": "等待批准…",
   "aabd9632196ee7e5": "正在重新连接…",
+  "6e3afaac1743fc63": "Using my version",
   "9ac8062f1e17e22b": "Could not update custom app",
   "6525e961c04372bb": "Open a project in this environment to resolve conflicts",
   "37aded30faad7208": "This connection does not have permission to change custom apps",
