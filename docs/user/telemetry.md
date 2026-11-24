@@ -4,7 +4,8 @@ This fork sends no telemetry to upstream T3, PostHog or Axiom. It sends
 usage analytics to Builder's own Agent-Native Analytics (`https://analytics.agent-native.com/track`),
 each event as one JSON POST carrying a random per-install id and a per-run session id. Events are
 metadata only: provider, model, reasoning effort, permission mode, turn and request results,
-durations, release channel, app version and platform, and token counts when available. Prompts,
+durations, release channel, app version, platform and, when running under WSL, the WSL distribution
+name (a value you choose, so it may identify your machine), and token counts when available. Prompts,
 responses, file paths, file contents, emails and credentials are never sent. The install id is a
 random value stored in the app's state directory; no provider login file is read to build it.
 When a T3 Connect account or a device is linked to the install, an `install.owner_observed` event
