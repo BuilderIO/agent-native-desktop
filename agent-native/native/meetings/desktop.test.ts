@@ -1594,18 +1594,114 @@ NodeTest.test("a call returning during the end grace period keeps recording", as
   NodeAssert.deepEqual(
     timeline.map(({ event, reason }) => (reason ? `${event}:${reason}` : event)),
     [
+      "detection.enabled",
       "call.detected",
       "offer.shown",
       "recording.recording",
       "call.ended",
       "call.detected",
+      "offer.suppressed:recording",
       "call.ended",
       "stop.requested:call-ended",
       "recording.ready",
       "shutdown",
+      "detection.disabled:shutdown",
     ],
   );
   NodeAssert.ok(timeline.every(({ at }) => typeof at === "number"));
+});
+
+const timelineOf = (lines: string[]) =>
+  lines
+    .filter((line) => line.startsWith("meetings.timeline "))
+    .map((line) => JSON.parse(line.slice("meetings.timeline ".length)) as Record<string, unknown>);
+
+NodeTest.test("the timeline says why each detected call was not offered", async () => {
+  const lines: string[] = [];
+  const f = fixture({ log: (line: string) => lines.push(line), callNoticeCooldownMs: 60_000 });
+  await f.desktop.enable();
+  const zoom = { source: "native", platform: "zoom" };
+  f.helper.emit("meetings.detect.detected", zoom);
+  await tick();
+  f.actions().offerClosed!("dismissed");
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "teams" });
+  await tick();
+  f.actions().silenceDetectedApp!("us.zoom.xos");
+  await tick();
+  const silenced = await f.desktop.readNotificationPreferences();
+  if (silenced.status !== "ok") throw new Error("Missing snapshot");
+  NodeAssert.deepEqual(silenced.snapshot.silencedAppIds, ["us.zoom.xos"]);
+  f.helper.emit("meetings.detect.ended", zoom);
+  await tick();
+  f.helper.emit("meetings.detect.detected", zoom);
+  await tick();
+  await f.desktop.startRecording();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "webex" });
+  await tick();
+  await f.desktop.finish();
+  const read = await f.desktop.readNotificationPreferences();
+  if (read.status !== "ok") throw new Error("Missing snapshot");
+  await f.desktop.updateNotificationPreferences(
+    { expectedRevision: read.snapshot.revision, detectedNotifications: false },
+    () => true,
+  );
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "slack" });
+  await tick();
+  await f.desktop.dispose();
+  NodeAssert.deepEqual(
+    timelineOf(lines)
+      .filter(({ event }) => String(event).startsWith("offer."))
+      .map(({ event, reason, source, platform }) => [event, reason, source, platform]),
+    [
+      ["offer.shown", undefined, "native", "zoom"],
+      ["offer.dismissed", undefined, "native", "zoom"],
+      ["offer.suppressed", "cooldown", "native", "teams"],
+      ["offer.suppressed", "app-silenced", "native", "zoom"],
+      ["offer.suppressed", "recording", "native", "webex"],
+      ["offer.suppressed", "notices-off", "native", "slack"],
+    ],
+  );
+});
+
+NodeTest.test("the timeline says when call detection starts and why it stops", async () => {
+  const lines: string[] = [];
+  const f = fixture({ log: (line: string) => lines.push(line) });
+  f.setPermissionHook(async () => false);
+  await NodeAssert.rejects(f.desktop.enable());
+  f.setPermissionHook(undefined);
+  await f.desktop.enable();
+  f.helper.emit("disconnected");
+  await tick();
+  await f.desktop.enable();
+  await f.desktop.revoke();
+  await f.desktop.enable();
+  const read = await f.desktop.readNotificationPreferences();
+  if (read.status !== "ok") throw new Error("Missing snapshot");
+  const detectedOff = await f.desktop.updateNotificationPreferences(
+    { expectedRevision: read.snapshot.revision, detectedNotifications: false },
+    () => true,
+  );
+  if (detectedOff.status !== "ok") throw new Error("Missing snapshot");
+  await f.desktop.updateNotificationPreferences(
+    { expectedRevision: detectedOff.snapshot.revision, scheduledNotifications: false },
+    () => true,
+  );
+  NodeAssert.equal(f.desktop.isDetecting(), false);
+  await f.desktop.dispose();
+  NodeAssert.deepEqual(
+    timelineOf(lines)
+      .filter(({ event }) => String(event).startsWith("detection."))
+      .map(({ event, reason }) => (reason ? `${event}:${reason}` : event)),
+    [
+      "detection.disabled:permission",
+      "detection.enabled",
+      "detection.disabled:unavailable",
+      "detection.enabled",
+      "detection.disabled:revoked",
+      "detection.enabled",
+      "detection.disabled:notices-off",
+    ],
+  );
 });
 
 NodeTest.test(

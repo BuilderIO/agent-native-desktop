@@ -100,6 +100,11 @@ export type DesktopMeetingOptions = Omit<
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
 
+// The e2e rig parses these lines to time each step; keep the prefix and JSON shape.
+export const MEETING_TIMELINE_PREFIX = "meetings.timeline ";
+export const meetingTimelineLine = (event: string, detail: Record<string, unknown> = {}) =>
+  `${MEETING_TIMELINE_PREFIX}${JSON.stringify({ event, at: Date.now(), ...detail })}`;
+
 /** The app's own locale, so notice times read the way the rest of the app reads them. */
 function noticeTimeRange(
   start: unknown,
@@ -216,11 +221,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let preferenceRevision = NodeCrypto.randomUUID();
   const noticesEnabled = () =>
     notificationPreferences.scheduledNotifications || notificationPreferences.detectedNotifications;
-  const noticeAllowed = (event: Record<string, unknown>) =>
-    event.source === "calendar"
-      ? notificationPreferences.scheduledNotifications
-      : notificationPreferences.detectedNotifications &&
-        !isDetectedNotificationSilenced(notificationPreferences.silencedAppIds, event);
+  const noticeBlocked = (event: Record<string, unknown>) => {
+    if (event.source === "calendar")
+      return notificationPreferences.scheduledNotifications ? undefined : "notices-off";
+    if (!notificationPreferences.detectedNotifications) return "notices-off";
+    if (isDetectedNotificationSilenced(notificationPreferences.silencedAppIds, event))
+      return "app-silenced";
+  };
+  const noticeAllowed = (event: Record<string, unknown>) => !noticeBlocked(event);
   let settingsQueue: Promise<void> = Promise.resolve();
   let preferenceOwner: Owner | undefined;
   let initializingPreferences: Promise<Owner> | undefined;
@@ -251,9 +259,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (callEndTimer) clearTimeout(callEndTimer);
     callEndTimer = undefined;
   };
-  // The e2e rig parses these lines to time each step; keep the prefix and JSON shape.
   const mark = (event: string, detail: Record<string, unknown> = {}) =>
-    options.log?.(`meetings.timeline ${JSON.stringify({ event, at: Date.now(), ...detail })}`);
+    options.log?.(meetingTimelineLine(event, detail));
   let transcriptionWarning = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
   let inactivityStop: { minutes: number } | null = null;
@@ -760,14 +767,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             clearCallEnd();
         }
       }
-      if (
-        !current() ||
-        !noticeAllowed(notice.event) ||
-        recording ||
-        captureStarting ||
-        pendingFinish
-      )
-        return;
+      if (!current()) return;
       const callNotice = notice.event.source !== "calendar";
       const configuredCooldown = options.callNoticeCooldownMs;
       const cooldown =
@@ -776,27 +776,32 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         configuredCooldown >= 0
           ? configuredCooldown
           : 120_000;
-      if (callNotice && lastCallNoticeAt !== undefined && Date.now() - lastCallNoticeAt < cooldown)
-        return;
+      const suppressed = () => {
+        const reason =
+          recording || captureStarting
+            ? "recording"
+            : pendingFinish
+              ? "finishing"
+              : (noticeBlocked(notice.event) ??
+                (callNotice &&
+                lastCallNoticeAt !== undefined &&
+                Date.now() - lastCallNoticeAt < cooldown
+                  ? "cooldown"
+                  : undefined));
+        if (reason)
+          mark("offer.suppressed", {
+            reason,
+            source: notice.event.source,
+            platform: notice.event.platform,
+          });
+        return reason !== undefined;
+      };
+      if (suppressed()) return;
       clearCallNoticeTimer();
       if (pendingNotice && pendingNotice !== notice) surfaces?.hideNotice();
       pendingNotice = notice;
       const present = () => {
-        if (
-          !current() ||
-          pendingNotice !== notice ||
-          !noticeAllowed(notice.event) ||
-          recording ||
-          captureStarting ||
-          pendingFinish
-        )
-          return;
-        if (
-          callNotice &&
-          lastCallNoticeAt !== undefined &&
-          Date.now() - lastCallNoticeAt < cooldown
-        )
-          return;
+        if (!current() || pendingNotice !== notice || suppressed()) return;
         const presentationOwner = owner;
         const selectedCalendars = preferences.calendarIds;
         const now = Date.now();
@@ -869,7 +874,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
                   : undefined),
           )
           .then(() => {
-            mark("offer.shown", { source: notice.event.source });
+            mark("offer.shown", { source: notice.event.source, platform });
             if (callNotice && current(presentationOwner) && pendingNotice === notice)
               lastCallNoticeAt = Date.now();
           })
@@ -948,6 +953,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
     },
     onClear(reason) {
+      mark("detection.disabled", {
+        reason: disposed ? "shutdown" : pausingDetection ? "notices-off" : reason,
+      });
       activeCalls.clear();
       clearCallEnd();
       pendingNotice = undefined;
@@ -957,6 +965,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         void revoke().catch(report);
     },
   });
+  const enableDetection = async () => {
+    try {
+      await detection.enable();
+    } catch (error) {
+      mark("detection.disabled", {
+        reason: "failed",
+        error: error instanceof Error ? error.message : "unknown",
+      });
+      throw error;
+    }
+    mark("detection.enabled");
+  };
   const single = (
     kind: "start" | "finish" | "new-note",
     action: () => Promise<void>,
@@ -1211,7 +1231,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (owner) {
       const run = await authorize();
       if (noticesEnabled() && !detection.owner()) {
-        await detection.enable();
+        await enableDetection();
         await authorize(run);
         if (calendarSnapshot.length > 0 && current(run)) {
           await updateCalendar(calendarSnapshot, run);
@@ -1230,8 +1250,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (
         (savedV2.scheduledNotifications || savedV2.detectedNotifications) &&
         !(await (options.detectionPermissionGranted ?? options.permissionGranted)())
-      )
+      ) {
+        mark("detection.disabled", { reason: "permission" });
         throw new Error("Meeting detection permission required");
+      }
       if (disposed || token !== epoch || options.session() !== run.session)
         throw new MeetingIdentityRevokedError();
       owner = run;
@@ -1291,6 +1313,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               // `safe` drops arguments, and this action needs the application id.
               void silenceDetectedApp(appId, run).catch(report);
             },
+            offerClosed: (reason) =>
+              mark(`offer.${reason}`, {
+                source: pendingNotice?.event.source,
+                platform: pendingNotice?.event.platform,
+              }),
             openSettings: safe(async () => {
               await authorize(run);
               assertCurrent(run);
@@ -1328,7 +1355,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               : {}),
           },
         });
-        if (noticesEnabled()) await detection.enable();
+        if (noticesEnabled()) await enableDetection();
+        else mark("detection.disabled", { reason: "notices-off" });
         await authorize(run);
         assertCurrent(run);
         await draw();
@@ -1530,7 +1558,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         pausingDetection = false;
       }
     } else if (noticesEnabled() && !detection.owner()) {
-      await detection.enable();
+      await enableDetection();
     }
     await validate();
     await updateCalendar(calendarSnapshot, run);
