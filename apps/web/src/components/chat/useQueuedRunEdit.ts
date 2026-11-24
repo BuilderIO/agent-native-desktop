@@ -10,6 +10,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
   type ComposerContextRecord,
+  UnknownContextRecord,
   type EnvironmentContextRecord,
   type ResponseContextRecord,
   type EnvironmentId,
@@ -44,7 +45,15 @@ import {
   releaseDraftAttachments,
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
-import { buildMessageContext, isResponseContextRecord } from "../../lib/composerContextRecords";
+import * as Schema from "effect/Schema";
+import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
+import {
+  APP_VIEW_CONTEXT_KIND,
+  buildMessageContext,
+  isResponseContextRecord,
+} from "../../lib/composerContextRecords";
+
+const isUnknownContextRecord = Schema.is(UnknownContextRecord);
 import {
   collectInlineContextIds,
   removeInlineContextReference,
@@ -98,11 +107,15 @@ interface QueuedRunEditContent {
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly appViewContexts?: ReadonlyArray<UnknownContextRecord>;
   readonly replyTo?: ResponseContextRecord | null;
 }
 
+// App views reload into the draft for editing, so the draft, not the saved message, owns them.
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
+  record.kind === "thread" ||
+  record.kind === "environment" ||
+  (record.kind as string) === APP_VIEW_CONTEXT_KIND;
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
@@ -162,6 +175,9 @@ async function submitQueuedRunEdit(input: {
         previewAnnotations: content.previewAnnotations,
         threadContexts: content.threadContexts,
         environmentContexts: content.environmentContexts,
+        appViews: (content.appViewContexts ?? []).filter((record) =>
+          content.prompt.includes(record.contextId),
+        ),
         replyTo: content.replyTo ?? null,
         attachments: newAttachments.map((attachment, index) => ({
           attachment,
@@ -266,7 +282,16 @@ export function useQueuedRunEdit(input: {
     // A reply shows above the composer while its message is edited, not as a chip in the text.
     // Only the reply the text still points at: a removed or replaced one stays behind as a record.
     const reply = records.find(isResponseContextRecord);
-    const text = reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText;
+    // The automatic pane snapshot described the pane at send time; an edit drops it and saving
+    // takes a fresh one. Items the user dragged in stay with the message.
+    const appViews: UnknownContextRecord[] = [];
+    let text = reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText;
+    for (const record of records) {
+      const candidate: unknown = record;
+      if (!isUnknownContextRecord(candidate) || candidate.kind !== APP_VIEW_CONTEXT_KIND) continue;
+      if (isDroppedAppView(candidate)) appViews.push(candidate);
+      else text = removeInlineContextReference(text, candidate.contextId).prompt;
+    }
     const store = useComposerDraftStore.getState();
     store.clearComposerContent(target);
     store.setPrompt(target, text);
@@ -278,6 +303,7 @@ export function useQueuedRunEdit(input: {
       target,
       records.filter((record): record is EnvironmentContextRecord => record.kind === "environment"),
     );
+    store.setAppViewContexts(target, appViews);
     if (reply) store.setReplyTo(target, reply);
     const threadRef = { environmentId, threadId: activeThreadId };
     queuedRunEdits.begin(
@@ -410,14 +436,25 @@ export function useQueuedRunEdit(input: {
         draftBeforeSave,
         useComposerDraftStore.getState().getComposerDraft(draftTarget),
       );
+    // The pane as it is now, in place of the snapshot the edit dropped.
+    const appView = appViewContextForSend(content.prompt, null, editKey, new Set(), {
+      replacesSnapshot: true,
+    });
     const error = await submitQueuedRunEdit({
       environmentId,
       draftTarget,
       editing,
-      content,
+      content: appView
+        ? {
+            ...content,
+            prompt: `${content.prompt}\n\n${appView.reference}`,
+            appViewContexts: [...(content.appViewContexts ?? []), appView.record],
+          }
+        : content,
       editQueuedRun: editQueuedRunCommand,
       draftChanged,
     });
+    if (error === null) appView?.markDelivered();
     const changedAfterSave = error === null && draftChanged();
     setThreadError(
       editing.threadId,

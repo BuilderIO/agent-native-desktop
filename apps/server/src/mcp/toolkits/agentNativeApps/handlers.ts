@@ -1,7 +1,12 @@
-import type { WorkspaceAppPaneResult, WorkspaceAppTabClaimResult } from "@t3tools/contracts";
+import {
+  AppUpdateSuggestion,
+  resolveWorkspaceAppPath,
+  workspaceAppLocationMatches,
+  type WorkspaceAppPaneResult,
+  type WorkspaceAppTabClaimResult,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
-import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -101,6 +106,115 @@ const resultWriteId = (value: unknown) =>
   value.writeId.length <= 256
     ? value.writeId
     : undefined;
+
+const decodeAppUpdateSuggestion = Schema.decodeUnknownOption(AppUpdateSuggestion);
+const APP_UPDATE_LABEL_MAX = 60;
+const APP_UPDATE_PROMPT_MAX = 300;
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function trimAtBoundary(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const slice = value.slice(0, maxLength);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxLength * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return cut.replace(/[\s,.;:!?-]+$/, "").trim();
+}
+
+function normalizeSuggestionLabel(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const singleLine = raw.replace(/\s+/g, " ").trim();
+  if (singleLine.length === 0) return undefined;
+  const body = singleLine
+    .replace(/^(?:add|make|create|save|set\s+up)\s+/i, "")
+    .replace(/[.!?]+$/, "")
+    .trim();
+  if (body.length === 0) return undefined;
+  const prefix = "Add ";
+  const capped = trimAtBoundary(body, APP_UPDATE_LABEL_MAX - prefix.length - 1);
+  return capped.length === 0 ? undefined : `${prefix}${capped}?`;
+}
+
+function normalizeSuggestionPrompt(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const singleLine = raw.replace(/\s+/g, " ").trim();
+  if (singleLine.length === 0) return undefined;
+  return singleLine.length <= APP_UPDATE_PROMPT_MAX
+    ? singleLine
+    : trimAtBoundary(singleLine, APP_UPDATE_PROMPT_MAX);
+}
+
+function promptFromExecution(
+  execution: Record<string, unknown>,
+  label: string,
+): string | undefined {
+  if (typeof execution.prompt === "string" && execution.prompt.trim().length > 0) {
+    return execution.prompt;
+  }
+  const action =
+    typeof execution.action === "string" && execution.action.trim().length > 0
+      ? execution.action.trim()
+      : typeof execution.tool === "string" && execution.tool.trim().length > 0
+        ? execution.tool.trim()
+        : undefined;
+  if (action !== undefined) {
+    // The chip shows only the label, so the sent prompt names the action but never hidden parameters.
+    const cleanLabel = label.replace(/\s+/g, " ").trim();
+    return cleanLabel.length > 0 ? `${cleanLabel}: run ${action}` : `Run ${action}`;
+  }
+  if (typeof execution.path === "string" && execution.path.trim().length > 0) {
+    const cleanLabel = label.replace(/\s+/g, " ").trim();
+    return cleanLabel.length > 0
+      ? `${cleanLabel}: open ${execution.path.trim()}`
+      : `Open ${execution.path.trim()}`;
+  }
+  return undefined;
+}
+
+function toAppUpdateSuggestion(
+  rawLabel: unknown,
+  rawPrompt: unknown,
+): AppUpdateSuggestion | undefined {
+  const label = normalizeSuggestionLabel(rawLabel);
+  const prompt = normalizeSuggestionPrompt(rawPrompt);
+  if (label === undefined || prompt === undefined) return undefined;
+  return Option.getOrUndefined(decodeAppUpdateSuggestion({ label, prompt }));
+}
+
+function deriveAppUpdateSuggestion(result: {
+  readonly status: string;
+  readonly text?: string;
+  readonly structured?: unknown;
+}): AppUpdateSuggestion | undefined {
+  if (result.status !== "ok") return undefined;
+  const data =
+    asRecord(result.structured) ??
+    (typeof result.text === "string" ? asRecord(parseJson(result.text)) : undefined);
+  if (data === undefined) return undefined;
+
+  // A readable prompt from the app wins; one derived from an execution plan is the last resort.
+  const first = Array.isArray(data.suggestions) ? asRecord(data.suggestions[0]) : undefined;
+  if (first !== undefined && typeof first.prompt === "string" && first.prompt.trim().length > 0) {
+    const suggestion = toAppUpdateSuggestion(first.label, first.prompt);
+    if (suggestion !== undefined) return suggestion;
+  }
+
+  const filterProposal = asRecord(data.filterProposal);
+  if (filterProposal !== undefined) {
+    const suggestion = toAppUpdateSuggestion(filterProposal.label, filterProposal.prompt);
+    if (suggestion !== undefined) return suggestion;
+  }
+
+  const execution = first !== undefined ? asRecord(first.execution) : undefined;
+  if (first !== undefined && typeof first.label === "string" && execution !== undefined) {
+    return toAppUpdateSuggestion(first.label, promptFromExecution(execution, first.label));
+  }
+  return undefined;
+}
 
 /**
  * An app failure names the app and its address. M5 showed why: one anonymous line ("The Mail
@@ -1345,10 +1459,24 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };
     }).pipe(
-      Effect.map((result) => ({
-        ...result,
-        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
-      })),
+      Effect.map((result) => {
+        // The agent's own suggestion rides on a success or on the write-schema step that precedes
+        // the real call; a failed or pending call offers nothing to click.
+        const schemaStep =
+          result.status === "error" &&
+          "structured" in result &&
+          typeof result.structured === "object" &&
+          result.structured !== null &&
+          "inputSchema" in result.structured;
+        const suggest =
+          result.status === "ok" || schemaStep
+            ? (input.suggest ?? deriveAppUpdateSuggestion(result))
+            : undefined;
+        return {
+          ...result,
+          ...(suggest === undefined ? {} : { suggest }),
+        };
+      }),
     ),
   ),
   agent_native_app_open: McpToolAccess.actsAsCaller((input) =>

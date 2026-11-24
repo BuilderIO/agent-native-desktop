@@ -1,4 +1,4 @@
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, useId, useState, type ReactNode } from "react";
 import { PlusIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import type { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
@@ -36,12 +36,16 @@ function SuggestionChip({
 }) {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const showPrompt = suggestion.prompt !== suggestion.label;
   if (sent) return null;
   return (
     <div className="mt-3 max-w-full">
       <Button
         variant="outline"
         size="sm-multiline"
+        aria-labelledby={`${id}-label`}
+        aria-describedby={showPrompt ? `${id}-prompt` : undefined}
         onClick={async () => {
           setSent(true);
           setError(null);
@@ -52,7 +56,15 @@ function SuggestionChip({
         }}
       >
         <PlusIcon aria-hidden="true" />
-        <span className="min-w-0 text-left wrap-break-word">{suggestion.label}</span>
+        <span className="flex min-w-0 flex-col text-left wrap-break-word">
+          <span id={`${id}-label`}>{suggestion.label}</span>
+          {/* The prompt is what a click sends, so it is never hidden behind the label. */}
+          {showPrompt ? (
+            <span id={`${id}-prompt`} className="text-xs font-normal text-muted-foreground">
+              {suggestion.prompt}
+            </span>
+          ) : null}
+        </span>
       </Button>
       {error ? (
         <p role="alert" className="mt-1 text-xs text-destructive">

@@ -1,7 +1,10 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { DROPPED_APP_VIEW_NOTE } from "../../lib/appViewContext";
 import {
   EnvironmentId,
   ChatAttachmentId,
+  ComposerContextId,
+  type ComposerContextKind,
   MessageId,
   RunId,
   ThreadId,
@@ -42,6 +45,7 @@ const mocks = await vi.hoisted(async () => {
     editQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
     promoteQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" }>>(),
     promoteCommand: {},
+    appViewContextForSend: vi.fn<(...args: ReadonlyArray<unknown>) => unknown>(),
     // The projection's runs per thread, written by each test to stand in for the server.
     threadRuns: Atom.family((_key: string) =>
       Atom.make<ReadonlyArray<RunStatus> | null>(null).pipe(Atom.keepAlive),
@@ -52,6 +56,11 @@ const mocks = await vi.hoisted(async () => {
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) =>
     command === mocks.promoteCommand ? mocks.promoteQueuedRun : mocks.editQueuedRun,
+}));
+
+vi.mock("../../lib/appViewContext", async (original) => ({
+  ...(await original<typeof import("../../lib/appViewContext")>()),
+  appViewContextForSend: mocks.appViewContextForSend,
 }));
 
 vi.mock("../../hooks/useSettings", () => ({
@@ -178,6 +187,7 @@ function view(
 function setup() {
   mocks.editQueuedRun.mockReset();
   mocks.promoteQueuedRun.mockReset();
+  mocks.appViewContextForSend.mockReset().mockReturnValue(null);
   useAttachmentUploadStore.setState({ uploadsByImageId: {} });
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   setRuns(THREAD_A, "queued");
@@ -343,24 +353,52 @@ describe("useQueuedRunEdit", () => {
     );
   });
 
-  it("opens an edit with only the thread and machine records its text still mentions", async () => {
+  it("opens an edit with only the thread, machine and app records its text still mentions", async () => {
     const { hook } = setup();
     const thread = threadContextRecord(THREAD_B, "Support Any File Uploads");
     const machine = environmentContextRecord(ENV, "Build box");
     const unreferenced = threadContextRecord(THREAD_A, "Removed earlier");
+    const mailItem = {
+      version: 1 as const,
+      contextId: ComposerContextId.make("mail-item"),
+      kind: "app-view",
+      label: "Invoice",
+      payload: {
+        app: "Mail",
+        appId: "mail-2",
+        url: "https://app.test/mail-2/home?thread=t1",
+        note: DROPPED_APP_VIEW_NOTE,
+      },
+    };
+    // The automatic pane snapshot from send time is dropped from the edit, chip and all.
+    const paneSnapshot = {
+      version: 1 as const,
+      contextId: ComposerContextId.make("pane-snapshot"),
+      kind: "app-view",
+      label: "Mail",
+      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home" },
+    };
     const messageId = MessageId.make("message-1");
-    const text = `wait for ${formatInlineContextReference(threadContextReference(thread))} on ${formatInlineContextReference(environmentContextReference(machine))}`;
+    const text = `wait for ${formatInlineContextReference(threadContextReference(thread))} on ${formatInlineContextReference(environmentContextReference(machine))} about ${formatInlineContextReference({ kind: "app-view" as ComposerContextKind, contextId: mailItem.contextId, label: "Invoice" })}`;
+    const sentText = `${text}\n\n${formatInlineContextReference({ kind: "app-view" as ComposerContextKind, contextId: paneSnapshot.contextId, label: "Mail" })}`;
     const messages = [
-      { id: messageId, text, context: { version: 1, records: [thread, machine, unreferenced] } },
+      {
+        id: messageId,
+        text: sentText,
+        context: { version: 1, records: [thread, machine, unreferenced, mailItem, paneSnapshot] },
+      },
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
 
-    await act(() => requireHook(hook).beginEdit({ runId: RUN, messageId, text, attachments: [] }));
+    await act(() =>
+      requireHook(hook).beginEdit({ runId: RUN, messageId, text: sentText, attachments: [] }),
+    );
 
     const draft = useComposerDraftStore.getState().getComposerDraft(requireHook(hook).draftTarget);
     expect(draft?.prompt).toBe(text);
     expect(draft?.threadContexts).toEqual([thread]);
     expect(draft?.environmentContexts).toEqual([machine]);
+    expect(draft?.appViewContexts).toEqual([mailItem]);
   });
 
   it("saves only the thread mentions still in the edited message", async () => {
@@ -391,6 +429,67 @@ describe("useQueuedRunEdit", () => {
         }),
       }),
     );
+  });
+
+  it("saves a dragged-in app item with the edit and drops one whose chip was removed", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const appView = (id: string) => ({
+      version: 1 as const,
+      contextId: ComposerContextId.make(id),
+      kind: "app-view",
+      label: "Mail",
+      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home?thread=t1" },
+    });
+    const dropped = appView("dropped-item");
+    const deleted = appView("deleted-item");
+    await requireHook(hook).saveEdit(
+      {
+        ...savedContent("about [Mail](t3-context://app-view/dropped-item)"),
+        appViewContexts: [dropped, deleted],
+      },
+      () => {},
+    );
+    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          edit: expect.objectContaining({ context: { version: 1, records: [dropped] } }),
+        }),
+      }),
+    );
+  });
+
+  it("saves the pane as it is now in place of the snapshot the edit dropped", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const fresh = {
+      version: 1 as const,
+      contextId: ComposerContextId.make("fresh-pane"),
+      kind: "app-view",
+      label: "Mail",
+      payload: { app: "Mail", appId: "mail-2", url: "https://app.test/mail-2/home" },
+    };
+    const markDelivered = vi.fn(() => () => {});
+    mocks.appViewContextForSend.mockReturnValue({
+      record: fresh,
+      reference: "[Mail](t3-context://app-view/fresh-pane)",
+      markDelivered,
+    });
+    await requireHook(hook).saveEdit(savedContent("changed"), () => {});
+    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          text: expect.stringContaining("t3-context://app-view/fresh-pane"),
+          edit: expect.objectContaining({ context: { version: 1, records: [fresh] } }),
+        }),
+      }),
+    );
+    // Saved, so the next send does not repeat the same state.
+    expect(markDelivered).toHaveBeenCalledTimes(1);
   });
 
   it("adds terminal context to the queued message being edited", async () => {

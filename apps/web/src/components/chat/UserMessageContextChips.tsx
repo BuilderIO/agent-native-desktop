@@ -9,13 +9,6 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { COMPOSER_CONTEXT_KINDS } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { use, type ReactNode } from "react";
-import {
-  AppIcon,
-  openWorkspaceApp,
-  reportWorkspaceAppError,
-  showWorkspaceAppBesideChat,
-  useWorkspaceAppEntries,
-} from "@agent-native/shell";
 import { FileDiff } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import {
@@ -30,17 +23,13 @@ import {
   resolveFileDiffPath,
 } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
-import { APP_VIEW_CONTEXT_KIND, resolveAppViewChipTarget } from "../../lib/appViewContext";
+import { APP_VIEW_CONTEXT_KIND } from "../../lib/composerContextRecords";
 import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
+import { AppViewChipButton } from "./AppViewChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";
-import {
-  AppWindowIcon,
-  MessageCircleIcon,
-  MousePointerClickIcon,
-  PaintbrushIcon,
-} from "lucide-react";
+import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
@@ -48,7 +37,6 @@ import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   ContextChipPopover as UserMessageContextPopover,
-  ContextChipShell,
   FileChip,
   ImageChipButton,
   PULL_REQUEST_CHIP_KINDS,
@@ -299,50 +287,13 @@ interface UserMessageContextRenderContext {
 }
 
 function UserMessageAppViewChip(props: UserMessageContextRenderContext) {
-  const entries = useWorkspaceAppEntries();
-  const target = resolveAppViewChipTarget(props.rawRecord, props.reference.label, entries);
-  const label = props.reference.label;
-  if (!target) {
-    return (
-      <ContextChipShell
-        icon={<AppWindowIcon />}
-        label={label}
-        aria-label={`App, ${label}`}
-        data-markdown-copy={props.copyMarkdown}
-        tooltip="The agent was shown what you had open in this app."
-      />
-    );
-  }
-  const { entry, url } = target;
-  const open = async () => {
-    try {
-      // A page the app no longer accepts falls back to the app's home.
-      if (!(await showWorkspaceAppBesideChat(entry, url))) await openWorkspaceApp(entry, "panel");
-    } catch (cause) {
-      reportWorkspaceAppError(
-        cause instanceof Error && cause.message.length > 0
-          ? cause.message
-          : `Could not open ${entry.displayName}.`,
-      );
-    }
-  };
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <ContextChip
-            render={<button type="button" />}
-            aria-label={`Open ${entry.displayName}`}
-            data-markdown-copy={props.copyMarkdown}
-            onClick={() => void open()}
-          >
-            <AppIcon entry={entry} />
-            <ContextChipLabel>{label}</ContextChipLabel>
-          </ContextChip>
-        }
-      />
-      <TooltipPopup side="top">Open {entry.displayName}</TooltipPopup>
-    </Tooltip>
+    <AppViewChipButton
+      record={props.rawRecord}
+      label={props.reference.label}
+      copyMarkdown={props.copyMarkdown}
+      fallbackUnresolved
+    />
   );
 }
 

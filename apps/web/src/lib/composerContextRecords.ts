@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import type {
   ComposerContextId,
+  ComposerContextKind,
   ComposerContextRecord,
   EnvironmentContextRecord,
   EnvironmentId,
@@ -414,6 +415,17 @@ export function asKnownContextRecord(
 ): KnownComposerContextRecord | undefined {
   if (!record || "payload" in record) return undefined;
   return record;
+}
+
+/** A forward-compatible record kind: clients that do not know it drop it, the agent still reads it. */
+export const APP_VIEW_CONTEXT_KIND = "app-view" as ComposerContextKind;
+
+export function appViewContextReference(record: UnknownContextRecord): ComposerContextReference {
+  return {
+    kind: APP_VIEW_CONTEXT_KIND,
+    contextId: record.contextId,
+    label: record.label,
+  };
 }
 
 export function composerContextImportLookupIds(
