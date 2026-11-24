@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import {
   classifyRecordingRecoveryError,
   pendingUploadsFromRecovery,
 } from "./recording-recovery.ts";
+
+const { test } = process.env.VITEST ? await import("vite-plus/test") : await import("node:test");
 
 test("export-only recovery explains why retry is unavailable", () => {
   const base = {
