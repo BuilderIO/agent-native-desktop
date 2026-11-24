@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLocale, useMessages } from "gt-react";
+import { useState } from "react";
 import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   type TimelineEntriesInput,
@@ -19,28 +20,25 @@ function sameInput(left: TimelineEntriesInput, right: TimelineEntriesInput): boo
 
 export function useIncrementalTimelineEntries(
   threadKey: string | null,
-  input: TimelineEntriesInput,
+  timelineInput: TimelineEntriesInput,
 ): TimelineEntriesProjection["entries"] {
-  // oxlint-disable-next-line t3code/no-manual-memo -- Inputs are freshly allocated each render and the identity-reuse cache lives in a ref the compiler cannot model.
-  "use no memo";
-  const committed = useRef<{
-    threadKey: string | null;
-    projection: TimelineEntriesProjection;
-  } | null>(null);
-  // This ref is only an identity-reuse cache: deriving without it produces the
-  // same timeline. Read the last commit, and publish only after this one commits.
-  /* oxlint-disable react/refs -- Previous projections optimize identity reuse, not rendered content. */
-  const previous = committed.current?.threadKey === threadKey ? committed.current.projection : null;
-  const projection =
-    previous !== null && sameInput(previous.input, input)
-      ? previous
-      : deriveTimelineEntriesFromVisibleTurnItemsWithState(input, previous);
-  // Inputs may be freshly allocated each render. Cache committed projections
-  // without scheduling another render, and never retain an abandoned render.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Publishes the committed projection to a ref after commit so abandoned renders never replace the identity-reuse cache.
-  useLayoutEffect(() => {
-    committed.current = { threadKey, projection };
-  });
+  // Keyed on the locale: without a GTProvider, useMessages() returns a new function every render.
+  const locale = useLocale();
+  const resolve = useMessages();
+  const input = { ...timelineInput, resolve: timelineInput.resolve ?? resolve };
+  const [state, setState] = useState(() => ({
+    threadKey,
+    locale,
+    projection: deriveTimelineEntriesFromVisibleTurnItemsWithState(input),
+  }));
+  const reusable = state.threadKey === threadKey && state.locale === locale;
+  if (reusable && sameInput(state.projection.input, input)) {
+    return state.projection.entries;
+  }
+  const projection = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+    input,
+    reusable ? state.projection : null,
+  );
+  setState({ threadKey, locale, projection });
   return projection.entries;
-  /* oxlint-enable react/refs */
 }

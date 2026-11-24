@@ -85,4 +85,4 @@ For the Electron desktop app, run `vp run dev:desktop`. Before pushing a PR, ver
 vp run check:changed
 ```
 
-See the [development runbook](./docs/operations/development.md), [architecture overview](./docs/internals/overview.md), and [all docs](./docs/README.md) for deeper setup and contributor details.
+See the [development runbook](./docs/operations/development.md), [architecture overview](./docs/internals/01_architecture.md), and [all docs](./docs/README.md) for deeper setup and contributor details.

@@ -1,3 +1,6 @@
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+
 /**
  * The send control is disabled for two reasons that are not a disconnect (no AI connected, no
  * project chosen), and reusing "Environment disconnected" for them names a cause nobody can act
@@ -9,7 +12,7 @@ export function composerUnavailableReason(input: {
   readonly noProviderAvailable: boolean;
 }): string | null {
   if (input.environmentUnavailable) return null;
-  if (input.projectSelectionRequired) return "Choose a project above to start a thread";
-  if (input.noProviderAvailable) return "Connect AI to send a message";
+  if (input.projectSelectionRequired) return m(msg("Choose a project above to start a thread"));
+  if (input.noProviderAvailable) return m(msg("Connect AI to send a message"));
   return null;
 }

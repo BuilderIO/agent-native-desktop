@@ -1,5 +1,6 @@
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "../../../state/query";
@@ -19,6 +20,7 @@ const companionWarningsQuery = Atom.make(
  * instead of in Desktop Settings (per-app settings placement, orchestrator 11/4 06:50).
  */
 export function ClipsNativeSettings() {
+  const gt = useGT();
   const api = window.desktopBridge?.native;
   const [error, setError] = useState<string | null>(null);
   const companionWarnings = useEnvironmentQuery(api ? companionWarningsQuery : null);
@@ -27,18 +29,22 @@ export function ClipsNativeSettings() {
     <>
       {companionWarnings.data?.includes("files-retained") && (
         <SettingsRow
-          title="Recording files were retained because capture cleanup could not be confirmed."
+          title={gt(
+            "Recording files were retained because capture cleanup could not be confirmed.",
+          )}
           role="alert"
         />
       )}
       {companionWarnings.data?.includes("remote-cleanup-unconfirmed") && (
         <SettingsRow
-          title="An interrupted recording may need cleanup in Clips. Check your private recordings."
+          title={gt(
+            "An interrupted recording may need cleanup in Clips. Check your private recordings.",
+          )}
           role="alert"
         />
       )}
       <SettingsRow
-        title="Clips recorder"
+        title={gt("Clips recorder")}
         control={
           <Button
             size="xs"
@@ -47,10 +53,10 @@ export function ClipsNativeSettings() {
             onClick={() => {
               void api
                 ?.openClips()
-                .catch(() => setError("Could not open the recorder. Try again."));
+                .catch(() => setError(gt("Could not open the recorder. Try again.")));
             }}
           >
-            Open recorder
+            {gt("Open recorder")}
           </Button>
         }
       />

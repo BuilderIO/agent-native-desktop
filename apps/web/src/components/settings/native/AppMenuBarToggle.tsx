@@ -1,5 +1,7 @@
+import { msg, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
+import { m } from "../../../i18n/messages";
 import { Switch } from "../../ui/switch";
 import { SettingsRow } from "../settingsLayout";
 
@@ -8,17 +10,23 @@ export type MenuBarAppKey = keyof Preferences;
 
 // Same strings the shell's "Menu bar" section used, now shown inside each app's own settings.
 const LABELS: Record<MenuBarAppKey, { readonly title: string; readonly description: string }> = {
-  meetings: { title: "Meeting Notes", description: "Show upcoming meetings and start notes." },
-  clips: { title: "Clips", description: "Open the recording flow from the menu bar." },
+  meetings: {
+    title: msg("Meeting Notes"),
+    description: msg("Show upcoming meetings and start notes."),
+  },
+  clips: { title: msg("Clips"), description: msg("Open the recording flow from the menu bar.") },
   calendar: {
-    title: "Calendar",
-    description:
+    title: msg("Calendar"),
+    description: msg(
       "Show the next event countdown. Off by default to avoid duplicate meeting previews.",
+    ),
   },
 };
 
 /** The menu-bar item toggle for one app, rendered with that app's settings (per-app placement). */
 export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const api = window.desktopBridge?.native;
   const [preferences, setPreferences] = useState<Preferences | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -34,7 +42,8 @@ export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
           if (active) setPreferences(value);
         })
         .catch(() => {
-          if (active) setError("Could not load menu bar settings. Reopen Settings to retry.");
+          if (active)
+            setError(m(msg("Could not load menu bar settings. Reopen Settings to retry.")));
         })
         .finally(() => {
           if (active) setLoaded(true);
@@ -51,9 +60,9 @@ export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
         title={
           api?.menuBarPreferences
             ? loaded
-              ? "Menu bar settings are available on macOS."
-              : "Loading menu bar settings…"
-            : "Available in the desktop app"
+              ? gt("Menu bar settings are available on macOS.")
+              : gt("Loading menu bar settings…")
+            : gt("Available in the desktop app")
         }
       />
     );
@@ -61,11 +70,11 @@ export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
   return (
     <>
       <SettingsRow
-        title={label.title}
-        description={label.description}
+        title={resolve(label.title)}
+        description={resolve(label.description)}
         control={
           <Switch
-            aria-label={`${label.title} menu bar item`}
+            aria-label={gt("{title} menu bar item", { title: resolve(label.title) })}
             checked={preferences[appKey]}
             disabled={pending}
             onCheckedChange={(checked) => {
@@ -78,7 +87,7 @@ export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
                   if (!value) throw new Error("Menu bar unavailable");
                   setPreferences(value);
                 })
-                .catch(() => setError("Could not save menu bar settings. Try again."))
+                .catch(() => setError(gt("Could not save menu bar settings. Try again.")))
                 .finally(() => setPending(false));
             }}
           />

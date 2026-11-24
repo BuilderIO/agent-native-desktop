@@ -22,6 +22,8 @@ import {
   readToken,
   signInToAgentNative,
 } from "./session";
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 export type { ChatAuth } from "./sharedChatState";
 
@@ -72,7 +74,12 @@ export function useAgentNativeChat() {
     const problem = error ?? (thread ? failedRunMessage(thread) : null);
     if (problem)
       entries.push(
-        localFeedEntry("local-problem", "assistant", `Could not send: ${problem}`, threadId),
+        localFeedEntry(
+          "local-problem",
+          "assistant",
+          m(msg("Could not send: {problem}", { problem })),
+          threadId,
+        ),
       );
     return entries;
   }, [thread, threadId, outbox, error]);
@@ -82,17 +89,17 @@ export function useAgentNativeChat() {
     if (cause instanceof AgentNativeAuthError) {
       failedAuth.current = true;
       void clearToken().then(() => setAuth("signed-out"));
-      setError("Your session expired. Sign in again.");
+      setError(m(msg("Your session expired. Sign in again.")));
       return;
     }
     if (cause instanceof Error && cause.name === "AgentChatAiSetupRequiredError") {
       // The account has no Builder.io connection or AI key on the hosted chat yet.
       patchSharedChat({ needsAiSetup: true });
-      setError("Connect Builder.io to start chatting.");
+      setError(m(msg("Connect Builder.io to start chatting.")));
       return;
     }
     console.warn("[agent-native-chat]", cause);
-    setError(cause instanceof Error ? cause.message : "Something went wrong.");
+    setError(cause instanceof Error ? cause.message : m(msg("Something went wrong.")));
   };
 
   return {
@@ -119,7 +126,7 @@ export function useAgentNativeChat() {
       setError(null);
       try {
         if (await signInToAgentNative()) setAuth("signed-in");
-        else setError("Google sign-in did not finish. Try again.");
+        else setError(m(msg("Google sign-in did not finish. Try again.")));
       } catch (cause) {
         handleFailure(cause);
       }

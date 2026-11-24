@@ -9,6 +9,7 @@ import { setChatBackend } from "../agent-native-chat/chatBackend";
 import { AppGlyph } from "./AppGlyph";
 import { allApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
+import { T, useGT } from "gt-react-native";
 
 export function AppTile(props: {
   readonly app: CatalogApp;
@@ -17,12 +18,21 @@ export function AppTile(props: {
   readonly onTogglePin?: (app: CatalogApp) => void;
 }) {
   const { app } = props;
+  const gt = useGT();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={app.ready ? `Open ${app.name}` : `${app.name}, coming soon`}
+      accessibilityLabel={
+        app.ready
+          ? gt("Open {name}", { name: app.name })
+          : gt("{name}, coming soon", { name: app.name })
+      }
       accessibilityHint={
-        props.onTogglePin ? (props.pinned ? "Long press to unpin" : "Long press to pin") : undefined
+        props.onTogglePin
+          ? props.pinned
+            ? gt("Long press to unpin")
+            : gt("Long press to pin")
+          : undefined
       }
       accessibilityState={{ disabled: !app.ready }}
       disabled={!app.ready}
@@ -53,13 +63,18 @@ export function AppTile(props: {
       <Text className="text-2xs text-foreground" numberOfLines={1}>
         {app.name}
       </Text>
-      {app.ready ? null : <Text className="-mt-1 text-[9px] text-foreground-muted">Soon</Text>}
+      {app.ready ? null : (
+        <Text className="-mt-1 text-[9px] text-foreground-muted">
+          <T>Soon</T>
+        </Text>
+      )}
     </Pressable>
   );
 }
 
 /** Your apps above your chats: a few pinned, and the whole catalog as a grid. */
 export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) => void }) {
+  const gt = useGT();
   const [showAll, setShowAll] = useState(false);
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
@@ -67,25 +82,27 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
     <View className="gap-3 px-4 pb-3 pt-1">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Chat with Agent Native"
+        accessibilityLabel={gt("Chat with Agent Native")}
         onPress={() => setChatBackend("agent-native")}
         className="h-11 flex-row items-center justify-between rounded-2xl border border-border bg-subtle px-4"
       >
-        <Text className="text-sm font-t3-bold text-foreground">Chat with Agent Native</Text>
+        <Text className="text-sm font-t3-bold text-foreground">
+          <T>Chat with Agent Native</T>
+        </Text>
         <Text className="text-sm text-foreground-muted">›</Text>
       </Pressable>
       <View className="flex-row items-center justify-between">
         <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-          {showAll ? "All apps" : "Apps"}
+          {showAll ? gt("All apps") : gt("Apps")}
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={showAll ? "Show pinned apps" : "Show all apps"}
+          accessibilityLabel={showAll ? gt("Show pinned apps") : gt("Show all apps")}
           hitSlop={8}
           onPress={() => setShowAll((value) => !value)}
         >
           <Text className="text-xs font-t3-bold text-foreground-muted">
-            {showAll ? "Pinned" : "All apps"}
+            {showAll ? gt("Pinned") : gt("All apps")}
           </Text>
         </Pressable>
       </View>

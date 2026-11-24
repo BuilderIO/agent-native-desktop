@@ -1,3 +1,4 @@
+import { T } from "gt-react";
 import { cn } from "~/lib/utils";
 
 import { CommandBlock } from "./CommandBlock";
@@ -15,24 +16,30 @@ export function InstallT3Commands({
   return (
     <div className={cn("space-y-2", className)}>
       <p className="text-xs text-muted-foreground">
-        On a supported Mac,{" "}
-        <a
-          href="https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest"
-          target="_blank"
-          rel="noreferrer"
-          className="underline"
-        >
-          download Agent-Native
-        </a>
-        , then install the t3 command in Settings → About → t3 command. Standalone installers for
-        other hosts are not currently available.
+        <T>
+          On a supported Mac,{" "}
+          <a
+            href="https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            download Agent-Native
+          </a>
+          , then install the t3 command in Settings → About → t3 command. Standalone installers for
+          other hosts are not currently available.
+        </T>
       </p>
-      <p className="text-xs text-muted-foreground">Then</p>
+      <p className="text-xs text-muted-foreground">
+        <T>Then</T>
+      </p>
       <CommandBlock command={command} />
       <p className="text-xs text-muted-foreground">
-        Skip the install if you already have <code className="font-mono">t3</code>. If{" "}
-        <code className="font-mono">t3</code> is not found after installing, add the folder the
-        installer names to your PATH.
+        <T>
+          Skip the install if you already have <code className="font-mono">t3</code>. If{" "}
+          <code className="font-mono">t3</code> is not found after installing, add the folder the
+          installer names to your PATH.
+        </T>
       </p>
     </div>
   );

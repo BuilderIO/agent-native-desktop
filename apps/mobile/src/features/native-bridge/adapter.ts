@@ -12,6 +12,8 @@ import { Alert, AppState, Platform } from "react-native";
 import { getNativeNetwork } from "./deviceNetwork";
 import { hostedStorage } from "./hostedStorage";
 import { BridgeError, type NativeBridgeAdapter } from "./protocol";
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 export function createMobileBridgeAdapter(
   baseUrl: string,
@@ -35,11 +37,15 @@ export function createMobileBridgeAdapter(
       throw new BridgeError("NOT_FOREGROUND", "Open the shell to grant permission.");
     const accepted = await new Promise<boolean>((resolve) =>
       Alert.alert(
-        "Allow app notifications?",
-        `${new URL(baseUrl).pathname} wants to send local notifications.`,
+        m(msg("Allow app notifications?")),
+        m(
+          msg("{path} wants to send local notifications.", {
+            path: new URL(baseUrl).pathname,
+          }),
+        ),
         [
-          { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-          { text: "Allow", onPress: () => resolve(true) },
+          { text: m(msg("Cancel")), style: "cancel", onPress: () => resolve(false) },
+          { text: m(msg("Allow")), onPress: () => resolve(true) },
         ],
         { cancelable: true, onDismiss: () => resolve(false) },
       ),

@@ -1,4 +1,5 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { T, useGT } from "gt-react";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
 import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 
@@ -12,7 +13,8 @@ import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 export function NoProjectsHero() {
-  const contentArea = workspaceAreaProps("home", 1, "Home");
+  const gt = useGT();
+  const contentArea = workspaceAreaProps("home", 1, gt("Home"));
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
   const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
@@ -36,7 +38,9 @@ export function NoProjectsHero() {
           <div className="flex min-h-0 flex-1 flex-col">
             <div aria-hidden className="min-h-0 flex-1" />
             <div className="border-t border-border px-6 py-4">
-              <p className="mb-3 text-center text-xs text-muted-foreground">No chat open</p>
+              <p className="mb-3 text-center text-xs text-muted-foreground">
+                <T>No chat open</T>
+              </p>
               <div className="flex justify-center gap-2">
                 {scratchTargetEnvironmentId === null ? null : (
                   <Button
@@ -44,7 +48,7 @@ export function NoProjectsHero() {
                     onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
                   >
                     <MessageSquareDashedIcon className="size-4" />
-                    Start a chat
+                    <T>Start a chat</T>
                   </Button>
                 )}
                 <Button
@@ -53,7 +57,7 @@ export function NoProjectsHero() {
                   onClick={() => openCommandPalette({ open: "add-project" })}
                 >
                   <PlusIcon className="size-4" />
-                  Add project
+                  <T>Add project</T>
                 </Button>
               </div>
             </div>
@@ -75,11 +79,13 @@ export function NoProjectsHero() {
         <Empty size="hero" className="flex-1">
           <div className="w-full max-w-lg px-8 py-12">
             <EmptyHeader className="max-w-none">
-              <EmptyTitle>What can I help with?</EmptyTitle>
+              <EmptyTitle>
+                <T>What can I help with?</T>
+              </EmptyTitle>
               <EmptyDescription>
                 {scratchTargetEnvironmentId === null
-                  ? "Add a project to start your first thread."
-                  : "Start a chat, or add a project to work in."}
+                  ? gt("Add a project to start your first thread.")
+                  : gt("Start a chat, or add a project to work in.")}
               </EmptyDescription>
               <div className="mt-6 flex justify-center gap-2">
                 {scratchTargetEnvironmentId === null ? null : (
@@ -88,7 +94,7 @@ export function NoProjectsHero() {
                     onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
                   >
                     <MessageSquareDashedIcon className="size-4" />
-                    Start a chat
+                    <T>Start a chat</T>
                   </Button>
                 )}
                 <Button
@@ -97,7 +103,7 @@ export function NoProjectsHero() {
                   onClick={() => openCommandPalette({ open: "add-project" })}
                 >
                   <PlusIcon className="size-4" />
-                  Add project
+                  <T>Add project</T>
                 </Button>
               </div>
             </EmptyHeader>

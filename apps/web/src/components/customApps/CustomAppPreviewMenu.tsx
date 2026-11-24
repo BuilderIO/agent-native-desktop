@@ -1,6 +1,7 @@
 import { isElectron } from "~/env";
 import { LABS_WORKSPACE_ID, useWorkspaceAppEntries, type ShellAppEntry } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { useEnvironmentQuery } from "~/state/query";
@@ -26,6 +27,7 @@ export function CustomAppPreviewMenu(props: Props) {
 }
 
 function AppPreviewMenu({ app, appId, ...props }: Props & { app: ShellAppEntry; appId: string }) {
+  const gt = useGT();
   const state = useEnvironmentQuery(
     customAppsState({ environmentId: props.environmentId, input: {} }),
   );
@@ -40,7 +42,7 @@ function AppPreviewMenu({ app, appId, ...props }: Props & { app: ShellAppEntry; 
     void props.navigate(url).catch((error: unknown) => {
       toastManager.add({
         type: "error",
-        title: "Could not load app version",
+        title: gt("Could not load app version"),
         description: error instanceof Error ? error.message : String(error),
       });
     });

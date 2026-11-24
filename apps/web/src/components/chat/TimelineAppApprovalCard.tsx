@@ -13,6 +13,7 @@ import {
   type WorkspaceAppApprovalOutcome,
   type ShellAppEntry,
 } from "@agent-native/shell";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, use, useId, useState } from "react";
 
@@ -26,14 +27,15 @@ import { TimelineApprovalSecondary, TimelineApprovalTitle } from "./TimelineAppr
 import { TimelineRowCtx } from "./timelineRowContext";
 import { useWorkspaceAppLauncher } from "./workspaceAppLauncher";
 
-const OUTCOME_TEXT: Record<WorkspaceAppApprovalOutcome, string> = {
-  approved: "Approved",
-  denied: "Denied",
-  expired: "This request expired. Ask the agent to try again.",
-  already_decided: "This request was already decided or used.",
-  unavailable:
+const OUTCOME_TEXT = {
+  approved: msg("Approved"),
+  denied: msg("Denied"),
+  expired: msg("This request expired. Ask the agent to try again."),
+  already_decided: msg("This request was already decided or used."),
+  unavailable: msg(
     "The app needs to be open and signed in. Open it beside the chat, then press Approve or Deny again once it has loaded.",
-};
+  ),
+} satisfies Record<WorkspaceAppApprovalOutcome, string>;
 
 export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   request,
@@ -61,7 +63,9 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   const minutes = Math.max(0, Math.ceil((request.expiresAt - (now ?? openedAt)) / 60_000));
   const decision =
     target === undefined ? (
-      <span>Open this request in its thread to decide.</span>
+      <span>
+        <T>Open this request in its thread to decide.</T>
+      </span>
     ) : (
       <ActionDecision
         request={request}
@@ -100,7 +104,13 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
           </dl>
         ) : null}
         <TimelineApprovalSecondary>
-          {minutes > 0 ? `Expires in ${minutes} min` : "Expired"}
+          {minutes > 0 ? (
+            <T>
+              Expires in <Var>{minutes}</Var> min
+            </T>
+          ) : (
+            <T>Expired</T>
+          )}
         </TimelineApprovalSecondary>
         <div className="flex items-center justify-between gap-2">
           {decision}
@@ -111,7 +121,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
             aria-controls={detailsId}
             onClick={() => setDetailsOpen(!detailsOpen)}
           >
-            Details
+            <T>Details</T>
           </Button>
         </div>
         {detailsOpen ? (
@@ -119,9 +129,13 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
             id={detailsId}
             className="flex max-h-64 flex-col gap-1 overflow-auto py-1 select-text"
           >
-            <span className="text-muted-foreground">Tool</span>
+            <span className="text-muted-foreground">
+              <T>Tool</T>
+            </span>
             <code className="whitespace-pre-wrap wrap-anywhere">{description.technical.tool}</code>
-            <span className="text-muted-foreground">Arguments</span>
+            <span className="text-muted-foreground">
+              <T>Arguments</T>
+            </span>
             <pre className="whitespace-pre-wrap wrap-anywhere">
               {description.technical.arguments}
             </pre>
@@ -145,6 +159,8 @@ function ActionDecision({
   send: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
   app: ShellAppEntry | null;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const launcher = useWorkspaceAppLauncher();
   const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
     reportFailure: false,
@@ -179,7 +195,7 @@ function ActionDecision({
     });
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : "Could not decide this request.");
+      setError(failure instanceof Error ? failure.message : gt("Could not decide this request."));
       setState(null);
       onRefresh();
       return;
@@ -191,7 +207,7 @@ function ActionDecision({
       (outcome === "denied" && decision === "deny")
     )
       void send?.(appActionApprovalMessage(decision, request.tool, request.app), target).catch(() =>
-        setError("Could not tell the agent. Send it a message to continue."),
+        setError(gt("Could not tell the agent. Send it a message to continue.")),
       );
   };
   const submit = async (decision: "approve" | "deny") => {
@@ -216,7 +232,7 @@ function ActionDecision({
             : "denied";
       await report(outcome, decision);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not decide this request.");
+      setError(cause instanceof Error ? cause.message : gt("Could not decide this request."));
       setState(null);
     }
   };
@@ -224,12 +240,15 @@ function ActionDecision({
     <div className="flex flex-wrap items-center gap-2">
       {refused ? (
         <span role="alert" className="text-destructive">
-          Refused to open this review: its URL does not match the configured app approval endpoint.
+          <T>
+            Refused to open this review: its URL does not match the configured app approval
+            endpoint.
+          </T>
         </span>
       ) : unavailable ? (
         <>
           <span role="alert" className="text-warning">
-            {OUTCOME_TEXT.unavailable}
+            {m(OUTCOME_TEXT.unavailable)}
           </span>
           <ApprovalActionButton
             disabled={!app || !launcher}
@@ -239,27 +258,29 @@ function ActionDecision({
               setState("ready");
             }}
           >
-            Open {app?.displayName ?? describeAppActionApproval(request).appName}
+            <T>
+              Open <Var>{app?.displayName ?? describeAppActionApproval(request).appName}</Var>
+            </T>
           </ApprovalActionButton>
         </>
       ) : state !== null && state !== "sending" && state !== "ready" ? (
-        <span>{OUTCOME_TEXT[state]}</span>
+        <span>{m(OUTCOME_TEXT[state])}</span>
       ) : (
         <>
           <ApprovalActionButton
             disabled={!allowed || state === "sending"}
             onClick={() => void submit("deny")}
-            aria-label={`Deny ${request.tool} in ${request.app}`}
+            aria-label={gt("Deny {tool} in {app}", { tool: request.tool, app: request.app })}
           >
-            Deny
+            <T>Deny</T>
           </ApprovalActionButton>
           <ApprovalActionButton
             primary
             disabled={!allowed || state === "sending"}
             onClick={() => void submit("approve")}
-            aria-label={`Approve ${request.tool} in ${request.app}`}
+            aria-label={gt("Approve {tool} in {app}", { tool: request.tool, app: request.app })}
           >
-            Approve
+            <T>Approve</T>
           </ApprovalActionButton>
         </>
       )}

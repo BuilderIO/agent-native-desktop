@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -22,6 +23,7 @@ const decodeVoiceSetupEvent = Schema.decodeUnknownOption(DesktopVoiceSetupEventS
  * per-app settings placement decision (orchestrator 11/4 06:50).
  */
 export function VoiceNativeSettings() {
+  const gt = useGT();
   const api = window.desktopBridge?.native;
   const [voice, setVoice] = useState<DesktopVoiceResult | null>(null);
   const [voiceUpdating, setVoiceUpdating] = useState(false);
@@ -64,7 +66,9 @@ export function VoiceNativeSettings() {
       }
     } catch (failure) {
       if (generation === setupGeneration.current)
-        setVoiceError(failure instanceof Error ? failure.message : "Voice setup could not open.");
+        setVoiceError(
+          failure instanceof Error ? failure.message : gt("Voice setup could not open."),
+        );
     }
     if (generation === setupGeneration.current) {
       setupOpening.current = false;
@@ -80,7 +84,7 @@ export function VoiceNativeSettings() {
     setSetupAppBundlePath(undefined);
     void setupClient
       ?.close()
-      .catch(() => setVoiceError("Voice setup cleanup could not be confirmed."));
+      .catch(() => setVoiceError(gt("Voice setup cleanup could not be confirmed.")));
   };
   const setVoiceEnabled = useStableCallback(async (enabled: boolean) => {
     if (!api?.setVoiceEnabled || voiceMutationPending.current) return;
@@ -91,14 +95,14 @@ export function VoiceNativeSettings() {
     try {
       const result = await api.setVoiceEnabled(enabled);
       if (result.status !== "ok") {
-        setVoiceError("Voice dictation is unavailable. Check your workspace sign-in.");
+        setVoiceError(gt("Voice dictation is unavailable. Check your workspace sign-in."));
       } else {
         setVoice(result);
         if (result.setupRequired) await openVoiceSetup();
         else if (result.error) setVoiceError(result.error);
       }
     } catch {
-      setVoiceError("Could not update voice dictation. Try again.");
+      setVoiceError(gt("Could not update voice dictation. Try again."));
     }
     voiceReadGeneration.current++;
     voiceMutationPending.current = false;
@@ -121,9 +125,9 @@ export function VoiceNativeSettings() {
     try {
       const result = await api.setLaunchAtLogin(enabled);
       if (result.status === "ok") setVoice(result);
-      else setVoiceError("Could not change launch at login. Try again.");
+      else setVoiceError(gt("Could not change launch at login. Try again."));
     } catch {
-      setVoiceError("Could not change launch at login. Try again.");
+      setVoiceError(gt("Could not change launch at login. Try again."));
     }
     voiceReadGeneration.current++;
     voiceMutationPending.current = false;
@@ -187,7 +191,7 @@ export function VoiceNativeSettings() {
     <>
       {voice?.status === "ok" && (
         <SettingsRow
-          title="Voice dictation"
+          title={gt("Voice dictation")}
           control={
             <Button
               size="xs"
@@ -201,10 +205,10 @@ export function VoiceNativeSettings() {
               onClick={() => void setVoiceEnabled(!voice.enabled)}
             >
               {voiceTogglePending
-                ? "Updating voice dictation"
+                ? gt("Updating voice dictation")
                 : voice.enabled
-                  ? "Disable voice dictation"
-                  : "Enable voice dictation"}
+                  ? gt("Disable voice dictation")
+                  : gt("Enable voice dictation")}
             </Button>
           }
         />
@@ -217,7 +221,7 @@ export function VoiceNativeSettings() {
             void openVoiceSetup();
           }}
         >
-          {setupPending ? "Opening voice setup…" : "Run guided voice setup"}
+          {setupPending ? gt("Opening voice setup…") : gt("Run guided voice setup")}
         </Button>
       )}
       <Dialog
@@ -233,7 +237,9 @@ export function VoiceNativeSettings() {
           bottomStickOnMobile={false}
         >
           <div data-voice-setup-dialog>
-            <DialogTitle className="sr-only">Voice setup</DialogTitle>
+            <DialogTitle className="sr-only">
+              <T>Voice setup</T>
+            </DialogTitle>
             {setupController && (
               <VoiceOnboarding
                 controller={setupController}
@@ -269,9 +275,11 @@ export function VoiceNativeSettings() {
                 .then((result) => {
                   if (result.status === "ok") setVoice(result);
                   else
-                    setVoiceError("Voice settings are unavailable. Check your workspace sign-in.");
+                    setVoiceError(
+                      gt("Voice settings are unavailable. Check your workspace sign-in."),
+                    );
                 })
-                .catch(() => setVoiceError("Could not update voice settings."))
+                .catch(() => setVoiceError(gt("Could not update voice settings.")))
                 .finally(() => setVoiceUpdating(false));
             }}
           />
@@ -280,8 +288,8 @@ export function VoiceNativeSettings() {
       ) : (
         <p>
           {voice == null && api?.voicePreferences
-            ? "Loading voice settings…"
-            : "Sign in to a Voice workspace to change settings."}
+            ? gt("Loading voice settings…")
+            : gt("Sign in to a Voice workspace to change settings.")}
         </p>
       )}
       {voiceError && <p role="alert">{voiceError}</p>}
