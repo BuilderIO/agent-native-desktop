@@ -194,7 +194,7 @@ export interface MeetingSurfaces {
      * the nub up in that state and swaps its capture indicator for a spinner, with a `!` warning badge
      * on the pill (nub 6959-6972, 6025-6033, 8345-8346) - it never hides the widget.
      */
-    transcriptionWarning?: boolean;
+    transcriptionWarning?: string;
   }): Promise<void>;
   showAskToRecord(
     title: string,
@@ -1107,7 +1107,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 recording: !!lastState?.recording,
                 starting: kind === "dock" ? optimisticRecording : undefined,
                 pendingFinish,
-                transcriptionWarning: !!lastState?.transcriptionWarning,
+                transcriptionWarning: lastState?.transcriptionWarning,
                 offerConsent,
                 noticePhase,
                 noticeBody,

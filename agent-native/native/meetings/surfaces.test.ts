@@ -2728,11 +2728,17 @@ NodeTest.test(
     await f.surfaces.update({ upcoming: [], recording: true });
     const pill = f.windows[0]!;
     const hiddenBefore = pill.hidden;
-    await f.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+    await f.surfaces.update({
+      upcoming: [],
+      recording: false,
+      transcriptionWarning: "Transcription is retrying",
+    });
     NodeAssert.equal(pill.hidden, hiddenBefore, "the pill is not hidden by the error");
     const html = decodeURIComponent(pill.loads.at(-1)!);
     NodeAssert.match(html, /transcription-warning/);
     NodeAssert.match(html, />!</);
+    NodeAssert.match(html, /role="img" aria-label="Transcription is retrying"/);
+    NodeAssert.match(html, /title="Transcription is retrying"/);
     f.surfaces.dispose();
   },
 );
@@ -2807,7 +2813,11 @@ NodeTest.test("an error state swaps the frozen meter for the reference's spinner
   live.surfaces.dispose();
 
   const errored = fixture();
-  await errored.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+  await errored.surfaces.update({
+    upcoming: [],
+    recording: false,
+    transcriptionWarning: "Transcription stopped",
+  });
   const html = decodeURIComponent(errored.windows[0]!.loads.at(-1)!);
   NodeAssert.match(html, /class="pill-spinner"/, "the error state shows the spinner");
   NodeAssert.doesNotMatch(html, /class="live-meter"/, "and not a meter that can never move again");

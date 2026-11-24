@@ -47,7 +47,7 @@ type Props = {
   noticeMenu?: SurfaceMenuEntry[] | undefined;
   noticeMenuOpen?: boolean | undefined;
   /** A `!` badge on the pill while transcription is in an error state (nub 6025-6033). */
-  transcriptionWarning?: boolean | undefined;
+  transcriptionWarning?: string | undefined;
 };
 function ActionLink({
   action,
@@ -337,7 +337,16 @@ function RecordingPill(props: Props & { prefix: string }) {
       "nav",
       { className: "recording-pill", "data-stoppable": !!finish, "aria-label": status },
       props.transcriptionWarning
-        ? h("span", { className: "transcription-warning", "aria-hidden": "true" }, "!")
+        ? h(
+            "span",
+            {
+              className: "transcription-warning",
+              role: "img",
+              "aria-label": props.transcriptionWarning,
+              title: props.transcriptionWarning,
+            },
+            "!",
+          )
         : null,
       openNote
         ? h(

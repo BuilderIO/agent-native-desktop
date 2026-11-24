@@ -16,8 +16,9 @@ import type {
 } from "./meeting-widget-transcript.ts";
 
 const headerBytes = 44;
-const windowMs = 3000;
-const windowBytes = windowMs * 16 * 2;
+const windowBytes = 3000 * 16 * 2;
+/** The recording's first window is shorter so its first words show sooner. */
+const firstWindowBytes = 1000 * 16 * 2;
 const unavailableStatuses = new Set([404, 409, 502]);
 
 type Options = MeetingTranscriptIdentity & {
@@ -32,17 +33,17 @@ type Options = MeetingTranscriptIdentity & {
   openLocalSpeech?: OpenLocalSpeech | undefined;
 };
 
-async function readCaptureWindow(filePath: string, offset: number) {
+async function readCaptureWindow(filePath: string, offset: number, size: number) {
   const file = await NodeFSP.open(filePath, "r");
   try {
-    const wav = Buffer.alloc(headerBytes + windowBytes);
+    const wav = Buffer.alloc(headerBytes + size);
     if ((await file.read(wav, 0, headerBytes, 0)).bytesRead !== headerBytes) return;
     const declared = captureDataBytes(wav);
-    if (declared === undefined || offset + windowBytes > declared) return;
-    const { bytesRead } = await file.read(wav, headerBytes, windowBytes, headerBytes + offset);
-    if (bytesRead !== windowBytes) return;
+    if (declared === undefined || offset + size > declared) return;
+    const { bytesRead } = await file.read(wav, headerBytes, size, headerBytes + offset);
+    if (bytesRead !== size) return;
     wav.writeUInt32LE(wav.length - 8, 4);
-    wav.writeUInt32LE(windowBytes, 40);
+    wav.writeUInt32LE(size, 40);
     return wav;
   } finally {
     await file.close();
@@ -80,7 +81,7 @@ export class MeetingInterim {
       for (const track of this.options.tracks) this.unavailable.add(track);
       if (this.timer) clearInterval(this.timer);
     });
-    this.timer = setInterval(() => void this.poll(), 1000);
+    this.timer = setInterval(() => void this.poll(), 250);
     this.timer.unref();
     const open = this.options.openLocalSpeech;
     if (open)
@@ -184,10 +185,15 @@ export class MeetingInterim {
         const key = `${track}:${seq}`;
         const resume = this.resume.get(track);
         if (this.finalized.has(key) || (resume && seq < resume.seq)) continue;
-        const offset = this.next.get(key) ?? (resume?.seq === seq ? resume.offset : 0);
+        const offset = Math.max(this.next.get(key) ?? 0, resume?.seq === seq ? resume.offset : 0);
+        const size = seq === 0 && offset === 0 ? firstWindowBytes : windowBytes;
         let audio;
         try {
-          audio = await readCaptureWindow(NodePath.join(this.options.directory, name), offset);
+          audio = await readCaptureWindow(
+            NodePath.join(this.options.directory, name),
+            offset,
+            size,
+          );
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
           throw error;
@@ -222,7 +228,7 @@ export class MeetingInterim {
           typeof result.text !== "string"
         )
           throw new Error("Invalid preview transcription response");
-        this.next.set(key, offset + windowBytes);
+        this.next.set(key, offset + size);
         const text = result.text.trim().slice(0, 2000);
         if (text)
           this.options.emit({
