@@ -6,6 +6,7 @@ import {
   customAppRecordId,
   customAppUrl,
   localPreviewAvailable,
+  isCustomAppActive,
 } from "./customApp.logic";
 
 const prod = "https://labs.agent-native.com/mail-2";
@@ -96,5 +97,10 @@ describe("custom app selection", () => {
     expect(state.showSwitchToProduction).toBe(false);
     expect(state.rowStatus).toBeNull();
     expect(state.conflicts).toEqual([]);
+  });
+  it("marks only custom mode as active", () => {
+    expect(isCustomAppActive(record)).toBe(true);
+    expect(isCustomAppActive({ ...record, mode: "prod" })).toBe(false);
+    expect(isCustomAppActive(undefined)).toBe(false);
   });
 });
