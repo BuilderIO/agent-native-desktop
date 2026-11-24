@@ -15,20 +15,23 @@ test("export-only recovery explains why retry is unavailable", () => {
     savedAt: "2026-11-20T14:37:04Z",
     phase: "uncertain",
   };
-  const [exportOnly, checkStatus] = pendingUploadsFromRecovery(
+  const [exportOnly, checkStatus, refused, capturing] = pendingUploadsFromRecovery(
     [
       { ...base, recovery: "needs-local-export" },
       { ...base, id: "check", recovery: "check-status" },
+      { ...base, id: "refused", phase: "refused", recovery: "needs-local-export" },
+      { ...base, id: "capturing", phase: "capturing", recovery: "needs-local-export" },
     ],
     "",
   );
-  assert.equal(exportOnly.lastError, "Upload cannot be resumed. Review recovery files.");
-  assert.equal(classifyRecordingRecoveryError(exportOnly.lastError), "localRecoveryRequired");
+  assert.equal(exportOnly.lastError, "Retry unavailable. Review recovery files.");
+  assert.equal(classifyRecordingRecoveryError(exportOnly.lastError), "reviewFiles");
   assert.equal(checkStatus.lastError, "Upload interrupted");
+  assert.equal(refused.lastError, "Upload stopped. Your recording is saved on this device.");
+  assert.equal(capturing.corrupt, true);
+  assert.equal(capturing.lastError, "Upload interrupted");
   assert.equal(
-    classifyRecordingRecoveryError("Upload cannot be resumed. Review recovery files.", {
-      actionError: true,
-    }),
-    "localRecoveryRequired",
+    classifyRecordingRecoveryError(capturing.lastError, { incomplete: capturing.corrupt }),
+    "recordingIncomplete",
   );
 });
