@@ -1,6 +1,7 @@
 // Fails when source, .env.example or a workflow that runs in this fork can send usage data or
 // identifiers to upstream T3 (pingdotgg/t3code) or a third-party telemetry service.
 // Exit codes: 0 clean, 1 violations found, 2 could not scan (never a silent pass).
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot CI check; synchronous Node APIs keep it small.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
@@ -40,6 +41,31 @@ const SKIPPED_PATHS = [
   /(?:^|\/)(?:__tests__|__fixtures__|fixtures)\//,
   /^scripts\/guard-no-upstream-egress\.ts$/,
 ];
+
+// A workflow never runs in this fork only when every job that starts without `needs:` carries the
+// upstream-repository gate in its own job-level `if:`; every other job waits on one of those. A gate
+// elsewhere in the text (a step, an env expression) exempts nothing.
+function isUpstreamOnlyWorkflow(lines: ReadonlyArray<string>): boolean {
+  const jobsStart = lines.findIndex((line) => /^jobs:\s*$/.test(line));
+  if (jobsStart < 0) return false;
+  const roots: Array<{ gated: boolean }> = [];
+  let current: { gated: boolean; hasNeeds: boolean } | null = null;
+  const close = () => {
+    if (current !== null && !current.hasNeeds) roots.push(current);
+  };
+  for (const line of lines.slice(jobsStart + 1)) {
+    if (/^[A-Za-z]/.test(line)) break;
+    if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(line)) {
+      close();
+      current = { gated: false, hasNeeds: false };
+    } else if (current !== null) {
+      if (/^ {4}needs:/.test(line)) current.hasNeeds = true;
+      if (/^ {4}if:/.test(line) && line.includes(UPSTREAM_REPOSITORY_GATE)) current.gated = true;
+    }
+  }
+  close();
+  return roots.length > 0 && roots.every((job) => job.gated);
+}
 
 function fail(message: string): never {
   console.error(`guard-no-upstream-egress: ${message}`);
@@ -82,9 +108,8 @@ for (const file of files) {
     continue;
   }
   scanned += 1;
-  // A workflow gated on the upstream repository never runs in this fork.
-  if (file.startsWith(".github/workflows/") && text.includes(UPSTREAM_REPOSITORY_GATE)) continue;
   const lines = text.split("\n");
+  if (file.startsWith(".github/workflows/") && isUpstreamOnlyWorkflow(lines)) continue;
   lines.forEach((line, index) => {
     if (line.includes(ALLOW_MARKER) || lines[index - 1]?.includes(ALLOW_MARKER)) return;
     for (const rule of RULES) {

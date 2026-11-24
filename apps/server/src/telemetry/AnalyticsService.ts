@@ -253,6 +253,7 @@ export const make = Effect.gen(function* () {
             timestamp: event.capturedAt,
             properties: {
               ...event.properties,
+              eventId: event.uuid,
               ...(installId === null ? {} : { installId }),
               app: APP_NAME,
               appVersion: packageJson.version,
@@ -296,7 +297,15 @@ export const make = Effect.gen(function* () {
         return;
       }
 
-      const failedSends = yield* sendBatch(batch);
+      // An interrupted send (shutdown timeout) keeps the batch for the next flush; events
+      // delivered before the interrupt repeat, and carry the same eventId.
+      const failedSends = yield* sendBatch(batch).pipe(
+        Effect.onInterrupt(() =>
+          Ref.update(deliveryRef, (current) =>
+            current.failedBatch.length > 0 ? current : { ...current, failedBatch: batch },
+          ),
+        ),
+      );
       const [firstFailure] = failedSends;
       if (firstFailure === undefined) {
         yield* Ref.set(deliveryRef, {
