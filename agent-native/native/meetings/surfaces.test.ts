@@ -36,6 +36,7 @@ function fixture(
   const calls: string[] = [],
     joinOpens: string[] = [],
     logLines: string[] = [],
+    closedOffers: string[] = [],
     windows: FakeWindow[] = [],
     optionsSeen: SurfaceWindowOptions[] = [];
   class FakeWindow implements SurfaceWindow {
@@ -198,6 +199,7 @@ function fixture(
       openMeeting: (id) => calls.push(id),
       openQuickChat: () => calls.push("quick"),
       silenceDetectedApp: (id) => calls.push(`mute:${id}`),
+      offerClosed: (reason) => closedOffers.push(reason),
       ...(submit
         ? {
             submitQuickChat: (prompt: string) => {
@@ -212,6 +214,7 @@ function fixture(
     surfaces,
     joinOpens,
     logLines,
+    closedOffers,
     // Exercise the real pointer path; normal pill clicks open the note.
     hover: async (state: Parameters<typeof surfaces.update>[0]) => {
       const bounds = windows[0]!.bounds!;
@@ -906,6 +909,28 @@ NodeTest.test(
     NodeAssert.equal(notice.hidden, 1);
     notice.navigate(start);
     NodeAssert.deepEqual(f.calls, []);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "the recording offer reports Not now and its timeout, and a reminder dismissal reports neither",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const compact = fixture(false, undefined, undefined, undefined, true);
+    await compact.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    compact.windows[0]!.navigate(compact.windows[0]!.action("dismiss"));
+    await compact.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    t.mock.timers.tick(20_000);
+    NodeAssert.deepEqual(compact.closedOffers, ["dismissed", "expired"]);
+    compact.surfaces.dispose();
+
+    const f = fixture();
+    await f.surfaces.showAskToRecord("Call detected", "started", undefined, "Call app", false);
+    t.mock.timers.tick(120_000);
+    await f.surfaces.showReminder("QA test reminder");
+    f.windows[0]!.navigate(f.windows[0]!.action("dismiss"));
+    NodeAssert.deepEqual(f.closedOffers, ["expired"]);
     f.surfaces.dispose();
   },
 );

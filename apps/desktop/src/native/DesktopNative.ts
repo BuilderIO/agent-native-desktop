@@ -58,6 +58,7 @@ import {
   createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { makeMeetingTimelineFile } from "./MeetingTimelineFile.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
 import { desktopGatewayPortFrom, installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
 import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
@@ -81,6 +82,7 @@ import {
   createMeetingMenuSession,
   meetingProviderIcon,
   meetingSettingsAdapter,
+  meetingTimelineLine,
   meetingAppJoinLink,
   meetingAppInstalled,
   readMeetingIdentity,
@@ -633,11 +635,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       },
     },
   });
+  const writeMeetingTimeline = yield* makeMeetingTimelineFile(environment.logDir).pipe(
+    Effect.catch(() => {
+      process.stderr.write("[meeting-notes] meeting timeline file unavailable\n");
+      return Effect.succeed((_line: string) => Effect.void);
+    }),
+  );
   // Lifecycle reasons for the meeting surfaces. They go to the main-process log so a widget that
   // disappears, pauses or revokes always leaves a line saying why.
   const logMeeting = (line: string) => {
     // Main-process stderr lands in the desktop log; the surfaces' reasons belong there.
     process.stderr.write(`[meeting-notes] ${line}\n`);
+    Effect.runForkWith(context)(writeMeetingTimeline(line));
   };
   const report = (failure: unknown) => {
     error = {
@@ -1996,6 +2005,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       },
     },
     publish: (next) => {
+      if (next.phase !== menuState.phase || next.detection !== menuState.detection)
+        logMeeting(
+          meetingTimelineLine("session.state", { phase: next.phase, detection: next.detection }),
+        );
       menuState = next;
       draw();
     },
