@@ -52,7 +52,7 @@ export function ThreadHeader(props: {
   const barActions: AppBarAction[] = appCompanion
     ? [
         {
-          accessibilityLabel: "Close app",
+          accessibilityLabel: gt("Close app"),
           icon: "xmark",
           separateBackground: false,
           onPress: () => closeCompanion(appKey),

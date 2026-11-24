@@ -1,3 +1,4 @@
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,7 @@ import type {
   NativePermission,
   NativePermissionList,
 } from "@t3tools/contracts";
+import { m, type MessageResolver } from "../../../i18n/messages";
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
@@ -88,26 +90,27 @@ function connectionKey(connection: DesktopWorkspaceConnection): string {
 function approvalAppLabel(
   approval: DesktopNativeApproval,
   apps: readonly { id: string; path: string; url: string }[],
+  resolve: MessageResolver,
 ) {
   const target = approval.context.target;
   return (
     apps.find((app) => app.id === target || app.path === target || app.url === target)?.id ??
-    "Native app"
+    resolve(msg("Native app"))
   );
 }
 
 function decisionMessage(status: string): string {
   switch (status) {
     case "expired":
-      return "This approval expired. Refresh the list.";
+      return m(msg("This approval expired. Refresh the list."));
     case "unauthenticated":
-      return "The workspace is no longer authenticated.";
+      return m(msg("The workspace is no longer authenticated."));
     case "revoked":
-      return "Workspace access was revoked.";
+      return m(msg("Workspace access was revoked."));
     case "unavailable":
-      return "The approval service is unavailable.";
+      return m(msg("The approval service is unavailable."));
     default:
-      return "Could not update this approval. Refresh and try again.";
+      return m(msg("Could not update this approval. Refresh and try again."));
   }
 }
 
@@ -123,6 +126,8 @@ const permissionsQuery = Atom.make(
 ).pipe(Atom.withLabel("agent-native:permissions"));
 
 export function NativeSettings() {
+  const gt = useGT();
+  const resolve = useMessages();
   const api = window.desktopBridge?.native;
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -145,7 +150,7 @@ export function NativeSettings() {
     void api
       ?.openPermissionHelp(permission)
       .then(refresh)
-      .catch(() => setError("Could not open permission settings."));
+      .catch(() => setError(gt("Could not open permission settings.")));
   };
   const decide = async (id: string, approve: boolean) => {
     if (!bridge || pendingDecision !== null) return;
@@ -161,7 +166,7 @@ export function NativeSettings() {
       }
       approvalQuery.refresh();
     } catch {
-      setApprovalError("Could not update this approval. Refresh and try again.");
+      setApprovalError(gt("Could not update this approval. Refresh and try again."));
     }
   };
   const addLocal = async () => {
@@ -177,7 +182,7 @@ export function NativeSettings() {
       );
     setConnectingLocal(false);
     if (outcome === null) {
-      setWorkspaceError("Could not connect the workspace.");
+      setWorkspaceError(gt("Could not connect the workspace."));
     }
     setConnectingLocal(false);
   };
@@ -191,7 +196,7 @@ export function NativeSettings() {
   return (
     <SettingsPageContainer>
       <SettingsSection
-        title="Workspaces"
+        title={gt("Workspaces")}
         id="native-workspaces"
         headerAction={
           <div className="flex gap-2">
@@ -203,10 +208,10 @@ export function NativeSettings() {
                 setWorkspaceError(null);
                 void bridge?.workspaces
                   .retryLocal?.()
-                  .catch(() => setWorkspaceError("Could not retry local workspaces."));
+                  .catch(() => setWorkspaceError(gt("Could not retry local workspaces.")));
               }}
             >
-              Retry local
+              <T>Retry local</T>
             </Button>
             <Button
               size="xs"
@@ -214,22 +219,22 @@ export function NativeSettings() {
               disabled={!bridge?.workspaces.addLocal || connectingLocal}
               onClick={() => void addLocal()}
             >
-              Add local workspace
+              <T>Add local workspace</T>
             </Button>
           </div>
         }
       >
         {workspaceError && <SettingsRow title={workspaceError} role="alert" />}
-        {!bridge && <SettingsRow title="Available in the desktop app" />}
-        {catalog.status === "loading" && <SettingsRow title="Loading workspaces…" />}
+        {!bridge && <SettingsRow title={gt("Available in the desktop app")} />}
+        {catalog.status === "loading" && <SettingsRow title={gt("Loading workspaces…")} />}
         {catalog.status === "unavailable" && (
-          <SettingsRow title="Workspace catalog unavailable." role="alert" />
+          <SettingsRow title={gt("Workspace catalog unavailable.")} role="alert" />
         )}
         {catalog.status === "unreadable" && (
-          <SettingsRow title="Could not read workspaces." role="alert" />
+          <SettingsRow title={gt("Could not read workspaces.")} role="alert" />
         )}
         {catalog.status === "ok" && catalog.rows.length === 0 && (
-          <SettingsRow title="No workspaces connected." />
+          <SettingsRow title={gt("No workspaces connected.")} />
         )}
         {catalog.status === "ok" &&
           catalog.rows.map(({ metadata, snapshot }) => (
@@ -238,10 +243,17 @@ export function NativeSettings() {
               title={metadata.label}
               description={
                 snapshot.status === "ok"
-                  ? `${snapshot.apps.length} ${snapshot.apps.length === 1 ? "app" : "apps"}${snapshot.selected ? ` · selected ${snapshot.selected}` : ""}`
+                  ? snapshot.selected
+                    ? gt(
+                        "{count, plural, one {{count} app} other {{count} apps}} · selected {selected}",
+                        { count: snapshot.apps.length, selected: snapshot.selected },
+                      )
+                    : gt("{count, plural, one {{count} app} other {{count} apps}}", {
+                        count: snapshot.apps.length,
+                      })
                   : metadata.connection.kind === "local-private"
-                    ? "Not running · start dev and retry"
-                    : `Catalog ${snapshot.status.replaceAll("-", " ")}`
+                    ? gt("Not running · start dev and retry")
+                    : gt("Catalog {status}", { status: snapshot.status.replaceAll("-", " ") })
               }
               control={
                 <span className="text-xs text-muted-foreground">
@@ -252,7 +264,7 @@ export function NativeSettings() {
           ))}
       </SettingsSection>
       <SettingsSection
-        title="Native approvals"
+        title={gt("Native approvals")}
         id="native-approvals"
         headerAction={
           <Button
@@ -261,24 +273,49 @@ export function NativeSettings() {
             disabled={!bridge || approvalQuery.isPending}
             onClick={() => approvalQuery.refresh()}
           >
-            Refresh
+            <T>Refresh</T>
           </Button>
         }
       >
-        {!bridge && <SettingsRow title="Native approvals are available in the desktop app." />}
-        {approvalQuery.isPending && <SettingsRow title="Loading approvals…" />}
+        {!bridge && (
+          <SettingsRow title={gt("Native approvals are available in the desktop app.")} />
+        )}
+        {approvalQuery.isPending && <SettingsRow title={gt("Loading approvals…")} />}
         {approvalQuery.error && (
-          <SettingsRow title="Could not read native approvals." role="alert" />
+          <SettingsRow title={gt("Could not read native approvals.")} role="alert" />
         )}
         {approvalError && <SettingsRow title={approvalError} role="alert" />}
         {approvalQuery.data?.length === 0 && !approvalQuery.error && (
-          <SettingsRow title="No pending approvals." />
+          <SettingsRow title={gt("No pending approvals.")} />
         )}
         {approvalQuery.data?.map((approval) => (
           <SettingsRow
             key={approval.id}
-            title={approvalAppLabel(approval, workspaceApps)}
-            description={`Target: ${approval.context.target} · Capability: ${approval.capability}${approval.browserTarget ? ` · Tab: ${approval.browserTarget.title} · URL: ${approval.browserTarget.url} · Origins: ${approval.browserTarget.origins.join(", ")}` : ""} · Workspace: ${workspaceLabels.get(connectionKey(approval.context.connection)) ?? approval.context.connection.authority}${approval.extensionId && approval.profileRoot ? ` · Extension: ${approval.extensionId} · Profile: ${approval.profileRoot}` : ""}`}
+            title={approvalAppLabel(approval, workspaceApps, resolve)}
+            description={[
+              gt("Target: {target}", { target: approval.context.target }),
+              gt("Capability: {capability}", { capability: approval.capability }),
+              ...(approval.browserTarget
+                ? [
+                    gt("Tab: {title}", { title: approval.browserTarget.title }),
+                    gt("URL: {url}", { url: approval.browserTarget.url }),
+                    gt("Origins: {origins}", {
+                      origins: approval.browserTarget.origins.join(", "),
+                    }),
+                  ]
+                : []),
+              gt("Workspace: {workspace}", {
+                workspace:
+                  workspaceLabels.get(connectionKey(approval.context.connection)) ??
+                  approval.context.connection.authority,
+              }),
+              ...(approval.extensionId && approval.profileRoot
+                ? [
+                    gt("Extension: {extension}", { extension: approval.extensionId }),
+                    gt("Profile: {profile}", { profile: approval.profileRoot }),
+                  ]
+                : []),
+            ].join(" · ")}
             control={
               <div className="flex items-center gap-2">
                 <Button
@@ -287,14 +324,14 @@ export function NativeSettings() {
                   disabled={pendingDecision !== null}
                   onClick={() => void decide(approval.id, false)}
                 >
-                  {pendingDecision === approval.id ? "Working…" : "Deny"}
+                  {pendingDecision === approval.id ? gt("Working…") : gt("Deny")}
                 </Button>
                 <Button
                   size="xs"
                   disabled={pendingDecision !== null}
                   onClick={() => void decide(approval.id, true)}
                 >
-                  Approve
+                  <T>Approve</T>
                 </Button>
               </div>
             }
@@ -302,28 +339,33 @@ export function NativeSettings() {
         ))}
       </SettingsSection>
       <SettingsSection
-        title="Native permissions"
+        title={gt("Native permissions")}
         id="native-permissions"
         headerAction={
           <Button size="xs" variant="ghost" disabled={!api} onClick={() => void refresh()}>
-            Refresh
+            <T>Refresh</T>
           </Button>
         }
       >
-        {!api && <SettingsRow title="Available in the desktop app" />}
+        {!api && <SettingsRow title={gt("Available in the desktop app")} />}
         {error && <SettingsRow title={error} role="alert" />}
-        {result?.status === "unavailable" && <SettingsRow title="Native apps are not connected." />}
+        {result?.status === "unavailable" && (
+          <SettingsRow title={gt("Native apps are not connected.")} />
+        )}
         {result?.status === "unreadable" && (
-          <SettingsRow title="Could not read app manifests." role="alert" />
+          <SettingsRow title={gt("Could not read app manifests.")} role="alert" />
         )}
         {result?.status === "ok" && result.rows.length === 0 && (
-          <SettingsRow title="No apps need system permissions." />
+          <SettingsRow title={gt("No apps need system permissions.")} />
         )}
         {result?.status === "ok" &&
           result.rows.map((row) => (
             <SettingsRow
               key={`${row.appId}:${row.permission}`}
-              title={`${row.appName} · ${row.permission.replaceAll("-", " ")}`}
+              title={gt("{appName} · {permission}", {
+                appName: row.appName,
+                permission: row.permission.replaceAll("-", " "),
+              })}
               control={
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
@@ -331,7 +373,7 @@ export function NativeSettings() {
                   </span>
                   {row.state !== "granted" && row.state !== "unavailable" ? (
                     <Button size="xs" variant="outline" onClick={() => help(row.permission)}>
-                      Open settings
+                      <T>Open settings</T>
                     </Button>
                   ) : null}
                 </div>
@@ -339,7 +381,7 @@ export function NativeSettings() {
             />
           ))}
       </SettingsSection>
-      <SettingsSection title="Chrome">
+      <SettingsSection title={gt("Chrome")}>
         <BrowserControlSettings
           scope="approved-tab"
           host={window.desktopBridge?.scopedBrowserControl}

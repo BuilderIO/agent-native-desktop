@@ -122,6 +122,7 @@ function UpdateEverythingDialogContent({
         <AlertDialogDescription>
           {version !== null ? (
             <>
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- brand wordmark stays literal */}
               Agent-Native <span className="font-mono text-xs">{version}</span>
             </>
           ) : null}
@@ -156,6 +157,7 @@ function UpdateEverythingDialogContent({
               <span role="columnheader">
                 <T>Machine</T>
               </span>
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- brand wordmark stays literal */}
               <span role="columnheader">Agent-Native</span>
               <span role="columnheader">
                 <T>Providers</T>

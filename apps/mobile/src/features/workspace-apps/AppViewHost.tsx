@@ -30,6 +30,7 @@ import {
   WORKSPACE_APP_ORIGIN_WHITELIST,
 } from "./appViewNavigation";
 import { surfaceVisibilityScript } from "@agent-native/shell/surfaceVisibility";
+import { T, useGT, Var } from "gt-react-native";
 
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
 const OTHER_SITE = "That link opens another site, which this panel does not open.";
@@ -255,7 +256,11 @@ function HostedPage(props: {
             }}
             className="h-9 items-center justify-center self-start rounded-full bg-subtle px-4"
           >
-            <Text className="text-xs font-t3-bold text-foreground">Back to {surface.name}</Text>
+            <Text className="text-xs font-t3-bold text-foreground">
+              <T>
+                Back to <Var>{surface.name}</Var>
+              </T>
+            </Text>
           </Pressable>
         </View>
       ) : null}
@@ -267,6 +272,7 @@ function HostedPage(props: {
 }
 
 function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNotice: boolean }) {
+  const gt = useGT();
   const { surface } = props;
   const [replyOpen, setReplyOpen] = useState(false);
   return (
@@ -274,7 +280,7 @@ function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNoti
       {surface.latestReply !== null && !props.hasNotice ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Latest reply"
+          accessibilityLabel={gt("Latest reply")}
           onPress={() => setReplyOpen((value) => !value)}
           className="absolute inset-x-3 bottom-3 rounded-2xl border border-border bg-sheet px-3.5 py-2.5"
         >

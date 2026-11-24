@@ -192,12 +192,13 @@ export type PullRequestTabStatusSeed = Pick<PullRequestTabStatus, "state" | "isD
 function workspaceAppActionsFor(
   launcher: WorkspaceAppLauncher | null,
   apps: ReturnType<typeof useWorkspaceAppEntries>,
+  resolve: MessageResolver,
 ) {
   if (launcher === null) return [];
   return workspaceAppLauncherEntries(apps, ["B", "T", "F", "D", "P", "L", "M", "S"]).map(
     (entry) => ({
       label: entry.label,
-      description: `Open ${entry.label} beside this chat.`,
+      description: resolve(msg("Open {label} beside this chat.", { label: entry.label })),
       icon: AppWindow,
       shortcut: entry.shortcut,
       available: true,
@@ -415,6 +416,7 @@ function RightPanelEmptyState(props: {
   const workspaceAppActions = workspaceAppActionsFor(
     useWorkspaceAppLauncher(),
     useWorkspaceAppEntries(),
+    messages,
   );
 
   const actions = [
@@ -1266,6 +1268,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   const workspaceAppActions = workspaceAppActionsFor(
     useWorkspaceAppLauncher(),
     useWorkspaceAppEntries(),
+    messages,
   );
 
   const addSurfaceActions = [

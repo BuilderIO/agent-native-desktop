@@ -1173,13 +1173,17 @@ export function EnvironmentProviderSettings({
         </SettingsGroup>
       </SettingsSection>
 
-      <SettingsSection title="Workspace apps">
+      <SettingsSection title={gt("Workspace apps")}>
         <SettingsRow
           {...searchableSetting("prefer-workspace-mail-and-calendar")}
-          description="In new or resumed chats, use workspace Mail and Calendar when available. Other connectors stay available."
+          description={gt(
+            "In new or resumed chats, use workspace Mail and Calendar when available. Other connectors stay available.",
+          )}
           control={
             <Switch
-              aria-label="Use my workspace Mail and Calendar instead of the model’s own connectors"
+              aria-label={gt(
+                "Use my workspace Mail and Calendar instead of the model’s own connectors",
+              )}
               checked={settings.preferWorkspaceMailAndCalendar}
               disabled={readOnly || !canWriteSettings}
               onCheckedChange={(enabled) =>
@@ -1190,10 +1194,10 @@ export function EnvironmentProviderSettings({
         />
         <SettingsRow
           {...searchableSetting("workspace-apps-no-approvals")}
-          description="Skip the desktop host's approval prompt for workspace app actions."
+          description={gt("Skip the desktop host's approval prompt for workspace app actions.")}
           control={
             <Switch
-              aria-label="No approvals"
+              aria-label={gt("No approvals")}
               checked={settings.workspaceAppsNoApprovals}
               disabled={readOnly || !canWriteSettings}
               onCheckedChange={(enabled) => updateSettings({ workspaceAppsNoApprovals: enabled })}

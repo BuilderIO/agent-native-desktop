@@ -14,6 +14,8 @@ import { companionKey } from "./companionStore";
 import { findCatalogApp } from "./mobileApps";
 import type { PaneHost } from "./paneRequest";
 import { runPaneRequest } from "./paneRequest";
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 const decodeInput = Schema.decodeUnknownSync(WorkspaceAppPaneInput);
 
@@ -48,7 +50,7 @@ export async function answerPaneRequest(
       app: "app",
       status: "error",
       code: "invalid_request",
-      message: "The pane request was invalid.",
+      message: m(msg("The pane request was invalid.")),
     };
   }
   const known = findCatalogApp(input.baseUrl);

@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext } from "@effect/atom-react";
 import {
@@ -117,8 +119,11 @@ export function WorkspaceAppAutomation({
                         app: input.app,
                         status: "error" as const,
                         code: "pane_not_available" as const,
-                        message:
-                          "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
+                        message: m(
+                          msg(
+                            "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
+                          ),
+                        ),
                       };
             }
           } catch {
@@ -126,7 +131,7 @@ export function WorkspaceAppAutomation({
               app: "app",
               status: "error" as const,
               code: "invalid_request" as const,
-              message: "The pane request was invalid.",
+              message: m(msg("The pane request was invalid.")),
             };
           }
           if (disposed) return;

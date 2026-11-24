@@ -47,18 +47,21 @@ function ShowLabsAppsRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const searchableSetting = useSearchableSetting();
+  const gt = useGT();
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("show-labs-apps")}
       settingKeys={["showLabsApps"]}
-      description="Show Automations, CRM, GTM, Forms, Product analytics, Scheduling, and Team Chat in Apps and make them available to agents."
+      description={gt(
+        "Show Automations, CRM, GTM, Forms, Product analytics, Scheduling, and Team Chat in Apps and make them available to agents.",
+      )}
       control={
         <ScopedSwitch
           settingKeys={["showLabsApps"]}
           checked={settings.showLabsApps}
           onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
-          aria-label="Show Labs apps"
+          aria-label={gt("Show Labs apps")}
         />
       }
     />

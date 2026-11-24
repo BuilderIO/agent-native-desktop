@@ -308,11 +308,12 @@ function AppApprovalStatus({
 }: {
   approval: NonNullable<ReturnType<typeof parseAppActionApprovalMessage>>;
 }) {
+  const gt = useGT();
   const entries = useWorkspaceAppEntries();
   const appName = resolveOriginAppLabel(entries, approval.app)?.displayName ?? approval.app;
   return (
     <div className="py-1 text-center text-xs text-muted-foreground">
-      {approval.decision === "approve" ? "✓ Approved" : "✕ Denied"} · {appName}
+      {approval.decision === "approve" ? gt("✓ Approved") : gt("✕ Denied")} · {appName}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import { Button } from "../../components/ui/Button";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { T, useGT, Var } from "gt-react-native";
 
 export function PendingAppApprovals({
   threadRef,
@@ -59,6 +60,7 @@ function ThreadAppApprovals({
   maxHeight: DerivedValue<number>;
   onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
 }) {
+  const gt = useGT();
   const atom = serverEnvironment.appActionApprovals({
     environmentId: threadRef.environmentId,
     input: { threadId: threadRef.threadId },
@@ -73,7 +75,7 @@ function ThreadAppApprovals({
   const send = async (text: string, target: ScopedThreadRef) => {
     setSendError(null);
     await onSendAppMessage(text, target).catch(() =>
-      setSendError("Could not tell the agent. Send it a message to continue."),
+      setSendError(gt("Could not tell the agent. Send it a message to continue.")),
     );
   };
   const items = data.filter((item) => item.expiresAt > now);
@@ -147,6 +149,7 @@ function AppApprovalCard({
   onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
   now: number;
 }) {
+  const gt = useGT();
   const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
     reportFailure: false,
     reportDefect: false,
@@ -180,10 +183,10 @@ function AppApprovalCard({
         decision,
       },
     }).catch(() => null);
-    if (result === null) setError("Could not decide this request.");
+    if (result === null) setError(gt("Could not decide this request."));
     else if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : "Could not decide this request.");
+      setError(failure instanceof Error ? failure.message : gt("Could not decide this request."));
     } else {
       await onSendAppMessage(
         appActionApprovalMessage(decision, request.tool, request.app),
@@ -197,11 +200,13 @@ function AppApprovalCard({
   return (
     <ApprovalCard.Root>
       <ApprovalCard.Label>
-        {request.kind === "app_review" ? "Review needed" : "Approval needed"}
+        {request.kind === "app_review" ? gt("Review needed") : gt("Approval needed")}
       </ApprovalCard.Label>
       <ApprovalCard.Title>{description.headline}</ApprovalCard.Title>
       <ApprovalCard.Detail>
-        {description.appName} · Expires in {minutes} min
+        <T>
+          <Var>{description.appName}</Var> · Expires in <Var>{minutes}</Var> min
+        </T>
       </ApprovalCard.Detail>
       {description.details.map((detail) => (
         <View key={detail.label} className="gap-0.5">
@@ -212,16 +217,18 @@ function AppApprovalCard({
       {request.kind === "app_review" ? (
         <>
           <ApprovalCard.Detail>
-            {description.appName} is holding this for review. Open it in the desktop app, or open
-            the review page.
+            <T>
+              <Var>{description.appName}</Var> is holding this for review. Open it in the desktop
+              app, or open the review page.
+            </T>
           </ApprovalCard.Detail>
           {request.url?.startsWith("https://") ? (
             <Button
-              label="Open review"
+              label={gt("Open review")}
               onPress={() => {
                 setError(null);
                 void Linking.openURL(request.url).catch(() =>
-                  setError("Could not open this review."),
+                  setError(gt("Could not open this review.")),
                 );
               }}
             />
@@ -231,13 +238,13 @@ function AppApprovalCard({
         <>
           <ApprovalCard.Actions>
             <Button
-              label="Approve"
+              label={gt("Approve")}
               tone="primary"
               disabled={!allowed || pending}
               onPress={() => void submit("approve")}
             />
             <Button
-              label="Deny"
+              label={gt("Deny")}
               tone="danger"
               disabled={!allowed || pending}
               onPress={() => void submit("deny")}
@@ -245,13 +252,13 @@ function AppApprovalCard({
           </ApprovalCard.Actions>
           {!allowed ? (
             <Text className="font-sans text-xs text-foreground-muted">
-              This connection cannot respond to approvals.
+              <T>This connection cannot respond to approvals.</T>
             </Text>
           ) : null}
         </>
       )}
       <Button
-        label={detailsOpen ? "Hide details" : "Details"}
+        label={detailsOpen ? gt("Hide details") : gt("Details")}
         tone="text"
         onPress={() => setDetailsOpen(!detailsOpen)}
       />

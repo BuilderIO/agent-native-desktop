@@ -324,11 +324,9 @@ export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const devOrigin = config.devUrl?.origin;
-    // The desktop renderer is always a cross-origin client (it runs on an app scheme) and its session
-    // is cookie-based, so it needs an explicit origin allowlist with credentials in packaged builds
-    // too. A wildcard allowlist makes the browser reject the credentialed response, which left the
-    // packaged app permanently "Environment disconnected". Originless native requests use the
-    // non-credentialed wildcard.
+    // The desktop renderer is a cross-origin client with a cookie session, so packaged builds need
+    // an explicit credentialed origin allowlist: browsers reject a credentialed wildcard response.
+    // Originless native requests use the non-credentialed wildcard.
     const wildcardCors = HttpMiddleware.cors({
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,

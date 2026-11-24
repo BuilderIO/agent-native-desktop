@@ -22,6 +22,7 @@ import {
   usePinnedAppIds,
   usePinnedApps,
 } from "../workspace-apps/pinnedAppsStore";
+import { T, useGT } from "gt-react-native";
 
 const SPRING = { damping: 24, stiffness: 280, mass: 0.9 } as const;
 
@@ -47,6 +48,7 @@ export function WideAppsDock(props: {
   readonly onToggleExpand: () => void;
   readonly onSelectApp: (app: CatalogApp) => void;
 }) {
+  const gt = useGT();
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
@@ -98,7 +100,7 @@ export function WideAppsDock(props: {
         })}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Show all apps"
+          accessibilityLabel={gt("Show all apps")}
           accessibilityState={{ expanded: false }}
           hitSlop={4}
           onPress={() => {
@@ -154,9 +156,15 @@ export function WideAppsDock(props: {
                   <Pressable
                     key={app.app}
                     accessibilityRole="button"
-                    accessibilityLabel={app.ready ? `Open ${app.name}` : `${app.name}, coming soon`}
+                    accessibilityLabel={
+                      app.ready
+                        ? gt("Open {name}", { name: app.name })
+                        : gt("{name}, coming soon", { name: app.name })
+                    }
                     accessibilityHint={
-                      pinnedIds.includes(app.app) ? "Long press to unpin" : "Long press to pin"
+                      pinnedIds.includes(app.app)
+                        ? gt("Long press to unpin")
+                        : gt("Long press to pin")
                     }
                     accessibilityState={{
                       disabled: !app.ready,
@@ -203,7 +211,7 @@ export function WideAppsDock(props: {
         </ScrollView>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Collapse all apps"
+          accessibilityLabel={gt("Collapse all apps")}
           accessibilityState={{ expanded: true }}
           hitSlop={4}
           onPress={() => {
@@ -230,6 +238,7 @@ export function PhonePinnedAppsTray(props: {
   readonly onOpenAllApps: () => void;
   readonly onCycleOpenApp: (delta: -1 | 1) => void;
 }) {
+  const gt = useGT();
   const pinned = usePinnedApps();
   const openIds = useOpenAppIds();
 
@@ -310,7 +319,7 @@ export function PhonePinnedAppsTray(props: {
             })}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="All apps"
+              accessibilityLabel={gt("All apps")}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => {});
                 props.onOpenAllApps();
@@ -323,7 +332,9 @@ export function PhonePinnedAppsTray(props: {
                 tintColorClassName="accent-icon"
                 type="monochrome"
               />
-              <Text className="text-xs font-t3-medium text-foreground-muted">All</Text>
+              <Text className="text-xs font-t3-medium text-foreground-muted">
+                <T>All</T>
+              </Text>
             </Pressable>
           </ScrollView>
         </GlassSurface>
@@ -338,6 +349,7 @@ export function ExpandAppsArrow(props: {
   readonly size: number;
   readonly onPress: () => void;
 }) {
+  const gt = useGT();
   const rotation = useDerivedValue(() => withSpring(props.expanded ? 180 : 0, SPRING));
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value}deg` }],
@@ -345,7 +357,7 @@ export function ExpandAppsArrow(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.expanded ? "Hide pinned apps" : "Show pinned apps"}
+      accessibilityLabel={props.expanded ? gt("Hide pinned apps") : gt("Show pinned apps")}
       accessibilityState={{ expanded: props.expanded }}
       hitSlop={4}
       onPress={() => {

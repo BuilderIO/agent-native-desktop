@@ -581,7 +581,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "show-labs-apps",
-    title: "Show Labs apps",
+    title: msg("Show Labs apps"),
     to: "/settings/labs",
     scope: "environment",
     desktopOnly: true,
@@ -1044,7 +1044,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "app-shortcuts",
-    title: "App shortcuts",
+    title: msg("App shortcuts"),
     to: "/settings/shortcuts",
     desktopOnly: true,
     searchTerms: ["global keyboard toggle mail docs calendar"],
@@ -1133,13 +1133,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "prefer-workspace-mail-and-calendar",
-    title: "Use my workspace Mail and Calendar instead of the model’s own connectors",
+    title: msg("Use my workspace Mail and Calendar instead of the model’s own connectors"),
     to: "/settings/providers",
     searchTerms: ["gmail google calendar workspace apps connectors prefer mail"],
   },
   {
     id: "workspace-apps-no-approvals",
-    title: "No approvals",
+    title: msg("No approvals"),
     to: "/settings/providers",
     searchTerms: ["workspace apps approvals prompt skip gate no-approvals"],
   },

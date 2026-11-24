@@ -949,18 +949,20 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         <View className="flex-row">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Details"
+            accessibilityLabel={gt("Details")}
             accessibilityState={{ expanded }}
             onPress={() => setAppDetailsOpen(!appDetailsOpen)}
             className="min-h-11 justify-center px-1"
           >
-            <Text className="text-sm text-primary-text">Details</Text>
+            <Text className="text-sm text-primary-text">
+              <T>Details</T>
+            </Text>
           </Pressable>
         </View>
         {expanded ? (
           <View className="gap-1">
             <Button
-              label={props.copied ? "Copied" : "Copy"}
+              label={props.copied ? gt("Copied") : gt("Copy")}
               tone="text"
               onPress={() => props.onCopyRow(row.id, details ?? "")}
             />

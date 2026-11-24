@@ -1,4 +1,5 @@
 import type { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
+import { T } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
 
@@ -28,7 +29,7 @@ export function AppToolDisclosure({
         aria-controls={detailsId}
         onClick={() => setOpen(!open)}
       >
-        Details
+        <T>Details</T>
       </Button>
       {open ? <div id={detailsId}>{children}</div> : null}
     </div>

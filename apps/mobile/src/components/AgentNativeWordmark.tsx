@@ -13,6 +13,7 @@ export function AgentNativeWordmark(props: {
   const aspectRatio = 1023 / 120;
   return (
     <Svg
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- brand wordmark stays literal
       accessibilityLabel="Agent-Native"
       height={props.height}
       width={props.height * aspectRatio}

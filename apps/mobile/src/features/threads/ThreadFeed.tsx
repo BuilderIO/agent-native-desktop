@@ -2748,10 +2748,11 @@ function AppApprovalStatus({
 }: {
   approval: NonNullable<ReturnType<typeof parseAppActionApprovalMessage>>;
 }) {
+  const gt = useGT();
   return (
     <View className="items-center py-1">
       <Text className="text-center text-xs text-muted-foreground">
-        {approval.decision === "approve" ? "✓ Approved" : "✕ Denied"} · {approval.app}
+        {approval.decision === "approve" ? gt("✓ Approved") : gt("✕ Denied")} · {approval.app}
       </Text>
     </View>
   );

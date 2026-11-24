@@ -4,6 +4,8 @@ import type { MessageId, ThreadId } from "@t3tools/contracts";
 import { hostedMessageText } from "./hostedAppPane";
 
 import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 const iso = (value: string | undefined) => {
   const parsed = value ? Date.parse(value) : Number.NaN;
@@ -43,7 +45,7 @@ export function failedRunMessage(thread: AgentThreadState): string | null {
     .reverse()
     .find((run) => run?.status === "failed");
   const message = failed?.error?.message;
-  return failed ? (message ?? "The run failed.") : null;
+  return failed ? (message ?? m(msg("The run failed."))) : null;
 }
 
 /** The user messages the thread already holds, to tell which local sends it has caught up with. */

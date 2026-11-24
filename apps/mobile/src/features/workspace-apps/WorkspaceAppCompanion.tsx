@@ -34,6 +34,7 @@ import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistr
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
 import { isLoaded } from "./warmPool";
 import { appViewPool, workspaceAppSnapshots } from "./warmRuntime";
+import { T, useGT, Var } from "gt-react-native";
 
 // The header toolbar swallows touches below its visible bounds, so controls sit this far under it.
 const HEADER_CLEARANCE = 56;
@@ -92,6 +93,7 @@ function CompanionPanel(props: {
 }) {
   const { companionKey: key, companion } = props;
   const { baseUrl } = companion;
+  const gt = useGT();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const split = useCompanionSplit();
@@ -184,13 +186,15 @@ function CompanionPanel(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Show ${companion.name}`}
+              accessibilityLabel={gt("Show {name}", { name: companion.name })}
               onPress={() => setCompanionMode(key, "app")}
               className="h-11 max-w-[60%] flex-row items-center gap-2 rounded-full border border-border bg-sheet px-3.5"
             >
               <AppGlyph icon={findIcon(baseUrl)} size={14} />
               <Text className="text-xs font-t3-bold text-foreground" numberOfLines={1}>
-                Showing {companion.name}
+                <T>
+                  Showing <Var>{companion.name}</Var>
+                </T>
               </Text>
               <SymbolView
                 name="chevron.down"
@@ -245,6 +249,7 @@ const measureBody = (
 const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
 
 function AppPicker(props: { readonly companionKey: string; readonly top: number }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
     <View
@@ -254,7 +259,7 @@ function AppPicker(props: { readonly companionKey: string; readonly top: number 
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Apps"
+        accessibilityLabel={gt("Apps")}
         onPress={() => setOpen((value) => !value)}
         className="size-11 items-center justify-center rounded-full bg-subtle"
       >
@@ -271,7 +276,7 @@ function AppPicker(props: { readonly companionKey: string; readonly top: number 
             <Pressable
               key={app.app}
               accessibilityRole="button"
-              accessibilityLabel={`Show ${app.name}`}
+              accessibilityLabel={gt("Show {name}", { name: app.name })}
               onPress={() => {
                 setOpen(false);
                 showCompanion(props.companionKey, { ...app, url: app.baseUrl });

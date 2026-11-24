@@ -597,6 +597,8 @@ export default defineConfig({
           "**/{test-fixtures,*TestFixtures}.ts",
           "apps/mobile/src/features/development/**",
           "packages/client-runtime/src/rpc/**",
+          // Fleet-board settings are mid-change in another branch; translate them when it lands.
+          "apps/web/src/components/settings/FleetBoardSettings*.{ts,tsx}",
         ],
         rules: { "t3code/no-untranslated-copy": "error" },
       },

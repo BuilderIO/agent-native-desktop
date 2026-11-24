@@ -57,7 +57,7 @@ export function WorkspaceSettingsList(props: { readonly inlineSearch?: boolean }
           {props.inlineSearch ? (
             // The shell has no header; the build's name shows here only.
             <View className="h-11 flex-row items-center px-4">
-              <CompactBrandTitle accessibilityLabel="Agent-Native, Settings" fit />
+              <SettingsBrandTitle />
             </View>
           ) : null}
           {props.inlineSearch ? <WorkspaceSettingsSearch /> : null}
@@ -65,6 +65,16 @@ export function WorkspaceSettingsList(props: { readonly inlineSearch?: boolean }
         </I18nProvider>
       </View>
     </SettingsSidebarContext>
+  );
+}
+
+function SettingsBrandTitle() {
+  const gt = useGT();
+  return (
+    <CompactBrandTitle
+      accessibilityLabel={gt("{product}, Settings", { product: "Agent-Native" })}
+      fit
+    />
   );
 }
 

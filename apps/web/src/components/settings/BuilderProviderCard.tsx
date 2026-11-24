@@ -9,8 +9,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
+import { m } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
@@ -42,11 +44,15 @@ function useBuilderConnection(input: {
     reportFailure: false,
   });
   const [phase, setPhase] = useState<"idle" | "preparing" | "waiting">("idle");
-  const connection = deriveBuilderConnection({
-    instanceConfigured: input.instance !== undefined,
-    provider: input.liveProvider,
-    phase,
-  });
+  const resolve = useMessages();
+  const connection = deriveBuilderConnection(
+    {
+      instanceConfigured: input.instance !== undefined,
+      provider: input.liveProvider,
+      phase,
+    },
+    resolve,
+  );
 
   const connect = async () => {
     setPhase("preparing");
@@ -57,8 +63,8 @@ function useBuilderConnection(input: {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: "Could not connect Builder.io",
-          description: error instanceof Error ? error.message : "Try again in a moment.",
+          title: m(msg("Could not connect Builder.io")),
+          description: error instanceof Error ? error.message : m(msg("Try again in a moment.")),
         });
       }
       return;
@@ -70,8 +76,8 @@ function useBuilderConnection(input: {
       setPhase("idle");
       toastManager.add({
         type: "error",
-        title: "Could not open your browser",
-        description: "Open Builder.io in your browser and try connecting again.",
+        title: m(msg("Could not open your browser")),
+        description: m(msg("Open Builder.io in your browser and try connecting again.")),
       });
     }
   };
@@ -83,8 +89,8 @@ function useBuilderConnection(input: {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: "Could not disconnect Builder.io",
-        description: error instanceof Error ? error.message : "Try again in a moment.",
+        title: m(msg("Could not disconnect Builder.io")),
+        description: error instanceof Error ? error.message : m(msg("Try again in a moment.")),
       });
     }
   };
@@ -105,13 +111,14 @@ interface BuilderProviderCardProps {
 /** Builder.io in the provider list: sign in once, then its models appear in the model picker. */
 export function BuilderProviderCard(props: BuilderProviderCardProps) {
   const { connection, connect, disconnect } = useBuilderConnection(props);
+  const gt = useGT();
   const busy = connection.state === "preparing";
   const actionLabel =
     connection.state === "needs-attention"
-      ? "Reconnect"
+      ? gt("Reconnect")
       : connection.state === "waiting"
-        ? "Try again"
-        : "Connect";
+        ? gt("Try again")
+        : gt("Connect");
 
   if (props.mode === "list") {
     return (
@@ -128,7 +135,7 @@ export function BuilderProviderCard(props: BuilderProviderCardProps) {
             type="button"
             className="absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={props.onSelect}
-            aria-label={`Select ${BUILDER_PROVIDER_DISPLAY_NAME}`}
+            aria-label={gt("Select {name}", { name: BUILDER_PROVIDER_DISPLAY_NAME })}
             aria-pressed={props.selected}
           />
           <BuilderIcon />
@@ -160,14 +167,14 @@ export function BuilderProviderCard(props: BuilderProviderCardProps) {
   return (
     <SettingsSection title={BUILDER_PROVIDER_DISPLAY_NAME} icon={<BuilderIcon />}>
       <SettingsRow
-        title="Status"
+        title={gt("Status")}
         description={connection.description}
         control={
           props.readOnly ? null : (
             <div className="flex shrink-0 items-center gap-2">
               {connection.state === "connected" ? (
                 <Button size="sm" variant="outline" onClick={() => void disconnect()}>
-                  Disconnect
+                  <T>Disconnect</T>
                 </Button>
               ) : (
                 <Button size="sm" disabled={busy} onClick={() => void connect()}>

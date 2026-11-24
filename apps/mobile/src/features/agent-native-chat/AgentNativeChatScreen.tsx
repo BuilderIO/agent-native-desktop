@@ -41,6 +41,8 @@ import { NewChatScreen } from "./NewChatScreen";
 import { AI_SETUP_URL, listThreads, type ChatThreadSummary } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 import { useEmptyChat } from "./useEmptyChat";
+import { msg, T, useGT } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 // Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
 const ENVIRONMENT_ID = EnvironmentId.make(AGENT_NATIVE_ENVIRONMENT_ID);
@@ -53,14 +55,17 @@ const noop = () => {};
 
 /** Switches the Chats tab to your own servers. */
 function YourServersChip() {
+  const gt = useGT();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Use your own servers"
+      accessibilityLabel={gt("Use your own servers")}
       onPress={() => setChatBackend("servers")}
       className="h-9 flex-row items-center self-start rounded-full border border-border bg-sheet px-3.5"
     >
-      <Text className="text-xs font-t3-bold text-foreground">Your servers ›</Text>
+      <Text className="text-xs font-t3-bold text-foreground">
+        <T>Your servers ›</T>
+      </Text>
     </Pressable>
   );
 }
@@ -77,6 +82,7 @@ function ChatTopBar(props: {
   readonly onToggleThreads: () => void;
   readonly threadsOpen: boolean;
 }) {
+  const gt = useGT();
   const split = useCompanionSplit();
   return (
     <>
@@ -86,24 +92,30 @@ function ChatTopBar(props: {
         style={{ top: props.top }}
       >
         <FloatingIconButton
-          label={props.threadsOpen ? "Hide chats" : "Show chats"}
+          label={props.threadsOpen ? gt("Hide chats") : gt("Show chats")}
           symbol="sidebar.left"
           expanded={props.threadsOpen}
           onPress={props.onToggleThreads}
         />
         {split ? <WorkspaceRail /> : null}
         <View pointerEvents="none" className="flex-1" />
-        <FloatingIconButton label="New chat" symbol="square.and.pencil" onPress={props.onNewChat} />
+        <FloatingIconButton
+          label={gt("New chat")}
+          symbol="square.and.pencil"
+          onPress={props.onNewChat}
+        />
       </View>
       {props.onConnectAi ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Connect Builder.io"
+          accessibilityLabel={gt("Connect Builder.io")}
           onPress={props.onConnectAi}
           className="absolute right-3 z-20 h-9 flex-row items-center rounded-full bg-primary px-3.5"
           style={{ top: props.top + 52 }}
         >
-          <Text className="text-xs font-t3-bold text-white">Connect Builder.io</Text>
+          <Text className="text-xs font-t3-bold text-white">
+            <T>Connect Builder.io</T>
+          </Text>
         </Pressable>
       ) : null}
     </>
@@ -122,6 +134,7 @@ export function AgentNativeChatScreen() {
 }
 
 function AgentNativeChatContent() {
+  const gt = useGT();
   const chat = useAgentNativeChat();
   const [threadsOpen, setThreadsOpen] = useState(false);
   const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
@@ -133,7 +146,7 @@ function AgentNativeChatContent() {
     try {
       setThreads(await listThreads());
     } catch {
-      setThreadsError("Could not load chats. Try again.");
+      setThreadsError(m(msg("Could not load chats. Try again.")));
     }
     setLoadingThreads(false);
   };
@@ -179,10 +192,10 @@ function AgentNativeChatContent() {
             className="text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
           >
-            Chat with Agent Native
+            <T>Chat with Agent Native</T>
           </Text>
           <Text className="text-center text-foreground-muted">
-            Sign in once and start chatting. No server to set up.
+            <T>Sign in once and start chatting. No server to set up.</T>
           </Text>
           {chat.error ? (
             <Text className="text-center text-xs text-foreground">{chat.error}</Text>
@@ -194,7 +207,7 @@ function AgentNativeChatContent() {
             className="h-12 items-center justify-center rounded-full bg-primary px-8"
           >
             <Text className="font-t3-bold text-white">
-              {chat.signingIn ? "Signing in…" : "Sign in with Google"}
+              {chat.signingIn ? gt("Signing in…") : gt("Sign in with Google")}
             </Text>
           </Pressable>
         </View>
@@ -227,7 +240,9 @@ function AgentNativeChatContent() {
                   <YourServersChip />
                 </View>
                 {loadingThreads ? (
-                  <Text className="p-4 text-foreground-muted">Loading chats…</Text>
+                  <Text className="p-4 text-foreground-muted">
+                    <T>Loading chats…</T>
+                  </Text>
                 ) : null}
                 {threadsError ? (
                   <Pressable
@@ -239,7 +254,9 @@ function AgentNativeChatContent() {
                   </Pressable>
                 ) : null}
                 {!loadingThreads && !threadsError && threads.length === 0 ? (
-                  <Text className="p-4 text-foreground-muted">No chats yet</Text>
+                  <Text className="p-4 text-foreground-muted">
+                    <T>No chats yet</T>
+                  </Text>
                 ) : null}
                 {threads.map((thread) => (
                   <Pressable
@@ -288,6 +305,7 @@ function AgentNativeChatContent() {
             contentPresentation={{ kind: "ready" }}
             screenTone={connectionTone("connected")}
             connectionError={chat.error}
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- brand name stays literal
             environmentLabel="Agent Native"
             feedbackSubmissions={[]}
             onDismissFeedback={noop}

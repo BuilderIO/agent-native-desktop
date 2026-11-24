@@ -11,9 +11,11 @@ import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { m } from "~/i18n/messages";
 import { useComposerDraftStore, type DraftId } from "./composerDraftStore";
 import { resolveAppChat, type AppChatRef } from "./lib/appChat.logic";
 import type { NewThreadHandler } from "./hooks/useHandleNewThread";
@@ -160,7 +162,9 @@ export async function openAppWithChat(
     }
   } catch (cause) {
     reportWorkspaceAppError(
-      cause instanceof Error ? cause.message : `Could not open ${input.entry.displayName}.`,
+      cause instanceof Error
+        ? cause.message
+        : m(msg("Could not open {name}.", { name: input.entry.displayName })),
     );
   }
 }
