@@ -71,6 +71,9 @@ jobs:
           key: rerere-${{ github.run_id }}
           restore-keys: rerere-
 
+      - name: Guard against upstream telemetry egress
+        run: node scripts/guard-no-upstream-egress.ts
+
       - name: Merge upstream
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}

@@ -343,11 +343,12 @@ if (isolated) {
 // QA/proof and anything that failed to sample the base dir is never a real
 // end-user first launch.
 process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING ??= "unknown";
-Object.assign(process.env, {
-  AGENT_NATIVE_PROOF_MODE: "1",
-  T3CODE_TELEMETRY_ENABLED: "false",
-  DO_NOT_TRACK: "1",
-});
+process.env.AGENT_NATIVE_PROOF_MODE = "1";
+// Shipped launches report usage to Agent-Native Analytics unless the user opts out
+// (T3CODE_TELEMETRY_ENABLED=false, AGENT_NATIVE_TELEMETRY=0 or DO_NOT_TRACK=1); proof and smoke runs never do.
+if (isolated || desktopSmoke) {
+  Object.assign(process.env, { T3CODE_TELEMETRY_ENABLED: "false", DO_NOT_TRACK: "1" });
+}
 // Proof/verify launches stay forced-disabled by default; normal shipped launches
 // keep the real updater enabled. Explicit operator opt-out is always honored.
 if (!proofUpdate && isolated) process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";

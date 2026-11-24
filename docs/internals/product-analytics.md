@@ -134,11 +134,10 @@ repeating the call's outcome and duration, so event counts are not call counts.
 
 ## Delivery
 
-The server sends batches to the ingest endpoint at `ingest.t3.codes`, which archives
-every event and forwards some of them to PostHog. A send can fail after the endpoint
-has stored the batch, so every retry is a copy.
-[Delivery](../../apps/server/src/telemetry/AnalyticsService.ts) gives each event a
-uuid when it is recorded (the endpoint rejects events without one), backs off after
+The server posts each event as its own request to Agent-Native Analytics
+(`analytics.agent-native.com/track`). A failed event is retried on its own, so an
+event that was delivered is never sent again.
+[Delivery](../../apps/server/src/telemetry/AnalyticsService.ts) backs off after
 a failed send, and drops a batch after a few tries. Without these limits, one stuck
 batch was sent every second for days.
 
