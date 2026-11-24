@@ -127,6 +127,7 @@ const isolated =
 // daily profile: keep its userdata beside its own bundle, clear the one-shot marker, and START.
 // Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
 // to start", reported after installing 0.2.269 from Settings).
+let qaQuarantined = false;
 if (process.versions.electron && !isolated) {
   const {
     qaQuarantineRequired,
@@ -151,6 +152,7 @@ if (process.versions.electron && !isolated) {
       );
   }
   if (qaQuarantineRequired(process.execPath, fs.existsSync)) {
+    qaQuarantined = true;
     const roots = resolveQaQuarantineRoots(process.execPath, {
       mkdir: (path) => fs.mkdirSync(path, { recursive: true, mode: 0o700 }),
       // A private root for the case where the app was installed somewhere it cannot write, which is
@@ -345,8 +347,8 @@ if (isolated) {
 process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING ??= "unknown";
 process.env.AGENT_NATIVE_PROOF_MODE = "1";
 // Shipped launches report usage to Agent-Native Analytics unless the user opts out
-// (T3CODE_TELEMETRY_ENABLED=false, AGENT_NATIVE_TELEMETRY=0 or DO_NOT_TRACK=1); proof and smoke runs never do.
-if (isolated || desktopSmoke) {
+// (T3CODE_TELEMETRY_ENABLED=false, AGENT_NATIVE_TELEMETRY=0 or DO_NOT_TRACK=1); proof, smoke and installer-relaunched QA runs never do.
+if (isolated || desktopSmoke || qaQuarantined) {
   Object.assign(process.env, { T3CODE_TELEMETRY_ENABLED: "false", DO_NOT_TRACK: "1" });
 }
 // Proof/verify launches stay forced-disabled by default; normal shipped launches
