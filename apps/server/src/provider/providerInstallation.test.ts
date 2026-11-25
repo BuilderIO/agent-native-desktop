@@ -16,6 +16,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import * as ClaudeInstallation from "./ClaudeInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
@@ -93,6 +94,27 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
             id === all.at(-1)?.instanceId ? Queue.offer(lastRefreshes, undefined) : Effect.void,
           ),
         ),
+    }),
+    Layer.mock(ClaudeInstallation.ClaudeInstallation)({
+      managedDirectory: "/unused-managed-claude",
+      resolveBinaryPath: (binaryPath) => Effect.succeed(binaryPath),
+      start: Effect.sync(() => {
+        calls.push("claude-start");
+        return { ...state, driver: ProviderDriverKind.make("claudeAgent") };
+      }),
+      cancel: () =>
+        Effect.sync(() => {
+          calls.push("claude-cancel");
+          return { ...state, driver: ProviderDriverKind.make("claudeAgent") };
+        }),
+      state: Effect.succeed({ ...state, driver: ProviderDriverKind.make("claudeAgent") }),
+      changes: Stream.succeed({ ...state, driver: ProviderDriverKind.make("claudeAgent") }),
+      checkForUpdate: Effect.void,
+      remove: (paths) =>
+        Effect.sync(() => {
+          protectedPaths = paths ?? [];
+          calls.push("claude-remove");
+        }),
     }),
     Layer.mock(CodexInstallation.CodexInstallation)({
       managedDirectory: "/unused-managed-codex",

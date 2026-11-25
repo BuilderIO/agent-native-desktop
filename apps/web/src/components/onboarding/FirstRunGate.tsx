@@ -1,5 +1,6 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
@@ -73,6 +74,8 @@ export function FirstRunGate({
   readonly hostedStatic: boolean;
   readonly children: React.ReactNode;
 }) {
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const hydrationStatus = useClientSettingsHydrationStatus();
   const hydrated = hydrationStatus === "ready";
   const onboardingCompletedAt = useClientSettings((settings) => settings.onboardingCompletedAt);
@@ -138,14 +141,23 @@ export function FirstRunGate({
     if (transitioned !== gateState) setGateState(transitioned);
   }
 
-  // There is no setup screen, so a first run that would have opened one is recorded as done.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists onboarding completion to settings once the gate settles
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- backfills onboarding completion for existing workspaces once confirmed by the server
   useEffect(() => {
     if (!hydrated || onboardingCompletedAt !== null) return;
-    if (decision === "wizard" || persistCompletion) {
+    if (decision === "app" && persistCompletion) {
       void completeOnboarding().catch(() => undefined);
     }
   }, [decision, hydrated, onboardingCompletedAt, persistCompletion]);
+
+  // Setup opens by itself only from the home route. A direct link, such as
+  // Settings, opens as asked so setup can never lock a user out of the app.
+  const wizardOwnsRoute = pathname === "/";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates from the home route to /welcome when the gate decides on the wizard
+  useEffect(() => {
+    if (enabled && decision === "wizard" && wizardOwnsRoute) {
+      void navigate({ to: "/welcome", replace: true });
+    }
+  }, [decision, enabled, navigate, wizardOwnsRoute]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timer gives up on a pending first-run decision after the timeout
   useEffect(() => {
@@ -160,8 +172,11 @@ export function FirstRunGate({
   if (settingsReadFailed) {
     return <FirstRunRecovery reason="settings" retrying={hydrationStatus === "retrying"} />;
   }
-  if (decision !== "app" && decision !== "wizard") {
-    return stalled ? <FirstRunRecovery reason="connection" /> : null;
+  if (decision === "wizard" && !wizardOwnsRoute) {
+    return children;
+  }
+  if (decision !== "app") {
+    return decision === "pending" && stalled ? <FirstRunRecovery reason="connection" /> : null;
   }
   return children;
 }

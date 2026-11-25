@@ -5996,6 +5996,7 @@ export interface ClaudeAdapterV2Options {
     cwd: string | null,
     launchSettings?: ClaudeSdkSettings,
   ) => Effect.Effect<ClaudeModelCatalog>;
+  readonly resolveBinaryPath?: Effect.Effect<string>;
   readonly continuationRequests?: {
     readonly offer: (
       request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -6272,7 +6273,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           now,
         });
         const readProgram = yield* claudeProgramReader(
-          adapterOptions.settings.binaryPath,
+          adapterOptions.resolveBinaryPath
+            ? yield* adapterOptions.resolveBinaryPath
+            : adapterOptions.settings.binaryPath,
           adapterOptions.environment,
         );
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
@@ -13815,6 +13818,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
+          const resolvedBinaryPath = adapterOptions.resolveBinaryPath
+            ? yield* adapterOptions.resolveBinaryPath
+            : adapterOptions.settings.binaryPath;
+          const effectiveSettings =
+            resolvedBinaryPath === adapterOptions.settings.binaryPath
+              ? adapterOptions.settings
+              : { ...adapterOptions.settings, binaryPath: resolvedBinaryPath };
           const queryOptions = makeClaudeQueryOptions({
             ...(workspaceDisallowedTools.length === 0
               ? {}
@@ -13831,7 +13841,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
-            settings: adapterOptions.settings,
+            settings: effectiveSettings,
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
@@ -15713,7 +15723,12 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "resolveBinaryPath"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;
