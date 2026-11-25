@@ -84,7 +84,7 @@ export function bootMeetingDesktopElectron(
     platform?: string;
     log?(line: string): void;
     /** Opens the meeting link a notice offers to join. */
-    openJoinUrl?(url: string): void | Promise<void>;
+    openJoinUrl?: MeetingSurfacesOptions["openJoinUrl"];
     /** Whether the client the join link points at is already in a call (see MeetingSurfacesOptions). */
     meetingClientInCall?(joinUrl: string): Promise<boolean>;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
@@ -121,7 +121,7 @@ export function bootMeetingDesktopElectron(
       clearAuxiliary();
       options.onRevoked?.();
     },
-    createSurfaces({ actions, isOwnerCurrent, callDetectedFor }) {
+    createSurfaces({ actions, isOwnerCurrent, callDetectedFor, captureBusy, authorizeOffer }) {
       const widgetDisplay = meetingWidgetDisplay(electron.screen);
       const feed = options.trayFeed;
       const tray = feed
@@ -151,6 +151,8 @@ export function bootMeetingDesktopElectron(
         tray,
         actions,
         isOwnerCurrent,
+        captureBusy,
+        authorizeOffer,
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
         widgetDisplay,
         compactCallOffers: options.compactCallOffers === true,
@@ -282,9 +284,11 @@ export {
 export { createMeetingMenuSession } from "./menubar-session.ts";
 
 export { meetingProviderIcon } from "./provider-icons.ts";
-export { meetingAppJoinLink, meetingAppInstalled } from "./join-link.ts";
+export { meetingAppJoinLink, meetingAppInstalled, openMeetingJoinLink } from "./join-link.ts";
 
 export { readMeetingIdentity } from "./identity.ts";
+export { meetingAppEndpoint } from "./app-endpoint.ts";
+export type { NotificationSettings } from "./notification-preferences.ts";
 
 export { connectLocalSpeech, type OpenLocalSpeech } from "./meeting-local-stream.ts";
 

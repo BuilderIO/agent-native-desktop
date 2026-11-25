@@ -8,6 +8,7 @@ import {
   type SurfaceWindowOptions,
   type MeetingSurfacesOptions,
 } from "./surfaces.ts";
+import type { DetectionNotice } from "./detection.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
 function fixture(
@@ -25,8 +26,9 @@ function fixture(
      * fake for the same answer so a render that reads before its first load fails instead of hanging.
      */
     documentlessJavaScriptNeverSettles?: boolean;
+    captureBusy?: () => boolean;
   } = {},
-  launchMeeting?: (url: string) => void | Promise<void>,
+  launchMeeting?: MeetingSurfacesOptions["openJoinUrl"],
   clientInCall?: () => Promise<boolean>,
 ) {
   let owner = true,
@@ -37,6 +39,7 @@ function fixture(
     joinOpens: string[] = [],
     logLines: string[] = [],
     closedOffers: string[] = [],
+    closedIdentities: (DetectionNotice | undefined)[] = [],
     windows: FakeWindow[] = [],
     optionsSeen: SurfaceWindowOptions[] = [];
   class FakeWindow implements SurfaceWindow {
@@ -47,6 +50,7 @@ function fixture(
     loads: string[] = [];
     scripts: string[] = [];
     gate?: Promise<void>;
+    failLoad = false;
     onLoad?: () => void;
     // Whether the page "still carries" the document an in-place patch is aimed at. Off by default, so a
     // surface reloads exactly as it always did unless a test says the live page accepts the patch.
@@ -114,6 +118,7 @@ function fixture(
       this.hidden++;
     }
     async loadURL(url: string) {
+      if (this.failLoad) throw new Error("Load failed");
       this.loads.push(url);
       this.onLoad?.();
       await this.gate;
@@ -185,11 +190,12 @@ function fixture(
     displayBounds: () => ({ x: 0, y: 0, width: 1000, height: 900 }),
     isOwnerCurrent: () => owner,
     log: (line) => logLines.push(line),
-    openJoinUrl: (url) => {
+    openJoinUrl: (url, validate, canLaunch) => {
       joinOpens.push(url);
-      return launchMeeting?.(url);
+      return launchMeeting?.(url, validate, canLaunch);
     },
     ...(clientInCall ? { meetingClientInCall: clientInCall } : {}),
+    ...(pointerOptions.captureBusy ? { captureBusy: pointerOptions.captureBusy } : {}),
     actions: {
       newNote: () => calls.push("new"),
       startRecording: () => calls.push("start"),
@@ -199,7 +205,10 @@ function fixture(
       openMeeting: (id) => calls.push(id),
       openQuickChat: () => calls.push("quick"),
       silenceDetectedApp: (id) => calls.push(`mute:${id}`),
-      offerClosed: (reason) => closedOffers.push(reason),
+      offerClosed(reason, offer) {
+        closedOffers.push(reason);
+        closedIdentities.push(offer);
+      },
       ...(submit
         ? {
             submitQuickChat: (prompt: string) => {
@@ -215,6 +224,7 @@ function fixture(
     joinOpens,
     logLines,
     closedOffers,
+    closedIdentities,
     // Exercise the real pointer path; normal pill clicks open the note.
     hover: async (state: Parameters<typeof surfaces.update>[0]) => {
       const bounds = windows[0]!.bounds!;
@@ -242,6 +252,7 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   NodeAssert.equal(f.title(), "Planning");
   f.menu().find((x) => x.label === "Planning")!.click!();
   f.menu().find((x) => x.label === "Stop recording")!.click!();
+  await f.surfaces.update({ upcoming: [], recording: false });
   await f.surfaces.showAskToRecord("<unsafe>");
   const notice = f.windows[1]!;
   NodeAssert.match(decodeURIComponent(notice.loads[0]!), /&lt;unsafe&gt;/);
@@ -1243,12 +1254,26 @@ NodeTest.test(
   "failed offer start restores its controls but late failures cannot revive a dismissed call",
   async () => {
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    const identity = { event: { source: "native", platform: "zoom" }, authorize: async () => {} };
+    await f.surfaces.showAskToRecord(
+      "QA event",
+      "started",
+      undefined,
+      "Zoom",
+      false,
+      "Linked title",
+      undefined,
+      undefined,
+      "us.zoom.xos",
+      identity,
+    );
     const offer = f.windows[0]!;
     offer.navigate(offer.action("start"));
     await f.surfaces.recordingStartFailed?.();
-    NodeAssert.ok(offer.action("start"));
-    NodeAssert.ok(offer.action("dismiss"));
+    NodeAssert.match(decodeURIComponent(offer.loads.at(-1)!), /Linked title/);
+    offer.navigate(offer.action("dismiss"));
+    NodeAssert.strictEqual(f.closedIdentities[0], identity);
+    await f.surfaces.showAskToRecord("New offer", "started", undefined, undefined, false);
     offer.navigate(offer.action("start"));
     f.surfaces.hideNotice();
     const count = offer.shown;
@@ -2123,10 +2148,6 @@ NodeTest.test(
 NodeTest.test(
   "the notice's disclosure menu carries the original's rows, in its order",
   async () => {
-    // Original notification chunk 1208-1265: `Join Meeting` only with a join URI, `Open Granola`, a
-    // separator, `Turn off notifications for <app>` only for a mic-app trigger, then
-    // `Change Notification Settings`. The primary button is a segmented control with a disclosure
-    // chevron (1154-1210), which we had no equivalent of at all.
     const f = fixture();
     await f.surfaces.showAskToRecord(
       "QA menu",
@@ -2685,6 +2706,75 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("mutes the triggering browser from the compact offer menu", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const f = fixture(false, undefined, undefined, undefined, true);
+  try {
+    await f.surfaces.showAskToRecord(
+      "Meeting detected",
+      "started",
+      undefined,
+      "Chrome",
+      false,
+      "",
+      "Meet",
+      "https://meet.google.com/abc-defg-hij",
+      "com.google.Chrome",
+    );
+    const offer = f.windows[0]!;
+    const toggle = offer.action("menu");
+    offer.navigate(toggle.replace(/\/menu$/, "/mute"));
+    NodeAssert.deepEqual(f.calls, []);
+    offer.navigate(toggle + "?");
+    for (let step = 0; step < 20; step++) await Promise.resolve();
+    NodeAssert.match(decodeURIComponent(offer.loads.at(-1)!), /Turn off notifications for Chrome/);
+    t.mock.timers.tick(20_001);
+    NodeAssert.deepEqual(f.closedOffers, []);
+    const mute = offer.action("mute");
+    offer.navigate(mute + "?");
+    offer.navigate(mute + "?");
+    NodeAssert.deepEqual(f.calls, ["mute:com.google.Chrome"]);
+    NodeAssert.deepEqual(f.closedOffers, ["muted"]);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test(
+  "an unrelated calendar reminder stays visible beside an active recording",
+  async () => {
+    const f = fixture();
+    try {
+      const recording = { upcoming: [], recording: true };
+      await f.surfaces.update(recording);
+      await f.surfaces.showAskToRecord(
+        "Next meeting",
+        "started",
+        undefined,
+        undefined,
+        true,
+        "",
+        "Meet",
+        "https://meet.google.com/abc-defg-hij",
+      );
+      const notice = f.windows.find((window) =>
+        decodeURIComponent(window.loads.at(-1) ?? "").includes("Next meeting"),
+      )!;
+      const hidden = notice.hidden;
+      await f.surfaces.update(recording);
+      NodeAssert.equal(notice.hidden, hidden);
+      const html = decodeURIComponent(notice.loads.at(-1)!);
+      NodeAssert.match(html, /aria-disabled="true" class="primary"/);
+      const start = /data-offer-start="([^"]+)"/.exec(html)![1]!;
+      notice.navigate(start);
+      NodeAssert.deepEqual(f.joinOpens, []);
+      NodeAssert.deepEqual(f.calls, []);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);
+
 NodeTest.test(
   "the quiet-call warning and the auto-stop toast carry the original's copy",
   async () => {
@@ -3118,5 +3208,242 @@ NodeTest.test(
     NodeAssert.match(panel.scripts.at(-1)!, /data-surface-morph/);
     NodeAssert.match(panel.scripts.at(-1)!, /preserveScroll = true/);
     f.surfaces.dispose();
+  },
+);
+
+async function flushSurfaceActions() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+NodeTest.test("dismissing an offer forwards the same notice object", async () => {
+  const f = fixture();
+  const identity = { event: { source: "calendar" }, authorize: async () => {} };
+  try {
+    await f.surfaces.showAskToRecord(
+      "Calendar reminder",
+      "started",
+      undefined,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      identity,
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("dismiss"));
+    NodeAssert.deepEqual(f.closedOffers, ["dismissed"]);
+    NodeAssert.strictEqual(f.closedIdentities[0], identity);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test(
+  "a calendar reminder revalidates both join controls before opening the link",
+  async () => {
+    for (const action of ["start", "join"]) {
+      const f = fixture();
+      let authorized = false;
+      const identity = {
+        event: { source: "calendar" },
+        authorize: async () => {
+          if (!authorized) throw new Error("Meeting notice expired");
+        },
+      };
+      const url = "https://meet.google.com/abc-defg-hij";
+      try {
+        await f.surfaces.showAskToRecord(
+          "Calendar reminder",
+          "started",
+          undefined,
+          undefined,
+          true,
+          undefined,
+          "Meet",
+          url,
+          undefined,
+          identity,
+        );
+        const notice = f.windows[0]!;
+        notice.navigate(notice.action(action));
+        await flushSurfaceActions();
+        NodeAssert.deepEqual(f.joinOpens, [], action);
+        NodeAssert.deepEqual(f.calls, [], action);
+        authorized = true;
+        notice.navigate(notice.action(action));
+        await flushSurfaceActions();
+        NodeAssert.deepEqual(f.joinOpens, [url], action);
+        NodeAssert.deepEqual(f.calls, action === "start" ? ["start"] : [], action);
+      } finally {
+        f.surfaces.dispose();
+      }
+    }
+  },
+);
+
+NodeTest.test(
+  "a calendar reminder disables recording while a compact offer is starting",
+  async () => {
+    let starting = false;
+    const f = fixture(false, undefined, undefined, undefined, true, {
+      captureBusy: () => starting,
+    });
+    try {
+      await f.surfaces.showAskToRecord("Detected call", "started", undefined, undefined, false);
+      const offer = f.windows[0]!;
+      offer.navigate(offer.action("start"));
+      starting = true;
+      await f.surfaces.showAskToRecord(
+        "Next call",
+        "started",
+        undefined,
+        undefined,
+        true,
+        undefined,
+        "Meet",
+        "https://meet.google.com/abc-defg-hij",
+      );
+      const notice = f.windows.find((w) =>
+        decodeURIComponent(w.loads.at(-1) ?? "").includes("Next call"),
+      )!;
+      const html = decodeURIComponent(notice.loads.at(-1)!);
+      NodeAssert.match(html, /aria-disabled="true" class="primary"/);
+      NodeAssert.doesNotMatch(html, /href="[^"]+\/start"/);
+      notice.navigate(/data-offer-start="([^"]+)"/.exec(html)![1]!);
+      NodeAssert.deepEqual(f.joinOpens, []);
+      NodeAssert.deepEqual(f.calls, ["start"]);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);
+
+NodeTest.test("the reminder checks capture again after the meeting-client probe", async () => {
+  let starting = false;
+  let resolve!: (value: boolean) => void;
+  const client = new Promise<boolean>((settle) => {
+    resolve = settle;
+  });
+  const f = fixture(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    {
+      captureBusy: () => starting,
+    },
+    undefined,
+    () => client,
+  );
+  try {
+    await f.surfaces.showAskToRecord(
+      "Next call",
+      "started",
+      undefined,
+      undefined,
+      true,
+      undefined,
+      "Meet",
+      "https://meet.google.com/abc-defg-hij",
+    );
+    const notice = f.windows[0]!;
+    const press = notice.action("start");
+    notice.navigate(press);
+    starting = true;
+    resolve(false);
+    await flushSurfaceActions();
+    NodeAssert.deepEqual(f.joinOpens, []);
+    starting = false;
+    notice.navigate(press);
+    await flushSurfaceActions();
+    NodeAssert.deepEqual(f.joinOpens, ["https://meet.google.com/abc-defg-hij"]);
+    NodeAssert.deepEqual(f.calls, ["start"]);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test(
+  "a failed compact menu reload closes the offer and forwards its identity",
+  async () => {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    const identity = { event: { source: "native", platform: "zoom" }, authorize: async () => {} };
+    try {
+      await f.surfaces.showAskToRecord(
+        "Detected call",
+        "started",
+        undefined,
+        "Zoom",
+        false,
+        undefined,
+        undefined,
+        undefined,
+        "us.zoom.xos",
+        identity,
+      );
+      const offer = f.windows[0]!;
+      const hidden = offer.hidden;
+      offer.failLoad = true;
+      offer.navigate(offer.action("menu"));
+      await flushSurfaceActions();
+      NodeAssert.equal(offer.hidden, hidden + 1);
+      NodeAssert.strictEqual(f.closedIdentities[0], identity);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "a calendar link is still authorized after the launcher prepares the installed client",
+  async () => {
+    const preparing = Promise.withResolvers<void>();
+    const launching = Promise.withResolvers<{ completion: Promise<void> }>();
+    let valid = true;
+    const identity = {
+      event: { source: "calendar" },
+      authorize: async () => {
+        if (!valid) throw new Error("Meeting notice expired");
+      },
+    };
+    const opened: string[] = [];
+    const f = fixture(false, undefined, undefined, undefined, false, {}, (url, validate) => {
+      const completion = preparing.promise.then(async () => {
+        await validate();
+        opened.push(url);
+      });
+      launching.resolve({ completion });
+      return completion;
+    });
+    const url = "https://us02web.zoom.us/j/1234567890";
+    try {
+      await f.surfaces.showAskToRecord(
+        "Next call",
+        "started",
+        undefined,
+        undefined,
+        true,
+        undefined,
+        "Zoom",
+        url,
+        undefined,
+        identity,
+      );
+      const notice = f.windows[0]!;
+      notice.navigate(notice.action("start"));
+      const { completion } = await launching.promise;
+      NodeAssert.deepEqual(f.joinOpens, [url]);
+      valid = false;
+      preparing.resolve();
+      await Promise.allSettled([completion]);
+      NodeAssert.deepEqual(opened, []);
+      NodeAssert.deepEqual(f.calls, []);
+    } finally {
+      preparing.resolve();
+      f.surfaces.dispose();
+    }
   },
 );

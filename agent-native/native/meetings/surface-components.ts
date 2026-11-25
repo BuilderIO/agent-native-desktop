@@ -15,12 +15,6 @@ import type { LiveMeetingNote } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
 export type SurfaceKind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
-/**
- * One row of the notice's disclosure menu. The original builds the same list in its notification card
- * (notification chunk 1208-1265): `Join Meeting` only when the event carries a join URI, then
- * `Open Granola`, a separator, `Turn off notifications for <app>` only for a call triggered by a
- * meeting app, and `Change Notification Settings`.
- */
 export type SurfaceMenuEntry = { id: string; label: string } | { separator: true };
 type Action = [string, string];
 type Props = {
@@ -38,6 +32,7 @@ type Props = {
   starting?: boolean | undefined;
   pendingFinish: boolean;
   offerConsent?: boolean;
+  offerStartDisabled?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
   noticeBody?: string | undefined;
   noticeCalendar?: boolean | undefined;
@@ -54,15 +49,25 @@ function ActionLink({
   prefix,
   children,
   className = "",
+  offerStartDisabled,
 }: {
   action: Action;
   prefix: string;
   children?: ReactNode;
   className?: string;
+  offerStartDisabled?: boolean | undefined;
 }) {
+  const href = prefix + action[0];
   return h(
     "a",
-    { href: prefix + action[0], className, title: action[1], "aria-label": action[1] },
+    {
+      href: offerStartDisabled ? undefined : href,
+      "data-offer-start": offerStartDisabled === undefined ? undefined : href,
+      "aria-disabled": offerStartDisabled || undefined,
+      className,
+      title: action[1],
+      "aria-label": action[1],
+    },
     children ?? action[1],
   );
 }
@@ -78,16 +83,27 @@ function OfferButton({
   prefix,
   label,
   className,
+  offerStartDisabled,
 }: {
   action: Action;
   prefix: string;
   label: string;
   className: string;
+  offerStartDisabled?: boolean | undefined;
 }) {
   return h(
     "form",
     { method: "get", action: prefix + action[0] },
-    h("button", { type: "submit", className }, label),
+    h(
+      "button",
+      {
+        type: "submit",
+        className,
+        "data-offer-start": offerStartDisabled === undefined ? undefined : "",
+        disabled: offerStartDisabled,
+      },
+      label,
+    ),
   );
 }
 function Transcript({
@@ -164,13 +180,24 @@ function MeetingOffer(props: Props & { prefix: string }) {
   const title = props.title.trim();
   const start = props.links.find(([id]) => id === "start");
   const dismiss = props.links.find(([id]) => id === "dismiss");
+  const mute = props.noticeMenu?.find((entry) => "id" in entry && entry.id === "mute");
   const label = start?.[1] && start[1] !== "Take notes" ? start[1] : title ? "Take notes" : "Start";
   return h(
     "section",
     {
-      className: `offer-card${title ? " titled" : ""}${props.offerConsent ? " consenting" : ""}`,
+      className: `offer-card${title ? " titled" : ""}${props.offerConsent ? " consenting" : ""}${props.noticeMenuOpen ? " menu-open" : ""}`,
       "aria-label": title || "Take notes",
     },
+    mute &&
+      h(
+        "form",
+        { className: "offer-toggle", method: "get", action: props.prefix + "menu" },
+        h(
+          "button",
+          { type: "submit", "aria-label": "More actions", "aria-expanded": !!props.noticeMenuOpen },
+          h(IconChevronDown, { size: 14 }),
+        ),
+      ),
     h(
       "div",
       { className: "offer-mark", "aria-hidden": true },
@@ -190,7 +217,13 @@ function MeetingOffer(props: Props & { prefix: string }) {
         "div",
         { className: "offer-actions" },
         start
-          ? h(OfferButton, { action: start, prefix: props.prefix, className: "offer-start", label })
+          ? h(OfferButton, {
+              action: start,
+              prefix: props.prefix,
+              className: "offer-start",
+              label,
+              offerStartDisabled: props.offerStartDisabled,
+            })
           : h("span", { className: "offer-start" }, label),
         dismiss
           ? h(OfferButton, {
@@ -200,6 +233,15 @@ function MeetingOffer(props: Props & { prefix: string }) {
               label: "Not now",
             })
           : h("span", { className: "offer-dismiss" }, "Not now"),
+        mute &&
+          "id" in mute &&
+          props.noticeMenuOpen &&
+          h(OfferButton, {
+            action: [mute.id, mute.label],
+            prefix: props.prefix,
+            className: "offer-dismiss",
+            label: mute.label,
+          }),
       ),
     ),
     h(
@@ -256,7 +298,12 @@ function MeetingNotice(props: Props & { prefix: string }) {
         { className: "notice-action-group" },
         h(
           ActionLink,
-          { action: primaryAction, prefix: props.prefix, className: "primary" },
+          {
+            action: primaryAction,
+            prefix: props.prefix,
+            className: "primary",
+            offerStartDisabled: primaryAction[0] === "start" ? props.offerStartDisabled : undefined,
+          },
           h(
             "span",
             { "data-notice-icon": "", style: { display: "contents" } },

@@ -7,6 +7,7 @@ import {
 import { notificationApplicationLabel } from "./notification-applications.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import type { LiveMeetingNote } from "./live-note.ts";
+import type { DetectionNotice } from "./detection.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
 export interface SurfaceWindow {
   webContents: {
@@ -104,7 +105,7 @@ export interface MeetingItem {
 }
 export interface SurfaceActions {
   newNote(): void;
-  startRecording(): void;
+  startRecording(offer?: DetectionNotice): void;
   stopRecording(): void;
   openNotes(): void;
   openSettings(): void;
@@ -123,7 +124,7 @@ export interface SurfaceActions {
    * `silencedAppIdsForImpromptuNotifications` (main index.js 157641-157647, `turn_off_notifications_for_app`).
    */
   silenceDetectedApp?(id: string): void;
-  offerClosed?(reason: "dismissed" | "expired"): void;
+  offerClosed?(reason: "dismissed" | "expired" | "muted", offer?: DetectionNotice): void;
 }
 export interface MenuEntry {
   label: string;
@@ -154,12 +155,18 @@ export interface MeetingSurfacesOptions {
   /** One line per lifecycle decision, so a vanished widget always says why. */
   log?(line: string): void;
   /** Opens the meeting link the notice offers to join. Absent means the notice cannot join. */
-  openJoinUrl?(url: string): void | Promise<void>;
+  openJoinUrl?(
+    url: string,
+    authorize: () => Promise<void>,
+    canLaunch: () => boolean,
+  ): void | Promise<void>;
   /**
    * Whether the client the join link points at is already in a call. A press must not reopen a meeting
    * the person is already in: the note starts, the client is left alone. Absent means never ask.
    */
   meetingClientInCall?(joinUrl: string): Promise<boolean>;
+  captureBusy?(offer?: DetectionNotice): boolean;
+  authorizeOffer?(offer: DetectionNotice): Promise<void>;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -206,6 +213,7 @@ export interface MeetingSurfaces {
     joinApp?: string,
     joinUrl?: string,
     detectedApp?: string,
+    offer?: DetectionNotice,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -213,7 +221,8 @@ export interface MeetingSurfaces {
   sampleCorner(point: { x: number; y: number }, now: number): Promise<void>;
   showQuickChat(): Promise<void>;
   showHotCorner(): Promise<void>;
-  hideNotice(preserveConsent?: boolean): void;
+  hideNotice(preserveConsent?: boolean, offer?: DetectionNotice): void;
+  refreshOfferStart?(): void;
   recordingStartFailed?(): Promise<void>;
   revoke(): void;
   dispose(): void;
@@ -276,6 +285,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let noticeDetectedApp: string | undefined;
   let noticeMenuOpen = false;
   let offerTitle = "";
+  let compactOfferDetails: Parameters<MeetingSurfaces["showAskToRecord"]> | undefined;
   let offerHovered = false;
   let offerRemaining = 20_000;
   let offerRunStarted: number | undefined;
@@ -300,30 +310,47 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       ["dismiss", "Dismiss notification"],
     ];
   }
+  function compactOfferLinks(): [string, string][] {
+    return [
+      ["start", noticeJoinUrl ? launchAndTakeNotesLabel(noticeJoinApp) : "Take notes"],
+      ["dismiss", "Not now"],
+    ];
+  }
   function armOfferExpiry() {
-    if (!recordingOffer || noticeCalendar !== false || offerHovered) return;
+    if (
+      !recordingOffer ||
+      noticeCalendar !== false ||
+      offerHovered ||
+      noticeMenuOpen ||
+      noticeExpiry
+    )
+      return;
     const token = noticeToken;
     offerRunStarted = Date.now();
     noticeExpiry = setTimeout(() => {
       noticeExpiry = undefined;
-      if (current() && token === noticeToken) expireOffer();
+      if (current() && token === noticeToken) closeOffer("expired");
     }, offerRemaining);
     noticeExpiry.unref();
   }
-  function expireOffer() {
-    options.actions.offerClosed?.("expired");
+  function closeOffer(reason: "dismissed" | "expired" | "muted") {
+    const offer = recordingOffer ? noticeIdentity : undefined;
+    const wasOffer = recordingOffer;
     hide("notice");
+    if (wasOffer) options.actions.offerClosed?.(reason, offer);
   }
   function hoverOffer(hovered: boolean) {
     if (offerHovered === hovered) return;
     offerHovered = hovered;
-    if (hovered) {
-      if (noticeExpiry) clearTimeout(noticeExpiry);
-      noticeExpiry = undefined;
-      if (offerRunStarted !== undefined)
-        offerRemaining = Math.max(0, offerRemaining - (Date.now() - offerRunStarted));
-      offerRunStarted = undefined;
-    } else armOfferExpiry();
+    if (hovered) pauseOfferExpiry();
+    else armOfferExpiry();
+  }
+  function pauseOfferExpiry() {
+    if (noticeExpiry) clearTimeout(noticeExpiry);
+    noticeExpiry = undefined;
+    if (offerRunStarted !== undefined)
+      offerRemaining = Math.max(0, offerRemaining - (Date.now() - offerRunStarted));
+    offerRunStarted = undefined;
   }
   // One watch per surface: the notice and the recording dock can both be visible, so
   // they cannot share a single interval.
@@ -347,6 +374,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     consentTimer = undefined;
     offerConsent = false;
     compactOffer = false;
+    compactOfferDetails = undefined;
     consentReady = false;
     stopPointerWatch("offer");
     versions.set("offer", (versions.get("offer") ?? 0) + 1);
@@ -362,6 +390,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     noticePhaseTimer = undefined;
     noticeToken++;
     recordingOffer = false;
+    noticeIdentity = undefined;
     noticeBody = undefined;
     noticeCalendar = undefined;
     noticeAppIcon = undefined;
@@ -371,18 +400,18 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     noticeMenuOpen = false;
     stopPointerWatch("notice");
   }
-  // The original's menu rows and their conditions (notification chunk 1208-1265): Join Meeting only with a
-  // join URI, Open Granola, a separator, Turn off notifications for <app> only for a known meeting app,
-  // then Change Notification Settings. Its Cancel row needs auto-start counting, which we do not have.
+  function muteEntry(): { id: string; label: string } | undefined {
+    const app = notificationApplicationLabel(noticeDetectedApp);
+    if (app && options.actions.silenceDetectedApp)
+      return { id: "mute", label: `Turn off notifications for ${app}` };
+  }
   function noticeMenuEntries(): SurfaceMenuEntry[] {
     const entries: SurfaceMenuEntry[] = [];
     if (noticeJoinUrl) entries.push({ id: "join", label: "Join Meeting" });
     entries.push({ id: "open", label: "Open Meeting Notes" });
     entries.push({ separator: true });
-    const app = noticeDetectedApp;
-    const appLabel = app ? notificationApplicationLabel(app) : undefined;
-    if (app && appLabel)
-      entries.push({ id: "mute", label: `Turn off notifications for ${appLabel}` });
+    const mute = muteEntry();
+    if (mute) entries.push(mute);
     entries.push({ id: "settings", label: "Change Notification Settings" });
     return entries;
   }
@@ -412,8 +441,15 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (optimisticTimer) clearTimeout(optimisticTimer);
     optimisticTimer = undefined;
   }
+  const startBlocked = () =>
+    !!(
+      pendingFinish ||
+      optimisticRecording ||
+      (options.captureBusy ? options.captureBusy(noticeIdentity) : lastState?.recording)
+    );
   function acceptRecording() {
-    if (!current() || !recordingOffer || pendingFinish) return;
+    if (!current() || !recordingOffer || startBlocked()) return;
+    const offer = noticeIdentity;
     if (compactOffer) {
       if (noticeExpiry) clearTimeout(noticeExpiry);
       noticeExpiry = undefined;
@@ -437,11 +473,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       hide("notice");
       showStartingDock();
     }
-    options.actions.startRecording();
+    options.actions.startRecording(offer);
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
   let noticeBody: string | undefined;
   let noticeCalendar: boolean | undefined;
+  let noticeIdentity: DetectionNotice | undefined;
   let pendingFinish = false;
   // The pill is drawn the moment Start is pressed, before the note and the capture exist.
   let optimisticRecording = false;
@@ -484,35 +521,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     notes: () => options.actions.openNotes(),
     settings: () => options.actions.openSettings(),
     quick: () => options.actions.openQuickChat?.(),
-    dismiss: () => {
-      if (recordingOffer) options.actions.offerClosed?.("dismissed");
-      hide("notice");
-    },
+    dismiss: () => closeOffer("dismissed"),
     // The notice's disclosure chevron and its backdrop both toggle the menu; every row then closes the
     // notice the way the original's rows do before they dispatch.
     menu: () => {
       void setNoticeMenu(!noticeMenuOpen).catch(() => {});
     },
-    // The original's `Open Granola` row creates the note and closes the notice first (chunk 1208-1245).
     open: () => {
       hide("notice");
       options.actions.newNote();
     },
-    join: () => {
-      const url = noticeJoinUrl;
-      if (!url || !options.openJoinUrl) return;
-      hide("notice");
-      options.log?.(`notice: opening the meeting link from the menu (${joinHost(url)})`);
-      try {
-        void options.openJoinUrl(url);
-      } catch {
-        options.log?.("notice: meeting link launch failed");
-      }
-    },
     mute: () => {
       const app = noticeDetectedApp;
       if (!app) return;
-      hide("notice");
+      closeOffer("muted");
       options.log?.(`notice: turning off notifications for a detected app`);
       options.actions.silenceDetectedApp?.(app);
     },
@@ -677,74 +699,100 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       // arbitrary query fields still fail the allowlist, as do stale document versions.
       const actionTarget = kind === "offer" && target.endsWith("?") ? target.slice(0, -1) : target;
       const match = /^([a-z]+)\/?$/.exec(actionTarget);
-      if (!match || !capability.actions.has(match[1]!) || !Object.hasOwn(actions, match[1]!))
-        return;
-      // Pressing the notice's primary control joins the meeting and starts the note, in that order.
-      if (match[1] === "start" && noticeJoinUrl && options.openJoinUrl) {
+      const action = match?.[1];
+      if (!action || !capability.actions.has(action)) return;
+      if (action === "start" && startBlocked()) return;
+      if ((action === "start" || action === "join") && noticeJoinUrl && options.openJoinUrl) {
+        const start = action === "start";
         const joinUrl = noticeJoinUrl;
-        const epoch = generation;
+        const open = options.openJoinUrl;
+        const offer = noticeIdentity;
         const stillCurrent = () =>
           current() &&
-          generation === epoch &&
           !w.isDestroyed() &&
           windowRoles.get(w) === kind &&
           active.get(kind) === capability &&
           versions.get(kind) === capability.version;
-        capability.actions.delete("start");
+        capability.actions.delete(action);
+        const restoreAction = () => {
+          if (stillCurrent()) capability.actions.add(action);
+        };
         const failed = () => {
-          if (stillCurrent()) capability.actions.add("start");
+          restoreAction();
           options.log?.("notice: meeting link launch failed");
         };
-        const launchThenStart = () => {
-          options.log?.(`notice: opening the meeting link (${joinHost(joinUrl)})`);
-          try {
-            const launched = options.openJoinUrl!(joinUrl);
-            if (launched) {
-              void launched.then(() => {
-                if (stillCurrent()) actions.start!();
-                // The launch callback resolves whether or not a link actually opened (the desktop host
-                // logs that separately), so this line claims only what is known: the press settled after
-                // the notice went away, and this press did not start the note.
-                else
-                  options.log?.(
-                    "notice: the press did not start the note; the launch settled after the notice went away",
-                  );
-              }, failed);
-              return;
-            }
-          } catch {
-            failed();
+        const canLaunch = () => stillCurrent() && (!start || !startBlocked());
+        const validate = async () => {
+          if (offer) {
+            if (options.authorizeOffer) await options.authorizeOffer(offer);
+            else await offer.authorize();
+          }
+          if (!canLaunch()) throw new Error("Meeting notice expired");
+        };
+        const continueJoin = (alreadyInCall: boolean) => {
+          if (!canLaunch()) {
+            restoreAction();
             return;
           }
-          // A synchronous openJoinUrl: the note starts on this same turn, as it always has.
-          if (stillCurrent()) actions.start!();
-        };
-        // A press must not reopen a call the person is already in. Only ask when the host can answer, so
-        // every existing path stays synchronous.
-        const inCall = options.meetingClientInCall;
-        if (!inCall) {
-          launchThenStart();
-          return;
-        }
-        void (async () => {
-          const already = await inCall(joinUrl).catch(() => false);
-          if (already) {
+          if (alreadyInCall) {
             options.log?.(
               `notice: ${joinHost(joinUrl)} is already in a call; starting the note without reopening it`,
             );
-            if (stillCurrent()) actions.start!();
+            acceptRecording();
             return;
           }
-          launchThenStart();
+          options.log?.(
+            `notice: opening the meeting link${start ? "" : " from the menu"} (${joinHost(joinUrl)})`,
+          );
+          try {
+            const launched = open(joinUrl, validate, canLaunch);
+            if (launched) {
+              void launched.then(() => {
+                if (!start) {
+                  if (stillCurrent()) hide("notice");
+                  return;
+                }
+                if (stillCurrent()) {
+                  if (startBlocked()) restoreAction();
+                  else acceptRecording();
+                } else {
+                  options.log?.(
+                    "notice: the press did not start the note; the launch settled after the notice went away",
+                  );
+                }
+              }, failed);
+            } else if (stillCurrent()) {
+              if (start) acceptRecording();
+              else hide("notice");
+            }
+          } catch {
+            failed();
+          }
+        };
+        const inCall = start ? options.meetingClientInCall : undefined;
+        if (!inCall && !offer) {
+          continueJoin(false);
+          return;
+        }
+        void (async () => {
+          const already = (await inCall?.(joinUrl).catch(() => false)) ?? false;
+          if (!stillCurrent()) return;
+          try {
+            await validate();
+          } catch {
+            restoreAction();
+            return;
+          }
+          continueJoin(already);
         })();
         return;
       }
       // The other half of the reported three call states: a card with no join link takes the note
       // without touching any meeting app, and the log has to say which of the two happened.
-      if (match[1] === "start" && (kind === "notice" || kind === "offer") && !noticeJoinUrl)
+      if (action === "start" && (kind === "notice" || kind === "offer") && !noticeJoinUrl)
         // The surface names itself: an offer card's line must not read as the notice window's.
         options.log?.(`${kind}: starting the note without a meeting link`);
-      actions[match[1]!]!();
+      if (Object.hasOwn(actions, action)) actions[action]!();
     });
     const onFloating = (
       event: "floating-drag" | "floating-hover",
@@ -933,6 +981,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // the menu is drawn over the extra room, so nothing inside the card moves.
   async function setNoticeMenu(open: boolean) {
     if (noticeMenuOpen === open) return;
+    if (compactOffer) {
+      if (!recordingOffer || !active.has("offer") || !muteEntry()) return;
+      const token = noticeToken;
+      if (open) pauseOfferExpiry();
+      noticeMenuOpen = open;
+      try {
+        await render("offer", offerTitle, compactOfferLinks());
+      } catch {
+        if (token === noticeToken) closeOffer("dismissed");
+        return;
+      }
+      if (token === noticeToken) armOfferExpiry();
+      return;
+    }
     const w = windows.get("notice");
     const version = versions.get("notice");
     const bounds = surfaceBounds.get("notice");
@@ -1022,7 +1084,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         // A fresh document always draws the menu closed, at card height.
         if (kind === "notice") noticeMenuOpen = false;
         const w = getWindow(kind);
-        const [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
+        const [width, height] =
+          kind === "offer" && noticeMenuOpen
+            ? [147, 252]
+            : kind === "offer" && !title.trim()
+              ? [123, 152]
+              : dimensions[kind];
+        const mute = kind === "offer" && recordingOffer ? muteEntry() : undefined;
         const bounds = positionSurface(kind, w, width, height);
         if (kind === "notice") {
           stopPointerWatch("notice");
@@ -1036,7 +1104,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ? ["chat"]
               : kind === "notice"
                 ? [...links.map(([id]) => id), ...noticeMenuActionIds(), "menu"]
-                : links.map(([id]) => id),
+                : [
+                    ...links.map(([id]) => id),
+                    ...(mute ? ["menu", ...(noticeMenuOpen ? [mute.id] : [])] : []),
+                  ],
           ),
         });
         const transcriptKey =
@@ -1109,13 +1180,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 pendingFinish,
                 transcriptionWarning: lastState?.transcriptionWarning,
                 offerConsent,
+                offerStartDisabled: startBlocked(),
                 noticePhase,
                 noticeBody,
                 noticeCalendar,
                 noticeAppIcon,
                 noticeCanJoin: !!noticeJoinUrl,
-                noticeMenu: kind === "notice" ? noticeMenuEntries() : undefined,
-                noticeMenuOpen: kind === "notice" ? noticeMenuOpen : undefined,
+                noticeMenu: kind === "notice" ? noticeMenuEntries() : mute ? [mute] : undefined,
+                noticeMenuOpen: kind === "notice" || kind === "offer" ? noticeMenuOpen : undefined,
               };
               // The recording pill and its transcript panel are long-lived: patch the page that is already
               // up so hover, scroll and running transitions survive a state change. Anything else, or a page
@@ -1590,11 +1662,35 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       }
     options.tray.destroy();
   }
+  function refreshOfferStart() {
+    const kind = compactOffer ? "offer" : "notice";
+    const capability = active.get(kind);
+    if (!recordingOffer || !capability || capability.window.isDestroyed()) return;
+    const disabled = startBlocked();
+    void capability.window.webContents
+      .executeJavaScript?.(`(() => {
+      if (document.body.dataset.meterVersion !== ${JSON.stringify(`${kind}:${capability.version}`)}) return;
+      const control = document.querySelector('[data-offer-start]');
+      if (control instanceof HTMLButtonElement) control.disabled = ${disabled};
+      if (control instanceof HTMLAnchorElement) {
+        if (${disabled}) {
+          control.removeAttribute('href');
+          control.setAttribute('aria-disabled', 'true');
+        } else {
+          control.href = control.dataset.offerStart;
+          control.removeAttribute('aria-disabled');
+        }
+      }
+    })()`)
+      .catch(() => {});
+  }
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
+    const wasBlocked = startBlocked();
     lastState = state;
     // A real recording state replaces the start feedback; anything else keeps it until it either reports
     // back or times out, so the press never flickers.
     if (state.recording) clearOptimisticRecording();
+    if (wasBlocked !== startBlocked()) refreshOfferStart();
     inactivityWarning = state.inactivityWarning ?? null;
     inactivityStop = state.inactivityStop ?? null;
     if (inactivityStop) {
@@ -1626,7 +1722,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       return;
     }
     if (offerConsent && (state.pendingFinish || (consentReady && state.recording))) hide("notice");
-    if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
+    if (recordingOffer && (state.pendingFinish || (state.recording && !noticeCalendar)))
+      hide("notice");
     if (!state.recording && !state.pendingFinish) {
       expanded = false;
       hoverSuppressed = false;
@@ -1722,18 +1819,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     setAudioLevels,
     refreshGeometry,
     setAppFocused,
-    async showAskToRecord(
-      title,
-      phase = "started",
-      startsAt,
-      body,
-      calendar,
-      callTitle,
-      joinApp,
-      joinUrl,
-      detectedApp,
-    ) {
+    async showAskToRecord(...details) {
       if (pendingFinish) return;
+      const [
+        title,
+        phase = "started",
+        startsAt,
+        body,
+        calendar,
+        callTitle,
+        joinApp,
+        joinUrl,
+        detectedApp,
+        offer,
+      ] = details;
       noticePhase = phase;
       clearNativeNotice();
       noticeBody = body;
@@ -1741,12 +1840,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       noticeJoinApp = joinApp;
       noticeJoinUrl = joinUrl;
       noticeDetectedApp = detectedApp;
+      noticeIdentity = offer;
       const token = noticeToken;
       noticeAppIcon = undefined;
       const iconKey = detectedApp ?? joinApp?.toLowerCase();
       recordingOffer = true;
       if (calendar === false && options.compactCallOffers === true) {
         compactOffer = true;
+        compactOfferDetails = details;
         hide("dock");
         const notice = windows.get("notice");
         versions.set("notice", (versions.get("notice") ?? 0) + 1);
@@ -1754,14 +1855,15 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         stopPointerWatch("notice");
         if (notice && !notice.isDestroyed()) notice.hide();
         offerTitle = callTitle || title;
-        await render("offer", offerTitle, [
-          ["start", noticeJoinUrl ? launchAndTakeNotesLabel(noticeJoinApp) : "Take notes"],
-          ["dismiss", "Not now"],
-        ]);
-        if (current() && token === noticeToken && recordingOffer) armOfferExpiry();
+        await render("offer", offerTitle, compactOfferLinks());
+        if (current() && token === noticeToken && recordingOffer) {
+          refreshOfferStart();
+          armOfferExpiry();
+        }
         return;
       }
       await render("notice", title, noticeLinks());
+      if (token === noticeToken) refreshOfferStart();
       if (iconKey && noticeJoinUrl && options.readMeetingAppIcon) {
         void options
           .readMeetingAppIcon(iconKey)
@@ -1802,7 +1904,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ? 240_000
               : Math.max(0, startsAt + 240_000 - Date.now());
         noticeExpiry = setTimeout(() => {
-          if (current() && token === noticeToken) expireOffer();
+          if (current() && token === noticeToken) closeOffer("expired");
         }, lifetime);
         noticeExpiry.unref();
       }
@@ -1880,12 +1982,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (!current()) return;
       // The optimistic pill must go away with the failure, or it would claim a recording that never began.
       clearOptimisticRecording();
+      refreshOfferStart();
       if (lastState && !lastState.recording) await update({ ...lastState, recording: false });
       else hide("dock");
-      if (!offerConsent) return;
-      await this.showAskToRecord(offerTitle, "started", undefined, noticeBody, false);
+      if (offerConsent && compactOfferDetails) await this.showAskToRecord(...compactOfferDetails);
     },
-    hideNotice: (preserveConsent = false) => {
+    refreshOfferStart,
+    hideNotice: (preserveConsent = false, offer) => {
+      if (offer && offer !== noticeIdentity) return;
       if (!preserveConsent || !offerConsent) hide("notice");
     },
     revoke,

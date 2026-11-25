@@ -33,6 +33,18 @@ export class NotificationPreferencesAccessError extends Error {
   }
 }
 type Toggle = "scheduledNotifications" | "detectedNotifications";
+export type NotificationPreferencesUpdate = { expectedRevision: string } & (
+  | { scheduledNotifications: boolean }
+  | { detectedNotifications: boolean }
+  | { silencedAppIds: string[] }
+);
+export type NotificationSettings = {
+  read(isCurrent?: () => boolean): Promise<NotificationPreferencesResult>;
+  update(
+    input: NotificationPreferencesUpdate,
+    isCurrent: () => boolean,
+  ): Promise<NotificationPreferencesResult>;
+};
 type Patch = { expectedRevision: string } & (
   | { field: Toggle; value: boolean }
   | { field: "silencedAppIds"; value: string[] }
