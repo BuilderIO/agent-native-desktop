@@ -1,0 +1,146 @@
+import {
+  BUILDER_PROVIDER_DISPLAY_NAME,
+  BUILDER_PROVIDER_INSTANCE_ID,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderInstallState,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  deriveOnboardingPlanSummary,
+  formatInstallProgressPercent,
+  resolvePreferredModelSelectionForPlan,
+} from "./simpleOnboarding.logic";
+
+function makeProvider(
+  overrides: Partial<ServerProvider> & Pick<ServerProvider, "instanceId" | "driver">,
+): ServerProvider {
+  return {
+    displayName: overrides.driver,
+    enabled: true,
+    installed: false,
+    version: null,
+    status: "error",
+    auth: { status: "unauthenticated" },
+    checkedAt: "2026-11-25T00:00:00.000Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+    ...overrides,
+  };
+}
+
+describe("deriveOnboardingPlanSummary", () => {
+  it("reports connected when ChatGPT, Claude, or Builder is ready", () => {
+    const providers = [
+      makeProvider({
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated", email: "alex@example.com" },
+      }),
+      makeProvider({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated", email: "claude@example.com" },
+      }),
+      makeProvider({
+        instanceId: BUILDER_PROVIDER_INSTANCE_ID,
+        driver: ProviderDriverKind.make("pi"),
+        displayName: BUILDER_PROVIDER_DISPLAY_NAME,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+      }),
+    ];
+
+    expect(deriveOnboardingPlanSummary("chatgpt", providers, {})).toMatchObject({
+      status: "connected",
+      email: "alex@example.com",
+    });
+    expect(deriveOnboardingPlanSummary("claude", providers, {})).toMatchObject({
+      status: "connected",
+      email: "claude@example.com",
+    });
+    expect(deriveOnboardingPlanSummary("builder", providers, {})).toMatchObject({
+      status: "connected",
+    });
+  });
+
+  it("distinguishes not-installed from needs-sign-in for Claude and ChatGPT", () => {
+    const providers = [
+      makeProvider({
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        installed: false,
+        status: "error",
+        auth: { status: "unauthenticated" },
+      }),
+      makeProvider({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        installed: true,
+        status: "error",
+        auth: { status: "unauthenticated" },
+      }),
+    ];
+
+    expect(deriveOnboardingPlanSummary("chatgpt", providers, {}).status).toBe("not-installed");
+    expect(deriveOnboardingPlanSummary("claude", providers, {}).status).toBe("needs-sign-in");
+    expect(deriveOnboardingPlanSummary("builder", providers, {}).status).toBe("not-installed");
+  });
+});
+
+describe("formatInstallProgressPercent", () => {
+  it("clamps downloading progress and reports 98% while verifying", () => {
+    const base: ProviderInstallState = {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      operationId: "op-1",
+      phase: "downloading",
+      downloadedBytes: 50,
+      totalBytes: 100,
+      version: "2.1.332",
+      installedVersion: null,
+      canRemove: false,
+      message: null,
+    };
+
+    expect(formatInstallProgressPercent(base)).toBe(50);
+    expect(formatInstallProgressPercent({ ...base, downloadedBytes: 100 })).toBe(99);
+    expect(formatInstallProgressPercent({ ...base, phase: "verifying" })).toBe(98);
+    expect(formatInstallProgressPercent({ ...base, phase: "succeeded" })).toBe(100);
+    expect(formatInstallProgressPercent({ ...base, totalBytes: null })).toBeNull();
+  });
+});
+
+describe("resolvePreferredModelSelectionForPlan", () => {
+  it("selects the first built-in model of the connected plan", () => {
+    const providers = [
+      makeProvider({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        models: [
+          {
+            slug: "claude-sonnet-4-6",
+            name: "Claude Sonnet 4.6",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+      }),
+    ];
+
+    expect(resolvePreferredModelSelectionForPlan("claude", providers, {})).toEqual({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-sonnet-4-6",
+    });
+  });
+});

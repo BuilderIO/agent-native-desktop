@@ -1,0 +1,1036 @@
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  ProviderDriverKind,
+  type EnvironmentId,
+  type ProviderInstanceConfig,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { isLoopbackHost } from "@t3tools/shared/preview";
+import { T, useGT, useMessages } from "gt-react";
+import {
+  ArrowLeftIcon,
+  CheckCircle2Icon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+} from "lucide-react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+
+import agentNativeIconDark from "../../../../../agent-native/brand/assets/icon-on-dark.svg";
+import agentNativeIconLight from "../../../../../agent-native/brand/assets/icon-on-light.svg";
+
+import { isElectron } from "../../env";
+import {
+  useEnvironmentSettings,
+  usePersistEnvironmentProviderInstanceMutation,
+} from "../../hooks/useSettings";
+import { m as resolveMessage } from "../../i18n/messages";
+import { cn } from "../../lib/utils";
+import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { ensureLocalApi } from "../../localApi";
+import {
+  deriveOnboardingPlanSummary,
+  formatInstallProgressPercent,
+  type OnboardingPlanId,
+  type OnboardingPlanSummary,
+} from "../../onboarding/simpleOnboarding.logic";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useEnvironmentHttpBaseUrl } from "../../state/environments";
+import { useEnvironmentQuery } from "../../state/query";
+import {
+  EMPTY_SERVER_PROVIDERS,
+  providersIgnoringCheckedAtAtom,
+  serverEnvironment,
+} from "../../state/server";
+import { readPreparedConnection } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { waitForQuerySettled } from "../../state/waitForQuerySettled";
+import { BuilderIO, ClaudeAI, OpenAI } from "../Icons";
+import {
+  readCodexSetupMode,
+  settleAuthorizationPage,
+  settleProviderInstall,
+} from "../settings/CodexSetupSection.logic";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { SidebarInset } from "../ui/sidebar";
+import { Spinner } from "../ui/spinner";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+
+const CODEX_DRIVER = ProviderDriverKind.make("codex");
+const CONNECTED_ADVANCE_DELAY_MS = 900;
+
+const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
+
+const prefersClientCallback = (local: boolean) => !local || window.desktopBridge !== undefined;
+
+function AgentNativeMark({ className }: { readonly className?: string }) {
+  return (
+    <>
+      <img
+        src={agentNativeIconLight}
+        alt=""
+        aria-hidden="true"
+        className={cn("dark:hidden", className)}
+      />
+      <img
+        src={agentNativeIconDark}
+        alt=""
+        aria-hidden="true"
+        className={cn("hidden dark:block", className)}
+      />
+    </>
+  );
+}
+
+function PlanIcon({
+  plan,
+  size = "md",
+}: {
+  readonly plan: OnboardingPlanId;
+  readonly size?: "md" | "lg";
+}) {
+  const iconClass = size === "lg" ? "size-7" : "size-5";
+  const boxClass = size === "lg" ? "size-14 rounded-2xl" : "size-11 rounded-xl";
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center justify-center border border-border/70 bg-background shadow-xs",
+        boxClass,
+      )}
+    >
+      {plan === "chatgpt" ? (
+        <OpenAI className={cn(iconClass, "text-foreground")} aria-hidden="true" />
+      ) : plan === "claude" ? (
+        <ClaudeAI className={iconClass} aria-hidden="true" />
+      ) : (
+        <BuilderIO className={cn(iconClass, "text-foreground")} aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
+function usePlanCopy(plan: OnboardingPlanId) {
+  const gt = useGT();
+  if (plan === "chatgpt") {
+    return {
+      buttonTitle: gt("ChatGPT plan"),
+      shortName: "ChatGPT",
+      subtitle: gt("Use your ChatGPT Plus, Pro, or Team subscription"),
+      settingUp: gt("Setting up ChatGPT..."),
+      signInHeading: gt("Sign in with ChatGPT"),
+      connectedText: gt("ChatGPT is ready to use."),
+    };
+  }
+  if (plan === "claude") {
+    return {
+      buttonTitle: gt("Claude plan"),
+      shortName: "Claude",
+      subtitle: gt("Use your Claude Pro, Max, or Team subscription"),
+      settingUp: gt("Setting up Claude..."),
+      signInHeading: gt("Sign in with Claude"),
+      connectedText: gt("Claude is ready to use."),
+    };
+  }
+  return {
+    buttonTitle: gt("Builder"),
+    shortName: "Builder",
+    subtitle: gt("Sign in with your Builder.io account"),
+    settingUp: gt("Setting up Builder..."),
+    signInHeading: gt("Sign in with Builder"),
+    connectedText: gt("Builder is ready to use."),
+  };
+}
+
+interface SimpleOnboardingPageProps {
+  readonly environmentId: EnvironmentId;
+  readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
+}
+
+export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboardingPageProps) {
+  const gt = useGT();
+  const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
+  const providers =
+    useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const providerInstances = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.providerInstances,
+  );
+  const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
+  const [finishing, setFinishing] = useState(false);
+
+  const chatgpt = deriveOnboardingPlanSummary("chatgpt", providers, providerInstances);
+  const claude = deriveOnboardingPlanSummary("claude", providers, providerInstances);
+  const builder = deriveOnboardingPlanSummary("builder", providers, providerInstances);
+  const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude, builder];
+  const firstConnected = summaries.find((item) => item.status === "connected");
+
+  const finish = async (plan?: OnboardingPlanId) => {
+    if (finishing) return;
+    setFinishing(true);
+    await onDone(plan);
+  };
+
+  const handleSelectPlan = (summary: OnboardingPlanSummary) => {
+    if (summary.status === "connected") {
+      void finish(summary.id);
+      return;
+    }
+    setActivePlan(summary.id);
+  };
+
+  const activeSummary =
+    activePlan === "chatgpt"
+      ? chatgpt
+      : activePlan === "claude"
+        ? claude
+        : activePlan === "builder"
+          ? builder
+          : null;
+
+  return (
+    <SidebarInset
+      {...contentArea}
+      role="main"
+      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background">
+        {isElectron ? <WorkspacePageHeader electron /> : null}
+        <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
+          <div className="w-full max-w-md">
+            <div className="flex flex-col items-center text-center">
+              <div className="flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
+                <AgentNativeMark className="h-5 w-auto" />
+              </div>
+              {activePlan === null ? (
+                <>
+                  <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
+                    <T>Connect your AI plan</T>
+                  </h1>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    <T>Choose one to get started.</T>
+                  </p>
+                </>
+              ) : null}
+            </div>
+
+            {activePlan === null || activeSummary === null ? (
+              <div className="mt-7 flex flex-col gap-3">
+                {summaries.map((summary) => (
+                  <PlanChoiceButton
+                    key={summary.id}
+                    summary={summary}
+                    disabled={finishing}
+                    onClick={() => handleSelectPlan(summary)}
+                  />
+                ))}
+
+                <div className="mt-4 flex flex-col items-center gap-2">
+                  {firstConnected ? (
+                    <Button
+                      size="lg"
+                      className="w-full"
+                      disabled={finishing}
+                      onClick={() => void finish(firstConnected.id)}
+                    >
+                      <T>Start chatting</T>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost-muted"
+                      disabled={finishing}
+                      onClick={() => void finish()}
+                    >
+                      <T>Skip for now</T>
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-6">
+                {activePlan === "builder" ? (
+                  <BuilderConnectStep
+                    environmentId={environmentId}
+                    summary={activeSummary}
+                    onBack={() => setActivePlan(null)}
+                    onConnected={() => void finish("builder")}
+                  />
+                ) : (
+                  <CliPlanConnectStep
+                    key={`${activePlan}:${activeSummary.instanceId}`}
+                    environmentId={environmentId}
+                    plan={activePlan}
+                    summary={activeSummary}
+                    instanceConfig={providerInstances[activeSummary.instanceId]}
+                    onBack={() => setActivePlan(null)}
+                    onConnected={() => void finish(activePlan)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </SidebarInset>
+  );
+}
+
+function PlanChoiceButton({
+  summary,
+  disabled,
+  onClick,
+}: {
+  readonly summary: OnboardingPlanSummary;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}) {
+  const gt = useGT();
+  const copy = usePlanCopy(summary.id);
+  const connected = summary.status === "connected";
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      data-onboarding-plan={summary.id}
+      onClick={onClick}
+      className={cn(
+        "group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-border/80 bg-card px-5 py-4 text-left shadow-xs transition-colors",
+        "hover:border-foreground/25 hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "disabled:pointer-events-none disabled:opacity-60",
+      )}
+    >
+      <PlanIcon plan={summary.id} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-foreground">{copy.buttonTitle}</span>
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+          {connected
+            ? summary.email
+              ? gt("Connected as {email}", { email: summary.email })
+              : gt("Connected")
+            : copy.subtitle}
+        </span>
+      </span>
+      {connected ? (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2.5 py-1 text-xs font-medium text-success-foreground">
+          <CheckIcon className="size-3.5" />
+          <T>Ready</T>
+        </span>
+      ) : (
+        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+      )}
+    </button>
+  );
+}
+
+function StepCardFrame({
+  plan,
+  onBack,
+  showBack = true,
+  children,
+}: {
+  readonly plan: OnboardingPlanId;
+  readonly onBack: () => void;
+  readonly showBack?: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <section className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs">
+      <div className="flex min-h-7 items-center">
+        {showBack ? (
+          <Button size="xs" variant="ghost-muted" onClick={onBack}>
+            <ArrowLeftIcon className="size-3.5" />
+            {gt("Back")}
+          </Button>
+        ) : null}
+      </div>
+      <div className="mt-2 flex flex-col items-center text-center">
+        <PlanIcon plan={plan} size="lg" />
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function ConnectedConfirmation({
+  plan,
+  email,
+  onStart,
+}: {
+  readonly plan: OnboardingPlanId;
+  readonly email: string | null;
+  readonly onStart: () => void;
+}) {
+  const gt = useGT();
+  const copy = usePlanCopy(plan);
+  const startNow = useEffectEvent(onStart);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances smoothly into chat after briefly confirming connection
+  useEffect(() => {
+    const timer = window.setTimeout(() => startNow(), CONNECTED_ADVANCE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <>
+      <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-success/12 px-3 py-1 text-xs font-medium text-success-foreground">
+        <CheckCircle2Icon className="size-3.5" />
+        <T>Connected</T>
+      </div>
+      <h2 className="mt-3 text-lg font-semibold text-foreground">
+        <T>You're all set</T>
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {email ? gt("Signed in as {email}.", { email }) : copy.connectedText}
+      </p>
+      <div className="mt-6 w-full">
+        <Button size="lg" className="w-full" onClick={onStart}>
+          <T>Start chatting</T>
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function ProgressBar({ percent }: { readonly percent: number | null }) {
+  return (
+    <div className="mt-5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      {percent !== null ? (
+        <div
+          className="h-full rounded-full bg-foreground transition-[width] duration-200"
+          style={{ width: `${Math.max(4, percent)}%` }}
+        />
+      ) : (
+        <div className="h-full w-1/3 rounded-full bg-foreground/70" />
+      )}
+    </div>
+  );
+}
+
+function BuilderConnectStep({
+  environmentId,
+  summary,
+  onBack,
+  onConnected,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly summary: OnboardingPlanSummary;
+  readonly onBack: () => void;
+  readonly onConnected: () => void;
+}) {
+  const gt = useGT();
+  const copy = usePlanCopy("builder");
+  const connectBuilder = useAtomCommand(serverEnvironment.connectBuilder, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [phase, setPhase] = useState<"preparing" | "waiting" | "error">("preparing");
+  const [authUrl, setAuthUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const attemptRef = useRef(0);
+
+  const runConnect = async (resetState: boolean) => {
+    const attempt = ++attemptRef.current;
+    if (resetState) {
+      setPhase("preparing");
+      setError(null);
+    }
+    const result = await connectBuilder({ environmentId, input: {} });
+    if (attemptRef.current !== attempt) return;
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        const failure = squashAtomCommandFailure(result);
+        setError(
+          failure instanceof Error
+            ? (thrownErrorMessage(failure, resolveMessage) ?? failure.message)
+            : gt("Could not start Builder sign-in. Try again."),
+        );
+        setPhase("error");
+      }
+      return;
+    }
+    const url = result.value.authUrl;
+    setAuthUrl(url);
+    setPhase("waiting");
+    try {
+      await ensureLocalApi().shell.openExternal(url);
+    } catch {
+      // The user can still click "Open sign-in page" below.
+    }
+  };
+
+  const kickOff = useEffectEvent(() => {
+    void runConnect(false);
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- begins Builder connection immediately when the user clicks Builder
+  useEffect(() => {
+    if (summary.status !== "connected") {
+      // oxlint-disable-next-line react/set-state-in-effect -- Dispatches an async server command and updates state only after it settles.
+      kickOff();
+    }
+    return () => {
+      attemptRef.current += 1;
+    };
+  }, [summary.status]);
+
+  if (summary.status === "connected") {
+    return (
+      <StepCardFrame plan="builder" onBack={onBack} showBack={false}>
+        <ConnectedConfirmation plan="builder" email={summary.email} onStart={onConnected} />
+      </StepCardFrame>
+    );
+  }
+
+  return (
+    <StepCardFrame plan="builder" onBack={onBack}>
+      {phase === "preparing" ? (
+        <>
+          <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.settingUp}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <T>Getting everything ready for sign-in...</T>
+          </p>
+          <ProgressBar percent={null} />
+          <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+            <Spinner size="sm" />
+            <T>This only takes a moment</T>
+          </div>
+        </>
+      ) : phase === "error" ? (
+        <>
+          <h2 className="mt-4 text-lg font-semibold text-foreground">
+            <T>Could not connect Builder</T>
+          </h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            {error ?? gt("Please try again in a moment.")}
+          </p>
+          <div className="mt-6 flex w-full flex-col gap-2">
+            <Button size="lg" className="w-full" onClick={() => void runConnect(true)}>
+              <T>Try again</T>
+            </Button>
+            <Button size="sm" variant="ghost-muted" onClick={onBack}>
+              <T>Choose another plan</T>
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.signInHeading}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <T>Finish signing in in your browser to connect your account.</T>
+          </p>
+          <div className="mt-6 flex w-full flex-col gap-2">
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={!authUrl}
+              onClick={() => {
+                if (authUrl) {
+                  void ensureLocalApi().shell.openExternal(authUrl);
+                }
+              }}
+            >
+              <ExternalLinkIcon className="size-4" />
+              <T>Open sign-in page</T>
+            </Button>
+            <Button size="sm" variant="ghost-muted" onClick={onBack}>
+              <T>Cancel</T>
+            </Button>
+          </div>
+        </>
+      )}
+    </StepCardFrame>
+  );
+}
+
+function CliPlanConnectStep({
+  environmentId,
+  plan,
+  summary,
+  instanceConfig,
+  onBack,
+  onConnected,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly plan: "chatgpt" | "claude";
+  readonly summary: OnboardingPlanSummary;
+  readonly instanceConfig: ProviderInstanceConfig | undefined;
+  readonly onBack: () => void;
+  readonly onConnected: () => void;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const copy = usePlanCopy(plan);
+  const instanceId = summary.instanceId;
+  const provider = summary.provider;
+  const target = { environmentId, input: { instanceId } };
+
+  const persistInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
+  const local = isLoopbackUrl(httpBaseUrl);
+  const clientCallback = plan === "chatgpt" && prefersClientCallback(local);
+  const remoteWeb = clientCallback && !window.desktopBridge;
+
+  const commandOptions = { reportFailure: false, reportDefect: false };
+  const startInstall = useAtomCommand(serverEnvironment.startProviderInstall, commandOptions);
+  const cancelInstall = useAtomCommand(serverEnvironment.cancelProviderInstall, commandOptions);
+  const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, commandOptions);
+  const completeAuth = useAtomCommand(serverEnvironment.completeProviderAuth, commandOptions);
+  const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, commandOptions);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, commandOptions);
+
+  const codexNeedsManagedSwitch =
+    plan === "chatgpt" &&
+    readCodexSetupMode(instanceConfig?.config) !== "managed" &&
+    summary.status !== "connected";
+  const canQuerySetup = !codexNeedsManagedSwitch && provider?.setup !== undefined;
+
+  const installQuery = useEnvironmentQuery(
+    canQuerySetup ? serverEnvironment.providerInstallState(target) : null,
+    messages,
+  );
+  const authQuery = useEnvironmentQuery(
+    canQuerySetup ? serverEnvironment.providerAuthState(target) : null,
+    messages,
+  );
+
+  const installation = installQuery.data;
+  const auth = authQuery.data;
+  const authUrl =
+    auth?.interaction?.type === "browser" ? auth.interaction.url : auth?.authorizationUrl;
+
+  const [step, setStep] = useState<
+    "preparing" | "installing" | "signing-in" | "finishing" | "error"
+  >("preparing");
+  const [error, setError] = useState<string | null>(null);
+  const [fallbackOpen, setFallbackOpen] = useState(false);
+  const [manualInput, setManualInput] = useState("");
+  const [submittingManual, setSubmittingManual] = useState(false);
+  const fallbackId = useId();
+
+  const operationRef = useRef<AbortController | null>(null);
+  const startedRef = useRef(false);
+  const receivingCallbackRef = useRef<string | null>(null);
+
+  const beginOperation = () => {
+    operationRef.current?.abort();
+    const controller = new AbortController();
+    operationRef.current = controller;
+    return controller.signal;
+  };
+
+  const runCommand = async <A, E>(
+    request: () => Promise<AtomCommandResult<A, E>>,
+  ): Promise<A | null> => {
+    const result = await request();
+    if (result._tag === "Success") return result.value;
+    if (!isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      setError(
+        failure instanceof Error
+          ? (thrownErrorMessage(failure, resolveMessage) ?? failure.message)
+          : gt("Something went wrong. Please try again."),
+      );
+      setStep("error");
+    }
+    return null;
+  };
+
+  const openChatGptSignIn = async (
+    url: string,
+    flowId: string | null,
+    useClientCallback: boolean,
+  ) => {
+    try {
+      const receive = window.desktopBridge?.receiveProviderAuthCallback;
+      if (receive && useClientCallback && flowId) {
+        if (receivingCallbackRef.current === url) {
+          await ensureLocalApi().shell.openExternal(url);
+          return;
+        }
+        receivingCallbackRef.current = url;
+        const callbackUrl = await receive(url);
+        if (receivingCallbackRef.current !== url) return;
+        receivingCallbackRef.current = null;
+        const completed = await runCommand(() =>
+          completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
+        );
+        if (completed) {
+          setStep("finishing");
+          void refreshProviders({ environmentId, input: { instanceId } });
+        }
+      } else {
+        await ensureLocalApi().shell.openExternal(url);
+      }
+    } catch {
+      setError(gt("Could not open the sign-in page. Try again."));
+      setStep("error");
+    }
+  };
+
+  const launchSignIn = async (signal: AbortSignal) => {
+    setStep("signing-in");
+    const returnUrl = new URL(window.location.href);
+    returnUrl.hash = `agents:${environmentId}`;
+    const isLocal = isLoopbackUrl(readPreparedConnection(environmentId)?.httpBaseUrl ?? null);
+    const useClientCallback = plan === "chatgpt" && prefersClientCallback(isLocal);
+
+    const started = await runCommand(() =>
+      startAuth({
+        environmentId,
+        input:
+          plan === "chatgpt"
+            ? {
+                instanceId,
+                methodId: "chatgpt",
+                returnUrl: returnUrl.toString(),
+                callbackMode: useClientCallback ? "client" : "server",
+              }
+            : { instanceId },
+      }),
+    );
+    if (!started || signal.aborted) return;
+
+    // For Claude, `claude auth login` opens the system browser directly with its localhost callback.
+    // For ChatGPT, the client opens the browser URL returned by the auth flow.
+    if (
+      plan === "chatgpt" &&
+      started.flowId !== null &&
+      !(useClientCallback && !window.desktopBridge)
+    ) {
+      const immediateUrl = settleAuthorizationPage(started, started.flowId);
+      const page =
+        immediateUrl !== undefined
+          ? immediateUrl
+          : await waitForQuerySettled({
+              registry: appAtomRegistry,
+              atom: serverEnvironment.providerAuthState(target),
+              settle: (state) => settleAuthorizationPage(state, started.flowId),
+              signal,
+            });
+      if (page && !signal.aborted) {
+        void openChatGptSignIn(page, started.flowId, useClientCallback);
+      }
+    }
+  };
+
+  const startFlow = async (currentProvider: ServerProvider | undefined, resetState: boolean) => {
+    const signal = beginOperation();
+    if (resetState) {
+      setError(null);
+    }
+
+    if (plan === "chatgpt" && readCodexSetupMode(instanceConfig?.config) !== "managed") {
+      if (resetState) setStep("preparing");
+      const existingConfig =
+        instanceConfig?.config !== null && typeof instanceConfig?.config === "object"
+          ? instanceConfig.config
+          : {};
+      const switched = await runCommand(() =>
+        persistInstance({
+          operation: "upsert",
+          instanceId,
+          instance: {
+            driver: CODEX_DRIVER,
+            ...(instanceConfig?.displayName ? { displayName: instanceConfig.displayName } : {}),
+            ...(instanceConfig?.accentColor ? { accentColor: instanceConfig.accentColor } : {}),
+            ...(instanceConfig?.environment ? { environment: instanceConfig.environment } : {}),
+            enabled: true,
+            config: {
+              ...existingConfig,
+              enabled: true,
+              setupMode: "managed",
+            },
+          },
+        }),
+      );
+      if (!switched || signal.aborted) return;
+      // Wait for the server to publish the managed Codex provider before calling install/auth.
+      startedRef.current = false;
+      return;
+    }
+
+    const alreadyInstalled =
+      currentProvider?.installed === true || installation?.installedVersion != null;
+
+    if (!alreadyInstalled) {
+      const startedInstall = await runCommand(() =>
+        startInstall({ environmentId, input: { instanceId } }),
+      );
+      if (!startedInstall || signal.aborted) return;
+      setStep("installing");
+      const ready = await waitForQuerySettled({
+        registry: appAtomRegistry,
+        atom: serverEnvironment.providerInstallState(target),
+        settle: (current) => settleProviderInstall(startedInstall, current),
+        signal,
+      });
+      if (signal.aborted) return;
+      if (!ready) {
+        setError(gt("Could not finish downloading. Please try again."));
+        setStep("error");
+        return;
+      }
+      void refreshProviders({ environmentId, input: { instanceId } });
+    }
+
+    await launchSignIn(signal);
+  };
+
+  const triggerStart = useEffectEvent((currentProvider: ServerProvider | undefined) => {
+    void startFlow(currentProvider, false);
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- begins install/sign-in once the selected plan's provider setup is available
+  useEffect(() => {
+    if (summary.status === "connected" || startedRef.current) return;
+    if (codexNeedsManagedSwitch) {
+      startedRef.current = true;
+      // oxlint-disable-next-line react/set-state-in-effect -- Dispatches an async server command and updates state only after it settles.
+      triggerStart(provider);
+      return;
+    }
+    if (!provider?.setup) return;
+    startedRef.current = true;
+    triggerStart(provider);
+  }, [codexNeedsManagedSwitch, provider, summary.status]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes provider status once the auth flow reports success
+  useEffect(() => {
+    if (auth?.phase === "succeeded" && summary.status !== "connected") {
+      void refreshProviders({ environmentId, input: { instanceId } });
+    }
+  }, [auth?.phase, environmentId, instanceId, refreshProviders, summary.status]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks and local abort controllers on unmount
+  useEffect(() => {
+    return () => {
+      operationRef.current?.abort();
+      if (receivingCallbackRef.current) {
+        const pendingUrl = receivingCallbackRef.current;
+        receivingCallbackRef.current = null;
+        void window.desktopBridge?.cancelProviderAuthCallback(pendingUrl).catch(() => undefined);
+      }
+    };
+  }, []);
+
+  const handleBack = () => {
+    operationRef.current?.abort();
+    if (
+      installation?.operationId &&
+      (installation.phase === "downloading" ||
+        installation.phase === "extracting" ||
+        installation.phase === "verifying")
+    ) {
+      void cancelInstall({
+        environmentId,
+        input: { instanceId, operationId: installation.operationId },
+      });
+    }
+    if (
+      auth?.flowId &&
+      (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
+    ) {
+      void cancelAuth({ environmentId, input: { instanceId, flowId: auth.flowId } });
+    }
+    onBack();
+  };
+
+  const handleManualSubmit = async () => {
+    if (!auth?.flowId || !manualInput.trim() || submittingManual) return;
+    setSubmittingManual(true);
+    const completed = await runCommand(() =>
+      completeAuth({
+        environmentId,
+        input: { instanceId, flowId: auth.flowId!, callbackUrl: manualInput.trim() },
+      }),
+    );
+    setSubmittingManual(false);
+    if (completed) {
+      setManualInput("");
+      setStep("finishing");
+      void refreshProviders({ environmentId, input: { instanceId } });
+    }
+  };
+
+  if (summary.status === "connected") {
+    return (
+      <StepCardFrame plan={plan} onBack={handleBack} showBack={false}>
+        <ConnectedConfirmation plan={plan} email={summary.email} onStart={onConnected} />
+      </StepCardFrame>
+    );
+  }
+
+  const installActive =
+    installation?.phase === "downloading" ||
+    installation?.phase === "extracting" ||
+    installation?.phase === "verifying";
+  const effectiveStep =
+    auth?.phase === "succeeded"
+      ? "finishing"
+      : auth?.phase === "failed" && step === "signing-in"
+        ? "error"
+        : installActive && step === "preparing"
+          ? "installing"
+          : step;
+  const effectiveError =
+    error ??
+    (auth?.phase === "failed"
+      ? (auth.message ?? gt("Sign-in did not finish. Please try again."))
+      : null);
+  const installPercent = formatInstallProgressPercent(installation);
+  const installLabel =
+    installation?.phase === "verifying"
+      ? gt("Almost ready...")
+      : installPercent !== null
+        ? gt("Downloading... {percent}%", { percent: installPercent })
+        : gt("Downloading...");
+
+  return (
+    <StepCardFrame plan={plan} onBack={handleBack}>
+      {effectiveStep === "preparing" || effectiveStep === "installing" ? (
+        <>
+          <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.settingUp}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {effectiveStep === "installing" ? installLabel : gt("Getting everything ready...")}
+          </p>
+          <ProgressBar percent={effectiveStep === "installing" ? installPercent : null} />
+          <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+            <Spinner size="sm" />
+            <T>Sign-in will open automatically when ready</T>
+          </div>
+        </>
+      ) : effectiveStep === "finishing" ? (
+        <>
+          <h2 className="mt-4 text-lg font-semibold text-foreground">
+            <T>Finishing sign-in...</T>
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <T>Connecting your account...</T>
+          </p>
+          <div className="mt-5 flex items-center justify-center">
+            <Spinner />
+          </div>
+        </>
+      ) : effectiveStep === "error" ? (
+        <>
+          <h2 className="mt-4 text-lg font-semibold text-foreground">
+            {gt("Could not connect {name}", { name: copy.shortName })}
+          </h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            {effectiveError ?? gt("Please try again.")}
+          </p>
+          <div className="mt-6 flex w-full flex-col gap-2">
+            <Button
+              size="lg"
+              className="w-full"
+              onClick={() => {
+                startedRef.current = true;
+                void startFlow(provider, true);
+              }}
+            >
+              <T>Try again</T>
+            </Button>
+            <Button size="sm" variant="ghost-muted" onClick={handleBack}>
+              <T>Choose another plan</T>
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.signInHeading}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <T>Finish signing in in your browser to connect your account.</T>
+          </p>
+          <div className="mt-6 flex w-full flex-col gap-2">
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={!authUrl}
+              onClick={() => {
+                if (!authUrl) return;
+                if (plan === "chatgpt") {
+                  void openChatGptSignIn(authUrl, auth?.flowId ?? null, clientCallback);
+                } else {
+                  void ensureLocalApi().shell.openExternal(authUrl);
+                }
+              }}
+            >
+              <ExternalLinkIcon className="size-4" />
+              <T>Open sign-in page</T>
+            </Button>
+            <Button size="sm" variant="ghost-muted" onClick={handleBack}>
+              <T>Cancel</T>
+            </Button>
+          </div>
+
+          {auth?.flowId && (authUrl || remoteWeb) ? (
+            <div className="mt-4 w-full border-t border-border/50 pt-3 text-left">
+              <button
+                type="button"
+                aria-expanded={fallbackOpen}
+                aria-controls={fallbackId}
+                onClick={() => setFallbackOpen((open) => !open)}
+                className="flex w-full cursor-pointer items-center justify-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {fallbackOpen ? (
+                  <ChevronDownIcon className="size-3.5" />
+                ) : (
+                  <ChevronRightIcon className="size-3.5" />
+                )}
+                {plan === "claude" ? gt("Have a sign-in code?") : gt("Having trouble signing in?")}
+              </button>
+              {fallbackOpen ? (
+                <form
+                  id={fallbackId}
+                  className="mt-3 flex flex-col gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleManualSubmit();
+                  }}
+                >
+                  <p className="text-xs text-muted-foreground">
+                    {plan === "claude"
+                      ? gt("If your browser gave you a code, paste it here.")
+                      : gt(
+                          "If your browser did not return automatically, paste the final page URL here.",
+                        )}
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      value={manualInput}
+                      disabled={submittingManual}
+                      placeholder={
+                        plan === "claude" ? gt("Paste sign-in code") : gt("Paste redirect URL")
+                      }
+                      onChange={(event) => setManualInput(event.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      type="submit"
+                      disabled={submittingManual || !manualInput.trim()}
+                    >
+                      <T>Continue</T>
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      )}
+    </StepCardFrame>
+  );
+}

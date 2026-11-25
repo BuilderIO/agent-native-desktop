@@ -1,5 +1,6 @@
 import {
   AntigravitySettings,
+  ClaudeSettings,
   CodexSettings,
   ProviderDriverKind,
   type ProviderInstallCancelInput,
@@ -18,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ClaudeInstallation from "./ClaudeInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
@@ -27,8 +29,11 @@ import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
+const CLAUDE = ProviderDriverKind.make("claudeAgent");
+const CODEX = ProviderDriverKind.make("codex");
 const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
+const decodeClaudeSettings = Schema.decodeUnknownEffect(ClaudeSettings);
 const decodeAntigravitySettings = Schema.decodeUnknownEffect(AntigravitySettings);
 
 export class ProviderInstallation extends Context.Service<
@@ -51,6 +56,7 @@ export class ProviderInstallation extends Context.Service<
 
 const make = Effect.fn("makeProviderInstallation")(function* () {
   const antigravityInstallation = yield* AntigravityInstallation.AntigravityInstallation;
+  const claudeInstallation = yield* ClaudeInstallation.ClaudeInstallation;
   const codexInstallation = yield* CodexInstallation.CodexInstallation;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const providers = yield* ProviderRegistry.ProviderRegistry;
@@ -84,15 +90,20 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     managedOnly = false,
   ) {
     const instance = yield* instances.getInstance(instanceId);
-    const isCodex = instance?.driverKind === ProviderDriverKind.make("codex");
-    if (instance?.driverKind !== ANTIGRAVITY && !isCodex) {
+    const isCodex = instance?.driverKind === CODEX;
+    const isClaude = instance?.driverKind === CLAUDE;
+    if (instance?.driverKind !== ANTIGRAVITY && !isCodex && !isClaude) {
       return yield* new ProviderSetupError({
         instanceId,
         operation,
         detail: "Managed installation is not available for this provider instance.",
       });
     }
-    const installation = isCodex ? codexInstallation : antigravityInstallation;
+    const installation = isCodex
+      ? codexInstallation
+      : isClaude
+        ? claudeInstallation
+        : antigravityInstallation;
     const entries = yield* readEntries(instanceId, operation);
     const invalidConfig = () =>
       new ProviderSetupError({
@@ -104,9 +115,13 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       ? yield* decodeCodexSettings(entries[instanceId]?.config ?? {}).pipe(
           Effect.mapError(invalidConfig),
         )
-      : yield* decodeAntigravitySettings(entries[instanceId]?.config ?? {}).pipe(
-          Effect.mapError(invalidConfig),
-        );
+      : isClaude
+        ? yield* decodeClaudeSettings(entries[instanceId]?.config ?? {}).pipe(
+            Effect.mapError(invalidConfig),
+          )
+        : yield* decodeAntigravitySettings(entries[instanceId]?.config ?? {}).pipe(
+            Effect.mapError(invalidConfig),
+          );
     if (isCodex && (!("setupMode" in config) || config.setupMode !== "managed")) {
       return yield* new ProviderSetupError({
         instanceId,
@@ -114,7 +129,12 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         detail: "Choose managed setup to install Codex in T3 Code.",
       });
     }
-    if (managedOnly && config.binaryPath && (!isCodex || config.binaryPath !== "codex")) {
+    if (
+      managedOnly &&
+      config.binaryPath &&
+      (!isCodex || config.binaryPath !== "codex") &&
+      (!isClaude || config.binaryPath !== "claude")
+    ) {
       return yield* new ProviderSetupError({
         instanceId,
         operation,
@@ -130,6 +150,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     (
       error:
         | AntigravityInstallation.AntigravityInstallationError
+        | ClaudeInstallation.ClaudeInstallationError
         | CodexInstallation.CodexInstallationError,
     ) =>
       new ProviderSetupError({ instanceId, operation: error.operation, detail: error.detail });

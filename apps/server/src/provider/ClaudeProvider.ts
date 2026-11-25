@@ -675,11 +675,14 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   /** Shared with the adapter so turn events reuse the scoped-bucket names this probe saw. */
   scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>,
   resolveResetCredits?: (version: string) => Effect.Effect<ServerProviderResetCredits | undefined>,
+  setup?: ServerProvider["setup"],
 ): Effect.fn.Return<
   ServerProviderDraft,
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > {
+  const withSetup = (draft: ServerProviderDraft): ServerProviderDraft =>
+    setup === undefined ? draft : { ...draft, setup };
   const resolvedEnvironment = environment ?? process.env;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const allModels = claudeProviderModels(
@@ -688,19 +691,21 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   );
 
   if (!claudeSettings.enabled) {
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: false,
-      checkedAt,
-      models: allModels,
-      probe: {
-        installed: false,
-        version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Claude is disabled in T3 Code settings.",
-      },
-    });
+    return withSetup(
+      buildServerProvider({
+        presentation: CLAUDE_PRESENTATION,
+        enabled: false,
+        checkedAt,
+        models: allModels,
+        probe: {
+          installed: false,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          message: "Claude is disabled in T3 Code settings.",
+        },
+      }),
+    );
   }
 
   const versionProbe = yield* runClaudeCommand(
@@ -720,38 +725,42 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     yield* Effect.logWarning("Claude Agent CLI health check failed.", {
       errorTag: error._tag,
     });
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
-      checkedAt,
-      models: allModels,
-      probe: {
-        installed: !isCommandMissingCause(error),
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: isCommandMissingCause(error)
-          ? "Claude Agent CLI (`claude`) was not found on PATH."
-          : "Failed to execute Claude Agent CLI health check.",
-      },
-    });
+    return withSetup(
+      buildServerProvider({
+        presentation: CLAUDE_PRESENTATION,
+        enabled: claudeSettings.enabled,
+        checkedAt,
+        models: allModels,
+        probe: {
+          installed: !isCommandMissingCause(error),
+          version: null,
+          status: "error",
+          auth: { status: "unknown" },
+          message: isCommandMissingCause(error)
+            ? "Claude Agent CLI (`claude`) was not found on PATH."
+            : "Failed to execute Claude Agent CLI health check.",
+        },
+      }),
+    );
   }
 
   if (Option.isNone(versionProbe.success)) {
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
-      checkedAt,
-      models: allModels,
-      probe: {
-        installed: true,
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message:
-          "Claude Agent CLI is installed but failed to run. Timed out while running command.",
-      },
-    });
+    return withSetup(
+      buildServerProvider({
+        presentation: CLAUDE_PRESENTATION,
+        enabled: claudeSettings.enabled,
+        checkedAt,
+        models: allModels,
+        probe: {
+          installed: true,
+          version: null,
+          status: "error",
+          auth: { status: "unknown" },
+          message:
+            "Claude Agent CLI is installed but failed to run. Timed out while running command.",
+        },
+      }),
+    );
   }
 
   const version = versionProbe.success.value;
@@ -762,19 +771,21 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       stdoutLength: version.stdout.length,
       stderrLength: version.stderr.length,
     });
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
-      checkedAt,
-      models: allModels,
-      probe: {
-        installed: true,
-        version: parsedVersion,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Claude Agent CLI is installed but failed to run.",
-      },
-    });
+    return withSetup(
+      buildServerProvider({
+        presentation: CLAUDE_PRESENTATION,
+        enabled: claudeSettings.enabled,
+        checkedAt,
+        models: allModels,
+        probe: {
+          installed: true,
+          version: parsedVersion,
+          status: "error",
+          auth: { status: "unknown" },
+          message: "Claude Agent CLI is installed but failed to run.",
+        },
+      }),
+    );
   }
 
   const updateRequiredModels = resolveClaudeUpdateRequiredModels(modelCatalog, parsedVersion);
@@ -803,26 +814,28 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const dedupedSlashCommands = dedupeSlashCommands(slashCommands);
 
   if (!capabilities) {
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
-      checkedAt,
-      models,
-      updateRequiredModels,
-      slashCommands: dedupedSlashCommands,
-      skills,
-      probe: {
-        installed: true,
-        version: parsedVersion,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: probeFailure
-          ? Cause.isTimeoutError(probeFailure)
-            ? `Timed out after ${resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, resolvedEnvironment) / 1_000}s while checking Claude account status.`
-            : "Claude Agent CLI failed while checking account status."
-          : "Could not verify Claude authentication status from initialization result.",
-      },
-    });
+    return withSetup(
+      buildServerProvider({
+        presentation: CLAUDE_PRESENTATION,
+        enabled: claudeSettings.enabled,
+        checkedAt,
+        models,
+        updateRequiredModels,
+        slashCommands: dedupedSlashCommands,
+        skills,
+        probe: {
+          installed: true,
+          version: parsedVersion,
+          status: "warning",
+          auth: { status: "unknown" },
+          message: probeFailure
+            ? Cause.isTimeoutError(probeFailure)
+              ? `Timed out after ${resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, resolvedEnvironment) / 1_000}s while checking Claude account status.`
+              : "Claude Agent CLI failed while checking account status."
+            : "Could not verify Claude authentication status from initialization result.",
+        },
+      }),
+    );
   }
 
   // First-party account fields cannot verify custom endpoint credentials.
@@ -835,25 +848,27 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     const path = yield* Path.Path;
     const configDir = (yield* makeClaudeEnvironment(claudeSettings, resolvedEnvironment))
       .CLAUDE_CONFIG_DIR;
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
-      checkedAt,
-      models,
-      updateRequiredModels,
-      slashCommands: dedupedSlashCommands,
-      skills,
-      probe: {
-        installed: true,
-        version: parsedVersion,
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message:
-          configDir === undefined
-            ? "Claude Code is not authenticated. Run `claude auth login` and try again."
-            : claudeSignedOutMessage({ configDir, cwd: path.resolve(cwd ?? ".") }),
-      },
-    });
+    return withSetup(
+      buildServerProvider({
+        presentation: CLAUDE_PRESENTATION,
+        enabled: claudeSettings.enabled,
+        checkedAt,
+        models,
+        updateRequiredModels,
+        slashCommands: dedupedSlashCommands,
+        skills,
+        probe: {
+          installed: true,
+          version: parsedVersion,
+          status: "error",
+          auth: { status: "unauthenticated" },
+          message:
+            configDir === undefined
+              ? "Claude Code is not authenticated. Run `claude auth login` and try again."
+              : claudeSignedOutMessage({ configDir, cwd: path.resolve(cwd ?? ".") }),
+        },
+      }),
+    );
   }
 
   // A proxy's ANTHROPIC_AUTH_TOKEN reads as an API key; the endpoint is what the token is for.
@@ -886,28 +901,30 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     parsedVersion
       ? yield* resolveResetCredits(parsedVersion)
       : undefined;
-  return buildServerProvider({
-    presentation: CLAUDE_PRESENTATION,
-    enabled: claudeSettings.enabled,
-    checkedAt,
-    models,
-    updateRequiredModels,
-    slashCommands: dedupedSlashCommands,
-    skills,
-    probe: {
-      installed: true,
-      version: parsedVersion,
-      status: "ready",
-      auth: {
-        status: "authenticated",
-        ...(capabilities.email ? { email: capabilities.email } : {}),
-        ...(capabilities.workspaceId ? { workspaceId: capabilities.workspaceId } : {}),
-        ...(authMetadata ? authMetadata : {}),
+  return withSetup(
+    buildServerProvider({
+      presentation: CLAUDE_PRESENTATION,
+      enabled: claudeSettings.enabled,
+      checkedAt,
+      models,
+      updateRequiredModels,
+      slashCommands: dedupedSlashCommands,
+      skills,
+      probe: {
+        installed: true,
+        version: parsedVersion,
+        status: "ready",
+        auth: {
+          status: "authenticated",
+          ...(capabilities.email ? { email: capabilities.email } : {}),
+          ...(capabilities.workspaceId ? { workspaceId: capabilities.workspaceId } : {}),
+          ...(authMetadata ? authMetadata : {}),
+        },
+        ...(versionUpgradeMessage ? { message: versionUpgradeMessage } : {}),
+        usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
       },
-      ...(versionUpgradeMessage ? { message: versionUpgradeMessage } : {}),
-      usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
-    },
-  });
+    }),
+  );
 });
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -916,7 +933,10 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
   function* (
     claudeSettings: ClaudeSettings,
     modelCatalog: ClaudeModelCatalog = BUNDLED_CLAUDE_MODEL_CATALOG,
+    setup?: ServerProvider["setup"],
   ): Effect.fn.Return<ServerProviderDraft> {
+    const withSetup = (draft: ServerProviderDraft): ServerProviderDraft =>
+      setup === undefined ? draft : { ...draft, setup };
     const checkedAt = yield* nowIso;
     const models = claudeProviderModels(
       modelCatalog.models.map((entry) => entry.model),
@@ -924,9 +944,27 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
     );
 
     if (!claudeSettings.enabled) {
-      return buildServerProvider({
+      return withSetup(
+        buildServerProvider({
+          presentation: CLAUDE_PRESENTATION,
+          enabled: false,
+          checkedAt,
+          models,
+          probe: {
+            installed: false,
+            version: null,
+            status: "warning",
+            auth: { status: "unknown" },
+            message: "Claude is disabled in T3 Code settings.",
+          },
+        }),
+      );
+    }
+
+    return withSetup(
+      buildServerProvider({
         presentation: CLAUDE_PRESENTATION,
-        enabled: false,
+        enabled: true,
         checkedAt,
         models,
         probe: {
@@ -934,24 +972,10 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Claude is disabled in T3 Code settings.",
+          message: "Claude provider status has not been checked in this session yet.",
         },
-      });
-    }
-
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: true,
-      checkedAt,
-      models,
-      probe: {
-        installed: false,
-        version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Claude provider status has not been checked in this session yet.",
-      },
-    });
+      }),
+    );
   },
 );
 

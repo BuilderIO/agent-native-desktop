@@ -278,7 +278,11 @@ import {
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
-import { openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
+import {
+  openWorkspaceApp,
+  toggleWorkspaceAppChat,
+  useWorkspaceAppEntries,
+} from "@agent-native/shell";
 import { WorkspaceAppsLauncher } from "./WorkspaceAppsCatalog";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -3616,11 +3620,11 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
-      // Beside an open app the chat pane is a narrow side column; a right-panel button there would
-      // open the panel over the app, so this layout owns no right-panel control at all.
+      showThreadPanelControl={!compactComposer && !inlineRightPanelOwnsTitleBar}
+      showTerminalControl={!compactComposer}
       showRightPanelControl={!compactComposer}
       onNewChatBesideApp={compactComposer ? startNewChatBesideApp : undefined}
+      onCloseChatBesideApp={compactComposer ? toggleWorkspaceAppChat : undefined}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;

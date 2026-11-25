@@ -1803,6 +1803,10 @@ body {
   padding-right: var(--desktop-window-right-resize-inset);
 }
 
+.electron-macos {
+  --workspace-topbar-height: 46px;
+}
+
 .electron-windows {
   --desktop-window-right-resize-inset: 6px;
 }
