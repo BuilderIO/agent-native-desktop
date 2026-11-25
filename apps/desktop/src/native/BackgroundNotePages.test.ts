@@ -66,6 +66,46 @@ describe("background note pages", () => {
     expect(stuck.closed).toEqual(["note-2"]);
   });
 
+  it("holds a quit until the note's first summary leaves generating", async () => {
+    let status: string | undefined = "generating";
+    const { pages } = setup(() => status);
+    let settled: unknown;
+    void pages.settled("note-1").then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(60 * SECOND);
+    expect(settled).toBeUndefined();
+    status = "failed";
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect(settled).toEqual({ outcome: "failed", ms: 62 * SECOND });
+  });
+
+  it("releases a quit when no summary starts within 30 seconds", async () => {
+    const { pages } = setup(() => undefined);
+    let settled: unknown;
+    void pages.settled("note-1").then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(28 * SECOND);
+    expect(settled).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect(settled).toEqual({ outcome: "none", ms: 30 * SECOND });
+  });
+
+  it("loads the note hidden on quit even while a note page shows it, once", () => {
+    const { pages, opened } = setup(() => undefined, new Set(["note-1"]));
+    pages.quitting("note-1");
+    pages.quitting("note-1");
+    pages.recordingStopped("note-1");
+    expect(opened).toEqual(["note-1"]);
+  });
+
+  it("releases a quit after two minutes of generating", async () => {
+    const { pages } = setup(() => "generating");
+    let settled: unknown;
+    void pages.settled("note-1").then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(118 * SECOND);
+    expect(settled).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect(settled).toEqual({ outcome: "timeout", ms: 2 * MINUTE });
+  });
+
   it("closes every hidden page on dispose", () => {
     const { pages, closed } = setup(() => undefined);
     pages.recordingStopped("note-1");

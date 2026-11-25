@@ -389,7 +389,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let wantsVoice = saved.voice;
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
-  const releaseQuitConfirmation = setQuitConfirmation(() => meeting?.confirmQuit() ?? null);
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
   let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
   // Read once the recorder is up, and re-read after the menu's own toggle; the check item is the only consumer.
@@ -1133,6 +1132,28 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       logMeeting(
         `background notes: ${failure instanceof Error ? failure.message : "status read failed"}`,
       ),
+  });
+  let quitNote: string | undefined;
+  const releaseQuitConfirmation = setQuitConfirmation({
+    confirm: () => {
+      const note = meetingRecordingNoteId;
+      return (
+        meeting?.confirmQuit()?.then((confirmed) => {
+          if (confirmed) quitNote = note;
+          return confirmed;
+        }) ?? null
+      );
+    },
+    hold: () => {
+      const note = quitNote;
+      quitNote = undefined;
+      if (!note) return null;
+      backgroundNotes.quitting(note);
+      for (const window of Electron.BrowserWindow.getAllWindows()) window.hide();
+      return backgroundNotes.settled(note).then((settled) => {
+        logMeeting(meetingTimelineLine("quit.notes", { ...settled, note }));
+      });
+    },
   });
   meeting = bootMeetingDesktopElectron({
     log: logMeeting,
