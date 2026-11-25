@@ -591,7 +591,7 @@ describe("stale native callbacks", () => {
 });
 
 describe("desktop workspace shortcut catalog", () => {
-  it("includes Team Chat from DESKTOP_WORKSPACES and supports binding a shortcut to it", async () => {
+  it("includes Chat from DESKTOP_WORKSPACES and supports binding a shortcut to it", async () => {
     const desktopCatalog: ShortcutApp[] = resolveWorkspaceApps(
       DESKTOP_WORKSPACES,
       DESKTOP_ORIGIN_ALLOWLIST,
@@ -605,14 +605,14 @@ describe("desktop workspace shortcut catalog", () => {
     expect(desktopCatalog.find((app) => app.appKey === teamChatKey)).toEqual({
       appKey: teamChatKey,
       appId: "team-chat",
-      name: "Team Chat",
+      name: "Chat",
       workspaceName: "Labs",
     });
     const { controller, registrar } = await makeController({ catalog: desktopCatalog });
     await controller.setBinding({ appKey: teamChatKey, accelerator: "Control+Alt+T" });
     expect(row(controller.getState(), teamChatKey)).toMatchObject({
       appId: "team-chat",
-      name: "Team Chat",
+      name: "Chat",
       accelerator: "Control+Alt+T",
       status: "registered",
     });

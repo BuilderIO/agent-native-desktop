@@ -312,7 +312,6 @@ const LABS_ONLY_CATALOG_IDS = new Set([
   "forms-2",
   "product-analytics-2",
   "scheduling-2",
-  "slack-2",
 ]);
 
 /** Labs apps the desktop already knew: Dispatch's id -> the stable app id, name and icon used here. */
@@ -321,6 +320,7 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["calendar-2", "calendar", "Calendar", "calendar"],
   ["content-2", "content", "Docs", "file"],
   ["tasks-2", "tasks", "Tasks", "checklist"],
+  ["slack-2", "team-chat", "Chat", "messages"],
   ["crm-2", "crm", "CRM", "users"],
   ["analytics-2", "analytics", "Analytics", "chart-bar"],
   ["meeting-notes-2", "meeting-notes", "Meetings", "notes"],
@@ -335,7 +335,6 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["forms-2", "forms", "Forms", "forms"],
   ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
   ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
-  ["slack-2", "team-chat", "Team Chat", "messages"],
 ];
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",

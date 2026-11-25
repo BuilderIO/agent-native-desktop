@@ -29,7 +29,7 @@ describe("hosted app routes", () => {
     });
     expect(hostedAppTarget({ url: `${teamChatBase}/home` })).toMatchObject({
       app: "team-chat",
-      name: "Team Chat",
+      name: "Chat",
       baseUrl: teamChatBase,
       url: `${teamChatBase}/home`,
       icon: "messages",
@@ -37,7 +37,7 @@ describe("hosted app routes", () => {
     expect(phoneApps.some((app) => app.app === "team-chat")).toBe(true);
     expect(allApps.find((app) => app.app === "team-chat")).toMatchObject({
       app: "team-chat",
-      name: "Team Chat",
+      name: "Chat",
       baseUrl: teamChatBase,
       icon: "messages",
       ready: true,

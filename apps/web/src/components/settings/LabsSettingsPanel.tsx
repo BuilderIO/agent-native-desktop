@@ -54,7 +54,7 @@ function ShowLabsAppsRow() {
       {...searchableSetting("show-labs-apps")}
       settingKeys={["showLabsApps"]}
       description={gt(
-        "Show Automations, CRM, GTM, Forms, Product analytics, Scheduling, and Team Chat in Apps and make them available to agents.",
+        "Show Automations, CRM, GTM, Forms, Product analytics, and Scheduling in Apps and make them available to agents.",
       )}
       control={
         <ScopedSwitch
