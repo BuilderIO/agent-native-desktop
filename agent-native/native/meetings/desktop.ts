@@ -44,8 +44,8 @@ import {
 import { type MeetingSurfaces, type MeetingSurfacesOptions, type MeetingItem } from "./surfaces.ts";
 
 type FlowOptions = Parameters<typeof createMeetingFlow>[0];
-type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote"> &
-  Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote">>;
+type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover"> &
+  Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover">>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
 export type DesktopMeetingOptions = Omit<
   FlowOptions,
@@ -1384,6 +1384,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         else mark("detection.disabled", { reason: "notices-off" });
         await authorize(run);
         assertCurrent(run);
+        void flow.recover?.(run.identity);
         await draw();
         if (options.calendarPolling !== false) {
           calendarAbort = new AbortController();

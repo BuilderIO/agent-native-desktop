@@ -1,8 +1,13 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
+import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { CALL_END_GRACE_MS, createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
 import { ChunkUploadError } from "./meeting-chunk-recording.ts";
+import { MeetingChunkStore } from "./meeting-chunk-store.ts";
 import type { createMeetingFlow } from "./flow.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
@@ -2844,5 +2849,99 @@ NodeTest.test(
     );
     await quitting;
     NodeAssert.equal(f.calls.includes("cancel"), false);
+  },
+);
+
+NodeTest.test(
+  "enabling after a crash finishes the interrupted recording without starting one",
+  { timeout: 5000 },
+  async () => {
+    const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-launch-"));
+    const id = NodeCrypto.randomUUID();
+    const journal = NodePath.join(
+      stateDir,
+      "capture-recordings",
+      NodeCrypto.createHash("sha256").update("meeting-notes-2").digest("hex"),
+      id,
+    );
+    await NodeFSP.mkdir(NodePath.dirname(journal), { recursive: true });
+    const chunk = { track: "microphone" as const, seq: 0, samples: 16000, uploaded: false };
+    const store = await MeetingChunkStore.create(journal, {
+      version: 1,
+      id,
+      documentId: "crashed-note",
+      scope: JSON.stringify(["one", "org"]),
+      appId: "meeting-notes-2",
+      baseUrl: "http://fixture.invalid",
+      finalized: false,
+      systemAudio: false,
+      chunks: [chunk],
+    });
+    await NodeFSP.writeFile(store.file(chunk), Buffer.alloc(44 + 32000));
+    const requests: string[] = [];
+    const finished = Promise.withResolvers<void>();
+    const session = {
+      fetch: async (url: string) => {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/_agent-native/auth/session") return auth();
+        requests.push(pathname);
+        if (pathname === "/_agent-native/actions/finish-meeting-recording") finished.resolve();
+        return Response.json({ ok: true, status: "completed" });
+      },
+    };
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request: () => Promise<unknown>;
+      stop: () => Promise<void>;
+    };
+    helper.request = async () => ({ started: true });
+    helper.stop = async () => {};
+    const states: string[] = [];
+    const desktop = createMeetingDesktop({
+      executable: "fixture",
+      stateDir,
+      origin: "http://fixture.invalid",
+      calendarPolling: false,
+      session: () => session,
+      selectedNoteId: () => null,
+      permissionGranted: async () => true,
+      createDetectionHelper: () => helper,
+      createHost: () => {
+        throw new Error("capture helper spawned");
+      },
+      preferencesStore: () => ({
+        load: async () => defaultMeetingPreferences(),
+        save: async () => {},
+      }),
+      createSurfaces: () => ({
+        update: async () => {},
+        showAskToRecord: async () => {},
+        showEndPrompt: async () => {},
+        showReminder: async () => {},
+        showQuickChat: async () => {},
+        showHotCorner: async () => {},
+        hideNotice() {},
+        revoke() {},
+        dispose() {},
+        enableHotCorner() {},
+        sampleCorner: async () => {},
+      }),
+      onState: (state) => states.push(state),
+      openNote: () => {},
+      openNotes: () => {},
+      openSettings: () => {},
+      onError: () => {},
+    });
+    try {
+      await desktop.enable();
+      await finished.promise;
+      NodeAssert.deepEqual(requests, [
+        "/api/meeting-recording",
+        "/_agent-native/actions/finish-meeting-recording",
+      ]);
+      NodeAssert.deepEqual(states, []);
+    } finally {
+      await desktop.dispose();
+      await NodeFSP.rm(stateDir, { recursive: true, force: true });
+    }
   },
 );

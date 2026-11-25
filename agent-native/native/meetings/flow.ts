@@ -34,6 +34,8 @@ type Owner = {
   unwatchCapture?: () => void;
   identityFailures?: number;
 };
+type Binding = Pick<Owner, "session" | "identity" | "abort">;
+type Recovery = Binding & { recording: MeetingChunkRecording };
 
 export function createMeetingFlow(options: {
   executable: string;
@@ -69,21 +71,54 @@ export function createMeetingFlow(options: {
   const origin = new URL(appBase).origin;
   const app = { id: "meeting-notes-2" };
   let owner: Owner | undefined;
+  let recovery: Recovery | undefined;
+  let recoveryStopped = Promise.resolve();
   let disposed = false;
   let starting = false;
   let epoch = 0;
   const log = (line: string) => options.log?.(line);
   const report = (error: unknown) =>
     options.onState("error", error instanceof Error ? error.message : "Meeting capture failed");
-  const synchronousCheck = (run: Owner) => {
-    if (disposed || run.abort.signal.aborted || owner !== run || options.session() !== run.session)
-      throw new MeetingOwnerChangedError();
+  const logRecovery = (error: unknown) =>
+    log(`recovery: ${error instanceof Error ? error.message : String(error)}`);
+  const held = (run: Binding) =>
+    !disposed &&
+    !run.abort.signal.aborted &&
+    (owner === run || recovery === run) &&
+    options.session() === run.session;
+  const synchronousCheck = (run: Binding) => {
+    if (!held(run)) throw new MeetingOwnerChangedError();
   };
-  const validate = async (run: Owner, signal = run.abort.signal) => {
+  const validate = async (run: Binding, signal = run.abort.signal) => {
     synchronousCheck(run);
     const identity = await readMeetingIdentity(run.session, origin, signal);
     if (identity !== run.identity) throw new MeetingOwnerChangedError();
     synchronousCheck(run);
+  };
+  const bind = (run: Binding): BoundCaptureSession => ({
+    get valid() {
+      return held(run);
+    },
+    assertValid: () => synchronousCheck(run),
+    fetch: async (url, init) => {
+      if (new URL(url).origin !== origin) throw new Error("Invalid meeting server");
+      const signal = init.signal
+        ? AbortSignal.any([run.abort.signal, init.signal])
+        : run.abort.signal;
+      await validate(run, signal);
+      const response = await run.session.fetch(url, { ...init, signal });
+      await validate(run, signal);
+      return response;
+    },
+  });
+  const stopRecovery = () => {
+    const run = recovery;
+    recovery = undefined;
+    if (run) {
+      run.abort.abort();
+      recoveryStopped = run.recording.suspend().catch(logRecovery);
+    }
+    return recoveryStopped;
   };
   const stopWatchingCapture = (run: Owner) => {
     const unwatch = run.unwatchCapture;
@@ -129,7 +164,7 @@ export function createMeetingFlow(options: {
   const cancel = async () => {
     epoch++;
     const run = owner;
-    if (!run) return;
+    if (!run) return stopRecovery();
     await cleanup(run, true);
     if (!disposed) options.onState("ready");
   };
@@ -162,6 +197,7 @@ export function createMeetingFlow(options: {
     const startEpoch = epoch;
     options.onState("starting");
     try {
+      await stopRecovery();
       const session = options.session();
       const identity = await sessionIdentity(session, origin);
       assertStartupCurrent();
@@ -247,24 +283,7 @@ export function createMeetingFlow(options: {
         new CaptureHelperHost(options.executable, options.stateDir);
       const run = { session, identity, host, abort: new AbortController() } as Owner;
       const context = { app, scope: identity, baseUrl: appBase };
-      const bound: BoundCaptureSession = {
-        get valid() {
-          return (
-            !run.abort.signal.aborted && owner === run && options.session() === session && !disposed
-          );
-        },
-        assertValid: () => synchronousCheck(run),
-        fetch: async (url, init) => {
-          if (new URL(url).origin !== origin) throw new Error("Invalid meeting server");
-          const signal = init.signal
-            ? AbortSignal.any([run.abort.signal, init.signal])
-            : run.abort.signal;
-          await validate(run, signal);
-          const response = await session.fetch(url, { ...init, signal });
-          await validate(run, signal);
-          return response;
-        },
-      };
+      const bound = bind(run);
       const sources = options.captureSources?.() ?? { systemAudio: true };
       run.recording = new MeetingChunkRecording(
         createMeetingCaptureRouter(host, options.stateDir, sources),
@@ -472,12 +491,51 @@ export function createMeetingFlow(options: {
       throw error;
     }
   };
+  const recover = async (expectedIdentity: string) => {
+    if (disposed || starting || owner || recovery) return;
+    try {
+      const session = options.session();
+      const identity = await sessionIdentity(session, origin);
+      if (
+        identity !== expectedIdentity ||
+        disposed ||
+        starting ||
+        owner ||
+        recovery ||
+        options.session() !== session
+      )
+        return;
+      const run = { session, identity, abort: new AbortController() } as Recovery;
+      const context = { app, scope: identity, baseUrl: appBase };
+      const bound = bind(run);
+      run.recording = new MeetingChunkRecording(
+        {
+          call: async () => {
+            throw new Error("Meeting capture is not running");
+          },
+        },
+        () => (recovery === run && !run.abort.signal.aborted ? context : null),
+        bound.fetch,
+        options.stateDir,
+        logRecovery,
+        undefined,
+        async () => bound,
+        undefined,
+        log,
+      );
+      recovery = run;
+      await run.recording.recover();
+    } catch (error) {
+      logRecovery(error);
+    }
+  };
   return {
     start: (noteId?: string) => begin(noteId, false),
     startNew: (title = "", expectedIdentity?: string) =>
       begin(undefined, true, title, false, expectedIdentity),
     startForNote: (id: string, expectedIdentity?: string, startupCurrent?: () => boolean) =>
       begin(id, false, "", true, expectedIdentity, startupCurrent),
+    recover,
     stop,
     cancel,
     async dispose() {
@@ -502,6 +560,7 @@ export function createMeetingFlow(options: {
       }
       disposed = true;
       epoch++;
+      await stopRecovery();
       options.onState("disabled");
     },
   };
