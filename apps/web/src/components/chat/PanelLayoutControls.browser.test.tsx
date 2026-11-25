@@ -32,24 +32,33 @@ it("renders no right-panel control for the chat pane beside an open app", async 
   expect(screen.container.querySelector('[aria-label*="right panel" i]')).toBeNull();
 });
 
-// The chat column beside an open app has its own New chat at the top right.
-it("offers New chat as the top-right control of the chat pane beside an open app", async () => {
+it("offers only New chat and Close in the app's chat sidebar", async () => {
   let started = 0;
+  let closed = 0;
   await using screen = await render(
     <PanelLayoutControls
       {...props()}
+      showThreadPanelControl={false}
+      showTerminalControl={false}
       showRightPanelControl={false}
       onNewChatBesideApp={() => {
         started += 1;
       }}
+      onCloseChatBesideApp={() => {
+        closed += 1;
+      }}
     />,
   );
   const controls = screen.container.querySelector("[data-panel-layout-controls]")!;
-  const newChat = controls.querySelector<HTMLButtonElement>('button[aria-label="New chat"]');
-  expect(newChat).not.toBeNull();
-  expect(controls.lastElementChild?.contains(newChat)).toBe(true);
-  newChat!.click();
+  const buttons = [...controls.querySelectorAll("button")];
+  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "New chat",
+    "Close chat sidebar",
+  ]);
+  buttons[0]!.click();
+  buttons[1]!.click();
   expect(started).toBe(1);
+  expect(closed).toBe(1);
 });
 
 it("offers no beside-app New chat in plain chat", async () => {
