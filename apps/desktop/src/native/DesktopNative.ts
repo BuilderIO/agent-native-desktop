@@ -14,7 +14,12 @@ import type {
   DesktopVoiceSetupResult,
 } from "@t3tools/contracts";
 type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner>["open"]>>["host"];
-import { createNativeAppRoutes, navigateAppGuest } from "./NativeAppRoutes.ts";
+import {
+  createNativeAppRoutes,
+  navigateAppGuest,
+  observeNativeAppContents,
+  readVisibleAppGuestIds,
+} from "./NativeAppRoutes.ts";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
 import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
@@ -84,7 +89,8 @@ import {
   meetingProviderIcon,
   meetingSettingsAdapter,
   meetingTimelineLine,
-  meetingAppJoinLink,
+  meetingAppEndpoint,
+  openMeetingJoinLink,
   meetingAppInstalled,
   readMeetingIdentity,
   type MeetingMenuState,
@@ -522,6 +528,81 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       .filter((id): id is string => !!id);
     if (matches.length !== 1) throw new Error("Open one meeting note before recording");
     return matches[0]!;
+  };
+  const readNoteEvent = async (
+    id: string,
+    session: Pick<Electron.Session, "fetch">,
+    identity: string,
+  ) => {
+    const epoch = bindingEpoch;
+    const current = () =>
+      !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === session;
+    if (!current()) return;
+    try {
+      const signal = AbortSignal.timeout(2000);
+      const url = meetingAppEndpoint(meetingOrigin, "/_agent-native/actions/get-meeting-note");
+      url.searchParams.set("id", id);
+      const response = await session.fetch(url.href, {
+        credentials: "include",
+        redirect: "error",
+        cache: "no-store",
+        signal,
+      });
+      if (!current() || !response.ok) return;
+      const data = (await response.json()) as {
+        note?: { id?: unknown; calendarContext?: unknown };
+      } | null;
+      const note = data?.note;
+      if (note?.id !== id || typeof note.calendarContext !== "string") return;
+      const eventId = (JSON.parse(note.calendarContext) as { eventId?: unknown } | null)?.eventId;
+      if (
+        typeof eventId === "string" &&
+        eventId &&
+        current() &&
+        (await readMeetingIdentity(session, meetingOrigin, signal)) === identity &&
+        current()
+      )
+        return eventId;
+    } catch {
+      return undefined;
+    }
+  };
+  const viewedNote = async (session: Pick<Electron.Session, "fetch">) => {
+    const main = mainWindow();
+    const epoch = bindingEpoch;
+    const visible = () =>
+      !disposed &&
+      epoch === bindingEpoch &&
+      background.get(meetingOrigin) === session &&
+      main &&
+      !main.isDestroyed() &&
+      mainWindow() === main &&
+      main.isVisible() &&
+      !main.isMinimized();
+    if (!main || !visible()) return;
+    const guestIds = await readVisibleAppGuestIds(main.webContents);
+    if (!visible() || !Array.isArray(guestIds)) return;
+    for (const id of guestIds) {
+      if (!Number.isSafeInteger(id)) continue;
+      const contents = Electron.webContents.fromId(id);
+      if (
+        !contents ||
+        contents.isDestroyed() ||
+        contents.getType() !== "webview" ||
+        contents.hostWebContents !== main.webContents ||
+        !routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session) ||
+        routes.session(contents.session, meetingOrigin) !== session
+      )
+        continue;
+      const noteId = meetingNoteId(contents.getURL());
+      if (noteId) {
+        try {
+          return { contents, noteId: decodeURIComponent(noteId) };
+        } catch {
+          continue;
+        }
+      }
+    }
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
   const trayIcon = path.join(resources, "meetingsTemplate.png");
@@ -966,6 +1047,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const publishMeetingFocus = () => {
     try {
       meeting?.setAppFocused(meetingWindowFocused);
+      if (meetingWindowFocused) void meeting?.recheckViewedReminder().catch(report);
     } catch (failure) {
       logMeeting(
         `main window focus -> meetings failed: ${failure instanceof Error ? failure.message : "unknown"}`,
@@ -1164,6 +1246,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (!menuSession) throw new Error("Meeting menu unavailable");
       return menuSession.noteForEvent(eventId);
     },
+    calendarEventForNote: readNoteEvent,
+    async viewedCalendarEvent(session, identity) {
+      const viewed = await viewedNote(session);
+      if (!viewed) return;
+      const eventId = await readNoteEvent(viewed.noteId, session, identity);
+      if (!eventId) return;
+      const current = await viewedNote(session);
+      if (current?.contents === viewed.contents && current.noteId === viewed.noteId) return eventId;
+    },
     // Notice times read the way the rest of the app reads them (app locale, not the process locale).
     locale: () => {
       try {
@@ -1193,35 +1284,40 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         return false;
       }
     },
-    openJoinUrl: async (url) => {
-      let host = "unparseable link";
+    openJoinUrl: async (url, validate, canLaunch) => {
+      let target: URL;
       try {
-        const target = new URL(url);
-        if (target.protocol !== "https:" || target.username || target.password) {
-          logMeeting("notice: refusing to open a meeting link that is not https");
-          return;
-        }
-        host = target.host;
-        // Hand the call to the client the person already has, the way the reference does, so the browser is
-        // not asked to open a second copy of it first. Without the client installed the plain address is all
-        // there is, which is also the reference's fallback.
-        const client = meetingAppJoinLink(target.href);
-        const href =
-          client && (await meetingAppInstalled().catch(() => false)) ? client : target.href;
-        if (href !== target.href)
-          logMeeting(`notice: handing the meeting to the installed client (${host})`);
-        await Electron.shell.openExternal(href).then(
-          () => logMeeting(`notice: opened the meeting link (${host})`),
-          (failure) =>
-            logMeeting(
-              `notice: opening the meeting link failed (${host}): ${
-                failure instanceof Error ? failure.message : "unknown"
-              }`,
-            ),
-        );
+        target = new URL(url);
       } catch {
         logMeeting("notice: refusing to open a meeting link that does not parse");
+        return;
       }
+      if (target.protocol !== "https:" || target.username || target.password) {
+        logMeeting("notice: refusing to open a meeting link that is not https");
+        return;
+      }
+      const host = target.host;
+      // Hand the call to the client the person already has, the way the reference does, so the browser is
+      // not asked to open a second copy of it first. Without the client installed the plain address is all
+      // there is, which is also the reference's fallback.
+      await openMeetingJoinLink(target, {
+        installed: meetingAppInstalled,
+        authorize: validate,
+        canLaunch,
+        open: (href) => {
+          if (href !== target.href)
+            logMeeting(`notice: handing the meeting to the installed client (${host})`);
+          return Electron.shell.openExternal(href).then(
+            () => logMeeting(`notice: opened the meeting link (${host})`),
+            (failure) =>
+              logMeeting(
+                `notice: opening the meeting link failed (${host}): ${
+                  failure instanceof Error ? failure.message : "unknown"
+                }`,
+              ),
+          );
+        },
+      });
     },
     electron: nativeElectron as unknown as Parameters<
       typeof bootMeetingDesktopElectron
@@ -1289,7 +1385,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       openApp("meeting-notes", target, choice);
     },
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
-    openSettings: () => openShell("native-settings"),
+    openSettings: () => void meetingHost?.showSettings().catch(report),
     onError: report,
     onState(value) {
       if (value === "ready" && meetingState === "Meeting stopping" && meetingRecordingNoteId)
@@ -1440,6 +1536,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       },
       openCalendars: () => openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
     }),
+    notificationSettings: {
+      read: (current) =>
+        meeting?.readNotificationPreferences(current) ?? Promise.resolve({ status: "unavailable" }),
+      update: (input, current) =>
+        meeting?.updateNotificationPreferences(input, current) ??
+        Promise.resolve({ status: "unavailable" }),
+    },
     onRevoked: () => {
       meetingPermissionHelper.close();
       void meeting?.revoke().catch(report);
@@ -2149,6 +2252,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const restoreFor = (contents: Electron.WebContents) => {
     meetingHost?.refreshOwner();
     const main = mainWindow();
+    if (!disposed && main && !main.isDestroyed() && contents === main.webContents) {
+      void meeting?.recheckViewedReminder().catch(report);
+      return;
+    }
     if (
       disposed ||
       !main ||
@@ -2168,6 +2275,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       return;
     }
     if (!routes.ownsGuest(contents.getURL(), origin, contents.session)) return;
+    if (origin === meetingOrigin) void meeting?.recheckViewedReminder().catch(report);
     const pending = pendingPaths.get(origin);
     if (pending) {
       pendingPaths.delete(origin);
@@ -2204,15 +2312,28 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         });
     }
   };
-  const restoredListeners = new Map<Electron.WebContents, () => void>();
-  const created = (_event: Electron.Event, contents: Electron.WebContents) => {
-    if (restoredListeners.has(contents)) return;
-    const listener = () => restoreFor(contents);
-    restoredListeners.set(contents, listener);
-    contents.on("did-finish-load", listener);
-    contents.on("did-navigate-in-page", listener);
-    contents.on("destroyed", listener);
-  };
+  const appContents = observeNativeAppContents<Electron.WebContents>({
+    changed: restoreFor,
+    watchesFocus(contents) {
+      const main = mainWindow();
+      return !!(
+        !disposed &&
+        main &&
+        !main.isDestroyed() &&
+        !contents.isDestroyed() &&
+        (contents === main.webContents ||
+          (contents.getType() === "webview" &&
+            contents.hostWebContents === main.webContents &&
+            routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session)))
+      );
+    },
+    focused: () => {
+      meetingHost?.refreshOwner();
+      void meeting?.recheckViewedReminder().catch(report);
+    },
+  });
+  const created = (_event: Electron.Event, contents: Electron.WebContents) =>
+    appContents.track(contents);
   Electron.app.on("web-contents-created", created);
   for (const contents of Electron.webContents.getAllWebContents())
     created({} as Electron.Event, contents);
@@ -2233,12 +2354,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     meetingMenu.visible = false;
     meetingPermissionHelper.close();
     Electron.app.removeListener("web-contents-created", created);
-    for (const [contents, listener] of restoredListeners) {
-      contents.removeListener("did-finish-load", listener);
-      contents.removeListener("did-navigate-in-page", listener);
-      contents.removeListener("destroyed", listener);
-    }
-    restoredListeners.clear();
+    appContents.dispose();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
     for (const dispose of gatewayOriginDisposers.splice(0)) dispose();
     releaseQuitConfirmation();

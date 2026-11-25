@@ -8,6 +8,7 @@ import {
   type PermissionStatuses,
   type MeetingSetupState,
   type MeetingPreferences,
+  type NotificationSettings,
 } from "@agent-native/native/meeting-desktop-electron";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
@@ -37,6 +38,7 @@ export function createMeetingDesktopHost(options: {
     update(input: MeetingPreferences, isCurrent: () => boolean): Promise<MeetingPreferences>;
     openCalendars(isCurrent: () => boolean): void | Promise<void>;
   };
+  notificationSettings?: NotificationSettings;
   capturePermissions(): Omit<PermissionStatuses, "calendar">;
   /**
    * True while a meeting recording is running. A permission flap during a recording must not tear the
@@ -79,6 +81,11 @@ export function createMeetingDesktopHost(options: {
   function bind(owner: Owner) {
     const expected = generation;
     const current = () => expected === generation && sameOwner(owner);
+    const adapter = options.notificationSettings;
+    const notificationSettings: NotificationSettings | undefined = adapter && {
+      read: (live = current) => adapter.read(() => current() && live()),
+      update: (input, live) => adapter.update(input, () => current() && live()),
+    };
     let settingsGeneration = 0;
     let stopWatch: (() => void) | undefined;
     let spotlightDeadline: ReturnType<typeof setTimeout> | undefined;
@@ -131,6 +138,7 @@ export function createMeetingDesktopHost(options: {
         if (kind === "permissions") stopSettings();
       },
       actions: {
+        ...(notificationSettings ? { notificationSettings } : {}),
         async openPermissionSettings(kind) {
           if (!current()) return;
           stopSettings();
@@ -244,8 +252,14 @@ export function createMeetingDesktopHost(options: {
       showPermissions,
       async showSettings() {
         if (!options.settings) throw new Error("Meeting settings unavailable");
-        const snapshot = await options.settings.read();
-        if (current()) await auxiliary.showSettings(snapshot);
+        const [snapshot, notifications] = await Promise.all([
+          options.settings.read(),
+          notificationSettings?.read(),
+        ]);
+        if (!current()) return;
+        if (notifications && notifications.status !== "ok")
+          throw new Error("Meeting notification preferences unavailable");
+        await auxiliary.showSettings(snapshot, notifications?.snapshot);
       },
       dispose() {
         clearInterval(monitor);

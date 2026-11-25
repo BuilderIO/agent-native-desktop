@@ -1,4 +1,10 @@
 import { parseMeetingPreferences, type MeetingPreferences } from "./preferences.ts";
+import { listNotificationApplications } from "./notification-applications.ts";
+import type {
+  NotificationPreferencesSnapshot,
+  NotificationPreferencesUpdate,
+  NotificationSettings,
+} from "./notification-preferences.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 import {
   configureMeetingPanel,
@@ -85,6 +91,7 @@ export interface AuxiliaryActions {
   connectCalendar?(): void | Promise<void>;
   enableNotifications?(): void | Promise<void>;
   updateMeetingPreferences?(input: MeetingPreferences): Promise<MeetingPreferences>;
+  notificationSettings?: NotificationSettings;
   openNotes?(): void | Promise<void>;
   requestNotes?(contextId?: string): NotesRequestResult | Promise<NotesRequestResult>;
   snoozePresence?(hours: number): void | Promise<void>;
@@ -104,7 +111,10 @@ export interface MeetingAuxiliaryOptions {
 }
 
 export interface MeetingAuxiliary {
-  showSettings(preferences: MeetingPreferences): Promise<void>;
+  showSettings(
+    preferences: MeetingPreferences,
+    notifications?: NotificationPreferencesSnapshot,
+  ): Promise<void>;
   /** Explicit status views remain visible after repair is complete. */
   showPermissions(
     statuses: PermissionStatuses,
@@ -142,7 +152,7 @@ const statusLabels: Record<PermissionStatus, string> = {
 const snoozeHours: readonly number[] = [1, 2, 6, 24];
 const dimensions: Record<AuxiliaryKind, { width: number; height: number }> = {
   permissions: { width: 264, height: 280 },
-  settings: { width: 340, height: 360 },
+  settings: { width: 360, height: 440 },
   presence: { width: 52, height: 52 },
   privacy: { width: 440, height: 300 },
   preview: { width: 360, height: 220 },
@@ -193,6 +203,8 @@ a.icon{display:inline-flex;align-items:center;justify-content:center;width:20px;
 .people{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}.people li{display:flex;align-items:center;gap:8px;min-height:28px;overflow-wrap:anywhere}
 .avatar{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;border-radius:50%;background:var(--fill);color:var(--muted);font-weight:600;font-size:10px}
 .chooser{display:flex;gap:4px;flex-wrap:wrap}.chooser a{min-height:24px;padding:0 8px;font-size:11px}
+.settings .card{overflow-y:auto}.settings-apps{max-height:132px;overflow-y:auto;margin-top:4px}
+.settings summary{cursor:pointer}.settings [role=switch]{flex:none}
 .presence{color-scheme:dark;font-family:'Inter','Inter Variable',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--surface:#282827;--ink:#f5f5f1;--muted:#adada8;--border:#555551;--fill:#3a3a38;--accent:#b4c546;--accent-ink:#282827;--warn:#f2b8b5;--good:#b4c546}
 .presence .card{position:relative;overflow-y:auto;gap:0;padding:14px;border:1px solid #555551;border-radius:24px;background:#282827;box-shadow:0 10px 30px #00000059;color:#f5f5f1}
 .presence.perm .card{border-radius:36px;padding:22px}
@@ -903,6 +915,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
   }
 
   let meetingSettings: MeetingPreferences | undefined;
+  let notificationSettings: NotificationPreferencesSnapshot | undefined;
   let settingsAttempt = 0;
   let settingsBusy = false;
   let settingsFailed = false;
@@ -912,6 +925,66 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     return render("settings", (token) => {
       const base = `aux-action://settings/${token}`;
       const allowed = ["dismiss"];
+      const notifications = notificationSettings;
+      const adapter = options.actions.notificationSettings;
+      const apps = listNotificationApplications();
+      const notificationControls = !notifications
+        ? ""
+        : (
+            [
+              [
+                "scheduled",
+                "Scheduled meetings",
+                snapshot.notificationLeadSeconds === 0
+                  ? "Show notifications when meetings start based on your Calendar"
+                  : `Show notifications ${snapshot.notificationLeadSeconds / 60} ${snapshot.notificationLeadSeconds === 60 ? "minute" : "minutes"} before meetings start based on your Calendar`,
+                notifications.scheduledNotifications,
+              ],
+              [
+                "detected",
+                "Auto-detected meetings",
+                "Show notifications when a call is detected. You can mute specific apps below.",
+                notifications.detectedNotifications,
+              ],
+            ] as const
+          )
+            .map(([id, label, description, checked]) => {
+              if (adapter && !settingsBusy) allowed.push(id);
+              const toggle = allowed.includes(id)
+                ? `<a class="button" role="switch" aria-label="${label}" aria-checked="${checked}" href="${base}/${id}">${checked ? "On" : "Off"}</a>`
+                : `<span role="switch" aria-label="${label}" aria-checked="${checked}" aria-disabled="true">${checked ? "On" : "Off"}</span>`;
+              return `<div class="row"><div><strong>${label}</strong><p class="sub">${description}</p></div>${toggle}</div>`;
+            })
+            .join("");
+      const mutableApps = !!(notifications?.detectedNotifications && adapter && !settingsBusy);
+      if (mutableApps) allowed.push("app");
+      const selected = apps
+        .flatMap(({ id, label }, index) => {
+          if (!notifications?.silencedAppIds.includes(id)) return [];
+          const name = escapeHtml(label);
+          return [
+            mutableApps
+              ? `<a class="button" aria-label="Remove ${name}" href="${base}/app/${index}">${name} ×</a>`
+              : `<span class="badge">${name}</span>`,
+          ];
+        })
+        .join("");
+      const appChoices = mutableApps
+        ? apps
+            .flatMap(({ id, label }, index) =>
+              notifications?.silencedAppIds.includes(id)
+                ? []
+                : [`<a class="row" href="${base}/app/${index}">${escapeHtml(label)}</a>`],
+            )
+            .join("")
+        : "";
+      const appPicker = !notifications
+        ? ""
+        : `<div class="chooser">${selected}</div>${
+            mutableApps
+              ? `<details><summary>Select apps...</summary><div class="list settings-apps">${appChoices || "All apps are muted."}</div></details>`
+              : ""
+          }`;
       const control = (id: string, label: string) => {
         if (!options.actions.updateMeetingPreferences || settingsBusy)
           return `<span>${label}</span>`;
@@ -928,7 +1001,8 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         .join("");
       if (options.actions.connectCalendar && !settingsBusy) allowed.push("calendars");
       const html = page(
-        `<div class="card"><div class="head"><h1 class="title">Meeting settings</h1><a class="icon" href="${base}/dismiss" aria-label="Close">×</a></div><div class="row"><span>Automatic meeting prompts</span>${control("detect", snapshot.autoDetect ? "On" : "Off")}</div><p class="sub">Choose when to be asked. Recording always needs your click.</p><div class="row"><span>Audio sources</span>${control("audio", snapshot.systemAudio ? "Microphone + system" : "Microphone only")}</div><p class="sub">Audio changes apply to the next recording.</p><p class="sub">Notification timing</p><div class="actions" style="margin-top:0">${timing}</div><div class="row"><span>Calendars: ${snapshot.calendarIds === null ? "All available" : snapshot.calendarIds.length === 0 ? "None" : `${snapshot.calendarIds.length} selected`}</span>${allowed.includes("calendars") ? `<a class="button" href="${base}/calendars">Choose calendars</a>` : ""}</div>${settingsBusy ? '<p class="sub" role="status">Saving…</p>' : settingsFailed ? '<p class="error" role="alert">Could not save settings. Try again.</p>' : ""}</div>`,
+        `<div class="card"><div class="head"><h1 class="title">Meeting settings</h1><a class="icon" href="${base}/dismiss" aria-label="Close">×</a></div>${notificationControls}${appPicker}<div class="row"><span>Audio sources</span>${control("audio", snapshot.systemAudio ? "Microphone + system" : "Microphone only")}</div><p class="sub">Audio changes apply to the next recording.</p><p class="sub">Notification timing</p><div class="actions" style="margin-top:0">${timing}</div><div class="row"><span>Calendars: ${snapshot.calendarIds === null ? "All available" : snapshot.calendarIds.length === 0 ? "None" : `${snapshot.calendarIds.length} selected`}</span>${allowed.includes("calendars") ? `<a class="button" href="${base}/calendars">Choose calendars</a>` : ""}</div>${settingsBusy ? '<p class="sub" role="status">Saving…</p>' : settingsFailed ? '<p class="error" role="alert">Could not save settings. Try again.</p>' : ""}</div>`,
+        "settings",
       );
       return {
         html,
@@ -945,32 +1019,70 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
               runAction(() => options.actions.connectCalendar!(), live);
             return;
           }
-          if (!options.actions.updateMeetingPreferences || settingsBusy) return;
-          let next: MeetingPreferences;
-          if (id === "detect") next = { ...snapshot, autoDetect: !snapshot.autoDetect };
-          else if (id === "audio") next = { ...snapshot, systemAudio: !snapshot.systemAudio };
-          else if (id === "timing" && ["0", "60", "300", "600"].includes(arg ?? ""))
+          if (settingsBusy) return;
+          let next: MeetingPreferences | undefined;
+          let patch: NotificationPreferencesUpdate | undefined;
+          if (adapter && notifications) {
+            const expectedRevision = notifications.revision;
+            if (id === "scheduled")
+              patch = {
+                expectedRevision,
+                scheduledNotifications: !notifications.scheduledNotifications,
+              };
+            if (id === "detected")
+              patch = {
+                expectedRevision,
+                detectedNotifications: !notifications.detectedNotifications,
+              };
+            if (id === "app" && mutableApps && arg !== undefined) {
+              const app = apps[Number(arg)];
+              if (app) {
+                const muted = notifications.silencedAppIds;
+                patch = {
+                  expectedRevision,
+                  silencedAppIds: muted.includes(app.id)
+                    ? muted.filter((item) => item !== app.id)
+                    : [...muted, app.id],
+                };
+              }
+            }
+          }
+          const update = options.actions.updateMeetingPreferences;
+          if (update && id === "audio") next = { ...snapshot, systemAudio: !snapshot.systemAudio };
+          if (update && id === "timing" && ["0", "60", "300", "600"].includes(arg ?? ""))
             next = { ...snapshot, notificationLeadSeconds: Number(arg) };
-          else return;
+          if (!next && !patch) return;
           const attempt = ++settingsAttempt;
+          const saving = () => current() && attempt === settingsAttempt;
           settingsBusy = true;
           settingsFailed = false;
           void renderSettings().catch(() => {});
           void Promise.resolve()
-            .then(() => {
-              if (!current() || attempt !== settingsAttempt) return undefined;
-              return options.actions.updateMeetingPreferences!(parseMeetingPreferences(next));
-            })
-            .then((result) => {
-              if (!current() || attempt !== settingsAttempt) return;
-              if (result) meetingSettings = parseMeetingPreferences(result);
-              settingsBusy = false;
-              void renderSettings().catch(() => {});
+            .then(async () => {
+              if (!saving()) return;
+              if (patch && adapter) {
+                let result = await adapter.update(patch, saving);
+                if (result.status === "stale_revision" && saving())
+                  result = await adapter.read(saving);
+                if (!saving()) return;
+                if (result.status === "ok") notificationSettings = result.snapshot;
+                else settingsFailed = result.status !== "authentication_cancelled";
+              } else if (next && update) {
+                const result = await update(parseMeetingPreferences(next));
+                if (saving()) meetingSettings = parseMeetingPreferences(result);
+                if (adapter && saving()) {
+                  const refreshed = await adapter.read(saving);
+                  if (saving() && refreshed.status === "ok")
+                    notificationSettings = refreshed.snapshot;
+                }
+              }
             })
             .catch(() => {
-              if (!current() || attempt !== settingsAttempt) return;
+              if (saving()) settingsFailed = true;
+            })
+            .finally(() => {
+              if (!saving()) return;
               settingsBusy = false;
-              settingsFailed = true;
               void renderSettings().catch(() => {});
             });
         },
@@ -995,11 +1107,12 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
   }
 
   return {
-    showSettings(preferences) {
+    showSettings(preferences, notifications) {
       settingsAttempt++;
       settingsBusy = false;
       settingsFailed = false;
       meetingSettings = parseMeetingPreferences(preferences);
+      notificationSettings = notifications;
       return renderSettings();
     },
     showPermissions(statuses, focusPermission, setup, display = "repair", sources) {

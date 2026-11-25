@@ -44,7 +44,7 @@ export function detectionKeyFor(e: Event): string | undefined {
     ]);
 }
 
-function calendarSignature(meeting: Event): string {
+export function calendarSignature(meeting: Event): string {
   return JSON.stringify([
     meeting.id,
     meeting.scheduled_start ?? meeting.scheduledStart ?? null,

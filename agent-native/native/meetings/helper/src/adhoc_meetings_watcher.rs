@@ -285,6 +285,8 @@ struct CallEvidence {
     call_ended: bool,
     mic_abstained: bool,
     mic_was_authoritative: bool,
+    #[cfg(not(feature = "tauri-host"))]
+    episode_reported: bool,
 }
 
 impl CallEvidence {
@@ -404,6 +406,11 @@ impl CallEvidence {
 
     fn take_mic_abstained(&mut self) -> bool {
         std::mem::take(&mut self.mic_abstained)
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    fn report_episode(&mut self) -> bool {
+        !std::mem::replace(&mut self.episode_reported, true)
     }
 }
 
@@ -605,8 +612,6 @@ impl DetectionEngine {
         mic: Option<bool>,
         frontmost: bool,
     ) -> Option<String> {
-        let now_ts = chrono::Utc::now().timestamp();
-        self.inner.retain_live_cooldowns(now_ts);
         let evidence = self.inner.evidence.entry(platform.to_string()).or_default();
         evidence.observe(now, mic, frontmost);
         let call_state = evidence.classify(now, mic, frontmost);
@@ -617,18 +622,17 @@ impl DetectionEngine {
         if ended {
             self.ended
                 .push(serde_json::json!({"type":"ended", "source":"native", "platform":platform}));
-            self.inner.end_call_session(platform);
         }
         if abstained {
             self.abstained.push(
                 serde_json::json!({"type":"abstained", "source":"native", "platform":platform}),
             );
         }
-        if abstained || (!mic_live && !frontmost && !authoritative) {
-            self.inner.session_notified.remove(platform);
+        if ended || abstained || (!mic_live && !frontmost && !authoritative) {
+            evidence.episode_reported = false;
+            return None;
         }
-        if call_state == CallState::Live && !self.inner.is_suppressed(platform, now_ts) {
-            self.inner.note_prompted(platform, now_ts);
+        if call_state == CallState::Live && evidence.report_episode() {
             return Some(platform.to_string());
         }
         None
@@ -687,16 +691,17 @@ impl DetectionEngine {
                 platform,
                 updates.ended_browser_bundle_ids.get(platform).copied(),
             ));
-            self.inner.end_call_session(platform);
         }
         for platform in updates.abstained_platforms {
             events.push(serde_json::json!({"type":"abstained", "source":"browser", "platform":platform, "browserBundleId":updates.abstained_browser_bundle_ids.get(platform)}));
-            self.inner.session_notified.remove(platform);
         }
-        let now_ts = chrono::Utc::now().timestamp();
         for platform in updates.live_platforms {
-            if !self.inner.is_suppressed(platform, now_ts) {
-                self.inner.note_prompted(platform, now_ts);
+            if self
+                .inner
+                .browser_associations
+                .get_mut(platform)
+                .is_some_and(|association| association.evidence.report_episode())
+            {
                 events.push(detection_event(
                     platform,
                     DetectionEvidence::BrowserProcessOnly,
@@ -2700,7 +2705,10 @@ mod engine_end_tests {
         engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true);
         engine.observe_native(now + Duration::from_secs(5), "call", Some(false), true);
         engine.observe_native(now + Duration::from_secs(6), "call", Some(false), true);
-        assert!(engine.take_ended().is_empty(), "one second of release is a blip");
+        assert!(
+            engine.take_ended().is_empty(),
+            "one second of release is a blip"
+        );
         engine.observe_native(now + Duration::from_secs(7), "call", Some(false), true);
         assert_eq!(
             engine.take_ended(),
@@ -2741,6 +2749,22 @@ mod engine_end_tests {
         engine.observe_native(now + Duration::from_secs(5), "call", None, false);
         engine.observe_native(now + Duration::from_secs(60), "call", None, false);
         assert!(engine.take_ended().is_empty());
+    }
+
+    #[test]
+    fn the_detector_reports_a_new_episode_after_abstaining() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        let mut observe = |offset, mic| {
+            engine.observe_native(now + Duration::from_secs(offset), "zoom", mic, false)
+        };
+        assert!(observe(0, Some(true)).is_none());
+        assert!(observe(4, Some(true)).is_some());
+        assert!(observe(5, Some(true)).is_none());
+        assert!(observe(6, None).is_none());
+        assert!(observe(51, None).is_none());
+        assert!(observe(120, Some(true)).is_some());
+        assert!(observe(124, Some(true)).is_none());
     }
 }
 

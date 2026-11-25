@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Guards the shipped native host's catalog origin configuration.
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import { registerAppSession } from "@agent-native/shell/authPolicy";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -7,7 +8,12 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
-import { createNativeAppRoutes, navigateAppGuest } from "./NativeAppRoutes.ts";
+import {
+  createNativeAppRoutes,
+  navigateAppGuest,
+  observeNativeAppContents,
+  readVisibleAppGuestIds,
+} from "./NativeAppRoutes.ts";
 import type { Session } from "electron";
 
 describe("native workspace routing", () => {
@@ -230,4 +236,81 @@ describe("app guest navigation", () => {
     await navigateAppGuest(contents, href);
     expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(href);
   });
+});
+
+it("bounds a renderer that never answers the visible guest probe", async () => {
+  vi.useFakeTimers();
+  try {
+    const contents = { executeJavaScript: vi.fn(() => new Promise<unknown>(() => {})) };
+    const settled = vi.fn();
+    void readVisibleAppGuestIds(contents).then(settled);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const reply = { executeJavaScript: vi.fn(async () => [7]) };
+    await expect(readVisibleAppGuestIds(reply)).resolves.toEqual([7]);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("rechecks on focus only for the main window and owned meeting guests", () => {
+  const contents = () =>
+    Object.assign(new NodeEvents.EventEmitter(), { isDestroyed: () => false, role: "other" });
+  const main = contents();
+  main.role = "main";
+  const guest = contents();
+  const unrelated = contents();
+  const focused = vi.fn();
+  const observer = observeNativeAppContents({
+    changed: vi.fn(),
+    watchesFocus: (content: typeof main) => content.role === "main" || content.role === "meeting",
+    focused,
+  });
+  try {
+    for (const content of [main, guest, unrelated]) observer.track(content);
+    expect(main.listenerCount("focus")).toBe(1);
+    expect(guest.listenerCount("focus")).toBe(0);
+    expect(unrelated.listenerCount("focus")).toBe(0);
+    main.emit("focus");
+    expect(focused).toHaveBeenCalledTimes(1);
+
+    guest.role = "meeting";
+    guest.emit("did-finish-load");
+    expect(guest.listenerCount("focus")).toBe(1);
+    guest.emit("focus");
+    expect(focused).toHaveBeenCalledTimes(2);
+
+    guest.role = "other";
+    guest.emit("did-navigate-in-page");
+    expect(guest.listenerCount("focus")).toBe(0);
+  } finally {
+    observer.dispose();
+  }
+});
+
+it("releases destroyed guest listeners before the desktop host shuts down", () => {
+  let destroyed = false;
+  const guest = Object.assign(new NodeEvents.EventEmitter(), { isDestroyed: () => destroyed });
+  const remove = vi.spyOn(guest, "removeListener");
+  const changed = vi.fn();
+  const observer = observeNativeAppContents({
+    changed,
+    watchesFocus: (content) => !content.isDestroyed(),
+    focused: vi.fn(),
+  });
+  observer.track(guest);
+  destroyed = true;
+  guest.emit("destroyed");
+  expect(changed).toHaveBeenCalledExactlyOnceWith(guest);
+  expect(guest.listenerCount("focus")).toBe(0);
+  expect(guest.listenerCount("did-finish-load")).toBe(0);
+  expect(guest.listenerCount("did-navigate-in-page")).toBe(0);
+  remove.mockClear();
+  observer.dispose();
+  expect(remove).not.toHaveBeenCalled();
 });

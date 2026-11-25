@@ -1,5 +1,6 @@
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
 import type { Session } from "electron";
+import { Effect, Option } from "effect";
 import type { ShellAppEntry } from "@agent-native/shell/appProfile";
 import type { NativeCookieFetch } from "./NativeCookieFetch.ts";
 
@@ -175,4 +176,74 @@ export async function navigateAppGuest(
   } catch {
     await contents.loadURL(href);
   }
+}
+
+export async function readVisibleAppGuestIds(
+  contents: Pick<Electron.WebContents, "executeJavaScript">,
+): Promise<unknown> {
+  return Effect.runPromise(
+    Effect.promise(async () => {
+      try {
+        return await contents.executeJavaScript(`Array.from(
+          document.querySelectorAll("[data-workspace-app]:not([inert]) webview"),
+          (view) => view.checkVisibility() && !view.closest("[data-workspace-app]").querySelector("[data-workspace-app-settings]")
+            ? view.getWebContentsId() : null,
+        )`);
+      } catch {
+        return undefined;
+      }
+    }).pipe(Effect.timeoutOption("2 seconds"), Effect.map(Option.getOrUndefined)),
+  );
+}
+
+type ObservedContents = Pick<
+  Electron.WebContents,
+  "isDestroyed" | "on" | "once" | "removeListener"
+>;
+
+export function observeNativeAppContents<T extends ObservedContents>(options: {
+  changed(contents: T): void;
+  watchesFocus(contents: T): boolean;
+  focused(): void;
+}) {
+  const listeners = new Map<T, () => void>();
+  return {
+    track(contents: T) {
+      if (listeners.has(contents) || contents.isDestroyed()) return;
+      let watchingFocus = false;
+      const focus = () => {
+        if (options.watchesFocus(contents)) options.focused();
+      };
+      const syncFocus = () => {
+        const watch = options.watchesFocus(contents);
+        if (watch === watchingFocus) return;
+        watchingFocus = watch;
+        if (watch) contents.on("focus", focus);
+        else contents.removeListener("focus", focus);
+      };
+      const changed = () => {
+        syncFocus();
+        options.changed(contents);
+      };
+      const destroyed = () => {
+        remove();
+        options.changed(contents);
+      };
+      const remove = () => {
+        listeners.delete(contents);
+        contents.removeListener("did-finish-load", changed);
+        contents.removeListener("did-navigate-in-page", changed);
+        if (watchingFocus) contents.removeListener("focus", focus);
+        contents.removeListener("destroyed", destroyed);
+      };
+      listeners.set(contents, remove);
+      contents.on("did-finish-load", changed);
+      contents.on("did-navigate-in-page", changed);
+      contents.once("destroyed", destroyed);
+      syncFocus();
+    },
+    dispose() {
+      for (const remove of listeners.values()) remove();
+    },
+  };
 }
