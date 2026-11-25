@@ -758,3 +758,170 @@ NodeTest.test(
     }
   },
 );
+
+async function interruptedJournal(stateDir: string, scope: string, documentId: string) {
+  const id = NodeCrypto.randomUUID();
+  const directory = NodePath.join(
+    stateDir,
+    "capture-recordings",
+    NodeCrypto.createHash("sha256").update("meeting-notes-2").digest("hex"),
+    id,
+  );
+  await NodeFSP.mkdir(NodePath.dirname(directory), { recursive: true });
+  const chunk = { track: "microphone" as const, seq: 0, samples: 16000, uploaded: false };
+  const store = await MeetingChunkStore.create(directory, {
+    version: 1,
+    id,
+    documentId,
+    scope,
+    appId: "meeting-notes-2",
+    baseUrl: origin,
+    finalized: false,
+    systemAudio: false,
+    chunks: [chunk],
+  });
+  await NodeFSP.writeFile(store.file(chunk), Buffer.alloc(44 + 32000));
+  return directory;
+}
+
+const fixtureIdentity = JSON.stringify(["user", "org"]);
+
+NodeTest.test(
+  "an interrupted recording uploads and finishes on recovery without starting capture",
+  async () => {
+    const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-recover-"));
+    const interrupted = await interruptedJournal(stateDir, fixtureIdentity, "crashed-note");
+    const otherAccount = await interruptedJournal(
+      stateDir,
+      JSON.stringify(["someone-else", "org"]),
+      "other-note",
+    );
+    const requests: string[] = [];
+    const session = {
+      async fetch(url: string, init?: RequestInit): Promise<Response> {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        if (pathname === "/api/meeting-recording") {
+          requests.push(`upload:${(init!.body as FormData).get("documentId")}`);
+          return Response.json({ ok: true });
+        }
+        if (pathname === "/_agent-native/actions/finish-meeting-recording") {
+          requests.push(`finish:${JSON.parse(String(init?.body)).documentId}`);
+          return Response.json({ status: "completed" });
+        }
+        throw new Error(`Unexpected request ${pathname}`);
+      },
+    };
+    const states: string[] = [];
+    let hosts = 0;
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: (state) => states.push(state),
+      createHost: () => {
+        hosts++;
+        throw new Error("capture helper spawned");
+      },
+    });
+    try {
+      await flow.recover(JSON.stringify(["previous-owner", "org"]));
+      NodeAssert.deepEqual(requests, [], "another account's launch recovers nothing");
+      await flow.recover(fixtureIdentity);
+      NodeAssert.deepEqual(requests, ["upload:crashed-note", "finish:crashed-note"]);
+      await NodeAssert.rejects(NodeFSP.stat(interrupted), { code: "ENOENT" });
+      NodeAssert.ok(await NodeFSP.stat(NodePath.join(otherAccount, "manifest.json")));
+      NodeAssert.equal(hosts, 0);
+      NodeAssert.deepEqual(states, []);
+    } finally {
+      await flow.dispose();
+      await NodeFSP.rm(stateDir, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "a start during launch recovery stops it and recovers the journal once before capturing",
+  async () => {
+    const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-recover-"));
+    await interruptedJournal(stateDir, fixtureIdentity, "crashed-note");
+    const events: string[] = [];
+    let uploading = 0;
+    let overlapped = false;
+    const firstUpload = Promise.withResolvers<void>();
+    const overlap = Promise.withResolvers<void>();
+    const session = {
+      async fetch(url: string, init?: RequestInit): Promise<Response> {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        if (pathname === "/_agent-native/actions/get-meeting-note")
+          return Response.json({ note: { id: "note-1" } });
+        if (pathname === "/api/meeting-recording") {
+          if (uploading > 0) {
+            overlapped = true;
+            overlap.resolve();
+          }
+          uploading++;
+          try {
+            if (events.push("upload") === 1) {
+              firstUpload.resolve();
+              await Promise.race([
+                overlap.promise,
+                new Promise((_, reject) =>
+                  init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), {
+                    once: true,
+                  }),
+                ),
+              ]);
+            }
+            return Response.json({ ok: true });
+          } finally {
+            uploading--;
+          }
+        }
+        if (pathname === "/_agent-native/actions/finish-meeting-recording") {
+          events.push(`finish:${JSON.parse(String(init?.body)).documentId}`);
+          return Response.json({ status: "completed" });
+        }
+        throw new Error(`Unexpected request ${pathname}`);
+      },
+    };
+    const helper = {
+      async request(method: string) {
+        events.push(method);
+        return { status: "ok" };
+      },
+      async stop() {},
+      async terminateSession() {},
+    } as unknown as CaptureHelperHost;
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState() {},
+      createHost: () => helper,
+    });
+    try {
+      const recovering = flow.recover(fixtureIdentity);
+      await firstUpload.promise;
+      await flow.startForNote("note-1", fixtureIdentity);
+      await recovering;
+      NodeAssert.deepEqual(events, [
+        "upload",
+        "upload",
+        "finish:crashed-note",
+        "capture.audio.start",
+      ]);
+      NodeAssert.equal(overlapped, false);
+    } finally {
+      await flow.dispose();
+      await NodeFSP.rm(stateDir, { recursive: true, force: true });
+    }
+  },
+);

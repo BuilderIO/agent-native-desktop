@@ -159,7 +159,7 @@ export interface MeetingSurfacesOptions {
    * Whether the client the join link points at is already in a call. A press must not reopen a meeting
    * the person is already in: the note starts, the client is left alone. Absent means never ask.
    */
-  meetingClientInCall?(): Promise<boolean>;
+  meetingClientInCall?(joinUrl: string): Promise<boolean>;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -727,7 +727,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         void (async () => {
-          const already = await inCall().catch(() => false);
+          const already = await inCall(joinUrl).catch(() => false);
           if (already) {
             options.log?.(
               `notice: ${joinHost(joinUrl)} is already in a call; starting the note without reopening it`,

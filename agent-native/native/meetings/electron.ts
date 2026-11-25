@@ -86,7 +86,7 @@ export function bootMeetingDesktopElectron(
     /** Opens the meeting link a notice offers to join. */
     openJoinUrl?(url: string): void | Promise<void>;
     /** Whether the client the join link points at is already in a call (see MeetingSurfacesOptions). */
-    meetingClientInCall?(): Promise<boolean>;
+    meetingClientInCall?(joinUrl: string): Promise<boolean>;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {
@@ -121,7 +121,7 @@ export function bootMeetingDesktopElectron(
       clearAuxiliary();
       options.onRevoked?.();
     },
-    createSurfaces({ actions, isOwnerCurrent }) {
+    createSurfaces({ actions, isOwnerCurrent, callDetectedFor }) {
       const widgetDisplay = meetingWidgetDisplay(electron.screen);
       const feed = options.trayFeed;
       const tray = feed
@@ -144,9 +144,8 @@ export function bootMeetingDesktopElectron(
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         ...(options.log === undefined ? {} : { log: options.log }),
         ...(options.openJoinUrl === undefined ? {} : { openJoinUrl: options.openJoinUrl }),
-        ...(options.meetingClientInCall === undefined
-          ? {}
-          : { meetingClientInCall: options.meetingClientInCall }),
+        meetingClientInCall: async (joinUrl) =>
+          callDetectedFor(joinUrl) || ((await options.meetingClientInCall?.(joinUrl)) ?? false),
         createWindow: (config) =>
           options.createFloatingWindow?.(config) ?? new electron.BrowserWindow(config),
         tray,

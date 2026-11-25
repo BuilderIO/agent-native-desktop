@@ -44,8 +44,8 @@ import {
 import { type MeetingSurfaces, type MeetingSurfacesOptions, type MeetingItem } from "./surfaces.ts";
 
 type FlowOptions = Parameters<typeof createMeetingFlow>[0];
-type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote"> &
-  Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote">>;
+type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover"> &
+  Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover">>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
 export type DesktopMeetingOptions = Omit<
   FlowOptions,
@@ -56,7 +56,9 @@ export type DesktopMeetingOptions = Omit<
   createDetectionHelper?: DetectionOptions["createHelper"];
   /** The Electron adapter supplies windows and a dedicated tray. */
   createSurfaces(
-    options: Pick<MeetingSurfacesOptions, "actions" | "isOwnerCurrent">,
+    options: Pick<MeetingSurfacesOptions, "actions" | "isOwnerCurrent"> & {
+      callDetectedFor(joinUrl: string): boolean;
+    },
   ): MeetingSurfaces;
   createFlow?: (options: FlowOptions) => Flow;
   /** One line per lifecycle decision, so a vanished widget always says why. */
@@ -1278,6 +1280,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         assertCurrent(run);
         surfaces = options.createSurfaces({
           isOwnerCurrent: () => current(run),
+          callDetectedFor: (joinUrl) => {
+            const platform = joinPlatform(joinUrl);
+            return (
+              platform !== undefined &&
+              [...activeCalls].some((key) => platformFromKey(key) === platform)
+            );
+          },
           actions: {
             newNote: safe(() => newNote(run)),
             startRecording: safe(async () => {
@@ -1375,6 +1384,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         else mark("detection.disabled", { reason: "notices-off" });
         await authorize(run);
         assertCurrent(run);
+        void flow.recover?.(run.identity);
         await draw();
         if (options.calendarPolling !== false) {
           calendarAbort = new AbortController();

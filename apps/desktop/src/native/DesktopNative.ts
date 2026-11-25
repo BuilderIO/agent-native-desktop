@@ -1151,11 +1151,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         return undefined;
       }
     },
-    // Pressing the join control opens the meeting link, then starts the note. On macOS the call host
-    // (CptHost) exists only while the client is in a meeting, so its presence says the person is already
-    // in the call and the link must not be reopened. Anything else answers "no".
-    meetingClientInCall: async () => {
+    // Pressing the join control opens the meeting link, then starts the note. On macOS Zoom's call host
+    // (CptHost) exists only while Zoom is in a meeting, so for a Zoom link its presence says the person is
+    // already in the call and the link must not be reopened. Anything else answers "no".
+    meetingClientInCall: async (joinUrl) => {
       if (environment.platform !== "darwin") return false;
+      try {
+        const host = new URL(joinUrl).hostname;
+        if (host !== "zoom.us" && !host.endsWith(".zoom.us")) return false;
+      } catch {
+        return false;
+      }
       try {
         const { execFile } = await import("node:child_process");
         await new Promise<void>((resolve, reject) =>
