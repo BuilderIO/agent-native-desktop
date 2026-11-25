@@ -23,7 +23,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { closeWorkspaceGuests, hasWorkspaceGuests } from "../window/WorkspaceAppClose.ts";
-import { confirmQuit } from "./QuitConfirmation.ts";
+import { confirmQuit, holdQuit } from "./QuitConfirmation.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -107,9 +107,10 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 );
 
 interface QuitState {
-  phase: "running" | "checking" | "waiting" | "allowed";
+  phase: "running" | "checking" | "holding" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
   confirmed: boolean;
+  held: boolean;
 }
 
 // Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
@@ -143,6 +144,12 @@ const exitIfShutdownStalled = Effect.fn("desktop.lifecycle.exitIfShutdownStalled
   yield* electronApp.exit(0);
 });
 
+// The hold hid every window, so the page that vetoed the quit is shown to explain why.
+const revealAfterVetoedQuit = Effect.gen(function* () {
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
+  yield* desktopWindow.activate;
+}).pipe(Effect.withSpan("desktop.lifecycle.revealAfterVetoedQuit"));
+
 function handleBeforeQuit(
   event: Electron.Event,
   runEffect: <A, E>(
@@ -167,6 +174,7 @@ function handleBeforeQuit(
     void runEffect(exitIfShutdownStalled(quit, "before-quit"));
     return;
   }
+  if (quit.phase === "holding") quit.phase = "running";
   const asking = quit.confirmed ? null : confirmQuit();
   if (asking) {
     quit.phase = "checking";
@@ -183,6 +191,20 @@ function handleBeforeQuit(
       });
     return;
   }
+  // Before closing guests: a held note page may be one of them.
+  const holding = quit.held ? null : holdQuit();
+  if (holding) {
+    quit.phase = "holding";
+    quit.held = true;
+    void holding
+      .catch(() => undefined)
+      .then(() => {
+        if (quit.phase !== "holding") return;
+        quit.phase = "running";
+        handleBeforeQuit(event, runEffect, quit);
+      });
+    return;
+  }
   if (hasWorkspaceGuests()) {
     quit.phase = "checking";
     void closeWorkspaceGuests()
@@ -190,6 +212,7 @@ function handleBeforeQuit(
         if (quit.phase !== "checking") return;
         quit.phase = "running";
         if (closed) handleBeforeQuit(event, runEffect, quit);
+        else if (quit.held) void runEffect(revealAfterVetoedQuit);
       })
       .catch(() => {
         if (quit.phase === "checking") quit.phase = "running";
@@ -233,6 +256,7 @@ function quitFromSignal(
     void runEffect(exitIfShutdownStalled(quit, signal));
     return;
   }
+  if (quit.phase === "holding") quit.phase = "running";
   void runEffect(
     Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ signal });
@@ -290,7 +314,12 @@ export const make = DesktopLifecycle.of({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
-    const quit: QuitState = { phase: "running", waitingSinceNanos: 0n, confirmed: false };
+    const quit: QuitState = {
+      phase: "running",
+      waitingSinceNanos: 0n,
+      confirmed: false,
+      held: false,
+    };
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -322,7 +351,7 @@ export const make = DesktopLifecycle.of({
       void runEffect(
         Effect.gen(function* () {
           const state = yield* DesktopState.DesktopState;
-          if (yield* Ref.get(state.quitting)) return;
+          if (quit.phase === "holding" || (yield* Ref.get(state.quitting))) return;
           yield* desktopWindow.activate;
         }).pipe(Effect.withSpan("desktop.lifecycle.activate")),
       );

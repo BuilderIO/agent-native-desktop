@@ -3,6 +3,11 @@
 const POLL_MS = 10_000;
 const START_MS = 3 * 60_000;
 const MAX_MS = 15 * 60_000;
+const QUIT_POLL_MS = 2_000;
+const QUIT_START_MS = 20_000;
+const QUIT_MAX_MS = 120_000;
+
+type QuitNotes = { outcome: "ready" | "failed" | "none" | "timeout"; ms: number };
 
 type Page = { close(): void; timer?: ReturnType<typeof setTimeout> };
 
@@ -17,6 +22,7 @@ export function createBackgroundNotePages(options: {
   onError(error: unknown): void;
 }) {
   const pages = new Map<string, Page>();
+  let disposed = false;
   const close = (id: string, page: Page) => {
     clearTimeout(page.timer);
     if (pages.get(id) === page) pages.delete(id);
@@ -55,7 +61,27 @@ export function createBackgroundNotePages(options: {
       pages.set(id, page);
       poll(id, page, Date.now());
     },
+    settled(id: string): Promise<QuitNotes> {
+      const startedAt = Date.now();
+      return new Promise((resolve) => {
+        const check = async () => {
+          let status: string | undefined;
+          try {
+            status = await options.panelStatus(id);
+          } catch (error) {
+            options.onError(error);
+          }
+          const ms = Date.now() - startedAt;
+          if (status === "ready" || status === "failed") resolve({ outcome: status, ms });
+          else if (status === undefined && ms >= QUIT_START_MS) resolve({ outcome: "none", ms });
+          else if (ms >= QUIT_MAX_MS) resolve({ outcome: "timeout", ms });
+          else if (!disposed) setTimeout(check, QUIT_POLL_MS);
+        };
+        void check();
+      });
+    },
     dispose() {
+      disposed = true;
       for (const [id, page] of pages) close(id, page);
     },
   };

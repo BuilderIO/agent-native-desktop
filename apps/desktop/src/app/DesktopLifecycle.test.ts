@@ -115,6 +115,32 @@ function layerDesktopWindow(
   });
 }
 
+function layerQuit(
+  listeners: Map<string, (...args: readonly unknown[]) => void>,
+  input: { readonly destroyAll: Effect.Effect<void>; readonly activate?: Effect.Effect<void> },
+) {
+  return DesktopLifecycle.layer.pipe(
+    Layer.provideMerge(layerElectronApp(listeners)),
+    Layer.provideMerge(layerElectronTheme),
+    Layer.provideMerge(layerElectronWindow(input.destroyAll)),
+    Layer.provideMerge(layerDesktopWindow(input.activate ? { activate: input.activate } : {})),
+    Layer.provideMerge(
+      Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "darwin",
+        isDevelopment: false,
+      } as DesktopEnvironment.DesktopEnvironment["Service"]),
+    ),
+    Layer.provideMerge(DesktopShutdown.layer),
+    Layer.provideMerge(DesktopState.layer),
+  );
+}
+
+const useQuitOwner = (owner: Parameters<typeof setQuitConfirmation>[0]) =>
+  Effect.acquireRelease(
+    Effect.sync(() => setQuitConfirmation(owner)),
+    (release) => Effect.sync(release),
+  );
+
 describe("DesktopLifecycle", () => {
   it.effect("keeps the backend and editor alive when an app vetoes normal quit", () =>
     Effect.gen(function* () {
@@ -208,9 +234,12 @@ describe("DesktopLifecycle", () => {
         Effect.gen(function* () {
           yield* Effect.acquireRelease(
             Effect.sync(() =>
-              setQuitConfirmation(() => {
-                asked++;
-                return Promise.resolve(answers.shift()!);
+              setQuitConfirmation({
+                confirm: () => {
+                  asked++;
+                  return Promise.resolve(answers.shift()!);
+                },
+                hold: () => null,
               }),
             ),
             (release) => Effect.sync(release),
@@ -483,6 +512,153 @@ describe("DesktopLifecycle", () => {
           appListeners.get("activate")?.();
 
           assert.equal(activationCount, 0);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("holds a confirmed quit until the owner's work settles, then quits", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      let markHeld!: () => void;
+      const held = new Promise<void>((resolve) => {
+        markHeld = resolve;
+      });
+      const destroyed = yield* Deferred.make<void>();
+      let settle!: () => void;
+      let activations = 0;
+      const layer = layerQuit(listeners, {
+        destroyAll: Deferred.succeed(destroyed, undefined).pipe(Effect.asVoid),
+        activate: Effect.sync(() => {
+          activations += 1;
+        }),
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* useQuitOwner({
+            confirm: () => Promise.resolve(true),
+            hold: () => {
+              markHeld();
+              return new Promise<void>((resolve) => {
+                settle = resolve;
+              });
+            },
+          });
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          const state = yield* DesktopState.DesktopState;
+
+          listeners.get("before-quit")?.({ preventDefault: () => undefined });
+          yield* Effect.promise(() => held);
+          listeners.get("activate")?.();
+          assert.isFalse(yield* Deferred.isDone(destroyed));
+          assert.isFalse(yield* Ref.get(state.quitting));
+          assert.equal(activations, 0);
+
+          settle();
+          yield* Deferred.await(destroyed);
+          assert.isTrue(yield* Ref.get(state.quitting));
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("quits at once on a second quit request during the hold", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      let markHeld!: () => void;
+      const held = new Promise<void>((resolve) => {
+        markHeld = resolve;
+      });
+      const destroyed = yield* Deferred.make<void>();
+      let holds = 0;
+      const layer = layerQuit(listeners, {
+        destroyAll: Deferred.succeed(destroyed, undefined).pipe(Effect.asVoid),
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* useQuitOwner({
+            confirm: () => Promise.resolve(true),
+            hold: () => {
+              holds += 1;
+              markHeld();
+              return new Promise<void>(() => undefined);
+            },
+          });
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          const quit = () => listeners.get("before-quit")?.({ preventDefault: () => undefined });
+
+          quit();
+          yield* Effect.promise(() => held);
+          quit();
+          yield* Deferred.await(destroyed);
+          assert.equal(holds, 1);
+          assert.isTrue(yield* Ref.get((yield* DesktopState.DesktopState).quitting));
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("quits without holding when nothing was recording", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const destroyed = yield* Deferred.make<void>();
+      let holds = 0;
+      const layer = layerQuit(listeners, {
+        destroyAll: Deferred.succeed(destroyed, undefined).pipe(Effect.asVoid),
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* useQuitOwner({
+            confirm: () => null,
+            hold: () => {
+              holds += 1;
+              return null;
+            },
+          });
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+
+          listeners.get("before-quit")?.({ preventDefault: () => undefined });
+          yield* Deferred.await(destroyed);
+          assert.equal(holds, 1);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("shows the window again when an app vetoes a quit after the hold", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const revealed = yield* Deferred.make<void>();
+      const owner = {
+        isDestroyed: () => false,
+        webContents: { executeJavaScript: async () => undefined },
+      };
+      const guest = Object.assign(new NodeEvents.EventEmitter(), {
+        id: 73,
+        hostWebContents: owner.webContents,
+        isDestroyed: () => false,
+        close: () => guest.emit("will-prevent-unload", { preventDefault: () => undefined }),
+      });
+      registerWorkspaceGuest(
+        guest as unknown as Electron.WebContents,
+        owner as unknown as Electron.BrowserWindow,
+      );
+      const layer = layerQuit(listeners, {
+        destroyAll: Effect.void,
+        activate: Deferred.succeed(revealed, undefined).pipe(Effect.asVoid),
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.addFinalizer(() => Effect.sync(() => guest.emit("destroyed")));
+          yield* useQuitOwner({
+            confirm: () => Promise.resolve(true),
+            hold: () => Promise.resolve(),
+          });
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+
+          listeners.get("before-quit")?.({ preventDefault: () => undefined });
+          yield* Deferred.await(revealed);
+          assert.isFalse(yield* Ref.get((yield* DesktopState.DesktopState).quitting));
         }),
       ).pipe(Effect.provide(layer));
     }),
