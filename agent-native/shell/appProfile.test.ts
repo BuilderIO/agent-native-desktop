@@ -277,6 +277,7 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
     "/calendar-2",
     "/content-2",
     "/tasks-2",
+    "/slack-2",
     "/crm-2",
     "/analytics-2",
     "/meeting-notes-2",
@@ -291,31 +292,30 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
     "/forms-2",
     "/product-analytics-2",
     "/scheduling-2",
-    "/slack-2",
   ]);
   for (const entry of entries) {
     expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
     expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
   }
   expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(19);
-  expect(entries[8]?.url).toBe("https://labs.agent-native.com/clips");
-  expect(entries[9]).toMatchObject({
+  expect(entries[4]).toMatchObject({
+    workspaceId: "beta",
+    appId: "team-chat",
+    displayName: "Chat",
+    catalogId: "slack-2",
+    icon: "messages",
+    profileId: "anapp-4-beta-9-team-chat",
+    url: "https://labs.agent-native.com/slack-2",
+  });
+  expect(entries[9]?.url).toBe("https://labs.agent-native.com/clips");
+  expect(entries[10]).toMatchObject({
     workspaceId: "beta",
     appId: "slides",
     catalogId: "decks-2",
     profileId: "anapp-4-beta-6-slides",
     url: "https://labs.agent-native.com/decks-2",
   });
-  expect(entries[10]).toMatchObject({ appId: "design", catalogId: "design", icon: "palette" });
-  expect(entries[18]).toMatchObject({
-    workspaceId: "beta",
-    appId: "team-chat",
-    displayName: "Team Chat",
-    catalogId: "slack-2",
-    icon: "messages",
-    profileId: "anapp-4-beta-9-team-chat",
-    url: "https://labs.agent-native.com/slack-2",
-  });
+  expect(entries[11]).toMatchObject({ appId: "design", catalogId: "design", icon: "palette" });
   expect(checkAppOrigin("https://beta.slides.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
     false,
   );
@@ -338,7 +338,6 @@ describe("Dispatch catalog", () => {
     "forms-2",
     "product-analytics-2",
     "scheduling-2",
-    "slack-2",
   ];
   const regular = [
     "analytics-2",
@@ -351,6 +350,7 @@ describe("Dispatch catalog", () => {
     "content-2",
     "mail-2",
     "meeting-notes-2",
+    "slack-2",
     "social",
     "tasks-2",
   ];

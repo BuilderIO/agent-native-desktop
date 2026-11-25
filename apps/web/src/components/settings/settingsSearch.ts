@@ -585,7 +585,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     desktopOnly: true,
-    searchTerms: ["apps automations crm gtm forms product analytics scheduling team chat"],
+    searchTerms: ["apps automations crm gtm forms product analytics scheduling"],
   },
   {
     id: "simlock-hosts",
