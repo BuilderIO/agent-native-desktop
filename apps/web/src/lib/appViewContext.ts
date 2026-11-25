@@ -13,6 +13,7 @@ import {
 import {
   formatComposerContextHref,
   formatComposerContextReference,
+  replaceComposerContextReferences,
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -52,6 +53,24 @@ export function isDroppedAppView(record: unknown): boolean {
     payload !== null &&
     (payload as Record<string, unknown>).note === DROPPED_APP_VIEW_NOTE
   );
+}
+
+/** The message as the user wrote it: the app beside the chat goes to the agent, not into the bubble. */
+export function withoutLivePaneAppViews(
+  text: string,
+  recordsById: ReadonlyMap<string, unknown>,
+): string {
+  let removed = false;
+  const stripped = replaceComposerContextReferences(text, (occurrence) => {
+    if (
+      occurrence.kind !== APP_VIEW_CONTEXT_KIND ||
+      isDroppedAppView(recordsById.get(occurrence.contextId))
+    )
+      return occurrence.source;
+    removed = true;
+    return "";
+  });
+  return removed ? stripped.trimEnd() : text;
 }
 
 export interface AppViewContext {

@@ -2,6 +2,7 @@ import {
   PanelBottomIcon,
   PanelRightIcon,
   SquareMenuIcon,
+  SquarePenIcon,
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
@@ -12,6 +13,7 @@ import { cn } from "~/lib/utils";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
+import { Button } from "../ui/button";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -37,6 +39,8 @@ export interface PanelLayoutControlsProps {
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
+  /** Beside an open app: start the app's next chat in this column and keep the app open. */
+  onNewChatBesideApp?: (() => void) | undefined;
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
@@ -57,6 +61,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleTerminal,
   onToggleThreadPanel,
   onToggleRightPanel,
+  onNewChatBesideApp,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
   const threadPanelToggle = (
@@ -141,6 +146,25 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
                 : gt("Toggle right panel")
               : (rightPanelUnavailableLabel ?? gt("Right panel is unavailable"))}
           </TooltipPopup>
+        </Tooltip>
+      ) : null}
+      {onNewChatBesideApp ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                className="shrink-0 [-webkit-app-region:no-drag]"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt("New chat")}
+                data-new-chat-beside-app
+                onClick={onNewChatBesideApp}
+              >
+                <SquarePenIcon className="size-4" />
+              </Button>
+            }
+          />
+          <TooltipPopup side="bottom">{gt("New chat")}</TooltipPopup>
         </Tooltip>
       ) : null}
     </div>
