@@ -160,6 +160,7 @@ function fixture(
     },
   };
   let ownerCheck = () => true;
+  let callDetectedFor: ((joinUrl: string) => boolean) | undefined;
   let surfaceActions:
     | Parameters<Parameters<typeof createMeetingDesktop>[0]["createSurfaces"]>[0]["actions"]
     | undefined;
@@ -228,6 +229,7 @@ function fixture(
     },
     createSurfaces: (options) => {
       ownerCheck = options.isOwnerCurrent;
+      callDetectedFor = options.callDetectedFor;
       surfaceActions = options.actions;
       return {
         setAudioLevels: (levels) => {
@@ -295,6 +297,7 @@ function fixture(
   });
   return {
     desktop,
+    callDetectedFor: (joinUrl: string) => callDetectedFor?.(joinUrl),
     emitTranscript: (event: MeetingTranscriptEvent) => flowOptions?.onTranscript?.(event),
     emitAudioLevels: (levels: MeetingAudioLevels) => audioLevels?.(levels),
     emitAudioLevelsCleared: (session: { documentId: string; clientRecordingId: string }) =>
@@ -1530,6 +1533,23 @@ NodeTest.test(
     await tick();
     NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
     NodeAssert.equal(f.desktop.recordingState().recording, false);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test(
+  "a join link reads as already joined only while a call on its platform is detected",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const meet = "https://meet.google.com/abc-defg-hij";
+    NodeAssert.equal(f.callDetectedFor(meet), false);
+    f.helper.emit("meetings.detect.detected", { source: "browser", platform: "meet" });
+    await tick();
+    NodeAssert.equal(f.callDetectedFor(meet), true);
+    NodeAssert.equal(f.callDetectedFor("https://us02web.zoom.us/j/123"), false);
+    f.helper.emit("meetings.detect.ended", { source: "browser", platform: "meet" });
+    await tick();
+    NodeAssert.equal(f.callDetectedFor(meet), false);
     await f.desktop.dispose();
   },
 );
