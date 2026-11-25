@@ -253,7 +253,12 @@ import { useRememberedWorktreeRepositories } from "../worktreeRepositoryChoiceSt
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
-import { draftModelSelectionApplies, threadHasStarted } from "../lib/chatThreadActions";
+import {
+  draftModelSelectionApplies,
+  NEW_CHAT_BESIDE_APP_ACTION,
+  threadHasStarted,
+} from "../lib/chatThreadActions";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
@@ -481,6 +486,8 @@ type ChatViewProps =
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
 
 const ignoreComposerFocus = () => {};
+
+const startNewChatBesideApp = () => dispatchMenuAction(NEW_CHAT_BESIDE_APP_ACTION);
 
 export default function ChatView(props: ChatViewProps) {
   const gt = useGT();
@@ -3613,6 +3620,7 @@ export default function ChatView(props: ChatViewProps) {
       // Beside an open app the chat pane is a narrow side column; a right-panel button there would
       // open the panel over the app, so this layout owns no right-panel control at all.
       showRightPanelControl={!compactComposer}
+      onNewChatBesideApp={compactComposer ? startNewChatBesideApp : undefined}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;

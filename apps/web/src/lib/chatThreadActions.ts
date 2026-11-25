@@ -41,6 +41,9 @@ export interface ChatThreadActionContext {
   readonly handleNewThread: NewThreadHandler;
 }
 
+/** Menu action the chat header's New chat fires beside an open app: the next chat keeps the app open. */
+export const NEW_CHAT_BESIDE_APP_ACTION = "chat.newBesideApp";
+
 export function resolveNewDraftStartFromOrigin(input: {
   envMode: DraftThreadEnvMode;
   newWorktreesStartFromOrigin: boolean;

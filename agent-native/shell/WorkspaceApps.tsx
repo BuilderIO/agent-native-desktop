@@ -2304,19 +2304,27 @@ function useRegisterGuest(
   }, [entry, guestRef, partition]);
 }
 
+export type WorkspaceAppLoadState = "pending" | "painted" | "error";
+
 export function WorkspaceAppSurface({
   entry,
   environmentId,
   getConfig,
   mode = "fullPage",
   active = true,
+  staged = false,
   visible = true,
   appSettings,
   appHeaderAction,
+  onLoadStateChange,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
   active?: boolean;
+  /** Selected but still loading behind the app on screen: it may paint and probe, but stays inert until swapped in. */
+  staged?: boolean;
+  /** Reports whether this app has painted, failed, or is still loading, so the host can swap it in once it is ready. */
+  onLoadStateChange?: ((appKey: string, state: WorkspaceAppLoadState) => void) | undefined;
   /** The host is on screen (not hidden behind a modal route). Guest webviews stay mounted either way. */
   visible?: boolean;
   environmentId: EnvironmentId | null;
@@ -2375,11 +2383,14 @@ export function WorkspaceAppSurface({
   const guestRef = useRef<HTMLElement | null>(null);
   const loadedEntryUrl = useRef(entry.url);
   const shownRef = useRef(active && visible);
+  // A staged guest paints behind the shown app, so its first-paint probe may run before it is revealed.
+  const probeAllowedRef = useRef((active || staged) && visible);
   const resumePaintProbe = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     shownRef.current = active && visible;
-    if (shownRef.current) resumePaintProbe.current?.();
-  }, [active, visible]);
+    probeAllowedRef.current = (active || staged) && visible;
+    if (probeAllowedRef.current) resumePaintProbe.current?.();
+  }, [active, staged, visible]);
   const [viewError, setViewError] = useState<{
     key: string;
     message: string;
@@ -2402,6 +2413,15 @@ export function WorkspaceAppSurface({
   // progress bar; only a guest that has never painted, or one being retried, gets the blocking overlay.
   const [paintedKey, setPaintedKey] = useState<string | null>(null);
   const paintedKeyRef = useRef<string | null>(null);
+  // The paint-time colour adoption skips a staged guest; adopt it as it takes the screen.
+  const wasStagedRef = useRef(staged);
+  useLayoutEffect(() => {
+    const revealedFromStage = wasStagedRef.current && active && visible;
+    wasStagedRef.current = staged;
+    const guest = guestRef.current;
+    if (revealedFromStage && guest && paintedKeyRef.current !== null)
+      void adoptGuestSurface(guest as SurfaceGuest);
+  }, [active, staged, visible]);
   // A retry, navigation, or unmount bumps the attempt so a late paint or
   // rejection from the previous document cannot clear the next one.
   const attemptRef = useRef(0);
@@ -2530,7 +2550,7 @@ export function WorkspaceAppSurface({
       setReadyKey((ready) => (ready === key ? null : ready));
     };
     const startProbe = () => {
-      if (!shownRef.current) return;
+      if (!probeAllowedRef.current) return;
       if (
         disposed ||
         readyKeyRef.current === key ||
@@ -2830,6 +2850,11 @@ export function WorkspaceAppSurface({
     environmentId !== null && (readyKey !== key || navigating) && errorMessage === null;
   const isPending = loading && paintedKey !== key;
   const isRefreshing = loading && paintedKey === key;
+  const loadState: WorkspaceAppLoadState =
+    errorMessage !== null ? "error" : paintedKey === key ? "painted" : "pending";
+  useEffect(() => {
+    onLoadStateChange?.(appKey, loadState);
+  }, [onLoadStateChange, appKey, loadState]);
   const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   const openThisAppChat = () => {
     if (mode === "fullPage") {
@@ -2848,7 +2873,7 @@ export function WorkspaceAppSurface({
       data-workspace-app-environment={environmentId ?? undefined}
       data-app-mode={mode}
     >
-      {active ? (
+      {active || staged ? (
         <header
           className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center justify-between gap-3 border-b border-border px-4"
           data-workspace-app-header
@@ -2980,7 +3005,7 @@ export function WorkspaceAppSurface({
             aria-label={`Loading ${entry.displayName}`}
             className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 bg-primary/70"
           />
-        ) : isPending ? (
+        ) : isPending && !staged ? (
           // Keep the native guest compositable while waiting for its first paint.
           <div
             role="status"
@@ -3025,6 +3050,32 @@ export function WorkspaceAppHost({
   const activeEntry = useWorkspaceApp();
   const error = useWorkspaceAppError();
   const activeKey = activeEntry ? shellAppKey(activeEntry) : null;
+  // Switching keeps the painted app on screen while the next one loads behind it, then swaps it in
+  // once it paints or fails. A first open, or a switch away from an app that never painted, shows
+  // the next app's own loading state at once.
+  const [loadStates, setLoadStates] = useState<ReadonlyMap<string, WorkspaceAppLoadState>>(
+    () => new Map(),
+  );
+  const reportLoadState = useCallback((appKey: string, state: WorkspaceAppLoadState) => {
+    setLoadStates((previous) =>
+      previous.get(appKey) === state ? previous : new Map(previous).set(appKey, state),
+    );
+  }, []);
+  const [shownKey, setShownKey] = useState<string | null>(activeKey);
+  const keepPrevious =
+    activeKey !== null &&
+    shownKey !== null &&
+    shownKey !== activeKey &&
+    (loadStates.get(activeKey) ?? "pending") === "pending" &&
+    loadStates.get(shownKey) === "painted" &&
+    apps.some((app) => shellAppKey(app.entry) === shownKey) &&
+    apps.some(
+      (app) =>
+        shellAppKey(app.entry) === activeKey &&
+        (app.environmentId === undefined || app.environmentId === environmentId),
+    );
+  const displayedKey = keepPrevious ? shownKey : activeKey;
+  if (displayedKey !== shownKey) setShownKey(displayedKey);
   // No app open means no app surface to adopt: the frame goes back to its own tokens.
   useEffect(() => {
     if (activeKey === null && typeof document !== "undefined")
@@ -3089,15 +3140,32 @@ export function WorkspaceAppHost({
           ) : null}
         </div>
       ) : null}
+      {keepPrevious && activeEntry ? (
+        <div
+          role="progressbar"
+          aria-label={`Loading ${activeEntry.displayName}`}
+          className="pointer-events-none absolute inset-x-0 top-[var(--workspace-topbar-height)] z-20 h-0.5 animate-pulse bg-primary/70 motion-reduce:animate-none"
+        />
+      ) : null}
       {orderedApps.map((app) => {
         const key = shellAppKey(app.entry);
-        const isActive =
-          key === activeKey &&
-          (app.environmentId === undefined || app.environmentId === environmentId);
+        const inEnvironment =
+          app.environmentId === undefined || app.environmentId === environmentId;
+        const isActive = key === displayedKey && inEnvironment;
+        // Staged sits under the shown app (not visibility-hidden) so the guest can paint.
+        const isStaged = keepPrevious && key === activeKey && inEnvironment;
         return (
           <div
             key={key}
-            className={isActive ? "absolute inset-0" : "invisible absolute inset-0"}
+            className={
+              isActive
+                ? keepPrevious
+                  ? "absolute inset-0 z-10 bg-background"
+                  : "absolute inset-0"
+                : isStaged
+                  ? "absolute inset-0 z-0"
+                  : "invisible absolute inset-0"
+            }
             inert={!isActive}
             aria-hidden={!isActive}
           >
@@ -3107,9 +3175,11 @@ export function WorkspaceAppHost({
               getConfig={getConfig}
               mode={mode}
               active={isActive}
+              staged={isStaged}
               visible={visible}
               appSettings={appSettings}
               appHeaderAction={appHeaderAction}
+              onLoadStateChange={reportLoadState}
             />
           </div>
         );

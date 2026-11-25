@@ -1794,3 +1794,155 @@ it("drops an app's settings when the surface is hidden, keeping its guest webvie
   expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
   expect(screen.container.querySelector("webview")).not.toBeNull();
 });
+
+function deferPaint(guest: Element): (painted: boolean) => void {
+  let resolvePaint: (value: boolean) => void = () => {};
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: (code: string) =>
+      code.includes("PerformanceObserver")
+        ? new Promise<boolean>((resolve) => {
+            resolvePaint = resolve;
+          })
+        : Promise.resolve(true),
+  });
+  return (painted) => resolvePaint(painted);
+}
+
+function shownSurfaceKey(container: HTMLElement): string | undefined {
+  return [...container.querySelectorAll<HTMLElement>("[data-workspace-app]")].find(
+    (surface) => surface.closest("[aria-hidden='true']") === null,
+  )?.dataset.workspaceApp;
+}
+
+function visibleLoadingTakeover(container: HTMLElement): Element | undefined {
+  return [...container.querySelectorAll('[role="status"]')].find(
+    (status) =>
+      status.closest("[aria-hidden='true']") === null && status.textContent?.includes("Loading"),
+  );
+}
+
+it("keeps the current app on screen while the next one loads behind it, then swaps it in", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  await act(async () => {
+    loadedGuest(screen.container, mail).dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  await flushFirstPaint();
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(mail));
+
+  // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- the switch feedback must land under 100ms.
+  const started = performance.now();
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  const progress = screen.container.querySelector(
+    `[role="progressbar"][aria-label="Loading ${calendar.displayName}"]`,
+  );
+  // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- same measurement.
+  expect(performance.now() - started).toBeLessThan(100);
+  expect(progress).not.toBeNull();
+  expect(visibleLoadingTakeover(screen.container)).toBeUndefined();
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(mail));
+
+  const calendarGuest = loadedGuest(screen.container, calendar);
+  const paint = deferPaint(calendarGuest);
+  await act(async () => {
+    calendarGuest.dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  // Ready DOM is not a paint: Mail stays on screen and the takeover never appears.
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(mail));
+  expect(visibleLoadingTakeover(screen.container)).toBeUndefined();
+
+  await act(async () => {
+    paint(true);
+    await Promise.resolve();
+  });
+  await flushFirstPaint();
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(calendar));
+  expect(screen.container.querySelector('[role="progressbar"]')).toBeNull();
+  expect(loadedGuest(screen.container, calendar)).toBe(calendarGuest);
+});
+
+it("swaps in the next app's error instead of hiding a failed background load", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  await act(async () => {
+    loadedGuest(screen.container, mail).dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  await flushFirstPaint();
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(mail));
+  await act(async () => {
+    dispatchFail(loadedGuest(screen.container, calendar), true, -105);
+    await Promise.resolve();
+  });
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(calendar));
+  expect(
+    appSurface(screen.container, calendar).querySelector('[role="alert"]')?.textContent,
+  ).toContain(calendar.displayName);
+});
+
+it("keeps the shown app when a background switch is superseded, and reveals only the latest", async () => {
+  installBridge();
+  const [mail, calendar, third] = [entries[0]!, entries[1]!, entries[2]!];
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  await act(async () => {
+    loadedGuest(screen.container, mail).dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  await flushFirstPaint();
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  const calendarPaint = deferPaint(loadedGuest(screen.container, calendar));
+  await act(async () => {
+    loadedGuest(screen.container, calendar).dispatchEvent(new Event("dom-ready"));
+    await openWorkspaceApp(third);
+  });
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(mail));
+  expect(
+    screen.container.querySelector(
+      `[role="progressbar"][aria-label="Loading ${third.displayName}"]`,
+    ),
+  ).not.toBeNull();
+  // The superseded app finishing late does not take the screen.
+  await act(async () => {
+    calendarPaint(true);
+    await Promise.resolve();
+  });
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(mail));
+  await act(async () => {
+    loadedGuest(screen.container, third).dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  await flushFirstPaint();
+  expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(third));
+});
