@@ -127,7 +127,7 @@ NodeTest.test("signed-out tray entry uses the source Login label", () => {
   NodeAssert.equal(result.status, "Login");
 });
 
-NodeTest.test("recording tray offers Stop recording only while recording", () => {
+NodeTest.test("recording tray offers Stop transcription only while recording", () => {
   let menu: Array<{ id?: string; label?: string; click?: () => void }> = [];
   let stops = 0;
   let retries = 0;
@@ -167,7 +167,7 @@ NodeTest.test("recording tray offers Stop recording only while recording", () =>
   NodeAssert.ok(!menu.some((row) => row.id === "meeting-stop"));
   bar.update({ phase: "ready", events: [], recording: true });
   const stop = menu.find((row) => row.id === "meeting-stop")!;
-  NodeAssert.equal(stop.label, "Stop recording");
+  NodeAssert.equal(stop.label, "Stop transcription");
   stop.click?.();
   NodeAssert.equal(stops, 1);
   bar.update({ phase: "ready", events: [], pendingFinish: true });

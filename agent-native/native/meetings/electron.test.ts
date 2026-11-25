@@ -6,6 +6,7 @@ import {
   meetingWidgetDisplay,
   type MeetingElectronHost,
 } from "./electron.ts";
+import type { MenuEntry } from "./surfaces.ts";
 
 NodeTest.test("recording widget retains its display as the cursor crosses monitors", () => {
   let cursor = { x: 100, y: 100 };
@@ -34,6 +35,7 @@ NodeTest.test(
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
     let starts = 0;
+    const recordingStarted = Promise.withResolvers<void>();
     const observedStates: string[] = [];
     const notifications: Notification[] = [];
     class Notification extends NodeEvents.EventEmitter {
@@ -167,6 +169,7 @@ NodeTest.test(
           start: async () => {},
           startNew: async () => {
             starts++;
+            recordingStarted.resolve();
           },
           stop: async () => {},
           cancel: async () => {},
@@ -177,9 +180,7 @@ NodeTest.test(
       openNotes: () => {},
       openSettings: () => {},
       openQuickChat: () => {},
-      onError: (error) => {
-        throw error;
-      },
+      onError: recordingStarted.reject,
     });
     const permissionSurface = desktop.auxiliary;
     await permissionSurface.showPermissions({
@@ -208,7 +209,7 @@ NodeTest.test(
     NodeAssert.ok(startHref);
     notice.navigate!({ preventDefault() {} }, startHref);
     notice.navigate!({ preventDefault() {} }, startHref);
-    for (let i = 0; i < 32; i++) await Promise.resolve();
+    await recordingStarted.promise;
     NodeAssert.equal(starts, 1);
     flowState?.("recording");
     for (let i = 0; i < 24; i++) await Promise.resolve();
@@ -232,9 +233,11 @@ NodeTest.test(
     NodeAssert.ok(menus > 0);
     const initialSamples = samples;
     desktop.setHotCorner(true);
-    t.mock.timers.tick(250);
+    t.mock.timers.tick(79);
+    NodeAssert.equal(samples, initialSamples);
+    t.mock.timers.tick(1);
     await Promise.resolve();
-    NodeAssert.ok(samples > initialSamples);
+    NodeAssert.equal(samples, initialSamples + 1);
     await desktop.revoke();
     NodeAssert.equal(screenEvents.listenerCount("display-metrics-changed"), 0);
     const oldBounds = pill.bounds;
@@ -849,5 +852,105 @@ NodeTest.skip(
     t.mock.timers.tick(250);
     await Promise.resolve();
     NodeAssert.equal(samples, stoppedAt);
+  },
+);
+
+NodeTest.test(
+  "installs New Note on the macOS Dock and starts one owned fresh capture",
+  async () => {
+    const priorMenu: MenuEntry[] = [{ label: "Existing" }];
+    const installed: MenuEntry[][] = [];
+    let dockMenu = priorMenu;
+    const electron = {
+      Menu: { buildFromTemplate: (entries: MenuEntry[]) => entries },
+      app: {
+        getName: () => "Meeting Notes",
+        on() {},
+        removeListener() {},
+        dock: {
+          getMenu: () => dockMenu,
+          setMenu: (entries: MenuEntry[]) => {
+            dockMenu = entries;
+            installed.push(entries);
+          },
+        },
+      },
+      screen: {
+        getCursorScreenPoint: () => ({ x: 100, y: 100 }),
+        getDisplayNearestPoint: () => ({
+          bounds: { x: 0, y: 0, width: 1000, height: 900 },
+          workArea: { x: 0, y: 25, width: 1000, height: 875 },
+        }),
+      },
+    } as unknown as MeetingElectronHost;
+    const calls: string[] = [];
+    const identities: (string | undefined)[] = [];
+    let account = "before";
+    const session = {
+      fetch: async () =>
+        Response.json({ email: "qa@example.invalid", userId: account, orgId: "org" }),
+    };
+    const created = Promise.withResolvers<void>();
+    const helper = Object.assign(new NodeEvents.EventEmitter(), {
+      request: async () => ({ started: true }),
+      stop: async () => {},
+    });
+    const boot = (platform: string) =>
+      bootMeetingDesktopElectron({
+        electron,
+        platform,
+        trayIcon: "",
+        trayFeed: { setTitle() {}, setContextMenu() {}, release() {} },
+        executable: "",
+        stateDir: "",
+        origin: "http://fixture.invalid",
+        session: () => session,
+        calendarPolling: false,
+        selectedNoteId: () => null,
+        permissionGranted: async () => true,
+        createDetectionHelper: () => helper,
+        createFlow: (options) => ({
+          start: async () => {},
+          startNew: async (title, identity) => {
+            identities.push(identity);
+            calls.push(`start:${title}`);
+            options.onNoteCreated?.("fresh");
+            created.resolve();
+          },
+          stop: async () => {},
+          cancel: async () => {},
+          dispose: async () => {},
+        }),
+        openNote: (id, choice) => calls.push(`open:${id}:${choice?.reveal}`),
+        openNotes: () => calls.push("open-app"),
+        openSettings: () => calls.push("settings"),
+        onError: created.reject,
+      });
+    const linux = boot("linux");
+    linux.installDockMenu?.();
+    NodeAssert.deepEqual(installed, []);
+    await linux.dispose();
+
+    const mac = boot("darwin");
+    mac.installDockMenu?.();
+    mac.installDockMenu?.();
+    NodeAssert.equal(installed.length, 1);
+    NodeAssert.deepEqual(
+      dockMenu.map((item) => item.label),
+      ["New Note", "Open Meeting Notes", "Settings"],
+    );
+    dockMenu[1]!.click!();
+    dockMenu[2]!.click!();
+    const click = dockMenu[0]!.click!;
+    account = "after";
+    click();
+    click();
+    await created.promise;
+    NodeAssert.deepEqual(identities, [JSON.stringify(["after", "org"])]);
+    NodeAssert.deepEqual(calls, ["open-app", "settings", "start:", "open:fresh:true"]);
+    await mac.dispose();
+    NodeAssert.equal(dockMenu, priorMenu);
+    click();
+    NodeAssert.equal(calls.length, 4);
   },
 );

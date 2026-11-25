@@ -20,6 +20,7 @@ function fixture(
   pointerOptions: {
     noCursor?: boolean;
     backgroundProof?: boolean;
+    displayBounds?: MeetingSurfacesOptions["displayBounds"];
     readMeetingAppIcon?: MeetingSurfacesOptions["readMeetingAppIcon"];
     /**
      * Electron queues a script on a window that has no document yet and the promise never settles. Ask the
@@ -187,7 +188,8 @@ function fixture(
       },
     },
     workArea: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
-    displayBounds: () => ({ x: 0, y: 0, width: 1000, height: 900 }),
+    displayBounds:
+      pointerOptions.displayBounds ?? (() => ({ x: 0, y: 0, width: 1000, height: 900 })),
     isOwnerCurrent: () => owner,
     log: (line) => logLines.push(line),
     openJoinUrl: (url, validate, canLaunch) => {
@@ -198,7 +200,16 @@ function fixture(
     ...(pointerOptions.captureBusy ? { captureBusy: pointerOptions.captureBusy } : {}),
     actions: {
       newNote: () => calls.push("new"),
-      startRecording: () => calls.push("start"),
+      startRecording: () => {
+        calls.push("start");
+      },
+      startFreshRecording: () => calls.push("start-fresh"),
+      openRecordingNotice: () => {
+        calls.push("open-recording");
+      },
+      openNotificationSettings: () => {
+        calls.push("notification-settings");
+      },
       stopRecording: () => calls.push("stop"),
       openNotes: () => calls.push("notes"),
       openSettings: () => calls.push("settings"),
@@ -251,7 +262,7 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   await f.surfaces.update({ upcoming: [{ id: "one", title: "Planning" }], recording: true });
   NodeAssert.equal(f.title(), "Planning");
   f.menu().find((x) => x.label === "Planning")!.click!();
-  f.menu().find((x) => x.label === "Stop recording")!.click!();
+  f.menu().find((x) => x.label === "Stop transcription")!.click!();
   await f.surfaces.update({ upcoming: [], recording: false });
   await f.surfaces.showAskToRecord("<unsafe>");
   const notice = f.windows[1]!;
@@ -415,33 +426,126 @@ NodeTest.test("the notice window can become key so its buttons take the first cl
   f.surfaces.dispose();
 });
 
-NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async () => {
+NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(false, undefined, undefined, undefined, false, {
+    displayBounds: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
+  });
+  await f.surfaces.showEndPrompt("Meeting ended");
+  f.windows[0]!.navigate(f.windows[0]!.action("stop"));
+  f.windows[0]!.navigate(f.windows[0]!.action("dismiss"));
+  NodeAssert.deepEqual(f.calls, ["stop"]);
+  NodeAssert.equal(f.windows[0]!.hidden, 1);
+
+  const edge = { x: 2, y: 799 };
+  await f.surfaces.sampleCorner(edge);
+  NodeAssert.equal(f.windows.length, 1);
+  f.surfaces.enableHotCorner(true);
+  await f.surfaces.sampleCorner(edge);
+  NodeAssert.equal(f.windows.length, 2);
+  const corner = f.windows[1]!;
+  NodeAssert.deepEqual(corner.bounds, { x: 0, y: 540, width: 260, height: 260 });
+  const html = decodeURIComponent(corner.loads.at(-1)!);
+  NodeAssert.match(html, /class="corner-panel"/);
+  NodeAssert.match(html, /class="corner-body"/);
+  NodeAssert.match(html, /corner-action/);
+  NodeAssert.match(html, /Start transcribing/);
+  await f.surfaces.sampleCorner(edge);
+  NodeAssert.equal(corner.shown, 1);
+  await f.surfaces.sampleCorner({ x: 900, y: 20 });
+  t.mock.timers.tick(220);
+  await f.surfaces.sampleCorner(edge);
+  NodeAssert.equal(corner.shown, 2);
+  f.surfaces.enableHotCorner(false);
+  NodeAssert.ok(corner.hidden >= 2);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("end prompt actions are accepted only once", async () => {
   const f = fixture();
   await f.surfaces.showEndPrompt("Meeting ended");
   f.windows[0]!.navigate(f.windows[0]!.action("stop"));
   f.windows[0]!.navigate(f.windows[0]!.action("dismiss"));
   NodeAssert.deepEqual(f.calls, ["stop"]);
   NodeAssert.equal(f.windows[0]!.hidden, 1);
-  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 0);
-  NodeAssert.equal(f.windows.length, 1);
-  f.surfaces.enableHotCorner(true);
-  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 0);
-  NodeAssert.equal(f.windows.length, 2);
-  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 0, y: 540, width: 260, height: 260 });
-  const corner = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
-  NodeAssert.match(corner, /class="corner-panel"/);
-  NodeAssert.match(corner, /class="corner-body"/);
-  NodeAssert.match(corner, /corner-action/);
-  NodeAssert.match(corner, /Start transcribing/);
-  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 2000);
-  NodeAssert.equal(f.windows[1]!.shown, 1);
-  await f.surfaces.sampleCorner({ x: 900, y: 20 }, 2100);
-  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 2200);
-  NodeAssert.equal(f.windows[1]!.shown, 2);
-  f.surfaces.enableHotCorner(false);
-  NodeAssert.ok(f.windows[1]!.hidden >= 2);
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "starts one recording from the hot corner and cancels a pending hide on reentry",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let display = { x: 1000, y: -200, width: 1200, height: 950 };
+    const f = fixture(false, undefined, undefined, undefined, false, {
+      displayBounds: () => display,
+    });
+    const edge = { x: 1032, y: 717 };
+    const outside = { x: 1600, y: 0 };
+    await f.surfaces.sampleCorner(edge);
+    NodeAssert.equal(f.windows.length, 0);
+    f.surfaces.enableHotCorner(true);
+    await f.surfaces.sampleCorner({ x: edge.x + 1, y: edge.y });
+    NodeAssert.equal(f.windows.length, 0);
+    const { sampleCorner } = f.surfaces;
+    await sampleCorner(edge);
+    const corner = f.windows[0]!;
+    NodeAssert.deepEqual(corner.bounds, { x: 1000, y: 490, width: 260, height: 260 });
+    NodeAssert.match(decodeURIComponent(corner.loads.at(-1)!), /Start transcribing/);
+    await f.surfaces.sampleCorner({ x: 1120, y: 600 });
+    t.mock.timers.tick(220);
+    NodeAssert.equal(corner.hidden, 0);
+    await f.surfaces.sampleCorner(outside);
+    t.mock.timers.tick(219);
+    NodeAssert.equal(corner.hidden, 0);
+    await f.surfaces.sampleCorner(edge);
+    t.mock.timers.tick(220);
+    NodeAssert.equal(corner.hidden, 0);
+    await f.surfaces.sampleCorner(outside);
+    t.mock.timers.tick(220);
+    NodeAssert.equal(corner.hidden, 1);
+    display = { x: 0, y: 0, width: 1000, height: 900 };
+    await f.surfaces.sampleCorner({ x: 0, y: 899 });
+    NodeAssert.deepEqual(corner.bounds, { x: 0, y: 640, width: 260, height: 260 });
+    const start = corner.action("fresh");
+    corner.navigate(start);
+    corner.navigate(start);
+    NodeAssert.deepEqual(f.calls, ["start-fresh"]);
+    NodeAssert.equal(corner.hidden, 2);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    await f.surfaces.sampleCorner({ x: 0, y: 899 });
+    NodeAssert.equal(corner.shown, 2);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "shows the transcription stop control only for the active capture state",
+  async () => {
+    const f = fixture();
+    const state = { upcoming: [], recording: false };
+    await f.surfaces.update({ ...state, starting: true });
+    const dock = f.windows[0]!;
+    const markup = () => decodeURIComponent(dock.loads.at(-1)!);
+    NodeAssert.match(markup(), /aria-label="Starting…"/);
+    NodeAssert.doesNotMatch(markup(), /Stop transcription/);
+    await f.surfaces.update({ ...state, recording: true });
+    NodeAssert.match(markup(), /aria-label="Transcribing"/);
+    NodeAssert.match(markup(), /aria-label="Stop transcription"/);
+    f.surfaces.setAppFocused?.(true);
+    NodeAssert.ok(dock.hidden > 0);
+    f.surfaces.setAppFocused?.(false);
+    await f.surfaces.update({ ...state, recording: true, stopping: true });
+    NodeAssert.match(markup(), /aria-label="Finishing…"/);
+    NodeAssert.doesNotMatch(markup(), /Stop transcription/);
+    await f.surfaces.update({ ...state, pendingFinish: true });
+    NodeAssert.match(markup(), /Retry finishing/);
+    await f.surfaces.update({ ...state, transcriptionWarning: "Transcription stopped" });
+    NodeAssert.match(markup(), /Transcription stopped/);
+    NodeAssert.doesNotMatch(markup(), /Stop transcription|aria-label="Transcribing"/);
+    f.surfaces.dispose();
+  },
+);
+
 NodeTest.test("destroyed window load rejection during disposal is harmless", async () => {
   const f = fixture();
   await f.surfaces.showReminder("First");
@@ -540,7 +644,7 @@ NodeTest.test("pending finish offers retry and blocks recording until cleared", 
   const oldStart = f.menu().find((x) => x.label === "Start recording new note")!.click!;
   await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
   NodeAssert.equal(f.menu().find((x) => x.label === "Start recording new note")!.enabled, false);
-  NodeAssert.ok(!f.menu().some((x) => x.label === "Stop recording"));
+  NodeAssert.ok(!f.menu().some((x) => x.label === "Stop transcription"));
   NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Finishing needs a retry/);
   oldStart();
   f.menu().find((x) => x.label === "Start recording new note")!.click!();
@@ -1049,7 +1153,7 @@ NodeTest.skip(
     NodeAssert.ok(pill.action("notes"));
     await f.hover({ upcoming: [], recording: true });
     NodeAssert.ok(f.windows[1]!.action("transcript"));
-    f.menu().find((entry) => entry.label === "Stop recording")!.click!();
+    f.menu().find((entry) => entry.label === "Stop transcription")!.click!();
     NodeAssert.deepEqual(f.calls, ["stop"]);
     f.surfaces.dispose();
   },
@@ -1381,7 +1485,7 @@ NodeTest.test(
     NodeAssert.match(html, /My response/);
     NodeAssert.doesNotMatch(html, /<header>|<footer>|class="collapse"/);
     NodeAssert.doesNotMatch(html, /href="[^"]+\/(notes|transcript)"/);
-    f.menu().find((entry) => entry.label === "Stop recording")!.click!();
+    f.menu().find((entry) => entry.label === "Stop transcription")!.click!();
     NodeAssert.deepEqual(f.calls, ["stop"]);
     f.surfaces.dispose();
   },
@@ -2237,6 +2341,28 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("menu Open leaves the reminder actionable until recording can start", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA menu rows",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://example.com/qa-meeting-row",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("open"));
+  NodeAssert.deepEqual(f.calls, ["open-recording"]);
+  NodeAssert.deepEqual(f.joinOpens, []);
+  NodeAssert.equal(notice.hidden, 0);
+  notice.navigate(notice.action("open"));
+  NodeAssert.deepEqual(f.calls, ["open-recording", "open-recording"]);
+  f.surfaces.dispose();
+});
+
 NodeTest.test("each menu row dispatches the action it names and the notice closes", async () => {
   const f = fixture();
   await f.surfaces.showAskToRecord(
@@ -2251,8 +2377,7 @@ NodeTest.test("each menu row dispatches the action it names and the notice close
   );
   const notice = f.windows[0]!;
   notice.navigate(notice.action("open"));
-  NodeAssert.deepEqual(f.calls, ["new"]);
-  NodeAssert.equal(notice.hidden, 1);
+  NodeAssert.deepEqual(f.calls, ["open-recording"]);
   f.surfaces.dispose();
 
   const g = fixture();
@@ -2277,7 +2402,9 @@ NodeTest.test("each menu row dispatches the action it names and the notice close
   await h.surfaces.showAskToRecord("QA menu rows", "started", undefined, "Zoom", true);
   const settings = h.windows[0]!;
   settings.navigate(settings.action("settings"));
-  NodeAssert.deepEqual(h.calls, ["settings"]);
+  NodeAssert.equal(settings.hidden, 1);
+  NodeAssert.deepEqual(h.calls, ["notification-settings"]);
+  NodeAssert.deepEqual(h.joinOpens, []);
   h.surfaces.dispose();
 });
 

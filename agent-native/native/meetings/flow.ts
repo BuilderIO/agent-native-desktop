@@ -37,6 +37,56 @@ type Owner = {
 type Binding = Pick<Owner, "session" | "identity" | "abort">;
 type Recovery = Binding & { recording: MeetingChunkRecording };
 
+export async function verifyMeetingNote(
+  session: VoiceSession,
+  base: string,
+  id: string,
+  requireOwner: boolean,
+  isCurrent: () => boolean,
+) {
+  if (!id || id.length > 128) throw new Error("Meeting note unavailable");
+  const url = meetingAppEndpoint(base, "/_agent-native/actions/get-meeting-note");
+  url.searchParams.set("id", id);
+  const controller = new AbortController();
+  const checkCurrent = () => {
+    try {
+      if (isCurrent()) return;
+    } catch {}
+    controller.abort(new Error("Meeting session changed"));
+  };
+  const check = () => {
+    checkCurrent();
+    controller.signal.throwIfAborted();
+  };
+  check();
+  const watch = setInterval(checkCurrent, 100);
+  watch.unref();
+  try {
+    const response = await session.fetch(url.href, {
+      credentials: "include",
+      redirect: "error",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    check();
+    const data = response.ok
+      ? ((await response.json()) as {
+          note?: { id?: unknown };
+          role?: unknown;
+          trashed?: unknown;
+        } | null)
+      : null;
+    check();
+    if (data?.note?.id !== id || (requireOwner && (data.role !== "owner" || data.trashed === true)))
+      throw new Error("Meeting note unavailable");
+  } catch (error) {
+    controller.signal.throwIfAborted();
+    throw error;
+  } finally {
+    clearInterval(watch);
+  }
+}
+
 export function createMeetingFlow(options: {
   executable: string;
   stateDir: string;
@@ -175,15 +225,17 @@ export function createMeetingFlow(options: {
     verified = false,
     expectedIdentity?: string,
     startupCurrent: () => boolean = () => true,
+    requireOwner = false,
   ) => {
-    const assertStartupCurrent = () => {
-      let current: boolean;
+    const isStartupCurrent = () => {
       try {
-        current = startupCurrent();
+        return startupCurrent();
       } catch {
-        current = false;
+        return false;
       }
-      if (!current) throw new Error("Meeting session changed");
+    };
+    const assertStartupCurrent = () => {
+      if (!isStartupCurrent()) throw new Error("Meeting session changed");
     };
     assertStartupCurrent();
     if (disposed || starting || owner) throw new Error("Meeting capture is busy");
@@ -211,30 +263,26 @@ export function createMeetingFlow(options: {
       )
         throw new Error("Meeting session changed");
       if (verified) {
-        const url = meetingAppEndpoint(appBase, "/_agent-native/actions/get-meeting-note");
-        url.searchParams.set("id", selected!);
-        const response = await session.fetch(url.href, {
-          credentials: "include",
-          redirect: "error",
-          cache: "no-store",
-        });
-        assertStartupCurrent();
-        const data: unknown = response.ok ? await response.json() : null;
-        assertStartupCurrent();
+        await verifyMeetingNote(
+          session,
+          appBase,
+          selected!,
+          requireOwner,
+          () =>
+            !disposed &&
+            epoch === startEpoch &&
+            options.session() === session &&
+            isStartupCurrent(),
+        );
         const verifiedIdentity = await sessionIdentity(session, origin);
         assertStartupCurrent();
         if (
           disposed ||
           epoch !== startEpoch ||
           options.session() !== session ||
-          verifiedIdentity !== identity ||
-          disposed ||
-          epoch !== startEpoch ||
-          options.session() !== session
+          verifiedIdentity !== identity
         )
           throw new Error("Meeting session changed");
-        if (!response.ok || (data as { note?: { id?: unknown } } | null)?.note?.id !== selected)
-          throw new Error("Meeting note unavailable");
       }
       if (createNew) {
         const response = await session.fetch(
@@ -531,10 +579,14 @@ export function createMeetingFlow(options: {
   };
   return {
     start: (noteId?: string) => begin(noteId, false),
-    startNew: (title = "", expectedIdentity?: string) =>
-      begin(undefined, true, title, false, expectedIdentity),
-    startForNote: (id: string, expectedIdentity?: string, startupCurrent?: () => boolean) =>
-      begin(id, false, "", true, expectedIdentity, startupCurrent),
+    startNew: (title = "", expectedIdentity?: string, startupCurrent?: () => boolean) =>
+      begin(undefined, true, title, false, expectedIdentity, startupCurrent),
+    startForNote: (
+      id: string,
+      expectedIdentity?: string,
+      startupCurrent?: () => boolean,
+      requireOwner?: boolean,
+    ) => begin(id, false, "", true, expectedIdentity, startupCurrent, requireOwner),
     recover,
     stop,
     cancel,

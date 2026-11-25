@@ -105,10 +105,13 @@ export interface MeetingItem {
 }
 export interface SurfaceActions {
   newNote(): void;
-  startRecording(offer?: DetectionNotice): void;
+  startRecording(offer?: DetectionNotice): void | Promise<void>;
+  startFreshRecording(): void;
+  openRecordingNotice(offer?: DetectionNotice): void | Promise<void>;
   stopRecording(): void;
   openNotes(): void;
   openSettings(): void;
+  openNotificationSettings(): void | Promise<void>;
   openMeeting(id: string): void;
   /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
   openQuickChat?(): void;
@@ -116,7 +119,7 @@ export interface SurfaceActions {
   /** The person said they are still there; the host re-arms its inactivity timers. */
   inactivityKeep?(): void;
   /** Resume transcribing after an inactivity auto-stop. */
-  inactivityResume?(): void;
+  inactivityResume?(): void | Promise<void>;
   /** Dismiss the auto-stop toast. */
   inactivityDismiss?(): void;
   /**
@@ -134,6 +137,7 @@ export interface MenuEntry {
 }
 export interface MeetingSurfacesOptions {
   platform?: string;
+  appName?: string;
   readMeetingAppIcon?(key: string): Promise<string | undefined>;
   createWindow(options: SurfaceWindowOptions): SurfaceWindow;
   tray: {
@@ -145,7 +149,12 @@ export interface MeetingSurfacesOptions {
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
   /** Full display bounds of the active display; the nub anchors to these, not the work area. */
-  displayBounds?(): { x: number; y: number; width: number; height: number };
+  displayBounds?(point?: { x: number; y: number }): {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
   /** Product widget display, retained independently of pointer movement. */
   widgetDisplay?(): {
     workArea: { x: number; y: number; width: number; height: number };
@@ -186,6 +195,8 @@ export interface MeetingSurfaces {
   update(state: {
     upcoming: MeetingItem[];
     recording: boolean;
+    starting?: boolean;
+    stopping?: boolean;
     pendingFinish?: boolean;
     liveNote?: LiveMeetingNote;
     /**
@@ -218,7 +229,7 @@ export interface MeetingSurfaces {
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
   enableHotCorner(enabled: boolean): void;
-  sampleCorner(point: { x: number; y: number }, now: number): Promise<void>;
+  sampleCorner(point: { x: number; y: number }): Promise<void>;
   showQuickChat(): Promise<void>;
   showHotCorner(): Promise<void>;
   hideNotice(preserveConsent?: boolean, offer?: DetectionNotice): void;
@@ -243,9 +254,21 @@ const dimensions: Record<Kind, [number, number]> = {
 export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSurfaces {
   let disposed = false,
     generation = 0;
-  let cornerEnabled = false,
-    cornerInside = false,
-    lastCorner = -Infinity;
+  let cornerEnabled = false;
+  let cornerInside = false;
+  let cornerDisplay: ReturnType<NonNullable<MeetingSurfacesOptions["displayBounds"]>> | undefined;
+  let cornerHide: ReturnType<typeof setTimeout> | undefined;
+  const clearCornerHide = () => {
+    if (cornerHide) clearTimeout(cornerHide);
+    cornerHide = undefined;
+  };
+  const cornerBusy = () =>
+    !!(
+      lastState?.recording ||
+      lastState?.starting ||
+      lastState?.pendingFinish ||
+      optimisticRecording
+    );
   let noticeToken = 0;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -408,7 +431,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function noticeMenuEntries(): SurfaceMenuEntry[] {
     const entries: SurfaceMenuEntry[] = [];
     if (noticeJoinUrl) entries.push({ id: "join", label: "Join Meeting" });
-    entries.push({ id: "open", label: "Open Meeting Notes" });
+    entries.push({ id: "open", label: `Open ${options.appName ?? "Meeting Notes"}` });
     entries.push({ separator: true });
     const mute = muteEntry();
     if (mute) entries.push(mute);
@@ -473,7 +496,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       hide("notice");
       showStartingDock();
     }
-    options.actions.startRecording(offer);
+    void options.actions.startRecording(offer);
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
   let noticeBody: string | undefined;
@@ -515,21 +538,24 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     else revoke();
   };
   const actions: Record<string, () => void> = {
-    new: () => options.actions.newNote(),
+    fresh: () => {
+      hide("corner");
+      options.actions.startFreshRecording();
+    },
     start: acceptRecording,
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
-    settings: () => options.actions.openSettings(),
+    settings: () => {
+      hide("notice");
+      void options.actions.openNotificationSettings();
+    },
     quick: () => options.actions.openQuickChat?.(),
     dismiss: () => closeOffer("dismissed"),
-    // The notice's disclosure chevron and its backdrop both toggle the menu; every row then closes the
-    // notice the way the original's rows do before they dispatch.
     menu: () => {
       void setNoticeMenu(!noticeMenuOpen).catch(() => {});
     },
     open: () => {
-      hide("notice");
-      options.actions.newNote();
+      void options.actions.openRecordingNotice(noticeIdentity);
     },
     mute: () => {
       const app = noticeDetectedApp;
@@ -540,7 +566,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
     "inactivity-keep": () => options.actions.inactivityKeep?.(),
     "inactivity-stop": () => options.actions.stopRecording(),
-    "inactivity-resume": () => options.actions.inactivityResume?.(),
+    "inactivity-resume": () => void options.actions.inactivityResume?.(),
     "inactivity-dismiss": () => options.actions.inactivityDismiss?.(),
     transcript: () => {
       expanded = !expanded;
@@ -563,6 +589,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       hide("transcript");
     }
     if (kind === "quick") quickActive = false;
+    if (kind === "corner") {
+      cornerInside = false;
+      cornerDisplay = undefined;
+      clearCornerHide();
+    }
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
     const w = windows.get(kind);
@@ -897,7 +928,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         ? options.widgetDisplay?.()
         : undefined;
     const area = widgetDisplay?.workArea ?? options.workArea();
-    const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
+    const dock =
+      (kind === "corner" ? cornerDisplay : widgetDisplay?.bounds) ??
+      options.displayBounds?.() ??
+      area;
     const clampBounds = hasCustomPosition ? area : dock;
     const widgetWidth = kind === "offer" ? width : dimensions.dock[0];
     const widgetHeight = kind === "offer" ? height : dimensions.dock[1];
@@ -926,7 +960,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             : kind === "quick"
               ? area.x + Math.round((area.width - width) / 2)
               : kind === "corner"
-                ? area.x
+                ? dock.x
                 : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
       y:
         kind === "transcript"
@@ -934,7 +968,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           : kind === "notice"
             ? area.y + 4
             : kind === "corner"
-              ? area.y + area.height - height
+              ? dock.y + dock.height - height
               : kind === "dock" || kind === "offer"
                 ? Math.min(pillY, clampBounds.y + clampBounds.height - height)
                 : kind === "quick"
@@ -1176,7 +1210,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 liveNote: lastState?.liveNote,
                 expanded: kind === "transcript",
                 recording: !!lastState?.recording,
-                starting: kind === "dock" ? optimisticRecording : undefined,
+                starting: kind === "dock" && (optimisticRecording || lastState?.starting),
+                stopping: lastState?.stopping,
                 pendingFinish,
                 transcriptionWarning: lastState?.transcriptionWarning,
                 offerConsent,
@@ -1568,6 +1603,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function startDockMeter(w: SurfaceWindow, version: number) {
     stopDockMeter();
+    if (
+      !lastState?.recording ||
+      lastState.stopping ||
+      lastState.transcriptionWarning ||
+      pendingFinish
+    )
+      return;
     const tick = () => {
       if (
         !current() ||
@@ -1643,6 +1685,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function revoke() {
     if (disposed) return;
     clearOptimisticRecording();
+    clearCornerHide();
     stopTranscriptWarmup();
     options.log?.("widget: revoking every surface");
     clearHoverClose();
@@ -1691,6 +1734,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     // back or times out, so the press never flickers.
     if (state.recording) clearOptimisticRecording();
     if (wasBlocked !== startBlocked()) refreshOfferStart();
+    if (cornerBusy() && (cornerInside || active.has("corner") || cornerHide)) hide("corner");
     inactivityWarning = state.inactivityWarning ?? null;
     inactivityStop = state.inactivityStop ?? null;
     if (inactivityStop) {
@@ -1746,8 +1790,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       },
       ...(pendingFinish
         ? [{ label: "Retry finishing", click: invoke(() => options.actions.stopRecording()) }]
-        : state.recording
-          ? [{ label: "Stop recording", click: invoke(() => options.actions.stopRecording()) }]
+        : state.recording && !state.stopping
+          ? [{ label: "Stop transcription", click: invoke(() => options.actions.stopRecording()) }]
           : []),
       ...state.upcoming.map((item) => ({
         label: item.title,
@@ -1759,7 +1803,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     options.tray.setContextMenu(entries);
     if (
       offerConsent ||
-      (!pendingFinish && !state.recording && !state.transcriptionWarning && !optimisticRecording)
+      (!pendingFinish &&
+        !state.recording &&
+        !state.starting &&
+        !state.transcriptionWarning &&
+        !optimisticRecording)
     ) {
       hide("dock");
     } else {
@@ -1774,7 +1822,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             ]
           : [
               ["notes", "Open note"],
-              ["stop", "Stop recording"],
+              ...(state.recording && !state.stopping
+                ? [["stop", "Stop transcription"] as [string, string]]
+                : []),
             ],
       );
       if (expanded) {
@@ -1814,6 +1864,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         : [],
     );
   }
+  const showHotCorner = () => render("corner", "New Note", [["fresh", "Start transcribing"]]);
   return {
     update,
     setAudioLevels,
@@ -1946,38 +1997,63 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       ]);
     },
     enableHotCorner(enabled) {
+      if (cornerEnabled === enabled) return;
       cornerEnabled = enabled;
-      cornerInside = false;
       if (!enabled) hide("corner");
     },
-    sampleCorner(point, now) {
+    sampleCorner(point) {
       if (!current()) {
         revoke();
         return Promise.resolve();
       }
-      if (!cornerEnabled) return Promise.resolve();
-      const area = options.workArea();
-      const inside =
-        point.x >= area.x &&
-        point.x < area.x + 8 &&
-        point.y >= area.y + area.height - 8 &&
-        point.y < area.y + area.height;
-      if (!inside) {
-        cornerInside = false;
-        hide("corner");
+      if (!cornerEnabled || cornerBusy()) {
+        if (cornerInside || active.has("corner") || cornerHide) hide("corner");
         return Promise.resolve();
       }
-      if (cornerInside) return Promise.resolve();
-      cornerInside = true;
-      if (now - lastCorner < 1000) return Promise.resolve();
-      lastCorner = now;
-      return render("corner", "New Note", [["new", "Start transcribing"]]);
+      const display = options.displayBounds?.(point) ?? options.workArea();
+      const bounds = surfaceBounds.get("corner");
+      const inTrigger =
+        Math.max(point.x - display.x, display.y + display.height - 1 - point.y) <= 32;
+      const inPanel =
+        cornerInside &&
+        active.has("corner") &&
+        bounds &&
+        point.x >= bounds.x &&
+        point.x < bounds.x + bounds.width &&
+        point.y >= bounds.y &&
+        point.y < bounds.y + bounds.height;
+      if (inTrigger || inPanel) {
+        clearCornerHide();
+        if (inTrigger) cornerDisplay = display;
+        const window = windows.get("corner");
+        if (
+          window &&
+          bounds &&
+          inTrigger &&
+          active.has("corner") &&
+          (bounds.x !== display.x || bounds.y !== display.y + display.height - bounds.height)
+        )
+          positionSurface("corner", window, bounds.width, bounds.height);
+        if (cornerInside) return Promise.resolve();
+        cornerInside = true;
+        return active.has("corner") ? Promise.resolve() : showHotCorner();
+      }
+      if (cornerInside) {
+        cornerInside = false;
+        cornerHide = setTimeout(() => {
+          cornerHide = undefined;
+          if (current()) hide("corner");
+          else revoke();
+        }, 220);
+        cornerHide.unref();
+      }
+      return Promise.resolve();
     },
+    showHotCorner,
     showQuickChat: () => {
       quickActive = true;
       return render("quick", "Quick Chat", [["quick", "Open Quick Chat"]]);
     },
-    showHotCorner: () => render("corner", "New Note", [["new", "Start transcribing"]]),
     async recordingStartFailed() {
       if (!current()) return;
       // The optimistic pill must go away with the failure, or it would claim a recording that never began.

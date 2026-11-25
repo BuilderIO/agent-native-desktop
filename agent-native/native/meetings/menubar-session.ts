@@ -8,6 +8,7 @@ import type { MenuBarEvent, MeetingMenuState } from "./menubar.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
 
 const IDENTITY_REFUSALS_BEFORE_REVOKE = 3;
+const alwaysCurrent = () => true;
 const isConfirmedRevocation = (error: unknown): boolean =>
   error instanceof MeetingIdentityRevokedError && !(error instanceof MeetingIdentityRefusedError);
 
@@ -29,7 +30,8 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   };
   publish(state: MeetingMenuState): void;
   openNote(id: string): void;
-  startRecordingNote?(id: string, event?: MenuBarEvent): Promise<void>;
+  blockNewNote?(): boolean;
+  startRecordingNote?(id: string, event?: MenuBarEvent, isCurrent?: () => boolean): Promise<void>;
   joinMeeting?(url: string): Promise<void>;
   requestPermissions?(): Promise<void>;
   newNoteTitle?: string;
@@ -48,7 +50,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   let permissionAsked = false;
   let identityRefusals = 0;
   let opening: Promise<void> | undefined;
-  let creating: { title: string; work: Promise<void> } | undefined;
+  let creating: { title: string; isCurrent: () => boolean; work: Promise<void> } | undefined;
   let retryNote: { run: NonNullable<typeof owner>; id: string; title: string } | undefined;
   let detectionQueue: Promise<void> = Promise.resolve();
   const queueDetection = <T>(action: () => Promise<T>): Promise<T> => {
@@ -390,13 +392,22 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       await valid();
       await refresh();
     },
-    newNote(title = options.newNoteTitle ?? ""): Promise<void> {
+    newNote(title = options.newNoteTitle ?? "", isCurrent = alwaysCurrent): Promise<void> {
+      if (!isCurrent()) return Promise.reject(new MeetingIdentityRevokedError());
+      if (options.blockNewNote?.()) return Promise.resolve();
       if (creating)
-        return creating.title === title
+        return creating.title === title && creating.isCurrent === isCurrent
           ? creating.work
           : Promise.reject(new Error("Another note creation is in progress"));
+      const check = async (expected = owner) => {
+        if (!isCurrent()) throw new MeetingIdentityRevokedError();
+        const run = await valid(expected);
+        if (!isCurrent()) throw new MeetingIdentityRevokedError();
+        return run;
+      };
       const work = (async () => {
-        const run = await valid();
+        const run = await check();
+        if (options.blockNewNote?.()) return;
         let id = retryNote?.run === run && retryNote.title === title ? retryNote.id : undefined;
         if (!id) {
           const response = await run.session.fetch(
@@ -409,10 +420,10 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
               body: JSON.stringify({ title }),
             },
           );
-          await valid(run);
+          await check(run);
           if (!response.ok) throw new Error("New note unavailable");
           const raw: unknown = await response.json();
-          await valid(run);
+          await check(run);
           const created = (raw as { note?: { id?: unknown } } | null)?.note?.id;
           if (typeof created !== "string" || !created || created.length > 128)
             throw new Error("New note unavailable");
@@ -421,14 +432,14 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
         }
         options.openNote(id);
         if (!options.startRecordingNote) throw new Error("Meeting recording unavailable");
-        await valid(run);
-        await options.startRecordingNote(id);
-        await valid(run);
+        await check(run);
+        await options.startRecordingNote(id, undefined, isCurrent);
+        await check(run);
         retryNote = undefined;
       })().finally(() => {
         if (creating?.work === work) creating = undefined;
       });
-      creating = { title, work };
+      creating = { title, isCurrent, work };
       return work;
     },
     async dispose() {

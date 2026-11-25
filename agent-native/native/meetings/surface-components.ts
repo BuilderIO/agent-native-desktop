@@ -30,6 +30,7 @@ type Props = {
   recording: boolean;
   /** The pill is up because Start was pressed and the note/capture are still being created. */
   starting?: boolean | undefined;
+  stopping?: boolean | undefined;
   pendingFinish: boolean;
   offerConsent?: boolean;
   offerStartDisabled?: boolean;
@@ -374,11 +375,13 @@ function RecordingPill(props: Props & { prefix: string }) {
   const finish = props.links.find(([id]) => id === "stop");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
-    : props.starting
-      ? "Starting…"
-      : props.recording
-        ? "Recording"
-        : "Meeting Notes";
+    : props.stopping
+      ? "Finishing…"
+      : props.starting
+        ? "Starting…"
+        : props.recording
+          ? "Transcribing"
+          : "Meeting Notes";
   if (props.kind === "dock" && !props.pendingFinish)
     return h(
       "nav",
@@ -404,10 +407,8 @@ function RecordingPill(props: Props & { prefix: string }) {
               "span",
               { className: "pill-transcript" },
               h("span", { className: "capture-tint", "aria-hidden": true }),
-              // Not capturing yet, or transcription is in an error state: the reference swaps the meter for
-              // its spinner (nub 6959-6972: `transcriptionState` starting/error -> a size-3 spinner at 40%
-              // white). A frozen meter on a dead capture channel was Steve's "three static green dots".
-              props.starting || props.transcriptionWarning
+              // A stalled capture leaves stale levels in the meter.
+              props.starting || props.stopping || props.transcriptionWarning
                 ? h("span", { className: "pill-spinner", "aria-hidden": true })
                 : h(
                     "span",

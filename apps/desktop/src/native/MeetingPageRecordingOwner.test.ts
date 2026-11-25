@@ -44,6 +44,7 @@ function fixture() {
     },
   };
   let epoch = 1;
+  let selected = selectedSession;
   let live = true;
   let root = main;
   let note = "qa-note";
@@ -72,7 +73,7 @@ function fixture() {
     isLive: () => live,
     ownsGuest,
     sessionFor,
-    selectSession: () => selectedSession,
+    selectSession: () => selected,
     selectedNote,
   });
   const sender = { sender: { id: 11 }, senderFrame: frame };
@@ -89,6 +90,9 @@ function fixture() {
     ownsGuest,
     sessionFor,
     selectedNote,
+    selectOtherSession() {
+      selected = otherSession;
+    },
     setEpoch(value: number) {
       epoch = value;
     },
@@ -130,6 +134,15 @@ describe("meeting page recording owner", () => {
     expect(f.owner.authorize(eventWithSpoofedSession, "qa-note")()).toBe(true);
     expect(f.sessionFor.mock.calls.length).toBeGreaterThan(0);
     expect(f.sessionFor.mock.calls.every(([session]) => session === f.rawSession)).toBe(true);
+  });
+
+  it("rejects a stale shortcut guest even when its meeting URL and host window still match", () => {
+    const f = fixture();
+    const current = f.owner.bindGuest(f.contents);
+    expect(current()).toBe(true);
+    f.selectOtherSession();
+    expect(current()).toBe(false);
+    expect(f.owner.bindGuest(f.contents)()).toBe(false);
   });
 
   it("rejects a root window sender and a same-webContents subframe", () => {
@@ -207,7 +220,9 @@ describe("meeting page recording owner", () => {
     const recording = createMeetingPageRecording<typeof f.sender>({
       authorize: (sender, noteId) => f.owner.authorize(sender, noteId),
       start,
+      replace: vi.fn(),
       finish: async () => {},
+      ownsCapture: async () => false,
       snapshot: () => ({ state: "ready", noteId: undefined }),
     });
     const request = recording({ command: "start", noteId: "qa-note" }, f.sender);

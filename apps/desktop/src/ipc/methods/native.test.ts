@@ -95,11 +95,21 @@ describe("native IPC", () => {
           expect(meetingRecording).toHaveBeenCalledOnce();
           await expect(
             invoke("desktop:meeting-page-recording", valid, {
+              command: "replace",
+              noteId: "other-note",
+            }),
+          ).resolves.toEqual({ state: "recording", active: true });
+          expect(meetingRecording).toHaveBeenLastCalledWith(
+            { command: "replace", noteId: "other-note" },
+            valid,
+          );
+          await expect(
+            invoke("desktop:meeting-page-recording", valid, {
               command: "start",
               noteId: "",
             }),
           ).rejects.toThrow();
-          expect(meetingRecording).toHaveBeenCalledOnce();
+          expect(meetingRecording).toHaveBeenCalledTimes(2);
         },
         {
           meetingRecording,

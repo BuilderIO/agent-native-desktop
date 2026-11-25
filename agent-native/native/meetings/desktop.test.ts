@@ -214,10 +214,11 @@ function fixture(
             options.onRecordingSession?.({ documentId: id, clientRecordingId: testRecordingId() });
           options.onState("recording");
         },
-        startNew: async (title) => {
+        startNew: async (title, _expectedIdentity, startupCurrent = () => true) => {
           startedTitles.push(title);
           calls.push("start");
-          await startHook?.();
+          await startHook?.(startupCurrent);
+          if (!startupCurrent()) throw new Error("Meeting session changed");
           options.onRecordingNote?.("qa-recording");
           if (testRecordingId)
             options.onRecordingSession?.({
@@ -916,6 +917,7 @@ NodeTest.test("note-page permission invalidation prevents native start", async (
   let current = true;
   const starting = f.desktop.startRecordingNote("qa-note", undefined, () => current);
   await entered.promise;
+  NodeAssert.equal(f.desktop.isCaptureBusy(), true);
   current = false;
   permission.resolve(true);
   await NodeAssert.rejects(starting, /session changed/);
@@ -960,6 +962,231 @@ NodeTest.test("navigation after a completed note-page start does not stop record
   NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
   await f.desktop.dispose();
 });
+NodeTest.test(
+  "replaces capture only on explicit owned-note intent after the old recording finishes",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.startRecordingNote("old");
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.deepEqual(f.calls, ["start-note"]);
+    await NodeAssert.rejects(f.desktop.startRecordingNote("next"), /already recording/);
+    await f.desktop.startRecordingNote("old", undefined, undefined, true);
+    NodeAssert.deepEqual(f.calls, ["start-note"]);
+
+    let role = "viewer";
+    f.setFetchHook((url) =>
+      url.includes("get-meeting-note") ? Response.json({ note: { id: "next" }, role }) : undefined,
+    );
+    await NodeAssert.rejects(
+      f.desktop.startRecordingNote("next", undefined, undefined, true),
+      /note unavailable/,
+    );
+    NodeAssert.deepEqual(f.calls, ["start-note"]);
+
+    role = "owner";
+    f.setPermissionHook(async () => false);
+    await NodeAssert.rejects(
+      f.desktop.startRecordingNote("next", undefined, undefined, true),
+      /permission required/,
+    );
+    NodeAssert.deepEqual(f.calls, ["start-note"]);
+    f.setPermissionHook(undefined);
+
+    const finish = barrier<void>();
+    f.setStopHook(async () => {
+      await finish.wait();
+      f.calls.push("finished:old");
+    });
+    const replacement = f.desktop.startRecordingNote("next", undefined, undefined, true);
+    NodeAssert.equal(await Promise.race([finish.entered.then(() => "stop"), replacement]), "stop");
+    NodeAssert.deepEqual(f.calls, ["start-note", "stop"]);
+    finish.resolve(undefined);
+    await replacement;
+    NodeAssert.deepEqual(f.calls, ["start-note", "stop", "finished:old", "start-note"]);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "does not start a replacement after finish fails or the target page leaves",
+  async () => {
+    for (const failure of ["finish", "navigation"] as const) {
+      const f = fixture();
+      await f.desktop.enable();
+      await f.desktop.startRecordingNote("old");
+      f.setFetchHook((url) =>
+        url.includes("get-meeting-note")
+          ? Response.json({ note: { id: "next" }, role: "owner" })
+          : undefined,
+      );
+      let pageCurrent = true;
+      f.setStopHook(async () => {
+        if (failure === "finish") throw new Error("Upload unavailable");
+        pageCurrent = false;
+      });
+      await NodeAssert.rejects(
+        f.desktop.startRecordingNote("next", undefined, () => pageCurrent, true),
+        failure === "finish" ? /Upload unavailable/ : /session changed/,
+      );
+      NodeAssert.deepEqual(f.calls, ["start-note", "stop"]);
+      NodeAssert.equal(f.desktop.recordingState().pendingFinish, failure === "finish");
+      await f.desktop.dispose();
+    }
+  },
+);
+
+for (const timing of [
+  "before the deadline",
+  "after a successful finish",
+  "after a failed finish",
+]) {
+  const finishFails = timing === "after a failed finish";
+  NodeTest.test(
+    `call end stops capture after two seconds during replacement permission that resolves ${timing}`,
+    async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const f = fixture();
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+      await tick();
+      await f.desktop.startRecordingNote("old");
+      f.setFetchHook((url) =>
+        url.includes("get-meeting-note")
+          ? Response.json({ note: { id: "next" }, role: "owner" })
+          : undefined,
+      );
+      const permission = barrier<boolean>();
+      f.setPermissionHook(() => permission.wait());
+      f.setStopHook(async () => {
+        if (finishFails) throw new Error("Upload unavailable");
+      });
+      const replacing = f.desktop.startRecordingNote("next", undefined, undefined, true);
+      const cancelled = NodeAssert.rejects(
+        replacing,
+        finishFails ? /Retry finishing the previous recording first/ : /call ended/,
+      );
+      await permission.entered;
+      const finished = Promise.withResolvers<void>();
+      f.setViewHook(() => {
+        if (!f.desktop.recordingState().recording) finished.resolve();
+      });
+      f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+      await tick();
+      t.mock.timers.tick(1999);
+      if (timing === "before the deadline") {
+        permission.resolve(true);
+        await cancelled;
+      }
+      NodeAssert.deepEqual(f.calls, ["start-note"]);
+      t.mock.timers.tick(1);
+      NodeAssert.deepEqual(f.calls, ["start-note", "stop"]);
+      await finished.promise;
+      permission.resolve(true);
+      await cancelled;
+      NodeAssert.deepEqual(f.calls, ["start-note", "stop"]);
+      NodeAssert.equal(f.desktop.recordingState().pendingFinish, finishFails);
+      await f.desktop.dispose();
+    },
+  );
+}
+
+NodeTest.test("call end cancels a replacement whose target is still starting", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  await f.desktop.startRecordingNote("old");
+  f.setFetchHook((url) =>
+    url.includes("get-meeting-note")
+      ? Response.json({ note: { id: "next" }, role: "owner" })
+      : undefined,
+  );
+  const startup = barrier<void>();
+  f.setStartHook(() => startup.wait());
+  const replacing = f.desktop.startRecordingNote("next", undefined, undefined, true);
+  const cancelled = NodeAssert.rejects(replacing, /session changed/);
+  await startup.entered;
+  f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+  await tick();
+  startup.resolve();
+  await cancelled;
+  NodeAssert.equal(f.desktop.recordingState().recording, false);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("a changed account cannot replace the same note", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecordingNote("same");
+  f.switchAccount();
+  await NodeAssert.rejects(
+    f.desktop.startRecordingNote("same", undefined, undefined, true),
+    /session changed/,
+  );
+  NodeAssert.deepEqual(
+    f.calls.filter((call) => call === "start-note" || call === "stop"),
+    ["start-note"],
+  );
+  await f.desktop.dispose();
+});
+
+for (const action of ["status", "stop"]) {
+  NodeTest.test(`page ${action} requires the live recording account`, async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.startRecordingNote("same");
+    NodeAssert.equal(await f.desktop.ownsCapture("same"), true);
+    NodeAssert.equal(await f.desktop.ownsCapture("other"), false);
+    f.switchAccount();
+    await NodeAssert.rejects(
+      action === "status"
+        ? f.desktop.ownsCapture("same")
+        : f.desktop.finishRecordingNote("same", () => true),
+      /session changed/,
+    );
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.dispose();
+  });
+}
+
+NodeTest.test("only identical starts share pending capture permission", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const permission = barrier<boolean>();
+  f.setPermissionHook(() => permission.wait());
+  const fresh = f.desktop.startFreshRecording();
+  await permission.entered;
+  const selected = NodeAssert.rejects(
+    f.desktop.startRecordingNote("selected"),
+    /capture operation is already in progress/,
+  );
+  permission.resolve(true);
+  await fresh;
+  await selected;
+  NodeAssert.deepEqual(f.calls, ["start"]);
+
+  await f.desktop.finish();
+  const selectedPermission = barrier<boolean>();
+  f.setPermissionHook(() => selectedPermission.wait());
+  const first = f.desktop.startRecordingNote("fresh");
+  await selectedPermission.entered;
+  const duplicate = f.desktop.startRecordingNote("fresh");
+  const other = NodeAssert.rejects(
+    f.desktop.startRecordingNote("other"),
+    /capture operation is already in progress/,
+  );
+  const freshConflict = NodeAssert.rejects(
+    f.desktop.startFreshRecording(),
+    /capture operation is already in progress/,
+  );
+  selectedPermission.resolve(true);
+  await Promise.all([first, duplicate, other, freshConflict]);
+  NodeAssert.deepEqual(f.calls, ["start", "stop", "start-note"]);
+  await f.desktop.dispose();
+});
+
 NodeTest.test("new-note creation never swallows a requested stop", async () => {
   const f = fixture();
   await f.desktop.enable();
@@ -2369,6 +2596,108 @@ NodeTest.test("taking notes does not reveal the main window", async () => {
   await f.desktop.dispose();
 });
 
+NodeTest.test(
+  "opens and records the reminder's linked note without opening the conference URL",
+  async () => {
+    const lookedUp: string[] = [];
+    const settings: string[] = [];
+    let available = false;
+    const f = fixture({
+      calendarNoteFor: async (id) => {
+        lookedUp.push(id);
+        if (!available) throw new Error("Event changed");
+        return "linked";
+      },
+      openNotificationSettings: () => settings.push("notifications"),
+    });
+    await f.desktop.enable();
+    const meeting = {
+      notificationEligible: true,
+      id: "reminder",
+      title: "Calendar call",
+      scheduled_start: "2027-01-05T17:30:00.000Z",
+      scheduled_end: "2027-01-05T18:00:00.000Z",
+      joinUrl: "https://us02web.zoom.us/j/1234567890",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    f.setPermissionHook(async () => false);
+    const hidden = f.hiddenNotices();
+    await f.actions().openRecordingNotice();
+    NodeAssert.equal(f.hiddenNotices(), hidden);
+    NodeAssert.deepEqual(lookedUp, []);
+    f.setPermissionHook(undefined);
+
+    await f.actions().openRecordingNotice();
+    NodeAssert.deepEqual(lookedUp, ["reminder"]);
+    NodeAssert.deepEqual(f.calls, []);
+    NodeAssert.equal(f.notices.length, 2);
+
+    available = true;
+    await f.actions().openRecordingNotice?.();
+    NodeAssert.deepEqual(lookedUp, ["reminder", "reminder"]);
+    NodeAssert.deepEqual(f.calls, ["start-note", "open:linked"]);
+    NodeAssert.equal(f.visibleOffer(), undefined);
+    NodeAssert.deepEqual(f.openReveals, [true]);
+    await f.desktop.finish();
+    f.calls.length = 0;
+    await f.actions().openNotificationSettings();
+    NodeAssert.deepEqual(settings, ["notifications"]);
+    NodeAssert.deepEqual(f.calls, []);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a settings click preserves the newer reminder's Open action", async () => {
+  const settings: string[] = [];
+  const f = fixture({
+    calendarNoteFor: async (id) => id,
+    openNotificationSettings: () => settings.push("notifications"),
+  });
+  await f.desktop.enable();
+  const meetings = ["older", "newer"].map((id) => ({
+    id,
+    title: id,
+    notificationEligible: true,
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+    scheduled_end: "2027-01-05T18:00:00.000Z",
+  }));
+  await f.desktop.updateCalendar(meetings);
+  const detect = (meeting: (typeof meetings)[number]) =>
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+  detect(meetings[0]!);
+  await tick();
+  const authorization = barrier<Response>();
+  let hold = true;
+  f.setFetchHook((url) => {
+    if (!hold || !url.includes("auth/session")) return;
+    hold = false;
+    return authorization.wait();
+  });
+  const opening = f.actions().openNotificationSettings();
+  await authorization.entered;
+  detect(meetings[1]!);
+  await tick();
+  NodeAssert.deepEqual(f.notices, ["older", "newer"]);
+  authorization.resolve(
+    Response.json({ email: "qa@example.invalid", userId: "one", orgId: "org" }),
+  );
+  await opening;
+  NodeAssert.deepEqual(settings, ["notifications"]);
+  await f.actions().openRecordingNotice();
+  NodeAssert.deepEqual(f.calls, ["start-note", "open:newer"]);
+  await f.desktop.dispose();
+});
+
 NodeTest.test("a joinnable notice hands the surface the meeting link itself", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: scheduledFixtureNow });
   const f = fixture();
@@ -2811,8 +3140,7 @@ NodeTest.test(
       { minutes: 2 },
       "and the toast says how long",
     );
-    f.actions().inactivityResume?.();
-    await tick();
+    await f.actions().inactivityResume?.();
     NodeAssert.deepEqual(
       f.calls.filter((call) => call.startsWith("start")),
       ["start", "start-note"],
@@ -3119,7 +3447,6 @@ NodeTest.test(
         showEndPrompt: async () => {},
         showReminder: async () => {},
         showQuickChat: async () => {},
-        showHotCorner: async () => {},
         hideNotice() {},
         revoke() {},
         dispose() {},
@@ -3462,6 +3789,11 @@ NodeTest.test(
       f.setStartHook(started.wait);
       f.actions().startRecording(offer);
       await stop.entered;
+      f.actions().startRecording(offer);
+      await NodeAssert.rejects(
+        f.desktop.startRecordingNote("owned", undefined, undefined, true),
+        /capture operation is already in progress/,
+      );
       NodeAssert.deepEqual(f.startedTitles, [first.title]);
       NodeAssert.equal(f.surfaceCaptureBusy(offer), true);
       stop.resolve();
@@ -3478,3 +3810,36 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("a calendar replacement revalidates the reminder after finishing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: scheduledFixtureNow });
+  const stop = barrier<void>();
+  const logs: string[] = [];
+  const f = fixture({ log: (line) => logs.push(line) });
+  try {
+    await f.desktop.enable();
+    const first = scheduledOffer("Current event");
+    const next = scheduledOffer("Next event");
+    await f.desktop.updateCalendar([first, next]);
+    remind(f, first);
+    await tick();
+    await f.desktop.startRecording();
+    remind(f, next);
+    await tick();
+    const offer = f.visibleOffer();
+    NodeAssert.ok(offer);
+    f.setStopHook(stop.wait);
+    const switching = f.actions().startRecording(offer);
+    await stop.entered;
+    await f.desktop.updateCalendar([first]);
+    stop.resolve();
+    await switching;
+    NodeAssert.deepEqual(f.startedTitles, [first.title]);
+    NodeAssert.equal(f.visibleOffer(), undefined);
+    NodeAssert.equal(f.desktop.recordingState().recording, false);
+    NodeAssert.ok(logs.some((line) => line.includes("Meeting notice expired")));
+  } finally {
+    stop.resolve();
+    await f.desktop.dispose();
+  }
+});
