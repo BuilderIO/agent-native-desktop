@@ -5,6 +5,7 @@ import {
   SquarePenIcon,
   Maximize2Icon,
   Minimize2Icon,
+  XIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
@@ -41,6 +42,7 @@ export interface PanelLayoutControlsProps {
   onToggleRightPanel: () => void;
   /** Beside an open app: start the app's next chat in this column and keep the app open. */
   onNewChatBesideApp?: (() => void) | undefined;
+  onCloseChatBesideApp?: (() => void) | undefined;
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
@@ -62,6 +64,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleThreadPanel,
   onToggleRightPanel,
   onNewChatBesideApp,
+  onCloseChatBesideApp,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
   const threadPanelToggle = (
@@ -165,6 +168,24 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             }
           />
           <TooltipPopup side="bottom">{gt("New chat")}</TooltipPopup>
+        </Tooltip>
+      ) : null}
+      {onCloseChatBesideApp ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                className="shrink-0 [-webkit-app-region:no-drag]"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt("Close chat sidebar")}
+                onClick={onCloseChatBesideApp}
+              >
+                <XIcon className="size-4" />
+              </Button>
+            }
+          />
+          <TooltipPopup side="bottom">{gt("Close chat sidebar")}</TooltipPopup>
         </Tooltip>
       ) : null}
     </div>
