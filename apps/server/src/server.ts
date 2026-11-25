@@ -139,6 +139,7 @@ import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";
 import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts";
+import * as ClaudeInstallation from "./provider/ClaudeInstallation.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
@@ -695,18 +696,26 @@ const layerThreadPullRequestWorker = Layer.effectDiscard(
 const layerProviderInstallationRefresh = Layer.effectDiscard(
   Effect.gen(function* () {
     const antigravity = yield* AntigravityInstallation.AntigravityInstallation;
+    const claude = yield* ClaudeInstallation.ClaudeInstallation;
     const codex = yield* CodexInstallation.CodexInstallation;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const providers = yield* ProviderRegistry.ProviderRegistry;
-    yield* Stream.merge(
-      antigravity.changes.pipe(
-        Stream.changesWith((a, b) => a.installedVersion === b.installedVersion),
-        Stream.drop(1),
-      ),
-      codex.changes.pipe(
-        Stream.changesWith((a, b) => a.installedVersion === b.installedVersion),
-        Stream.drop(1),
-      ),
+    yield* Stream.mergeAll(
+      [
+        antigravity.changes.pipe(
+          Stream.changesWith((a, b) => a.installedVersion === b.installedVersion),
+          Stream.drop(1),
+        ),
+        claude.changes.pipe(
+          Stream.changesWith((a, b) => a.installedVersion === b.installedVersion),
+          Stream.drop(1),
+        ),
+        codex.changes.pipe(
+          Stream.changesWith((a, b) => a.installedVersion === b.installedVersion),
+          Stream.drop(1),
+        ),
+      ],
+      { concurrency: "unbounded" },
     ).pipe(
       Stream.runForEach((state) =>
         instances.listInstances.pipe(
@@ -826,6 +835,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         AntigravityInstallation.AntigravityInstallation.layer.pipe(
           Layer.provide(layerServerSettings),
         ),
+        ClaudeInstallation.ClaudeInstallation.layer,
         CodexInstallation.CodexInstallation.layer,
       ),
     ),

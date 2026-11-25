@@ -65,6 +65,8 @@ import {
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ClaudeAuth from "../ClaudeAuth.ts";
+import * as ClaudeInstallation from "../ClaudeInstallation.ts";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
@@ -79,6 +81,7 @@ const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilities
 
 export type ClaudeDriverEnv =
   | ClaudeAdapterV2DriverEnv
+  | ClaudeInstallation.ClaudeInstallation
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | ResetCreditCoordinator.ResetCreditCoordinator
@@ -117,6 +120,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const httpClient = yield* HttpClient.HttpClient;
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
+    const claudeInstallation = yield* ClaudeInstallation.ClaudeInstallation;
     const catalogService = yield* ModelCatalog.ModelCatalog;
     const modelCatalog = catalogService
       .current(DRIVER_KIND)
@@ -126,11 +130,25 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       driverKind: DRIVER_KIND,
       instanceId,
     });
+    const configuredBinaryPath = expandHomePath(
+      config.binaryPath,
+      yield* HostProcess.HomeDirectory,
+    );
+    const usesCustomBinary =
+      configuredBinaryPath.trim().length > 0 && configuredBinaryPath.trim() !== "claude";
+    const setup = { canInstall: !usesCustomBinary, canAuthenticate: true };
     const effectiveConfig = {
       ...config,
       enabled,
-      binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
+      binaryPath: configuredBinaryPath,
     } satisfies ClaudeSettings;
+    const resolveEffectiveBinaryPath = claudeInstallation.resolveBinaryPath(
+      configuredBinaryPath,
+      processEnv,
+    );
+    const resolveEffectiveConfig = resolveEffectiveBinaryPath.pipe(
+      Effect.map((binaryPath) => ({ ...effectiveConfig, binaryPath }) satisfies ClaudeSettings),
+    );
     const resolveMaintenance = yield* makeClaudeMaintenanceResolution({
       binaryPath: effectiveConfig.binaryPath,
       env: processEnv,
@@ -191,6 +209,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        resolveBinaryPath: resolveEffectiveBinaryPath,
       },
     ).pipe(
       Effect.mapError(
@@ -208,6 +227,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv,
       modelCatalog,
       modelRoutes.route,
+      resolveEffectiveBinaryPath,
     );
 
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
@@ -216,7 +236,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+        resolveEffectiveConfig.pipe(
+          Effect.flatMap((runtimeConfig) =>
+            probeClaudeCapabilities(runtimeConfig, processEnv, stateDir),
+          ),
           Effect.flatMap((capabilities) =>
             ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath).pipe(
               Effect.map((workspaceId) => ({
@@ -275,10 +298,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
 
     const checkProvider = catalogService.refreshInBackground.pipe(
       Effect.andThen(
-        modelCatalog.pipe(
-          Effect.flatMap((catalog) =>
+        Effect.all({
+          catalog: modelCatalog,
+          runtimeConfig: resolveEffectiveConfig,
+        }).pipe(
+          Effect.flatMap(({ catalog, runtimeConfig }) =>
             checkClaudeProviderStatus(
-              effectiveConfig,
+              runtimeConfig,
               () => resolveCapabilities,
               processEnv,
               stateDir,
@@ -290,6 +316,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                   Effect.provideService(FileSystem.FileSystem, fileSystem),
                   Effect.provideService(Path.Path, path),
                 ),
+              setup,
             ),
           ),
           Effect.tap((provider) =>
@@ -315,7 +342,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       initialSnapshot: (settings) =>
         modelCatalog.pipe(
-          Effect.flatMap((catalog) => makePendingClaudeProvider(settings.provider, catalog)),
+          Effect.flatMap((catalog) => makePendingClaudeProvider(settings.provider, catalog, setup)),
           Effect.map(stampIdentity),
         ),
       checkProvider,
@@ -417,6 +444,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       ),
     );
 
+    const claudeAuth = yield* ClaudeAuth.makeClaudeAuthController({
+      instanceId,
+      resolveBinaryPath: resolveEffectiveBinaryPath,
+      environment: processEnv,
+      onAuthChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+        Effect.andThen(snapshot.refresh),
+      ),
+    });
+
     return {
       instanceId,
       driverKind: DRIVER_KIND,
@@ -428,12 +464,16 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       enabled,
       snapshot,
+      auth: claudeAuth,
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       snapshotForCwd: (cwd: string) =>
-        snapshot.getSnapshot.pipe(
-          Effect.flatMap((machineSnapshot) =>
-            probeClaudeWorkspaceSnapshot(effectiveConfig, machineSnapshot, cwd, processEnv),
+        Effect.all({
+          machineSnapshot: snapshot.getSnapshot,
+          runtimeConfig: resolveEffectiveConfig,
+        }).pipe(
+          Effect.flatMap(({ machineSnapshot, runtimeConfig }) =>
+            probeClaudeWorkspaceSnapshot(runtimeConfig, machineSnapshot, cwd, processEnv),
           ),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
