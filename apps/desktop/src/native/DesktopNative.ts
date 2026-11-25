@@ -33,6 +33,7 @@ import {
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
 import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
 import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
+import { createBackgroundNotePages } from "./BackgroundNotePages.ts";
 import { createMeetingPageRecordingOwner } from "./MeetingPageRecordingOwner.ts";
 import type { DesktopIpcInvokeEvent } from "../ipc/DesktopIpc.ts";
 import * as Electron from "electron";
@@ -492,6 +493,20 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     session.cookies.on("changed", changed);
     watched.set(session, changed);
   };
+  const meetingNoteId = (address: string) => {
+    try {
+      const url = new URL(address);
+      return routes.matches(url.href, meetingOrigin)
+        ? /^\/meeting\/([^/]+)\/?$/.exec(
+            url.pathname.slice(
+              new URL(routes.entryFor(meetingOrigin)!.url).pathname.replace(/\/$/, "").length,
+            ),
+          )?.[1]
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const selectedNote = () => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
@@ -504,20 +519,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           contents.hostWebContents === main.webContents &&
           routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session),
       )
-      .map((contents) => {
-        try {
-          const url = new URL(contents.getURL());
-          return routes.matches(url.href, meetingOrigin)
-            ? /^\/meeting\/([^/]+)\/?$/.exec(
-                url.pathname.slice(
-                  new URL(routes.entryFor(meetingOrigin)!.url).pathname.replace(/\/$/, "").length,
-                ),
-              )?.[1]
-            : undefined;
-        } catch {
-          return undefined;
-        }
-      })
+      .map((contents) => meetingNoteId(contents.getURL()))
       .filter((id): id is string => !!id);
     if (matches.length !== 1) throw new Error("Open one meeting note before recording");
     return matches[0]!;
@@ -1078,6 +1080,60 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }).pipe(Effect.timeout("15 seconds")),
     ),
   );
+  const backgroundNotes = createBackgroundNotePages({
+    noteOpen: (id) =>
+      Electron.webContents
+        .getAllWebContents()
+        .some(
+          (contents) =>
+            !contents.isDestroyed() &&
+            contents.getType() === "webview" &&
+            routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session) &&
+            meetingNoteId(contents.getURL()) === encodeURIComponent(id),
+        ),
+    open: (id) => {
+      const page = new nativeElectron.BrowserWindow({
+        show: false,
+        webPreferences: {
+          session: routes.raw(selectSession(meetingOrigin)),
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          webviewTag: false,
+          // Keeps the hidden page "visible" to the Page Visibility API, which gates the note's status reads.
+          backgroundThrottling: false,
+        },
+      });
+      const target = routes.route(
+        new URL(`/meeting/${encodeURIComponent(id)}`, meetingOrigin),
+        "meeting-notes",
+      );
+      void page.loadURL(target.href).catch(() => logMeeting("background notes: page did not load"));
+      return {
+        close: () => {
+          if (!page.isDestroyed()) page.destroy();
+        },
+      };
+    },
+    panelStatus: async (id) => {
+      const url = new URL("/_agent-native/actions/list-meeting-panels", meetingOrigin);
+      url.searchParams.set("documentId", id);
+      url.searchParams.set("limit", "1");
+      url.searchParams.set("offset", "0");
+      const response = await selectSession(meetingOrigin).fetch(url.href, {
+        credentials: "include",
+        redirect: "error",
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Meeting notes status unavailable");
+      const data = (await response.json()) as { panels?: { status?: string }[] } | null;
+      return data?.panels?.[0]?.status;
+    },
+    onError: (failure) =>
+      logMeeting(
+        `background notes: ${failure instanceof Error ? failure.message : "status read failed"}`,
+      ),
+  });
   meeting = bootMeetingDesktopElectron({
     log: logMeeting,
     openLocalSpeech,
@@ -1209,6 +1265,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     openSettings: () => openShell("native-settings"),
     onError: report,
     onState(value) {
+      if (value === "ready" && meetingState === "Meeting stopping" && meetingRecordingNoteId)
+        backgroundNotes.recordingStopped(meetingRecordingNoteId);
       meetingState = `Meeting ${value}`;
       meetingCapturing = value === "recording" || value === "stopping";
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
@@ -2135,6 +2193,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const close = async () => {
     if (disposed) return;
     disposed = true;
+    backgroundNotes.dispose();
     routes.dispose();
     cancelVoiceActivation();
     stopBindings();

@@ -1,10 +1,9 @@
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
-import { useWorkspaceAppEntries, workspaceRpcAppId } from "@agent-native/shell";
-import { messageAppFromTurn } from "../../appChatStore";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
-import { isDroppedAppView } from "../../lib/appViewContext";
+import { withoutLivePaneAppViews } from "../../lib/appViewContext";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -19,7 +18,7 @@ import {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
-import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -530,12 +529,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-  const appEntries = useWorkspaceAppEntries();
-  const projection = useQuietThreadProjection(ctx.threadRef)?.projection;
-  const turnApp = resolveOriginAppLabel(appEntries, messageAppFromTurn(projection, row.message.id));
-  const hasAppReference = collectComposerContextReferences(resolvedContext.text).some(
-    (reference) => reference.kind === "app-view",
-  );
+  const bodyText = withoutLivePaneAppViews(resolvedContext.text, resolvedContext.recordsById);
   const previewImages = userImages.filter((image) => image.name.startsWith("preview-annotation-"));
   const revertTurnCount = row.revertTurnCount;
   const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
@@ -561,7 +555,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const mediaOnly =
     !folded &&
     userMessage.attribution !== "guest" &&
-    resolvedContext.text.trim() === "" &&
+    bodyText.trim() === "" &&
     userAudio.length === 0 &&
     unchippedFiles.length === 0 &&
     unknownAttachments.length === 0 &&
@@ -592,7 +586,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     userMessage.attribution !== "guest" &&
     otherUserFiles.length > 0 &&
     regularImages.length + userVideos.length + userAudio.length + unknownAttachments.length === 0 &&
-    replaceComposerContextReferences(resolvedContext.text, (reference) =>
+    replaceComposerContextReferences(bodyText, (reference) =>
       attachmentReferences.some(
         (attached) =>
           attached.contextId === reference.contextId &&
@@ -607,7 +601,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     userAudio.length > 0 &&
     regularImages.length + userVideos.length + otherUserFiles.length + unknownAttachments.length ===
       0 &&
-    replaceComposerContextReferences(resolvedContext.text, (reference) =>
+    replaceComposerContextReferences(bodyText, (reference) =>
       attachmentReferences.some(
         (attached) =>
           attached.contextId === reference.contextId &&
@@ -619,10 +613,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const annotationRecordIds = resolvedContext.records
     .filter((record) => record.kind === "preview-annotation")
     .map((record) => record.contextId);
-  const plainText = replaceComposerContextReferences(
-    resolvedContext.text,
-    (reference) => reference.label,
-  );
+  const plainText = replaceComposerContextReferences(bodyText, (reference) => reference.label);
   const promptLink = promptLinkFor(plainText);
   const foldSummary =
     plainText
@@ -730,38 +721,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           ? (userFiles.find((file) => file.id === record.attachmentId) ?? null)
           : null;
     const rawRecord = resolvedContext.recordsById.get(reference.contextId);
-    const rawAppId =
-      rawRecord &&
-      "payload" in rawRecord &&
-      typeof rawRecord.payload === "object" &&
-      rawRecord.payload !== null
-        ? (rawRecord.payload as Record<string, unknown>).appId
-        : undefined;
-    const sameAppAsTurn =
-      turnApp !== null &&
-      (rawAppId === workspaceRpcAppId(turnApp) || reference.label === turnApp.displayName);
-    const replaceWithTurnApp =
-      reference.kind === "app-view" &&
-      turnApp !== null &&
-      !isDroppedAppView(rawRecord) &&
-      (!rawRecord || !sameAppAsTurn);
-    const messageAppRecord = replaceWithTurnApp
-      ? {
-          ...rawRecord,
-          label: turnApp.displayName,
-          payload: {
-            app: turnApp.displayName,
-            appId: workspaceRpcAppId(turnApp),
-            url: turnApp.url,
-          },
-        }
-      : rawRecord;
     return (
       <span data-thread-find-ignore>
         <UserMessageContextReferenceChip
-          reference={replaceWithTurnApp ? { ...reference, label: turnApp.displayName } : reference}
+          reference={reference}
           record={record}
-          rawRecord={messageAppRecord}
+          rawRecord={rawRecord}
           annotationImage={annotationImage}
           attachment={attachment}
           onExpandImage={(image) => {
@@ -1031,7 +996,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <div
             ref={folded ? revealFoldRef : undefined}
             hidden={folded && !expanded}
-            dir={markdownProseDirection(resolvedContext.text)}
+            dir={markdownProseDirection(bodyText)}
             className={cn(
               folded && "px-3 pb-3",
               folded && !ctx.findActive && "max-h-96 overflow-auto",
@@ -1154,19 +1119,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             {fileCardsOnly || audioOnly ? null : (
               <div onCopyCapture={onBodyCopyCapture}>
                 <CollapsibleUserMessageBody
-                  text={resolvedContext.text}
+                  text={bodyText}
                   renderContextReference={renderContextReference}
                   skills={ctx.skills}
                   markdownCwd={ctx.markdownCwd}
                   collapsible={!folded}
                 />
-                {turnApp && !hasAppReference
-                  ? renderContextReference({
-                      kind: "app-view",
-                      contextId: row.message.id,
-                      label: turnApp.displayName,
-                    })
-                  : null}
               </div>
             )}
           </div>

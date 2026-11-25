@@ -14,6 +14,7 @@ export function createNativeAppRoutes(
   options: NativeAppRouteOptions = {},
 ) {
   const adapters = new WeakMap<Session, Map<string, Session>>();
+  const raws = new WeakMap<Session, Session>();
   const brokers = new Map<Session, Map<string, NativeCookieFetch>>();
   let disposed = false;
   const brokerFor = (raw: Session, origin: string): NativeCookieFetch | undefined => {
@@ -145,7 +146,14 @@ export function createNativeAppRoutes(
         },
       });
       known.set(origin, adapter);
+      raws.set(adapter, raw);
       return adapter;
+    },
+    // Electron reads a window's session from native internals, so a proxied adapter silently becomes the default session.
+    raw(adapter: Session): Session {
+      const raw = raws.get(adapter);
+      if (!raw) throw new Error("Unknown native app session");
+      return raw;
     },
   };
 }

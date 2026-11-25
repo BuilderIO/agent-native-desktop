@@ -191,6 +191,17 @@ it("classifies menu activation separately from note and event deep links", () =>
   expect(routes.activationOnly("meeting-notes", note)).toBe(false);
 });
 
+it("hands a window the raw session behind an app adapter", () => {
+  const routes = createNativeAppRoutes(
+    resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
+  );
+  const raw = { cookies: {} } as unknown as Session;
+  const adapter = routes.session(raw, routes.appUrl("meeting-notes"));
+  expect(adapter).not.toBe(raw);
+  expect(routes.raw(adapter)).toBe(raw);
+  expect(() => routes.raw(raw)).toThrow("Unknown native app session");
+});
+
 describe("app guest navigation", () => {
   it.each([
     ["routes in place", true],

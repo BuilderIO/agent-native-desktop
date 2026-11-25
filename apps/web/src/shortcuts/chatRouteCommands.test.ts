@@ -17,6 +17,7 @@ import * as settings from "../hooks/useSettings";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
+import { NEW_CHAT_BESIDE_APP_ACTION } from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
 import * as session from "../state/session";
@@ -118,7 +119,7 @@ describe("chat.new", () => {
 });
 
 it.each(["panel", "fullPage"] as const)(
-  "starts a fresh app chat from %s and restores each app's unsent draft",
+  "the chat header's New chat starts a fresh app chat from %s and restores each app's unsent draft",
   async (mode) => {
     const fixture = project("chat-continuity");
     const projectRef = { environmentId: fixture.environmentId, projectId: fixture.id };
@@ -163,7 +164,7 @@ it.each(["panel", "fullPage"] as const)(
     drafts.setPrompt(previousCalendarDraft, "Earlier Calendar draft");
     await openApp(calendar, mode);
 
-    dispatcher.dispatchMenuAction("chat.new");
+    dispatcher.dispatchMenuAction(NEW_CHAT_BESIDE_APP_ACTION);
     await vi.waitFor(() => {
       expect(currentDraftId()).not.toBe(previousCalendarDraft);
       expect(currentWorkspaceAppMode()).toBe("panel");
@@ -184,6 +185,66 @@ it.each(["panel", "fullPage"] as const)(
     expect(drafts.getComposerDraft(previousCalendarDraft)?.prompt).toBe("Earlier Calendar draft");
   },
 );
+
+// Cmd+N and the sidebar's New thread always open the full-page new chat (apps grid
+// and the big composer), even while an app is open beside the chat or at full width.
+describe.each(["panel", "fullPage"] as const)("chat.new with an app open (%s)", (mode) => {
+  it.each(["shortcut", "menu"] as const)(
+    "the %s opens the full-page new chat and closes the app",
+    async (via) => {
+      const fixture = project("new-thread-full-page");
+      const projectRef = { environmentId: fixture.environmentId, projectId: fixture.id };
+      using _projects = vi.spyOn(entities, "readProjects").mockReturnValue([fixture]);
+      using _project = vi.spyOn(entities, "readProject").mockReturnValue(fixture);
+      using _fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response(null, { status: 404 }));
+      const mail = workspaceAppEntries().find((entry) => entry.appId === "mail")!;
+      const drafts = useComposerDraftStore.getState();
+      const openedDrafts = new Set<DraftId>();
+      const state = {
+        location: { href: "/" },
+        matches: [{ routeId: "/_chat", params: {} as { draftId?: DraftId } }],
+      };
+      const currentDraftId = () => state.matches[0]!.params.draftId!;
+      const router = {
+        state,
+        navigate: async ({ params }: { params: { draftId: DraftId } }) => {
+          openedDrafts.add(params.draftId);
+          state.location.href = `/draft/${params.draftId}`;
+          state.matches[0]!.params = params;
+        },
+      } as unknown as AnyRouter;
+      const handleNewThread = createNewThreadHandler(router);
+      using cleanup = new DisposableStack();
+      cleanup.defer(() => {
+        hideWorkspaceApp();
+        for (const draftId of openedDrafts) drafts.clearDraftThread(draftId);
+      });
+      using register = vi.spyOn(dispatcher, "registerCommands");
+      cleanup.defer(installChatRouteCommands(router));
+      await openAppWithChat({ entry: mail, mode, router, projectRef, handleNewThread });
+      const mailDraft = currentDraftId();
+      expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+
+      if (via === "menu") dispatcher.dispatchMenuAction("chat.new");
+      else {
+        const commands = Object.assign({}, ...register.mock.calls.map((call) => call[0]));
+        commands["chat.new"]({
+          repeat: false,
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+        } as unknown as KeyboardEvent);
+      }
+
+      await vi.waitFor(() => {
+        expect(currentDraftId()).not.toBe(mailDraft);
+        expect(selectedWorkspaceAppKey()).toBeNull();
+      });
+      expect(drafts.getDraftSession(currentDraftId())?.originApp ?? null).toBeNull();
+    },
+  );
+});
 
 describe("preview commands", () => {
   it.each([

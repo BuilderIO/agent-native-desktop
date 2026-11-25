@@ -18,7 +18,11 @@ import {
   resolveDefaultProjectRef,
 } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
-import { startNewChatFromContext, startNewThreadFromContext } from "../lib/chatThreadActions";
+import {
+  NEW_CHAT_BESIDE_APP_ACTION,
+  startNewChatFromContext,
+  startNewThreadFromContext,
+} from "../lib/chatThreadActions";
 import { revealPlainChat, toggleChatBesideApp } from "../lib/revealChatPane";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -113,9 +117,11 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     });
   };
 
-  const startNewChat = () => {
+  // Cmd+N and the sidebar's New thread open the full-page new chat even with an app open; the chat
+  // header's New chat keeps the app and starts its next chat beside it.
+  const startNewChat = (besideApp: boolean) => {
     dispatchCommandPalette({ _tag: "SetOpen", open: false });
-    const originApp = selectedWorkspaceAppKey();
+    const originApp = besideApp ? selectedWorkspaceAppKey() : null;
     void startNewChatFromContext({ ...readThreadContext(), originApp }, async () => {
       if (!originApp) revealPlainChat();
       const environmentId = scratch.scratchEnvironmentId(null);
@@ -152,12 +158,15 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   const reloadAppPane = () => chatRouteShowing() && reloadWorkspaceApp();
   const unregisterAppReloadMenuAction = registerMenuAction("workspaceApp.reload", reloadAppPane);
 
-  const unregisterNewChatMenuAction = registerMenuAction("chat.new", startNewChat);
+  const unregisterNewChatMenuAction = registerMenuAction("chat.new", () => startNewChat(false));
+  const unregisterNewAppChatMenuAction = registerMenuAction(NEW_CHAT_BESIDE_APP_ACTION, () =>
+    startNewChat(true),
+  );
   const unregisterNewChat = registerCommands(
     {
       "chat.new": (event) => {
         claim(event);
-        if (!event.repeat) startNewChat();
+        if (!event.repeat) startNewChat(false);
       },
     },
     {
@@ -246,6 +255,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     unregisterCommands();
     unregisterNewChat();
     unregisterNewChatMenuAction();
+    unregisterNewAppChatMenuAction();
     unregisterAppChatMenuAction();
     unregisterAppReloadMenuAction();
   };
