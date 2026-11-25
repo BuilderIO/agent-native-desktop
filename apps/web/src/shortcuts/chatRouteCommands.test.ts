@@ -186,7 +186,7 @@ it.each(["panel", "fullPage"] as const)(
   },
 );
 
-// Steve 11/24 (S1): Cmd+N and the sidebar's New thread always open the full-page new chat (apps grid
+// Cmd+N and the sidebar's New thread always open the full-page new chat (apps grid
 // and the big composer), even while an app is open beside the chat or at full width.
 describe.each(["panel", "fullPage"] as const)("chat.new with an app open (%s)", (mode) => {
   it.each(["shortcut", "menu"] as const)(

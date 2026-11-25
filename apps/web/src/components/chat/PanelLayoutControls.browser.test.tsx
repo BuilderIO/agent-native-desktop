@@ -32,7 +32,7 @@ it("renders no right-panel control for the chat pane beside an open app", async 
   expect(screen.container.querySelector('[aria-label*="right panel" i]')).toBeNull();
 });
 
-// Steve 11/24 (S2): the chat column beside an open app has its own New chat at the top right.
+// The chat column beside an open app has its own New chat at the top right.
 it("offers New chat as the top-right control of the chat pane beside an open app", async () => {
   let started = 0;
   await using screen = await render(
