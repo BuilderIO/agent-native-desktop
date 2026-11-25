@@ -1079,18 +1079,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }).pipe(Effect.timeout("15 seconds")),
     ),
   );
-  const noteWebviews = (id: string) =>
-    Electron.webContents
-      .getAllWebContents()
-      .filter(
-        (contents) =>
-          !contents.isDestroyed() &&
-          contents.getType() === "webview" &&
-          routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session) &&
-          meetingNoteId(contents.getURL()) === encodeURIComponent(id),
-      );
   const backgroundNotes = createBackgroundNotePages({
-    noteOpen: (id) => noteWebviews(id).length > 0,
+    noteOpen: (id) =>
+      Electron.webContents
+        .getAllWebContents()
+        .some(
+          (contents) =>
+            !contents.isDestroyed() &&
+            contents.getType() === "webview" &&
+            routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session) &&
+            meetingNoteId(contents.getURL()) === encodeURIComponent(id),
+        ),
     open: (id) => {
       const page = new nativeElectron.BrowserWindow({
         show: false,
@@ -1149,9 +1148,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       const note = quitNote;
       quitNote = undefined;
       if (!note) return null;
-      backgroundNotes.recordingStopped(note);
-      // A hidden page stops polling note status; unthrottled, it still counts as visible.
-      for (const contents of noteWebviews(note)) contents.setBackgroundThrottling(false);
+      backgroundNotes.quitting(note);
       for (const window of Electron.BrowserWindow.getAllWindows()) window.hide();
       return backgroundNotes.settled(note).then((settled) => {
         logMeeting(meetingTimelineLine("quit.notes", { ...settled, note }));

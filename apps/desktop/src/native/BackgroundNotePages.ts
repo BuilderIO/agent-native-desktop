@@ -4,7 +4,7 @@ const POLL_MS = 10_000;
 const START_MS = 3 * 60_000;
 const MAX_MS = 15 * 60_000;
 const QUIT_POLL_MS = 2_000;
-const QUIT_START_MS = 20_000;
+const QUIT_START_MS = 30_000;
 const QUIT_MAX_MS = 120_000;
 
 type QuitNotes = { outcome: "ready" | "failed" | "none" | "timeout"; ms: number };
@@ -48,18 +48,25 @@ export function createBackgroundNotePages(options: {
       else poll(id, page, openedAt);
     }, POLL_MS);
   };
+  const openPage = (id: string) => {
+    let page: Page;
+    try {
+      page = options.open(id);
+    } catch (error) {
+      options.onError(error);
+      return;
+    }
+    pages.set(id, page);
+    poll(id, page, Date.now());
+  };
   return {
     recordingStopped(id: string) {
       if (pages.has(id) || options.noteOpen(id)) return;
-      let page: Page;
-      try {
-        page = options.open(id);
-      } catch (error) {
-        options.onError(error);
-        return;
-      }
-      pages.set(id, page);
-      poll(id, page, Date.now());
+      openPage(id);
+    },
+    // An already-mounted note page stops reacting once its window hides; a fresh load writes the notes.
+    quitting(id: string) {
+      if (!pages.has(id)) openPage(id);
     },
     settled(id: string): Promise<QuitNotes> {
       const startedAt = Date.now();
