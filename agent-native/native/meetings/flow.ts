@@ -20,6 +20,7 @@ import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
 import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-levels.ts";
+import type { MeetingTranscriptionLanguage } from "./preferences.ts";
 
 export type MeetingState = "ready" | "starting" | "recording" | "stopping" | "error" | "disabled";
 const MeetingOwnerChangedError = MeetingIdentityRevokedError;
@@ -131,6 +132,7 @@ export function createMeetingFlow(options: {
   session(): VoiceSession;
   selectedNoteId(): string | null;
   captureSources?(): { systemAudio: boolean };
+  transcriptionLanguage?(): MeetingTranscriptionLanguage;
   onState(state: MeetingState, message?: string): void;
   onRevoked?(): void;
   onNoteCreated?: (noteId: string) => void;
@@ -447,6 +449,7 @@ export function createMeetingFlow(options: {
         sources,
         log,
         {
+          transcriptionLanguage: options.transcriptionLanguage?.(),
           onRemoteStop: (id, reason) => {
             if (!held(run)) return;
             if (recording) options.onRemoteStop?.(id, reason);

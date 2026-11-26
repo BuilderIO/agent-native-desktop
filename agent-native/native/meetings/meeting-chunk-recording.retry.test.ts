@@ -212,7 +212,7 @@ NodeTest.test(
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
     const timers = trackTimers(t);
     let offline = true;
-    let attempts = 0;
+    const attemptedLanguages: Array<FormDataEntryValue | null> = [];
     const uploaded: { id: FormDataEntryValue | null; seq: number; marker: number }[] = [];
     const finishes: unknown[] = [];
     const run = await queuedRecording(t, async (_url, init) => {
@@ -220,7 +220,7 @@ NodeTest.test(
         finishes.push(JSON.parse(String(init.body)));
         return Response.json({ status: "completed" });
       }
-      attempts++;
+      attemptedLanguages.push(init.body.get("transcriptionLanguage"));
       if (offline) throw new TypeError("Network disconnected");
       const body = init.body;
       const seq = Number(body.get("seq"));
@@ -240,7 +240,7 @@ NodeTest.test(
       await timers.advance(250, 500);
       await timers.advance(500, 1000);
       await timers.advance(1000, delay);
-      NodeAssert.equal(attempts, (seq + 1) * 4);
+      NodeAssert.equal(attemptedLanguages.length, (seq + 1) * 4);
       NodeAssert.deepEqual(run.warnings, seq < 4 ? [] : [true]);
     }
     NodeAssert.deepEqual(run.captureCalls, ["start"]);
@@ -249,6 +249,7 @@ NodeTest.test(
 
     offline = false;
     await timers.advance(16000, 1000);
+    NodeAssert.ok(attemptedLanguages.every((language) => language === "en"));
     NodeAssert.deepEqual(run.warnings, [true, false]);
     NodeAssert.deepEqual(
       uploaded,
@@ -387,6 +388,109 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "finishes unchanged audio uploads to a legacy server after a lost reply",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const timers = trackTimers(t);
+    const attempts: Array<{
+      language: FormDataEntryValue | null;
+      fields: unknown;
+      file: File;
+    }> = [];
+    const accepted = new Set<string>();
+    const finishes: unknown[] = [];
+    const run = await queuedRecording(t, async (_url, init) => {
+      if (!(init.body instanceof FormData)) {
+        finishes.push(JSON.parse(String(init.body)));
+        return Response.json({ status: "completed" });
+      }
+      const { body } = init;
+      const language = body.get("transcriptionLanguage");
+      const file = body.get("file");
+      NodeAssert.ok(file instanceof File);
+      const fields = await Promise.all(
+        [...body.entries()]
+          .filter(([key]) => key !== "transcriptionLanguage")
+          .map(async ([key, value]) => [
+            key,
+            typeof value === "string" ? value : Buffer.from(await value.arrayBuffer()),
+          ]),
+      );
+      attempts.push({ language, fields, file });
+      if (language !== null)
+        return Response.json(
+          {
+            error: "Invalid recording upload fields",
+            errorCode: "invalid_upload",
+            retryable: false,
+          },
+          { status: 400 },
+        );
+      const key = `${body.get("clientRecordingId")}:${body.get("track")}:${body.get("seq")}`;
+      if (!accepted.has(key)) {
+        accepted.add(key);
+        if (accepted.size === 1) throw new TypeError("Upload reply was lost");
+      }
+      return Response.json({ finalSegments: [{ startMs: 0, text: "legacy transcript" }] });
+    });
+    await run.append(0, 160000);
+    await run.append(1, 16000);
+    const scheduled = timers.next(250);
+    const finished = run.recording.stop();
+    await Promise.race([scheduled, finished]);
+    t.mock.timers.tick(250);
+    await finished;
+    NodeAssert.deepEqual(
+      attempts.map(({ language }) => language),
+      ["en", null, null, null],
+    );
+    for (const { fields, file } of attempts.slice(0, 3)) {
+      NodeAssert.deepEqual(fields, attempts[0]!.fields);
+      NodeAssert.equal(file.name, "microphone-0.wav");
+      NodeAssert.equal(file.type, "audio/wav");
+      NodeAssert.deepEqual(Buffer.from(await file.arrayBuffer()), wav(160000, 1));
+    }
+    NodeAssert.deepEqual([...accepted], [`${run.id}:microphone:0`, `${run.id}:microphone:1`]);
+    NodeAssert.deepEqual(finishes, [
+      {
+        documentId: "qa-note",
+        clientRecordingId: run.id,
+        chunkCounts: { microphone: 2, system: 0 },
+      },
+    ]);
+    NodeAssert.deepEqual(
+      run.transcript.flatMap((event) => (event.kind === "final" ? event.segments : [])),
+      [
+        { startMs: 0, text: "legacy transcript" },
+        { startMs: 0, text: "legacy transcript" },
+      ],
+    );
+  },
+);
+
+NodeTest.test("keeps audio on disk without resubmitting an unrelated bad upload", async (t) => {
+  const languages: Array<FormDataEntryValue | null> = [];
+  const run = await queuedRecording(t, async (_url, init) => {
+    if (!(init.body instanceof FormData)) return Response.json({ status: "completed" });
+    const language = init.body.get("transcriptionLanguage");
+    languages.push(language);
+    return language === null
+      ? Response.json({ ok: true })
+      : Response.json(
+          { error: "Invalid recording upload", errorCode: "invalid_upload" },
+          { status: 400 },
+        );
+  });
+  await run.append(0, 16000);
+  await NodeAssert.rejects(run.recording.stop(), /Meeting chunk upload failed \(400\)/);
+  NodeAssert.deepEqual(languages, ["en"]);
+  NodeAssert.deepEqual(
+    await NodeFSP.readFile(NodePath.join(run.directory, "microphone-0-16000.wav")),
+    wav(16000, 1),
+  );
+});
 
 NodeTest.test(
   "a failed in-flight upload does not restart its retry cycle during stop",

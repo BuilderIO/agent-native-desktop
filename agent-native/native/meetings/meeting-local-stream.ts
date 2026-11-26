@@ -10,21 +10,27 @@ import type {
   MeetingTranscriptEvent,
   MeetingTranscriptIdentity,
 } from "./meeting-widget-transcript.ts";
+import type { MeetingTranscriptionLanguage } from "./preferences.ts";
 
 /** 160 ms of 16 kHz PCM16, a whole number of the engine's 512-sample admission blocks. */
 const frameBytes = 5120;
 /** Under one second, so each Float32 send stays within the socket's 64,000-byte frame limit. */
 const maxReadBytes = frameBytes * 6;
 const readyTimeoutMs = 30_000;
-const speechOptions = {
-  speechLanguage: "auto",
-  speechTranslateToEnglish: false,
-  speechCustomWords: [],
-  speechRemoveFillerWords: true,
-  speechSilenceFiltering: true,
-};
-const startCommand = JSON.stringify({ type: "start", options: speechOptions });
 const warmIdleMs = 120_000;
+
+function startCommand(transcriptionLanguage: MeetingTranscriptionLanguage | undefined): string {
+  return JSON.stringify({
+    type: "start",
+    options: {
+      speechLanguage: transcriptionLanguage === "en" ? "en" : "auto",
+      speechTranslateToEnglish: false,
+      speechCustomWords: [],
+      speechRemoveFillerWords: true,
+      speechSilenceFiltering: true,
+    },
+  });
+}
 
 export type TailRead =
   | { kind: "audio"; seq: number; offset: number; pcm: Float32Array<ArrayBuffer> }
@@ -130,6 +136,7 @@ export type LocalSpeechSocket = {
 /** Resolves undefined when the local backend has no compatible streaming model installed. */
 export type OpenLocalSpeech = (
   handlers: LocalSpeechHandlers,
+  transcriptionLanguage?: MeetingTranscriptionLanguage,
 ) => Promise<LocalSpeechSocket | undefined>;
 
 export function connectLocalSpeech(url: string, handlers: LocalSpeechHandlers): LocalSpeechSocket {
@@ -149,9 +156,14 @@ class WarmLocalSpeech {
   private handlers: LocalSpeechHandlers | undefined;
   private readonly messages: string[] = [];
 
-  constructor(open: OpenLocalSpeech, onClosed: () => void) {
+  constructor(
+    open: OpenLocalSpeech,
+    transcriptionLanguage: MeetingTranscriptionLanguage,
+    onClosed: () => void,
+  ) {
     this.socket = open({
-      open: () => void this.socket.then((socket) => socket?.send(startCommand)),
+      open: () =>
+        void this.socket.then((socket) => socket?.send(startCommand(transcriptionLanguage))),
       message: (data) => {
         if (this.handlers) this.handlers.message(data);
         else this.messages.push(data);
@@ -180,24 +192,28 @@ class WarmLocalSpeech {
  */
 export function createLocalSpeechPool(open: OpenLocalSpeech) {
   let waiting: WarmLocalSpeech[] = [];
+  let waitingLanguage: MeetingTranscriptionLanguage = "multi";
   let idle: ReturnType<typeof setTimeout> | undefined;
   const release = () => {
     for (const stream of waiting.splice(0)) void stream.socket.then((socket) => socket?.close());
   };
   return {
-    warm(count: number): void {
+    warm(count: number, transcriptionLanguage: MeetingTranscriptionLanguage): void {
+      if (waitingLanguage !== transcriptionLanguage) release();
+      waitingLanguage = transcriptionLanguage;
       if (waiting.length >= count) return;
       clearTimeout(idle);
       idle = setTimeout(release, warmIdleMs);
       idle.unref();
       while (waiting.length < count) {
-        const stream: WarmLocalSpeech = new WarmLocalSpeech(open, () => {
+        const stream: WarmLocalSpeech = new WarmLocalSpeech(open, transcriptionLanguage, () => {
           waiting = waiting.filter((candidate) => candidate !== stream);
         });
         waiting.push(stream);
       }
     },
-    open: (async (handlers) => {
+    open: (async (handlers, transcriptionLanguage = "multi") => {
+      if (waitingLanguage !== transcriptionLanguage) release();
       const stream = waiting.shift();
       const socket = await stream?.socket;
       if (!stream || !socket || stream.closed) return open(handlers);
@@ -210,6 +226,7 @@ export function createLocalSpeechPool(open: OpenLocalSpeech) {
 type TrackOptions = MeetingTranscriptIdentity & {
   directory: string;
   track: ChunkTrack;
+  transcriptionLanguage?: MeetingTranscriptionLanguage | undefined;
   startOffsetMs(seq: number): number;
   isCurrent(): boolean;
   previewAllowed?(): boolean;
@@ -242,11 +259,14 @@ export class MeetingLocalTrack {
   async start(open: OpenLocalSpeech): Promise<boolean> {
     let socket;
     try {
-      socket = await open({
-        open: () => this.socket?.send(startCommand),
-        message: (data) => this.receive(data),
-        closed: () => this.fail(new Error("On-device transcription closed")),
-      });
+      socket = await open(
+        {
+          open: () => this.socket?.send(startCommand(this.options.transcriptionLanguage)),
+          message: (data) => this.receive(data),
+          closed: () => this.fail(new Error("On-device transcription closed")),
+        },
+        this.options.transcriptionLanguage,
+      );
     } catch (error) {
       this.fail(error);
       return true;

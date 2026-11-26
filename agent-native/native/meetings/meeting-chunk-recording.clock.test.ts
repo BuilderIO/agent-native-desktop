@@ -27,9 +27,14 @@ function wav(): Buffer {
   return bytes;
 }
 
-for (const captureStartedAtUnixMs of [1_800_000_000_123, undefined]) {
+for (const [captureStartedAtUnixMs, transcriptionLanguage] of [
+  [1_800_000_000_123, "multi"],
+  [undefined, undefined],
+] as const) {
   NodeTest.test(
-    `recovered upload ${captureStartedAtUnixMs === undefined ? "omits unknown" : "sends known"} helper clock`,
+    captureStartedAtUnixMs === undefined
+      ? "recovered upload omits the clock and language from legacy journals"
+      : "recovered upload sends the journaled clock and Auto language",
     async () => {
       const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-clock-upload-"));
       const app = { id: "qa-notes" };
@@ -52,6 +57,7 @@ for (const captureStartedAtUnixMs of [1_800_000_000_123, undefined]) {
         finalized: true,
         systemAudio: false,
         ...(captureStartedAtUnixMs === undefined ? {} : { captureStartedAtUnixMs }),
+        ...(transcriptionLanguage === undefined ? {} : { transcriptionLanguage }),
         chunks: [chunk],
       });
       await NodeFSP.writeFile(store.file(chunk), wav());
@@ -60,17 +66,16 @@ for (const captureStartedAtUnixMs of [1_800_000_000_123, undefined]) {
         scope: "qa-personal",
         baseUrl: "https://notes.example.invalid/meeting-notes-2",
       };
-      let sawUpload = false;
+      const uploads: unknown[] = [];
       const recording = new MeetingChunkRecording(
         { call: async () => ({ status: "ok" }) },
         () => context,
         async (_url, init) => {
           if (init.body instanceof FormData) {
-            sawUpload = true;
-            NodeAssert.equal(
+            uploads.push([
               init.body.get("captureStartedAtUnixMs"),
-              captureStartedAtUnixMs === undefined ? null : String(captureStartedAtUnixMs),
-            );
+              init.body.get("transcriptionLanguage"),
+            ]);
             return Response.json({ ok: true });
           }
           return Response.json({ status: "completed" });
@@ -83,7 +88,12 @@ for (const captureStartedAtUnixMs of [1_800_000_000_123, undefined]) {
       );
       try {
         await recording.recover();
-        NodeAssert.equal(sawUpload, true);
+        NodeAssert.deepEqual(uploads, [
+          [
+            captureStartedAtUnixMs === undefined ? null : String(captureStartedAtUnixMs),
+            transcriptionLanguage ?? null,
+          ],
+        ]);
       } finally {
         await recording.suspend();
         await NodeFSP.rm(root, { recursive: true, force: true });

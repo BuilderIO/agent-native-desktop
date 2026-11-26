@@ -55,6 +55,7 @@ NodeTest.test(
         systemAudio: false,
         firstChunkDurationMs: 10000,
         captureStartedAtUnixMs: 1_800_000_000_123,
+        transcriptionLanguage: "multi",
         chunks: [
           { track: "microphone", seq: 0, samples: 160000, uploaded: true },
           { track: "microphone", seq: 1, samples: 960000, uploaded: true },
@@ -65,16 +66,19 @@ NodeTest.test(
       await store.save();
       const loaded = await MeetingChunkStore.load(directory);
       NodeAssert.equal(loaded.manifest.captureStartedAtUnixMs, 1_800_000_000_123);
+      NodeAssert.equal(loaded.manifest.transcriptionLanguage, "multi");
       NodeAssert.deepEqual(loaded.counts(), { microphone: 3, system: 0 });
       NodeAssert.deepEqual(
         loaded.manifest.chunks.map((chunk) => loaded.startOffsetMs(chunk)),
         [0, 10000, 70000],
       );
       delete manifest.firstChunkDurationMs;
+      delete manifest.transcriptionLanguage;
       manifest.chunks[0]!.samples = 960000;
       const legacy = new MeetingChunkStore(directory, manifest);
       await legacy.save();
       const old = await MeetingChunkStore.load(directory);
+      NodeAssert.equal(old.manifest.transcriptionLanguage, undefined);
       NodeAssert.deepEqual(old.counts(), { microphone: 3, system: 0 });
       NodeAssert.deepEqual(
         old.manifest.chunks.map((chunk) => old.startOffsetMs(chunk)),
@@ -94,6 +98,16 @@ NodeTest.test(
         await NodeFSP.writeFile(
           NodePath.join(directory, "manifest.json"),
           JSON.stringify({ ...manifest, captureStartedAtUnixMs: invalid }),
+        );
+        await NodeAssert.rejects(
+          MeetingChunkStore.load(directory),
+          /Invalid meeting recording manifest/,
+        );
+      }
+      for (const invalid of [null, "auto", "fr"]) {
+        await NodeFSP.writeFile(
+          NodePath.join(directory, "manifest.json"),
+          JSON.stringify({ ...manifest, transcriptionLanguage: invalid }),
         );
         await NodeAssert.rejects(
           MeetingChunkStore.load(directory),

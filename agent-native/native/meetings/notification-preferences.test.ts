@@ -17,6 +17,7 @@ function fixture() {
     silencedAppIds: [] as string[],
     notificationLeadSeconds: 300,
     systemAudio: false,
+    transcriptionLanguage: "en",
     calendarIds: ["selected-calendar"],
   };
   let revision = "initial";

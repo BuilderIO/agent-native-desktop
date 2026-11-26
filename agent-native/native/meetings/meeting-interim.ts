@@ -14,6 +14,7 @@ import type {
   MeetingTranscriptEvent,
   MeetingTranscriptIdentity,
 } from "./meeting-widget-transcript.ts";
+import type { MeetingTranscriptionLanguage } from "./preferences.ts";
 
 const windowBytes = 3000 * 16 * 2;
 /** The recording's first window is shorter so its first words show sooner. */
@@ -23,6 +24,7 @@ const unavailableStatuses = new Set([404, 409, 502]);
 type Options = MeetingTranscriptIdentity & {
   directory: string;
   baseUrl: string;
+  transcriptionLanguage?: MeetingTranscriptionLanguage;
   tracks: ChunkTrack[];
   startOffsetMs(seq: number): number;
   isCurrent(): boolean;
@@ -94,6 +96,7 @@ export class MeetingInterim {
       ...this.identity,
       directory: this.options.directory,
       track,
+      transcriptionLanguage: this.options.transcriptionLanguage,
       startOffsetMs: this.options.startOffsetMs,
       isCurrent: () => this.current() && !this.abort.signal.aborted,
       previewAllowed: () => this.previewAllowed(),
@@ -114,18 +117,36 @@ export class MeetingInterim {
   }
 
   private async register(captureStartedAtUnixMs: number | undefined, signal: AbortSignal) {
-    const response = await this.options.fetch(
-      meetingAppEndpoint(this.options.baseUrl, "/_agent-native/actions/begin-meeting-recording")
-        .href,
-      {
+    const url = meetingAppEndpoint(
+      this.options.baseUrl,
+      "/_agent-native/actions/begin-meeting-recording",
+    ).href;
+    const begin = (transcriptionLanguage?: MeetingTranscriptionLanguage) => {
+      signal.throwIfAborted();
+      return this.options.fetch(url, {
         method: "POST",
         credentials: "include",
         redirect: "error",
         headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" },
-        body: JSON.stringify({ ...this.identity, captureStartedAtUnixMs }),
+        body: JSON.stringify({ ...this.identity, captureStartedAtUnixMs, transcriptionLanguage }),
         signal,
-      },
-    );
+      });
+    };
+    const { transcriptionLanguage } = this.options;
+    let response = await begin(transcriptionLanguage);
+    if (response.status === 400 && transcriptionLanguage) {
+      const failure: unknown = await response.json().catch(() => null);
+      if (
+        failure &&
+        typeof failure === "object" &&
+        ("errorCode" in failure
+          ? failure.errorCode === "action_invalid_parameters"
+          : "error" in failure &&
+            typeof failure.error === "string" &&
+            failure.error.startsWith("Invalid action parameters"))
+      )
+        response = await begin();
+    }
     if (!response.ok) throw new Error(`Preview registration failed (${response.status})`);
     const result: unknown = await response.json();
     const recording =

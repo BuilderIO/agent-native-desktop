@@ -9,6 +9,10 @@ import { readMeetingRecordingStatus, type RecordingStopReason } from "./live-not
 import { MeetingInterim } from "./meeting-interim.ts";
 import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
+import {
+  DEFAULT_TRANSCRIPTION_LANGUAGE,
+  type MeetingTranscriptionLanguage,
+} from "./preferences.ts";
 
 type CapabilityApp = { id: string };
 type CapabilityResult =
@@ -113,6 +117,7 @@ type Active = {
   failures: number;
   warning?: string;
   fatal: ChunkUploadError | null;
+  legacyChunkUpload?: true;
 };
 
 export type RecordingFinishIntent = "off_record_requested";
@@ -183,6 +188,7 @@ export class MeetingChunkRecording {
   private readonly report: (error: unknown) => void;
   private readonly terminateCapture: (appId: string) => Promise<void>;
   private readonly captureSystem: boolean;
+  private readonly transcriptionLanguage: MeetingTranscriptionLanguage;
   private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
   private readonly log: (line: string) => void;
   private readonly onRemoteStop: ((id: string, reason: RecordingStopReason) => void) | undefined;
@@ -201,7 +207,8 @@ export class MeetingChunkRecording {
     bindSession?: (context: Context) => Promise<BoundCaptureSession>,
     sources: { systemAudio: boolean } = { systemAudio: true },
     log: (line: string) => void = () => {},
-    callbacks?: {
+    options?: {
+      transcriptionLanguage?: MeetingTranscriptionLanguage | undefined;
       onRemoteStop?: (id: string, reason: RecordingStopReason) => void;
       onUploadWarning?: (warning: boolean, error?: unknown) => void;
       onTranscript?: (event: MeetingTranscriptEvent) => void;
@@ -210,6 +217,7 @@ export class MeetingChunkRecording {
   ) {
     if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
     this.captureSystem = sources.systemAudio;
+    this.transcriptionLanguage = options?.transcriptionLanguage ?? DEFAULT_TRANSCRIPTION_LANGUAGE;
     this.router = router;
     this.context = context;
     this.fetchSession = fetchSession;
@@ -218,10 +226,10 @@ export class MeetingChunkRecording {
     this.terminateCapture = terminateCapture;
     this.bindSession = bindSession;
     this.log = log;
-    this.onRemoteStop = callbacks?.onRemoteStop;
-    this.onUploadWarning = callbacks?.onUploadWarning;
-    this.onTranscript = callbacks?.onTranscript;
-    this.openLocalSpeech = callbacks?.openLocalSpeech;
+    this.onRemoteStop = options?.onRemoteStop;
+    this.onUploadWarning = options?.onUploadWarning;
+    this.onTranscript = options?.onTranscript;
+    this.openLocalSpeech = options?.openLocalSpeech;
   }
 
   private validate(context: Owned): void {
@@ -320,6 +328,7 @@ export class MeetingChunkRecording {
         baseUrl: context.baseUrl,
         finalized: false,
         systemAudio: this.captureSystem,
+        transcriptionLanguage: this.transcriptionLanguage,
         firstChunkDurationMs: 10000,
         ...(emit ? { interimRegistration: "possible" } : {}),
         chunks: [],
@@ -376,6 +385,7 @@ export class MeetingChunkRecording {
           baseUrl: context.baseUrl,
           documentId,
           clientRecordingId: id,
+          transcriptionLanguage: this.transcriptionLanguage,
           tracks: this.captureSystem ? ["microphone", "system"] : ["microphone"],
           startOffsetMs: (seq) => active.store.startOffsetMs({ seq }),
           previewAllowed: () => active.store.manifest.offRecord === undefined,
@@ -580,32 +590,57 @@ export class MeetingChunkRecording {
     if (!active.store.allows(chunk)) return;
     if (!file.length || file.length > 4 * 1024 * 1024)
       throw new Error("Invalid meeting audio chunk");
-    const body = new FormData();
-    body.set("documentId", active.store.manifest.documentId);
-    body.set("clientRecordingId", active.store.manifest.id);
-    body.set("track", chunk.track);
-    body.set("seq", String(chunk.seq));
-    body.set("startOffsetMs", String(active.store.startOffsetMs(chunk)));
-    body.set("durationMs", String(Math.max(1, Math.round(chunk.samples / 16))));
-    if (active.store.manifest.captureStartedAtUnixMs !== undefined)
-      body.set("captureStartedAtUnixMs", String(active.store.manifest.captureStartedAtUnixMs));
-    body.set("file", new Blob([file], { type: "audio/wav" }), `${chunk.track}-${chunk.seq}.wav`);
-    this.validate(active.context);
+    const { documentId, id, captureStartedAtUnixMs, transcriptionLanguage } = active.store.manifest;
+    const audio = new Blob([file], { type: "audio/wav" });
+    const upload = async (language?: MeetingTranscriptionLanguage) => {
+      this.validate(active.context);
+      active.abort.signal.throwIfAborted();
+      if (!active.store.allows(chunk)) return;
+      const body = new FormData();
+      body.set("documentId", documentId);
+      body.set("clientRecordingId", id);
+      body.set("track", chunk.track);
+      body.set("seq", String(chunk.seq));
+      body.set("startOffsetMs", String(active.store.startOffsetMs(chunk)));
+      body.set("durationMs", String(Math.max(1, Math.round(chunk.samples / 16))));
+      if (captureStartedAtUnixMs !== undefined)
+        body.set("captureStartedAtUnixMs", String(captureStartedAtUnixMs));
+      if (language) body.set("transcriptionLanguage", language);
+      body.set("file", audio, `${chunk.track}-${chunk.seq}.wav`);
+      const response = await this.send(active)(meetingRecordingUrl(active.context.baseUrl), {
+        method: "POST",
+        credentials: "include",
+        redirect: "error",
+        headers: { "X-Agent-Native-CSRF": "1" },
+        body,
+        // Synchronous chunk transcription on the server allows up to 180s; a 30s client timeout
+        // aborted slow 60s chunks mid-transcription and tripped the server's 409 in-progress lease.
+        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(180_000)]),
+      });
+      active.abort.signal.throwIfAborted();
+      return response;
+    };
+    const language = active.legacyChunkUpload ? undefined : transcriptionLanguage;
+    let response = await upload(language);
+    if (!response) return;
+    let failure = response.ok ? undefined : await readRecordingError(response);
+    if (
+      language &&
+      response.status === 400 &&
+      failure?.code === "invalid_upload" &&
+      failure.detail &&
+      "error" in failure.detail &&
+      failure.detail.error === "Invalid recording upload fields"
+    ) {
+      active.legacyChunkUpload = true;
+      response = await upload();
+      if (!response) return;
+      failure = response.ok ? undefined : await readRecordingError(response);
+    }
     active.abort.signal.throwIfAborted();
-    const response = await this.send(active)(meetingRecordingUrl(active.context.baseUrl), {
-      method: "POST",
-      credentials: "include",
-      redirect: "error",
-      headers: { "X-Agent-Native-CSRF": "1" },
-      body,
-      // Synchronous chunk transcription on the server allows up to 180s; a 30s client timeout
-      // aborted slow 60s chunks mid-transcription and tripped the server's 409 in-progress lease.
-      signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(180_000)]),
-    });
-    active.abort.signal.throwIfAborted();
-    if (!response.ok) {
+    if (failure) {
       let message = `Meeting chunk upload failed (${response.status})`;
-      const { code: errorCode, detail } = await readRecordingError(response);
+      const { code: errorCode, detail } = failure;
       if (
         (response.status === 404 || response.status === 409) &&
         errorCode === "document_deleted"

@@ -1,5 +1,6 @@
 import {
   DEFAULT_REMINDER_LEAD_SECONDS,
+  isMeetingTranscriptionLanguage,
   parseMeetingPreferences,
   type MeetingPreferences,
 } from "./preferences.ts";
@@ -1013,9 +1014,25 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           ),
         )
         .join("");
+      const canChangeLanguage = options.actions.updateMeetingPreferences && !settingsBusy;
+      if (canChangeLanguage) allowed.push("language");
+      const languages = (
+        [
+          ["en", "English (best quality)"],
+          ["multi", "Multi-language"],
+        ] as const
+      )
+        .map(([value, label]) => {
+          const selected = snapshot.transcriptionLanguage === value;
+          const current = `aria-current="${selected}"`;
+          return canChangeLanguage
+            ? `<a class="button${selected ? " primary" : ""}" ${current} href="${base}/language/${value}">${label}</a>`
+            : `<span class="badge" ${current}>${label}</span>`;
+        })
+        .join("");
       if (options.actions.connectCalendar && !settingsBusy) allowed.push("calendars");
       const html = page(
-        `<div class="card"><div class="head"><h1 class="title">Meeting settings</h1><a class="icon" href="${base}/dismiss" aria-label="Close">×</a></div>${notificationControls}${appPicker}<div class="row"><span>Audio sources</span>${control("audio", snapshot.systemAudio ? "Microphone + system" : "Microphone only")}</div><p class="sub">Audio changes apply to the next recording.</p><p class="sub">Notification timing</p><div class="actions" style="margin-top:0">${timing}</div><div class="row"><span>Calendars: ${snapshot.calendarIds === null ? "All available" : snapshot.calendarIds.length === 0 ? "None" : `${snapshot.calendarIds.length} selected`}</span>${allowed.includes("calendars") ? `<a class="button" href="${base}/calendars">Choose calendars</a>` : ""}</div>${settingsBusy ? '<p class="sub" role="status">Saving…</p>' : settingsFailed ? '<p class="error" role="alert">Could not save settings. Try again.</p>' : ""}</div>`,
+        `<div class="card"><div class="head"><h1 class="title">Meeting settings</h1><a class="icon" href="${base}/dismiss" aria-label="Close">×</a></div><div class="row"><div><strong id="language-label">Transcription language</strong><p class="sub">Select the language you speak in meetings.</p></div><div class="chooser" role="group" aria-labelledby="language-label">${languages}</div></div>${notificationControls}${appPicker}<div class="row"><span>Audio sources</span>${control("audio", snapshot.systemAudio ? "Microphone + system" : "Microphone only")}</div><p class="sub">Audio changes apply to the next recording.</p><p class="sub">Notification timing</p><div class="actions" style="margin-top:0">${timing}</div><div class="row"><span>Calendars: ${snapshot.calendarIds === null ? "All available" : snapshot.calendarIds.length === 0 ? "None" : `${snapshot.calendarIds.length} selected`}</span>${allowed.includes("calendars") ? `<a class="button" href="${base}/calendars">Choose calendars</a>` : ""}</div>${settingsBusy ? '<p class="sub" role="status">Saving…</p>' : settingsFailed ? '<p class="error" role="alert">Could not save settings. Try again.</p>' : ""}</div>`,
         "settings",
       );
       return {
@@ -1068,6 +1085,8 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           }
           const update = options.actions.updateMeetingPreferences;
           if (update && id === "audio") next = { ...snapshot, systemAudio: !snapshot.systemAudio };
+          if (update && id === "language" && isMeetingTranscriptionLanguage(arg))
+            next = { ...snapshot, transcriptionLanguage: arg };
           if (update && id === "timing" && ["0", "60", "300", "600"].includes(arg ?? ""))
             next = { ...snapshot, notificationLeadSeconds: Number(arg) };
           if (!next && !patch) return;

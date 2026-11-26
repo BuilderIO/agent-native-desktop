@@ -228,6 +228,7 @@ NodeTest.test(
       ...identity,
       directory: path,
       baseUrl,
+      transcriptionLanguage: "en",
       tracks: ["microphone", "system"],
       startOffsetMs: () => 0,
       isCurrent: () => true,
@@ -252,6 +253,11 @@ NodeTest.test(
     );
 
     const socket = speech.sockets[0]!;
+    socket.handlers.open();
+    NodeAssert.equal(
+      (socket.sent[0] as { options: { speechLanguage: string } }).options.speechLanguage,
+      "en",
+    );
     socket.handlers.message(JSON.stringify({ type: "ready" }));
     await socket.samples((frame * 18) / 2);
     socket.handlers.message(
@@ -416,20 +422,22 @@ NodeTest.test(
     await NodeFSP.writeFile(NodePath.join(path, "microphone-0.part"), wav(frame));
     const speech = fakeSpeech(["socket"]);
     const pool = createLocalSpeechPool(speech.open);
-    pool.warm(1);
+    pool.warm(1, "en");
     await Promise.resolve();
     const socket = speech.sockets[0]!;
     socket.handlers.open();
     await Promise.resolve();
     socket.handlers.message(JSON.stringify({ type: "ready" }));
-    NodeAssert.deepEqual(socket.sent, [
-      { type: "start", options: (socket.sent[0] as { options: unknown }).options },
-    ]);
+    NodeAssert.equal(
+      (socket.sent[0] as { options: { speechLanguage: string } }).options.speechLanguage,
+      "en",
+    );
 
     const track = new MeetingLocalTrack({
       ...identity,
       directory: path,
       track: "microphone",
+      transcriptionLanguage: "en",
       startOffsetMs: () => 0,
       isCurrent: () => true,
       emit: NodeAssert.fail,
@@ -451,7 +459,7 @@ NodeTest.test(
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const speech = fakeSpeech(["socket", "socket", "socket"]);
     const pool = createLocalSpeechPool(speech.open);
-    pool.warm(2);
+    pool.warm(2, "multi");
     await Promise.resolve();
     speech.sockets[0]!.handlers.closed();
     const handlers = { open() {}, message() {}, closed: NodeAssert.fail };
@@ -460,10 +468,37 @@ NodeTest.test(
     await pool.open(handlers);
     NodeAssert.equal(speech.sockets[2]!.handlers, handlers, "an empty pool connects directly");
 
-    pool.warm(1);
+    pool.warm(1, "multi");
     await Promise.resolve();
     t.mock.timers.tick(120_000);
     await Promise.resolve();
     NodeAssert.equal(speech.sockets[3]!.closed, true);
   },
 );
+
+NodeTest.test("Auto does not reuse a stream warmed for English", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const path = await directory(t);
+  const speech = fakeSpeech(["socket", "socket"]);
+  const pool = createLocalSpeechPool(speech.open);
+  pool.warm(1, "en");
+  const track = new MeetingLocalTrack({
+    ...identity,
+    directory: path,
+    track: "microphone",
+    transcriptionLanguage: "multi",
+    startOffsetMs: () => 0,
+    isCurrent: () => true,
+    emit: NodeAssert.fail,
+    onEnd: NodeAssert.fail,
+  });
+  t.after(() => track.close());
+  NodeAssert.equal(await track.start(pool.open), true);
+  NodeAssert.equal(speech.sockets[0]?.closed, true);
+  const socket = speech.sockets[1]!;
+  socket.handlers.open();
+  NodeAssert.equal(
+    (socket.sent[0] as { options: { speechLanguage: string } }).options.speechLanguage,
+    "auto",
+  );
+});
