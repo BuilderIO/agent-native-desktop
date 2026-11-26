@@ -7,10 +7,14 @@ import { WebView } from "react-native-webview";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
+import { useControlTheme } from "../../components/ui/useControlTheme";
 import { AppPoster, useAppSnapshot } from "./AppPoster";
 import { PagerEdgeStrips, useHostedLayerStyle } from "./appPager";
 import {
   registerAppViewControls,
+  setAppBackgroundColor,
+  useActiveAppBackgroundColor,
+  useAppBackgroundColor,
   useAppSurface,
   useSurfaceFrame,
   type AppSurface,
@@ -42,6 +46,83 @@ const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try aga
 const SETTLE_MS = 1500;
 const GIVE_UP_MS = 20_000;
 const PAGE_HEIGHT_FRACTION = 0.85;
+const THEME_SETTLE_MS = 450;
+const THEME_HYDRATE_MS = 1200;
+const SAFE_CSS_COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.,\s/]+\))$/i;
+
+function sampleAppBackground(
+  baseUrl: string,
+  evaluate: (expression: string) => Promise<unknown>,
+  _appearance?: string,
+) {
+  void evaluate(SAMPLE_BACKGROUND_SCRIPT)
+    .then((value) => {
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (SAFE_CSS_COLOR.test(trimmed)) setAppBackgroundColor(baseUrl, trimmed);
+      }
+    })
+    .catch(() => {});
+}
+
+const SAMPLE_BACKGROUND_SCRIPT = `(function () {
+  var canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  var ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  var toOpaqueRgb = function (color) {
+    if (!color || color === "transparent" || color === "none") return null;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0,0,0,0)";
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    var d = ctx.getImageData(0, 0, 1, 1).data;
+    if (d[3] < 215) return null;
+    return "rgb(" + d[0] + ", " + d[1] + ", " + d[2] + ")";
+  };
+  var sampleAt = function (x, y) {
+    if (!document.elementFromPoint) return null;
+    var cur = document.elementFromPoint(x, y);
+    while (cur && cur !== document.documentElement) {
+      var rgb = toOpaqueRgb(getComputedStyle(cur).backgroundColor);
+      if (rgb) return rgb;
+      cur = cur.parentElement;
+    }
+    return null;
+  };
+  if (innerWidth > 0 && innerHeight > 0) {
+    var samples = [
+      sampleAt(Math.floor(innerWidth * 0.5), 4),
+      sampleAt(Math.floor(innerWidth * 0.85), 4),
+      sampleAt(Math.floor(innerWidth * 0.5), Math.max(4, innerHeight - 4)),
+      sampleAt(Math.max(4, innerWidth - 4), Math.floor(innerHeight * 0.5)),
+    ].filter(Boolean);
+    if (samples.length > 0) {
+      var counts = {};
+      var best = samples[0];
+      var bestCount = 0;
+      for (var s = 0; s < samples.length; s++) {
+        var c = samples[s];
+        counts[c] = (counts[c] || 0) + 1;
+        if (counts[c] > bestCount) {
+          bestCount = counts[c];
+          best = c;
+        }
+      }
+      return best;
+    }
+  }
+  if (document.body) {
+    var bodyRgb = toOpaqueRgb(getComputedStyle(document.body).backgroundColor);
+    if (bodyRgb) return bodyRgb;
+  }
+  if (document.documentElement) {
+    var htmlRgb = toOpaqueRgb(getComputedStyle(document.documentElement).backgroundColor);
+    if (htmlRgb) return htmlRgb;
+  }
+  return null;
+})()`;
 
 /**
  * The full-screen layer that keeps the apps' live web views mounted. The shown app is switched by
@@ -52,16 +133,60 @@ export function AppViewHost() {
   const state = useSyncExternalStore(pool.subscribe, pool.getState);
   const surface = useAppSurface();
   const frame = useSurfaceFrame();
+  const activeBackground = useActiveAppBackgroundColor();
   const { height } = useWindowDimensions();
   // Before any screen has measured the app area, hidden pages get a typical one.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the pool which app is on screen, so it is never evicted
   useEffect(() => pool.setActive(surface?.baseUrl ?? null), [surface?.baseUrl]);
   const layer = frame ?? { top: 100, bottom: Math.round(height * (1 - PAGE_HEIGHT_FRACTION)) };
+  const bleedEdges =
+    activeBackground !== null && surface !== null && surface.interactive && !surface.split;
+  const leftBleed = layer.left ?? 0;
+  const rightBleed = layer.right ?? 0;
   return (
     <View
       pointerEvents="box-none"
       style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
     >
+      {bleedEdges && layer.top > 0 ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: layer.top,
+            backgroundColor: activeBackground,
+          }}
+        />
+      ) : null}
+      {bleedEdges && leftBleed > 0 ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: leftBleed,
+            backgroundColor: activeBackground,
+          }}
+        />
+      ) : null}
+      {bleedEdges && rightBleed > 0 ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: rightBleed,
+            backgroundColor: activeBackground,
+          }}
+        />
+      ) : null}
       {state.apps.map((app) => (
         <HostedPage
           key={app.baseUrl}
@@ -100,8 +225,28 @@ function HostedPage(props: {
   const shotRef = useRef<ViewInstance>(null);
   const snap = useAppSnapshotCapture(baseUrl, shotRef, shown);
   const poster = useAppSnapshot(baseUrl);
+  const { colorScheme } = useControlTheme();
+  const sampledBackground = useAppBackgroundColor(baseUrl);
   const loaded = isLoaded(app);
   const style = useHostedLayerStyle(surface?.key ?? null, surface?.split);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-samples the hosted page background when shown or when system appearance flips
+  useEffect(() => {
+    if (!loaded || !shown) return;
+    sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+    const settleTimer = setTimeout(
+      () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
+      THEME_SETTLE_MS,
+    );
+    const hydrateTimer = setTimeout(
+      () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
+      THEME_HYDRATE_MS,
+    );
+    return () => {
+      clearTimeout(settleTimer);
+      clearTimeout(hydrateTimer);
+    };
+  }, [loaded, shown, colorScheme, baseUrl, evaluator]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and to the screens that collapse it, and rejects pending reads when it unmounts
   useEffect(() => {
@@ -163,6 +308,7 @@ function HostedPage(props: {
           right: props.layer.right ?? 0,
           opacity: shown ? 1 : 0,
           zIndex: shown ? 10 : 0,
+          ...(sampledBackground ? { backgroundColor: sampledBackground } : {}),
         },
         style,
       ]}
@@ -188,6 +334,11 @@ function HostedPage(props: {
             }
             pool.loaded(baseUrl, loadId);
             snap.pageLoaded(event.nativeEvent.url);
+            sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+            setTimeout(
+              () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
+              THEME_SETTLE_MS,
+            );
             if (loggedLoad.current !== loadId) {
               loggedLoad.current = loadId;
               logLaunch(baseUrl, "loaded", { shown, poster: poster !== null });

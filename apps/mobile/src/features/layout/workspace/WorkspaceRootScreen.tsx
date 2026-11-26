@@ -51,6 +51,7 @@ import {
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
 import { useBottomRowEnabled, useBottomRowHeight } from "../../bottom-row/bottomRow";
+import { useActiveAppBackgroundColor } from "../../workspace-apps/appViewSurface";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -115,6 +116,7 @@ function WorkspaceRootContent() {
   const insets = useSafeAreaInsets();
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
+  const appBackgroundColor = useActiveAppBackgroundColor();
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
   const hostedChat =
@@ -157,7 +159,10 @@ function WorkspaceRootContent() {
 
   return (
     <WorkspaceTabsContext value={context}>
-      <View className={sidebarPicker ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+      <View
+        className={sidebarPicker ? "flex-1 bg-drawer" : "flex-1 bg-screen"}
+        style={appBackgroundColor ? { backgroundColor: appBackgroundColor } : undefined}
+      >
         <NativeStackScreenOptions
           optionsVersion={[
             settingsOpen,

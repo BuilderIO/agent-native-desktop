@@ -1,7 +1,14 @@
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import { useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, View, type TextInputInstance } from "react-native";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+  useWindowDimensions,
+  type TextInputInstance,
+} from "react-native";
 import { T, useGT, Var } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -89,6 +96,9 @@ export function AppsTabScreen() {
   const { state } = useWorkspaceState();
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
+  const { width: windowWidth } = useWindowDimensions();
+  const wideGrid = windowWidth >= 600;
+  const tileWidth = wideGrid ? "20%" : "25%";
   const searchRef = useRef<TextInputInstance>(null);
   const [query, setQuery] = useState("");
 
@@ -122,75 +132,81 @@ export function AppsTabScreen() {
       <ScrollView
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : undefined}
         keyboardDismissMode="on-drag"
-        contentContainerClassName="gap-5 px-5 pb-32 pt-4"
+        contentContainerClassName="px-5 pb-32 pt-4"
       >
-        <SearchField
-          autoFocus={false}
-          inputRef={searchRef}
-          accessibilityLabel={gt("Search apps")}
-          clearAccessibilityLabel={gt("Clear search")}
-          placeholder={gt("Search apps")}
-          value={query}
-          onChangeText={setQuery}
-        />
+        <View
+          className="gap-5"
+          style={wideGrid ? { width: "100%", maxWidth: 560, alignSelf: "center" } : undefined}
+        >
+          <SearchField
+            autoFocus={false}
+            inputRef={searchRef}
+            accessibilityLabel={gt("Search apps")}
+            clearAccessibilityLabel={gt("Clear search")}
+            placeholder={gt("Search apps")}
+            value={query}
+            onChangeText={setQuery}
+          />
 
-        {runningApps.length > 0 && trimmed.length === 0 ? (
-          <View className="gap-2.5">
+          {runningApps.length > 0 && trimmed.length === 0 ? (
+            <View className="gap-2.5">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
+                  <T>Running now</T>
+                </Text>
+                <Text className="text-xs text-foreground-muted">
+                  <T>
+                    <Var>{runningApps.length}</Var> warm
+                  </T>
+                </Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 10 }}
+              >
+                {runningApps.map((app) => (
+                  <RunningAppCard
+                    key={app.app}
+                    app={app}
+                    onOpen={open}
+                    onClose={(target) => openAppsStore.closeOpen(target.app)}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          <View className="gap-3">
             <View className="flex-row items-center justify-between">
               <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-                <T>Running now</T>
+                <T>Workspace apps</T>
               </Text>
-              <Text className="text-xs text-foreground-muted">
-                <T>
-                  <Var>{runningApps.length}</Var> warm
-                </T>
+              <Text className="text-2xs text-foreground-muted">
+                <T>Hold for options</T>
               </Text>
             </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 10 }}
-            >
-              {runningApps.map((app) => (
-                <RunningAppCard
-                  key={app.app}
-                  app={app}
-                  onOpen={open}
-                  onClose={(target) => openAppsStore.closeOpen(target.app)}
-                />
-              ))}
-            </ScrollView>
+            {visibleApps.length === 0 ? (
+              <View className="items-center py-8">
+                <Text className="text-sm text-foreground-muted">
+                  <T>No matching apps</T>
+                </Text>
+              </View>
+            ) : (
+              <View className="-mx-1.5 flex-row flex-wrap">
+                {visibleApps.map((app) => (
+                  <View key={app.app} style={{ width: tileWidth }} className="items-center py-2.5">
+                    <AppTile
+                      app={app}
+                      pinned={pinnedIds.includes(app.app)}
+                      onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
+                      onOpen={open}
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
-        ) : null}
-
-        <View className="gap-3">
-          <View className="flex-row items-center justify-between">
-            <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-              <T>Workspace apps</T>
-            </Text>
-            <Text className="text-2xs text-foreground-muted">
-              <T>Hold for options</T>
-            </Text>
-          </View>
-          {visibleApps.length === 0 ? (
-            <View className="items-center py-8">
-              <Text className="text-sm text-foreground-muted">
-                <T>No matching apps</T>
-              </Text>
-            </View>
-          ) : (
-            <View className="flex-row flex-wrap gap-x-3 gap-y-5">
-              {visibleApps.map((app) => (
-                <AppTile
-                  key={app.app}
-                  app={app}
-                  pinned={pinnedIds.includes(app.app)}
-                  onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
-                  onOpen={open}
-                />
-              ))}
-            </View>
-          )}
         </View>
       </ScrollView>
     </>

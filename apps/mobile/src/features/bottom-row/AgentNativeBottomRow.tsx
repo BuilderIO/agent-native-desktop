@@ -50,7 +50,7 @@ import { findCatalogApp, type CatalogApp } from "../workspace-apps/mobileApps";
 import { openAppsStore, useOpenAppIds } from "../workspace-apps/pinnedAppsStore";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import { appViewPool } from "../workspace-apps/warmRuntime";
-import { AppScrubberPill, WideAppsDock } from "./AppsDock";
+import { AppScrubberPill, WideAppsDock, WideAppsPopover } from "./AppsDock";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
@@ -62,6 +62,7 @@ import {
 
 const CONTROL_SIZE = 44;
 const COMPACT_ROW_HEIGHT = 48;
+const BORDER_TOTAL = 2;
 const MAX_LINES = 5;
 const EXPAND_MS = 220;
 
@@ -142,12 +143,13 @@ export function AgentNativeBottomRow() {
     transform: [{ translateX: -24 * expand.value }],
   }));
 
-  const controlSize = Math.min(CONTROL_SIZE, rowHeight - 4);
+  const controlSize = Math.min(CONTROL_SIZE, rowHeight - BORDER_TOTAL);
+  const innerPad = Math.max(0, Math.floor((rowHeight - BORDER_TOTAL - controlSize) / 2));
   const inset = Math.round((controlSize - bodyText.lineHeight) / 2);
-  const editorHeight = Math.max(
-    controlSize,
-    Math.min(bodyText.lineHeight * MAX_LINES + 2 * inset, contentHeight + 2 * inset),
-  );
+  const isMultiLine = text.includes("\n") || contentHeight > bodyText.lineHeight + 6;
+  const editorHeight = isMultiLine
+    ? Math.min(bodyText.lineHeight * MAX_LINES + 2 * inset, contentHeight + 2 * inset)
+    : controlSize;
 
   const showChats = () => {
     workspace.dispatch({ type: "select", tab: "threads" });
@@ -234,7 +236,7 @@ export function AgentNativeBottomRow() {
         borderCurve: "continuous",
         minHeight: rowHeight,
         justifyContent: "center",
-        paddingVertical: (rowHeight - controlSize) / 2,
+        paddingVertical: innerPad,
       }}
     >
       <View className="flex-row items-end">
@@ -311,136 +313,135 @@ export function AgentNativeBottomRow() {
     </GlassSurface>
   );
 
+  const availableWidth =
+    windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
+  const showWidePopover = isWide && wideAppsExpanded && !focused;
+
   if (workspace.settingsOpen) return null;
 
   return (
-    <KeyboardStickyView
-      enabled={liftsWithKeyboard}
-      offset={{ closed: 0, opened: keyboardOffset }}
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        left: controlInsets.left,
-        right:
-          splitRight === null
-            ? controlInsets.right
-            : Math.max(controlInsets.right, windowWidth - splitRight),
-        bottom: controlInsets.bottom,
-      }}
-    >
-      <View
+    <>
+      {showWidePopover ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Dismiss apps")}
+          onPress={() => setWideAppsExpanded(false)}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+        />
+      ) : null}
+      <KeyboardStickyView
+        enabled={liftsWithKeyboard}
+        offset={{ closed: 0, opened: keyboardOffset }}
         pointerEvents="box-none"
-        onLayout={(event: LayoutChangeEvent) => setBottomRowHeight(event.nativeEvent.layout.height)}
-        style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
+        style={{
+          position: "absolute",
+          left: controlInsets.left,
+          right:
+            splitRight === null
+              ? controlInsets.right
+              : Math.max(controlInsets.right, windowWidth - splitRight),
+          bottom: controlInsets.bottom,
+        }}
       >
-        {isWide ? (
-          <View pointerEvents="box-none" className="flex-row items-end gap-2">
-            {wideAppsExpanded ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Expand prompt bar")}
-                onPress={() => {
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                  setWideAppsExpanded(false);
-                }}
-              >
-                <GlassSurface
-                  chrome="none"
-                  className="items-center justify-center border border-composer-border"
-                  glassEffectStyle="regular"
-                  tintColor="transparent"
-                  fallbackClassName="border border-composer-border bg-composer-surface"
-                  style={{
-                    width: rowHeight,
-                    height: rowHeight,
-                    borderRadius: rowHeight / 2,
-                    borderCurve: "continuous",
-                  }}
-                >
-                  <SymbolView
-                    name="text.bubble"
-                    size={20}
-                    tintColorClassName="accent-icon"
-                    type="monochrome"
+        <View
+          pointerEvents="box-none"
+          style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
+        >
+          {showWidePopover ? (
+            <WideAppsPopover
+              activeAppId={activeAppId}
+              maxWidth={availableWidth}
+              onSelectApp={(app) => {
+                selectApp(app);
+                setWideAppsExpanded(false);
+              }}
+              onClose={() => setWideAppsExpanded(false)}
+            />
+          ) : null}
+          <View
+            pointerEvents="box-none"
+            onLayout={(event: LayoutChangeEvent) =>
+              setBottomRowHeight(event.nativeEvent.layout.height + gap)
+            }
+          >
+            {isWide ? (
+              <View pointerEvents="box-none" className="flex-row items-end gap-2">
+                <View className="min-w-0 flex-1">{promptBar}</View>
+                {!focused ? (
+                  <WideAppsDock
+                    expanded={wideAppsExpanded}
+                    activeAppId={activeAppId}
+                    height={rowHeight}
+                    onToggleExpand={() => setWideAppsExpanded((value) => !value)}
+                    onSelectApp={(app) => {
+                      selectApp(app);
+                      setWideAppsExpanded(false);
+                    }}
                   />
-                </GlassSurface>
-              </Pressable>
+                ) : null}
+              </View>
+            ) : appSurface !== null ? (
+              <View pointerEvents="box-none" className="flex-row items-end gap-2">
+                {!focused ? (
+                  <AppScrubberPill
+                    appName={appSurface.name}
+                    icon={activeCatalogApp?.icon}
+                    height={rowHeight}
+                    canCycle={openIds.length > 1}
+                    onCycle={cycleOpenApp}
+                    onOpenSwitcher={() => navigation.dispatch({ type: "tab", tab: "apps" })}
+                  />
+                ) : null}
+                <View className="min-w-0 flex-1">{promptBar}</View>
+              </View>
             ) : (
-              <View className="min-w-0 flex-1">{promptBar}</View>
-            )}
-            {!focused ? (
-              <WideAppsDock
-                expanded={wideAppsExpanded}
-                activeAppId={activeAppId}
-                height={rowHeight}
-                onToggleExpand={() => setWideAppsExpanded((value) => !value)}
-                onSelectApp={(app) => {
-                  selectApp(app);
-                  setWideAppsExpanded(false);
-                }}
-              />
-            ) : null}
-          </View>
-        ) : appSurface !== null ? (
-          <View pointerEvents="box-none" className="flex-row items-end gap-2">
-            {!focused ? (
-              <AppScrubberPill
-                appName={appSurface.name}
-                icon={activeCatalogApp?.icon}
-                height={rowHeight}
-                canCycle={openIds.length > 1}
-                onCycle={cycleOpenApp}
-                onOpenSwitcher={() => navigation.dispatch({ type: "tab", tab: "apps" })}
-              />
-            ) : null}
-            <View className="min-w-0 flex-1">{promptBar}</View>
-          </View>
-        ) : (
-          <View pointerEvents="box-none">
-            <Animated.View
-              pointerEvents={focused ? "none" : "box-none"}
-              style={[
-                {
-                  position: "absolute",
-                  bottom: 0,
-                  left: 0,
-                  zIndex: 1,
-                },
-                newChatStyle,
-              ]}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("New chat")}
-                hitSlop={4}
-                onPress={startNewChat}
-              >
-                <GlassSurface
-                  chrome="none"
-                  className="items-center justify-center border border-composer-border"
-                  glassEffectStyle="regular"
-                  tintColor="transparent"
-                  fallbackClassName="border border-composer-border bg-composer-surface"
-                  style={{
-                    width: rowHeight,
-                    height: rowHeight,
-                    borderRadius: rowHeight / 2,
-                    borderCurve: "continuous",
-                  }}
+              <View pointerEvents="box-none">
+                <Animated.View
+                  pointerEvents={focused ? "none" : "box-none"}
+                  style={[
+                    {
+                      position: "absolute",
+                      bottom: 0,
+                      left: 0,
+                      zIndex: 1,
+                    },
+                    newChatStyle,
+                  ]}
                 >
-                  <SymbolView
-                    name="square.and.pencil"
-                    size={19}
-                    tintColorClassName="accent-icon"
-                    type="monochrome"
-                  />
-                </GlassSurface>
-              </Pressable>
-            </Animated.View>
-            <Animated.View style={barStyle}>{promptBar}</Animated.View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt("New chat")}
+                    hitSlop={4}
+                    onPress={startNewChat}
+                  >
+                    <GlassSurface
+                      chrome="none"
+                      className="items-center justify-center border border-composer-border"
+                      glassEffectStyle="regular"
+                      tintColor="transparent"
+                      fallbackClassName="border border-composer-border bg-composer-surface"
+                      style={{
+                        width: rowHeight,
+                        height: rowHeight,
+                        borderRadius: rowHeight / 2,
+                        borderCurve: "continuous",
+                      }}
+                    >
+                      <SymbolView
+                        name="square.and.pencil"
+                        size={19}
+                        tintColorClassName="accent-icon"
+                        type="monochrome"
+                      />
+                    </GlassSurface>
+                  </Pressable>
+                </Animated.View>
+                <Animated.View style={barStyle}>{promptBar}</Animated.View>
+              </View>
+            )}
           </View>
-        )}
-      </View>
-    </KeyboardStickyView>
+        </View>
+      </KeyboardStickyView>
+    </>
   );
 }

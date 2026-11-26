@@ -16,6 +16,7 @@ import {
   getAppViewControls,
   publishAppSurface,
   setSurfaceFrame,
+  useAppBackgroundColor,
   withdrawAppSurface,
 } from "./appViewSurface";
 import { useAppForeground } from "../../lib/appState";
@@ -175,6 +176,7 @@ function CompanionPanel(props: {
   }, [key, baseUrl, companion.name, chatShowing, props.latestReply, splitShowing, chatRight]);
   usePagerSync(key, chatShowing);
   const pageStyle = useAppPageStyle(key);
+  const sampledBackground = useAppBackgroundColor(baseUrl);
   return (
     <>
       {chatShowing ? (
@@ -243,7 +245,10 @@ function CompanionPanel(props: {
           style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
           onLayout={() => measureBody(bodyRef, windowHeight, window.width)}
         />
-        <Animated.View className="flex-1 bg-sheet-solid" style={pageStyle} />
+        <Animated.View
+          className="flex-1 bg-sheet-solid"
+          style={[pageStyle, sampledBackground ? { backgroundColor: sampledBackground } : null]}
+        />
       </View>
     </>
   );

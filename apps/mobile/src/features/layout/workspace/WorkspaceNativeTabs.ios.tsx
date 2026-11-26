@@ -36,7 +36,10 @@ import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { AgentNativeBottomRow } from "../../bottom-row/AgentNativeBottomRow";
-import { setAppSurfaceVisible } from "../../workspace-apps/appViewSurface";
+import {
+  setAppSurfaceVisible,
+  useActiveAppBackgroundColor,
+} from "../../workspace-apps/appViewSurface";
 import { useChatBackend } from "../../agent-native-chat/chatBackend";
 import { useBottomRowEnabled } from "../../bottom-row/bottomRow";
 
@@ -171,6 +174,7 @@ export function WorkspaceNativeTabs(props: {
   const selectedTab = workspace.state.selectedTab;
   // The pencil starts a server chat; Agent Native has its own New chat control.
   const bottomRow = useBottomRowEnabled();
+  const appBackgroundColor = useActiveAppBackgroundColor();
   const appVisible = hostedChat && selectedTab === "threads" && !workspace.settingsOpen;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- this host stays live while inactive native tabs freeze, so it owns hosted-page visibility
   useLayoutEffect(() => setAppSurfaceVisible(appVisible), [appVisible]);
@@ -207,7 +211,12 @@ export function WorkspaceNativeTabs(props: {
   }, [prewarmReady, prewarm]);
   const request = { selectedScreenKey, baseProvenance: provenance };
   return (
-    <View style={{ flex: 1 }}>
+    <View
+      style={{
+        flex: 1,
+        ...(appBackgroundColor ? { backgroundColor: appBackgroundColor } : {}),
+      }}
+    >
       <View style={{ flex: 1 }}>
         <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
           <Tabs.Host
