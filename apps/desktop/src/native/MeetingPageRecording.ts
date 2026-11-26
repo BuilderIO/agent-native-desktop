@@ -24,46 +24,67 @@ export function isMeetingRecordingAppUrl(address: string): boolean {
   }
 }
 
+export type MeetingNewNoteBlocked = {
+  title: string;
+  description: string;
+};
+
 export type MeetingPageRecordingRequest = {
-  command: "start" | "stop" | "status";
+  command: "start" | "replace" | "stop" | "status";
   noteId: string;
 };
 
 export function createMeetingPageRecording<Sender>(options: {
   authorize(sender: Sender, noteId: string): () => boolean;
   start(noteId: string, isCurrent: () => boolean): Promise<void>;
-  finish(): Promise<void>;
+  replace(noteId: string, isCurrent: () => boolean): Promise<void>;
+  finish(noteId: string, isCurrent: () => boolean): Promise<void>;
+  ownsCapture(noteId: string): Promise<boolean>;
   snapshot(): { state: string; noteId: string | undefined };
 }) {
-  let pending = false;
+  let pending:
+    | { command: MeetingPageRecordingRequest["command"]; noteId: string; work: Promise<void> }
+    | undefined;
   return async (request: MeetingPageRecordingRequest, sender: Sender) => {
     const current = options.authorize(sender, request.noteId);
     const check = () => {
       if (!current()) throw new Error("Meeting session changed");
     };
     check();
-    const snapshot = () => {
+    const snapshot = (owned = true) => {
       const value = options.snapshot();
-      return {
-        state: value.noteId === request.noteId ? value.state : "ready",
-        active:
-          value.noteId === request.noteId &&
-          (value.state === "recording" || value.state === "stopping"),
-      };
+      const state = owned && value.noteId === request.noteId ? value.state : "ready";
+      return { state, active: state === "recording" || state === "stopping" };
     };
-    if (request.command === "status") return snapshot();
-    if (pending) throw new Error("Meeting capture is busy");
-    if (request.command === "stop" && options.snapshot().noteId !== request.noteId)
-      throw new Error("This note is not recording");
-    pending = true;
-    try {
+    const ownedSnapshot = async () => {
+      const owned = await options.ownsCapture(request.noteId);
       check();
-      if (request.command === "start") await options.start(request.noteId, current);
-      else await options.finish();
+      return snapshot(owned);
+    };
+    if (request.command === "status") return ownedSnapshot();
+    if (pending) {
+      if (
+        request.command !== "replace" ||
+        pending.command !== "replace" ||
+        request.noteId !== pending.noteId
+      )
+        throw new Error("Meeting capture is busy");
+      await pending.work;
+      return ownedSnapshot();
+    }
+    const work =
+      request.command === "start"
+        ? options.start(request.noteId, current)
+        : request.command === "replace"
+          ? options.replace(request.noteId, current)
+          : options.finish(request.noteId, current);
+    pending = { command: request.command, noteId: request.noteId, work };
+    try {
+      await work;
       check();
       return snapshot();
     } finally {
-      pending = false;
+      pending = undefined;
     }
   };
 }

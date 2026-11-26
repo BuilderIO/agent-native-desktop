@@ -1,4 +1,9 @@
 import { defaultMeetingPreferences } from "./preferences.ts";
+import { listNotificationApplications } from "./notification-applications.ts";
+import type {
+  NotificationPreferencesSnapshot,
+  NotificationPreferencesUpdate,
+} from "./notification-preferences.ts";
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import {
@@ -106,6 +111,7 @@ type FixtureActions = Pick<
   | "connectCalendar"
   | "enableNotifications"
   | "updateMeetingPreferences"
+  | "notificationSettings"
 > & {
   openPermissionSettings?: (permission: PermissionKind) => void | Promise<void>;
 };
@@ -130,6 +136,9 @@ function fixture(
         ...(provided.connectCalendar ? { connectCalendar: provided.connectCalendar } : {}),
         ...(provided.updateMeetingPreferences
           ? { updateMeetingPreferences: provided.updateMeetingPreferences }
+          : {}),
+        ...(provided.notificationSettings
+          ? { notificationSettings: provided.notificationSettings }
           : {}),
         ...(provided.enableNotifications
           ? { enableNotifications: provided.enableNotifications }
@@ -740,3 +749,89 @@ NodeTest.test(
     f.auxiliary.dispose();
   },
 );
+
+NodeTest.test("changes the detected switch without changing scheduled notifications", async () => {
+  let snapshot: NotificationPreferencesSnapshot = {
+    version: 2,
+    scheduledNotifications: true,
+    detectedNotifications: true,
+    silencedAppIds: ["us.zoom.xos"],
+    revision: "first",
+  };
+  const writes: NotificationPreferencesUpdate[] = [];
+  const f = fixture({
+    actions: {
+      notificationSettings: {
+        read: async () => ({ status: "ok", snapshot }),
+        async update(input, current) {
+          NodeAssert.equal(current(), true);
+          writes.push(input);
+          const { expectedRevision, ...patch } = input;
+          if (expectedRevision !== snapshot.revision) return { status: "stale_revision" };
+          snapshot = { ...snapshot, ...patch, revision: `write-${writes.length}` };
+          return { status: "ok", snapshot };
+        },
+      },
+    },
+  });
+  try {
+    await f.auxiliary.showSettings(defaultMeetingPreferences(), snapshot);
+    const window = f.windows[0]!;
+    window.navigate(href(window, "/detected"));
+    await flush();
+    NodeAssert.deepEqual(writes, [{ expectedRevision: "first", detectedNotifications: false }]);
+    NodeAssert.match(markup(window), /aria-label="Scheduled meetings" aria-checked="true"/);
+    NodeAssert.match(markup(window), /aria-label="Auto-detected meetings" aria-checked="false"/);
+    snapshot = { ...snapshot, revision: "external", scheduledNotifications: false };
+    window.navigate(href(window, "/detected"));
+    await flush();
+    NodeAssert.match(markup(window), /aria-label="Scheduled meetings" aria-checked="false"/);
+    window.navigate(href(window, "/detected"));
+    await flush();
+    const zoom = listNotificationApplications().findIndex(({ id }) => id === "us.zoom.xos");
+    NodeAssert.match(markup(window), /aria-label="Remove Zoom"/);
+    window.navigate(href(window, `/app/${zoom}`));
+    await flush();
+    NodeAssert.deepEqual(writes.slice(1), [
+      { expectedRevision: "write-1", detectedNotifications: true },
+      { expectedRevision: "external", detectedNotifications: true },
+      { expectedRevision: "write-3", silencedAppIds: [] },
+    ]);
+    NodeAssert.doesNotMatch(markup(window), /aria-label="Remove Zoom"/);
+  } finally {
+    f.auxiliary.dispose();
+  }
+});
+
+NodeTest.test("the scheduled switch describes the selected reminder timing", async () => {
+  const f = fixture({
+    actions: { updateMeetingPreferences: async (preferences) => preferences },
+  });
+  try {
+    await f.auxiliary.showSettings(defaultMeetingPreferences(), {
+      version: 2,
+      scheduledNotifications: true,
+      detectedNotifications: true,
+      silencedAppIds: [],
+      revision: "current",
+    });
+    const window = f.windows[0]!;
+    NodeAssert.match(
+      markup(window),
+      /Show notifications 1 minute before meetings start based on your Calendar/,
+    );
+    for (const [seconds, description] of [
+      [300, "5 minutes before meetings start"],
+      [600, "10 minutes before meetings start"],
+      [0, "when meetings start"],
+    ] as const) {
+      window.navigate(href(window, `/timing/${seconds}`));
+      await flush();
+      NodeAssert.ok(
+        markup(window).includes(`Show notifications ${description} based on your Calendar`),
+      );
+    }
+  } finally {
+    f.auxiliary.dispose();
+  }
+});

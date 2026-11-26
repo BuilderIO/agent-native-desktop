@@ -1,6 +1,6 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
-import { meetingAppJoinLink } from "./join-link.ts";
+import { meetingAppJoinLink, openMeetingJoinLink } from "./join-link.ts";
 
 // The reference builds the client's own join URL from a Zoom address before handing anything to the system
 // (main index.js 158542-158549): `zoommtg://zoom.us/join?confno=<id>&pwd=<pwd>`, other fields passed through.
@@ -52,3 +52,36 @@ NodeTest.test("the client's link is only used when the client is installed", asy
   resetMeetingAppInstalled();
   t.diagnostic("installed probe cached");
 });
+
+NodeTest.test(
+  "native launch checks the offer and capture after the installed client probe",
+  async () => {
+    const url = new URL("https://us02web.zoom.us/j/1234567890");
+    for (const invalidation of ["account", "capture", undefined]) {
+      const installed = Promise.withResolvers<boolean>();
+      let authorized = true;
+      let canLaunch = true;
+      const opened: string[] = [];
+      const launch = openMeetingJoinLink(url, {
+        installed: () => installed.promise,
+        authorize: async () => {
+          if (!authorized) throw new Error("Account changed");
+        },
+        canLaunch: () => canLaunch,
+        open: (href) => {
+          opened.push(href);
+        },
+      });
+      if (invalidation === "account") authorized = false;
+      if (invalidation === "capture") canLaunch = false;
+      installed.resolve(true);
+      if (invalidation) {
+        await NodeAssert.rejects(launch, /Account changed|Meeting notice expired/);
+        NodeAssert.deepEqual(opened, []);
+      } else {
+        await launch;
+        NodeAssert.deepEqual(opened, ["zoommtg://zoom.us/join?confno=1234567890"]);
+      }
+    }
+  },
+);

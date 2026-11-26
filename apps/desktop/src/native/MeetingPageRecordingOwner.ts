@@ -32,31 +32,36 @@ export function createMeetingPageRecordingOwner<
   readonly isLive: () => boolean;
   readonly ownsGuest: (url: string, origin: string, session: Session) => boolean;
   readonly sessionFor: (session: Session, origin: string) => Session;
-  readonly selectSession: () => Session;
+  readonly selectSession: () => Session | undefined;
   readonly selectedNote: () => string;
 }) {
+  const bindGuest = (
+    contents: GuestContents<Session, Frame> | undefined,
+    senderFrame?: unknown,
+  ) => {
+    const main = options.mainWindow();
+    const epoch = options.bindingEpoch();
+    return () =>
+      options.isLive() &&
+      epoch === options.bindingEpoch() &&
+      !!main &&
+      !main.isDestroyed() &&
+      options.mainWindow() === main &&
+      !!contents &&
+      !contents.isDestroyed() &&
+      contents.getType() === "webview" &&
+      contents.hostWebContents === main.webContents &&
+      (senderFrame === undefined || senderFrame === contents.mainFrame) &&
+      !contents.mainFrame.isDestroyed() &&
+      options.ownsGuest(contents.mainFrame.url, options.meetingOrigin, contents.session) &&
+      options.sessionFor(contents.session, options.meetingOrigin) === options.selectSession();
+  };
   return {
+    bindGuest,
     authorize(sender: MeetingPageRecordingSender, noteId: string): () => boolean {
-      const main = options.mainWindow();
-      const contents = options.fromId(sender.sender.id);
-      const senderFrame = sender.senderFrame;
-      const epoch = options.bindingEpoch();
-      const current = () =>
-        options.isLive() &&
-        epoch === options.bindingEpoch() &&
-        !!main &&
-        !main.isDestroyed() &&
-        options.mainWindow() === main &&
-        !!contents &&
-        !contents.isDestroyed() &&
-        contents.getType() === "webview" &&
-        contents.hostWebContents === main.webContents &&
-        senderFrame != null &&
-        senderFrame === contents.mainFrame &&
-        !contents.mainFrame.isDestroyed() &&
-        options.ownsGuest(contents.mainFrame.url, options.meetingOrigin, contents.session) &&
-        options.sessionFor(contents.session, options.meetingOrigin) === options.selectSession() &&
-        options.selectedNote() === noteId;
+      if (sender.senderFrame == null) throw new Error("Untrusted meeting recording sender");
+      const guestCurrent = bindGuest(options.fromId(sender.sender.id), sender.senderFrame);
+      const current = () => guestCurrent() && options.selectedNote() === noteId;
       if (!current()) throw new Error("Untrusted meeting recording sender");
       return current;
     },

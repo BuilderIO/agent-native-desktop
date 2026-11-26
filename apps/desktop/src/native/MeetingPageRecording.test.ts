@@ -20,28 +20,41 @@ describe("note-page native recording", () => {
     let state = "ready";
     let noteId: string | undefined;
     let current = true;
+    let captureOwned = true;
     const start = vi.fn(async (id: string, _isCurrent: () => boolean) => {
       noteId = id;
       state = "recording";
     });
-    const finish = vi.fn(async () => {
+    const replace = vi.fn(async (id: string, _isCurrent: () => boolean) => {
+      noteId = id;
+      state = "recording";
+    });
+    const finish = vi.fn(async (id: string, isCurrent: () => boolean) => {
+      if (!captureOwned || id !== noteId || !isCurrent())
+        throw new Error("This note is not recording");
       state = "ready";
       noteId = undefined;
     });
     const authorize = vi.fn(
       (sender: string, id: string) => () =>
-        current && sender === "owned-main-frame" && id === "qa-note",
+        current && sender === "owned-main-frame" && (id === "qa-note" || id === "new-note"),
     );
     const request = createMeetingPageRecording({
       authorize,
       start,
+      replace,
       finish,
+      ownsCapture: async (id) => captureOwned && noteId === id,
       snapshot: () => ({ state, noteId }),
     });
     return {
       request,
       start,
+      replace,
       finish,
+      switchAccount: () => {
+        captureOwned = false;
+      },
       revoke: () => {
         current = false;
       },
@@ -56,7 +69,23 @@ describe("note-page native recording", () => {
     await expect(
       f.request({ command: "stop", noteId: "qa-note" }, "owned-main-frame"),
     ).resolves.toEqual({ state: "ready", active: false });
-    expect(f.finish).toHaveBeenCalledOnce();
+    expect(f.finish).toHaveBeenCalledExactlyOnceWith("qa-note", expect.any(Function));
+  });
+  it("dispatches replacement only for explicit owned-note requests", async () => {
+    const f = fixture();
+    await f.request({ command: "start", noteId: "qa-note" }, "owned-main-frame");
+    expect(f.replace).not.toHaveBeenCalled();
+    await expect(f.request({ command: "replace", noteId: "new-note" }, "foreign")).rejects.toThrow(
+      "session changed",
+    );
+    expect(f.replace).not.toHaveBeenCalled();
+    const request = { command: "replace", noteId: "new-note" } as const;
+    const first = f.request(request, "owned-main-frame");
+    const duplicate = f.request(request, "owned-main-frame");
+    await expect(first).resolves.toEqual({ state: "recording", active: true });
+    await expect(duplicate).resolves.toEqual({ state: "recording", active: true });
+    expect(f.replace).toHaveBeenCalledExactlyOnceWith("new-note", expect.any(Function));
+    expect(f.start).toHaveBeenCalledTimes(1);
   });
   it("denies a foreign frame, another note and revoked ownership before native work", async () => {
     const f = fixture();
@@ -70,6 +99,17 @@ describe("note-page native recording", () => {
       f.request({ command: "start", noteId: "qa-note" }, "owned-main-frame"),
     ).rejects.toThrow();
     expect(f.start).not.toHaveBeenCalled();
+  });
+  it("reports inactive status and refuses a same-ID stop under another account", async () => {
+    const f = fixture();
+    await f.request({ command: "start", noteId: "qa-note" }, "owned-main-frame");
+    f.switchAccount();
+    await expect(
+      f.request({ command: "status", noteId: "qa-note" }, "owned-main-frame"),
+    ).resolves.toEqual({ state: "ready", active: false });
+    await expect(
+      f.request({ command: "stop", noteId: "qa-note" }, "owned-main-frame"),
+    ).rejects.toThrow("This note is not recording");
   });
   it("retains native finish failure for an explicit retry", async () => {
     const f = fixture();

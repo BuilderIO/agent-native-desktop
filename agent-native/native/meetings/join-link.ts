@@ -25,6 +25,22 @@ export function meetingAppJoinLink(raw: string): string | undefined {
   return `zoommtg://zoom.us/join?${query.toString()}`;
 }
 
+export async function openMeetingJoinLink(
+  url: URL,
+  launcher: {
+    installed(): Promise<boolean>;
+    authorize(): Promise<void>;
+    canLaunch(): boolean;
+    open(href: string): void | Promise<void>;
+  },
+): Promise<void> {
+  const client = meetingAppJoinLink(url.href);
+  const href = client && (await launcher.installed().catch(() => false)) ? client : url.href;
+  if (client) await launcher.authorize();
+  if (!launcher.canLaunch()) throw new Error("Meeting notice expired");
+  await launcher.open(href);
+}
+
 // The reference caches this answer too; five minutes keeps a freshly installed client discoverable.
 const INSTALLED_TTL_MS = 5 * 60_000;
 let installed: { value: boolean; checkedAt: number } | undefined;
