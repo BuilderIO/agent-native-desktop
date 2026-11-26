@@ -5,6 +5,7 @@ import {
   type MeetingAuxiliary,
 } from "./auxiliary.ts";
 import { createMeetingDesktop, type DesktopMeetingOptions } from "./desktop.ts";
+import { waitForQuitWork } from "./flow.ts";
 import {
   bootMeetingSurfaces,
   type MenuEntry,
@@ -15,6 +16,7 @@ import {
 
 type Rectangle = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
+type PowerEvent = "suspend" | "resume" | "lock-screen" | "unlock-screen";
 export type MeetingElectronHost = {
   BrowserWindow: new (options: SurfaceWindowOptions) => SurfaceWindow;
   Tray: new (icon: string) => {
@@ -37,14 +39,12 @@ export type MeetingElectronHost = {
     getDisplayNearestPoint(point: Point): { workArea: Rectangle; bounds: Rectangle };
   };
   powerMonitor?: {
-    on(event: "suspend", listener: () => void): unknown;
-    removeListener(event: "suspend", listener: () => void): unknown;
+    on(event: PowerEvent, listener: () => void): unknown;
+    removeListener(event: PowerEvent, listener: () => void): unknown;
   };
   app?: {
     getName(): string;
     dock?: { getMenu(): unknown; setMenu(menu: unknown): void };
-    on(event: "before-quit", listener: () => void): unknown;
-    removeListener(event: "before-quit", listener: () => void): unknown;
   };
   dialog?: {
     showMessageBox(options: {
@@ -54,10 +54,12 @@ export type MeetingElectronHost = {
       buttons: string[];
       defaultId: number;
       cancelId: number;
+      signal: AbortSignal;
     }): Promise<{ response: number }>;
   };
 };
 
+const QUIT_PROMPT_LIMIT_MS = 120_000;
 const QUIT_FINISH_LIMIT_MS = 20_000;
 
 export function meetingWidgetDisplay(screen: MeetingElectronHost["screen"]) {
@@ -191,33 +193,45 @@ export function bootMeetingDesktopElectron(
       return surfaces;
     },
   });
-  const stopOnSleep = () => {
-    if (!terminated) void desktop.systemWillSleep().catch(options.onError);
+  const powerListeners = {
+    suspend: () => void desktop.systemWillSleep().catch(options.onError),
+    resume: desktop.systemDidWake,
+    "lock-screen": desktop.lockScreen,
+    "unlock-screen": () => void desktop.unlockScreen().catch(options.onError),
   };
-  electron.powerMonitor?.on("suspend", stopOnSleep);
-  let askingToQuit = false;
-  // Quit signs the session out before this module is disposed, so finish the recording first.
-  // While confirmQuit is asking, disposing would suspend the recording the person may keep.
-  const finishOnQuit = () => {
-    if (!terminated && !askingToQuit) void desktop.dispose().catch(options.onError);
-  };
-  electron.app?.on("before-quit", finishOnQuit);
-  async function askAndFinish(dialog: NonNullable<MeetingElectronHost["dialog"]>) {
-    const { response } = await dialog.showMessageBox({
-      type: "question",
-      message: "Stop transcribing?",
-      detail: `Closing ${electron.app?.getName() ?? "the app"} will stop transcription.`,
-      buttons: ["Quit", "Cancel"],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response !== 0) return false;
-    // An unsent tail stays in the journal, so a slow upload must not hold the quit open.
-    await Promise.race([
-      desktop.finish("quit").catch(options.onError),
-      new Promise((resolve) => setTimeout(resolve, QUIT_FINISH_LIMIT_MS).unref()),
-    ]);
-    return true;
+  const powerEvents = ["suspend", "resume", "lock-screen", "unlock-screen"] as const;
+  for (const event of powerEvents) electron.powerMonitor?.on(event, powerListeners[event]);
+  async function askAndFinish(
+    dialog: NonNullable<MeetingElectronHost["dialog"]>,
+    finish: () => Promise<boolean>,
+  ) {
+    const prompt = new AbortController();
+    let answer: { response: number } | undefined;
+    try {
+      answer = await waitForQuitWork(
+        dialog.showMessageBox({
+          type: "question",
+          message: "Stop transcribing?",
+          detail: `Closing ${electron.app?.getName() ?? "Meeting Notes"} will stop transcription.`,
+          buttons: ["Quit", "Cancel"],
+          defaultId: 0,
+          cancelId: 1,
+          signal: prompt.signal,
+        }),
+        QUIT_PROMPT_LIMIT_MS,
+      );
+    } finally {
+      prompt.abort();
+    }
+    if (answer?.response !== 0) return false;
+    const finished = await waitForQuitWork(
+      finish().catch((error: unknown) => {
+        options.onError(error instanceof Error ? error : new Error(String(error)));
+        return true;
+      }),
+      QUIT_FINISH_LIMIT_MS,
+    );
+    return finished ?? true;
   }
   function stopSampling() {
     if (sampling) clearInterval(sampling);
@@ -277,19 +291,16 @@ export function bootMeetingDesktopElectron(
       stopSampling();
       await desktop.revoke();
     },
-    /** Null when nothing is recording; otherwise resolves false when the person cancels the quit. */
     confirmQuit(): Promise<boolean> | null {
-      if (terminated || !desktop.recordingState().recording || !electron.dialog) return null;
-      askingToQuit = true;
-      return askAndFinish(electron.dialog).finally(() => {
-        askingToQuit = false;
-      });
+      if (terminated || !electron.dialog) return null;
+      const finish = desktop.finishForQuit();
+      return finish ? askAndFinish(electron.dialog, finish) : null;
     },
     async dispose() {
       terminated = true;
       releaseDockMenu?.();
-      electron.powerMonitor?.removeListener("suspend", stopOnSleep);
-      electron.app?.removeListener("before-quit", finishOnQuit);
+      for (const event of powerEvents)
+        electron.powerMonitor?.removeListener(event, powerListeners[event]);
       stopGeometry();
       stopSampling();
       clearAuxiliary();

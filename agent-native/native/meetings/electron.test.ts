@@ -31,10 +31,11 @@ NodeTest.test("recording widget retains its display as the cursor crosses monito
 });
 
 NodeTest.test(
-  "recording shows only its widget and preserves desktop state observers",
+  "keeps recording through display and lock changes until suspend and refreshes on unlock",
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
     let starts = 0;
+    let stops = 0;
     const recordingStarted = Promise.withResolvers<void>();
     const observedStates: string[] = [];
     const notifications: Notification[] = [];
@@ -83,6 +84,8 @@ NodeTest.test(
     let floatingWindows = 0;
     const windows: Window[] = [];
     const screenEvents = new NodeEvents.EventEmitter();
+    const powerEvents = new NodeEvents.EventEmitter();
+    let calendarRefreshes = 0;
     let displayWidth = 1000;
     let flowState: ((state: "recording" | "ready") => void) | undefined;
     class Window {
@@ -127,6 +130,7 @@ NodeTest.test(
       Tray,
       BrowserWindow: Window,
       Menu: { buildFromTemplate: (entries: unknown) => entries },
+      powerMonitor: powerEvents,
       screen: {
         on: screenEvents.on.bind(screenEvents),
         removeListener: screenEvents.removeListener.bind(screenEvents),
@@ -157,6 +161,9 @@ NodeTest.test(
       auxiliary: { isOwnerCurrent: () => true, actions: { openPermissionSettings() {} } },
       executable: "",
       calendarPolling: false,
+      refreshCalendarOnUnlock: async () => {
+        calendarRefreshes++;
+      },
       stateDir: "",
       origin: "http://fixture.invalid",
       session: () => session,
@@ -171,7 +178,10 @@ NodeTest.test(
             starts++;
             recordingStarted.resolve();
           },
-          stop: async () => {},
+          stop: async () => {
+            stops++;
+            options.onState("ready");
+          },
           discardRecording: async () => {},
           cancel: async () => {},
           dispose: async () => {},
@@ -221,14 +231,23 @@ NodeTest.test(
     NodeAssert.ok(windows.find((w) => w.html.includes('class="recording-pill"') && !w.hidden));
     const pill = windows.find((w) => w.html.includes('class="recording-pill"') && !w.hidden)!;
     const windowCount = windows.length;
+    powerEvents.emit("lock-screen");
+    screenEvents.emit("display-removed");
     displayWidth = 800;
     screenEvents.emit("display-metrics-changed");
     NodeAssert.equal(pill.bounds?.x, 758);
     NodeAssert.equal(windows.length, windowCount);
     NodeAssert.equal(screenEvents.listenerCount("display-added"), 1);
     NodeAssert.equal(screenEvents.listenerCount("display-removed"), 1);
-    flowState?.("ready");
-    for (let i = 0; i < 24; i++) await Promise.resolve();
+    NodeAssert.equal(stops, 0);
+    NodeAssert.equal(desktop.recordingState().recording, true);
+    powerEvents.emit("unlock-screen");
+    for (let i = 0; i < 16; i++) await Promise.resolve();
+    NodeAssert.equal(calendarRefreshes, 1);
+    powerEvents.emit("suspend");
+    await desktop.systemWillSleep();
+    powerEvents.emit("resume");
+    NodeAssert.equal(stops, 1);
     NodeAssert.deepEqual(observedStates, ["recording", "ready"]);
     NodeAssert.equal(trays, 1);
     NodeAssert.ok(menus > 0);
@@ -353,19 +372,18 @@ NodeTest.test("an injected menu feed keeps detection from constructing a second 
   NodeAssert.equal(released, 2);
 });
 
-NodeTest.test("quitting during a recording asks first and finishes it only on Quit", async () => {
+function meetingControlsFixture() {
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     request(): Promise<unknown>;
     stop(): Promise<void>;
   };
   helper.request = async () => ({ started: true });
   helper.stop = async () => {};
-  const session = {
-    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
-  };
-  const asked: { message: string; detail: string; buttons: string[] }[] = [];
+  const asked: Omit<
+    Parameters<NonNullable<MeetingElectronHost["dialog"]>["showMessageBox"]>[0],
+    "signal"
+  >[] = [];
   const answers: number[] = [];
-  let stops = 0;
   const electron = {
     Menu: { buildFromTemplate: (value: unknown) => value },
     screen: {
@@ -384,27 +402,192 @@ NodeTest.test("quitting during a recording asks first and finishes it only on Qu
       }
       destroy() {}
     },
-    app: { getName: () => "Agent-Native", on() {}, removeListener() {} },
+    app: { getName: () => "Agent-Native" },
     dialog: {
-      showMessageBox: async (box: { message: string; detail: string; buttons: string[] }) => {
+      showMessageBox: async ({
+        signal: _signal,
+        ...box
+      }: Parameters<NonNullable<MeetingElectronHost["dialog"]>["showMessageBox"]>[0]) => {
         asked.push(box);
         return { response: answers.shift()! };
       },
     },
   } as unknown as MeetingElectronHost;
-  const desktop = bootMeetingDesktopElectron({
+  const options = {
     electron,
     trayIcon: "fixture",
     trayFeed: { setTitle() {}, setContextMenu() {}, release() {} },
     executable: "",
     stateDir: "",
     origin: "https://example.invalid",
-    session: () => session,
     selectedNoteId: () => null,
     permissionGranted: async () => true,
     detectionPermissionGranted: async () => true,
     calendarPolling: false,
     createDetectionHelper: () => helper,
+    openNote() {},
+    openNotes() {},
+    openSettings() {},
+    onError(error: Error) {
+      throw error;
+    },
+  };
+  return { options, asked, answers };
+}
+
+NodeTest.test(
+  "retries one sleep-deferred finish on wake after the owner session responds",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const finishDeferred = Promise.withResolvers<void>();
+    const wakeRetryScheduled = Promise.withResolvers<void>();
+    const finishCompleted = Promise.withResolvers<void>();
+    const schedule = globalThis.setTimeout;
+    t.mock.method(globalThis, "setTimeout", (callback: () => void, delay?: number) => {
+      const timer = schedule(callback, delay);
+      if (delay === 500) wakeRetryScheduled.resolve();
+      return timer;
+    });
+    const { options } = meetingControlsFixture();
+    const powerMonitor = new NodeEvents.EventEmitter();
+    const lines: string[] = [];
+    const transportUnavailable = new TypeError("Transport unavailable");
+    let online = true;
+    let wakeAuthorizations = 0;
+    let starts = 0;
+    let finishes = 0;
+    let attempts = 0;
+    const session = {
+      async fetch(url: string, init?: RequestInit) {
+        if (new URL(url).pathname !== "/_agent-native/auth/session")
+          return new Response(null, { status: 404 });
+        if (init?.signal) wakeAuthorizations++;
+        if (!online) throw transportUnavailable;
+        return Response.json({ email: "qa@example.invalid", userId: "qa" });
+      },
+    };
+    const desktop = bootMeetingDesktopElectron({
+      ...options,
+      electron: { ...options.electron, powerMonitor },
+      session: () => session,
+      log: (line) => lines.push(line),
+      onError: (error) => {
+        if (error === transportUnavailable) finishDeferred.resolve();
+      },
+      createFlow: (flow) => ({
+        start: async () => {},
+        startNew: async () => {
+          starts++;
+          flow.onRecordingNote?.("sleep-note");
+          flow.onState("recording");
+        },
+        stop: async () => {
+          attempts++;
+          flow.onState("stopping");
+          if (!online) throw transportUnavailable;
+          finishes++;
+          flow.onState("ready");
+          finishCompleted.resolve();
+        },
+        discardRecording: async () => {},
+        cancel: async () => {},
+        dispose: async () => {},
+      }),
+    });
+    await desktop.enable();
+    await desktop.startRecording();
+    NodeAssert.equal(desktop.recordingState().recording, true);
+    online = false;
+    powerMonitor.emit("suspend");
+    powerMonitor.emit("suspend");
+    await finishDeferred.promise;
+    NodeAssert.equal(attempts, 1);
+    NodeAssert.equal(desktop.recordingState().pendingFinish, true);
+    NodeAssert.equal(lines.filter((line) => /stop.requested.*"sleep"/.test(line)).length, 1);
+
+    powerMonitor.emit("lock-screen");
+    powerMonitor.emit("unlock-screen");
+    powerMonitor.emit("resume");
+    powerMonitor.emit("resume");
+    await wakeRetryScheduled.promise;
+    NodeAssert.equal(wakeAuthorizations, 1);
+    NodeAssert.equal(attempts, 1);
+    powerMonitor.emit("suspend");
+    online = true;
+    t.mock.timers.tick(500);
+    NodeAssert.equal(wakeAuthorizations, 1, "a queued wake retry cannot run during a second sleep");
+    powerMonitor.emit("resume");
+    await finishCompleted.promise;
+    NodeAssert.deepEqual(
+      { starts, finishes, attempts, wakeAuthorizations },
+      { starts: 1, finishes: 1, attempts: 2, wakeAuthorizations: 2 },
+    );
+    await desktop.dispose();
+    NodeAssert.deepEqual(powerMonitor.eventNames(), []);
+  },
+);
+
+NodeTest.test("an unanswered recording quit prompt expires as Cancel", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { options } = meetingControlsFixture();
+  const response = Promise.withResolvers<{ response: number }>();
+  const session = {
+    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
+  };
+  let signal: AbortSignal | undefined;
+  let stops = 0;
+  const desktop = bootMeetingDesktopElectron({
+    ...options,
+    electron: {
+      ...options.electron,
+      dialog: {
+        showMessageBox: (box) => {
+          signal = box.signal;
+          return response.promise;
+        },
+      },
+    },
+    session: () => session,
+    createFlow: (flow) => ({
+      start: async () => flow.onState("recording"),
+      startNew: async () => flow.onState("recording"),
+      stop: async () => {
+        stops++;
+      },
+      discardRecording: async () => {},
+      cancel: async () => {},
+      dispose: async () => {},
+    }),
+  });
+  try {
+    await desktop.enable();
+    await desktop.startRecording();
+    const asking = desktop.confirmQuit();
+    t.mock.timers.tick(120_000);
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    NodeAssert.equal(signal?.aborted, true);
+    NodeAssert.equal(await asking, false);
+    response.resolve({ response: 0 });
+    await Promise.resolve();
+    NodeAssert.equal(stops, 0);
+    NodeAssert.equal(desktop.recordingState().recording, true);
+  } finally {
+    response.resolve({ response: 1 });
+    await desktop.dispose();
+  }
+});
+
+NodeTest.test("quit confirmation cannot stop a replacement recording", async () => {
+  const { options } = meetingControlsFixture();
+  const answer = Promise.withResolvers<{ response: number }>();
+  const session = {
+    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
+  };
+  let stops = 0;
+  const desktop = bootMeetingDesktopElectron({
+    ...options,
+    electron: { ...options.electron, dialog: { showMessageBox: () => answer.promise } },
+    session: () => session,
     createFlow: (flow) => ({
       start: async () => flow.onState("recording"),
       startNew: async () => flow.onState("recording"),
@@ -416,13 +599,42 @@ NodeTest.test("quitting during a recording asks first and finishes it only on Qu
       cancel: async () => {},
       dispose: async () => {},
     }),
-    openNote() {},
-    openNotes() {},
-    openSettings() {},
-    openQuickChat() {},
-    onError(error) {
-      throw error;
-    },
+  });
+  try {
+    await desktop.enable();
+    await desktop.startRecording();
+    const asking = desktop.confirmQuit();
+    await desktop.finish();
+    await desktop.startRecording();
+    answer.resolve({ response: 0 });
+    NodeAssert.equal(await asking, false);
+    NodeAssert.equal(stops, 1);
+    NodeAssert.equal(desktop.recordingState().recording, true);
+  } finally {
+    await desktop.dispose();
+  }
+});
+
+NodeTest.test("quitting during a recording asks first and finishes it only on Quit", async () => {
+  const { options, asked, answers } = meetingControlsFixture();
+  const session = {
+    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
+  };
+  let stops = 0;
+  const desktop = bootMeetingDesktopElectron({
+    ...options,
+    session: () => session,
+    createFlow: (flow) => ({
+      start: async () => flow.onState("recording"),
+      startNew: async () => flow.onState("recording"),
+      stop: async () => {
+        stops++;
+        flow.onState("ready");
+      },
+      discardRecording: async () => {},
+      cancel: async () => {},
+      dispose: async () => {},
+    }),
   });
   await desktop.enable();
   await desktop.startRecording();

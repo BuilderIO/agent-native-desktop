@@ -599,8 +599,11 @@ NodeTest.test(
     await tick();
     NodeAssert.equal(opened, 2);
     const handlers = { open() {}, message() {}, closed() {} };
-    await f.flow().openLocalSpeech!(handlers);
-    await f.flow().openLocalSpeech!(handlers);
+    const { openLocalSpeech, transcriptionLanguage } = f.flow();
+    const language = transcriptionLanguage?.();
+    NodeAssert.equal(language, "en");
+    await openLocalSpeech!(handlers, language);
+    await openLocalSpeech!(handlers, language);
     NodeAssert.equal(opened, 2, "the recording takes the warm streams instead of opening more");
     await f.desktop.dispose();
   },
@@ -1657,6 +1660,7 @@ NodeTest.test(
       autoDetect: true,
       notificationLeadSeconds: 60,
       systemAudio: true,
+      transcriptionLanguage: "en" as const,
       calendarIds: null as string[] | null,
     };
     const storage = {
@@ -1729,6 +1733,28 @@ NodeTest.test(
   },
 );
 
+NodeTest.test(
+  "legacy desktop settings updates preserve the chosen transcription language",
+  async (t) => {
+    const f = fixture();
+    t.after(() => f.desktop.dispose());
+    await f.desktop.enable();
+    await f.desktop.updatePreferences({
+      ...(await f.desktop.preferences()),
+      transcriptionLanguage: "multi",
+    });
+    const updated = await f.desktop.updatePreferences({
+      version: 1,
+      autoDetect: true,
+      notificationLeadSeconds: 60,
+      systemAudio: false,
+      calendarIds: null,
+    });
+    NodeAssert.equal(updated.systemAudio, false);
+    NodeAssert.equal(updated.transcriptionLanguage, "multi");
+  },
+);
+
 NodeTest.test("a settings save cannot change a replacement account's runtime", async () => {
   let release!: () => void;
   let started!: () => void;
@@ -1741,6 +1767,7 @@ NodeTest.test("a settings save cannot change a replacement account's runtime", a
         version: 1,
         autoDetect: true,
         systemAudio: true,
+        transcriptionLanguage: "en",
         notificationLeadSeconds: 60,
         calendarIds: null,
       }),
@@ -1858,7 +1885,10 @@ NodeTest.test(
     f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
     await tick();
     NodeAssert.equal(f.notices.includes("end"), false);
-    t.mock.timers.tick(1999);
+    t.mock.timers.tick(1000);
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+    await tick();
+    t.mock.timers.tick(999);
     await tick();
     NodeAssert.equal(f.calls.includes("stop"), false);
     t.mock.timers.tick(1);
@@ -3743,6 +3773,10 @@ NodeTest.test(
         id: second.id,
       });
       NodeAssert.equal(await f.desktop.ownsCapture(note), false);
+      await f.desktop.systemWillSleep();
+      await f.desktop.actOnOffRecord("resume", note, second.id, current);
+      NodeAssert.deepEqual(f.startedNotes, [note]);
+      f.desktop.systemDidWake();
       await f.desktop.actOnOffRecord("dismiss", note, second.id, current);
       NodeAssert.deepEqual(await f.desktop.offRecordNotice(note), {
         kind: "paused",
@@ -4633,16 +4667,112 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("sleep stops an active recording and leaves an idle one alone", async () => {
-  const f = fixture({ testRecordingId: () => "recording-one" });
-  await f.desktop.enable();
-  await f.desktop.systemWillSleep();
-  NodeAssert.equal(f.calls.includes("stop"), false);
-  await f.desktop.startRecording();
-  await f.desktop.systemWillSleep();
-  NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
-  await f.desktop.dispose();
-});
+NodeTest.test(
+  "sleep clears inactivity and stops an active recording while leaving an idle one alone",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture({ testRecordingId: () => "recording-one" });
+    const upload = barrier<void>();
+    const transcript = {
+      kind: "interim" as const,
+      documentId: "qa-recording",
+      clientRecordingId: "recording-one",
+      track: "microphone" as const,
+      seq: 0,
+      startMs: 0,
+      text: "Last words",
+    };
+    f.setInactivityTimeouts({ warningMs: 60_000, autoStopMs: 120_000 });
+    f.setStopHook(upload.wait);
+    let stopping: Promise<void> | undefined;
+    try {
+      await f.desktop.enable();
+      await f.desktop.systemWillSleep();
+      NodeAssert.equal(f.calls.includes("stop"), false);
+      await NodeAssert.rejects(f.desktop.startRecording(), /Meeting session changed/);
+      f.desktop.systemDidWake();
+      await f.desktop.startRecording();
+      t.mock.timers.tick(60_000);
+      NodeAssert.ok(f.views.at(-1)?.inactivityWarning);
+
+      stopping = f.desktop.systemWillSleep();
+      NodeAssert.equal(f.views.at(-1)?.inactivityWarning, undefined);
+      f.emitTranscript(transcript);
+      await upload.entered;
+      f.desktop.systemDidWake();
+      f.emitTranscript({ ...transcript, seq: 1, text: "Late transcript" });
+      const viewsAfterWake = f.views.length;
+      t.mock.timers.tick(120_000);
+      await tick();
+      NodeAssert.equal(
+        f.views.slice(viewsAfterWake).some((view) => view.inactivityWarning),
+        false,
+      );
+      upload.resolve();
+      await stopping;
+      NodeAssert.deepEqual(
+        f.calls.filter((value) => value === "start" || value === "stop"),
+        ["start", "stop"],
+      );
+      NodeAssert.equal(await f.desktop.inactivityOutcome("qa-recording"), undefined);
+    } finally {
+      upload.resolve();
+      await stopping;
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "a failed install resumes journal recovery unless system shutdown has begun",
+  async (t) => {
+    for (const systemShutdown of [false, true]) {
+      await t.test(systemShutdown ? "system shutdown" : "update only", async () => {
+        const checkpoint = Promise.withResolvers<void>();
+        let recoveries = 0;
+        let cancellations = 0;
+        const f = fixture({
+          createFlow: (flow) => ({
+            start: async () => {},
+            startNew: async () => flow.onState("recording"),
+            stop: async () => {},
+            discardRecording: async () => {},
+            cancel: async () => {},
+            dispose: async () => {},
+            prepareForcedQuit: () => checkpoint.promise,
+            cancelForcedQuit: () => {
+              cancellations++;
+            },
+            recover: async () => {
+              recoveries++;
+            },
+          }),
+        });
+        try {
+          await f.desktop.enable();
+          await f.desktop.startRecording();
+          const update = f.desktop.prepareForcedQuit("update");
+          const failed = f.desktop.cancelForcedQuit();
+          if (systemShutdown) NodeAssert.equal(f.desktop.prepareForcedQuit("system"), update);
+          checkpoint.resolve();
+          await failed;
+          if (systemShutdown) {
+            NodeAssert.equal(cancellations, 0);
+            NodeAssert.equal(recoveries, 1);
+            await NodeAssert.rejects(f.desktop.startRecording(), /Meeting session changed/);
+          } else {
+            NodeAssert.equal(cancellations, 1);
+            NodeAssert.equal(recoveries, 2);
+            await f.desktop.startRecording();
+          }
+        } finally {
+          checkpoint.resolve();
+          await f.desktop.dispose();
+        }
+      });
+    }
+  },
+);
 
 NodeTest.test(
   "quitting keeps the teardown that follows from discarding a live recording",
@@ -5252,6 +5382,228 @@ function fakeCaptureChunk(): Buffer {
   bytes.writeUInt32LE(32000, 40);
   return bytes;
 }
+
+NodeTest.test("sleep preserves the off-record hold while Keep is authorizing", async (t) => {
+  const f = await captureFixture(t);
+  const note = "sleep-note";
+  const current = () => true;
+  const keepAuthorization = barrier<Response>();
+  const uploads: [FormDataEntryValue | null, FormDataEntryValue | null][] = [];
+  const finishes: unknown[] = [];
+  let authorizeKeep = false;
+  f.setFetchHook((url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("get-meeting-note"))
+      return Response.json({ note: { id: searchParams.get("id") } });
+    if (pathname === "/_agent-native/auth/session" && authorizeKeep) {
+      authorizeKeep = false;
+      return keepAuthorization.wait();
+    }
+    if (pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+      uploads.push([init.body.get("track"), init.body.get("seq")]);
+      return Response.json({ ok: true });
+    }
+    if (pathname.endsWith("finish-meeting-recording")) {
+      finishes.push(JSON.parse(String(init?.body)));
+      return Response.json({ status: "completed" });
+    }
+  });
+  await f.desktop.startRecordingNote(note);
+  await f.desktop.refreshLiveNote();
+  const { id, directory } = f.sessions[0]!;
+  for (const track of ["microphone", "system"])
+    await NodeFSP.writeFile(NodePath.join(directory, `${track}-0.part`), fakeCaptureChunk());
+  await f.desktop.requestOffRecord(note, current);
+  const prompt = await f.desktop.offRecordNotice(note);
+  NodeAssert.ok(prompt);
+  for (const track of ["microphone", "system"])
+    await NodeFSP.writeFile(NodePath.join(directory, `${track}-1-16000.wav`), fakeCaptureChunk());
+
+  authorizeKeep = true;
+  const keep = f.desktop.actOnOffRecord("keep", note, prompt.id, current);
+  await keepAuthorization.entered;
+  const sleep = f.desktop.systemWillSleep();
+  keepAuthorization.resolve(auth());
+  await Promise.all([keep, sleep]);
+  f.desktop.systemDidWake();
+  NodeAssert.equal(await f.desktop.offRecordNotice(note), undefined);
+  NodeAssert.deepEqual(uploads, [
+    ["microphone", "0"],
+    ["system", "0"],
+  ]);
+  NodeAssert.deepEqual(finishes, [
+    {
+      documentId: note,
+      clientRecordingId: id,
+      chunkCounts: { microphone: 1, system: 1 },
+      reason: "off_record_requested",
+    },
+  ]);
+  NodeAssert.deepEqual(f.helperCalls, ["capture.audio.start", "capture.audio.stop"]);
+});
+
+NodeTest.test(
+  "wake finishes the sleep journal without starting the capture helper again",
+  async (t) => {
+    const f = await captureFixture(t);
+    const finished = Promise.withResolvers<void>();
+    let online = true;
+    let uploads = 0;
+    let finishes = 0;
+    let offlineIdentityChecks = 0;
+    f.setFetchHook((url) => {
+      const target = new URL(url);
+      if (target.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: target.searchParams.get("id") } });
+      if (target.pathname === "/_agent-native/auth/session" && !online) {
+        offlineIdentityChecks++;
+        return new Response(null, { status: 503 });
+      }
+      if (target.pathname === "/api/meeting-recording") {
+        uploads++;
+        return Response.json({ ok: true });
+      }
+      if (target.pathname.endsWith("finish-meeting-recording")) {
+        if (finishes++ === 0) {
+          online = false;
+          throw new TypeError("Transport unavailable");
+        }
+        return Response.json({ status: "completed" });
+      }
+    });
+    await f.desktop.startRecordingNote("sleep-note");
+    await f.desktop.refreshLiveNote();
+    const { directory } = f.sessions[0]!;
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-0.part"), fakeCaptureChunk());
+    await NodeFSP.writeFile(NodePath.join(directory, "system-0.part"), fakeCaptureChunk());
+    const stopping = f.desktop.systemWillSleep();
+    NodeAssert.strictEqual(f.desktop.systemWillSleep(), stopping);
+    await NodeAssert.rejects(stopping, /Transport unavailable/);
+    NodeAssert.equal(f.capturing(), false);
+    NodeAssert.equal((await MeetingChunkStore.load(directory)).manifest.finalized, true);
+
+    const previousChecks = offlineIdentityChecks;
+    f.setViewHook(() => {
+      if (finishes === 2 && !f.desktop.recordingState().pendingFinish) finished.resolve();
+    });
+    f.desktop.systemDidWake();
+    await tick();
+    NodeAssert.equal(offlineIdentityChecks, previousChecks + 1);
+    online = true;
+    t.mock.timers.tick(500);
+    await finished.promise;
+    NodeAssert.deepEqual(f.helperCalls, ["capture.audio.start", "capture.audio.stop"]);
+    NodeAssert.equal(uploads, 2);
+    NodeAssert.equal(finishes, 2);
+    await NodeAssert.rejects(NodeFSP.stat(directory), { code: "ENOENT" });
+  },
+);
+
+NodeTest.test("each desktop recording keeps the language selected at startup", async (t) => {
+  const f = await captureFixture(t);
+  await f.desktop.updatePreferences({ ...(await f.desktop.preferences()), systemAudio: false });
+  const begins: unknown[] = [];
+  const uploads: unknown[] = [];
+  f.setFetchHook((url, init) => {
+    const target = new URL(url);
+    if (target.pathname.endsWith("/get-meeting-note"))
+      return Response.json({ note: { id: target.searchParams.get("id") } });
+    if (target.pathname.endsWith("/begin-meeting-recording")) {
+      const { clientRecordingId, transcriptionLanguage } = JSON.parse(String(init?.body));
+      begins.push([clientRecordingId, transcriptionLanguage]);
+      return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+    }
+    if (target.pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+      uploads.push([init.body.get("clientRecordingId"), init.body.get("transcriptionLanguage")]);
+      return Response.json({ ok: true });
+    }
+    if (target.pathname.endsWith("/finish-meeting-recording"))
+      return Response.json({ status: "completed" });
+  });
+  const expected = [];
+  for (const [language, next] of [
+    ["en", "multi"],
+    ["multi", "en"],
+  ] as const) {
+    await f.desktop.startRecordingNote(`note-${language}`);
+    const { id, directory } = f.sessions.at(-1)!;
+    expected.push([id, language]);
+    await f.desktop.updatePreferences({
+      ...(await f.desktop.preferences()),
+      transcriptionLanguage: next,
+    });
+    const journal = await MeetingChunkStore.load(directory);
+    NodeAssert.equal(journal.manifest.transcriptionLanguage, language);
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
+    await f.desktop.finish();
+  }
+  NodeAssert.deepEqual(begins, expected);
+  NodeAssert.deepEqual(uploads, expected);
+});
+
+NodeTest.test("restarts off-record transcription with the current language", async (t) => {
+  const f = await captureFixture(t);
+  const current = () => true;
+  const note = "qa-note";
+  const begins: unknown[] = [];
+  const uploads: unknown[] = [];
+  const setLanguage = async (transcriptionLanguage: "en" | "multi") =>
+    f.desktop.updatePreferences({
+      ...(await f.desktop.preferences()),
+      systemAudio: false,
+      transcriptionLanguage,
+    });
+  f.setFetchHook((url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/get-meeting-note"))
+      return Response.json({ note: { id: searchParams.get("id") }, role: "owner" });
+    if (pathname.endsWith("/begin-meeting-recording")) {
+      const { clientRecordingId, transcriptionLanguage } = JSON.parse(String(init?.body));
+      begins.push([clientRecordingId, transcriptionLanguage]);
+      return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+    }
+    if (pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+      uploads.push([
+        init.body.get("clientRecordingId"),
+        init.body.get("transcriptionLanguage"),
+        init.body.get("seq"),
+      ]);
+      return Response.json({ ok: true });
+    }
+    if (pathname.endsWith("/finish-meeting-recording"))
+      return Response.json({ status: "completed" });
+  });
+  await setLanguage("multi");
+  await f.desktop.startRecordingNote(note);
+  for (const next of ["multi", "en"] as const) {
+    const { directory } = f.sessions.at(-1)!;
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
+    await f.desktop.requestOffRecord(note, current);
+    const prompt = await f.desktop.offRecordNotice(note);
+    NodeAssert.ok(prompt);
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-1-16000.wav"), fakeCaptureChunk());
+    await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
+    if (next === "en") await setLanguage(next);
+    await f.desktop.actOnOffRecord("resume", note, prompt.id, current);
+    NodeAssert.equal(await f.desktop.ownsCapture(note), true);
+  }
+  const { directory } = f.sessions.at(-1)!;
+  await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
+  await f.desktop.finish();
+
+  const ids = f.sessions.map(({ id }) => id);
+  NodeAssert.equal(new Set(ids).size, 3);
+  const expected = [
+    [ids[0], "multi"],
+    [ids[1], "multi"],
+    [ids[2], "en"],
+  ];
+  NodeAssert.deepEqual(begins, expected);
+  NodeAssert.deepEqual(
+    uploads,
+    expected.map(([id, language]) => [id, language, "0"]),
+  );
+});
 
 NodeTest.test(
   "stops and discards the trashed capture once when status and upload both report deletion",
@@ -6298,6 +6650,7 @@ NodeTest.test(
     const f = fixture({ canAutoStartCapture: () => policyGranted });
     const call = { source: "native", platform: "zoom" };
     const startup = barrier<void>();
+    const startupBeforeLock = barrier<void>();
     const setOptIn = async (value: boolean) => {
       const read = await f.desktop.readNotificationPreferences();
       if (read.status !== "ok") throw new Error("Missing notification settings");
@@ -6358,6 +6711,19 @@ NodeTest.test(
       await cancelled;
       NodeAssert.equal(f.desktop.recordingState().recording, false);
 
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      f.setStartHook(startupBeforeLock.wait);
+      const locked = f.actions().startRecording(f.presentedOffer(), true);
+      await startupBeforeLock.entered;
+      f.desktop.lockScreen();
+      await f.desktop.unlockScreen();
+      startupBeforeLock.resolve();
+      await locked;
+      NodeAssert.equal(f.desktop.recordingState().recording, false);
+
       f.setStartHook(undefined);
       f.helper.emit("meetings.detect.ended", call);
       await tick();
@@ -6374,6 +6740,7 @@ NodeTest.test(
       NodeAssert.equal(f.desktop.recordingState().recording, false);
     } finally {
       startup.resolve();
+      startupBeforeLock.resolve();
       await f.desktop.dispose();
     }
   },

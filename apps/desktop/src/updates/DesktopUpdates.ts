@@ -1,4 +1,5 @@
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
+import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
 import {
@@ -903,17 +904,17 @@ export const make = Effect.gen(function* () {
       })),
     );
 
-  const resetInstallAction = Effect.all(
-    [
-      finishUpdateAction("install"),
-      Ref.set(desktopState.quitting, false),
-      Ref.set(installRunningBackendsRef, []),
-      removeUpdateRestartMarker,
-      removeUpdateInProgressMarker,
-      removeInstallRecord,
-    ],
+  const clearInstallMarkers = Effect.all(
+    [removeUpdateRestartMarker, removeUpdateInProgressMarker, removeInstallRecord],
     { discard: true },
-  );
+  ).pipe(Effect.timeoutOption("5 seconds"));
+
+  const resetInstallAction = Effect.gen(function* () {
+    yield* Ref.set(desktopState.quitting, false);
+    yield* Ref.set(installRunningBackendsRef, []);
+    yield* clearInstallMarkers;
+    yield* cancelForcedQuit;
+  }).pipe(Effect.ensuring(finishUpdateAction("install")));
 
   const recoverFailedInstall = Effect.fn("desktop.updates.recoverFailedInstall")(function* (
     message: string,
@@ -926,25 +927,34 @@ export const make = Effect.gen(function* () {
     if (!ownsRecovery) return;
 
     yield* Ref.set(desktopState.quitting, false);
-    yield* removeUpdateRestartMarker;
-    yield* removeUpdateInProgressMarker;
-    yield* removeInstallRecord;
-    yield* Effect.gen(function* () {
-      const runningInstances = yield* Ref.getAndSet(installRunningBackendsRef, []);
-      const instances = (yield* pool.list).filter((instance) =>
-        runningInstances.includes(instance),
-      );
-      const restartExit = yield* Effect.forEach(instances, (instance) => instance.start, {
-        concurrency: "unbounded",
-        discard: true,
-      }).pipe(Effect.exit);
-      yield* updateState((current) => reduceDesktopUpdateStateOnInstallFailure(current, message));
-      if (Exit.isFailure(restartExit)) {
-        yield* logUpdaterError("Desktop update install recovery could not restart every backend.");
-      }
-    }).pipe(
-      Effect.catchCause(() =>
-        logUpdaterError("Desktop update install recovery failed unexpectedly."),
+    yield* Effect.all(
+      [
+        cancelForcedQuit,
+        Effect.gen(function* () {
+          yield* clearInstallMarkers;
+          const runningInstances = yield* Ref.getAndSet(installRunningBackendsRef, []);
+          const instances = (yield* pool.list).filter((instance) =>
+            runningInstances.includes(instance),
+          );
+          const restartExit = yield* Effect.forEach(instances, (instance) => instance.start, {
+            concurrency: "unbounded",
+            discard: true,
+          }).pipe(Effect.exit);
+          if (Exit.isFailure(restartExit)) {
+            yield* logUpdaterError(
+              "Desktop update install recovery could not restart every backend.",
+            );
+          }
+        }).pipe(
+          Effect.catchCause(() =>
+            logUpdaterError("Desktop update install recovery failed unexpectedly."),
+          ),
+        ),
+      ],
+      { concurrency: "unbounded", discard: true },
+    ).pipe(
+      Effect.andThen(
+        updateState((current) => reduceDesktopUpdateStateOnInstallFailure(current, message)),
       ),
       Effect.ensuring(finishUpdateAction("install-recovery")),
     );
@@ -990,37 +1000,63 @@ export const make = Effect.gen(function* () {
         yield* Ref.set(installRunningBackendsRef, []);
 
         return yield* Effect.gen(function* () {
-          yield* writeUpdateRestartMarker;
-          yield* writeUpdateInProgressMarker;
           const { downloadedVersion } = yield* Ref.get(updateStateRef);
-          if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
-          // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
-          const instances = yield* pool.list;
-          // stop clears desiredRunning, so retain the recovery set beforehand.
-          const runningInstances = yield* Effect.filter(instances, (instance) =>
-            instance.snapshot.pipe(Effect.map((snapshot) => snapshot.desiredRunning)),
+          const marked = yield* Effect.gen(function* () {
+            yield* writeUpdateRestartMarker;
+            yield* writeUpdateInProgressMarker;
+            if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
+          }).pipe(Effect.timeoutOption("5 seconds"));
+          if (Option.isNone(marked)) yield* logUpdaterWarning("Update marker writes timed out.");
+          yield* prepareForcedQuit("update").pipe(
+            Effect.flatMap((result) =>
+              Option.isSome(result)
+                ? Effect.void
+                : logUpdaterWarning("Meeting capture preparation timed out before installing."),
+            ),
+            Effect.catchCause((cause) =>
+              logUpdaterWarning("Meeting capture preparation failed before installing.", { cause }),
+            ),
           );
-          yield* Ref.set(installRunningBackendsRef, runningInstances);
-          yield* Effect.all(
-            [
-              Effect.forEach(
-                instances,
-                (instance) =>
-                  instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT }),
-                { concurrency: "unbounded" },
-              ),
-              sshEnvironment.closeAllTunnels,
-            ],
-            { concurrency: "unbounded" },
-          );
+          const stopped = yield* Effect.gen(function* () {
+            const instances = yield* pool.list;
+            // stop clears desiredRunning, so retain the recovery set beforehand.
+            const runningInstances = yield* Effect.filter(instances, (instance) =>
+              instance.snapshot.pipe(Effect.map((snapshot) => snapshot.desiredRunning)),
+            );
+            yield* Ref.set(installRunningBackendsRef, runningInstances);
+            yield* Effect.all(
+              [
+                Effect.forEach(
+                  instances,
+                  (instance) =>
+                    instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT }),
+                  { concurrency: "unbounded" },
+                ),
+                sshEnvironment.closeAllTunnels,
+              ],
+              { concurrency: "unbounded" },
+            );
+          }).pipe(Effect.timeoutOption("10 seconds"));
+          if (Option.isNone(stopped))
+            yield* logUpdaterWarning("Desktop cleanup timed out before installing.");
           if (automatic)
             yield* logUpdaterInfo("auto-applying downloaded update", {
               version: downloadedVersion,
             });
-          yield* electronUpdater.quitAndInstall({
-            isSilent: true,
-            isForceRunAfter: true,
-          });
+          const activeAction = yield* Ref.get(activeUpdateActionRef);
+          if (Option.isNone(activeAction) || activeAction.value !== "install")
+            return { accepted: true, completed: false, failed: true };
+          yield* electronUpdater
+            .quitAndInstall({
+              isSilent: true,
+              isForceRunAfter: true,
+            })
+            .pipe(
+              Effect.timeoutOrElse({
+                duration: "10 seconds",
+                orElse: () => Effect.die("Installer handoff timed out"),
+              }),
+            );
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({

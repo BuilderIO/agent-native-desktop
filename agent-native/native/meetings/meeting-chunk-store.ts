@@ -3,6 +3,10 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
+import {
+  isMeetingTranscriptionLanguage,
+  type MeetingTranscriptionLanguage,
+} from "./preferences.ts";
 
 export type ChunkTrack = "microphone" | "system";
 export interface StoredChunk {
@@ -25,6 +29,7 @@ export interface ChunkManifest {
   uploadConflict?: string;
   /** Absent in older journals: both tracks remain required. */
   systemAudio?: boolean;
+  transcriptionLanguage?: MeetingTranscriptionLanguage;
   /** Absent in older journals, whose first chunk is a full minute. */
   firstChunkDurationMs?: 10000;
   interimRegistration?: "possible" | "discard";
@@ -61,6 +66,7 @@ export class MeetingChunkStore {
   readonly directory: string;
   readonly manifest: ChunkManifest;
   private saving = Promise.resolve();
+  private changingChunks = Promise.resolve();
   constructor(directory: string, manifest: ChunkManifest) {
     this.directory = directory;
     this.manifest = manifest;
@@ -129,6 +135,8 @@ export class MeetingChunkStore {
       (record.abandoned !== undefined && typeof record.abandoned !== "boolean") ||
       (record.uploadConflict !== undefined && typeof record.uploadConflict !== "string") ||
       (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
+      (record.transcriptionLanguage !== undefined &&
+        !isMeetingTranscriptionLanguage(record.transcriptionLanguage)) ||
       (record.firstChunkDurationMs !== undefined && record.firstChunkDurationMs !== 10000) ||
       (record.interimRegistration !== undefined &&
         record.interimRegistration !== "possible" &&
@@ -239,15 +247,17 @@ export class MeetingChunkStore {
     }
   }
 
-  async releaseOffRecord(): Promise<void> {
-    if (!this.manifest.offRecord) return;
-    await this.saveManifest(
-      () => {
-        const { offRecord: _, ...manifest } = this.manifest;
-        return manifest;
-      },
-      () => delete this.manifest.offRecord,
-    );
+  releaseOffRecord(): Promise<void> {
+    return this.changeChunks(async () => {
+      if (!this.manifest.offRecord) return;
+      await this.saveManifest(
+        () => {
+          const { offRecord: _, ...manifest } = this.manifest;
+          return manifest;
+        },
+        () => delete this.manifest.offRecord,
+      );
+    });
   }
 
   allows(chunk: StoredChunk): boolean {
@@ -299,7 +309,17 @@ export class MeetingChunkStore {
     return [...kept];
   }
 
-  async discover(recoverParts = false): Promise<void> {
+  private changeChunks(change: () => Promise<void>): Promise<void> {
+    const work = this.changingChunks.then(change);
+    this.changingChunks = work.catch(() => {});
+    return work;
+  }
+
+  discover(recoverParts = false): Promise<void> {
+    return this.changeChunks(() => this.discoverChunks(recoverParts));
+  }
+
+  private async discoverChunks(recoverParts: boolean): Promise<void> {
     let names = await NodeFSP.readdir(this.directory);
     if (recoverParts) {
       for (const name of names) {
@@ -376,15 +396,39 @@ export class MeetingChunkStore {
     if (changed) await this.save();
   }
 
-  async uploaded(chunk: StoredChunk): Promise<void> {
-    chunk.uploaded = true;
-    try {
-      await this.save();
-    } catch (error) {
-      chunk.uploaded = false;
-      throw error;
-    }
-    await NodeFSP.unlink(this.file(chunk));
+  uploaded(chunk: StoredChunk): Promise<void> {
+    return this.changeChunks(async () => {
+      chunk.uploaded = true;
+      try {
+        await this.save();
+      } catch (error) {
+        chunk.uploaded = false;
+        throw error;
+      }
+      await NodeFSP.unlink(this.file(chunk));
+    });
+  }
+
+  discardAudio(): Promise<void> {
+    return this.changeChunks(async () => {
+      if (!this.manifest.interimRegistration) {
+        await NodeFSP.rm(this.directory, { recursive: true, force: true });
+        return;
+      }
+      if (this.manifest.interimRegistration !== "discard") {
+        this.manifest.interimRegistration = "discard";
+        this.manifest.chunks = [];
+        await this.save();
+      }
+      const names = await NodeFSP.readdir(this.directory);
+      await Promise.all(
+        names
+          .filter((name) => name !== "manifest.json")
+          .map((name) =>
+            NodeFSP.rm(NodePath.join(this.directory, name), { recursive: true, force: true }),
+          ),
+      );
+    });
   }
 
   startOffsetMs(chunk: Pick<StoredChunk, "seq">): number {
