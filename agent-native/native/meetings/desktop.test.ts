@@ -5599,7 +5599,10 @@ NodeTest.test("restarts off-record transcription with the current language", asy
     [ids[2], "en"],
   ];
   NodeAssert.deepEqual(begins, expected);
-  NodeAssert.deepEqual(uploads, expected.map(([id, language]) => [id, language, "0"]));
+  NodeAssert.deepEqual(
+    uploads,
+    expected.map(([id, language]) => [id, language, "0"]),
+  );
 });
 
 NodeTest.test(
