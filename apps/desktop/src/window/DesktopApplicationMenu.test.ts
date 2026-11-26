@@ -232,6 +232,21 @@ const pressPasteAsText = (
 };
 
 describe("DesktopApplicationMenu", () => {
+  it.effect("uses the standard macOS quit menu item", () =>
+    Effect.gen(function* () {
+      const template = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+      yield* configureMenu(yield* Deferred.make<string>(), template, { platform: "darwin" });
+      const [menu] = yield* Deferred.await(template);
+      if (!Array.isArray(menu?.submenu)) throw new Error("Expected a macOS app menu");
+      assert.deepEqual(
+        menu.submenu.slice(-2).map(({ type, role }) => ({ type, role })),
+        [
+          { type: "separator", role: undefined },
+          { type: undefined, role: "quit" },
+        ],
+      );
+    }),
+  );
   it.effect.each(["linux", "win32"] as const)(
     "leaves the %s accelerator to Chromium instead of injecting a paste",
     (platform) =>

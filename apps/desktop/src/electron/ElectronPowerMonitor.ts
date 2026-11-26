@@ -19,6 +19,9 @@ export class ElectronPowerMonitor extends Context.Service<
       eventName: "lock-screen" | "unlock-screen" | "on-ac" | "on-battery" | "suspend" | "resume",
       listener: () => void,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    readonly onShutdown: (
+      listener: (event: Electron.Event) => void,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     readonly onThermalStateChange: (
       listener: (state: ElectronThermalState) => void,
     ) => Effect.Effect<void, never, Scope.Scope>;
@@ -86,6 +89,17 @@ export const make = ElectronPowerMonitor.of({
   ),
   getCurrentThermalState: Effect.sync(() => Electron.powerMonitor.getCurrentThermalState()),
   onSimpleEvent,
+  onShutdown: Effect.fn("ElectronPowerMonitor.onShutdown")((listener) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        Electron.powerMonitor.on("shutdown", listener as () => void);
+      }),
+      () =>
+        Effect.sync(() => {
+          Electron.powerMonitor.removeListener("shutdown", listener as () => void);
+        }),
+    ).pipe(Effect.asVoid),
+  ),
   onThermalStateChange,
   onSpeedLimitChange,
 });

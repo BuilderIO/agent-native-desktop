@@ -106,6 +106,33 @@ describe("background note pages", () => {
     expect(settled).toEqual({ outcome: "timeout", ms: 2 * MINUTE });
   });
 
+  it.each(["deadline", "dispose"])(
+    "releases quit with an unanswered status read on %s",
+    async (end) => {
+      const started = Promise.withResolvers<AbortSignal | undefined>();
+      const response = Promise.withResolvers<string>();
+      const pages = createBackgroundNotePages({
+        noteOpen: () => false,
+        open: () => ({ close() {} }),
+        panelStatus: (_id, signal?: AbortSignal) => {
+          started.resolve(signal);
+          return response.promise;
+        },
+        onError: vi.fn(),
+      });
+      let settled: unknown;
+      void pages.settled("note-1").then((value) => (settled = value));
+      const signal = await started.promise;
+      if (end === "dispose") pages.dispose();
+      else await vi.advanceTimersByTimeAsync(2 * MINUTE);
+      await Promise.resolve();
+      expect(settled).toEqual({ outcome: "timeout", ms: end === "dispose" ? 0 : 2 * MINUTE });
+      expect(signal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      response.resolve("ready");
+    },
+  );
+
   it("closes every hidden page on dispose", () => {
     const { pages, closed } = setup(() => undefined);
     pages.recordingStopped("note-1");

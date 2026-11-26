@@ -18,10 +18,11 @@ type Page = { close(): void; timer?: ReturnType<typeof setTimeout> };
 export function createBackgroundNotePages(options: {
   noteOpen(id: string): boolean;
   open(id: string): { close(): void };
-  panelStatus(id: string): Promise<string | undefined>;
+  panelStatus(id: string, signal?: AbortSignal): Promise<string | undefined>;
   onError(error: unknown): void;
 }) {
   const pages = new Map<string, Page>();
+  const settling = new Set<() => void>();
   let disposed = false;
   const close = (id: string, page: Page) => {
     clearTimeout(page.timer);
@@ -70,25 +71,38 @@ export function createBackgroundNotePages(options: {
     },
     settled(id: string): Promise<QuitNotes> {
       const startedAt = Date.now();
+      if (disposed) return Promise.resolve({ outcome: "timeout", ms: 0 });
       return new Promise((resolve) => {
+        const controller = new AbortController();
+        let pollTimer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (outcome: QuitNotes["outcome"]) => {
+          settling.delete(cancel);
+          clearTimeout(deadline);
+          clearTimeout(pollTimer);
+          controller.abort();
+          resolve({ outcome, ms: Date.now() - startedAt });
+        };
+        const cancel = () => finish("timeout");
+        const deadline = setTimeout(cancel, QUIT_MAX_MS);
+        settling.add(cancel);
         const check = async () => {
           let status: string | undefined;
           try {
-            status = await options.panelStatus(id);
+            status = await options.panelStatus(id, controller.signal);
           } catch (error) {
-            options.onError(error);
+            if (!controller.signal.aborted) options.onError(error);
           }
-          const ms = Date.now() - startedAt;
-          if (status === "ready" || status === "failed") resolve({ outcome: status, ms });
-          else if (status === undefined && ms >= QUIT_START_MS) resolve({ outcome: "none", ms });
-          else if (ms >= QUIT_MAX_MS) resolve({ outcome: "timeout", ms });
-          else if (!disposed) setTimeout(check, QUIT_POLL_MS);
+          if (controller.signal.aborted) return;
+          if (status === "ready" || status === "failed") finish(status);
+          else if (status === undefined && Date.now() - startedAt >= QUIT_START_MS) finish("none");
+          else pollTimer = setTimeout(check, QUIT_POLL_MS);
         };
         void check();
       });
     },
     dispose() {
       disposed = true;
+      for (const cancel of settling) cancel();
       for (const [id, page] of pages) close(id, page);
     },
   };
