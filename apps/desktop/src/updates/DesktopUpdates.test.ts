@@ -24,6 +24,7 @@ import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
@@ -973,6 +974,139 @@ describe("DesktopUpdates", () => {
         assert.isDefined(harness.updateInProgressMarker());
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect(
+    "checkpoints active meeting capture before updater install even when the tail cannot upload",
+    () => {
+      const events: string[] = [];
+      const preparing = Promise.withResolvers<void>();
+      const flushExpired = Promise.withResolvers<void>();
+      const harness = makeHarness({
+        stopBackend: Effect.sync(() => {
+          events.push("backend stop");
+        }),
+        quitAndInstall: Effect.sync(() => {
+          events.push("install");
+          preparing.resolve();
+        }),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              setQuitConfirmation({
+                confirm: () => null,
+                hold: () => null,
+                prepareForcedQuit: async (source) => {
+                  assert.equal(source, "update");
+                  events.push("checkpoint");
+                  preparing.resolve();
+                  await flushExpired.promise;
+                },
+              }),
+            ),
+            (release) => Effect.sync(release),
+          );
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          const install = yield* Effect.forkScoped(updates.install);
+          yield* Effect.promise(() => preparing.promise);
+          assert.deepEqual(events, ["checkpoint"]);
+          flushExpired.resolve();
+          assert.isTrue((yield* Fiber.join(install)).accepted);
+          assert.deepEqual(events, ["checkpoint", "backend stop", "install"]);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("starts the installer when recording, marker and backend cleanup stall", () => {
+    const writing = Promise.withResolvers<void>();
+    const preparing = Promise.withResolvers<void>();
+    const preparation = Promise.withResolvers<void>();
+    const events: string[] = [];
+    const harness = makeHarness({
+      beforeWriteInstallRecord: Effect.sync(() => writing.resolve()).pipe(
+        Effect.andThen(Effect.never),
+      ),
+      stopBackend: Effect.sync(() => events.push("backend stop")).pipe(
+        Effect.andThen(Effect.never),
+      ),
+      quitAndInstall: Effect.sync(() => {
+        events.push("install");
+      }),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            setQuitConfirmation({
+              confirm: () => null,
+              hold: () => null,
+              prepareForcedQuit: () => {
+                preparing.resolve();
+                return preparation.promise;
+              },
+            }),
+          ),
+          (release) => Effect.sync(release),
+        );
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        const install = yield* Effect.forkScoped(updates.install);
+        yield* Effect.promise(() => writing.promise);
+        let preparationStarted = false;
+        void preparing.promise.then(() => {
+          preparationStarted = true;
+        });
+        yield* TestClock.adjust("5 seconds");
+        assert.isTrue(preparationStarted);
+        yield* TestClock.adjust("20 seconds");
+        assert.deepEqual(events, ["backend stop"]);
+        yield* TestClock.adjust("10 seconds");
+        assert.deepEqual(events, ["backend stop", "install"]);
+        assert.isTrue((yield* Fiber.join(install)).accepted);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("releases meeting preparation when the installer handoff never returns", () => {
+    const installing = Promise.withResolvers<void>();
+    let cancellations = 0;
+    const harness = makeHarness({
+      quitAndInstall: Effect.sync(() => installing.resolve()).pipe(Effect.andThen(Effect.never)),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            setQuitConfirmation({
+              confirm: () => null,
+              hold: () => null,
+              cancelForcedQuit: async () => {
+                cancellations++;
+              },
+            }),
+          ),
+          (release) => Effect.sync(release),
+        );
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        const install = yield* Effect.forkScoped(updates.install);
+        yield* Effect.promise(() => installing.promise);
+        yield* TestClock.adjust("10 seconds");
+        assert.equal(cancellations, 1);
+        assert.equal((yield* Fiber.join(install)).state.errorContext, "install");
+        assert.isFalse(yield* updates.isInstallActive);
+      }),
+    ).pipe(Effect.provide(harness.layer));
   });
 
   it.effect("records the version an install hands to the installer", () => {

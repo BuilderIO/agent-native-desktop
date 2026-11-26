@@ -496,7 +496,7 @@ NodeTest.test("a ten-minute recording survives refused and failed status checks"
 });
 
 NodeTest.test(
-  "three unanswered status checks keep the recording instead of pausing it",
+  "unanswered status checks leave capture running and the third refusal pauses it",
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
     const recordingId = "00000000-0000-4000-8000-0000000000ab";
@@ -518,12 +518,13 @@ NodeTest.test(
 
     // No answer at all, the shape a laptop sees while it sleeps, roams Wi-Fi or loses its VPN. It is
     // not the session saying the person went away, so it must not end the call.
-    let mode: "ok" | "server" | "timeout" = "ok";
+    let mode: "ok" | "server" | "timeout" | "refused" = "ok";
     const session = {
       async fetch(url: string) {
         if (new URL(url).pathname !== "/_agent-native/auth/session")
           throw new Error(`Unexpected request ${new URL(url).pathname}`);
         if (mode === "server") return new Response(null, { status: 503 });
+        if (mode === "refused") return new Response(null, { status: 403 });
         if (mode === "timeout") throw new Error("The operation timed out");
         return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
       },
@@ -569,9 +570,16 @@ NodeTest.test(
     // The session answers again and the same recording is still the live one.
     mode = "ok";
     t.mock.timers.tick(30_000);
-    await Promise.resolve();
-    await Promise.resolve();
+    await tick();
     NodeAssert.equal(states.at(-1), "recording");
+    mode = "refused";
+    for (const expectedPauses of [0, 0, 1]) {
+      t.mock.timers.tick(30_000);
+      await tick();
+      NodeAssert.equal(recovery, expectedPauses);
+      NodeAssert.equal(suspended.mock.callCount(), expectedPauses);
+    }
+    mode = "ok";
     await flow.stop();
     await flow.dispose();
   },
@@ -763,7 +771,20 @@ NodeTest.test("latches a stall during the post-start identity check", async (t) 
 const disconnectReason =
   "capture: the capture helper disconnected; keeping the recording for recovery";
 
-async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
+async function disconnectFixture(
+  t: NodeTest.TestContext,
+  {
+    systemAudio = false,
+    fetch: fetchOverride,
+    interim = false,
+    onRevoked,
+  }: {
+    systemAudio?: boolean;
+    fetch?: (url: string, init?: RequestInit) => Promise<Response | undefined>;
+    interim?: boolean;
+    onRevoked?: () => void;
+  } = {},
+) {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-disconnect-"));
   const audio = Buffer.alloc(46);
@@ -782,6 +803,7 @@ async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
   audio.writeInt16LE(100, 44);
 
   const starts: string[] = [];
+  const stopRequests: string[] = [];
   const helper = Object.assign(new NodeEvents.EventEmitter(), {
     async request(method: string, params: Record<string, unknown>) {
       if (method === "capture.audio.start") {
@@ -790,6 +812,7 @@ async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
         starts.push(outputDir);
         await NodeFSP.writeFile(NodePath.join(outputDir, "microphone-0.part"), audio);
       } else if (method === "capture.audio.stop") {
+        stopRequests.push(method);
         if (disconnected) throw new Error("Capture helper disconnected");
         disconnect();
       } else {
@@ -811,6 +834,8 @@ async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
   const finishes: unknown[] = [];
   const session = {
     async fetch(url: string, init?: RequestInit) {
+      const override = await fetchOverride?.(url, init);
+      if (override) return override;
       const pathname = new URL(url).pathname;
       if (pathname === "/_agent-native/auth/session")
         return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
@@ -833,18 +858,22 @@ async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
   const onRecoveryNeeded = t.mock.fn<
     NonNullable<Parameters<typeof createMeetingFlow>[0]["onRecoveryNeeded"]>
   >(() => recovery.resolve());
-  const flow = createMeetingFlow({
-    executable: "fixture",
-    stateDir: directory,
-    origin,
-    session: () => session,
-    selectedNoteId: () => "note-1",
-    captureSources: () => ({ systemAudio }),
-    createHost: () => helper as unknown as CaptureHelperHost,
-    onState: (state) => states.push(state),
-    onRecoveryNeeded,
-    log: (line) => reasons.push(line),
-  });
+  const makeFlow = () =>
+    createMeetingFlow({
+      executable: "fixture",
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => "note-1",
+      captureSources: () => ({ systemAudio }),
+      createHost: () => helper as unknown as CaptureHelperHost,
+      ...(interim ? { onTranscript() {} } : {}),
+      onState: (state) => states.push(state),
+      onRecoveryNeeded,
+      ...(onRevoked ? { onRevoked } : {}),
+      log: (line) => reasons.push(line),
+    });
+  const flow = makeFlow();
   t.after(async () => {
     try {
       await flow.dispose();
@@ -857,11 +886,14 @@ async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
     disconnect,
     finishes,
     flow,
+    makeFlow,
     helper,
     onRecoveryNeeded,
     reasons,
     recovered: recovery.promise,
     starts,
+    stateDir: directory,
+    stopRequests,
     states,
     uploads,
   };
@@ -870,7 +902,7 @@ async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
 NodeTest.test(
   "keeps healthy capture after permission loss and finishes the surviving track",
   async (t) => {
-    const f = await disconnectFixture(t, true);
+    const f = await disconnectFixture(t, { systemAudio: true });
     await f.flow.start("note-1");
     const directory = f.starts[0]!;
     const recordingId = NodePath.basename(directory);
@@ -913,7 +945,7 @@ NodeTest.test(
 NodeTest.test(
   "keeps recording through a healthy route change and recovers once on a route stall",
   async (t) => {
-    const f = await disconnectFixture(t, true);
+    const f = await disconnectFixture(t, { systemAudio: true });
     await f.flow.start("note-1");
     const directory = f.starts[0]!;
     const recordingId = NodePath.basename(directory);
@@ -993,6 +1025,415 @@ NodeTest.test("a helper disconnect after the recording stopped is ignored", asyn
   NodeAssert.deepEqual(fixture.states, ["starting", "recording", "stopping", "ready"]);
   NodeAssert.equal(fixture.onRecoveryNeeded.mock.callCount(), 0);
   NodeAssert.equal(fixture.reasons.includes(disconnectReason), false);
+});
+
+NodeTest.test(
+  "revokes once, drops identity A audio, and never uploads it under identity B",
+  async (t) => {
+    for (const boundary of ["sign-out", "account switch"] as const) {
+      await t.test(boundary, async (t) => {
+        let account: string | null = "A";
+        const requests: string[] = [];
+        const uploading = Promise.withResolvers<AbortSignal>();
+        const aborted = Promise.withResolvers<void>();
+        const fixture = await disconnectFixture(t, {
+          async fetch(url, init) {
+            const route = new URL(url).pathname;
+            if (route === "/_agent-native/auth/session")
+              return Response.json(
+                account && { email: `${account}@example.invalid`, userId: account, orgId: "org" },
+              );
+            requests.push(`${account}:${route}`);
+            if (route === "/_agent-native/actions/begin-meeting-recording")
+              return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+            if (route === "/api/meeting-recording" && account === "A") {
+              const signal = init!.signal!;
+              uploading.resolve(signal);
+              return new Promise<Response>((_resolve, reject) => {
+                signal.addEventListener(
+                  "abort",
+                  () => {
+                    aborted.resolve();
+                    reject(signal.reason);
+                  },
+                  { once: true },
+                );
+              });
+            }
+          },
+          interim: boundary === "account switch",
+        });
+        await fixture.flow.start();
+        const directory = fixture.starts[0]!;
+        await NodeFSP.rename(
+          NodePath.join(directory, "microphone-0.part"),
+          NodePath.join(directory, "microphone-0-1.wav"),
+        );
+        t.mock.timers.tick(0);
+        const signal = await uploading.promise;
+        account = boundary === "sign-out" ? null : "B";
+        if (boundary === "account switch") {
+          t.mock.timers.tick(30_000);
+          await aborted.promise;
+        }
+        await Promise.all([fixture.flow.cancel(), fixture.flow.cancel()]);
+        NodeAssert.equal(signal.aborted, true);
+        NodeAssert.equal(fixture.stopRequests.length, 1);
+        NodeAssert.equal(
+          fixture.reasons.filter((line) => line === "cleanup: discarding the recording").length,
+          1,
+        );
+        if (boundary === "sign-out") {
+          await NodeAssert.rejects(NodeFSP.stat(directory), { code: "ENOENT" });
+        } else {
+          NodeAssert.deepEqual(await NodeFSP.readdir(directory), ["manifest.json"]);
+          const { manifest } = await MeetingChunkStore.load(directory);
+          NodeAssert.equal(manifest.interimRegistration, "discard");
+          NodeAssert.deepEqual(manifest.chunks, []);
+        }
+        account = "B";
+        await fixture.flow.recover(JSON.stringify(["B", "org"]));
+        NodeAssert.deepEqual(requests, [
+          ...(boundary === "account switch"
+            ? ["A:/_agent-native/actions/begin-meeting-recording"]
+            : []),
+          "A:/api/meeting-recording",
+        ]);
+        NodeAssert.equal(fixture.starts.length, 1);
+      });
+    }
+  },
+);
+
+NodeTest.test(
+  "confirmed account change discards local audio even if the old upload ignores abort",
+  async (t) => {
+    const uploading = Promise.withResolvers<AbortSignal>();
+    const response = Promise.withResolvers<Response>();
+    const revoked = Promise.withResolvers<void>();
+    let revocations = 0;
+    let account = "user";
+    const fixture = await disconnectFixture(t, {
+      async fetch(url, init) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: account, orgId: "org" });
+        if (route === "/api/meeting-recording") {
+          uploading.resolve(init!.signal!);
+          return response.promise;
+        }
+      },
+      onRevoked() {
+        revocations++;
+        revoked.resolve();
+      },
+    });
+    await fixture.flow.start();
+    const directory = fixture.starts[0]!;
+    await NodeFSP.rename(
+      NodePath.join(directory, "microphone-0.part"),
+      NodePath.join(directory, "microphone-0-1.wav"),
+    );
+    t.mock.timers.tick(0);
+    const signal = await uploading.promise;
+    try {
+      await fixture.flow.holdOffRecord(NodePath.basename(directory));
+      await NodeFSP.writeFile(NodePath.join(directory, "microphone-1.part"), fixture.audio);
+      account = "other";
+      t.mock.timers.tick(30_000);
+      await tick();
+      NodeAssert.equal(signal.aborted, true);
+      NodeAssert.equal(revocations, 1);
+      NodeAssert.equal(fixture.stopRequests.length, 1);
+      await revoked.promise;
+      await fixture.flow.cancel();
+      NodeAssert.equal(fixture.stopRequests.length, 1);
+      await NodeAssert.rejects(NodeFSP.stat(directory), { code: "ENOENT" });
+    } finally {
+      response.resolve(Response.json({ ok: true }));
+    }
+  },
+);
+
+NodeTest.test(
+  "forced quit checkpoints a partial tail behind a stalled upload and recovers both chunks",
+  async (t) => {
+    const uploading = Promise.withResolvers<AbortSignal>();
+    const blockedUpload = Promise.withResolvers<Response>();
+    const flushStarted = Promise.withResolvers<void>();
+    let blockUpload = true;
+    let finishes = 0;
+    const fixture = await disconnectFixture(t, {
+      async fetch(url, init) {
+        const route = new URL(url).pathname;
+        if (route === "/api/meeting-recording" && blockUpload) {
+          uploading.resolve(init!.signal!);
+          return blockedUpload.promise;
+        }
+        if (route === "/_agent-native/actions/finish-meeting-recording") finishes++;
+      },
+    });
+    const schedule = globalThis.setTimeout;
+    t.mock.method(globalThis, "setTimeout", (callback: () => void, delay?: number) => {
+      const timer = schedule(callback, delay);
+      if (delay === 2_000) flushStarted.resolve();
+      return timer;
+    });
+    await fixture.flow.start();
+    const directory = fixture.starts[0]!;
+    const recordingId = NodePath.basename(directory);
+    const firstChunk = Buffer.alloc(44 + 160_000 * 2);
+    fixture.audio.copy(firstChunk);
+    firstChunk.writeUInt32LE(firstChunk.length - 8, 4);
+    firstChunk.writeUInt32LE(firstChunk.length - 44, 40);
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-160000.wav"), firstChunk);
+    await NodeFSP.unlink(NodePath.join(directory, "microphone-0.part"));
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-1.part"), fixture.audio);
+    t.mock.timers.tick(0);
+    const signal = await uploading.promise;
+    const quit = fixture.flow.prepareForcedQuit();
+    try {
+      NodeAssert.equal(fixture.flow.prepareForcedQuit(), quit);
+      await NodeAssert.rejects(fixture.flow.start(), /Meeting session changed/);
+      await flushStarted.promise;
+      const store = await MeetingChunkStore.load(directory);
+      NodeAssert.equal(store.manifest.finalized, true);
+      NodeAssert.deepEqual(store.manifest.chunks, [
+        { track: "microphone", seq: 0, samples: 160_000, uploaded: false },
+        { track: "microphone", seq: 1, samples: 1, uploaded: false },
+      ]);
+      t.mock.timers.tick(1_999);
+      NodeAssert.equal(signal.aborted, false);
+      t.mock.timers.tick(1);
+      await quit;
+      NodeAssert.equal(signal.aborted, true);
+      NodeAssert.deepEqual(
+        await NodeFSP.readFile(store.file(store.manifest.chunks[0]!)),
+        firstChunk,
+      );
+      NodeAssert.deepEqual(
+        await NodeFSP.readFile(store.file(store.manifest.chunks[1]!)),
+        fixture.audio,
+      );
+    } finally {
+      blockedUpload.resolve(Response.json({ ok: true }));
+    }
+    NodeAssert.equal(fixture.stopRequests.length, 1);
+    blockUpload = false;
+    const restarted = fixture.makeFlow();
+    try {
+      await restarted.recover(fixtureIdentity);
+      await restarted.recover(fixtureIdentity);
+      NodeAssert.equal(finishes, 1);
+      NodeAssert.deepEqual(fixture.uploads, [
+        [recordingId, "microphone"],
+        [recordingId, "microphone"],
+      ]);
+      NodeAssert.equal(fixture.starts.length, 1);
+      await NodeAssert.rejects(NodeFSP.stat(directory), { code: "ENOENT" });
+    } finally {
+      await restarted.dispose();
+    }
+  },
+);
+
+NodeTest.test("forced quit recovers only the audio before a pending off-record hold", async (t) => {
+  let offline = true;
+  const fixture = await disconnectFixture(t, {
+    async fetch(url) {
+      if (new URL(url).pathname === "/api/meeting-recording" && offline) throw new Error("Offline");
+    },
+  });
+  const flushing = Promise.withResolvers<void>();
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback: () => void, delay?: number) => {
+    const timer = schedule(callback, delay);
+    if (delay === 2_000) flushing.resolve();
+    return timer;
+  });
+  await fixture.flow.start();
+  const directory = fixture.starts[0]!;
+  const recordingId = NodePath.basename(directory);
+  const part = NodePath.join(directory, "microphone-0.part");
+  await fixture.flow.holdOffRecord(recordingId);
+  const extended = Buffer.concat([fixture.audio, Buffer.from([0xff, 0x7f])]);
+  extended.writeUInt32LE(extended.length - 8, 4);
+  extended.writeUInt32LE(extended.length - 44, 40);
+  await NodeFSP.writeFile(part, extended);
+  await NodeFSP.writeFile(NodePath.join(directory, "microphone-1.part"), fixture.audio);
+
+  const quit = fixture.flow.prepareForcedQuit();
+  await flushing.promise;
+  t.mock.timers.tick(2_000);
+  await quit;
+  const store = await MeetingChunkStore.load(directory);
+  NodeAssert.equal(store.manifest.finalized, true);
+  NodeAssert.deepEqual(store.manifest.offRecord, { microphone: 1, system: 0 });
+  NodeAssert.deepEqual(store.manifest.chunks, [
+    { track: "microphone", seq: 0, samples: 1, uploaded: false },
+  ]);
+  NodeAssert.deepEqual((await NodeFSP.readdir(directory)).sort(), [
+    "manifest.json",
+    "microphone-0-1.wav",
+  ]);
+  NodeAssert.deepEqual(
+    await NodeFSP.readFile(store.file(store.manifest.chunks[0]!)),
+    fixture.audio,
+  );
+
+  const restarted = fixture.makeFlow();
+  try {
+    offline = false;
+    NodeAssert.equal(await restarted.recover(fixtureIdentity), "off_record_requested");
+    NodeAssert.deepEqual(fixture.uploads, [[recordingId, "microphone"]]);
+    NodeAssert.deepEqual(fixture.finishes, [
+      {
+        documentId: "note-1",
+        clientRecordingId: recordingId,
+        chunkCounts: { microphone: 1, system: 0 },
+        reason: "off_record_requested",
+      },
+    ]);
+  } finally {
+    await restarted.dispose();
+  }
+});
+
+NodeTest.test("forced quit stops waiting for a stuck local audio checkpoint", async (t) => {
+  const fixture = await disconnectFixture(t);
+  const checkpointStarted = Promise.withResolvers<void>();
+  const checkpoint = Promise.withResolvers<void>();
+  t.mock.method(MeetingChunkStore.prototype, "discover", async () => {
+    checkpointStarted.resolve();
+    await checkpoint.promise;
+  });
+  await fixture.flow.start();
+  let settled = false;
+  const quit = fixture.flow.prepareForcedQuit().then(() => {
+    settled = true;
+  });
+  try {
+    await checkpointStarted.promise;
+    t.mock.timers.tick(8_000);
+    await tick();
+    NodeAssert.equal(settled, true);
+    NodeAssert.equal(fixture.stopRequests.length, 1);
+    NodeAssert.deepEqual(fixture.helper.eventNames(), []);
+    NodeAssert.equal((await MeetingChunkStore.load(fixture.starts[0]!)).manifest.finalized, false);
+  } finally {
+    checkpoint.resolve();
+    await quit;
+  }
+});
+
+NodeTest.test("forced quit stops waiting for a stuck capture helper teardown", async (t) => {
+  const fixture = await disconnectFixture(t);
+  const stopping = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  t.mock.method(fixture.helper, "stop", () => {
+    stopping.resolve();
+    return stopped.promise;
+  });
+  await fixture.flow.start();
+  let settled = false;
+  const quit = fixture.flow.prepareForcedQuit().then(() => {
+    settled = true;
+  });
+  try {
+    await stopping.promise;
+    t.mock.timers.tick(6_000);
+    await tick();
+    NodeAssert.equal(settled, true);
+    NodeAssert.equal(fixture.stopRequests.length, 1);
+  } finally {
+    stopped.resolve();
+    await quit;
+  }
+});
+
+NodeTest.test("a failed local checkpoint is retried on the same stopped capture", async (t) => {
+  const fixture = await disconnectFixture(t);
+  await fixture.flow.start();
+  const discover = MeetingChunkStore.prototype.discover;
+  let attempts = 0;
+  t.mock.method(
+    MeetingChunkStore.prototype,
+    "discover",
+    function (this: MeetingChunkStore, recoverParts: boolean) {
+      if (recoverParts && ++attempts === 1)
+        return Promise.reject(new Error("Checkpoint write failed"));
+      return discover.call(this, recoverParts);
+    },
+  );
+  await NodeAssert.rejects(fixture.flow.stop(), /Checkpoint write failed/);
+  const lease = t.mock.method(MeetingChunkStore, "waitForLease", () =>
+    Promise.reject(new Error("The stopped capture does not need to acquire a recovery lease")),
+  );
+  await fixture.flow.stop();
+  NodeAssert.equal(lease.mock.callCount(), 0);
+  NodeAssert.equal(attempts, 2);
+  NodeAssert.equal(fixture.stopRequests.length, 1);
+  await NodeAssert.rejects(NodeFSP.stat(fixture.starts[0]!), { code: "ENOENT" });
+});
+
+NodeTest.test("another account's journal lease cannot block recovery", async (t) => {
+  const fixture = await disconnectFixture(t);
+  await fixture.flow.start();
+  await fixture.flow.dispose();
+  const lease = t.mock.method(MeetingChunkStore, "waitForLease", async () => {});
+  const other = createMeetingFlow({
+    executable: "fixture",
+    stateDir: fixture.stateDir,
+    origin,
+    session: () => session,
+    selectedNoteId: () => null,
+    onState() {},
+  });
+  const session = {
+    fetch: async (url: string) => {
+      NodeAssert.equal(new URL(url).pathname, "/_agent-native/auth/session");
+      return Response.json({ email: "other@example.invalid", userId: "other", orgId: "org" });
+    },
+  };
+  try {
+    await other.recover(JSON.stringify(["other", "org"]));
+    NodeAssert.equal(lease.mock.callCount(), 0);
+    await NodeFSP.stat(fixture.starts[0]!);
+  } finally {
+    await other.dispose();
+  }
+});
+
+NodeTest.test("closing after a timed-out quit finish preserves the pending journal", async (t) => {
+  const uploading = Promise.withResolvers<AbortSignal>();
+  const response = Promise.withResolvers<Response>();
+  const fixture = await disconnectFixture(t, {
+    async fetch(url, init) {
+      if (new URL(url).pathname !== "/api/meeting-recording") return;
+      const signal = init!.signal!;
+      uploading.resolve(signal);
+      return new Promise<Response>((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        void response.promise.then(resolve);
+      });
+    },
+  });
+  await fixture.flow.start();
+  const stopping = fixture.flow.stop().catch(() => undefined);
+  const signal = await uploading.promise;
+  const closing = fixture.flow.dispose();
+  try {
+    await tick();
+    NodeAssert.equal(signal.aborted, true);
+    await closing;
+    const store = await MeetingChunkStore.load(fixture.starts[0]!);
+    NodeAssert.equal(store.manifest.finalized, true);
+    NodeAssert.equal(store.manifest.chunks.at(0)?.uploaded, false);
+    NodeAssert.equal(fixture.stopRequests.length, 1);
+  } finally {
+    response.resolve(Response.json({ ok: true }));
+    await Promise.allSettled([stopping, closing]);
+  }
 });
 
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {

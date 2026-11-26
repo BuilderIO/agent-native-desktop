@@ -44,6 +44,7 @@ export interface UpdatesHarnessOptions {
   readonly platform?: NodeJS.Platform;
   readonly packageType?: string | undefined;
   readonly installRecord?: string | undefined;
+  readonly beforeWriteInstallRecord?: Effect.Effect<void>;
   readonly policy?: DesktopUpdatePolicy.UpdatePolicy;
   readonly appVersion?: string;
   readonly appBuiltAt?: string;
@@ -283,13 +284,20 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
     makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>
-      Effect.sync(() => {
-        if (isInstallRecord(path)) installRecords.set(path, data);
-        else {
-          if (path.endsWith("/desktop-update-restart")) updateRestartMarkers.add(path);
-          updateMarkerContents.set(path, data);
-        }
-      }),
+      (isInstallRecord(path)
+        ? (options.beforeWriteInstallRecord ?? Effect.void)
+        : Effect.void
+      ).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (isInstallRecord(path)) installRecords.set(path, data);
+            else {
+              if (path.endsWith("/desktop-update-restart")) updateRestartMarkers.add(path);
+              updateMarkerContents.set(path, data);
+            }
+          }),
+        ),
+      ),
     rename: (from, to) =>
       Effect.sync(() => {
         const contents = updateMarkerContents.get(from);

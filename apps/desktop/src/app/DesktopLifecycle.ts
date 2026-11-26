@@ -1,4 +1,3 @@
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -17,13 +16,14 @@ import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopEx
 import { makeComponentLogger } from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { closeWorkspaceGuests, hasWorkspaceGuests } from "../window/WorkspaceAppClose.ts";
-import { confirmQuit, holdQuit } from "./QuitConfirmation.ts";
+import { confirmQuit, holdQuit, prepareForcedQuit } from "./QuitConfirmation.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -47,10 +47,11 @@ export type DesktopLifecycleRuntimeServices =
 
 type DesktopLifecycleRegistrationServices =
   | DesktopLifecycleRuntimeServices
+  | ElectronPowerMonitor.ElectronPowerMonitor
   | ElectronWindow.ElectronWindow;
 
 /**
- * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
+ * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronPowerMonitor | ElectronTheme | ElectronWindow
  */
 export class DesktopLifecycle extends Context.Service<
   DesktopLifecycle,
@@ -96,53 +97,32 @@ function addScopedListener<Args extends ReadonlyArray<unknown>>(
 const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdownAndWait")(
   function* (
     afterBoundsFlush: Effect.Effect<void> = Effect.void,
-  ): Effect.fn.Return<void, never, DesktopShutdown.DesktopShutdown | DesktopWindow.DesktopWindow> {
+  ): Effect.fn.Return<
+    boolean,
+    never,
+    DesktopShutdown.DesktopShutdown | DesktopWindow.DesktopWindow
+  > {
     const shutdown = yield* DesktopShutdown.DesktopShutdown;
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
-    yield* desktopWindow.flushMainWindowBounds;
-    yield* afterBoundsFlush;
-    yield* shutdown.request;
-    yield* shutdown.awaitComplete;
+    const completed = yield* Effect.gen(function* () {
+      yield* desktopWindow.flushMainWindowBounds;
+      yield* afterBoundsFlush;
+      yield* shutdown.request;
+      yield* shutdown.awaitComplete;
+    }).pipe(Effect.interruptible, Effect.timeoutOption(SHUTDOWN_STALL_THRESHOLD));
+    if (Option.isNone(completed)) yield* logLifecycleError("desktop shutdown stalled; exiting");
+    return Option.isSome(completed);
   },
 );
 
 interface QuitState {
   phase: "running" | "checking" | "holding" | "waiting" | "allowed";
-  waitingSinceNanos: bigint;
   confirmed: boolean;
   held: boolean;
 }
 
-// Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
-// so a double Cmd-Q at the start of a normal quit cannot cut the backend stop
-// short and orphan it.
+// The backend gets 5 seconds for SIGTERM and 1 second for SIGKILL.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
-
-const startWaitingForShutdown = Effect.fn("desktop.lifecycle.startWaitingForShutdown")(function* (
-  quit: QuitState,
-) {
-  quit.phase = "waiting";
-  quit.waitingSinceNanos = yield* Clock.monotonicTimeNanos;
-});
-
-// While a quit waits on shutdown, `quitting` makes activation open nothing. If
-// that shutdown stalls, a repeated Quit or SIGTERM is the user's only way out
-// short of SIGKILL.
-const exitIfShutdownStalled = Effect.fn("desktop.lifecycle.exitIfShutdownStalled")(function* (
-  quit: QuitState,
-  source: string,
-) {
-  const pendingMs = Number(
-    ((yield* Clock.monotonicTimeNanos) - quit.waitingSinceNanos) / 1_000_000n,
-  );
-  if (pendingMs < Duration.toMillis(SHUTDOWN_STALL_THRESHOLD)) {
-    yield* logLifecycleInfo("quit already in progress", { source, pendingMs });
-    return;
-  }
-  yield* logLifecycleError("desktop shutdown stalled; exiting without it", { source, pendingMs });
-  const electronApp = yield* ElectronApp.ElectronApp;
-  yield* electronApp.exit(0);
-});
 
 // The hold hid every window, so the page that vetoed the quit is shown to explain why.
 const revealAfterVetoedQuit = Effect.gen(function* () {
@@ -169,11 +149,7 @@ function handleBeforeQuit(
   }
 
   event.preventDefault();
-  if (quit.phase === "checking") return;
-  if (quit.phase === "waiting") {
-    void runEffect(exitIfShutdownStalled(quit, "before-quit"));
-    return;
-  }
+  if (quit.phase === "checking" || quit.phase === "waiting") return;
   if (quit.phase === "holding") quit.phase = "running";
   const asking = quit.confirmed ? null : confirmQuit();
   if (asking) {
@@ -212,63 +188,73 @@ function handleBeforeQuit(
         if (quit.phase !== "checking") return;
         quit.phase = "running";
         if (closed) handleBeforeQuit(event, runEffect, quit);
-        else if (quit.held) void runEffect(revealAfterVetoedQuit);
+        else {
+          if (quit.held) void runEffect(revealAfterVetoedQuit);
+          quit.held = false;
+          quit.confirmed = false;
+        }
       })
       .catch(() => {
         if (quit.phase === "checking") quit.phase = "running";
       });
     return;
   }
+  quit.phase = "waiting";
   void runEffect(
     Effect.gen(function* () {
       const state = yield* DesktopState.DesktopState;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
-      yield* startWaitingForShutdown(quit);
+      const electronApp = yield* ElectronApp.ElectronApp;
       yield* Ref.set(state.quitting, true);
       yield* logLifecycleInfo("before-quit received");
-      yield* requestDesktopShutdownAndWait(
+      const completed = yield* requestDesktopShutdownAndWait(
         electronWindow.destroyAll.pipe(
           Effect.catchCause((cause) =>
             logLifecycleError("failed to destroy windows before shutdown", { cause }),
           ),
         ),
       );
+      if (quit.phase === "allowed") return;
+      quit.phase = "allowed";
+      if (completed) yield* electronApp.quit;
+      else yield* electronApp.exit(0);
     }).pipe(Effect.withSpan("desktop.lifecycle.beforeQuit")),
-  ).finally(() => {
-    quit.phase = "allowed";
-    void runEffect(
-      Effect.gen(function* () {
-        const electronApp = yield* ElectronApp.ElectronApp;
-        yield* electronApp.quit;
-      }).pipe(Effect.withSpan("desktop.lifecycle.quitAfterShutdown")),
-    );
-  });
+  );
 }
 
-function quitFromSignal(
-  signal: "SIGINT" | "SIGTERM",
+function quitFromSystem(
+  source: "shutdown" | "SIGINT" | "SIGTERM",
   runEffect: <A, E>(
     effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
   ) => Promise<A>,
   quit: QuitState,
 ): void {
-  if (quit.phase === "waiting") {
-    void runEffect(exitIfShutdownStalled(quit, signal));
-    return;
-  }
-  if (quit.phase === "holding") quit.phase = "running";
+  if (quit.phase === "waiting" || quit.phase === "allowed") return;
+  quit.phase = "waiting";
   void runEffect(
     Effect.gen(function* () {
-      yield* Effect.annotateCurrentSpan({ signal });
+      yield* Effect.annotateCurrentSpan({ source });
       const electronApp = yield* ElectronApp.ElectronApp;
       const state = yield* DesktopState.DesktopState;
-      const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
-      if (wasQuitting) return;
-      yield* startWaitingForShutdown(quit);
-      yield* logLifecycleInfo("process signal received", { signal });
-      yield* requestDesktopShutdownAndWait();
+      yield* Ref.set(state.quitting, true);
+      yield* logLifecycleInfo("system quit requested", { source });
+      yield* prepareForcedQuit("system").pipe(
+        Effect.flatMap((result) =>
+          Option.isSome(result)
+            ? Effect.void
+            : logLifecycleError("system quit preparation stalled"),
+        ),
+        Effect.catchCause((cause) =>
+          logLifecycleError("failed to prepare for system quit", { cause }),
+        ),
+      );
+      const allowed = () => quit.phase === "allowed";
+      if (allowed()) return;
+      const completed = yield* requestDesktopShutdownAndWait();
+      if (allowed()) return;
       quit.phase = "allowed";
-      yield* electronApp.quit;
+      if (source === "shutdown" || !completed) yield* electronApp.exit(0);
+      else yield* electronApp.quit;
     }).pipe(Effect.withSpan("desktop.lifecycle.processSignal")),
   );
 }
@@ -316,7 +302,6 @@ export const make = DesktopLifecycle.of({
     const runEffect = Effect.runPromiseWith(context);
     const quit: QuitState = {
       phase: "running",
-      waitingSinceNanos: 0n,
       confirmed: false,
       held: false,
     };
@@ -351,7 +336,13 @@ export const make = DesktopLifecycle.of({
       void runEffect(
         Effect.gen(function* () {
           const state = yield* DesktopState.DesktopState;
-          if (quit.phase === "holding" || (yield* Ref.get(state.quitting))) return;
+          if (
+            quit.phase === "holding" ||
+            quit.phase === "waiting" ||
+            quit.phase === "allowed" ||
+            (yield* Ref.get(state.quitting))
+          )
+            return;
           yield* desktopWindow.activate;
         }).pipe(Effect.withSpan("desktop.lifecycle.activate")),
       );
@@ -397,11 +388,23 @@ export const make = DesktopLifecycle.of({
     );
 
     if (environment.platform !== "win32") {
+      const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
+      yield* electronApp.whenReady.pipe(
+        Effect.andThen(
+          powerMonitor.onShutdown((event) => {
+            if (quit.phase === "allowed") return;
+            event.preventDefault();
+            quitFromSystem("shutdown", runEffect, quit);
+          }),
+        ),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
       yield* addScopedListener(process, "SIGINT", () => {
-        quitFromSignal("SIGINT", runEffect, quit);
+        quitFromSystem("SIGINT", runEffect, quit);
       });
       yield* addScopedListener(process, "SIGTERM", () => {
-        quitFromSignal("SIGTERM", runEffect, quit);
+        quitFromSystem("SIGTERM", runEffect, quit);
       });
     }
 

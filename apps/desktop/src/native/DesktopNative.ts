@@ -1186,7 +1186,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         },
       };
     },
-    panelStatus: async (id) => {
+    panelStatus: async (id, signal) => {
       const url = new URL("/_agent-native/actions/list-meeting-panels", meetingOrigin);
       url.searchParams.set("documentId", id);
       url.searchParams.set("limit", "1");
@@ -1195,6 +1195,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         credentials: "include",
         redirect: "error",
         cache: "no-store",
+        ...(signal ? { signal } : {}),
       });
       if (!response.ok) throw new Error("Meeting notes status unavailable");
       const data = (await response.json()) as { panels?: { status?: string }[] } | null;
@@ -1216,6 +1217,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         }) ?? null
       );
     },
+    prepareForcedQuit: (source) => meeting?.prepareForcedQuit(source).catch(report),
+    cancelForcedQuit: () => meeting?.cancelForcedQuit().catch(report),
     hold: () => {
       const note = quitNote;
       quitNote = undefined;
@@ -1286,9 +1289,30 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         },
       });
     },
-    electron: nativeElectron as unknown as Parameters<
-      typeof bootDesktopMeetingCapture
-    >[0]["electron"],
+    electron: {
+      ...(nativeElectron as unknown as Parameters<typeof bootDesktopMeetingCapture>[0]["electron"]),
+      dialog: {
+        async showMessageBox(options) {
+          const main = mainWindow();
+          if (main && !main.isDestroyed() && main.isVisible())
+            return Electron.dialog.showMessageBox(main, options);
+          // macOS can only cancel an asynchronous message box with a parent.
+          const parent = new nativeElectron.BrowserWindow({
+            show: false,
+            frame: false,
+            transparent: true,
+            width: 1,
+            height: 1,
+            alwaysOnTop: true,
+          });
+          try {
+            return await Electron.dialog.showMessageBox(parent, options);
+          } finally {
+            if (!parent.isDestroyed()) parent.destroy();
+          }
+        },
+      },
+    },
     trayIcon,
     trayFeed: menuBar.meetingTray,
     createFloatingWindow: (config) =>
@@ -1306,6 +1330,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         config,
       ),
     calendarPolling: false,
+    refreshCalendarOnUnlock: async () => {
+      await menuSession?.refresh();
+    },
     // The detected-call card is the real app's 147x184 / 123x152 offer, not the notification
     // fallback: leaving it off shipped the old notice in every detected-call state.
     compactCallOffers: true,
@@ -2396,6 +2423,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const close = async () => {
     if (disposed) return;
     disposed = true;
+    const closingMeeting = meeting?.dispose().catch(report);
     releaseMeetingDockMenu?.();
     Electron.powerMonitor.removeListener("resume", meetingSystemResumed);
     backgroundNotes.dispose();
@@ -2419,7 +2447,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       voiceSetupOwner?.dispose(),
       voiceOwner.dispose(),
       voiceInput.dispose(),
-      meeting?.dispose(),
+      closingMeeting,
       permissionHost.stop(),
       statusOverlay.dispose(),
     ]);

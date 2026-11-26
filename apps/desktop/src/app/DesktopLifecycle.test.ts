@@ -13,6 +13,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as Electron from "electron";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -28,11 +29,13 @@ function layerElectronApp(
   quit: Effect.Effect<void> = Effect.void,
   exit: (code: number) => Effect.Effect<void> = () => Effect.void,
   relaunch: (options: Electron.RelaunchOptions) => Effect.Effect<void> = () => Effect.void,
+  onListener?: (eventName: string) => void,
 ) {
   const registerListener = (eventName: string, listener: (...args: readonly unknown[]) => void) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         appListeners.set(eventName, listener);
+        onListener?.(eventName);
       }),
       () =>
         Effect.sync(() => {
@@ -64,7 +67,14 @@ function layerElectronApp(
     onBeforeQuitForUpdate: (listener) => registerListener("before-quit-for-update", listener),
     on: (eventName, listener) =>
       registerListener(eventName, listener as unknown as (...args: readonly unknown[]) => void),
-  } satisfies ElectronApp.ElectronApp["Service"]);
+  } satisfies ElectronApp.ElectronApp["Service"]).pipe(
+    Layer.provideMerge(
+      Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor, {
+        onShutdown: (listener) =>
+          registerListener("shutdown", (event) => listener(event as Electron.Event)),
+      }),
+    ),
+  );
 }
 
 const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
@@ -142,7 +152,7 @@ const useQuitOwner = (owner: Parameters<typeof setQuitConfirmation>[0]) =>
   );
 
 describe("DesktopLifecycle", () => {
-  it.effect("keeps the backend and editor alive when an app vetoes normal quit", () =>
+  it.effect("keeps the backend alive and asks again after a guest vetoes confirmed quit", () =>
     Effect.gen(function* () {
       const listeners = new Map<string, (...args: readonly unknown[]) => void>();
       let notifyBlocked!: () => void;
@@ -201,11 +211,21 @@ describe("DesktopLifecycle", () => {
               guest.emit("destroyed");
             }),
           );
+          let confirmations = 0;
+          yield* useQuitOwner({
+            confirm: () => Promise.resolve(++confirmations === 1),
+            hold: () => Promise.resolve(),
+          });
           yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
-          listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
+          const quit = () =>
+            listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
+          quit();
           yield* Effect.promise(() => blocked);
-          assert.deepEqual(events, ["prevent"]);
+          yield* Effect.yieldNow;
+          assert.deepEqual(events, ["prevent", "prevent", "prevent"]);
           assert.isFalse(yield* Ref.get(state.quitting));
+          quit();
+          assert.equal(confirmations, 2);
         }),
       ).pipe(Effect.provide(layer));
     }),
@@ -427,7 +447,7 @@ describe("DesktopLifecycle", () => {
     }),
   );
 
-  it.effect("exits on a repeated quit only once shutdown has stalled", () =>
+  it.effect("exits without a second request when normal shutdown stalls", () =>
     Effect.gen(function* () {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       const exitCodes: number[] = [];
@@ -472,10 +492,9 @@ describe("DesktopLifecycle", () => {
           );
 
           yield* TestClock.adjust("1 millis");
-          appListeners.get("before-quit")?.(event);
 
           assert.deepEqual(exitCodes, [0]);
-          assert.equal(prevented, 4);
+          assert.equal(prevented, 3);
         }),
       ).pipe(Effect.provide(layer));
     }),
@@ -557,6 +576,90 @@ describe("DesktopLifecycle", () => {
           settle();
           yield* Deferred.await(destroyed);
           assert.isTrue(yield* Ref.get(state.quitting));
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("prepares active meeting capture once before a deferrable system shutdown", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const registered = Promise.withResolvers<void>();
+      const prepare = Promise.withResolvers<void>();
+      const prepared = Promise.withResolvers<void>();
+      const shutdownRequested = Promise.withResolvers<void>();
+      const exited = Promise.withResolvers<number>();
+      let requested = false;
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            listeners,
+            Effect.die("system shutdown must exit directly"),
+            (code) => Effect.sync(() => exited.resolve(code)),
+            undefined,
+            (event) => {
+              if (event === "shutdown") registered.resolve();
+            },
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(DesktopShutdown.DesktopShutdown, {
+            request: Effect.sync(() => {
+              requested = true;
+              shutdownRequested.resolve();
+            }),
+            awaitComplete: Effect.void,
+            isComplete: Effect.succeed(false),
+            awaitRequest: Effect.void,
+            markComplete: Effect.void,
+          }),
+        ),
+        Layer.provideMerge(DesktopState.layer),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const sources: string[] = [];
+          let prevented = 0;
+          yield* useQuitOwner({
+            confirm: () => {
+              assert.fail("system shutdown must skip confirmation");
+            },
+            hold: () => null,
+            prepareForcedQuit: (source) => {
+              sources.push(source);
+              prepare.resolve();
+              return prepared.promise;
+            },
+          });
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* Effect.promise(() => registered.promise);
+          const event = { preventDefault: () => prevented++ };
+          const shutdown = listeners.get("shutdown");
+          assert.isDefined(shutdown);
+          const state = yield* DesktopState.DesktopState;
+          yield* Ref.set(state.quitting, true);
+          shutdown?.(event);
+          shutdown?.(event);
+          let preparationStarted = false;
+          void prepare.promise.then(() => {
+            preparationStarted = true;
+          });
+          yield* Effect.promise(() => Promise.resolve());
+          assert.isTrue(preparationStarted);
+          assert.deepEqual(sources, ["system"]);
+          assert.equal(prevented, 2);
+          assert.isFalse(requested);
+          prepared.resolve();
+          yield* Effect.promise(() => shutdownRequested.promise);
+          assert.equal(yield* Effect.promise(() => exited.promise), 0);
         }),
       ).pipe(Effect.provide(layer));
     }),
