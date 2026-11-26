@@ -21,6 +21,7 @@ export interface ChunkManifest {
   interrupted?: boolean;
   /** Its note is gone from the server; the audio stays on disk but is never re-sent. */
   abandoned?: boolean;
+  uploadConflict?: string;
   /** Absent in older journals: both tracks remain required. */
   systemAudio?: boolean;
   /** Absent in older journals, whose first chunk is a full minute. */
@@ -104,6 +105,7 @@ export class MeetingChunkStore {
       typeof record.finalized !== "boolean" ||
       (record.interrupted !== undefined && typeof record.interrupted !== "boolean") ||
       (record.abandoned !== undefined && typeof record.abandoned !== "boolean") ||
+      (record.uploadConflict !== undefined && typeof record.uploadConflict !== "string") ||
       (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
       (record.firstChunkDurationMs !== undefined && record.firstChunkDurationMs !== 10000) ||
       (record.interimRegistration !== undefined &&

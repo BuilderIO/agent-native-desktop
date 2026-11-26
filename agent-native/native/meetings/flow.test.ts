@@ -444,6 +444,60 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("an identity poll already in flight cannot pause a stopped recording", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {
+    throw new TypeError("offline");
+  });
+  const lateStatus = Promise.withResolvers<Response>();
+  let check: Response | Promise<Response> = Response.json({
+    email: "fixture@example.invalid",
+    userId: "user",
+    orgId: "org",
+  });
+  const helper = Object.assign(new NodeEvents.EventEmitter(), {
+    async request() {
+      return { status: "ok" };
+    },
+    async stop() {},
+  });
+  const session = { fetch: async () => (await check).clone() };
+  const states: string[] = [];
+  const onRecoveryNeeded = t.mock.fn();
+  const flow = createMeetingFlow({
+    executable: "fixture",
+    stateDir: "fixture",
+    origin,
+    session: () => session,
+    selectedNoteId: () => "note-1",
+    createHost: () => helper as unknown as CaptureHelperHost,
+    onState: (state) => states.push(state),
+    onRecoveryNeeded,
+  });
+  try {
+    await flow.start();
+    const refusal = new Response(null, { status: 403 });
+    check = refusal;
+    for (let count = 0; count < 2; count++) {
+      t.mock.timers.tick(30_000);
+      await tick();
+    }
+    check = lateStatus.promise;
+    t.mock.timers.tick(30_000);
+    await NodeAssert.rejects(flow.stop(), /offline/);
+    lateStatus.resolve(refusal);
+    await tick();
+
+    NodeAssert.equal(onRecoveryNeeded.mock.callCount(), 0);
+    NodeAssert.deepEqual(states, ["starting", "recording", "stopping", "error"]);
+  } finally {
+    await flow.dispose();
+  }
+});
+
 NodeTest.test("reports one recovery for a stall followed by helper disconnect", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const recordingId = "00000000-0000-4000-8000-0000000000ac";
@@ -566,7 +620,7 @@ NodeTest.test("latches a stall during the post-start identity check", async (t) 
 const disconnectReason =
   "capture: the capture helper disconnected; keeping the recording for recovery";
 
-async function disconnectFixture(t: NodeTest.TestContext) {
+async function disconnectFixture(t: NodeTest.TestContext, systemAudio = false) {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-disconnect-"));
   const audio = Buffer.alloc(46);
@@ -610,28 +664,39 @@ async function disconnectFixture(t: NodeTest.TestContext) {
     disconnected = true;
     helper.emit("disconnected");
   };
+  const uploads: [FormDataEntryValue | null, FormDataEntryValue | null][] = [];
+  const finishes: unknown[] = [];
   const session = {
-    async fetch(url: string) {
+    async fetch(url: string, init?: RequestInit) {
       const pathname = new URL(url).pathname;
       if (pathname === "/_agent-native/auth/session")
         return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
-      if (pathname === "/api/meeting-recording") return Response.json({ ok: true });
-      if (pathname === "/_agent-native/actions/finish-meeting-recording")
+      if (pathname === "/_agent-native/actions/get-meeting-recording-status")
+        return new Response(null, { status: 404 });
+      if (pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+        uploads.push([init.body.get("clientRecordingId"), init.body.get("track")]);
+        return Response.json({ ok: true });
+      }
+      if (pathname === "/_agent-native/actions/finish-meeting-recording") {
+        finishes.push(JSON.parse(String(init?.body)));
         return Response.json({ status: "completed" });
+      }
       throw new Error(`Unexpected request ${pathname}`);
     },
   };
   const states: string[] = [];
   const reasons: string[] = [];
   const recovery = Promise.withResolvers<void>();
-  const onRecoveryNeeded = t.mock.fn(() => recovery.resolve());
+  const onRecoveryNeeded = t.mock.fn<
+    NonNullable<Parameters<typeof createMeetingFlow>[0]["onRecoveryNeeded"]>
+  >(() => recovery.resolve());
   const flow = createMeetingFlow({
     executable: "fixture",
     stateDir: directory,
     origin,
     session: () => session,
     selectedNoteId: () => "note-1",
-    captureSources: () => ({ systemAudio: false }),
+    captureSources: () => ({ systemAudio }),
     createHost: () => helper as unknown as CaptureHelperHost,
     onState: (state) => states.push(state),
     onRecoveryNeeded,
@@ -647,6 +712,7 @@ async function disconnectFixture(t: NodeTest.TestContext) {
   return {
     audio,
     disconnect,
+    finishes,
     flow,
     helper,
     onRecoveryNeeded,
@@ -654,8 +720,91 @@ async function disconnectFixture(t: NodeTest.TestContext) {
     recovered: recovery.promise,
     starts,
     states,
+    uploads,
   };
 }
+
+NodeTest.test(
+  "keeps healthy capture after permission loss and finishes the surviving track",
+  async (t) => {
+    const f = await disconnectFixture(t, true);
+    await f.flow.start("note-1");
+    const directory = f.starts[0]!;
+    const recordingId = NodePath.basename(directory);
+    f.helper.emit("accessibility-permission-changed", false);
+    f.helper.emit("system-audio-tcc-permission-changed", false);
+    for (let second = 2; second <= 14; second += 2) {
+      f.helper.emit("capture.audio.level", { source: "microphone", level: 0 });
+      f.helper.emit("capture.audio.level", { source: "system", level: 0 });
+      t.mock.timers.tick(2000);
+    }
+    NodeAssert.equal(f.states.at(-1), "recording");
+    NodeAssert.equal(f.onRecoveryNeeded.mock.callCount(), 0);
+
+    f.helper.emit("capture.audio.stalled", { source: "system", silentSeconds: 12 });
+    f.helper.emit("capture.audio.stalled", { source: "system", silentSeconds: 14 });
+    await f.recovered;
+    NodeAssert.deepEqual(
+      f.onRecoveryNeeded.mock.calls.map(({ arguments: args }) => args),
+      [[{ recordingId, reason: "audio_stalled", source: "system" }]],
+    );
+    const { manifest } = await MeetingChunkStore.load(directory);
+    NodeAssert.equal(manifest.interrupted, true);
+    NodeAssert.deepEqual(manifest.chunks, [
+      { track: "microphone", seq: 0, samples: 1, uploaded: false },
+    ]);
+    await f.flow.stop();
+    NodeAssert.deepEqual(f.uploads, [[recordingId, "microphone"]]);
+    NodeAssert.deepEqual(f.finishes, [
+      {
+        documentId: "note-1",
+        clientRecordingId: recordingId,
+        chunkCounts: { microphone: 1, system: 0 },
+      },
+    ]);
+    NodeAssert.equal(f.states.at(-1), "ready");
+    await NodeAssert.rejects(NodeFSP.stat(directory), /ENOENT/);
+  },
+);
+
+NodeTest.test(
+  "keeps recording through a healthy route change and recovers once on a route stall",
+  async (t) => {
+    const f = await disconnectFixture(t, true);
+    await f.flow.start("note-1");
+    const directory = f.starts[0]!;
+    const recordingId = NodePath.basename(directory);
+    f.helper.emit("active-input-device-changed", "working-input");
+    await NodeFSP.writeFile(NodePath.join(directory, "system-0.part"), f.audio);
+    for (let second = 2; second <= 14; second += 2) {
+      f.helper.emit("capture.audio.level", { source: "microphone", level: 0 });
+      f.helper.emit("capture.audio.level", { source: "system", level: 0 });
+      t.mock.timers.tick(2000);
+    }
+    NodeAssert.equal(f.states.at(-1), "recording");
+    NodeAssert.equal(f.onRecoveryNeeded.mock.callCount(), 0);
+
+    f.helper.emit("active-input-device-changed", "stalled-input");
+    for (let second = 2; second <= 14; second += 2) {
+      f.helper.emit("capture.audio.level", { source: "system", level: 0 });
+      t.mock.timers.tick(2000);
+    }
+    f.helper.emit("capture.audio.stalled", { source: "microphone", silentSeconds: 12 });
+    f.helper.emit("capture.audio.stalled", { source: "system", silentSeconds: 12 });
+    await f.recovered;
+    NodeAssert.deepEqual(
+      f.onRecoveryNeeded.mock.calls.map(({ arguments: args }) => args),
+      [[{ recordingId, reason: "audio_stalled", source: "microphone" }]],
+    );
+    NodeAssert.deepEqual(f.starts, [directory]);
+    await f.flow.stop();
+    NodeAssert.deepEqual(f.uploads, [
+      [recordingId, "microphone"],
+      [recordingId, "system"],
+    ]);
+    NodeAssert.equal(f.states.at(-1), "ready");
+  },
+);
 
 NodeTest.test(
   "a capture helper disconnect during a recording pauses it for recovery once",
@@ -952,6 +1101,56 @@ NodeTest.test(
       NodeAssert.ok(await NodeFSP.stat(NodePath.join(otherAccount, "manifest.json")));
       NodeAssert.equal(hosts, 0);
       NodeAssert.deepEqual(states, []);
+    } finally {
+      await flow.dispose();
+      await NodeFSP.rm(stateDir, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "a refused identity check during startup recovery preserves the journal",
+  async () => {
+    const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-recover-"));
+    const directory = await interruptedJournal(stateDir, fixtureIdentity, "crashed-note");
+    let checks = 0;
+    const calls: string[] = [];
+    const session = {
+      async fetch(url: string) {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/_agent-native/auth/session") {
+          if (++checks >= 3) return new Response(null, { status: 403 });
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        }
+        throw new Error(`Unexpected request ${pathname}`);
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir,
+      origin,
+      session: () => session,
+      selectedNoteId: () => "note-1",
+      onState() {},
+      createHost: () =>
+        ({
+          async request(method: string) {
+            calls.push(method);
+            return { status: "ok" };
+          },
+          async stop() {},
+        }) as unknown as CaptureHelperHost,
+    });
+    const store = await MeetingChunkStore.load(directory);
+    await store.uploaded(store.manifest.chunks[0]!);
+    try {
+      await NodeAssert.rejects(flow.start(), { name: "MeetingIdentityRefusedError" });
+      NodeAssert.deepEqual(calls, []);
+      const { manifest } = await MeetingChunkStore.load(directory);
+      NodeAssert.deepEqual(
+        manifest.chunks.map(({ uploaded }) => uploaded),
+        [true],
+      );
     } finally {
       await flow.dispose();
       await NodeFSP.rm(stateDir, { recursive: true, force: true });

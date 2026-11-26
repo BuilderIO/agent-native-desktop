@@ -35,7 +35,12 @@ import {
 } from "./identity.ts";
 import { createMeetingFlow, verifyMeetingNote, type MeetingState } from "./flow.ts";
 import { createLocalSpeechPool } from "./meeting-local-stream.ts";
-import { ChunkUploadError } from "./meeting-chunk-recording.ts";
+import {
+  ChunkUploadError,
+  isMeetingSyncRetryable,
+  isPermanentChunkConflict,
+  TRANSCRIPT_SYNC_RETRY_MS,
+} from "./meeting-chunk-recording.ts";
 import { MeetingWidgetTranscript } from "./meeting-widget-transcript.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import {
@@ -333,6 +338,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let recording = false;
   let pendingFinish = false;
+  let finishRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearFinishRetry = () => {
+    if (finishRetryTimer) clearTimeout(finishRetryTimer);
+    finishRetryTimer = undefined;
+  };
   const activeCalls = new Map<string, DetectionNotice>();
   let recordingCall: string | null | undefined;
   let recordingCallPlatform: string | undefined;
@@ -569,6 +579,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     options.log?.("meetings: revoking surfaces and recording");
     clearInactivityState();
     clearCallEnd();
+    clearFinishRetry();
     activeCalls.clear();
     recordingCall = undefined;
     recordingCallPlatform = undefined;
@@ -898,9 +909,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
       const next = !warning
         ? undefined
-        : reason === "transcription_not_configured"
-          ? "Transcription paused — reconnect Builder.io in Settings. Audio is kept."
-          : "Transcription is retrying";
+        : isPermanentChunkConflict(error)
+          ? "Transcription stopped"
+          : reason === "transcription_not_configured"
+            ? "Transcription paused — reconnect Builder.io in Settings. Audio is kept."
+            : "We're having trouble transcribing your meeting.";
       if (transcriptionWarning === next) return;
       transcriptionWarning = next;
       void draw();
@@ -943,6 +956,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           mark("capture.recovery-needed", {
             recordingId: failure.recordingId,
             reason: failure.reason,
+            ...(failure.reason === "audio_stalled" && failure.source
+              ? { source: failure.source }
+              : {}),
           });
         pendingFinish = true;
         recording = false;
@@ -981,6 +997,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         clearLive();
         recordingEpoch++;
         if (state !== "error") {
+          clearFinishRetry();
           captureNote = undefined;
           pendingFinish = false;
         }
@@ -1361,6 +1378,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const finishCapture = async (run: Owner, version?: number, deletedRecordingId?: string) => {
     assertCurrent(run);
     if (version !== undefined && recordingEpoch !== version) return;
+    clearFinishRetry();
     clearCallEnd();
     clearInactivity();
     const outcome = pendingInactivityStop;
@@ -1391,9 +1409,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
       if (current(run)) {
         recording = false;
-        pendingFinish = true;
+        pendingFinish = !isPermanentChunkConflict(error);
+        if (isMeetingSyncRetryable(error)) {
+          const retryEpoch = recordingEpoch;
+          finishRetryTimer = setTimeout(() => {
+            finishRetryTimer = undefined;
+            if (current(run) && pendingFinish && recordingEpoch === retryEpoch)
+              void finish(run, retryEpoch).catch(() => {});
+          }, TRANSCRIPT_SYNC_RETRY_MS);
+          finishRetryTimer.unref();
+        }
         options.onState?.("error");
-        await draw();
+        void draw();
       }
       throw error;
     }
@@ -2329,6 +2356,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         mark("shutdown", { recording, note: recordingNote });
         disposed = true;
         clearCallEnd();
+        clearFinishRetry();
         clearInactivityState();
         try {
           await flow.dispose();

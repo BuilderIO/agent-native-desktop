@@ -144,19 +144,17 @@ impl Drop for CreatedFiles {
     }
 }
 
-/// How long a live capture may deliver no frames before it is reported as stalled, and how often
-/// the watchdog looks. A ScreenCaptureKit stream produces frames continuously while it is healthy
-/// (silence included), so a gap this long means the stream itself stopped, not that the room was quiet.
+// ScreenCaptureKit can deliver silent frames throughout a healthy capture.
 const STALL_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 const STALL_THRESHOLD: Duration = Duration::from_secs(12);
 
 struct StallWatch {
-    frames: u64,
+    frames: u32,
     quiet_since: Option<Duration>,
 }
 
 impl StallWatch {
-    fn observe(&mut self, frames: u64, now: Duration) -> Option<Duration> {
+    fn observe(&mut self, frames: u32, now: Duration) -> Option<Duration> {
         if frames != self.frames {
             self.frames = frames;
             self.quiet_since = Some(now);
@@ -170,31 +168,61 @@ impl StallWatch {
     }
 }
 
+struct CaptureWatch(Vec<(&'static str, StallWatch)>);
+
+impl CaptureWatch {
+    fn new(frames: impl IntoIterator<Item = (&'static str, u32)>) -> Self {
+        Self(
+            frames
+                .into_iter()
+                .map(|(source, frames)| {
+                    (
+                        source,
+                        StallWatch {
+                            frames,
+                            quiet_since: Some(Duration::ZERO),
+                        },
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    fn observe(
+        &mut self,
+        frames: impl IntoIterator<Item = (&'static str, u32)>,
+        now: Duration,
+        event: &dyn Fn(Value),
+    ) {
+        for (source, frames) in frames {
+            let Some((_, watch)) = self.0.iter_mut().find(|(track, _)| *track == source) else {
+                continue;
+            };
+            if let Some(quiet) = watch.observe(frames, now) {
+                eprintln!(
+                    "[meeting-audio] {source} capture stalled: no frames for {}s",
+                    quiet.as_secs()
+                );
+                event(json!({
+                    "jsonrpc":"2.0",
+                    "method":"capture.audio.stalled",
+                    "params":{"source": source, "silentSeconds": quiet.as_secs()},
+                }));
+            }
+        }
+    }
+}
+
 fn spawn_stall_watch(stalls: macos::CaptureStalls, event: Event) {
     thread::spawn(move || {
         let started = Instant::now();
-        let mut watch = StallWatch {
-            frames: stalls.total().0,
-            quiet_since: Some(Duration::ZERO),
-        };
+        let mut watch = CaptureWatch::new(stalls.frames());
         loop {
             thread::sleep(STALL_CHECK_INTERVAL);
-            let (frames, finished) = stalls.total();
-            if finished {
+            if stalls.stopped() {
                 return;
             }
-            let Some(quiet) = watch.observe(frames, started.elapsed()) else {
-                continue;
-            };
-            eprintln!(
-                "[meeting-audio] capture stalled: no audio frames for {}s; reporting capture.audio.stalled",
-                quiet.as_secs()
-            );
-            event(json!({
-                "jsonrpc":"2.0",
-                "method":"capture.audio.stalled",
-                "params":{"silentSeconds": quiet.as_secs()},
-            }));
+            watch.observe(stalls.frames(), started.elapsed(), event.as_ref());
         }
     });
 }
@@ -525,7 +553,7 @@ mod tests {
         };
         let seconds = Duration::from_secs;
         for step in 1..=10 {
-            assert_eq!(watch.observe(step, seconds(step * 2)), None);
+            assert_eq!(watch.observe(step, seconds(u64::from(step) * 2)), None);
         }
         assert_eq!(watch.observe(10, seconds(30)), None);
         assert_eq!(watch.observe(10, seconds(32)), Some(seconds(12)));
@@ -533,6 +561,63 @@ mod tests {
         assert_eq!(watch.observe(11, seconds(46)), None);
         assert_eq!(watch.observe(11, seconds(58)), Some(seconds(12)));
         assert_eq!(watch.observe(11, seconds(80)), None);
+    }
+
+    #[test]
+    fn reports_a_stalled_enabled_track_while_the_other_track_still_advances() {
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+        for (stalled_source, healthy_source) in [
+            (Some("system"), "microphone"),
+            (Some("microphone"), "system"),
+            (None, "microphone"),
+        ] {
+            let healthy = Arc::new(AtomicU32::new(0));
+            let mut ticks = vec![(healthy_source, healthy.clone())];
+            if let Some(source) = stalled_source {
+                ticks.push((source, Arc::new(AtomicU32::new(0))));
+            }
+            let stalls = macos::CaptureStalls::new(ticks, Arc::new(AtomicBool::new(false)));
+            let events = Mutex::new(Vec::new());
+            let emit = |event| events.lock().unwrap().push(event);
+            let mut watch = CaptureWatch::new(stalls.frames());
+            for step in 1..=7 {
+                healthy.fetch_add(1, Ordering::Relaxed);
+                watch.observe(stalls.frames(), Duration::from_secs(step * 2), &emit);
+            }
+            let expected: Vec<_> = stalled_source
+                .into_iter()
+                .map(|source| {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "method": "capture.audio.stalled",
+                        "params": { "source": source, "silentSeconds": 12 },
+                    })
+                })
+                .collect();
+            assert_eq!(*events.lock().unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn stopping_capture_suppresses_pending_stall_reports() {
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let stalls = macos::CaptureStalls::new(
+            ["system", "microphone"]
+                .into_iter()
+                .map(|source| (source, Arc::new(AtomicU32::new(0))))
+                .collect(),
+            cancelled.clone(),
+        );
+        let events = Mutex::new(Vec::new());
+        let mut watch = CaptureWatch::new(stalls.frames());
+        watch.observe(stalls.frames(), STALL_THRESHOLD, &|event| {
+            events.lock().unwrap().push(event);
+            cancelled.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(events.lock().unwrap().len(), 1);
     }
 
     #[test]

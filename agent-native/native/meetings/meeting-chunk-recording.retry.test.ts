@@ -9,11 +9,13 @@ import {
   MeetingChunkRecording,
   uploadFailureOutcome,
   uploadRetryDelayMs,
+  type CaptureFetch,
   type CaptureRouter,
 } from "./meeting-chunk-recording.ts";
+import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 
-function wav(): Buffer {
-  const bytes = Buffer.alloc(44 + 32000);
+function wav(samples = 16000, marker = 100): Buffer {
+  const bytes = Buffer.alloc(44 + samples * 2);
   bytes.write("RIFF");
   bytes.writeUInt32LE(bytes.length - 8, 4);
   bytes.write("WAVE", 8);
@@ -26,8 +28,8 @@ function wav(): Buffer {
   bytes.writeUInt16LE(2, 32);
   bytes.writeUInt16LE(16, 34);
   bytes.write("data", 36);
-  bytes.writeUInt32LE(32000, 40);
-  bytes.writeInt16LE(100, 44);
+  bytes.writeUInt32LE(samples * 2, 40);
+  bytes.writeInt16LE(marker, 44);
   return bytes;
 }
 
@@ -110,6 +112,9 @@ function trackTimers(t: NodeTest.TestContext) {
     return timer;
   }) as typeof setTimeout);
   return {
+    count(delay: number) {
+      return counts.get(delay) ?? 0;
+    },
     next(delay: number) {
       const previous = counts.get(delay) ?? 0;
       return new Promise<void>((resolve) => {
@@ -129,6 +134,282 @@ function trackTimers(t: NodeTest.TestContext) {
 
 /** `upload` retries each chunk itself before a failure counts as a failed cycle. */
 const innerDelays = [0, 250, 500, 1000];
+
+async function queuedRecording(t: NodeTest.TestContext, send: CaptureFetch) {
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-upload-queue-"));
+  const captureCalls: string[] = [];
+  let onStop: (() => Promise<void>) | undefined;
+  const warnings: boolean[] = [];
+  const transcript: MeetingTranscriptEvent[] = [];
+  const reported = Promise.withResolvers<unknown>();
+  const fetch: CaptureFetch = (url, init) => {
+    if (url.endsWith("/begin-meeting-recording"))
+      return Promise.resolve(
+        Response.json({ recording: { status: "processing", captureStoppedAt: null } }),
+      );
+    if (url.endsWith("/meeting-recording-interim"))
+      return Promise.resolve(new Response(null, { status: 404 }));
+    return send(url, init);
+  };
+  const recording = new MeetingChunkRecording(
+    {
+      async call(_app, _capability, method) {
+        captureCalls.push(method);
+        if (method === "stop") await onStop?.();
+        return { status: "ok" };
+      },
+    },
+    () => context,
+    fetch,
+    root,
+    reported.resolve,
+    async () => {},
+    async () => ({ valid: true, assertValid() {}, fetch }),
+    { systemAudio: false },
+    undefined,
+    {
+      onUploadWarning: (warning) => warnings.push(warning),
+      onTranscript: (event) => transcript.push(event),
+    },
+  );
+  t.after(async () => {
+    await recording.suspend();
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  });
+  await recording.start("qa-note");
+  const { clientRecordingId: id } = recording.currentRecording()!;
+  const directory = NodePath.join(
+    root,
+    "capture-recordings",
+    NodeCrypto.createHash("sha256").update(context.app.id).digest("hex"),
+    id,
+  );
+  return {
+    recording,
+    captureCalls,
+    setStopHook(hook: typeof onStop) {
+      onStop = hook;
+    },
+    warnings,
+    transcript,
+    reported: reported.promise,
+    id,
+    directory,
+    append(seq: number, samples: number) {
+      return NodeFSP.writeFile(
+        NodePath.join(directory, `microphone-${seq}-${samples}.wav`),
+        wav(samples, seq + 1),
+      );
+    },
+  };
+}
+
+NodeTest.test(
+  "drains chunks captured during transport loss without stopping or duplicating the recording",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const timers = trackTimers(t);
+    let offline = true;
+    let attempts = 0;
+    const uploaded: { id: FormDataEntryValue | null; seq: number; marker: number }[] = [];
+    const finishes: unknown[] = [];
+    const run = await queuedRecording(t, async (_url, init) => {
+      if (!(init.body instanceof FormData)) {
+        finishes.push(JSON.parse(String(init.body)));
+        return Response.json({ status: "completed" });
+      }
+      attempts++;
+      if (offline) throw new TypeError("Network disconnected");
+      const body = init.body;
+      const seq = Number(body.get("seq"));
+      const file = body.get("file");
+      NodeAssert.ok(file instanceof Blob);
+      const marker = Buffer.from(await file.arrayBuffer()).readInt16LE(44);
+      uploaded.push({ id: body.get("clientRecordingId"), seq, marker });
+      return Response.json({
+        finalSegments: [{ startMs: Number(body.get("startOffsetMs")), text: `phrase ${marker}` }],
+      });
+    });
+
+    const cycleDelays = [500, 1000, 2000, 4000, 8000, 16000];
+    for (const [seq, delay] of cycleDelays.entries()) {
+      await run.append(seq, seq === 0 ? 160000 : seq === 5 ? 16000 : 960000);
+      await timers.advance(cycleDelays[seq - 1] ?? 0, 250);
+      await timers.advance(250, 500);
+      await timers.advance(500, 1000);
+      await timers.advance(1000, delay);
+      NodeAssert.equal(attempts, (seq + 1) * 4);
+      NodeAssert.deepEqual(run.warnings, seq < 4 ? [] : [true]);
+    }
+    NodeAssert.deepEqual(run.captureCalls, ["start"]);
+    NodeAssert.equal(run.recording.currentRecording()?.clientRecordingId, run.id);
+    NodeAssert.deepEqual(run.transcript, []);
+
+    offline = false;
+    await timers.advance(16000, 1000);
+    NodeAssert.deepEqual(run.warnings, [true, false]);
+    NodeAssert.deepEqual(
+      uploaded,
+      cycleDelays.map((_, seq) => ({ id: run.id, seq, marker: seq + 1 })),
+    );
+    NodeAssert.deepEqual(
+      run.transcript.flatMap((event) =>
+        event.kind === "final" ? event.segments.map(({ text }) => text) : [],
+      ),
+      cycleDelays.map((_, seq) => `phrase ${seq + 1}`),
+    );
+    await run.recording.stop();
+    NodeAssert.deepEqual(run.captureCalls, ["start", "stop"]);
+    NodeAssert.deepEqual(finishes, [
+      {
+        documentId: "qa-note",
+        clientRecordingId: run.id,
+        chunkCounts: { microphone: 6, system: 0 },
+      },
+    ]);
+  },
+);
+
+NodeTest.test(
+  "a failed in-flight upload does not restart its retry cycle during stop",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const timers = trackTimers(t);
+    const nativeStop = Promise.withResolvers<void>();
+    const firstReply = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    const exhausted = Promise.withResolvers<void>();
+    let attempts = 0;
+    const run = await queuedRecording(t, async (_url, init) => {
+      if (!(init.body instanceof FormData)) return Response.json({ status: "completed" });
+      attempts++;
+      if (attempts === 1) {
+        started.resolve();
+        return firstReply.promise;
+      }
+      if (attempts === 4) exhausted.resolve();
+      return attempts > 4 ? Response.json({ ok: true }) : new Response(null, { status: 503 });
+    });
+    run.setStopHook(() => nativeStop.promise);
+    await run.append(0, 16000);
+    t.mock.timers.tick(0);
+    await started.promise;
+    const stopping = NodeAssert.rejects(run.recording.stop(), /upload failed .503./);
+    try {
+      const retry = timers.next(250);
+      firstReply.resolve(new Response(null, { status: 503 }));
+      await retry;
+      await timers.advance(250, 500);
+      await timers.advance(500, 1000);
+      t.mock.timers.tick(1000);
+      await exhausted.promise;
+      for (let turn = 0; turn < 16; turn++) await Promise.resolve();
+    } finally {
+      nativeStop.resolve();
+    }
+    await stopping;
+    NodeAssert.equal(attempts, 4);
+    await NodeFSP.stat(NodePath.join(run.directory, "microphone-0-16000.wav"));
+  },
+);
+
+NodeTest.test("an outage updates the warning when transcription needs setup", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const timers = trackTimers(t);
+  let code = "unavailable";
+  const run = await queuedRecording(t, async () =>
+    Response.json({ errorCode: code, retryable: true }, { status: 503 }),
+  );
+  await run.append(0, 16000);
+  let delay = 0;
+  for (const cycle of [1, 2, 3, 4, 5, 6, 7]) {
+    if (cycle === 6) code = "transcription_not_configured";
+    await timers.advance(delay, 250);
+    await timers.advance(250, 500);
+    await timers.advance(500, 1000);
+    delay = uploadRetryDelayMs(cycle);
+    await timers.advance(1000, delay);
+  }
+  NodeAssert.deepEqual(run.warnings, [true, true]);
+});
+
+NodeTest.test(
+  "retries a lost chunk response and stops scheduling after a permanent conflict",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const timers = trackTimers(t);
+    const timeout = new AbortController();
+    const realTimeout = AbortSignal.timeout;
+    t.mock.method(AbortSignal, "timeout", (ms: number) =>
+      ms === 180000 && !timeout.signal.aborted ? timeout.signal : realTimeout(ms),
+    );
+    const committed = Promise.withResolvers<void>();
+    const requests: [unknown[], Buffer][] = [];
+    const run = await queuedRecording(t, async (_url, init) => {
+      const body = init.body;
+      NodeAssert.ok(body instanceof FormData);
+      const file = body.get("file");
+      NodeAssert.ok(file instanceof Blob);
+      requests.push([
+        [...body.entries()].filter(([key]) => key !== "file"),
+        Buffer.from(await file.arrayBuffer()),
+      ]);
+      if (body.get("seq") === "1")
+        return Response.json(
+          { errorCode: "recording_conflict", retryable: false },
+          { status: 409 },
+        );
+      if (requests.length === 1) {
+        committed.resolve();
+        return new Promise((_resolve, reject) => {
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+        });
+      }
+      NodeAssert.deepEqual(requests[1], requests[0], "replay uses the committed fingerprint");
+      return Response.json({ finalSegments: [{ startMs: 0, text: "committed speech" }] });
+    });
+    await run.append(0, 160000);
+    t.mock.timers.tick(0);
+    await committed.promise;
+    const retry = timers.next(250);
+    timeout.abort(new DOMException("Response was lost", "TimeoutError"));
+    await retry;
+    await timers.advance(250, 1000);
+    NodeAssert.equal(requests.length, 2);
+    NodeAssert.deepEqual(run.transcript, [
+      {
+        documentId: "qa-note",
+        clientRecordingId: run.id,
+        kind: "final",
+        track: "microphone",
+        seq: 0,
+        segments: [{ startMs: 0, text: "committed speech" }],
+      },
+    ]);
+    await NodeAssert.rejects(
+      NodeFSP.stat(NodePath.join(run.directory, "microphone-0-160000.wav")),
+      /ENOENT/,
+    );
+
+    await run.append(1, 16000);
+    await run.append(2, 16000);
+    t.mock.timers.tick(1000);
+    NodeAssert.match(String(await run.reported), /409.*recording_conflict/);
+    NodeAssert.equal(timers.count(500), 0, "the permanent conflict did not schedule another cycle");
+    t.mock.timers.tick(60_000);
+    NodeAssert.equal(requests.length, 3, "the conflict ended the upload worker");
+    NodeAssert.deepEqual(run.captureCalls, ["start"]);
+    await NodeAssert.rejects(run.recording.stop(), /409.*recording_conflict/);
+    NodeAssert.deepEqual(run.captureCalls, ["start", "stop"]);
+    NodeAssert.equal(requests.length, 3, "stopping capture did not resend the rejected chunk");
+    await NodeAssert.rejects(run.recording.stop(), /409.*recording_conflict/);
+    await run.recording.suspend();
+    await run.recording.recover();
+    NodeAssert.equal(requests.length, 3, "manual finish and recovery kept the rejected audio");
+    await NodeFSP.stat(NodePath.join(run.directory, "microphone-1-16000.wav"));
+    await NodeFSP.stat(NodePath.join(run.directory, "microphone-2-16000.wav"));
+  },
+);
 
 NodeTest.test("the upload failure budget decides between another cycle and the widget", () => {
   NodeAssert.equal(uploadFailureOutcome(1, false), "retry");
