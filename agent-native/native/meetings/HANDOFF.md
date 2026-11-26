@@ -3,12 +3,20 @@
 ## Recording from an app note
 
 The sandboxed app preload exposes `window.agentNativeMeetingRecording` with
-`start(noteId)`, `stop(noteId)` and `status(noteId)`. Each returns a promise of
-`{ state, active }`. The host accepts only the current Meeting Notes guest main
-frame, its selected authenticated session and the uniquely open note's ID.
+`start(noteId)`, `stop(noteId)` and `status(noteId)`. Each returns a snapshot with
+`state` and `active`. A snapshot for an owned active native capture also includes
+`clientRecordingId` when available. The host accepts only the current Meeting
+Notes guest main frame, its selected authenticated session and the uniquely open
+note's ID.
 `start` uses the menu's existing permission and native-helper recording path.
 `stop` cannot finish another note. A rejected start or finish must remain a
 visible retryable failure; never fall back to browser capture after rejection.
+
+Enable the off-record control only with a recording snapshot that includes
+`clientRecordingId`. Pass that snapshot's ID to
+`requestOffRecord(noteId, expectedClientRecordingId)` when clicked. Desktop
+rejects requests with a missing or stale ID before creating a prompt or holding
+uploads. Pass the notice's `offRecord.id` to `respondOffRecord(noteId, id, action)`.
 
 The hosted note's recording control must use this bridge when present, poll
 status while active, and use browser recording only when the bridge is absent.

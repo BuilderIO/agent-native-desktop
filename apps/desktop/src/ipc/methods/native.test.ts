@@ -141,17 +141,27 @@ describe("native IPC", () => {
           await invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, resume);
           expect(meetingRecording).toHaveBeenLastCalledWith(resume, valid);
           const prompt = { kind: "prompt", id: "capture-prompt", keepsAt: 30_000 } as const;
+          const clientRecordingId = "recording-2";
+          const offRecordRequest = {
+            command: "off-record-request",
+            noteId: "qa-note",
+            expectedClientRecordingId: clientRecordingId,
+          };
           meetingRecording.mockResolvedValueOnce({
             state: "recording",
             active: true,
+            clientRecordingId,
             offRecord: prompt,
           });
           await expect(
-            invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, {
-              command: "off-record-request",
-              noteId: "qa-note",
-            }),
-          ).resolves.toEqual({ state: "recording", active: true, offRecord: prompt });
+            invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, offRecordRequest),
+          ).resolves.toEqual({
+            state: "recording",
+            active: true,
+            clientRecordingId,
+            offRecord: prompt,
+          });
+          expect(meetingRecording).toHaveBeenLastCalledWith(offRecordRequest, valid);
           const pause = {
             command: "off-record-respond",
             noteId: "qa-note",

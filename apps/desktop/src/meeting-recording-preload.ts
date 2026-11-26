@@ -7,19 +7,18 @@ import {
 import type {
   MeetingNewNoteBlocked,
   MeetingPageRecordingRequest,
+  MeetingPageRecordingSnapshot,
 } from "./native/MeetingPageRecording.ts";
 
 const request = (
   command: MeetingPageRecordingRequest["command"],
   noteId: string,
-  outcomeId?: string,
-  offRecordAction?: MeetingPageRecordingRequest["offRecordAction"],
-) =>
+  fields: Omit<MeetingPageRecordingRequest, "command" | "noteId"> = {},
+): Promise<MeetingPageRecordingSnapshot> =>
   ipcRenderer.invoke(MEETING_PAGE_RECORDING_CHANNEL, {
     command,
     noteId,
-    ...(outcomeId === undefined ? {} : { outcomeId }),
-    ...(offRecordAction === undefined ? {} : { offRecordAction }),
+    ...fields,
   });
 
 contextBridge.exposeInMainWorld("agentNativeMeetingRecording", {
@@ -33,16 +32,21 @@ contextBridge.exposeInMainWorld("agentNativeMeetingRecording", {
   },
   stop: (noteId: string) => request("stop", noteId),
   status: (noteId: string) => request("status", noteId),
-  requestOffRecord: (noteId: string) => request("off-record-request", noteId),
+  requestOffRecord: (noteId: string, expectedClientRecordingId: string) =>
+    request(
+      "off-record-request",
+      noteId,
+      expectedClientRecordingId === undefined ? {} : { expectedClientRecordingId },
+    ),
   respondOffRecord: (
     noteId: string,
     id: string,
     action: NonNullable<MeetingPageRecordingRequest["offRecordAction"]>,
-  ) => request("off-record-respond", noteId, id, action),
+  ) => request("off-record-respond", noteId, { outcomeId: id, offRecordAction: action }),
   dismissInactivity: (noteId: string, outcomeId: string) =>
-    request("inactivity-dismiss", noteId, outcomeId),
+    request("inactivity-dismiss", noteId, { outcomeId }),
   resumeInactivity: (noteId: string, outcomeId: string) =>
-    request("inactivity-resume", noteId, outcomeId),
+    request("inactivity-resume", noteId, { outcomeId }),
   onNewNoteBlocked(listener: (message: MeetingNewNoteBlocked) => void) {
     const receive = (_event: Electron.IpcRendererEvent, message: MeetingNewNoteBlocked) =>
       listener(message);

@@ -2280,10 +2280,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (!meeting) throw new Error("Meeting controls unavailable");
       await meeting.finishRecordingNote(id, current);
     },
-    ownsCapture: async (id) => (await meeting?.ownsCapture(id)) ?? false,
-    requestOffRecord: async (id, current) => {
+    captureSnapshot: async (id) => meeting?.captureSnapshot(id),
+    requestOffRecord: async (id, expectedClientRecordingId, current) => {
       if (!meeting) throw new Error("Meeting controls unavailable");
-      await meeting.requestOffRecord(id, current);
+      await meeting.requestOffRecord(id, expectedClientRecordingId, current);
     },
     offRecordNotice: async (id) => meeting?.offRecordNotice(id),
     actOnOffRecord: async (action, id, noticeId, current) => {
