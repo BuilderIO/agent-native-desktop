@@ -3439,7 +3439,7 @@ NodeTest.test(
             if (pathname === "/_agent-native/actions/finish-meeting-recording") {
               finished.resolve();
               if (deleted)
-                return Response.json({ error: { code: "document_deleted" } }, { status: 409 });
+                return Response.json({ error: { code: "document_deleted" } }, { status: 404 });
             }
             return Response.json({ ok: true, status: "completed" });
           },
@@ -3928,7 +3928,7 @@ NodeTest.test(
         const f = await captureFixture(subtest);
         const uploadEntered = Promise.withResolvers<void>();
         const uploadReply = Promise.withResolvers<Response>();
-        const rejected = () => Response.json({ errorCode: "document_deleted" }, { status: 409 });
+        const rejected = () => Response.json({ errorCode: "document_deleted" }, { status: 404 });
         const statusEntered = Promise.withResolvers<void>();
         const statusReply = Promise.withResolvers<Response>();
         let trashed = false;
@@ -4068,7 +4068,7 @@ NodeTest.test("a finish-only deletion clears the journal and exits recovery", as
           finishes++;
           NodeAssert.equal(uploads, 2);
           if (retry && finishes === 1) return new Response(null, { status: 503 });
-          return Response.json({ errorCode: "document_deleted" }, { status: 409 });
+          return Response.json({ errorCode: "document_deleted" }, { status: 404 });
         }
         return undefined;
       });

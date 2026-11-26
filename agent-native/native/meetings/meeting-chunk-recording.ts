@@ -551,7 +551,10 @@ export class MeetingChunkRecording {
     if (!response.ok) {
       let message = `Meeting chunk upload failed (${response.status})`;
       const { code: errorCode, detail } = await readRecordingError(response);
-      if (response.status === 409 && errorCode === "document_deleted") {
+      if (
+        (response.status === 404 || response.status === 409) &&
+        errorCode === "document_deleted"
+      ) {
         this.validate(active.context);
         active.abort.signal.throwIfAborted();
         this.markDeleted(active);
@@ -638,7 +641,7 @@ export class MeetingChunkRecording {
       },
     );
     if (
-      response.status === 409 &&
+      (response.status === 404 || response.status === 409) &&
       (await readRecordingError(response)).code === "document_deleted"
     ) {
       this.validate(active.context);
