@@ -16,7 +16,7 @@ import {
 } from "./transcribing-policy.ts";
 import { assertActiveMeetingRecording, MeetingInterim } from "./meeting-interim.ts";
 import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
-import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
+import type { MeetingFinalSegment, MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 import {
   DEFAULT_TRANSCRIPTION_LANGUAGE,
   type MeetingTranscriptionLanguage,
@@ -132,6 +132,7 @@ type Active = {
   warning?: string;
   fatal: ChunkUploadError | null;
   legacyChunkUpload?: true;
+  legacySpeakerUpload?: true;
 };
 
 export type RecordingFinishIntent = "off_record_requested" | "calendar_policy";
@@ -645,7 +646,14 @@ export class MeetingChunkRecording {
       throw new Error("Invalid meeting audio chunk");
     const { documentId, id, captureStartedAtUnixMs, transcriptionLanguage } = active.store.manifest;
     const audio = new Blob([file], { type: "audio/wav" });
-    const upload = async (language?: MeetingTranscriptionLanguage) => {
+    const observations = active.legacySpeakerUpload
+      ? []
+      : await active.store.speakerObservations(chunk);
+    const speakers = observations.length ? JSON.stringify(observations) : undefined;
+    const upload = async (
+      language?: MeetingTranscriptionLanguage,
+      speakerObservations?: string,
+    ) => {
       this.validate(active.context);
       active.abort.signal.throwIfAborted();
       if (!active.store.allows(chunk)) return;
@@ -659,6 +667,7 @@ export class MeetingChunkRecording {
       if (captureStartedAtUnixMs !== undefined)
         body.set("captureStartedAtUnixMs", String(captureStartedAtUnixMs));
       if (language) body.set("transcriptionLanguage", language);
+      if (speakerObservations) body.set("speakerObservations", speakerObservations);
       body.set("file", audio, `${chunk.track}-${chunk.seq}.wav`);
       const response = await this.send(active)(meetingRecordingUrl(active.context.baseUrl), {
         method: "POST",
@@ -674,17 +683,23 @@ export class MeetingChunkRecording {
       return response;
     };
     const language = active.legacyChunkUpload ? undefined : transcriptionLanguage;
-    let response = await upload(language);
+    let response = await upload(language, speakers);
     if (!response) return;
     let failure = response.ok ? undefined : await readRecordingError(response);
-    if (
-      language &&
-      response.status === 400 &&
+    const rejectedUploadFields = () =>
+      response?.status === 400 &&
       failure?.code === "invalid_upload" &&
       failure.detail &&
       "error" in failure.detail &&
-      failure.detail.error === "Invalid recording upload fields"
-    ) {
+      failure.detail.error === "Invalid recording upload fields";
+    if (speakers && response.status === 400 && failure?.code === "invalid_upload") {
+      const rejectedFields = rejectedUploadFields();
+      response = await upload(language);
+      if (!response) return;
+      failure = response.ok ? undefined : await readRecordingError(response);
+      if (response.ok || rejectedFields) active.legacySpeakerUpload = true;
+    }
+    if (language && rejectedUploadFields()) {
       active.legacyChunkUpload = true;
       response = await upload();
       if (!response) return;
@@ -753,11 +768,7 @@ export class MeetingChunkRecording {
     if (active.interim) this.publishFinal(active, chunk, readFinalSegments(bodyBytes));
   }
 
-  private publishFinal(
-    active: Active,
-    chunk: StoredChunk,
-    segments: { startMs: number; text: string }[],
-  ): void {
+  private publishFinal(active: Active, chunk: StoredChunk, segments: MeetingFinalSegment[]): void {
     try {
       active.interim?.final(chunk.track, chunk.seq, segments);
     } catch (error) {
@@ -1223,7 +1234,7 @@ export class MeetingChunkRecording {
   }
 }
 
-function readFinalSegments(bytes: ArrayBuffer): { startMs: number; text: string }[] {
+function readFinalSegments(bytes: ArrayBuffer): MeetingFinalSegment[] {
   try {
     const data: unknown = JSON.parse(Buffer.from(bytes).toString());
     if (
@@ -1243,7 +1254,18 @@ function readFinalSegments(bytes: ArrayBuffer): { startMs: number; text: string 
       "text" in segment &&
       typeof segment.text === "string" &&
       segment.text.trim()
-        ? [{ startMs: segment.startMs, text: segment.text.slice(0, 2000) }]
+        ? [
+            {
+              startMs: segment.startMs,
+              text: segment.text.slice(0, 2000),
+              ...("speakerName" in segment &&
+              typeof segment.speakerName === "string" &&
+              segment.speakerName.trim() &&
+              segment.speakerName.length <= 160
+                ? { speakerName: segment.speakerName.trim() }
+                : {}),
+            },
+          ]
         : [],
     );
   } catch {

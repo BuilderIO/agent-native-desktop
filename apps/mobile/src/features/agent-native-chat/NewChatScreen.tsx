@@ -1,201 +1,176 @@
-import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import Animated, {
-  FadeIn,
-  FadeOut,
-  useAnimatedStyle,
-  useDerivedValue,
-  withSpring,
-} from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
+import { Keyboard, Pressable, View, useWindowDimensions } from "react-native";
+import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-import { ComposerActionButton } from "../../components/ComposerToolbar";
-import { SymbolView } from "../../components/ui/AppSymbol";
-import { AppText as Text } from "../../components/ui/AppText";
-import { GlassSurface } from "../../components/ui/GlassSurface";
-import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { ComposerEditor, type ComposerEditorHandle } from "../../native/T3ComposerEditor";
-import {
-  getComposerDraftSnapshot,
-  setComposerDraftText,
-  useComposerDraft,
-} from "../../state/use-composer-drafts";
-import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
-import { AGENT_NATIVE_DRAFT_KEY } from "../bottom-row/bottomRow";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 
-const CARD_RADIUS = 28;
-const MIN_LINES = 3;
-const MAX_LINES = 8;
-const CONTROL_SIZE = 44;
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { RowPressable } from "../../components/ui/RowPressable";
+import { useDeviceType } from "../../native/native-layout-metrics";
+import { setComposerDraftText } from "../../state/use-composer-drafts";
+import { AGENT_NATIVE_DRAFT_KEY } from "../bottom-row/bottomRow";
+import { AppGlyph } from "../workspace-apps/AppGlyph";
+import type { CatalogApp } from "../workspace-apps/mobileApps";
+import { useOpenAppIds, usePinnedApps } from "../workspace-apps/pinnedAppsStore";
 
-const SUGGESTIONS = [
+const STARTERS = [
   {
-    icon: { ios: "envelope", android: "chat" },
-    label: msg("Summarize inbox"),
-    prompt: "Summarize my inbox.",
+    icon: "mail",
+    title: msg("Triage priority emails"),
+    subtitle: msg("Unread messages and draft replies"),
+    prompt: "Summarize my unread emails and flag anything urgent.",
+    sendImmediately: true,
   },
   {
-    icon: { ios: "calendar", android: "check" },
-    label: msg("Today's calendar"),
-    prompt: "What's on my calendar today?",
+    icon: "calendar",
+    title: msg("Prep today's schedule"),
+    subtitle: msg("Upcoming meetings and action items"),
+    prompt: "What's on my calendar today and what should I prepare?",
+    sendImmediately: true,
   },
   {
-    icon: { ios: "checklist", android: "edit" },
-    label: msg("Draft a task"),
+    icon: "checklist",
+    title: msg("Capture a task"),
+    subtitle: msg("Start a quick draft in the composer"),
     prompt: "Draft a task: ",
+    sendImmediately: false,
   },
 ] as const;
 
-/** A big prompt card centered on an empty screen, with a greeting above and a few starters below. */
+/** Contextual start canvas above the unified bottom composer — never mounts a second input. */
 export function NewChatScreen(props: {
-  /** Room the bottom navigation takes, so the card centers in the space above it. */
   readonly bottomInset: number;
   readonly onSend: (text: string) => void;
+  readonly onOpenApp?: (app: CatalogApp) => void;
+  readonly onOpenAllApps?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
-  const bodyText = useScaledTextRole("body");
-  const foreground = useUniwindTheme()["--color-foreground"];
-  const { text } = useComposerDraft(AGENT_NATIVE_DRAFT_KEY);
-  const editorRef = useRef<ComposerEditorHandle>(null);
-  const [focused, setFocused] = useState(false);
-  const [contentHeight, setContentHeight] = useState(0);
-
-  const inset = 12;
-  const editorHeight = Math.max(
-    bodyText.lineHeight * MIN_LINES + 2 * inset,
-    Math.min(bodyText.lineHeight * MAX_LINES + 2 * inset, contentHeight + 2 * inset),
-  );
-  const hasText = text.trim().length > 0;
-
-  const focusProgress = useDerivedValue(() =>
-    withSpring(focused ? 1 : 0, { damping: 18, stiffness: 220, mass: 0.8 }),
-  );
-  const cardStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: 1 + 0.012 * focusProgress.value },
-      { translateY: -8 * focusProgress.value },
-    ],
-  }));
-  const hintStyle = useAnimatedStyle(() => ({
-    opacity: 1 - focusProgress.value,
-    transform: [{ translateY: 12 * focusProgress.value }],
-  }));
-
-  const send = () => {
-    const draft = getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text.trim();
-    if (draft.length > 0) props.onSend(draft);
-  };
+  const { width: windowWidth } = useWindowDimensions();
+  const deviceType = useDeviceType();
+  const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
+  const pinned = usePinnedApps();
+  const openIds = useOpenAppIds();
 
   return (
     <Animated.View
-      entering={FadeIn.duration(200)}
-      exiting={FadeOut.duration(180)}
+      entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}
+      exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)}
       style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
     >
       <Pressable
         accessible={false}
-        onPress={() => editorRef.current?.blur()}
+        onPress={() => Keyboard.dismiss()}
         style={{
           flex: 1,
-          paddingTop: insets.top + 48,
+          justifyContent: "center",
+          paddingTop: insets.top + 56,
           paddingBottom: props.bottomInset,
-          paddingHorizontal: 16,
+          paddingHorizontal: 20,
         }}
       >
-        <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: "center" }}>
+        <View className="gap-5" style={{ width: "100%", maxWidth: 480, alignSelf: "center" }}>
           <Text
-            className="mb-6 text-center font-t3-medium text-foreground"
+            className="text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
           >
             <T>What can I help with?</T>
           </Text>
-          <Animated.View style={cardStyle}>
-            <GlassSurface
-              chrome="none"
-              className="border border-composer-border"
-              glassEffectStyle="regular"
-              tintColor="transparent"
-              fallbackClassName="border border-composer-border bg-composer-surface"
-              style={{ borderRadius: CARD_RADIUS, borderCurve: "continuous" }}
-            >
-              <Pressable accessible={false} onPress={() => editorRef.current?.focus()}>
-                <View className="px-4 pt-1">
-                  <View style={{ height: editorHeight }}>
-                    <ComposerEditor
-                      ref={editorRef}
-                      multiline
-                      value={text}
-                      placeholder={gt("Ask anything")}
-                      onChangeText={(value) => setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value)}
-                      onFocus={() => setFocused(true)}
-                      onBlur={() => setFocused(false)}
-                      onSubmit={send}
-                      submitTitle={gt("Send")}
-                      contentInsetVertical={inset}
-                      scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
-                      onContentSizeChange={(size) => setContentHeight(size.height)}
-                      style={{ flex: 1 }}
-                      textStyle={{ ...bodyText, color: foreground }}
-                    />
-                  </View>
+
+          <View className="overflow-hidden rounded-2xl border border-border bg-card">
+            {STARTERS.map((starter, index) => (
+              <RowPressable
+                key={starter.icon}
+                accessibilityRole="button"
+                accessibilityLabel={m(starter.title)}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  if (starter.sendImmediately) {
+                    props.onSend(starter.prompt);
+                  } else {
+                    setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, starter.prompt);
+                  }
+                }}
+                className={
+                  index > 0
+                    ? "flex-row items-center gap-3 border-t border-border-subtle px-3.5 py-3"
+                    : "flex-row items-center gap-3 px-3.5 py-3"
+                }
+              >
+                <AppGlyph icon={starter.icon} size={17} variant="badge" badgeSize={34} />
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
+                    {m(starter.title)}
+                  </Text>
+                  <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                    {m(starter.subtitle)}
+                  </Text>
                 </View>
-                <View className="flex-row items-center justify-between px-2 pb-2">
-                  {/* Same as the bottom bar: Agent Native has no attachments yet. */}
+                <SymbolView
+                  name="chevron.right"
+                  size={12}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              </RowPressable>
+            ))}
+          </View>
+
+          {!isWide && props.onOpenApp ? (
+            <View className="flex-row items-start justify-center gap-3 pt-1">
+              {pinned.slice(0, 4).map((app) => {
+                const warm = openIds.includes(app.app);
+                return (
                   <Pressable
-                    accessibilityLabel={gt("Add attachment")}
+                    key={app.app}
                     accessibilityRole="button"
-                    className="items-center justify-center rounded-full active:opacity-70"
-                    style={{ width: CONTROL_SIZE, height: CONTROL_SIZE }}
+                    accessibilityLabel={gt("Open {name}", { name: app.name })}
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => {});
+                      props.onOpenApp?.(app);
+                    }}
+                    className="w-15 items-center gap-1.5 active:opacity-70"
                   >
+                    <View className="size-12 items-center justify-center rounded-2xl border border-border bg-card">
+                      <AppGlyph icon={app.icon} size={20} variant="badge" badgeSize={34} />
+                      {warm ? (
+                        <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
+                      ) : null}
+                    </View>
+                    <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
+                      {app.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {props.onOpenAllApps ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("All apps")}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => {});
+                    props.onOpenAllApps?.();
+                  }}
+                  className="w-15 items-center gap-1.5 active:opacity-70"
+                >
+                  <View className="size-12 items-center justify-center rounded-2xl border border-border bg-card">
                     <SymbolView
-                      name="plus"
-                      size={20}
-                      tintColorClassName="accent-icon"
+                      name="square.grid.2x2"
+                      size={18}
+                      tintColorClassName="accent-icon-muted"
                       type="monochrome"
                     />
-                  </Pressable>
-                  <ComposerActionButton
-                    accessibilityLabel={gt("Send")}
-                    icon="arrow.up"
-                    variant="primary"
-                    disabled={!hasText}
-                    onPress={send}
-                  />
-                </View>
-              </Pressable>
-            </GlassSurface>
-          </Animated.View>
-          <Animated.View style={hintStyle} pointerEvents={focused ? "none" : "auto"}>
-            <View className="mt-5 flex-row flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map((suggestion) => (
-                <Pressable
-                  key={suggestion.label}
-                  accessibilityRole="button"
-                  accessibilityLabel={m(suggestion.label)}
-                  onPress={() => {
-                    setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, suggestion.prompt);
-                    editorRef.current?.focus();
-                  }}
-                  className="h-9 flex-row items-center gap-1.5 rounded-full border border-border bg-sheet px-3.5 active:opacity-70"
-                >
-                  <SymbolView
-                    name={suggestion.icon}
-                    size={14}
-                    tintColorClassName="accent-icon"
-                    type="monochrome"
-                  />
-                  <Text className="text-xs font-t3-medium text-foreground">
-                    {m(suggestion.label)}
+                  </View>
+                  <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
+                    <T>All</T>
                   </Text>
                 </Pressable>
-              ))}
+              ) : null}
             </View>
-          </Animated.View>
-        </KeyboardAvoidingView>
+          ) : null}
+        </View>
       </Pressable>
     </Animated.View>
   );

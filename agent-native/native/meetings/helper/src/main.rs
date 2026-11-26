@@ -476,6 +476,9 @@ fn start_audio(
         Some(Value::Bool(value)) => *value,
         Some(_) => return Err(json!({"code":-32602,"message":"chunked must be a boolean"})),
     };
+    let speaker_target = request["params"]
+        .get("speakerTarget")
+        .and_then(accessibility::SpeakerTarget::parse);
     let mut active = state
         .lock()
         .map_err(|_| json!({"code":-32603,"message":"capture state lock poisoned"}))?;
@@ -507,12 +510,24 @@ fn start_audio(
     let capture = if fake_capture {
         audio::start_fake(Path::new(directory), capture_system, chunked)
     } else {
-        audio::start(Path::new(directory), capture_system, chunked, event)
+        audio::start(
+            Path::new(directory),
+            capture_system,
+            chunked,
+            event,
+            speaker_target,
+        )
     };
     #[cfg(not(feature = "fake-capture"))]
     let capture = {
         let _ = fake_capture;
-        audio::start(Path::new(directory), capture_system, chunked, event)
+        audio::start(
+            Path::new(directory),
+            capture_system,
+            chunked,
+            event,
+            speaker_target,
+        )
     };
     let capture = capture.map_err(|message| json!({"code":-32000,"message":message}))?;
     // This is the helper's acknowledgement-time wall clock, recorded only

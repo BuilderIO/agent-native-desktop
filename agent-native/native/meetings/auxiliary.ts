@@ -92,6 +92,8 @@ export interface StatusState {
 
 export interface AuxiliaryActions {
   openPermissionSettings(permission: PermissionKind): void | Promise<void>;
+  speakerTagsPermission?(): PermissionStatus;
+  setupSpeakerTags?(): void | Promise<void>;
   recheckPermissions?(): void | Promise<void>;
   connectCalendar?(): void | Promise<void>;
   enableNotifications?(): void | Promise<void>;
@@ -116,6 +118,7 @@ export interface MeetingAuxiliaryOptions {
 }
 
 export interface MeetingAuxiliary {
+  refreshSpeakerTags(): Promise<void>;
   showSettings(
     preferences: MeetingPreferences,
     notifications?: NotificationPreferencesSnapshot,
@@ -930,6 +933,19 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     return render("settings", (token) => {
       const base = `aux-action://settings/${token}`;
       const allowed = ["dismiss"];
+      const speakerPermission = options.actions.speakerTagsPermission?.();
+      if (speakerPermission === "denied" && options.actions.setupSpeakerTags)
+        allowed.push("speaker-tags");
+      const speakerTags =
+        speakerPermission === undefined
+          ? ""
+          : `<div class="row"><div><strong>Speaker tags</strong><p class="sub">Identify who is speaking in your calls</p></div>${
+              speakerPermission === "granted"
+                ? '<span class="badge">Enabled</span>'
+                : allowed.includes("speaker-tags")
+                  ? `<a class="button" href="${base}/speaker-tags">Set up</a>`
+                  : '<span class="badge">Off</span>'
+            }</div>`;
       const notifications = notificationSettings;
       const adapter = options.actions.notificationSettings;
       const apps = listNotificationApplications();
@@ -1032,7 +1048,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         .join("");
       if (options.actions.connectCalendar && !settingsBusy) allowed.push("calendars");
       const html = page(
-        `<div class="card"><div class="head"><h1 class="title">Meeting settings</h1><a class="icon" href="${base}/dismiss" aria-label="Close">×</a></div><div class="row"><div><strong id="language-label">Transcription language</strong><p class="sub">Select the language you speak in meetings.</p></div><div class="chooser" role="group" aria-labelledby="language-label">${languages}</div></div>${notificationControls}${appPicker}<div class="row"><span>Audio sources</span>${control("audio", snapshot.systemAudio ? "Microphone + system" : "Microphone only")}</div><p class="sub">Audio changes apply to the next recording.</p><p class="sub">Notification timing</p><div class="actions" style="margin-top:0">${timing}</div><div class="row"><span>Calendars: ${snapshot.calendarIds === null ? "All available" : snapshot.calendarIds.length === 0 ? "None" : `${snapshot.calendarIds.length} selected`}</span>${allowed.includes("calendars") ? `<a class="button" href="${base}/calendars">Choose calendars</a>` : ""}</div>${settingsBusy ? '<p class="sub" role="status">Saving…</p>' : settingsFailed ? '<p class="error" role="alert">Could not save settings. Try again.</p>' : ""}</div>`,
+        `<div class="card"><div class="head"><h1 class="title">Meeting settings</h1><a class="icon" href="${base}/dismiss" aria-label="Close">×</a></div><div class="row"><div><strong id="language-label">Transcription language</strong><p class="sub">Select the language you speak in meetings.</p></div><div class="chooser" role="group" aria-labelledby="language-label">${languages}</div></div>${speakerTags}${notificationControls}${appPicker}<div class="row"><span>Audio sources</span>${control("audio", snapshot.systemAudio ? "Microphone + system" : "Microphone only")}</div><p class="sub">Audio changes apply to the next recording.</p><p class="sub">Notification timing</p><div class="actions" style="margin-top:0">${timing}</div><div class="row"><span>Calendars: ${snapshot.calendarIds === null ? "All available" : snapshot.calendarIds.length === 0 ? "None" : `${snapshot.calendarIds.length} selected`}</span>${allowed.includes("calendars") ? `<a class="button" href="${base}/calendars">Choose calendars</a>` : ""}</div>${settingsBusy ? '<p class="sub" role="status">Saving…</p>' : settingsFailed ? '<p class="error" role="alert">Could not save settings. Try again.</p>' : ""}</div>`,
         "settings",
       );
       return {
@@ -1048,6 +1064,11 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           if (id === "calendars") {
             if (options.actions.connectCalendar)
               runAction(() => options.actions.connectCalendar!(), live);
+            return;
+          }
+          if (id === "speaker-tags") {
+            if (options.actions.setupSpeakerTags)
+              runAction(() => options.actions.setupSpeakerTags!(), live);
             return;
           }
           if (settingsBusy) return;
@@ -1145,6 +1166,9 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
   }
 
   return {
+    refreshSpeakerTags() {
+      return controllers.has("settings") ? renderSettings() : Promise.resolve();
+    },
     showSettings(preferences, notifications) {
       settingsAttempt++;
       settingsBusy = false;

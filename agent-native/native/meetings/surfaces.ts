@@ -125,6 +125,8 @@ export type OffRecordAction = "keep" | "pause" | "resume" | "dismiss";
 
 export interface SurfaceActions {
   newNote(): void;
+  enableSpeakerTags?(): void;
+  dismissSpeakerTags?(): void;
   startRecording(offer?: RecordingOffer, automatic?: boolean): void | Promise<void>;
   startFreshRecording(): void;
   openRecordingNotice(offer?: RecordingOffer): void | Promise<void>;
@@ -225,6 +227,7 @@ export interface MeetingSurfaces {
     offRecord?: OffRecordNotice;
     offRecordRecordingId?: string;
     liveNote?: LiveMeetingNote;
+    speakerTagsPermissionNeeded?: boolean;
     /**
      * "Are you still there?" - the original warns after a quiet period and can stop on its own.
      * `autoStopAt` is the epoch ms it will stop at, or null when no auto-stop is configured
@@ -604,7 +607,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   const pending = new Map<Kind, Promise<void>>();
   const active = new Map<
     Kind,
-    { version: number; window: SurfaceWindow; actions: Set<string>; recordingId?: string }
+    {
+      version: number;
+      documentVersion: string;
+      window: SurfaceWindow;
+      actions: Set<string>;
+      recordingId?: string;
+    }
   >();
   const current = () => !disposed && options.isOwnerCurrent();
   const invoke = (fn: () => void) => () => {
@@ -612,6 +621,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     else revoke();
   };
   const actions: Record<string, () => void> = {
+    "enable-speaker-tags": () => options.actions.enableSpeakerTags?.(),
+    "dismiss-speaker-tags": () => options.actions.dismissSpeakerTags?.(),
     fresh: () => {
       hide("corner");
       options.actions.startFreshRecording();
@@ -882,7 +893,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       const capability = active.get(kind);
       if (!capability || capability.window !== w || capability.version !== versions.get(kind))
         return;
-      const prefix = `meeting-action://${kind}/${capability.version}/`;
+      const prefix = `meeting-action://${kind}/${capability.documentVersion}/`;
       if (!url.startsWith(prefix)) return;
       const target = url.slice(prefix.length);
       if (
@@ -1271,8 +1282,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           stopPointerWatch("notice");
           w.setIgnoreMouseEvents?.(false);
         }
-        active.set(kind, {
+        const capability = {
           version,
+          documentVersion: String(version),
           window: w,
           ...(recordingId ? { recordingId } : {}),
           actions: new Set(
@@ -1285,7 +1297,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                     ...(mute ? ["menu", ...(noticeMenuOpen ? [mute.id] : [])] : []),
                   ],
           ),
-        });
+        };
+        active.set(kind, capability);
         const transcriptKey =
           kind === "transcript"
             ? JSON.stringify([
@@ -1293,6 +1306,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 pendingFinish ? (lastState?.liveNote?.title ?? "") : "",
                 lastState?.liveNote?.phase ?? "",
                 lastState?.liveNote?.segments ?? [],
+                lastState?.speakerTagsPermissionNeeded,
               ])
             : undefined;
         let transcriptLoadedFresh = false;
@@ -1339,7 +1353,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               lastTranscriptKey !== undefined &&
               lastTranscriptKey === transcriptKey
             ) {
-              // Transcript content is unchanged and the document is already warmed; just show it.
+              capability.documentVersion = shown.slice("transcript:".length);
             } else {
               const surfaceProps = {
                 kind,
@@ -2056,7 +2070,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             ["notes", "Open note"],
             ["transcript", "Collapse live transcript"],
           ]
-        : [],
+        : state.speakerTagsPermissionNeeded
+          ? [
+              ["enable-speaker-tags", "Enable"],
+              ["dismiss-speaker-tags", "Dismiss speaker tags permission banner"],
+            ]
+          : [],
     );
   }
   function answerPolicy(accepted: boolean) {

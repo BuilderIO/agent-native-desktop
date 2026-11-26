@@ -1,3 +1,4 @@
+use crate::accessibility::{monitor_speakers, SpeakerMonitor, SpeakerTarget};
 use crate::capture_audio_bus::{
     self, AudioCallback, AudioProducer, AudioSources, AudioSubscription, SubscriptionAttempt,
 };
@@ -128,6 +129,7 @@ pub(crate) struct RealCapture {
     system: Option<SharedSink>,
     microphone_path: PathBuf,
     system_path: Option<PathBuf>,
+    speaker_monitor: Option<SpeakerMonitor>,
 }
 
 struct CreatedFiles(Vec<PathBuf>);
@@ -241,6 +243,7 @@ pub(crate) fn start(
     capture_system: bool,
     chunked: bool,
     event: Event,
+    speaker_target: Option<SpeakerTarget>,
 ) -> Result<Capture, String> {
     if !macos::supports_sck_microphone_capture() {
         return Err("Microphone and system capture requires macOS 15 or later".into());
@@ -376,6 +379,18 @@ pub(crate) fn start(
             on_level,
         )?;
         spawn_stall_watch(stream.stalls(), stall_event);
+        let speaker_monitor = speaker_target
+            .zip(system.clone())
+            .filter(|_| chunked)
+            .and_then(|(target, sink)| {
+                monitor_speakers(target, output_dir.clone(), move || {
+                    let sink = sink.try_lock().ok()?;
+                    match &*sink {
+                        AudioSink::Chunked(sink) => Some(sink.written_samples()),
+                        AudioSink::Single(_) => None,
+                    }
+                })
+            });
         Ok(Capture::Real(RealCapture {
             stream,
             producer,
@@ -384,6 +399,7 @@ pub(crate) fn start(
             system,
             microphone_path: microphone_path.clone(),
             system_path: capture_system.then(|| system_path.clone()),
+            speaker_monitor,
         }))
     })();
     if result.is_ok() {
@@ -420,6 +436,7 @@ impl RealCapture {
 
     fn stop(self) -> Result<Value, String> {
         let handles = self.handles();
+        drop(self.speaker_monitor);
         let stopped = self.stream.stop_checked();
         self.producer.deactivate();
         let microphone = self

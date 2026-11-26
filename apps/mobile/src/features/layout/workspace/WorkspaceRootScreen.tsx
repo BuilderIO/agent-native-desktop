@@ -51,6 +51,7 @@ import {
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
 import { useBottomRowEnabled, useBottomRowHeight } from "../../bottom-row/bottomRow";
+import { useActiveAppBackgroundColor } from "../../workspace-apps/appViewSurface";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -96,7 +97,7 @@ function WorkspaceRootContent() {
   const m = useMessages();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
-  const { layout, startNewTask } = useAdaptiveWorkspaceLayout();
+  const { layout, openWorkspaceTab, startNewTask } = useAdaptiveWorkspaceLayout();
   const primaryColumn = use(NativePrimaryColumnContext);
   const columnMetrics = useNativeColumnLayoutMetrics();
   const nativeMetrics = useNativeLayoutMetrics();
@@ -115,6 +116,7 @@ function WorkspaceRootContent() {
   const insets = useSafeAreaInsets();
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
+  const appBackgroundColor = useActiveAppBackgroundColor();
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
   const hostedChat =
@@ -124,6 +126,11 @@ function WorkspaceRootContent() {
   const { state } = workspace;
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
+  const bottomRowSubView = bottomRow && (settingsOpen || state.selectedTab === "apps");
+  const returnToChats = () => {
+    workspace.dispatch({ type: "select", tab: "threads" });
+    openWorkspaceTab("threads");
+  };
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
@@ -152,7 +159,10 @@ function WorkspaceRootContent() {
 
   return (
     <WorkspaceTabsContext value={context}>
-      <View className={sidebarPicker ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+      <View
+        className={sidebarPicker ? "flex-1 bg-drawer" : "flex-1 bg-screen"}
+        style={appBackgroundColor ? { backgroundColor: appBackgroundColor } : undefined}
+      >
         <NativeStackScreenOptions
           optionsVersion={[
             settingsOpen,
@@ -169,7 +179,7 @@ function WorkspaceRootContent() {
                 : gt("Navigation", {
                     $context: "screen title when every navigation tab is hidden",
                   }),
-            headerShown: !bottomRow,
+            headerShown: !bottomRow || bottomRowSubView,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,
             headerStyle: NATIVE_LIQUID_GLASS_SUPPORTED
               ? { backgroundColor: "transparent" }
@@ -182,7 +192,18 @@ function WorkspaceRootContent() {
                   unstable_headerRightItems: () => [],
                 }
               : {}),
-            unstable_headerLeftItems: () => [],
+            unstable_headerLeftItems: () =>
+              bottomRowSubView
+                ? [
+                    {
+                      type: "button" as const,
+                      label: gt("Chats"),
+                      accessibilityLabel: gt("Back to chats"),
+                      icon: { type: "sfSymbol" as const, name: "chevron.left" },
+                      onPress: returnToChats,
+                    },
+                  ]
+                : [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
             // so the sidebar keeps the brand.
             headerTitle:

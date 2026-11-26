@@ -11,6 +11,7 @@ import {
 } from "./meeting-chunk-store.ts";
 import { MeetingLocalTrack, type OpenLocalSpeech } from "./meeting-local-stream.ts";
 import type {
+  MeetingFinalSegment,
   MeetingTranscriptEvent,
   MeetingTranscriptIdentity,
 } from "./meeting-widget-transcript.ts";
@@ -289,7 +290,7 @@ export class MeetingInterim {
     return body;
   }
 
-  final(track: ChunkTrack, seq: number, segments: { startMs: number; text: string }[]): void {
+  final(track: ChunkTrack, seq: number, segments: MeetingFinalSegment[]): void {
     if (!this.current()) return;
     const key = `${track}:${seq}`;
     if (this.finalized.has(key)) return;

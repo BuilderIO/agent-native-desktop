@@ -77,4 +77,16 @@ describe("openAppsStore", () => {
     expect(store.adjacentApp("tasks", 1)?.app).toBe("mail");
     expect(store.adjacentApp("mail", -1)?.app).toBe("tasks");
   });
+
+  it("removes closed apps and updates cycling order", () => {
+    const store = createOpenAppsStore();
+    store.recordOpen("mail");
+    store.recordOpen("calendar");
+    store.recordOpen("tasks");
+    store.closeOpen("calendar");
+    expect(store.getOpenIds()).toEqual(["mail", "tasks"]);
+    expect(store.adjacentApp("mail", 1)?.app).toBe("tasks");
+    store.closeOpen("unknown");
+    expect(store.getOpenIds()).toEqual(["mail", "tasks"]);
+  });
 });

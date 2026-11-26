@@ -7439,3 +7439,155 @@ NodeTest.test(
     NodeAssert.equal(f.sessions.length, 1);
   },
 );
+
+NodeTest.test(
+  "selects the recording's browser meeting and leaves unmatched calls untagged",
+  async () => {
+    const f = fixture();
+    const targets: unknown[] = [];
+    f.setStartHook(async () => {
+      targets.push(f.flow().speakerTarget?.());
+    });
+    const event = {
+      source: "browser",
+      platform: "meet",
+      episodeId: "current",
+      browserBundleId: "com.google.chrome",
+      joinUrl: "https://meet.google.com/abc-defg-hij",
+      speakerPid: 123,
+      speakerWindowId: "456",
+      speakerDocumentId: "654",
+    };
+    const other = {
+      ...event,
+      episodeId: "another",
+      joinUrl: "https://meet.google.com/xxx-yyyy-zzz",
+      speakerDocumentId: undefined,
+    };
+    const unboundNative = { source: "native", platform: "zoom", episodeId: "native" };
+    const boundNative = {
+      source: "native",
+      platform: "teams",
+      episodeId: "bound",
+      bundleId: "com.microsoft.teams2",
+      speakerPid: 789,
+      speakerWindowId: "321",
+    };
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", event);
+      f.helper.emit("meetings.detect.detected", other);
+      f.helper.emit("meetings.detect.detected", unboundNative);
+      f.helper.emit("meetings.detect.detected", boundNative);
+      await tick();
+      await f.desktop.startRecordingNote("note-current", { id: "call", joinUrl: event.joinUrl });
+      await f.desktop.finish();
+      await f.desktop.startRecordingNote("note-other", {
+        id: "call",
+        joinUrl: "https://meet.google.com/new-room-xyz",
+      });
+      await f.desktop.finish();
+      await f.desktop.startRecordingNote("note-no-tab", { id: "call", joinUrl: other.joinUrl });
+      await f.desktop.finish();
+      await f.desktop.startRecordingNote("note-unbound", {
+        id: "other-call",
+        joinUrl: "https://zoom.us/j/123",
+      });
+      await f.desktop.finish();
+      await f.desktop.startRecordingNote("note-other-teams", {
+        id: "another-call",
+        joinUrl: "https://teams.microsoft.com/meet/123",
+      });
+      await f.desktop.finish();
+      for (const ended of [event, other, unboundNative]) {
+        f.helper.emit("meetings.detect.ended", ended);
+      }
+      await tick();
+      await f.desktop.startRecordingNote("note-teams");
+      await f.desktop.finish();
+      NodeAssert.deepEqual(targets, [
+        {
+          platform: "meet",
+          bundleId: "com.google.chrome",
+          joinUrl: event.joinUrl,
+          pid: 123,
+          windowId: "456",
+          documentId: "654",
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { platform: "teams", bundleId: "com.microsoft.teams2", pid: 789, windowId: "321" },
+      ]);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "remembers a dismissed speaker tags prompt for the same note across desktop sessions",
+  async () => {
+    const { version: _, ...defaults } = defaultMeetingPreferences();
+    let saved: import("./preferences.ts").MeetingPreferencesV2 = {
+      ...defaults,
+      version: 2,
+      scheduledNotifications: true,
+      detectedNotifications: true,
+      autoStartDetectedMeetings: false,
+      silencedAppIds: [],
+    };
+    const options = {
+      speakerTagsPermissionNeeded: () => true,
+      preferencesStore: () => ({
+        load: async () => defaultMeetingPreferences(),
+        async save() {},
+        loadV2: async () => structuredClone(saved),
+        async saveV2(input: unknown) {
+          saved = structuredClone(input as typeof saved);
+        },
+      }),
+    };
+    const first = fixture(options);
+    try {
+      await first.desktop.enable();
+      await first.desktop.startRecordingNote("first-note");
+      NodeAssert.equal(first.views.at(-1)?.speakerTagsPermissionNeeded, true);
+      await first.actions().dismissSpeakerTags?.();
+      NodeAssert.equal(first.views.at(-1)?.speakerTagsPermissionNeeded, undefined);
+      NodeAssert.deepEqual(saved.speakerTagsDismissedNotes, ["first-note"]);
+      await first.desktop.finish();
+    } finally {
+      await first.desktop.dispose();
+    }
+    const second = fixture(options);
+    try {
+      await second.desktop.enable();
+      await second.desktop.startRecordingNote("first-note");
+      NodeAssert.equal(second.views.at(-1)?.speakerTagsPermissionNeeded, undefined);
+      await second.desktop.finish();
+      await second.desktop.startRecordingNote("other-note");
+      NodeAssert.equal(second.views.at(-1)?.speakerTagsPermissionNeeded, true);
+      await second.desktop.finish();
+    } finally {
+      await second.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test("speaker tags permission follows the recording's audio sources", async () => {
+  const f = fixture({ speakerTagsPermissionNeeded: () => true });
+  try {
+    await f.desktop.enable();
+    await f.desktop.startRecordingNote("note-system");
+    NodeAssert.equal(f.views.at(-1)?.speakerTagsPermissionNeeded, true);
+    await f.desktop.updatePreferences({ ...(await f.desktop.preferences()), systemAudio: false });
+    NodeAssert.equal(f.views.at(-1)?.speakerTagsPermissionNeeded, true);
+    await f.desktop.finish();
+    await f.desktop.startRecordingNote("note-microphone");
+    NodeAssert.equal(f.views.at(-1)?.speakerTagsPermissionNeeded, undefined);
+  } finally {
+    await f.desktop.dispose();
+  }
+});

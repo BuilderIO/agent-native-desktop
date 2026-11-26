@@ -3,6 +3,7 @@ import { useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
+  ReduceMotion,
   cancelAnimation,
   makeMutable,
   runOnJS,
@@ -18,10 +19,16 @@ import { openAppsStore, useOpenAppIds } from "./pinnedAppsStore";
 import { findCatalogApp } from "./mobileApps";
 import { appViewPool } from "./warmRuntime";
 
-const SPRING = { damping: 32, stiffness: 320, mass: 1, overshootClamping: true } as const;
-/** Starts inside this edge strip so swipes in the middle of the web page stay with the page. */
-const LEFT_EDGE = 24;
-const RIGHT_EDGE = 24;
+const SPRING = {
+  damping: 32,
+  stiffness: 320,
+  mass: 1,
+  overshootClamping: true,
+  reduceMotion: ReduceMotion.System,
+} as const;
+/** Narrow edge strip so swipes inside the web page stay with the page; bottom scrubber handles app cycling. */
+const LEFT_EDGE = 14;
+const RIGHT_EDGE = 14;
 
 const values = new Map<string, SharedValue<number>>();
 

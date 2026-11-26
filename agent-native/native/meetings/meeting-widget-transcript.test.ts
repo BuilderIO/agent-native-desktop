@@ -236,3 +236,35 @@ NodeTest.test("on-device text replaces only the cloud preview windows it overlap
     ],
   );
 });
+
+NodeTest.test("uses resolved names only on finalized system speech", () => {
+  const transcript = new MeetingWidgetTranscript(identity);
+  transcript.update({
+    ...identity,
+    kind: "final",
+    track: "microphone",
+    seq: 0,
+    segments: [{ startMs: 5, text: "Local", speakerName: "Ari" }],
+  });
+  transcript.update({
+    ...identity,
+    kind: "final",
+    track: "system",
+    seq: 0,
+    segments: [
+      { startMs: 15, text: "First", speakerName: "Ari" },
+      { startMs: 30, text: "Other" },
+    ],
+  });
+  transcript.update({
+    ...identity,
+    kind: "final",
+    track: "system",
+    seq: 1,
+    segments: [{ startMs: 10040, text: "Second", speakerName: "Sam" }],
+  });
+  NodeAssert.deepEqual(
+    transcript.note(note).segments.map(({ speaker }) => speaker),
+    ["You", "Ari", "System audio", "Sam"],
+  );
+});

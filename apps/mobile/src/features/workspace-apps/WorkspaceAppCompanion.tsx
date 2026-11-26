@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { GlassSurface } from "../../components/ui/GlassSurface";
 import Animated from "react-native-reanimated";
 
 import { useCompanionSplit } from "./CompanionWorkspace";
@@ -15,6 +16,7 @@ import {
   getAppViewControls,
   publishAppSurface,
   setSurfaceFrame,
+  useAppBackgroundColor,
   withdrawAppSurface,
 } from "./appViewSurface";
 import { useAppForeground } from "../../lib/appState";
@@ -174,6 +176,7 @@ function CompanionPanel(props: {
   }, [key, baseUrl, companion.name, chatShowing, props.latestReply, splitShowing, chatRight]);
   usePagerSync(key, chatShowing);
   const pageStyle = useAppPageStyle(key);
+  const sampledBackground = useAppBackgroundColor(baseUrl);
   return (
     <>
       {chatShowing ? (
@@ -188,20 +191,37 @@ function CompanionPanel(props: {
               accessibilityRole="button"
               accessibilityLabel={gt("Show {name}", { name: companion.name })}
               onPress={() => setCompanionMode(key, "app")}
-              className="h-11 max-w-[60%] flex-row items-center gap-2 rounded-full border border-border bg-sheet px-3.5"
+              className="max-w-[60%] active:opacity-80"
             >
-              <AppGlyph icon={findIcon(baseUrl)} size={14} />
-              <Text className="text-xs font-t3-bold text-foreground" numberOfLines={1}>
-                <T>
-                  Showing <Var>{companion.name}</Var>
-                </T>
-              </Text>
-              <SymbolView
-                name="chevron.down"
-                size={12}
-                tintColorClassName="accent-icon"
-                type="monochrome"
-              />
+              <GlassSurface
+                chrome="none"
+                className="border border-composer-border"
+                glassEffectStyle="regular"
+                tintColor="transparent"
+                fallbackClassName="border border-composer-border bg-composer-surface"
+                style={{
+                  height: 40,
+                  borderRadius: 20,
+                  borderCurve: "continuous",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 7,
+                  paddingHorizontal: 12,
+                }}
+              >
+                <AppGlyph icon={findIcon(baseUrl)} size={13} variant="badge" badgeSize={22} />
+                <Text className="shrink text-xs font-t3-bold text-foreground" numberOfLines={1}>
+                  <T>
+                    Showing <Var>{companion.name}</Var>
+                  </T>
+                </Text>
+                <SymbolView
+                  name="chevron.right"
+                  size={11}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              </GlassSurface>
             </Pressable>
           </View>
         </PagerChatOverlay>
@@ -225,7 +245,10 @@ function CompanionPanel(props: {
           style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
           onLayout={() => measureBody(bodyRef, windowHeight, window.width)}
         />
-        <Animated.View className="flex-1 bg-sheet-solid" style={pageStyle} />
+        <Animated.View
+          className="flex-1 bg-sheet-solid"
+          style={[pageStyle, sampledBackground ? { backgroundColor: sampledBackground } : null]}
+        />
       </View>
     </>
   );

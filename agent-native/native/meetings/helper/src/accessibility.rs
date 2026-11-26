@@ -56,6 +56,12 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(not(feature = "tauri-host"))]
+#[path = "speaker_attribution.rs"]
+mod speaker_attribution;
+#[cfg(not(feature = "tauri-host"))]
+pub(crate) use speaker_attribution::{monitor_speakers, SpeakerMonitor, SpeakerTarget};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessibilityFingerprint {
@@ -248,6 +254,293 @@ pub async fn accessibility_request_permission() -> Result<bool, String> {
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "tauri-host"))]
+    mod speakers {
+        use super::super::speaker_attribution::{
+            confirmed_span, observation_ranges, only_match, sample_speaker, write_observations,
+            SpeakerNode, SpeakerPlatform, SpeakerTarget,
+        };
+        use serde_json::json;
+        use std::time::{Duration, Instant};
+
+        fn node(
+            role: &str,
+            classes: &[&str],
+            label: Option<&str>,
+            children: Vec<SpeakerNode>,
+        ) -> SpeakerNode {
+            SpeakerNode {
+                role: role.into(),
+                classes: classes.iter().map(|class| (*class).into()).collect(),
+                label: label.map(str::to_owned),
+                children,
+            }
+        }
+
+        #[test]
+        fn chrome_meet_requires_its_own_room_and_an_explicit_remote_indicator() {
+            let chrome = json!({
+                "platform": "meet",
+                "bundleId": "com.google.Chrome",
+                "pid": 123,
+                "windowId": "456",
+                "documentId": "654",
+                "joinUrl": "https://meet.google.com/abc-defg-hij/?authuser=0"
+            });
+            let mut safari = chrome.clone();
+            safari["bundleId"] = json!("com.apple.Safari");
+            assert!(SpeakerTarget::parse(&safari).is_none());
+            let mut no_document = chrome.clone();
+            no_document.as_object_mut().unwrap().remove("documentId");
+            assert!(SpeakerTarget::parse(&no_document).is_none());
+            let target = SpeakerTarget::parse(&chrome).unwrap();
+            let SpeakerPlatform::Meet {
+                room: meeting,
+                document: 654,
+            } = &target.platform
+            else {
+                unreachable!()
+            };
+            assert_eq!(meeting.as_str(), "https://meet.google.com/abc-defg-hij");
+            let tile = |classes: &[&str], label, active: bool| {
+                let indicator = if active { vec!["kssMZb"] } else { Vec::new() };
+                node(
+                    "AXGroup",
+                    classes,
+                    None,
+                    vec![node("AXStaticText", &indicator, Some(label), vec![])],
+                )
+            };
+            let meeting = |tiles| node("AXWebArea", &[], None, tiles);
+            assert_eq!(
+                target.platform.active_speaker(&[meeting(vec![
+                    tile(&["dkjMxf"], "Ari", true),
+                    tile(&["aGWPv"], "Local", false),
+                ])]),
+                Some("Ari")
+            );
+            assert!(target
+                .platform
+                .active_speaker(&[meeting(vec![
+                    tile(&["dkjMxf"], "Ari", true),
+                    tile(&["aGWPv"], "Local", true),
+                ])])
+                .is_none());
+            assert!(target
+                .platform
+                .active_speaker(&[meeting(vec![tile(&["dkjMxf"], "Local (You)", true),])])
+                .is_none());
+            assert!(target
+                .platform
+                .active_speaker(&[meeting(vec![]), meeting(vec![])])
+                .is_none());
+            let mut ambiguous = tile(&["dkjMxf"], "Ari", true);
+            ambiguous
+                .children
+                .insert(0, node("AXStaticText", &[], Some("Presentation"), vec![]));
+            assert!(target
+                .platform
+                .active_speaker(&[meeting(vec![ambiguous])])
+                .is_none());
+        }
+
+        #[test]
+        fn teams_requires_one_named_active_remote_tile() {
+            let tile = |label, active| {
+                node(
+                    "AXMenuItem",
+                    &[],
+                    Some(label),
+                    vec![node(
+                        "AXGroup",
+                        &[if active {
+                            "vdi-frame-occlusion"
+                        } else {
+                            "vdi-occlusion"
+                        }],
+                        None,
+                        vec![],
+                    )],
+                )
+            };
+            let meeting = |tiles| node("AXWindow", &[], None, tiles);
+            let ari = "Ari, Context menu is available";
+            let sam = "Sam, Context menu is available";
+            let target = SpeakerPlatform::Teams;
+            assert_eq!(
+                target.active_speaker(&[meeting(vec![tile(ari, true), tile(sam, false)])]),
+                Some("Ari")
+            );
+            assert!(target
+                .active_speaker(&[meeting(vec![tile(ari, true), tile(sam, true)])])
+                .is_none());
+            assert!(target
+                .active_speaker(&[meeting(vec![tile("Myself video, Has context menu", true)])])
+                .is_none());
+            assert!(target
+                .active_speaker(&[meeting(vec![tile("Doe, Ari, Has context menu", true)])])
+                .is_none());
+            assert!(target
+                .active_speaker(&[
+                    meeting(vec![tile(ari, true)]),
+                    meeting(vec![tile(sam, true)])
+                ])
+                .is_none());
+        }
+
+        #[test]
+        fn zoom_requires_the_compact_talking_label_and_filters_self() {
+            let main = || {
+                node(
+                    "AXWindow",
+                    &[],
+                    None,
+                    vec![node(
+                        "AXOutline",
+                        &[],
+                        None,
+                        vec![node("AXStaticText", &[], Some("Local (me)"), vec![])],
+                    )],
+                )
+            };
+            let compact = |label| {
+                node(
+                    "AXWindow",
+                    &[],
+                    None,
+                    vec![
+                        node("AXButton", &[], Some("Show active speaker video"), vec![]),
+                        node("AXStaticText", &[], Some(label), vec![]),
+                    ],
+                )
+            };
+            let target = SpeakerPlatform::Zoom;
+            assert!(target
+                .active_speaker(&[main(), compact("Talking: Ari")])
+                .is_none());
+            let mut meeting = compact("Talking: Ari");
+            meeting.children.extend(main().children);
+            assert_eq!(target.active_speaker(&[meeting]), Some("Ari"));
+            assert!(target
+                .active_speaker(&[main(), compact("Talking: Local")])
+                .is_none());
+            assert!(target.active_speaker(&[compact("Talking: Ari")]).is_none());
+            assert!(target.active_speaker(&[main(), compact("Ari")]).is_none());
+        }
+
+        #[test]
+        fn speaker_read_rejects_unbound_or_ambiguous_windows() {
+            let native = json!({"platform": "teams"});
+            assert!(SpeakerTarget::parse(&native).is_none());
+            let target = SpeakerTarget::parse(&json!({
+                "platform": "teams",
+                "bundleId": "com.microsoft.teams2",
+                "pid": 123,
+                "windowId": "456",
+            }))
+            .unwrap();
+            assert_eq!(target.pid, 123);
+            assert_eq!(
+                only_match([400, 456].into_iter().filter(|&id| id == target.window)),
+                Some(456)
+            );
+            assert_eq!(
+                only_match([400, 789].into_iter().filter(|&id| id == target.window)),
+                None
+            );
+            assert_eq!(
+                only_match([456, 456].into_iter().filter(|&id| id == target.window)),
+                None
+            );
+        }
+
+        #[test]
+        fn speaker_poll_checks_permission_before_and_after_reading_and_uses_current_samples() {
+            use std::cell::Cell;
+
+            let permitted = Cell::new(false);
+            let samples = Cell::new(16_000);
+            let allowed = || permitted.get();
+            let position = || Some(samples.get());
+            let mut last_sample = 0;
+            assert!(
+                sample_speaker(&allowed, &position, &mut last_sample, || panic!(
+                    "read without permission"
+                ))
+                .is_none()
+            );
+
+            permitted.set(true);
+            assert!(sample_speaker(&allowed, &position, &mut last_sample, || {
+                permitted.set(false);
+                Some("Ari".into())
+            })
+            .is_none());
+
+            permitted.set(true);
+            samples.set(16_800);
+            let (offset, _, name) = sample_speaker(&allowed, &position, &mut last_sample, || {
+                samples.set(17_600);
+                Some("Ari".into())
+            })
+            .unwrap();
+            assert_eq!((offset, name.as_str()), (1_100, "Ari"));
+            assert!(sample_speaker(&allowed, &position, &mut last_sample, || {
+                panic!("read without recording progress")
+            })
+            .is_none());
+        }
+
+        #[test]
+        fn speaker_strings_are_bounded_and_preserve_name_boundaries() {
+            use super::super::macos::read_speaker_string;
+            use core_foundation::string::CFString;
+
+            assert_eq!(
+                read_speaker_string(&CFString::new("𝄞 Ari")).as_deref(),
+                Some("𝄞 Ari")
+            );
+            assert!(read_speaker_string(&CFString::new("Ari\0Sam")).is_none());
+            assert!(read_speaker_string(&CFString::new(&"x".repeat(2049))).is_none());
+        }
+
+        #[test]
+        fn speaker_journal_does_not_append_through_a_symbolic_link() {
+            use std::fs;
+            use std::os::unix::fs::symlink;
+
+            let directory = std::env::temp_dir()
+                .join(format!("meeting-speaker-journal-{}", std::process::id()));
+            fs::create_dir(&directory).unwrap();
+            let target = directory.join("unrelated.txt");
+            fs::write(&target, b"unchanged").unwrap();
+            symlink(&target, directory.join("system-0.speakers.jsonl")).unwrap();
+            let result = write_observations(&directory, 0, 500, "Ari");
+            let content = fs::read(&target).unwrap();
+            fs::remove_dir_all(directory).unwrap();
+            assert!(result.is_err());
+            assert_eq!(content, b"unchanged");
+        }
+
+        #[test]
+        fn speaker_spans_cross_chunk_boundaries_without_bridging_gaps() {
+            let now = Instant::now();
+            let reading = (10_200, now, "Ari");
+            let prior = (9_750, now - Duration::from_millis(500), "Ari");
+            let (start, end, _) = confirmed_span(Some(prior), reading).unwrap();
+            assert_eq!(
+                observation_ranges(start, end).collect::<Vec<_>>(),
+                vec![(0, 9_750, 10_000), (1, 10_000, 10_200)]
+            );
+            assert!(confirmed_span(Some(prior), (10_200, now, "Sam")).is_none());
+            assert!(
+                confirmed_span(Some((9_750, now - Duration::from_secs(1), "Ari")), reading)
+                    .is_none()
+            );
+            assert!(confirmed_span(None, reading).is_none());
+        }
+    }
+
     #[test]
     fn ax_text_is_bounded_and_budgeted() {
         let mut remaining = 12;
@@ -326,6 +619,8 @@ pub(crate) mod macos {
     };
     use std::ffi::c_void;
     use std::ptr;
+    #[cfg(not(feature = "tauri-host"))]
+    use std::time::{Duration, Instant};
 
     type CFTypeRef = *const c_void;
     type CFStringRef = *const c_void;
@@ -362,6 +657,16 @@ pub(crate) mod macos {
             attribute: CFStringRef,
             value: *mut CFTypeRef,
         ) -> AXError;
+        #[cfg(not(feature = "tauri-host"))]
+        fn AXUIElementGetTypeID() -> CFTypeID;
+        #[cfg(not(feature = "tauri-host"))]
+        fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, timeout: f32) -> AXError;
+        #[cfg(not(feature = "tauri-host"))]
+        fn AXUIElementSetAttributeValue(
+            element: AXUIElementRef,
+            attribute: CFStringRef,
+            value: CFTypeRef,
+        ) -> AXError;
         static kAXTrustedCheckOptionPrompt: CFStringRef;
     }
 
@@ -383,6 +688,8 @@ pub(crate) mod macos {
         ) -> Boolean;
         fn CFRelease(cf: CFTypeRef);
         fn CFGetTypeID(cf: CFTypeRef) -> CFTypeID;
+        #[cfg(not(feature = "tauri-host"))]
+        fn CFHash(cf: CFTypeRef) -> usize;
         fn CFStringGetTypeID() -> CFTypeID;
         fn CFBooleanGetTypeID() -> CFTypeID;
         fn CFURLGetTypeID() -> CFTypeID;
@@ -557,25 +864,331 @@ pub(crate) mod macos {
     }
 
     #[cfg(not(feature = "tauri-host"))]
-    pub(crate) fn focused_document_url_for_pid(pid: i32) -> Option<String> {
+    fn ax_application(pid: i32) -> Option<CFType> {
         unsafe {
-            if !is_trusted(false) {
+            let raw = AXUIElementCreateApplication(pid);
+            if raw.is_null() {
                 return None;
             }
-            let app = AXUIElementCreateApplication(pid);
-            if app.is_null() {
-                return None;
-            }
-            let document = copy_ax_element_attribute(app, "AXFocusedWindow")
-                .or_else(|| copy_ax_element_attribute(app, "AXFocusedUIElement"));
-            CFRelease(app);
-            let document = document?;
-            let url = ax_url_attribute(document, "AXURL")
-                .or_else(|| ax_url_attribute(document, "AXDocument"));
-            CFRelease(document);
-            let mut remaining = MAX_AX_TOTAL_BYTES;
-            url.and_then(|url| safe_ax_url(url, &mut remaining))
+            let app = CFType::wrap_under_create_rule(raw);
+            AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), 0.075);
+            Some(app)
         }
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn ax_element(element: AXUIElementRef, name: &str) -> Option<CFType> {
+        let value = CFType::wrap_under_create_rule(copy_ax_element_attribute(element, name)?);
+        (value.type_of() == AXUIElementGetTypeID()).then_some(value)
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    pub(crate) fn focused_speaker_window(pid: i32) -> Option<usize> {
+        if !is_trusted(false) {
+            return None;
+        }
+        let app = ax_application(pid)?;
+        let window = unsafe { ax_element(app.as_CFTypeRef(), "AXFocusedWindow")? };
+        Some(unsafe { CFHash(window.as_CFTypeRef()) })
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    pub(crate) fn focused_document_for_pid(
+        pid: i32,
+        bundle: &str,
+    ) -> Option<(String, Option<(usize, usize)>)> {
+        if !is_trusted(false) {
+            return None;
+        }
+        let app = ax_application(pid)?;
+        unsafe {
+            let window = ax_element(app.as_CFTypeRef(), "AXFocusedWindow");
+            let document = window
+                .clone()
+                .or_else(|| ax_element(app.as_CFTypeRef(), "AXFocusedUIElement"))?;
+            let url = ax_url_attribute(document.as_CFTypeRef(), "AXURL")
+                .or_else(|| ax_url_attribute(document.as_CFTypeRef(), "AXDocument"))?;
+            let mut remaining = MAX_AX_TOTAL_BYTES;
+            let url = safe_ax_url(url, &mut remaining)?;
+            let binding = window.and_then(|window| {
+                let room = super::speaker_attribution::meet_room(bundle, &url)?;
+                let deadline = Instant::now() + Duration::from_millis(200);
+                let ready = || Instant::now() < deadline && is_trusted(false);
+                let raw = window.as_CFTypeRef();
+                let area = meeting_area(raw, &room, &ready, &mut 1_500)?;
+                ready().then(|| (CFHash(raw), CFHash(area.as_CFTypeRef())))
+            });
+            Some((url, binding))
+        }
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    pub(super) fn speaker_window(
+        target: &super::speaker_attribution::SpeakerTarget,
+        deadline: Instant,
+        allowed: &impl Fn() -> bool,
+    ) -> Option<super::speaker_attribution::SpeakerNode> {
+        use super::speaker_attribution::{only_match, SpeakerPlatform};
+
+        let ready = || Instant::now() < deadline && allowed();
+        if !ready() || !bundle_id_for_pid(target.pid)?.eq_ignore_ascii_case(&target.bundle) {
+            return None;
+        }
+        let app = ax_application(target.pid)?;
+        let raw = app.as_CFTypeRef();
+        unsafe {
+            if !ready() {
+                return None;
+            }
+            let windows = ax_array(raw, "AXWindows")?;
+            if windows.len() > 128 {
+                return None;
+            }
+            let window = only_match((0..windows.len()).filter_map(|index| {
+                let window = *windows.get(index)?;
+                (!window.is_null()
+                    && CFGetTypeID(window) == AXUIElementGetTypeID()
+                    && CFHash(window) == target.window)
+                    .then_some(window)
+            }))?;
+            if !ready() || ax_bool_attribute(window, "AXMinimized") == Some(true) {
+                return None;
+            }
+            if matches!(
+                target.platform,
+                SpeakerPlatform::Meet { .. } | SpeakerPlatform::Teams
+            ) && ready()
+                && ax_bool_attribute(raw, "AXEnhancedUserInterface") != Some(true)
+                && ready()
+            {
+                let attribute = CFString::from_static_string("AXEnhancedUserInterface");
+                AXUIElementSetAttributeValue(
+                    raw,
+                    attribute.as_concrete_TypeRef().cast(),
+                    kCFBooleanTrue,
+                );
+            }
+            let mut budget = 1_500;
+            if let SpeakerPlatform::Meet { room, document } = &target.platform {
+                let area = meeting_area(window, room, &ready, &mut budget)?;
+                let raw = area.as_CFTypeRef();
+                if CFHash(raw) != *document {
+                    return None;
+                }
+                let tree = speaker_tree(raw, true, &ready, 0, &mut budget)?;
+                return (meeting_url_matches(raw, room, &ready) && ready()).then_some(tree);
+            }
+            let tree = speaker_tree(window, false, &ready, 0, &mut budget)?;
+            ready().then_some(tree)
+        }
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn ax_array(element: AXUIElementRef, name: &str) -> Option<CFArray> {
+        let value = CFType::wrap_under_create_rule(copy_ax_element_attribute(element, name)?);
+        value.downcast::<CFArray>()
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn speaker_string(raw: CFTypeRef) -> Option<String> {
+        use core_foundation::base::CFRange;
+        use core_foundation::string::CFStringGetBytes;
+
+        if raw.is_null() || CFGetTypeID(raw) != CFStringGetTypeID() {
+            return None;
+        }
+        let length = CFStringGetLength(raw);
+        let mut bytes = [0; 2048];
+        let mut used = 0;
+        let converted = CFStringGetBytes(
+            raw.cast(),
+            CFRange {
+                location: 0,
+                length,
+            },
+            K_CF_STRING_ENCODING_UTF8,
+            0,
+            0,
+            bytes.as_mut_ptr(),
+            bytes.len() as CFIndex,
+            &mut used,
+        );
+        if converted != length {
+            return None;
+        }
+        let text = std::str::from_utf8(bytes.get(..usize::try_from(used).ok()?)?).ok()?;
+        (!text.chars().any(char::is_control)).then(|| text.to_owned())
+    }
+
+    #[cfg(all(test, not(feature = "tauri-host")))]
+    pub(super) fn read_speaker_string(value: &CFString) -> Option<String> {
+        unsafe { speaker_string(value.as_CFTypeRef()) }
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn speaker_attribute(
+        element: AXUIElementRef,
+        name: &str,
+        ready: &impl Fn() -> bool,
+    ) -> Option<CFType> {
+        if !ready() {
+            return None;
+        }
+        Some(CFType::wrap_under_create_rule(copy_ax_element_attribute(
+            element, name,
+        )?))
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn speaker_text(
+        element: AXUIElementRef,
+        name: &str,
+        ready: &impl Fn() -> bool,
+    ) -> Option<String> {
+        let value = speaker_attribute(element, name, ready)?;
+        speaker_string(value.as_CFTypeRef())
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn speaker_url(
+        element: AXUIElementRef,
+        name: &str,
+        ready: &impl Fn() -> bool,
+    ) -> Option<url::Url> {
+        let value = speaker_attribute(element, name, ready)?;
+        let raw = value.as_CFTypeRef();
+        let text = if value.type_of() == CFURLGetTypeID() {
+            CFURLGetString(raw)
+        } else {
+            raw
+        };
+        url::Url::parse(&speaker_string(text)?).ok()
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn for_speaker_children(
+        element: AXUIElementRef,
+        ready: &impl Fn() -> bool,
+        mut visit: impl FnMut(AXUIElementRef) -> Option<()>,
+    ) -> Option<()> {
+        if let Some(items) = speaker_attribute(element, "AXChildren", ready)
+            .and_then(|value| value.downcast::<CFArray>())
+        {
+            for index in 0..items.len() {
+                let child = *items.get(index)?;
+                if child.is_null() || CFGetTypeID(child) != AXUIElementGetTypeID() {
+                    return None;
+                }
+                visit(child)?;
+            }
+        }
+        ready().then_some(())
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    fn visit_speaker_node(depth: usize, budget: &mut usize) -> Option<()> {
+        if *budget == 0 || depth > 35 {
+            return None;
+        }
+        *budget -= 1;
+        Some(())
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn meeting_url_matches(
+        element: AXUIElementRef,
+        room: &url::Url,
+        ready: &impl Fn() -> bool,
+    ) -> bool {
+        speaker_url(element, "AXURL", ready)
+            .or_else(|| speaker_url(element, "AXDocument", ready))
+            .is_some_and(|url| {
+                url.origin() == room.origin()
+                    && url.path().trim_end_matches('/') == room.path().trim_end_matches('/')
+            })
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn meeting_area(
+        window: AXUIElementRef,
+        room: &url::Url,
+        ready: &impl Fn() -> bool,
+        budget: &mut usize,
+    ) -> Option<CFType> {
+        let mut area = None;
+        locate_meeting_area(window, room, ready, 0, budget, &mut area)?;
+        area
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn locate_meeting_area(
+        element: AXUIElementRef,
+        meeting: &url::Url,
+        ready: &impl Fn() -> bool,
+        depth: usize,
+        budget: &mut usize,
+        area: &mut Option<CFType>,
+    ) -> Option<()> {
+        visit_speaker_node(depth, budget)?;
+        let role = speaker_text(element, "AXRole", ready)?;
+        if role == "AXWebArea" {
+            if meeting_url_matches(element, meeting, ready) {
+                if area.is_some() {
+                    return None;
+                }
+                *area = Some(CFType::wrap_under_get_rule(element));
+            }
+            return ready().then_some(());
+        }
+        if role_is_secure(&role) {
+            return Some(());
+        }
+        for_speaker_children(element, ready, |child| {
+            locate_meeting_area(child, meeting, ready, depth + 1, budget, area)
+        })
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    unsafe fn speaker_tree(
+        element: AXUIElementRef,
+        browser: bool,
+        ready: &impl Fn() -> bool,
+        depth: usize,
+        budget: &mut usize,
+    ) -> Option<super::speaker_attribution::SpeakerNode> {
+        use super::speaker_attribution::SpeakerNode;
+
+        visit_speaker_node(depth, budget)?;
+        let role = speaker_text(element, "AXRole", ready)?;
+        if role_is_secure(&role) || (browser && depth > 0 && role == "AXWebArea") {
+            return Some(SpeakerNode::default());
+        }
+        let classes = speaker_attribute(element, "AXDOMClassList", ready)
+            .and_then(|value| value.downcast::<CFArray>())
+            .map(|list| {
+                (0..list.len().min(64))
+                    .filter_map(|index| speaker_string(*list.get(index)?))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let label = match role.as_str() {
+            "AXStaticText" => speaker_text(element, "AXValue", ready),
+            "AXMenuItem" | "AXImage" => speaker_text(element, "AXDescription", ready),
+            "AXButton" => speaker_text(element, "AXTitle", ready)
+                .or_else(|| speaker_text(element, "AXDescription", ready)),
+            _ => None,
+        };
+        let mut children = Vec::new();
+        for_speaker_children(element, ready, |child| {
+            children.push(speaker_tree(child, browser, ready, depth + 1, budget)?);
+            Some(())
+        })?;
+        Some(SpeakerNode {
+            role,
+            classes,
+            label,
+            children,
+        })
     }
 
     pub fn semantic_fingerprint_for_pid_impl(pid: i32) -> Option<AccessibilityFingerprint> {

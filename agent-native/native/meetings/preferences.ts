@@ -82,6 +82,7 @@ export type MeetingPreferencesV2 = Omit<MeetingPreferences, "version"> & {
   detectedNotifications: boolean;
   autoStartDetectedMeetings: boolean;
   silencedAppIds: string[];
+  speakerTagsDismissedNotes?: string[];
 };
 
 function legacyPreferences(input: MeetingPreferencesV2): MeetingPreferences {
@@ -115,6 +116,7 @@ export function migrateMeetingPreferences(input: unknown): MeetingPreferencesV2 
     detectedNotifications,
     autoStartDetectedMeetings = false,
     silencedAppIds,
+    speakerTagsDismissedNotes,
     ...legacy
   } = value;
   if (
@@ -125,7 +127,13 @@ export function migrateMeetingPreferences(input: unknown): MeetingPreferencesV2 
     !Array.isArray(silencedAppIds) ||
     silencedAppIds.length > 100 ||
     !silencedAppIds.every(isKnownNotificationApplicationId) ||
-    new Set(silencedAppIds).size !== silencedAppIds.length
+    new Set(silencedAppIds).size !== silencedAppIds.length ||
+    (speakerTagsDismissedNotes !== undefined &&
+      (!Array.isArray(speakerTagsDismissedNotes) ||
+        speakerTagsDismissedNotes.length > 256 ||
+        !speakerTagsDismissedNotes.every(
+          (id) => typeof id === "string" && id.length > 0 && id.length <= 128,
+        )))
   )
     throw new Error("Invalid meeting settings");
   const prior = parseMeetingPreferences({ ...legacy, version: 1 });
@@ -136,6 +144,9 @@ export function migrateMeetingPreferences(input: unknown): MeetingPreferencesV2 
     detectedNotifications,
     autoStartDetectedMeetings,
     silencedAppIds: [...silencedAppIds],
+    ...(speakerTagsDismissedNotes?.length
+      ? { speakerTagsDismissedNotes: [...speakerTagsDismissedNotes] }
+      : {}),
   };
 }
 
