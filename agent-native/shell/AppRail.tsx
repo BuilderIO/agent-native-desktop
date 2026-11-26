@@ -1,6 +1,6 @@
 import { IconLayoutSidebarLeftExpand } from "@tabler/icons-react";
 import type { ReactElement, ReactNode } from "react";
-import { AppIcon } from "./AppIcon";
+import { AppIcon, appIconTone } from "./AppIcon";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { useWorkspaceAppEntries } from "./useWorkspaceAppEntries";
 import {
@@ -26,7 +26,7 @@ export function WorkspaceAppRail({
   const mode = useWorkspaceAppMode();
   const selectedKey = selected ? shellAppKey(selected) : null;
   const controlClass =
-    "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
+    "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
   return (
     <nav
       aria-label="Apps"
@@ -56,6 +56,7 @@ export function WorkspaceAppRail({
         {connectAction ? <li>{connectAction}</li> : null}
         {entries.map((entry) => {
           const active = shellAppKey(entry) === selectedKey;
+          const tone = appIconTone(entry);
           return (
             <li key={shellAppKey(entry)}>
               {renderTooltip(
@@ -72,9 +73,25 @@ export function WorkspaceAppRail({
                     // full width (a sidebar click) would be written down the first time any rail icon is used.
                     else onOpen(entry, mode);
                   }}
-                  className={`${controlClass}${active ? " bg-sidebar-row-active" : ""}`}
+                  className={[
+                    controlClass,
+                    active ? "bg-sidebar-row-active text-sidebar-foreground" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                 >
-                  <AppIcon entry={entry} />
+                  {active ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-2 h-4 w-0.5 rounded-r-full bg-sidebar-foreground/80"
+                    />
+                  ) : null}
+                  <AppIcon
+                    entry={entry}
+                    size={17}
+                    stroke={active ? 1.9 : 1.7}
+                    className={active ? tone.icon : undefined}
+                  />
                 </button>,
               )}
             </li>
