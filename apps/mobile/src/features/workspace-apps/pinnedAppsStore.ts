@@ -161,6 +161,11 @@ export function createOpenAppsStore() {
       openIds = [...openIds, appId];
       emit();
     },
+    closeOpen(appId: string) {
+      if (!openIds.includes(appId)) return;
+      openIds = openIds.filter((id) => id !== appId);
+      emit();
+    },
     adjacentApp(currentAppId: string, delta: -1 | 1): CatalogApp | null {
       if (openIds.length <= 1) return null;
       const index = openIds.indexOf(currentAppId);
