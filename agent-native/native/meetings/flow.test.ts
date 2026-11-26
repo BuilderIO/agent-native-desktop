@@ -2005,6 +2005,7 @@ NodeTest.test("keeps current Labs preview and upload refusals on the existing pa
           documentId: "note-1",
           clientRecordingId: NodePath.basename(fixture.starts[0]!),
           captureStartedAtUnixMs: 1_700_000_000_000,
+          transcriptionLanguage: "en",
         });
         return Response.json(
           {
@@ -2016,6 +2017,19 @@ NodeTest.test("keeps current Labs preview and upload refusals on the existing pa
         );
       }
       if (pathname === "/api/meeting-recording") {
+        NodeAssert.ok(init?.body instanceof FormData);
+        const language = init.body.get("transcriptionLanguage");
+        if (language !== null) {
+          calls.push(`upload:${language}`);
+          return Response.json(
+            {
+              error: "Invalid recording upload fields",
+              errorCode: "invalid_upload",
+              retryable: false,
+            },
+            { status: 400 },
+          );
+        }
         calls.push("upload");
         return Response.json(
           { error: message, errorCode: "transcribing_confirmation_required", retryable: false },
@@ -2038,7 +2052,7 @@ NodeTest.test("keeps current Labs preview and upload refusals on the existing pa
     status: 409,
     errorCode: "transcribing_confirmation_required",
   });
-  NodeAssert.deepEqual(calls, ["begin", "upload"]);
+  NodeAssert.deepEqual(calls, ["begin", "upload:en", "upload"]);
   NodeAssert.equal(fixture.stopRequests.length, 1);
   NodeAssert.deepEqual(fixture.finishes, []);
   const { manifest } = await MeetingChunkStore.load(directory);
