@@ -1,7 +1,7 @@
-import { ChevronDown, LayoutGrid } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
-import { AppIcon } from "./AppIcon";
+import { AppIconBadge } from "./AppIcon";
 
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
@@ -65,13 +65,16 @@ export function AppCatalog({
           aria-expanded={!collapsed}
           aria-controls={listId}
           onClick={() => onCollapsedChange?.(!collapsed)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2 pt-2 pb-1 text-left text-2xs font-medium tracking-wide text-sidebar-muted-foreground uppercase hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-(--control-radius) px-2 text-left text-xs font-medium text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
-          <LayoutGrid aria-hidden="true" className="size-3" />
-          <span className="flex-1">Apps</span>
+          <span className="min-w-0 truncate">Apps</span>
+          <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-sidebar-border/50" />
           <ChevronDown
             aria-hidden="true"
-            className={["size-3 shrink-0", collapsed ? "-rotate-90" : null]
+            className={[
+              "size-3 shrink-0 transition-transform duration-150",
+              collapsed ? "-rotate-90" : null,
+            ]
               .filter(Boolean)
               .join(" ")}
           />
@@ -87,7 +90,7 @@ export function AppCatalog({
       >
         {groups.map((group) => (
           <section key={group.id} data-workspace-group={group.id}>
-            <div className="flex min-h-6 items-center gap-1 px-2 pt-1 text-xs text-sidebar-muted-foreground">
+            <div className="flex min-h-6 items-center gap-1 px-(--sidebar-row-content-inset) pt-1 text-2xs font-medium text-sidebar-muted-foreground/80">
               <span className="min-w-0 flex-1 truncate">{group.label}</span>
               {group.id !== "pinned" ? renderWorkspaceAction?.(group.id) : null}
             </div>
@@ -102,7 +105,7 @@ export function AppCatalog({
                     data-slot="app-row"
                     data-selected={isSelected ? "true" : undefined}
                     className={[
-                      "group/app-row flex items-center rounded-md transition-colors hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover",
+                      "group/app-row flex h-8 items-center rounded-(--control-radius) transition-colors hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover",
                       isSelected ? "bg-sidebar-row-active hover:bg-sidebar-row-active" : null,
                     ]
                       .filter(Boolean)
@@ -115,18 +118,17 @@ export function AppCatalog({
                       aria-current={isSelected ? "page" : undefined}
                       onClick={() => onOpen(entry)}
                       className={[
-                        "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sm text-sidebar-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        isSelected ? "font-medium text-sidebar-foreground" : null,
                       ]
                         .filter(Boolean)
                         .join(" ")}
                     >
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-row-hover text-2xs font-semibold text-sidebar-muted-foreground uppercase">
-                        <AppIcon entry={entry} />
-                      </span>
+                      <AppIconBadge entry={entry} size="sm" />
                       <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
                       {badge}
                       {group.id === "pinned" ? (
-                        <span className="max-w-20 truncate text-xs text-sidebar-muted-foreground">
+                        <span className="max-w-20 truncate text-2xs text-sidebar-muted-foreground">
                           {entry.workspaceName}
                         </span>
                       ) : null}
@@ -134,7 +136,7 @@ export function AppCatalog({
                     {action ? (
                       <div
                         data-slot="app-row-action"
-                        className="flex shrink-0 items-center gap-1 pr-1 opacity-0 transition-opacity group-hover/app-row:opacity-100 group-focus-within/app-row:opacity-100 has-[[aria-expanded=true]]:opacity-100"
+                        className="flex shrink-0 items-center gap-0.5 pr-1 opacity-0 transition-opacity group-hover/app-row:opacity-100 group-focus-within/app-row:opacity-100 has-[[aria-expanded=true]]:opacity-100"
                       >
                         {action}
                       </div>

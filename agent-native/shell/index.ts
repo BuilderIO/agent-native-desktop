@@ -1,5 +1,5 @@
 export { AppCatalog, type AppCatalogProps } from "./AppCatalog";
-export { AppIcon } from "./AppIcon";
+export { AppIcon, AppIconBadge, appIconTone } from "./AppIcon";
 export { AppsLauncher, type AppsLauncherProps } from "./AppsLauncher";
 export * from "./appProfile";
 export * from "./connectedWorkspaces";
