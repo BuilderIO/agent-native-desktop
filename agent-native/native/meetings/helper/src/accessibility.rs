@@ -148,20 +148,23 @@ fn role_is_secure(role: &str) -> bool {
 }
 
 fn safe_ax_url(url: String, remaining: &mut usize) -> Option<String> {
-    let url = url.split(['?', '#']).next()?.to_string();
+    let url = url.split(['?', '#']).next()?;
     let authority = url
         .split_once("://")?
         .1
         .split('/')
         .next()
         .unwrap_or_default();
-    if authority.contains('@') {
+    if authority.is_empty()
+        || authority.contains('@')
+        || url.len() > *remaining
+        || url.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+        || url.split('/').skip(3).any(looks_like_credential)
+    {
         return None;
     }
-    if url.split('/').skip(3).any(looks_like_credential) {
-        return None;
-    }
-    safe_ax_text(Some(url), remaining)
+    *remaining -= url.len();
+    Some(url.to_owned())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -278,6 +281,30 @@ mod tests {
             &mut remaining
         )
         .is_none());
+    }
+
+    #[test]
+    fn meeting_urls_keep_the_full_identity_and_redact_query_parameters() {
+        let mut remaining = MAX_AX_TOTAL_BYTES;
+        let meet = "https://meet.google.com/abc-defg-hij";
+        assert_eq!(
+            safe_ax_url(format!("{meet}?authuser=0#section"), &mut remaining).as_deref(),
+            Some(meet)
+        );
+        let teams_prefix = format!(
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting_{}",
+            "abc%2D".repeat(28)
+        );
+        let first = format!("{teams_prefix}first%40thread.v2/0");
+        let second = format!("{teams_prefix}second%40thread.v2/0");
+        for url in [first, second] {
+            assert_eq!(
+                safe_ax_url(url.clone(), &mut remaining).as_deref(),
+                Some(url.as_str())
+            );
+            let mut insufficient = url.len() - 1;
+            assert!(safe_ax_url(url, &mut insufficient).is_none());
+        }
     }
 }
 
@@ -526,6 +553,28 @@ pub(crate) mod macos {
             CFRelease(focused as CFTypeRef);
 
             has_text_role || (is_web_area && is_editable && (has_selected_range || has_value))
+        }
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    pub(crate) fn focused_document_url_for_pid(pid: i32) -> Option<String> {
+        unsafe {
+            if !is_trusted(false) {
+                return None;
+            }
+            let app = AXUIElementCreateApplication(pid);
+            if app.is_null() {
+                return None;
+            }
+            let document = copy_ax_element_attribute(app, "AXFocusedWindow")
+                .or_else(|| copy_ax_element_attribute(app, "AXFocusedUIElement"));
+            CFRelease(app);
+            let document = document?;
+            let url = ax_url_attribute(document, "AXURL")
+                .or_else(|| ax_url_attribute(document, "AXDocument"));
+            CFRelease(document);
+            let mut remaining = MAX_AX_TOTAL_BYTES;
+            url.and_then(|url| safe_ax_url(url, &mut remaining))
         }
     }
 
@@ -823,6 +872,11 @@ pub(crate) mod macos {
                 bundle_id: ns_string_to_owned(bundle_id),
             })
         })
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    pub(crate) fn bundle_id_for_pid(pid: i32) -> Option<String> {
+        application_for_pid(pid)?.bundle_id
     }
 
     fn application_for_pid(pid: i32) -> Option<AppInfo> {
