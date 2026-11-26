@@ -20,6 +20,135 @@ const tick = async () => {
 const executable = process.env.MEETING_FAKE_HELPER;
 const origin = "http://fixture.invalid";
 
+function samples(...pcm: number[]) {
+  const wav = Buffer.alloc(44 + pcm.length * 2);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(pcm.length * 2, 40);
+  pcm.forEach((sample, index) => wav.writeInt16LE(sample, 44 + index * 2));
+  return wav;
+}
+
+NodeTest.test(
+  "discards audio from the off-record boundary and resumes the same note once",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-pause-"));
+    const notes: string[] = [];
+    const runs: {
+      documentId: string;
+      clientRecordingId: string;
+      captureStartedAtUnixMs?: number;
+    }[] = [];
+    const uploads: {
+      id: FormDataEntryValue | null;
+      note: FormDataEntryValue | null;
+      audio: number[];
+    }[] = [];
+    const reasons: (string | undefined)[] = [];
+    const finishRequests: unknown[] = [];
+    let output = "";
+    const helper = {
+      async request(method: string, params: Record<string, unknown>) {
+        if (method === "capture.audio.start") {
+          output = NodePath.join(String(params.outputDir), "microphone-0.part");
+          await NodeFSP.writeFile(output, samples(runs.length ? 23 : 11));
+        }
+        return { status: "ok", captureStartedAtUnixMs: 1_700_000_000_000 + runs.length * 60_000 };
+      },
+      async stop() {},
+      async terminateSession() {},
+    } as unknown as CaptureHelperHost;
+    const session = {
+      async fetch(url: string, init?: RequestInit) {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        if (pathname === "/_agent-native/actions/get-meeting-note")
+          return Response.json({ role: "owner", note: { id: "same-note" } });
+        if (pathname === "/api/meeting-recording") {
+          NodeAssert.ok(init?.body instanceof FormData);
+          const file = init.body.get("file");
+          NodeAssert.ok(file instanceof File);
+          const data = Buffer.from(await file.arrayBuffer());
+          uploads.push({
+            id: init.body.get("clientRecordingId"),
+            note: init.body.get("documentId"),
+            audio: Array.from({ length: (data.length - 44) / 2 }, (_, i) =>
+              data.readInt16LE(44 + i * 2),
+            ),
+          });
+          return Response.json({});
+        }
+        if (pathname === "/_agent-native/actions/finish-meeting-recording") {
+          finishRequests.push(JSON.parse(String(init?.body)));
+          return Response.json({ status: "completed" });
+        }
+        throw new Error(`Unexpected request ${pathname}`);
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      captureSources: () => ({ systemAudio: false }),
+      onNoteCreated: (id) => notes.push(id),
+      onRecordingSession: (run) => runs.push(run),
+      onState: (state, reason) => {
+        if (state === "ready") reasons.push(reason);
+      },
+      createHost: () => helper,
+    });
+    try {
+      await flow.startForNote("same-note", undefined, () => true, true);
+      const first = runs[0]!;
+      await flow.holdOffRecord(first.clientRecordingId);
+      await NodeFSP.writeFile(output, samples(11, 99));
+      await flow.stop("off_record_requested");
+      await flow.startForNote("same-note", undefined, () => true, true);
+      const second = runs[1]!;
+      await flow.stop();
+      NodeAssert.deepEqual(notes, []);
+      NodeAssert.deepEqual(
+        runs.map((run) => run.documentId),
+        ["same-note", "same-note"],
+      );
+      NodeAssert.notEqual(first.clientRecordingId, second.clientRecordingId);
+      NodeAssert.ok(second.captureStartedAtUnixMs! > first.captureStartedAtUnixMs!);
+      NodeAssert.deepEqual(uploads, [
+        { id: first.clientRecordingId, note: "same-note", audio: [11] },
+        { id: second.clientRecordingId, note: "same-note", audio: [23] },
+      ]);
+      NodeAssert.deepEqual(reasons, ["off_record_requested", undefined]);
+      NodeAssert.deepEqual(finishRequests, [
+        {
+          clientRecordingId: first.clientRecordingId,
+          documentId: "same-note",
+          chunkCounts: { microphone: 1, system: 0 },
+          reason: "off_record_requested",
+        },
+        {
+          clientRecordingId: second.clientRecordingId,
+          documentId: "same-note",
+          chunkCounts: { microphone: 1, system: 0 },
+        },
+      ]);
+    } finally {
+      await flow.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 NodeTest.test(
   "calendar startup rechecks the foreground after verifying the owned note",
   async () => {
@@ -85,7 +214,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("stale note-page startup stops the helper without publishing the note", async () => {
+NodeTest.test("stale note startup drops its audio and preserves older journals", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-page-start-"));
   let current = true;
   let publishCount = 0;
@@ -95,9 +224,13 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
   const startGate = Promise.withResolvers<void>();
   const helperCalls: string[] = [];
   const helper = {
-    async request(method: string) {
+    async request(method: string, params: Record<string, unknown>) {
       helperCalls.push(method);
       if (method === "capture.audio.start") {
+        await NodeFSP.writeFile(
+          NodePath.join(String(params.outputDir), "microphone-0.part"),
+          samples(99),
+        );
         startEntered.resolve();
         await startGate.promise;
       }
@@ -573,9 +706,19 @@ NodeTest.test("latches a stall during the post-start identity check", async (t) 
   const identityCheck = Promise.withResolvers<void>();
   let acknowledged = false;
   t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
-  t.mock.method(MeetingChunkRecording.prototype, "start", async () => {
-    acknowledged = true;
-  });
+  t.mock.method(
+    MeetingChunkRecording.prototype,
+    "start",
+    async (
+      _noteId: string,
+      _scope?: string,
+      _signal?: AbortSignal,
+      startup?: Parameters<MeetingChunkRecording["start"]>[3],
+    ) => {
+      acknowledged = true;
+      await startup?.authorize();
+    },
+  );
   t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
     clientRecordingId: recordingId,
   }));

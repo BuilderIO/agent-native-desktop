@@ -119,6 +119,46 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("Keep releases held preview audio on both tracks exactly once", async (t) => {
+  const options = await fixture(t);
+  const tracks = ["microphone", "system"] as const;
+  const sent = new Map<string, Buffer[]>();
+  const events: MeetingTranscriptEvent[] = [];
+  let held = false;
+  const interim = new MeetingInterim({
+    ...options,
+    tracks: [...tracks],
+    startOffsetMs: () => 0,
+    isCurrent: () => true,
+    previewAllowed: () => !held,
+    emit: (event) => events.push(event),
+    report: NodeAssert.fail,
+    fetch: async (url, init) => {
+      const { data, file } = form(url, init);
+      const track = String(data.get("track"));
+      const audio = sent.get(track) ?? [];
+      audio.push(Buffer.from(await file.arrayBuffer()));
+      sent.set(track, audio);
+      return Response.json({ text: `${track} ${audio.length}` });
+    },
+  });
+  for (const track of tracks)
+    await NodeFSP.writeFile(NodePath.join(options.directory, `${track}-0.part`), wav(1));
+  await interim.poll();
+  held = true;
+  for (const track of tracks)
+    await NodeFSP.writeFile(NodePath.join(options.directory, `${track}-0.part`), wav(1, 2, 2, 2));
+  await interim.poll();
+  NodeAssert.equal(events.length, 2);
+  for (const track of tracks) NodeAssert.deepEqual(sent.get(track), [wav(1)]);
+  held = false;
+  await interim.poll();
+  await interim.poll();
+  NodeAssert.equal(events.length, 4);
+  for (const track of tracks) NodeAssert.deepEqual(sent.get(track), [wav(1), wav(2, 2, 2)]);
+  interim.close();
+});
+
 for (const status of [404, 409, 502]) {
   NodeTest.test(`HTTP ${status} disables only the affected track`, async (t) => {
     const options = await fixture(t);

@@ -40,6 +40,7 @@ import {
   isMeetingSyncRetryable,
   isPermanentChunkConflict,
   TRANSCRIPT_SYNC_RETRY_MS,
+  type RecordingFinishIntent,
 } from "./meeting-chunk-recording.ts";
 import { MeetingWidgetTranscript } from "./meeting-widget-transcript.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
@@ -54,6 +55,8 @@ import {
   type MeetingSurfaces,
   type MeetingSurfacesOptions,
   type MeetingItem,
+  type OffRecordAction,
+  type OffRecordNotice,
   type RecordingOffer,
 } from "./surfaces.ts";
 
@@ -64,8 +67,28 @@ type InactivityOutcome = {
   detection: DetectionNotice | undefined;
 };
 
+type OffRecordSession = {
+  notice: OffRecordNotice;
+  owner: Owner;
+  noteId: string;
+  recordingId: string;
+  call: string | null | undefined;
+  joinUrl: string | undefined;
+  eventId: string | undefined;
+  timeout?: ReturnType<typeof setTimeout>;
+  callEnd?: ReturnType<typeof setTimeout>;
+  ready?: true;
+  responding?: true;
+  keepAfterResponse?: true;
+};
+
 type FlowOptions = Parameters<typeof createMeetingFlow>[0];
-type OptionalFlowMethod = "startForNote" | "recover" | "interruptStartup";
+type OptionalFlowMethod =
+  | "startForNote"
+  | "recover"
+  | "interruptStartup"
+  | "holdOffRecord"
+  | "releaseOffRecord";
 type Flow = Omit<ReturnType<typeof createMeetingFlow>, OptionalFlowMethod> &
   Partial<Pick<ReturnType<typeof createMeetingFlow>, OptionalFlowMethod>>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
@@ -105,7 +128,7 @@ export type DesktopMeetingOptions = Omit<
   openQuickChat?(): void;
   submitQuickChat?(prompt: string): void | Promise<void>;
   onError(error: Error): void;
-  onState?(state: MeetingState, reason?: "document_deleted"): void;
+  onState?(state: MeetingState, reason?: "document_deleted" | RecordingFinishIntent): void;
   onRevoked?(): void;
   /** Null clears the previous recording's levels; mute remains unknown when unobserved. */
   onAudioLevels?(levels: MeetingAudioLevels | null): void;
@@ -152,6 +175,7 @@ type StartRequest =
       () => boolean,
       (() => Promise<void>) | undefined,
       string | null | undefined,
+      boolean,
     ];
 const sourceKey = detectionKeyFor;
 const matchesCall = (
@@ -387,6 +411,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let recordingNote: string | undefined;
   let captureNote: string | undefined;
   let recordingId: string | undefined;
+  let offRecord: OffRecordSession | undefined;
+  const clearOffRecord = () => {
+    clearTimeout(offRecord?.timeout);
+    clearTimeout(offRecord?.callEnd);
+    offRecord = undefined;
+  };
   let timingDeniedRecordingId: string | undefined;
   let liveNote: LiveMeetingNote | undefined;
   let widgetTranscript: MeetingWidgetTranscript | undefined;
@@ -582,6 +612,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         ...(transcriptionWarning ? { transcriptionWarning } : {}),
         ...(inactivityWarning ? { inactivityWarning } : {}),
         ...(inactivityStop ? { inactivityStop: inactivityStop.notice } : {}),
+        ...(offRecord?.ready ? { offRecord: offRecord.notice } : {}),
+        ...(capturePhase === "recording" && recordingId && !offRecord && flow.holdOffRecord
+          ? { offRecordRecordingId: recordingId }
+          : {}),
       })
       .catch(report);
   const revoke = async () => {
@@ -589,6 +623,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (disposed) return;
     options.log?.("meetings: revoking surfaces and recording");
     clearInactivityState();
+    clearOffRecord();
     clearCallEnd();
     clearFinishRetry();
     activeCalls.clear();
@@ -973,6 +1008,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           });
         pendingFinish = true;
         recording = false;
+        if (offRecord?.notice.kind === "prompt") clearOffRecord();
         clearCallEnd();
         clearInactivity();
         clearLive();
@@ -989,16 +1025,19 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       mark(`recording.${state}`, { note: recordingNote });
       const hadLiveNote = recordingNote !== undefined;
       if (state === "recording") {
+        clearOffRecord();
         clearInactivityStop();
         armInactivity();
       }
       if (state === "stopping") {
+        if (offRecord?.notice.kind === "prompt") clearOffRecord();
         clearCallEnd();
         clearInactivity();
         stopLiveReads();
         publishLevels(null);
       }
       if (state === "ready" || state === "disabled" || state === "error") {
+        if (offRecord?.notice.kind === "prompt" || message === "document_deleted") clearOffRecord();
         if (message === "document_deleted") pendingInactivityStop = undefined;
         clearCallEnd();
         clearInactivity();
@@ -1019,7 +1058,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       // is the "widget disappeared mid-call" report. clearLive() drops the note, so this is decided from
       // the note that was live when the error arrived.
       transcriptionWarning = state === "error" && hadLiveNote ? "Transcription stopped" : undefined;
-      options.onState?.(state, message === "document_deleted" ? message : undefined);
+      options.onState?.(
+        state,
+        message === "document_deleted" || message === "off_record_requested" ? message : undefined,
+      );
       if (state === "recording") {
         if (!stopStatusWatch && recordingNote && recordingId)
           watchRecordingStatus(flowOwner, recordingNote, recordingId);
@@ -1049,6 +1091,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (!key) return;
     if (!activeCalls.has(key)) mark("call.detected", { call: key });
     activeCalls.set(key, notice);
+    const pause = offRecord;
+    if (
+      pause?.callEnd &&
+      matchesCall(event, key, pause.call, pause.joinUrl) &&
+      (event.type === "rejoined" || event.episodeId === undefined)
+    ) {
+      clearTimeout(pause.callEnd);
+      delete pause.callEnd;
+    }
     if (!recording && !captureStarting) return;
     if (event.type === "rejoined") {
       if (recordingCall === key) clearCallEnd();
@@ -1062,6 +1113,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       activeCallFor(recordingJoinUrl) === key
     ) {
       recordingCall = key;
+      if (pause?.notice.kind === "prompt") pause.call = key;
       if (replacingCall?.version === recordingEpoch) replacingCall.key = key;
     }
     if (recordingCall === key && event.episodeId === undefined) clearCallEnd();
@@ -1079,6 +1131,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       return (
         ((recording || captureStarting) &&
           matchesCall(event, key, recordingCall, recordingJoinUrl)) ||
+        (!!offRecord && matchesCall(event, key, offRecord.call, offRecord.joinUrl)) ||
         (!!replacingCall && matchesCall(event, key, replacingCall.key, replacingCall.joinUrl))
       );
     },
@@ -1102,6 +1155,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const scheduled = callNotice ? undefined : (notice.event.meeting as Record<string, unknown>);
       const scheduledId = calendarEventId(scheduled);
       const suppressionReason = (recordedNoteEvent?: string) => {
+        const pause = offRecord;
+        if (
+          pause?.notice.kind === "paused" &&
+          (callNotice
+            ? matchesCall(notice.event, sourceKey(notice.event), pause.call, pause.joinUrl)
+            : scheduledId && scheduledId === pause.eventId)
+        )
+          return "recording";
         if (
           (recording || captureStarting) &&
           (callNotice || (scheduledId && scheduledId === (recordingEventId ?? recordedNoteEvent)))
@@ -1283,6 +1344,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         surfaces?.hideNotice();
       }
       const matchesRecording = matchesCall(notice.event, key, recordingCall, recordingJoinUrl);
+      const pause = offRecord;
+      if (pause && matchesCall(notice.event, key, pause.call, pause.joinUrl) && !pause.callEnd) {
+        pause.callEnd = setTimeout(() => {
+          if (offRecord !== pause || pause.notice.kind !== "paused") return;
+          clearOffRecord();
+          syncCaptureDetection();
+          void draw();
+        }, CALL_END_GRACE_MS);
+        pause.callEnd.unref();
+      }
       if (replacingCall && matchesCall(notice.event, key, replacingCall.key, replacingCall.joinUrl))
         replacingCall.ended = true;
       if (
@@ -1348,7 +1419,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const syncDetection = async () => {
     if (!current()) return;
-    if (noticesEnabled() || recording || captureStarting || replacingCall) {
+    const pausedCall =
+      offRecord?.notice.kind === "paused" &&
+      (typeof offRecord.call === "string" ||
+        (offRecord.call === undefined && offRecord.joinUrl !== undefined));
+    if (noticesEnabled() || recording || captureStarting || replacingCall || pausedCall) {
       if (!detection.owner()) await enableDetection();
     } else if (detection.owner()) {
       pausingDetection = true;
@@ -1415,7 +1490,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       options.canAutoStartCapture?.({ systemAudio: preferences.systemAudio }) === true
     );
   };
-  const finishCapture = async (run: Owner, version?: number, deletedRecordingId?: string) => {
+  const finishCapture = async (
+    run: Owner,
+    version?: number,
+    deletedRecordingId?: string,
+    intent?: RecordingFinishIntent,
+  ) => {
     assertCurrent(run);
     if (version !== undefined && recordingEpoch !== version) return;
     clearFinishRetry();
@@ -1425,11 +1505,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     const offer = captureOffer;
     try {
       if (deletedRecordingId) await flow.discardRecording(deletedRecordingId);
-      else await flow.stop();
+      else await flow.stop(intent);
       if (!current(run)) return;
       pendingFinish = false;
       if (offer) surfaces?.hideNotice(false, offer);
       captureOffer = undefined;
+      if (offRecord?.notice.kind === "paused" && !offRecord.ready) {
+        offRecord.ready = true;
+        await draw();
+      }
       if (outcome && pendingInactivityStop === outcome) {
         pendingInactivityStop = undefined;
         clearInactivityStop();
@@ -1450,6 +1534,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (current(run)) {
         recording = false;
         pendingFinish = !isPermanentChunkConflict(error);
+        if (!pendingFinish && offRecord?.notice.kind === "paused") {
+          clearOffRecord();
+          syncCaptureDetection();
+        }
         if (isMeetingSyncRetryable(error)) {
           const retryEpoch = recordingEpoch;
           finishRetryTimer = setTimeout(() => {
@@ -1469,11 +1557,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     expected = owner,
     version = operations.has("replace") ? recordingEpoch : undefined,
     deletedRecordingId?: string,
+    intent?: RecordingFinishIntent,
   ) => {
     if (deletedRecordingId && operations.has("finish"))
       return flow.discardRecording(deletedRecordingId);
     return single("finish", () =>
-      finishCapture(assertCurrent(expected), version, deletedRecordingId),
+      finishCapture(assertCurrent(expected), version, deletedRecordingId, intent),
     );
   };
   const alwaysCurrent = () => true;
@@ -1919,6 +2008,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               mark("stop.requested", { reason: "user", note: recordingNote });
               return finish(run);
             }),
+            requestOffRecord: (id) => {
+              if (flowOwner === run && recordingId === id && recordingNote)
+                void requestOffRecord(recordingNote, alwaysCurrent).catch(report);
+            },
+            actOnOffRecord: (action, id) => {
+              if (offRecord?.owner === run)
+                void actOnOffRecord(action, id, alwaysCurrent).catch(report);
+            },
             inactivityKeep: safe(async () => {
               const warning = inactivityWarning;
               await authorize(run);
@@ -2123,36 +2220,147 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     replace = false,
     verifyForeground?: () => Promise<void>,
     call?: string | null,
+    requireOwner = false,
   ) =>
-    startCapture([owner, "note", id, meeting, startupCurrent, verifyForeground, call], {
-      replace,
-      note: id,
-      startupCurrent,
-      async prepare(run, isCurrent, replacing) {
-        if (!flow.startForNote) throw new Error("Calendar capture unavailable");
-        if (replacing && recording) {
-          await verifyMeetingNote(run.session, options.origin, id, true, isCurrent);
-          await authorize(run);
-        }
+    startCapture(
+      [owner, "note", id, meeting, startupCurrent, verifyForeground, call, requireOwner],
+      {
+        replace,
+        note: id,
+        startupCurrent,
+        async prepare(run, isCurrent, replacing) {
+          if (!flow.startForNote) throw new Error("Calendar capture unavailable");
+          if (replacing && recording) {
+            await verifyMeetingNote(run.session, options.origin, id, true, isCurrent);
+            await authorize(run);
+          }
+        },
+        async begin(run, isCurrent) {
+          await beginCapture(run, { meeting, note: id, call }, (isCallCurrent) =>
+            flow.startForNote!(
+              id,
+              run.identity,
+              () => isCallCurrent() && isCurrent(),
+              requireOwner || replace || verifyForeground !== undefined,
+              verifyForeground,
+            ),
+          );
+        },
       },
-      async begin(run, isCurrent) {
-        await beginCapture(run, { meeting, note: id, call }, (isCallCurrent) =>
-          flow.startForNote!(
-            id,
-            run.identity,
-            () => isCallCurrent() && isCurrent(),
-            replace || verifyForeground !== undefined,
-            verifyForeground,
-          ),
-        );
-      },
-    });
+    );
   const ownedCapture = async (id: string) => {
     const run = flowOwner;
     const version = recordingEpoch;
     if (!run || captureNote !== id) return;
     await authorize(run);
     if (recordingEpoch === version && captureNote === id) return { run, version };
+  };
+  async function requestOffRecord(noteId: string, pageCurrent: () => boolean) {
+    const run = assertCurrent(flowOwner);
+    const id = recordingId;
+    if (!pageCurrent()) throw new Error("Meeting session changed");
+    if (offRecord && offRecord.noteId === noteId && offRecord.recordingId === id) return;
+    if (
+      recordingNote !== noteId ||
+      !id ||
+      capturePhase !== "recording" ||
+      captureOperationBusy() ||
+      callEndTimer ||
+      !flow.holdOffRecord
+    )
+      throw new Error("This note is not recording");
+    const prompt: OffRecordSession = {
+      notice: { kind: "prompt", id: NodeCrypto.randomUUID(), keepsAt: 0 },
+      owner: run,
+      noteId,
+      recordingId: id,
+      call: recordingCall,
+      joinUrl: recordingJoinUrl,
+      eventId: recordingEventId,
+    };
+    offRecord = prompt;
+    try {
+      await flow.holdOffRecord(id);
+    } catch (error) {
+      if (offRecord === prompt && current(run))
+        await finish(run, recordingEpoch, undefined, "off_record_requested").catch(report);
+      throw error;
+    }
+    if (offRecord !== prompt || !current(run)) return;
+    const timeout = 30_000;
+    prompt.notice = { ...prompt.notice, kind: "prompt", keepsAt: Date.now() + timeout };
+    prompt.ready = true;
+    prompt.timeout = setTimeout(() => {
+      if (prompt.responding) prompt.keepAfterResponse = true;
+      else void actOnOffRecord("keep", prompt.notice.id, alwaysCurrent).catch(report);
+    }, timeout);
+    prompt.timeout.unref();
+    await draw();
+  }
+  async function actOnOffRecord(action: OffRecordAction, id: string, pageCurrent: () => boolean) {
+    const pause = offRecord;
+    if (
+      !pause?.ready ||
+      pause.notice.id !== id ||
+      pause.responding ||
+      !current(pause.owner) ||
+      !pageCurrent()
+    )
+      return;
+    if (pause.notice.kind === "prompt") {
+      if (action !== "keep" && action !== "pause") return;
+      if (recordingId !== pause.recordingId || capturePhase !== "recording") return;
+      if (action === "pause" && captureOperationBusy()) return;
+      pause.responding = true;
+      try {
+        if (action === "keep") {
+          await authorize(pause.owner);
+          if (offRecord !== pause || !pageCurrent() || capturePhase !== "recording") return;
+          await flow.releaseOffRecord?.(pause.recordingId);
+          if (offRecord === pause) clearOffRecord();
+        } else {
+          clearTimeout(pause.timeout);
+          delete pause.ready;
+          pause.notice = { kind: "paused", id };
+          mark("stop.requested", { reason: "off_record_requested", note: pause.noteId });
+          await finish(pause.owner, recordingEpoch, undefined, "off_record_requested");
+        }
+      } finally {
+        delete pause.responding;
+        if (pause.keepAfterResponse && offRecord === pause && pause.notice.kind === "prompt") {
+          delete pause.keepAfterResponse;
+          void actOnOffRecord("keep", id, alwaysCurrent).catch(report);
+        }
+        await draw();
+      }
+    } else if (action === "dismiss") {
+      pause.notice = { ...pause.notice, dismissed: true };
+      await draw();
+    } else if (action === "resume" && !pause.callEnd && !isCaptureBusy()) {
+      const isCurrent = () => offRecord === pause && current(pause.owner) && pageCurrent();
+      pause.responding = true;
+      try {
+        await startRecordingNote(
+          pause.noteId,
+          { id: pause.eventId, joinUrl: pause.joinUrl },
+          isCurrent,
+          false,
+          undefined,
+          pause.call ?? null,
+          true,
+        );
+      } finally {
+        delete pause.responding;
+      }
+    }
+  }
+  const stopPausedNote = async (pause: OffRecordSession) => {
+    clearOffRecord();
+    syncCaptureDetection();
+    await Promise.all([
+      draw(),
+      pendingFinish || operations.has("finish") ? finish(pause.owner) : undefined,
+    ]);
   };
   const inactivityOutcome = async (noteId: string) => {
     const outcome = inactivityStop;
@@ -2284,7 +2492,34 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     /** Recording flags for the tray: a failed finish needs a retry, not a stop. */
     recordingState: () => ({ recording, pendingFinish }),
     ownsCapture: async (id: string) => !!(await ownedCapture(id)),
+    requestOffRecord,
+    async offRecordNotice(noteId: string) {
+      const pause = offRecord;
+      if (!pause?.ready || pause.noteId !== noteId || !current(pause.owner)) return;
+      try {
+        await authorize(pause.owner);
+      } catch (error) {
+        if (isConfirmedRevocation(error)) return;
+        throw error;
+      }
+      if (offRecord === pause && current(pause.owner)) return pause.notice;
+    },
+    actOnOffRecord(
+      action: OffRecordAction,
+      noteId: string,
+      id: string,
+      pageCurrent: () => boolean,
+    ) {
+      if (offRecord?.noteId !== noteId) return Promise.resolve();
+      return actOnOffRecord(action, id, pageCurrent);
+    },
     async finishRecordingNote(id: string, isCurrent: () => boolean) {
+      const pause = offRecord;
+      if (pause?.notice.kind === "paused" && pause.noteId === id) {
+        await authorize(pause.owner);
+        if (!isCurrent()) throw new Error("Meeting session changed");
+        if (offRecord === pause) return stopPausedNote(pause);
+      }
       const capture = await ownedCapture(id);
       if (!isCurrent()) throw new Error("Meeting session changed");
       if (!capture || capture.version !== recordingEpoch || !current(capture.run))
@@ -2338,6 +2573,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     ) => startRecordingNote(id, meeting, startupCurrent, replace, verifyForeground),
     finish: (reason: "user" | "quit" = "user") => {
       mark("stop.requested", { reason, note: recordingNote });
+      if (
+        offRecord?.notice.kind === "paused" &&
+        current(offRecord.owner) &&
+        (reason === "quit" || !pendingFinish)
+      )
+        return stopPausedNote(offRecord);
       return finish();
     },
     systemWillSleep: () => {
@@ -2389,6 +2630,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         clearCallEnd();
         clearFinishRetry();
         clearInactivityState();
+        clearOffRecord();
         try {
           await flow.dispose();
         } finally {

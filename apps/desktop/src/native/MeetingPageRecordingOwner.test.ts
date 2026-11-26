@@ -199,6 +199,37 @@ describe("meeting page recording owner", () => {
     );
   });
 
+  it("rejects off-record responses from a non-note guest even when the requested note is open", async () => {
+    const f = fixture();
+    const actOnOffRecord = vi.fn();
+    const recording = createMeetingPageRecording<typeof f.sender>({
+      authorize: f.owner.authorize,
+      start: vi.fn(),
+      startCalendar: vi.fn(),
+      replace: vi.fn(),
+      finish: vi.fn(),
+      ownsCapture: async () => false,
+      snapshot: () => ({ state: "ready", noteId: undefined }),
+      actOnOffRecord,
+    });
+    const request = {
+      command: "off-record-respond",
+      noteId: "qa-note",
+      outcomeId: "current",
+      offRecordAction: "resume",
+    } as const;
+    const noteUrl = f.frame.url;
+    f.frame.url = `${meetingOrigin}/meeting-notes-2`;
+    await expect(recording(request, f.sender)).rejects.toThrow(
+      "Untrusted meeting recording sender",
+    );
+    expect(actOnOffRecord).not.toHaveBeenCalled();
+    f.frame.url = noteUrl;
+    const current = f.owner.authorize(f.sender, "qa-note");
+    f.frame.url = noteUrl.replace("qa-note", "another-note");
+    expect(current()).toBe(false);
+  });
+
   it("invalidates authorization when disposed or when the owned root is replaced", () => {
     const disposed = fixture();
     const afterDispose = disposed.owner.authorize(disposed.sender, "qa-note");
