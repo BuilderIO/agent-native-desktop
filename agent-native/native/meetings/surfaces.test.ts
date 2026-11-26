@@ -28,6 +28,7 @@ function fixture(
      */
     documentlessJavaScriptNeverSettles?: boolean;
     captureBusy?: () => boolean;
+    canAutoStartOffer?: NonNullable<MeetingSurfacesOptions["canAutoStartOffer"]>;
   } = {},
   launchMeeting?: MeetingSurfacesOptions["openJoinUrl"],
   clientInCall?: () => Promise<boolean>,
@@ -198,6 +199,9 @@ function fixture(
     },
     ...(clientInCall ? { meetingClientInCall: clientInCall } : {}),
     ...(pointerOptions.captureBusy ? { captureBusy: pointerOptions.captureBusy } : {}),
+    ...(pointerOptions.canAutoStartOffer
+      ? { canAutoStartOffer: pointerOptions.canAutoStartOffer }
+      : {}),
     actions: {
       newNote: () => calls.push("new"),
       startRecording: () => {
@@ -211,6 +215,12 @@ function fixture(
         calls.push("notification-settings");
       },
       stopRecording: () => calls.push("stop"),
+      inactivityKeep: () => calls.push("keep"),
+      inactivityStop: () => calls.push("idle-warning-stop"),
+      inactivityResume: (id) => {
+        calls.push(`resume:${id}`);
+      },
+      inactivityDismiss: (id) => calls.push(`dismiss:${id}`),
       openNotes: () => calls.push("notes"),
       openSettings: () => calls.push("settings"),
       openMeeting: (id) => calls.push(id),
@@ -2029,16 +2039,20 @@ NodeTest.test("late consent mutation completion cannot revive a revoked widget",
   f.surfaces.dispose();
 });
 
-NodeTest.test("floating cards report pointer entry before the cursor poll", async () => {
-  // Notices intentionally accept input for their entire visible lifetime.
-  for (const kind of ["offer", "dock"]) {
-    const f = fixture(false, undefined, undefined, undefined, kind === "offer");
+NodeTest.test("floating cards report pointer entry before the cursor poll", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  for (const kind of ["offer", "dock", "notice"] as const) {
+    const f = fixture(false, undefined, undefined, undefined, kind === "offer", {
+      canAutoStartOffer: () => true,
+    });
     if (kind === "dock") await f.surfaces.update({ upcoming: [], recording: true });
     else
       await f.surfaces.showAskToRecord({
         title: "QA test call",
         body: "Call app",
         calendar: false,
+        notice: { event: { source: "native", platform: "zoom" }, authorize: async () => {} },
+        autoStart: kind === "notice",
       });
     const w = f.windows[0]!;
     const script = w.scripts.filter((value) => value.includes("reportFloatingHover")).at(-1);
@@ -2057,12 +2071,29 @@ NodeTest.test("floating cards report pointer entry before the cursor poll", asyn
     )![1]!;
     const body = { dataset: { meterVersion: initialVersion } };
     const pageListeners = new Map<string, () => void>();
-    const document = { body, querySelector: () => card };
+    const selectors = {
+      offer: ".offer-card",
+      dock: ".recording-pill,.recording-panel",
+      notice: ".notice-card",
+    };
+    const document = {
+      body,
+      querySelector: (selector: string) => (selector === selectors[kind] ? card : null),
+    };
     const context = {
       document,
       window: {
         desktopBridge: {
-          native: { reportFloatingHover: (inside: boolean) => reports.push(inside) },
+          native: {
+            reportFloatingHover: (inside: boolean) => {
+              reports.push(inside);
+              if (kind === "notice") {
+                w.setIgnoreMouseEvents(!inside);
+                w.emit("floating-hover", inside);
+                NodeAssert.equal(w.mouseIgnored.at(-1), false);
+              }
+            },
+          },
         },
         addEventListener: (name: string, fn: () => void) => pageListeners.set(name, fn),
         removeEventListener: (name: string) => pageListeners.delete(name),
@@ -2070,12 +2101,25 @@ NodeTest.test("floating cards report pointer entry before the cursor poll", asyn
     };
     NodeAssert.equal(NodeVM.runInNewContext(script, context), true);
     NodeAssert.deepEqual(reports, [false]);
+    if (kind === "notice") t.mock.timers.tick(4_000);
     hovered = true;
     listeners.get("pointerenter")!();
     NodeAssert.equal(reports.at(-1), true);
+    if (kind === "notice") {
+      t.mock.timers.tick(20_000);
+      NodeAssert.deepEqual(f.calls, []);
+    }
     hovered = false;
     listeners.get("pointerleave")!();
     NodeAssert.equal(reports.at(-1), false);
+    if (kind === "notice") {
+      t.mock.timers.tick(13_823);
+      NodeAssert.deepEqual(f.calls, []);
+      t.mock.timers.tick(1);
+      NodeAssert.deepEqual(f.calls, ["start"]);
+      f.surfaces.dispose();
+      continue;
+    }
     // A retained consent document installs again without accumulating callbacks.
     NodeAssert.equal(NodeVM.runInNewContext(script, context), true);
     NodeAssert.equal(listeners.size, 2);
@@ -2178,6 +2222,61 @@ NodeTest.test(
     NodeAssert.equal(noticePrimary(html), "Take notes");
     NodeAssert.doesNotMatch(html, /Start recording/);
     f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a failed inactivity notice load retries the same outcome", async () => {
+  const f = fixture();
+  try {
+    await f.surfaces.showReminder("Previous reminder");
+    const notice = f.windows[0]!;
+    notice.failLoad = true;
+    const stopped = { upcoming: [], recording: false, inactivityStop: { id: "one", minutes: 15 } };
+    await NodeAssert.rejects(f.surfaces.update(stopped), /Load failed/);
+    notice.failLoad = false;
+    await f.surfaces.update({ ...stopped });
+    notice.navigate(notice.action("inactivity-resume"));
+    NodeAssert.deepEqual(f.calls, ["resume:one"]);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test(
+  "a later offer replaces the inactivity card across updates and outcome expiry",
+  async () => {
+    for (const { calendar, compact } of [
+      { calendar: true, compact: true },
+      { calendar: false, compact: true },
+      { calendar: false, compact: false },
+    ]) {
+      const f = fixture(false, undefined, undefined, undefined, compact);
+      try {
+        const stopped = {
+          upcoming: [],
+          recording: false,
+          inactivityStop: { id: "one", minutes: 15 },
+        };
+        await f.surfaces.update(stopped);
+        const toast = f.windows[0]!;
+        const staleResume = toast.action("inactivity-resume");
+        await f.surfaces.showAskToRecord({
+          title: "Next meeting",
+          calendar,
+          callTitle: "Next meeting",
+        });
+        const offer = f.windows.at(-1)!;
+        NodeAssert.match(decodeURIComponent(offer.loads.at(-1)!), /Next meeting/);
+        const start = offer.action("start");
+        await f.surfaces.update({ ...stopped });
+        await f.surfaces.update({ upcoming: [], recording: false });
+        toast.navigate(staleResume);
+        offer.navigate(start);
+        NodeAssert.deepEqual(f.calls, ["start"]);
+      } finally {
+        f.surfaces.dispose();
+      }
+    }
   },
 );
 
@@ -2808,6 +2907,44 @@ NodeTest.test("notice waits for the meeting launch and ignores duplicate presses
   }
 });
 
+NodeTest.test(
+  "a manual launch keeps an opted-in detected offer from auto-starting in flight",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+    const launched = Promise.withResolvers<void>();
+    const f = fixture(
+      false,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      { noCursor: true, canAutoStartOffer: () => true },
+      () => launched.promise,
+    );
+    const url = "https://meeting.example/test";
+    try {
+      await f.surfaces.showAskToRecord({
+        title: "Detected call",
+        calendar: false,
+        joinUrl: url,
+        notice: { event: { source: "native", platform: "zoom" }, authorize: async () => {} },
+        autoStart: true,
+      });
+      const notice = f.windows[0]!;
+      notice.navigate(notice.action("start"));
+      await flushSurfaceActions();
+      t.mock.timers.tick(20_000);
+      NodeAssert.deepEqual(f.joinOpens, [url]);
+      NodeAssert.deepEqual(f.calls, []);
+      launched.resolve();
+      await flushSurfaceActions();
+      NodeAssert.deepEqual(f.calls, ["start"]);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);
+
 NodeTest.test("the calendar reminder body shares the primary join action", async (t) => {
   const now = 1_000_000;
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
@@ -3145,18 +3282,33 @@ NodeTest.test(
     );
     NodeAssert.ok(warned, "the warning is rendered");
     NodeAssert.match(decodeURIComponent(warned.loads.at(-1)!), /Are you still there\?/);
-    NodeAssert.ok(warned.action("inactivity-keep"), "I'm still here is a control");
-    NodeAssert.ok(warned.action("inactivity-stop"), "Stop transcribing is a control");
+    NodeAssert.match(
+      decodeURIComponent(warned.loads.at(-1)!),
+      />I&#x27;m still here<.*>Stop transcribing</,
+    );
+    warned.navigate(warned.action("inactivity-keep"));
+    warned.navigate(warned.action("inactivity-stop"));
+    NodeAssert.deepEqual(f.calls, ["keep", "idle-warning-stop"]);
+    const staleKeep = warned.action("inactivity-keep");
+    await f.surfaces.update({ upcoming: [], recording: true });
+    warned.navigate(staleKeep);
+    NodeAssert.deepEqual(f.calls, ["keep", "idle-warning-stop"]);
     f.surfaces.dispose();
 
     const g = fixture();
-    await g.surfaces.update({ upcoming: [], recording: true, inactivityStop: { minutes: 2 } });
+    await g.surfaces.update({
+      upcoming: [],
+      recording: true,
+      inactivityStop: { id: "stopped", minutes: 2 },
+    });
     const stopped = g.windows.find((w) =>
       decodeURIComponent(w.loads.at(-1) ?? "").includes("minutes of inactivity"),
     );
     NodeAssert.ok(stopped, "the auto-stop toast is rendered");
-    NodeAssert.ok(stopped.action("inactivity-dismiss"), "Dismiss is a control");
-    NodeAssert.ok(stopped.action("inactivity-resume"), "Resume is a control");
+    NodeAssert.match(decodeURIComponent(stopped.loads.at(-1)!), />Dismiss<.*>Resume</);
+    stopped.navigate(stopped.action("inactivity-resume"));
+    stopped.navigate(stopped.action("inactivity-dismiss"));
+    NodeAssert.deepEqual(g.calls, ["resume:stopped", "dismiss:stopped"]);
     g.surfaces.dispose();
   },
 );
@@ -3758,6 +3910,76 @@ NodeTest.test(
     } finally {
       preparing.resolve();
       f.surfaces.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "auto-starts the current opted-in detected offer once and respects hover and cancellation",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+    for (const outcome of [
+      "complete",
+      "cancel",
+      "off",
+      "ended",
+      "revoked",
+      "ineligible",
+      "superseded",
+    ] as const) {
+      let eligible = true;
+      const f = fixture(false, undefined, undefined, undefined, true, {
+        noCursor: true,
+        canAutoStartOffer: () => eligible,
+      });
+      const notice: DetectionNotice = {
+        event: { source: "native", platform: "zoom" },
+        authorize: async () => {},
+      };
+      const present = (autoStart: boolean) =>
+        f.surfaces.showAskToRecord({
+          title: "Meeting detected",
+          phase: "started",
+          body: "Zoom",
+          calendar: false,
+          callTitle: "",
+          joinApp: "Zoom",
+          joinUrl: "https://us02web.zoom.us/j/1234567890",
+          notice,
+          autoStart,
+        });
+      try {
+        await present(outcome !== "off");
+        const offer = f.windows[0]!;
+        const manualStart = offer.action("start");
+        if (outcome !== "off") {
+          const html = decodeURIComponent(offer.loads.at(-1)!);
+          NodeAssert.match(html, />Auto-starting\.\.\.</);
+          NodeAssert.match(html, />Cancel<\/button>/);
+        }
+        t.mock.timers.tick(10_000);
+        if (outcome === "cancel") offer.navigate(offer.action("dismiss"));
+        if (outcome === "ended") f.surfaces.hideNotice(false, notice);
+        if (outcome === "revoked") f.revokeOwner();
+        if (outcome === "ineligible") eligible = false;
+        if (outcome === "superseded") await present(false);
+        if (outcome === "complete") {
+          offer.emit("floating-hover", true);
+          t.mock.timers.tick(20_000);
+          NodeAssert.deepEqual(f.calls, []);
+          offer.emit("floating-hover", false);
+          t.mock.timers.tick(7823);
+          NodeAssert.deepEqual(f.calls, []);
+          t.mock.timers.tick(1);
+          offer.navigate(manualStart);
+        }
+        t.mock.timers.tick(30_000);
+        await flushSurfaceActions();
+        NodeAssert.deepEqual(f.joinOpens, [], outcome);
+        NodeAssert.deepEqual(f.calls, outcome === "complete" ? ["start"] : [], outcome);
+      } finally {
+        f.surfaces.dispose();
+      }
     }
   },
 );

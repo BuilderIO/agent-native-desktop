@@ -954,6 +954,12 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
                 "Show notifications when a call is detected. You can mute specific apps below.",
                 notifications.detectedNotifications,
               ],
+              [
+                "auto-start",
+                "Auto-start detected meetings",
+                "When Meeting Notes detects a call, start transcribing with Meeting Notes by default",
+                notifications.autoStartDetectedMeetings,
+              ],
             ] as const
           )
             .map(([id, label, description, checked]) => {
@@ -1041,6 +1047,11 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
               patch = {
                 expectedRevision,
                 detectedNotifications: !notifications.detectedNotifications,
+              };
+            if (id === "auto-start")
+              patch = {
+                expectedRevision,
+                autoStartDetectedMeetings: !notifications.autoStartDetectedMeetings,
               };
             if (id === "app" && mutableApps && arg !== undefined) {
               const app = apps[Number(arg)];

@@ -63,7 +63,7 @@ import {
   createVoiceRuntime,
   createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
-import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { bootDesktopMeetingCapture, createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { makeMeetingTimelineFile } from "./MeetingTimelineFile.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
 import { desktopGatewayPortFrom, installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
@@ -84,7 +84,6 @@ import {
 } from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
 import {
-  bootMeetingDesktopElectron,
   createMeetingMenuSession,
   meetingProviderIcon,
   meetingSettingsAdapter,
@@ -394,7 +393,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   let wantsVoice = saved.voice;
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
-  let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
+  let meeting: ReturnType<typeof bootDesktopMeetingCapture> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
   let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
   // Read once the recorder is up, and re-read after the menu's own toggle; the check item is the only consumer.
@@ -1228,11 +1227,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       });
     },
   });
-  meeting = bootMeetingDesktopElectron({
+  meeting = bootDesktopMeetingCapture({
     log: logMeeting,
     openLocalSpeech,
-    // A recording with no call end to stop it (a manual note, a call left open) runs until someone stops it without these.
-    inactivityTimeouts: () => ({ warningMs: 10 * 60_000, autoStopMs: 15 * 60_000 }),
     calendarNoteFor: async (eventId, expectedStart) => {
       if (!menuSession) throw new Error("Meeting menu unavailable");
       return menuSession.noteForEvent(eventId, expectedStart);
@@ -1290,7 +1287,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       });
     },
     electron: nativeElectron as unknown as Parameters<
-      typeof bootMeetingDesktopElectron
+      typeof bootDesktopMeetingCapture
     >[0]["electron"],
     trayIcon,
     trayFeed: menuBar.meetingTray,
@@ -1318,6 +1315,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     origin: meetingOrigin,
     session: () => selectSession(meetingOrigin),
     selectedNoteId: selectedNote,
+    canAutoStartCapture: (sources) => meetingCapturePermissionGranted(captureStatuses(), sources),
     permissionGranted: async (sources, startupCurrent = () => true) => {
       const selectedSources = () => sources ?? meeting?.captureSources() ?? { systemAudio: true };
       const epoch = bindingEpoch;
@@ -2255,6 +2253,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       await meeting.finishRecordingNote(id, current);
     },
     ownsCapture: async (id) => (await meeting?.ownsCapture(id)) ?? false,
+    inactivityOutcome: async (id) => meeting?.inactivityOutcome(id),
+    actOnInactivityOutcome: async (action, id, outcomeId, current) => {
+      await meeting?.actOnInactivityOutcome(action, id, outcomeId, current);
+    },
     snapshot: () => ({
       state: meetingState.replace(/^Meeting /, ""),
       noteId: meetingRecordingNoteId,

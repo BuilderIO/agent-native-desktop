@@ -8,7 +8,13 @@ import {
 } from "./identity.ts";
 import type { RecordingStopReason } from "./live-note.ts";
 import { CaptureHelperHost } from "./host.ts";
-import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
+import {
+  isMeetingSyncRetryable,
+  isPermanentChunkConflict,
+  MeetingChunkRecording,
+  type BoundCaptureSession,
+} from "./meeting-chunk-recording.ts";
+import type { ChunkTrack } from "./meeting-chunk-store.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
@@ -16,6 +22,8 @@ import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-level
 
 export type MeetingState = "ready" | "starting" | "recording" | "stopping" | "error" | "disabled";
 const MeetingOwnerChangedError = MeetingIdentityRevokedError;
+const confirmedOwnerChange = (error: unknown) =>
+  error instanceof MeetingOwnerChangedError && !(error instanceof MeetingIdentityRefusedError);
 /**
  * How often the recording re-checks that the session still belongs to the same person, and how many
  * consecutive failures it tolerates before pausing. The original keeps a call recording through a
@@ -23,6 +31,10 @@ const MeetingOwnerChangedError = MeetingIdentityRevokedError;
  */
 const IDENTITY_POLL_MS = 30_000;
 const IDENTITY_FAILURES_BEFORE_PAUSE = 3;
+
+type CaptureFailure =
+  | { reason: "helper_disconnected" }
+  | { reason: "audio_stalled"; source?: ChunkTrack };
 
 type Owner = {
   session: VoiceSession;
@@ -35,6 +47,7 @@ type Owner = {
   unwatchCapture?: () => void;
   identityFailures?: number;
   finishing?: Promise<void>;
+  finishFailed?: true;
   deleted?: true;
 };
 type Binding = Pick<Owner, "session" | "identity" | "abort">;
@@ -106,7 +119,6 @@ export function createMeetingFlow(options: {
     captureStartedAtUnixMs?: number;
   }) => void;
   onAudioLevels?: (levels: MeetingAudioLevels) => void;
-  onAudioActivity?: (recordingId: string) => void;
   onSilence?: (recordingId: string) => void;
   onRemoteStop?: (recordingId: string, reason: RecordingStopReason) => void;
   onUploadWarning?: (warning: boolean, error?: unknown) => void;
@@ -114,10 +126,7 @@ export function createMeetingFlow(options: {
   /** Streams live preview to on-device recognition; tracks without it use cloud preview. */
   openLocalSpeech?: OpenLocalSpeech;
   onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
-  onRecoveryNeeded?: (failure?: {
-    recordingId: string;
-    reason: "helper_disconnected" | "audio_stalled";
-  }) => void;
+  onRecoveryNeeded?: (failure?: CaptureFailure & { recordingId: string }) => void;
   /** One line per lifecycle decision, so a vanished widget always says why. */
   log?(line: string): void;
   /** Test injection: production uses the signed helper. */
@@ -354,7 +363,11 @@ export function createMeetingFlow(options: {
         () => (owner === run && !run.abort.signal.aborted ? context : null),
         bound.fetch,
         options.stateDir,
-        report,
+        (error) => {
+          if (isPermanentChunkConflict(error) && options.onUploadWarning)
+            options.onUploadWarning(true, error);
+          else report(error);
+        },
         async () => host.terminateSession(),
         async () => bound,
         sources,
@@ -390,7 +403,6 @@ export function createMeetingFlow(options: {
             }
           },
           onLevels: (levels) => options.onAudioLevels?.(levels),
-          ...(options.onAudioActivity ? { onActivity: options.onAudioActivity } : {}),
           ...(options.onSilence ? { onSilence: options.onSilence } : {}),
           onClear: (recordingId) => {
             if (
@@ -419,32 +431,36 @@ export function createMeetingFlow(options: {
         assertStartupCurrent();
         await validate(run);
         assertStartupCurrent();
-        let startupFailure: "helper_disconnected" | "audio_stalled" | undefined;
-        const handleCaptureFailure = async (
-          reason: NonNullable<typeof startupFailure>,
-          recordingId: string,
-        ) => {
-          await pause(run, { reason, recordingId });
+        let startupFailure: CaptureFailure | undefined;
+        const handleCaptureFailure = async (failure: CaptureFailure, recordingId: string) => {
+          await pause(run, { ...failure, recordingId });
           if (held(run))
             report(
               new Error(
-                reason === "helper_disconnected"
+                failure.reason === "helper_disconnected"
                   ? "Meeting capture helper disconnected"
                   : "Meeting capture stopped delivering audio",
               ),
             );
         };
-        const onCaptureFailure = (reason: NonNullable<typeof startupFailure>) => {
+        const onCaptureFailure = (failure: CaptureFailure) => {
           if (!run.unwatchCapture || !held(run)) return;
           if (!recording) {
-            if (reason === "helper_disconnected" || !startupFailure) startupFailure = reason;
+            if (failure.reason === "helper_disconnected" || !startupFailure)
+              startupFailure = failure;
             return;
           }
           const capture = run.recording.currentRecording();
-          if (capture) void handleCaptureFailure(reason, capture.clientRecordingId).catch(report);
+          if (capture) void handleCaptureFailure(failure, capture.clientRecordingId).catch(report);
         };
-        const onStalled = () => onCaptureFailure("audio_stalled");
-        const onDisconnected = () => onCaptureFailure("helper_disconnected");
+        const onStalled = (params?: { source?: unknown }) => {
+          const source = params?.source;
+          onCaptureFailure({
+            reason: "audio_stalled",
+            ...(source === "microphone" || source === "system" ? { source } : {}),
+          });
+        };
+        const onDisconnected = () => onCaptureFailure({ reason: "helper_disconnected" });
         if (typeof run.host.on === "function") {
           run.unwatchCapture = () => {
             // A partial host in a caller's fixture may expose only request/stop; never fail a cleanup on it.
@@ -486,13 +502,13 @@ export function createMeetingFlow(options: {
         run.poll = setInterval(() => {
           void validate(run).then(
             () => {
-              if (owner === run && run.identityFailures) {
+              if (run.poll && owner === run && run.identityFailures) {
                 run.identityFailures = 0;
                 log("identity: check recovered");
               }
             },
             (error) => {
-              if (owner !== run || run.abort.signal.aborted) return;
+              if (!run.poll || owner !== run || run.abort.signal.aborted) return;
               // The session answering with someone else, or a sign-out, ends this recording now.
               // A refused or failed check is retried: a call must not die on one bad request.
               if (
@@ -516,7 +532,7 @@ export function createMeetingFlow(options: {
               log(
                 `identity: check failed ${failures}/${IDENTITY_FAILURES_BEFORE_PAUSE}; keeping the recording`,
               );
-              if (failures < IDENTITY_FAILURES_BEFORE_PAUSE || !run.poll) return;
+              if (failures < IDENTITY_FAILURES_BEFORE_PAUSE) return;
               void pause(run).then(() => report(error), report);
             },
           );
@@ -528,7 +544,7 @@ export function createMeetingFlow(options: {
         if (remoteStop?.id === currentRecording?.clientRecordingId && remoteStop)
           options.onRemoteStop?.(remoteStop.id, remoteStop.reason);
       } catch (error) {
-        await cleanup(run, error instanceof MeetingOwnerChangedError);
+        await cleanup(run, confirmedOwnerChange(error));
         throw error;
       }
     } catch (error) {
@@ -542,22 +558,29 @@ export function createMeetingFlow(options: {
     const finishEpoch = epoch;
     stopWatchingCapture(run);
     if (run.poll) clearInterval(run.poll);
+    delete run.poll;
     run.audioLevels?.stop();
     if (!run.deleted) options.onState("stopping");
     try {
       // Stop local audio before network checks; uploads still validate the bound owner.
       const reason = await work();
-      if (!run.deleted && !reason) await validate(run);
+      if (!run.deleted && !reason) synchronousCheck(run);
       await cleanup(run, false);
       if (!disposed && finishEpoch === epoch)
         options.onState("ready", run.deleted ? "document_deleted" : reason);
     } catch (error) {
       if (finishEpoch !== epoch) throw error;
+      run.finishFailed = true;
       try {
-        await validate(run);
-        await run.host.stop();
+        if (isPermanentChunkConflict(error)) await cleanup(run, false);
+        else if (confirmedOwnerChange(error)) await cleanup(run, true);
+        else {
+          if (isMeetingSyncRetryable(error)) synchronousCheck(run);
+          else await validate(run);
+          await run.host.stop();
+        }
       } catch (validationError) {
-        if (validationError instanceof MeetingOwnerChangedError) await cleanup(run, true);
+        if (confirmedOwnerChange(validationError)) await cleanup(run, true);
         else await pause(run);
       }
       report(error);
@@ -658,17 +681,15 @@ export function createMeetingFlow(options: {
         run.recording.stopInterim();
         stopWatchingCapture(run);
         try {
-          await validate(run);
-          await stop();
-        } catch {
-          if (owner === run) {
-            try {
-              await validate(run);
-              await cleanup(run, false);
-            } catch (validationError) {
-              await cleanup(run, validationError instanceof MeetingOwnerChangedError);
-            }
+          if (run.finishing) await run.finishing;
+          else if (!run.finishFailed) {
+            await validate(run);
+            await stop();
           }
+        } catch (error) {
+          if (owner === run && confirmedOwnerChange(error)) await cleanup(run, true);
+        } finally {
+          if (owner === run) await cleanup(run, false);
         }
       }
       disposed = true;

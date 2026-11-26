@@ -102,6 +102,7 @@ NodeTest.test(
           version: 2,
           scheduledNotifications: autoDetect,
           detectedNotifications: autoDetect,
+          autoStartDetectedMeetings: false,
           silencedAppIds: [],
         };
         NodeAssert.deepEqual(migrateMeetingPreferences(original), expected);
@@ -130,6 +131,7 @@ NodeTest.test("legacy saves preserve independent toggles unless the master chang
     const next = {
       ...(await store.loadV2()),
       scheduledNotifications: false,
+      autoStartDetectedMeetings: true,
       silencedAppIds: ["us.zoom.xos"],
     };
     await store.saveV2(next);

@@ -1,7 +1,73 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import * as Channels from "../ipc/channels.ts";
 import { createMeetingPageRecording, isMeetingRecordingAppUrl } from "./MeetingPageRecording.ts";
 
 describe("note-page native recording", () => {
+  it("exposes recording commands and an independent New Note blocked subscription", async () => {
+    const exposeInMainWorld = vi.fn();
+    const invoke = vi.fn();
+    const on = vi.fn();
+    const removeListener = vi.fn();
+    vi.doMock("electron", () => ({
+      contextBridge: { exposeInMainWorld },
+      ipcRenderer: { invoke, on, removeListener },
+    }));
+    try {
+      await import("../meeting-recording-preload.ts");
+      expect(exposeInMainWorld).toHaveBeenCalledExactlyOnceWith(
+        "agentNativeMeetingRecording",
+        expect.any(Object),
+      );
+      const bridge = exposeInMainWorld.mock.calls[0]![1];
+      const listener = vi.fn();
+      const unsubscribe = bridge.onNewNoteBlocked(listener);
+      const receive = on.mock.calls[0]![1];
+      expect(on).toHaveBeenCalledExactlyOnceWith(
+        Channels.MEETING_NEW_NOTE_BLOCKED_CHANNEL,
+        receive,
+      );
+      const message = { title: "Already transcribing", description: "Finish the current meeting." };
+      receive({}, message);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(message);
+      unsubscribe();
+      expect(removeListener).toHaveBeenCalledExactlyOnceWith(
+        Channels.MEETING_NEW_NOTE_BLOCKED_CHANNEL,
+        receive,
+      );
+
+      bridge.start("qa-note", { replace: true });
+      bridge.startCalendar("qa-note");
+      bridge.resumeInactivity("qa-note", "latest");
+      bridge.dismissInactivity("qa-note", "latest");
+      expect(invoke.mock.calls).toEqual([
+        [Channels.MEETING_PAGE_RECORDING_CHANNEL, { command: "replace", noteId: "qa-note" }],
+        [Channels.MEETING_PAGE_RECORDING_CHANNEL, { command: "start-calendar", noteId: "qa-note" }],
+        [
+          Channels.MEETING_PAGE_RECORDING_CHANNEL,
+          { command: "inactivity-resume", noteId: "qa-note", outcomeId: "latest" },
+        ],
+        [
+          Channels.MEETING_PAGE_RECORDING_CHANNEL,
+          { command: "inactivity-dismiss", noteId: "qa-note", outcomeId: "latest" },
+        ],
+      ]);
+
+      const resumed = vi.fn();
+      const removeResumeListener = bridge.onSystemResume(resumed);
+      const receiveResume = on.mock.calls[1]![1];
+      expect(on).toHaveBeenLastCalledWith(Channels.MEETING_SYSTEM_RESUME_CHANNEL, receiveResume);
+      receiveResume({});
+      expect(resumed).toHaveBeenCalledExactlyOnceWith();
+      removeResumeListener();
+      expect(removeListener).toHaveBeenLastCalledWith(
+        Channels.MEETING_SYSTEM_RESUME_CHANNEL,
+        receiveResume,
+      );
+    } finally {
+      vi.doUnmock("electron");
+    }
+  });
+
   it("exposes the page bridge only beneath the catalog's meeting app path", () => {
     expect(isMeetingRecordingAppUrl("https://labs.agent-native.com/meeting-notes-2")).toBe(true);
     expect(
@@ -111,6 +177,62 @@ describe("note-page native recording", () => {
     await expect(
       f.request({ command: "stop", noteId: "qa-note" }, "owned-main-frame"),
     ).rejects.toThrow("This note is not recording");
+  });
+
+  it("exposes inactivity and accepts only the current outcome of the authorized note", async () => {
+    let outcome: { id: string; minutes: number } | undefined = { id: "latest", minutes: 15 };
+    const act = vi.fn(async () => {
+      outcome = undefined;
+    });
+    const request = createMeetingPageRecording({
+      authorize: (sender: string, noteId) => () => sender === "owner" && noteId === "qa-note",
+      start: vi.fn(),
+      startCalendar: vi.fn(),
+      replace: vi.fn(),
+      ownsCapture: async () => false,
+      finish: vi.fn(),
+      snapshot: () => ({ state: "ready", noteId: undefined }),
+      inactivityOutcome: async () => outcome,
+      actOnInactivityOutcome: act,
+    });
+    const noteId = "qa-note";
+    await expect(request({ command: "status", noteId }, "owner")).resolves.toEqual({
+      state: "ready",
+      active: false,
+      inactivity: outcome,
+    });
+    await expect(
+      request({ command: "inactivity-resume", noteId, outcomeId: "latest" }, "foreign"),
+    ).rejects.toThrow("session changed");
+    await request({ command: "inactivity-dismiss", noteId, outcomeId: "older" }, "owner");
+    expect(act).not.toHaveBeenCalled();
+    const resume = { command: "inactivity-resume", noteId, outcomeId: "latest" } as const;
+    await request(resume, "owner");
+    await request(resume, "owner");
+    expect(act).toHaveBeenCalledExactlyOnceWith("resume", noteId, "latest", expect.any(Function));
+  });
+  it("rejects inactivity status if the note page changes during identity validation", async () => {
+    let current = true;
+    const entered = Promise.withResolvers<void>();
+    const lookup = Promise.withResolvers<{ id: string; minutes: number }>();
+    const request = createMeetingPageRecording({
+      authorize: () => () => current,
+      start: vi.fn(),
+      startCalendar: vi.fn(),
+      replace: vi.fn(),
+      finish: vi.fn(),
+      ownsCapture: async () => false,
+      snapshot: () => ({ state: "ready", noteId: undefined }),
+      inactivityOutcome: () => {
+        entered.resolve();
+        return lookup.promise;
+      },
+    });
+    const status = request({ command: "status", noteId: "qa-note" }, "owner");
+    await entered.promise;
+    current = false;
+    lookup.resolve({ id: "latest", minutes: 15 });
+    await expect(status).rejects.toThrow("session changed");
   });
   it("retains native finish failure for an explicit retry", async () => {
     const f = fixture();

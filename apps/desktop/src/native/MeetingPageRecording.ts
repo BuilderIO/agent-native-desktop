@@ -30,8 +30,23 @@ export type MeetingNewNoteBlocked = {
 };
 
 export type MeetingPageRecordingRequest = {
-  command: "start" | "start-calendar" | "replace" | "stop" | "status";
+  command:
+    | "start"
+    | "start-calendar"
+    | "replace"
+    | "stop"
+    | "status"
+    | "inactivity-dismiss"
+    | "inactivity-resume";
   noteId: string;
+  outcomeId?: string;
+};
+
+type InactivityOutcome = { id: string; minutes: number };
+export type MeetingPageRecordingSnapshot = {
+  state: string;
+  active: boolean;
+  inactivity?: InactivityOutcome;
 };
 
 export function createMeetingPageRecording<Sender>(options: {
@@ -46,6 +61,13 @@ export function createMeetingPageRecording<Sender>(options: {
   finish(noteId: string, isCurrent: () => boolean): Promise<void>;
   ownsCapture(noteId: string): Promise<boolean>;
   snapshot(): { state: string; noteId: string | undefined };
+  inactivityOutcome?(noteId: string): Promise<InactivityOutcome | undefined>;
+  actOnInactivityOutcome?(
+    action: "dismiss" | "resume",
+    noteId: string,
+    outcomeId: string,
+    current: () => boolean,
+  ): Promise<void>;
 }) {
   let pending:
     | { command: MeetingPageRecordingRequest["command"]; noteId: string; work: Promise<void> }
@@ -57,10 +79,16 @@ export function createMeetingPageRecording<Sender>(options: {
       if (!current()) throw new Error("Meeting session changed");
     };
     check();
-    const snapshot = (owned = true) => {
+    const snapshot = async (owned = true): Promise<MeetingPageRecordingSnapshot> => {
+      const inactivity = await options.inactivityOutcome?.(request.noteId);
+      check();
       const value = options.snapshot();
       const state = owned && value.noteId === request.noteId ? value.state : "ready";
-      return { state, active: state === "recording" || state === "stopping" };
+      return {
+        state,
+        active: state === "recording" || state === "stopping",
+        ...(inactivity ? { inactivity: { id: inactivity.id, minutes: inactivity.minutes } } : {}),
+      };
     };
     const ownedSnapshot = async () => {
       const owned = await options.ownsCapture(request.noteId);
@@ -68,6 +96,19 @@ export function createMeetingPageRecording<Sender>(options: {
       return snapshot(owned);
     };
     if (request.command === "status") return ownedSnapshot();
+    if (request.command === "inactivity-dismiss" || request.command === "inactivity-resume") {
+      const outcome = await options.inactivityOutcome?.(request.noteId);
+      check();
+      if (outcome && outcome.id === request.outcomeId) {
+        await options.actOnInactivityOutcome?.(
+          request.command === "inactivity-dismiss" ? "dismiss" : "resume",
+          request.noteId,
+          outcome.id,
+          current,
+        );
+      }
+      return ownedSnapshot();
+    }
     if (pending) {
       if (
         request.command !== "replace" ||
@@ -90,7 +131,7 @@ export function createMeetingPageRecording<Sender>(options: {
     try {
       await work;
       check();
-      return snapshot();
+      return await snapshot();
     } finally {
       pending = undefined;
     }
