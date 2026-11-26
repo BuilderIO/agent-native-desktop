@@ -140,6 +140,40 @@ describe("native IPC", () => {
           const resume = { command: "inactivity-resume", noteId: "qa-note", outcomeId: outcome.id };
           await invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, resume);
           expect(meetingRecording).toHaveBeenLastCalledWith(resume, valid);
+          const prompt = { kind: "prompt", id: "capture-prompt", keepsAt: 30_000 } as const;
+          meetingRecording.mockResolvedValueOnce({
+            state: "recording",
+            active: true,
+            offRecord: prompt,
+          });
+          await expect(
+            invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, {
+              command: "off-record-request",
+              noteId: "qa-note",
+            }),
+          ).resolves.toEqual({ state: "recording", active: true, offRecord: prompt });
+          const pause = {
+            command: "off-record-respond",
+            noteId: "qa-note",
+            outcomeId: prompt.id,
+            offRecordAction: "pause",
+          };
+          const paused = { kind: "paused", id: prompt.id, dismissed: true } as const;
+          meetingRecording.mockResolvedValueOnce({
+            state: "paused",
+            active: false,
+            offRecord: paused,
+          });
+          await expect(
+            invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, pause),
+          ).resolves.toEqual({ state: "paused", active: false, offRecord: paused });
+          expect(meetingRecording).toHaveBeenLastCalledWith(pause, valid);
+          await expect(
+            invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, {
+              ...pause,
+              offRecordAction: "other",
+            }),
+          ).rejects.toThrow();
         },
         {
           meetingRecording,

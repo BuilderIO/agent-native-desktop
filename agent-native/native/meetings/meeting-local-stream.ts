@@ -1,13 +1,16 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { ChunkTrack } from "./meeting-chunk-store.ts";
+import {
+  captureDataBytes,
+  captureHeaderBytes as headerBytes,
+  type ChunkTrack,
+} from "./meeting-chunk-store.ts";
 import type {
   MeetingTranscriptEvent,
   MeetingTranscriptIdentity,
 } from "./meeting-widget-transcript.ts";
 
-const headerBytes = 44;
 /** 160 ms of 16 kHz PCM16, a whole number of the engine's 512-sample admission blocks. */
 const frameBytes = 5120;
 /** Under one second, so each Float32 send stays within the socket's 64,000-byte frame limit. */
@@ -23,26 +26,9 @@ const speechOptions = {
 const startCommand = JSON.stringify({ type: "start", options: speechOptions });
 const warmIdleMs = 120_000;
 
-/** The flushed PCM byte count a capture WAV header declares, or undefined for any other format. */
-export function captureDataBytes(header: Buffer): number | undefined {
-  if (
-    header.length < headerBytes ||
-    header.toString("ascii", 0, 4) !== "RIFF" ||
-    header.toString("ascii", 8, 16) !== "WAVEfmt " ||
-    header.readUInt32LE(16) !== 16 ||
-    header.readUInt16LE(20) !== 1 ||
-    header.readUInt16LE(22) !== 1 ||
-    header.readUInt32LE(24) !== 16000 ||
-    header.readUInt16LE(34) !== 16 ||
-    header.toString("ascii", 36, 40) !== "data"
-  )
-    return;
-  return header.readUInt32LE(40);
-}
-
 export type TailRead =
   | { kind: "audio"; seq: number; offset: number; pcm: Float32Array<ArrayBuffer> }
-  | { kind: "end"; seq: number };
+  | { kind: "end"; seq: number; next: number };
 
 /** Follows one track's growing capture chunks in order, one sample-aligned read at a time. */
 export class MeetingPcmTailer {
@@ -78,7 +64,7 @@ export class MeetingPcmTailer {
     const chunk = chunks.get(seq);
     const later = seqs.find((candidate) => candidate > seq);
     if (!this.file) {
-      if (!chunk) return later === undefined ? undefined : this.advance(seq, later);
+      if (!chunk) return later === undefined ? undefined : { kind: "end", seq, next: later };
       try {
         this.file = await NodeFSP.open(NodePath.join(this.directory, chunk.name), "r");
       } catch (error) {
@@ -106,7 +92,6 @@ export class MeetingPcmTailer {
       const { bytesRead } = await this.file.read(bytes, 0, length, headerBytes + this.offset);
       if (bytesRead !== length) return;
       const offset = this.offset;
-      this.offset += length;
       const pcm = new Float32Array(length / 2);
       for (let index = 0; index < pcm.length; index++)
         pcm[index] = bytes.readInt16LE(index * 2) / 32768;
@@ -114,13 +99,16 @@ export class MeetingPcmTailer {
     }
     if (!complete) return;
     await this.close();
-    return this.advance(seq, later ?? seq + 1);
+    return { kind: "end", seq, next: later ?? seq + 1 };
   }
 
-  private advance(seq: number, next: number): TailRead {
-    this.seq = next;
-    this.offset = 0;
-    return { kind: "end", seq };
+  consume(read: TailRead): void {
+    if (read.kind === "audio") {
+      this.offset = read.offset + read.pcm.length * 2;
+    } else {
+      this.seq = read.next;
+      this.offset = 0;
+    }
   }
 
   async close(): Promise<void> {
@@ -224,6 +212,7 @@ type TrackOptions = MeetingTranscriptIdentity & {
   track: ChunkTrack;
   startOffsetMs(seq: number): number;
   isCurrent(): boolean;
+  previewAllowed?(): boolean;
   emit(event: MeetingTranscriptEvent): void;
   /** Called at most once, when connecting or streaming fails; never after close(). */
   onEnd(error: Error, position: { seq: number; offset: number } | undefined): void;
@@ -341,14 +330,18 @@ export class MeetingLocalTrack {
     const socket = this.socket;
     if (this.closed || !socket) return;
     if (!this.options.isCurrent()) return this.close();
+    const allowed = () => !this.closed && (this.options.previewAllowed?.() ?? true);
+    if (!allowed()) return;
     try {
       for (
         let read = await this.tailer.read();
-        read && !this.closed;
+        read && allowed();
         read = await this.tailer.read()
       ) {
+        if (!this.options.isCurrent()) return this.close();
         if (read.kind === "end") {
           if (this.sentSeq === read.seq) socket.send(JSON.stringify({ type: "segment" }));
+          this.tailer.consume(read);
           this.sentSeq = undefined;
           continue;
         }
@@ -361,6 +354,7 @@ export class MeetingLocalTrack {
           this.options.startOffsetMs(read.seq) + (read.offset + read.pcm.length * 2) / 32,
         );
         socket.send(read.pcm);
+        this.tailer.consume(read);
       }
     } catch (error) {
       this.fail(error);

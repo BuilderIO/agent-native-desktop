@@ -218,10 +218,15 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
           "status",
           "inactivity-dismiss",
           "inactivity-resume",
+          "off-record-request",
+          "off-record-respond",
         ]),
         noteId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
         outcomeId: Schema.optionalKey(
           Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+        ),
+        offRecordAction: Schema.optionalKey(
+          Schema.Literals(["keep", "pause", "resume", "dismiss"]),
         ),
       }),
       result: Schema.Struct({
@@ -229,6 +234,20 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         active: Schema.Boolean,
         inactivity: Schema.optionalKey(
           Schema.Struct({ id: Schema.String, minutes: Schema.Number }),
+        ),
+        offRecord: Schema.optionalKey(
+          Schema.Union([
+            Schema.Struct({
+              kind: Schema.Literal("prompt"),
+              id: Schema.String,
+              keepsAt: Schema.Number,
+            }),
+            Schema.Struct({
+              kind: Schema.Literal("paused"),
+              id: Schema.String,
+              dismissed: Schema.optionalKey(Schema.Literal(true)),
+            }),
+          ]),
         ),
       }),
       handler: Effect.fn("desktop.ipc.native.meetingRecording")(function* (request, event) {

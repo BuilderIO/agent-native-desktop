@@ -4,18 +4,17 @@ import * as NodePath from "node:path";
 import { meetingAppEndpoint } from "./app-endpoint.ts";
 import { MeetingIdentityRefusedError, MeetingIdentityRevokedError } from "./identity.ts";
 import type { CaptureFetch } from "./meeting-chunk-recording.ts";
-import type { ChunkTrack } from "./meeting-chunk-store.ts";
 import {
   captureDataBytes,
-  MeetingLocalTrack,
-  type OpenLocalSpeech,
-} from "./meeting-local-stream.ts";
+  captureHeaderBytes as headerBytes,
+  type ChunkTrack,
+} from "./meeting-chunk-store.ts";
+import { MeetingLocalTrack, type OpenLocalSpeech } from "./meeting-local-stream.ts";
 import type {
   MeetingTranscriptEvent,
   MeetingTranscriptIdentity,
 } from "./meeting-widget-transcript.ts";
 
-const headerBytes = 44;
 const windowBytes = 3000 * 16 * 2;
 /** The recording's first window is shorter so its first words show sooner. */
 const firstWindowBytes = 1000 * 16 * 2;
@@ -27,6 +26,7 @@ type Options = MeetingTranscriptIdentity & {
   tracks: ChunkTrack[];
   startOffsetMs(seq: number): number;
   isCurrent(): boolean;
+  previewAllowed?(): boolean;
   fetch: CaptureFetch;
   emit(event: MeetingTranscriptEvent): void;
   report(error: unknown): void;
@@ -96,6 +96,7 @@ export class MeetingInterim {
       track,
       startOffsetMs: this.options.startOffsetMs,
       isCurrent: () => this.current() && !this.abort.signal.aborted,
+      previewAllowed: () => this.previewAllowed(),
       emit: (event) => {
         if (this.local.get(track) === local) this.localSpeaking.add(track);
         this.options.emit(event);
@@ -146,6 +147,10 @@ export class MeetingInterim {
     return !this.closed;
   }
 
+  private previewAllowed(): boolean {
+    return this.options.previewAllowed?.() ?? true;
+  }
+
   private handleError(error: unknown) {
     if (this.abort.signal.aborted || !this.current()) return;
     if (
@@ -157,7 +162,7 @@ export class MeetingInterim {
   }
 
   async poll(): Promise<void> {
-    if (!this.current() || this.abort.signal.aborted) return;
+    if (!this.current() || this.abort.signal.aborted || !this.previewAllowed()) return;
     await this.registration;
     if (!this.current() || this.abort.signal.aborted) return;
     // Cloud keeps a track covered while its on-device model is still loading.
@@ -181,7 +186,7 @@ export class MeetingInterim {
         })
         .sort((a, b) => a.seq - b.seq);
       for (const { name, seq } of files) {
-        if (!this.current() || this.abort.signal.aborted) return;
+        if (!this.current() || this.abort.signal.aborted || !this.previewAllowed()) return;
         const key = `${track}:${seq}`;
         const resume = this.resume.get(track);
         if (this.finalized.has(key) || (resume && seq < resume.seq)) continue;
@@ -199,7 +204,7 @@ export class MeetingInterim {
           throw error;
         }
         if (!audio || this.finalized.has(key)) continue;
-        if (!this.current() || this.abort.signal.aborted) return;
+        if (!this.current() || this.abort.signal.aborted || !this.previewAllowed()) return;
         const response = await this.options.fetch(
           meetingAppEndpoint(this.options.baseUrl, "/api/meeting-recording-interim").href,
           {

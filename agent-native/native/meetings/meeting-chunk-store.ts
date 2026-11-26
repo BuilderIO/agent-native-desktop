@@ -1,4 +1,5 @@
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
@@ -29,16 +30,37 @@ export interface ChunkManifest {
   interimRegistration?: "possible" | "discard";
   /** Absent in legacy journals or when the helper could not read its clock. */
   captureStartedAtUnixMs?: number;
+  offRecord?: Record<ChunkTrack, number>;
   chunks: StoredChunk[];
 }
+export const captureHeaderBytes = 44;
 const fullSamples = 960_000;
 const maxBytes = 4 * 1024 * 1024;
 const chunkName = /^(microphone|system)-(0|[1-9]\d*)-([1-9]\d*)\.wav$/;
 const partName = /^(microphone|system)-(0|[1-9]\d*)\.part$/;
+const tracks = ["microphone", "system"] as const;
+
+/** The flushed PCM byte count a capture WAV header declares, or undefined for any other format. */
+export function captureDataBytes(header: Buffer): number | undefined {
+  if (
+    header.length < captureHeaderBytes ||
+    header.toString("ascii", 0, 4) !== "RIFF" ||
+    header.toString("ascii", 8, 16) !== "WAVEfmt " ||
+    header.readUInt32LE(16) !== 16 ||
+    header.readUInt16LE(20) !== 1 ||
+    header.readUInt16LE(22) !== 1 ||
+    header.readUInt32LE(24) !== 16000 ||
+    header.readUInt16LE(34) !== 16 ||
+    header.toString("ascii", 36, 40) !== "data"
+  )
+    return;
+  return header.readUInt32LE(40);
+}
 
 export class MeetingChunkStore {
   readonly directory: string;
   readonly manifest: ChunkManifest;
+  private saving = Promise.resolve();
   constructor(directory: string, manifest: ChunkManifest) {
     this.directory = directory;
     this.manifest = manifest;
@@ -114,6 +136,7 @@ export class MeetingChunkStore {
       (record.captureStartedAtUnixMs !== undefined &&
         (!Number.isSafeInteger(record.captureStartedAtUnixMs) ||
           (record.captureStartedAtUnixMs as number) <= 0)) ||
+      (record.offRecord !== undefined && !validOffRecordBoundary(record.offRecord)) ||
       !Array.isArray(record.chunks)
     )
       throw new Error("Invalid meeting recording manifest");
@@ -141,14 +164,32 @@ export class MeetingChunkStore {
     return new MeetingChunkStore(directory, record as unknown as ChunkManifest);
   }
 
-  async save(): Promise<void> {
-    const temporary = NodePath.join(this.directory, `.manifest-${NodeCrypto.randomUUID()}.tmp`);
+  save(): Promise<void> {
+    return this.saveManifest(() => this.manifest);
+  }
+
+  private saveManifest(manifest: () => ChunkManifest, saved?: () => void): Promise<void> {
+    const work = this.saving
+      .catch(() => {})
+      .then(async () => {
+        await this.writeAtomic(
+          NodePath.join(this.directory, "manifest.json"),
+          JSON.stringify(manifest()),
+        );
+        saved?.();
+      });
+    this.saving = work;
+    return work;
+  }
+
+  private async writeAtomic(destination: string, contents: string | Buffer): Promise<void> {
+    const temporary = NodePath.join(this.directory, `.recording-${NodeCrypto.randomUUID()}.tmp`);
     try {
-      await NodeFSP.writeFile(temporary, JSON.stringify(this.manifest), {
+      await NodeFSP.writeFile(temporary, contents, {
         mode: 0o600,
         flag: "wx",
       });
-      await NodeFSP.rename(temporary, NodePath.join(this.directory, "manifest.json"));
+      await NodeFSP.rename(temporary, destination);
     } catch (error) {
       await NodeFSP.rm(temporary, { force: true });
       throw error;
@@ -159,6 +200,105 @@ export class MeetingChunkStore {
     return NodePath.join(this.directory, `${chunk.track}-${chunk.seq}-${chunk.samples}.wav`);
   }
 
+  async holdOffRecord(): Promise<void> {
+    if (this.manifest.offRecord) return this.save();
+    const boundary = { microphone: 0, system: 0 };
+    this.manifest.offRecord = boundary;
+    for (const chunk of this.manifest.chunks)
+      boundary[chunk.track] = Math.max(boundary[chunk.track], this.endSample(chunk));
+    try {
+      for (const name of NodeFS.readdirSync(this.directory)) {
+        const complete = chunkName.exec(name);
+        const match = complete ?? partName.exec(name);
+        if (!match) continue;
+        const track = match[1] as ChunkTrack;
+        const seq = Number(match[2]);
+        let samples = complete ? Number(complete[3]) : 0;
+        if (!complete) {
+          try {
+            const fd = NodeFS.openSync(NodePath.join(this.directory, name), "r");
+            try {
+              const header = Buffer.alloc(captureHeaderBytes);
+              const read = NodeFS.readSync(fd, header, 0, header.length, 0);
+              if (read === header.length) {
+                const declared = captureDataBytes(header) ?? 0;
+                const size = NodeFS.fstatSync(fd).size;
+                samples = Math.floor(Math.min(declared, Math.max(0, size - read)) / 2);
+              }
+            } finally {
+              NodeFS.closeSync(fd);
+            }
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          }
+        }
+        if (samples) boundary[track] = Math.max(boundary[track], this.endSample({ seq, samples }));
+      }
+    } finally {
+      await this.save();
+    }
+  }
+
+  async releaseOffRecord(): Promise<void> {
+    if (!this.manifest.offRecord) return;
+    await this.saveManifest(
+      () => {
+        const { offRecord: _, ...manifest } = this.manifest;
+        return manifest;
+      },
+      () => delete this.manifest.offRecord,
+    );
+  }
+
+  allows(chunk: StoredChunk): boolean {
+    const boundary = this.manifest.offRecord;
+    return !boundary || this.endSample(chunk) <= boundary[chunk.track];
+  }
+
+  private endSample(chunk: Pick<StoredChunk, "seq" | "samples">): number {
+    return this.startOffsetMs(chunk) * 16 + chunk.samples;
+  }
+
+  private keptSamples(track: ChunkTrack, seq: number, samples: number): number {
+    const boundary = this.manifest.offRecord;
+    return boundary
+      ? Math.max(0, Math.min(samples, boundary[track] - this.startOffsetMs({ seq }) * 16))
+      : samples;
+  }
+
+  private async discardOffRecordTail(names: string[]): Promise<string[]> {
+    if (this.manifest.chunks.some((chunk) => chunk.uploaded && !this.allows(chunk)))
+      throw new Error("Uploaded meeting audio crosses the off-record boundary");
+    const kept = new Set<string>();
+    for (const name of names) {
+      const match = chunkName.exec(name);
+      if (!match) continue;
+      const track = match[1] as ChunkTrack;
+      const seq = Number(match[2]);
+      const originalSamples = Number(match[3]);
+      const samples = this.keptSamples(track, seq, originalSamples);
+      if (samples === originalSamples) {
+        kept.add(name);
+        continue;
+      }
+      const file = NodePath.join(this.directory, name);
+      if (samples) {
+        const audio = await NodeFSP.readFile(file);
+        const { samples: verified, dataEnd } = wavDetails(audio);
+        if (verified !== originalSamples) throw new Error("Invalid meeting chunk duration");
+        const end = dataEnd - (originalSamples - samples) * 2;
+        audio.writeUInt32LE(end - 8, 4);
+        audio.writeUInt32LE(samples * 2, dataEnd - originalSamples * 2 - 4);
+        const clipped = `${track}-${seq}-${samples}.wav`;
+        await this.writeAtomic(NodePath.join(this.directory, clipped), audio.subarray(0, end));
+        kept.add(clipped);
+      }
+      await NodeFSP.unlink(file);
+    }
+    this.manifest.chunks = this.manifest.chunks.filter((chunk) => this.allows(chunk));
+    return [...kept];
+  }
+
   async discover(recoverParts = false): Promise<void> {
     let names = await NodeFSP.readdir(this.directory);
     if (recoverParts) {
@@ -166,6 +306,10 @@ export class MeetingChunkStore {
         const match = partName.exec(name);
         if (!match) continue;
         const file = NodePath.join(this.directory, name);
+        if (!this.keptSamples(match[1] as ChunkTrack, Number(match[2]), fullSamples)) {
+          await NodeFSP.unlink(file);
+          continue;
+        }
         if (!(await NodeFSP.lstat(file)).isFile())
           throw new Error("Invalid meeting chunk checkpoint");
         const bytes = await NodeFSP.readFile(file);
@@ -194,6 +338,7 @@ export class MeetingChunkStore {
         await NodeFSP.unlink(file);
       }
       names = await NodeFSP.readdir(this.directory);
+      if (this.manifest.offRecord) names = await this.discardOffRecordTail(names);
     }
     let changed = false;
     for (const name of names) {
@@ -210,6 +355,8 @@ export class MeetingChunkStore {
         samples > (seq === 0 ? (this.manifest.firstChunkDurationMs ?? 60000) * 16 : fullSamples)
       )
         throw new Error("Invalid meeting chunk name");
+      const chunk = { track, seq, samples, uploaded: false };
+      if (!this.allows(chunk)) continue;
       const existing = this.manifest.chunks.find(
         (chunk) => chunk.track === track && chunk.seq === seq,
       );
@@ -222,7 +369,8 @@ export class MeetingChunkStore {
       if (!stat.isFile() || stat.size > maxBytes) throw new Error("Invalid meeting chunk file");
       const data = await NodeFSP.readFile(NodePath.join(this.directory, name));
       if (wavDetails(data).samples !== samples) throw new Error("Invalid meeting chunk duration");
-      this.manifest.chunks.push({ track, seq, samples, uploaded: false });
+      if (!this.allows(chunk)) continue;
+      this.manifest.chunks.push(chunk);
       changed = true;
     }
     if (changed) await this.save();
@@ -247,7 +395,7 @@ export class MeetingChunkStore {
 
   counts(allowEmptyTracks = false): Record<ChunkTrack, number> {
     const counts = { microphone: 0, system: 0 };
-    for (const track of ["microphone", "system"] as const) {
+    for (const track of tracks) {
       const chunks = this.manifest.chunks
         .filter((chunk) => chunk.track === track)
         .sort((a, b) => a.seq - b.seq);
@@ -268,9 +416,21 @@ export class MeetingChunkStore {
         throw new Error(`Incomplete ${track} recording`);
       counts[track] = chunks.length;
     }
-    if (counts.microphone + counts.system === 0) throw new Error("No meeting audio recorded");
+    if (counts.microphone + counts.system === 0 && !this.manifest.offRecord)
+      throw new Error("No meeting audio recorded");
     return counts;
   }
+}
+
+function validOffRecordBoundary(value: unknown): boolean {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    tracks.every((track) => {
+      const samples = (value as Record<string, unknown>)[track];
+      return typeof samples === "number" && Number.isSafeInteger(samples) && samples >= 0;
+    })
+  );
 }
 
 function wavDetails(bytes: Buffer): { samples: number; dataEnd: number } {

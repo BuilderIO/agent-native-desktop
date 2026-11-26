@@ -12,6 +12,7 @@ import {
   type CaptureFetch,
   type CaptureRouter,
 } from "./meeting-chunk-recording.ts";
+import { MeetingChunkStore } from "./meeting-chunk-store.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 
 function wav(samples = 16000, marker = 100): Buffer {
@@ -87,6 +88,7 @@ async function startedRecording(statuses: number[], retryable = true) {
   await NodeFSP.writeFile(chunk, wav());
   return {
     recording,
+    root,
     reports,
     reported,
     logs,
@@ -271,6 +273,122 @@ NodeTest.test(
 );
 
 NodeTest.test(
+  "retries a failed send while holding and then discarding audio across an off-record boundary",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const timers = trackTimers(t);
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-off-record-"));
+    t.after(() => NodeFSP.rm(root, { recursive: true, force: true }));
+    const attempted: string[] = [];
+    const acknowledged: string[] = [];
+    const protectedAudio: string[] = [];
+    const finishes: unknown[] = [];
+    let crashed = false;
+    const recording = () =>
+      new MeetingChunkRecording(
+        {
+          async call(_app, _capability, method) {
+            if (method === "stop" && crashed) throw new Error("Helper disconnected");
+            return { status: "ok" };
+          },
+        },
+        () => context,
+        async (_url, init) => {
+          if (!(init.body instanceof FormData)) {
+            finishes.push(JSON.parse(String(init.body)));
+            return Response.json({ status: "completed" });
+          }
+          const track = init.body.get("track");
+          const seq = init.body.get("seq");
+          const file = init.body.get("file");
+          NodeAssert.ok(file instanceof File);
+          const data = Buffer.from(await file.arrayBuffer());
+          const samples = (data.length - 44) / 2;
+          NodeAssert.equal(data.readUInt32LE(40), samples * 2);
+          const key = `${track}:${seq}:${samples}`;
+          attempted.push(key);
+          if (attempted.length === 1) return Response.json({}, { status: 503 });
+          if (data.subarray(44).includes(99)) protectedAudio.push(key);
+          acknowledged.push(key);
+          return Response.json({});
+        },
+        root,
+        NodeAssert.fail,
+        async () => {
+          throw new Error("Host exited before finalization");
+        },
+      );
+    const live = recording();
+    try {
+      await live.start("qa-note");
+      const id = live.currentRecording()!.clientRecordingId;
+      const directory = NodePath.join(
+        root,
+        "capture-recordings",
+        NodeCrypto.createHash("sha256").update(context.app.id).digest("hex"),
+        id,
+      );
+      for (const track of ["microphone", "system"]) {
+        await NodeFSP.writeFile(NodePath.join(directory, `${track}-0-160000.wav`), wav(160000));
+        await NodeFSP.writeFile(NodePath.join(directory, `${track}-1.part`), wav(1600));
+      }
+      await live.holdOffRecord(id);
+      for (const track of ["microphone", "system"]) {
+        const crossing = wav(3200);
+        crossing.fill(99, 44 + 1600 * 2);
+        await NodeFSP.writeFile(NodePath.join(directory, `${track}-1.part`), crossing);
+        await NodeFSP.rename(
+          NodePath.join(directory, `${track}-1.part`),
+          NodePath.join(directory, `${track}-1-3200.wav`),
+        );
+        await NodeFSP.writeFile(NodePath.join(directory, `${track}-2.part`), Buffer.from([99]));
+      }
+      await timers.advance(0, 250);
+      await timers.advance(250, 1000);
+      NodeAssert.deepEqual(attempted, [
+        "microphone:0:160000",
+        "microphone:0:160000",
+        "system:0:160000",
+      ]);
+      await timers.advance(1000, 1000);
+      NodeAssert.equal(attempted.length, 3);
+      NodeAssert.deepEqual(
+        (await MeetingChunkStore.load(directory)).manifest.chunks.map(({ seq }) => seq),
+        [0, 0],
+      );
+      crashed = true;
+      await NodeAssert.rejects(
+        live.stop("off_record_requested"),
+        /Host exited before finalization/,
+      );
+      NodeAssert.ok((await NodeFSP.readdir(directory)).includes("system-2.part"));
+      const recovered = recording();
+      NodeAssert.equal(await recovered.recover(), "off_record_requested");
+      NodeAssert.deepEqual(acknowledged, [
+        "microphone:0:160000",
+        "system:0:160000",
+        "microphone:1:1600",
+        "system:1:1600",
+      ]);
+      NodeAssert.deepEqual(protectedAudio, []);
+      NodeAssert.deepEqual(finishes, [
+        {
+          documentId: "qa-note",
+          clientRecordingId: id,
+          chunkCounts: { microphone: 2, system: 2 },
+          reason: "off_record_requested",
+        },
+      ]);
+      await recovered.recover();
+      NodeAssert.equal(attempted.length, 5);
+      NodeAssert.equal(finishes.length, 1);
+    } finally {
+      if (!crashed) await live.stop().catch(() => {});
+    }
+  },
+);
+
+NodeTest.test(
   "a failed in-flight upload does not restart its retry cycle during stop",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -371,6 +489,8 @@ NodeTest.test(
     await run.append(0, 160000);
     t.mock.timers.tick(0);
     await committed.promise;
+    await run.recording.holdOffRecord(run.id);
+    await run.append(2, 16000);
     const retry = timers.next(250);
     timeout.abort(new DOMException("Response was lost", "TimeoutError"));
     await retry;
@@ -390,6 +510,9 @@ NodeTest.test(
       NodeFSP.stat(NodePath.join(run.directory, "microphone-0-160000.wav")),
       /ENOENT/,
     );
+    await timers.advance(1000, 1000);
+    NodeAssert.equal(requests.length, 2);
+    await run.recording.releaseOffRecord(run.id);
 
     await run.append(1, 16000);
     await run.append(2, 16000);
@@ -408,6 +531,106 @@ NodeTest.test(
     NodeAssert.equal(requests.length, 3, "manual finish and recovery kept the rejected audio");
     await NodeFSP.stat(NodePath.join(run.directory, "microphone-1-16000.wav"));
     await NodeFSP.stat(NodePath.join(run.directory, "microphone-2-16000.wav"));
+  },
+);
+
+NodeTest.test(
+  "Keep releases a durable audio hold and submits the retained chunk once",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const timers = trackTimers(t);
+    const run = await startedRecording([200]);
+    try {
+      const id = run.recording.currentRecording()!.clientRecordingId;
+      const partial = run.chunk.replace("-16000.wav", ".part");
+      await NodeFSP.rename(run.chunk, partial);
+      await NodeFSP.writeFile(partial, wav(8000));
+      await run.recording.holdOffRecord(id);
+      await NodeFSP.writeFile(partial, wav(16000));
+      await NodeFSP.rename(partial, run.chunk);
+      await timers.advance(0, 1000);
+      NodeAssert.equal(run.attempts(), 0);
+      await run.recording.releaseOffRecord(id);
+      const manifest = await NodeFSP.readFile(
+        NodePath.join(NodePath.dirname(run.chunk), "manifest.json"),
+        "utf8",
+      );
+      NodeAssert.equal(JSON.parse(manifest).offRecord, undefined);
+      await timers.advance(1000, 1000);
+      NodeAssert.equal(run.attempts(), 1);
+      await run.recording.stop();
+      NodeAssert.equal(run.attempts(), 1);
+    } finally {
+      await run.stop();
+    }
+  },
+);
+
+NodeTest.test("recovery reads the held boundary after the capture lease ends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await startedRecording([200]);
+  const id = run.recording.currentRecording()!.clientRecordingId;
+  const lease = Promise.withResolvers<void>();
+  const waiting = Promise.withResolvers<void>();
+  t.mock.method(MeetingChunkStore, "waitForLease", () => {
+    waiting.resolve();
+    return lease.promise;
+  });
+  const samples: number[] = [];
+  const recovering = new MeetingChunkRecording(
+    { call: async () => ({ status: "ok" }) } as unknown as CaptureRouter,
+    () => context,
+    async (_url, init) => {
+      if (!(init.body instanceof FormData)) return Response.json({ status: "completed" });
+      const audio = init.body.get("file");
+      NodeAssert.ok(audio instanceof File);
+      samples.push((audio.size - 44) / 2);
+      return Response.json({});
+    },
+    run.root,
+    NodeAssert.fail,
+    async () => {},
+  );
+  const recovery = recovering.recover();
+  try {
+    await waiting.promise;
+    const partial = run.chunk.replace("-16000.wav", ".part");
+    await NodeFSP.rename(run.chunk, partial);
+    await NodeFSP.writeFile(partial, wav(8000));
+    await run.recording.holdOffRecord(id);
+    await NodeFSP.writeFile(partial, wav(16000));
+    await NodeFSP.rename(partial, run.chunk);
+    lease.resolve();
+    const outcome = await recovery;
+    NodeAssert.deepEqual(samples, [8000]);
+    NodeAssert.equal(outcome, "off_record_requested");
+  } finally {
+    lease.resolve();
+    await recovery.catch(() => {});
+    await recovering.suspend();
+    await run.stop().catch(() => {});
+    await NodeFSP.rm(run.root, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test(
+  "an unreadable pause checkpoint keeps subsequent audio out of the upload",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const run = await startedRecording([200]);
+    try {
+      const id = run.recording.currentRecording()!.clientRecordingId;
+      const partial = run.chunk.replace("-16000.wav", ".part");
+      await NodeFSP.unlink(run.chunk);
+      await NodeFSP.mkdir(partial);
+      await NodeAssert.rejects(async () => run.recording.holdOffRecord(id), { code: "EISDIR" });
+      await NodeFSP.rmdir(partial);
+      await NodeFSP.writeFile(run.chunk, wav());
+      NodeAssert.equal(await run.recording.stop("off_record_requested"), "off_record_requested");
+      NodeAssert.equal(run.attempts(), 0);
+    } finally {
+      await run.stop();
+    }
   },
 );
 
