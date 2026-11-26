@@ -564,6 +564,25 @@ function RecordingPill(props: Props & { prefix: string }) {
     return h(
       "section",
       { className: "recording-panel bubble-panel", "aria-label": "Live transcript" },
+      props.links.some(([id]) => id === "enable-speaker-tags")
+        ? h(
+            "aside",
+            { className: "speaker-tags-permission" },
+            h("strong", null, "Required permissions"),
+            h(
+              "p",
+              null,
+              "Meeting Notes needs accessibility permission to identify speakers by name.",
+            ),
+            ...props.links.map((action) =>
+              h(
+                ActionLink,
+                { key: action[0], action, prefix: props.prefix, className: action[0] },
+                action[0] === "dismiss-speaker-tags" ? h(IconX, { size: 16 }) : undefined,
+              ),
+            ),
+          )
+        : null,
       h(TranscriptBubbles, { note: props.liveNote }),
     );
   return h(

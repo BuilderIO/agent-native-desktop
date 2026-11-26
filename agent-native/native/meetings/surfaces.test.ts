@@ -204,6 +204,8 @@ function fixture(
       : {}),
     actions: {
       newNote: () => calls.push("new"),
+      enableSpeakerTags: () => calls.push("enable-speaker-tags"),
+      dismissSpeakerTags: () => calls.push("dismiss-speaker-tags"),
       startRecording: () => {
         calls.push("start");
       },
@@ -1656,6 +1658,7 @@ NodeTest.test(
     };
     await f.surfaces.update(state);
     await f.hover(state);
+    await f.surfaces.update(state);
     const panel = f.windows[1]!;
     let viewport = { scrollTop: 10, scrollHeight: 800, clientHeight: 300 };
     panel.webContents.executeJavaScript = async (script) =>
@@ -4102,6 +4105,41 @@ NodeTest.test(
       notice.navigate(previous);
       notice.navigate(notice.action("policy-accept"));
       NodeAssert.equal(await override, true);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "the live transcript offers and retires the speaker tags permission prompt",
+  async () => {
+    const f = fixture();
+    const state = { upcoming: [], recording: true, speakerTagsPermissionNeeded: true };
+    try {
+      await f.surfaces.update(state);
+      await f.hover(state);
+      const panel = f.windows[1]!;
+      const markup = () => decodeURIComponent(panel.loads.at(-1)!);
+      NodeAssert.match(markup(), /Required permissions/);
+      NodeAssert.match(
+        markup(),
+        /Meeting Notes needs accessibility permission to identify speakers by name\./,
+      );
+      NodeAssert.match(markup(), /aria-label="Dismiss speaker tags permission banner"/);
+      const enable = panel.action("enable-speaker-tags");
+      panel.morphAccepts = true;
+      const patches = morphScripts(panel).length;
+      await f.surfaces.update(state);
+      NodeAssert.equal(morphScripts(panel).length, patches);
+      panel.navigate(enable);
+      panel.navigate(panel.action("dismiss-speaker-tags"));
+      NodeAssert.deepEqual(f.calls, ["enable-speaker-tags", "dismiss-speaker-tags"]);
+      panel.morphAccepts = false;
+      await f.surfaces.update({ ...state, speakerTagsPermissionNeeded: false });
+      NodeAssert.doesNotMatch(markup(), /Required permissions/);
+      panel.navigate(enable);
+      NodeAssert.equal(f.calls.length, 2);
     } finally {
       f.surfaces.dispose();
     }

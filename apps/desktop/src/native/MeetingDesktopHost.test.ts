@@ -145,6 +145,8 @@ function fixture(
   let key = "note-a";
   let scope = {};
   let microphone: "granted" | "denied" = "granted";
+  let accessibility: "granted" | "denied" = "granted";
+  const requestAccessibility = vi.fn();
   const stop = vi.fn();
   let observed: ((value: SettingsWindow) => void) | undefined;
   const open = vi.fn(async () => {});
@@ -156,7 +158,7 @@ function fixture(
   const permissions = vi.fn(
     async (): Promise<
       import("@agent-native/native/meeting-desktop-electron").PermissionStatuses
-    > => ({ microphone, "system-audio": "denied", accessibility: "granted", calendar: "unknown" }),
+    > => ({ microphone, "system-audio": "denied", accessibility, calendar: "unknown" }),
   );
   const host = createMeetingDesktopHost({
     electron: {
@@ -171,7 +173,8 @@ function fixture(
     platform: "darwin",
     backgroundProof,
     owner: () => ({ contents: contents as unknown as Electron.WebContents, key, scope }),
-    capturePermissions: () => ({ microphone, "system-audio": "denied", accessibility: "granted" }),
+    capturePermissions: () => ({ microphone, "system-audio": "denied", accessibility }),
+    requestAccessibility,
     permissions,
     ...(setup ? { setup } : {}),
     ...(settings ? { settings } : {}),
@@ -210,6 +213,10 @@ function fixture(
     },
     switchNote: () => {
       key = "note-b";
+    },
+    requestAccessibility,
+    accessibility: (value: "granted" | "denied") => {
+      accessibility = value;
     },
     denyMicrophone: () => {
       microphone = "denied";
@@ -574,6 +581,76 @@ it("keeps the surfaces and the recording when a permission flaps mid-call", asyn
     expect(f.revoked).not.toHaveBeenCalled();
     expect(f.windows.some((window) => window.destroyed)).toBe(false);
     expect(f.permissionsChanged).toHaveBeenCalled();
+  } finally {
+    f.host.dispose();
+  }
+});
+
+it("opens Speaker tags setup only on demand and reflects an optional grant in place", async () => {
+  vi.useFakeTimers();
+  const f = fixture(undefined, true, {
+    read: async () => ({
+      version: 1,
+      autoDetect: true,
+      notificationLeadSeconds: 60,
+      systemAudio: true,
+      transcriptionLanguage: "en",
+      calendarIds: null,
+    }),
+    update: async (settings) => settings,
+    openCalendars() {},
+  });
+  try {
+    f.accessibility("denied");
+    await f.host.showSettings();
+    const settings = f.windows[0]!;
+    expect(settings.html).toContain("Speaker tags");
+    expect(settings.html).toContain("Identify who is speaking in your calls");
+    expect(f.requestAccessibility).not.toHaveBeenCalled();
+    f.action(settings, "/speaker-tags");
+    expect(f.requestAccessibility).toHaveBeenCalledOnce();
+    expect(f.open).toHaveBeenCalledWith("accessibility", expect.any(Function));
+    f.accessibility("granted");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(settings.html).toContain("Enabled");
+    expect(settings.html).not.toContain("/speaker-tags");
+    expect(f.revoked).not.toHaveBeenCalled();
+    expect(f.permissionsChanged).toHaveBeenCalledOnce();
+  } finally {
+    f.host.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps audio permission setup open when Accessibility is granted", async () => {
+  using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+  vi.useFakeTimers();
+  const f = fixture();
+  try {
+    f.accessibility("denied");
+    await f.host.showPermissions();
+    f.action(f.windows[0]!, "/open/system-audio");
+    await Promise.resolve();
+    expect(f.open).toHaveBeenCalledWith("system-audio", expect.any(Function));
+    f.accessibility("granted");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(f.stop).not.toHaveBeenCalled();
+    expect(f.permissionsChanged).toHaveBeenCalledOnce();
+  } finally {
+    f.host.dispose();
+  }
+});
+
+it("rebinds a new note when the optional Accessibility grant changed", async () => {
+  const f = fixture();
+  try {
+    f.accessibility("denied");
+    await f.host.showPermissions();
+    f.accessibility("granted");
+    f.switchNote();
+    f.host.refreshOwner();
+    expect(f.revoked).not.toHaveBeenCalled();
+    expect(f.windows[0]?.destroyed).toBe(true);
   } finally {
     f.host.dispose();
   }

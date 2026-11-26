@@ -129,6 +129,8 @@ export type DesktopMeetingOptions = Omit<
   openNote(id: string, options?: { reveal?: boolean }): void;
   openNotes(): void;
   openSettings(): void;
+  speakerTagsPermissionNeeded?(): boolean;
+  setupSpeakerTags?(): void | Promise<void>;
   openNotificationSettings?(): void;
   /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
   openQuickChat?(): void;
@@ -282,6 +284,45 @@ function callMatchesJoin(event: Record<string, unknown>, joinUrl: string | undef
     detected.pathname.replace(/\/+$/, "") === target.pathname.replace(/\/+$/, "")
   );
 }
+function speakerTarget(
+  event: Record<string, unknown> | undefined,
+  hasUnmatchedJoinLink: boolean,
+): import("./router.ts").SpeakerTarget | undefined {
+  if (!event) return;
+  const { speakerPid: pid, speakerWindowId: windowId, platform, source } = event;
+  if (
+    typeof pid !== "number" ||
+    !Number.isSafeInteger(pid) ||
+    pid <= 0 ||
+    typeof windowId !== "string" ||
+    !/^\d{1,20}$/.test(windowId)
+  )
+    return;
+  if (source === "native" && !hasUnmatchedJoinLink) {
+    const bundleId = typeof event.bundleId === "string" ? event.bundleId.toLowerCase() : "";
+    if (
+      (platform === "zoom" && bundleId === "us.zoom.xos") ||
+      (platform === "teams" && bundleId === "com.microsoft.teams2")
+    )
+      return { platform, bundleId, pid, windowId };
+  }
+  if (source !== "browser" || platform !== "meet") return;
+  const bundleId =
+    typeof event.browserBundleId === "string" ? event.browserBundleId.toLowerCase() : "";
+  if (
+    !/^com\.google\.chrome(?:\.beta)?(?:\.app\.kjgfgldnnfoeklkmfkjfagphfepbbdan)?$/.test(bundleId)
+  )
+    return;
+  const joinUrl = joinLink(event.joinUrl);
+  const documentId = event.speakerDocumentId;
+  if (
+    joinUrl &&
+    joinPlatform(joinUrl) === "meet" &&
+    typeof documentId === "string" &&
+    /^\d{1,20}$/.test(documentId)
+  )
+    return { platform, bundleId, joinUrl, pid, windowId, documentId };
+}
 function joinAppName(value: unknown): string | undefined {
   const platform = joinPlatform(value);
   if (platform) return platform === "meet" ? "Meet" : callAppNames[platform];
@@ -380,6 +421,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     callNoticeTimer = undefined;
   };
   let recording = false;
+  let recordingSystemAudio = true;
   let pendingFinish = false;
   let finishRetryTimer: ReturnType<typeof setTimeout> | undefined;
   const clearFinishRetry = () => {
@@ -388,6 +430,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const activeCalls = new Map<string, DetectionNotice>();
   let recordingCall: string | null | undefined;
+  const dismissedSpeakerTags = new Set<string>();
   let recordingJoinUrl: string | undefined;
   let recordingEventId: string | undefined;
   let startingNote: string | undefined;
@@ -651,6 +694,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         starting: capturePhase === "starting",
         stopping: capturePhase === "stopping" && !pendingFinish,
         pendingFinish,
+        ...(recording &&
+        recordingNote &&
+        !offRecord &&
+        !transcriptionWarning &&
+        recordingSystemAudio &&
+        options.speakerTagsPermissionNeeded?.() &&
+        !dismissedSpeakerTags.has(recordingNote) &&
+        !notificationPreferences.speakerTagsDismissedNotes?.includes(recordingNote)
+          ? { speakerTagsPermissionNeeded: true }
+          : {}),
         ...(liveNote ? { liveNote: widgetTranscript?.note(liveNote) ?? liveNote } : {}),
         ...(transcriptionWarning ? { transcriptionWarning } : {}),
         ...(inactivityWarning ? { inactivityWarning } : {}),
@@ -672,6 +725,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     clearCallEnd();
     clearFinishRetry();
     activeCalls.clear();
+    dismissedSpeakerTags.clear();
     recordingCall = undefined;
     recordingJoinUrl = undefined;
     recordingEventId = undefined;
@@ -1095,7 +1149,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     ...(options.log === undefined ? {} : { log: options.log }),
     ...options,
     ...(localSpeech ? { openLocalSpeech: localSpeech.open } : {}),
-    captureSources: () => ({ systemAudio: preferences.systemAudio }),
+    captureSources: () => {
+      const { systemAudio } = preferences;
+      if (captureStarting) recordingSystemAudio = systemAudio;
+      return { systemAudio };
+    },
+    speakerTarget: () =>
+      speakerTarget(
+        recordingCall ? activeCalls.get(recordingCall)?.event : undefined,
+        !!recordingJoinUrl && captureOffer?.event.source !== "native",
+      ),
     transcriptionLanguage: () => preferences.transcriptionLanguage,
     onTranscript(event) {
       if (!flowOwner || !current(flowOwner) || !recording || !widgetTranscript?.update(event))
@@ -1987,6 +2050,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     begin: (isCallCurrent: () => boolean) => Promise<void>,
   ) => {
     const { meeting, notice, note, reveal, call } = target;
+    recordingSystemAudio = preferences.systemAudio;
     recordingEpoch++;
     const version = recordingEpoch;
     clearSleepStop();
@@ -2355,6 +2419,32 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             [...activeCalls.values()].some(({ event }) => callMatchesJoin(event, joinUrl)),
           actions: {
             newNote: safe(() => newNote(run)),
+            enableSpeakerTags: safe(async () => {
+              if (recording && recordingId && options.speakerTagsPermissionNeeded?.())
+                await options.setupSpeakerTags?.();
+            }),
+            dismissSpeakerTags: safe(async () => {
+              const note = recordingNote;
+              if (!recording || !note) return;
+              dismissedSpeakerTags.add(note);
+              void draw();
+              await settingsTransaction(async () => {
+                const validate = async () => {
+                  await authorizePreferences(run);
+                };
+                await validate();
+                const notes = notificationPreferences.speakerTagsDismissedNotes ?? [];
+                if (notes.includes(note)) return;
+                const next = {
+                  ...notificationPreferences,
+                  speakerTagsDismissedNotes: [...notes, note].slice(-256),
+                };
+                await preferenceStore?.saveV2?.(next, validate);
+                await validate();
+                notificationPreferences = next;
+                dismissedSpeakerTags.delete(note);
+              });
+            }),
             startFreshRecording: safe(() => startRecording(run, "fresh")),
             openRecordingNotice: (offer) => startRecording(run, "open", offer).catch(report),
             startRecording: (offer, automatic) =>
@@ -3072,6 +3162,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       await draw();
     },
     refreshLiveNote,
+    refreshSpeakerTags: draw,
     inactivityOutcome,
     actOnInactivityOutcome(
       action: "dismiss" | "resume",

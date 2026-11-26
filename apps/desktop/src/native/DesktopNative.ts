@@ -1384,6 +1384,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
     openSettings: () => void meetingHost?.showSettings().catch(report),
+    speakerTagsPermissionNeeded: () =>
+      environment.platform === "darwin" && captureStatuses().accessibility === "denied",
+    setupSpeakerTags: () => meetingHost?.setupSpeakerTags(),
     openNotificationSettings: () =>
       openApp("meeting-notes", new URL("/settings/notifications", meetingOrigin)),
     onError: report,
@@ -1507,10 +1510,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // recording stay. Nothing to reprogram yet beyond marking the surfaces current.
     onPermissionsChanged: () => {
       meetingHost?.refreshOwner?.();
-      logMeeting("permissions changed during a recording; keeping the surfaces and the recording");
+      void meeting?.refreshSpeakerTags();
+      if (meetingCapturing)
+        logMeeting(
+          "permissions changed during a recording; keeping the surfaces and the recording",
+        );
     },
     permissions: async () => captureStatuses(),
     captureSources: () => meeting?.captureSources(),
+    requestAccessibility,
     async openPermissionSettings(kind, isCurrent) {
       if (!isCurrent()) return;
       if (fixture) {
@@ -1555,6 +1563,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     onError: report,
   });
+  function requestAccessibility() {
+    if (fixture) {
+      void fixture.request("accessibility");
+      return;
+    }
+    Electron.systemPreferences.isTrustedAccessibilityClient(true);
+  }
   const captureAccess = createMeetingCaptureAccess({
     statuses: captureStatuses,
     askMicrophone: () =>
@@ -1571,13 +1586,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         thumbnailSize: { width: 0, height: 0 },
       });
     },
-    requestAccessibility: () => {
-      if (fixture) {
-        void fixture.request("accessibility");
-        return;
-      }
-      Electron.systemPreferences.isTrustedAccessibilityClient(true);
-    },
+    requestAccessibility,
     showGuide: async () => {
       await meetingHost?.showPermissions();
     },

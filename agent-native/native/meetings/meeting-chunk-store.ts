@@ -15,6 +15,9 @@ export interface StoredChunk {
   samples: number;
   uploaded: boolean;
 }
+type SpeakerObservation = { startOffsetMs: number; endOffsetMs: number; participantName: string };
+const maxSpeakerBytes = 48 * 1024;
+const speakerSidecarName = /^system-(\d+)\.speakers\.jsonl$/;
 export interface ChunkManifest {
   version: 1;
   id: string;
@@ -209,6 +212,67 @@ export class MeetingChunkStore {
     return NodePath.join(this.directory, `${chunk.track}-${chunk.seq}-${chunk.samples}.wav`);
   }
 
+  private speakerFile(seq: number): string {
+    return NodePath.join(this.directory, `system-${seq}.speakers.jsonl`);
+  }
+
+  async speakerObservations(chunk: StoredChunk): Promise<SpeakerObservation[]> {
+    if (chunk.track !== "system" || !this.allows(chunk)) return [];
+    const start = this.startOffsetMs(chunk);
+    const end = start + Math.floor(chunk.samples / 16);
+    const observations: SpeakerObservation[] = [];
+    try {
+      const file = await NodeFSP.open(
+        this.speakerFile(chunk.seq),
+        NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK,
+      );
+      const buffer = Buffer.alloc(maxSpeakerBytes + 1);
+      let bytesRead: number;
+      try {
+        if (!(await file.stat()).isFile()) return [];
+        ({ bytesRead } = await file.read(buffer));
+      } finally {
+        await file.close();
+      }
+      if (bytesRead > maxSpeakerBytes) return [];
+      for (const line of buffer.toString("utf8", 0, bytesRead).split("\n").slice(0, -1)) {
+        let entry: unknown;
+        try {
+          entry = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!entry || typeof entry !== "object") continue;
+        const { startOffsetMs, endOffsetMs, participantName } =
+          entry as Partial<SpeakerObservation>;
+        if (
+          typeof startOffsetMs !== "number" ||
+          typeof endOffsetMs !== "number" ||
+          !Number.isSafeInteger(startOffsetMs) ||
+          !Number.isSafeInteger(endOffsetMs) ||
+          startOffsetMs < start ||
+          endOffsetMs <= startOffsetMs ||
+          endOffsetMs - startOffsetMs > 750 ||
+          startOffsetMs >= end ||
+          typeof participantName !== "string" ||
+          !participantName.trim() ||
+          /\p{Cc}/u.test(participantName) ||
+          Buffer.byteLength(participantName) > 160
+        )
+          continue;
+        observations.push({
+          startOffsetMs,
+          endOffsetMs: Math.min(endOffsetMs, end),
+          participantName: participantName.trim(),
+        });
+        if (observations.length > 150) return [];
+      }
+      return observations;
+    } catch {
+      return [];
+    }
+  }
+
   async holdOffRecord(): Promise<void> {
     if (this.manifest.offRecord) return this.save();
     const boundary = { microphone: 0, system: 0 };
@@ -305,6 +369,11 @@ export class MeetingChunkStore {
         kept.add(clipped);
       }
       await NodeFSP.unlink(file);
+    }
+    for (const name of names) {
+      const sidecar = speakerSidecarName.exec(name);
+      if (sidecar && !this.keptSamples("system", Number(sidecar[1]), fullSamples))
+        await NodeFSP.unlink(NodePath.join(this.directory, name)).catch(() => {});
     }
     this.manifest.chunks = this.manifest.chunks.filter((chunk) => this.allows(chunk));
     return [...kept];

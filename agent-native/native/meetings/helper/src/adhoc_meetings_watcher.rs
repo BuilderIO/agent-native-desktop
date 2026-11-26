@@ -656,6 +656,7 @@ impl DetectionEpisode {
 struct BrowserMeeting {
     platform: &'static str,
     url: url::Url,
+    speaker_window: Option<(usize, usize)>,
 }
 
 #[cfg(not(feature = "tauri-host"))]
@@ -687,7 +688,11 @@ impl BrowserMeeting {
             return None;
         }
         url.set_fragment(None);
-        Some(Self { platform, url })
+        Some(Self {
+            platform,
+            url,
+            speaker_window: None,
+        })
     }
 
     fn same_call(&self, other: &Self) -> bool {
@@ -710,7 +715,7 @@ impl BrowserEpisode {
         now: Instant,
         mic: Option<bool>,
         read_meeting: impl FnOnce() -> Option<BrowserMeeting>,
-        bundle: &str,
+        process: BrowserProcessKey,
         events: &mut Vec<serde_json::Value>,
     ) {
         if self.call.expire(now) {
@@ -730,7 +735,7 @@ impl BrowserEpisode {
                 *self = Self::default();
             } else if interrupted && meeting.is_some() && !same_call {
                 if let Some(id) = self.call.id {
-                    events.push(self.event("ended", id, bundle));
+                    events.push(self.event("ended", id, process));
                 }
                 *self = Self::default();
             }
@@ -740,13 +745,13 @@ impl BrowserEpisode {
             }
         }
         if let Some((kind, id)) = self.call.observe(now, mic, false) {
-            events.push(self.event(kind, id, bundle));
+            events.push(self.event(kind, id, process));
         } else if let Some(id) = self.call.id.filter(|_| promoted) {
-            events.push(self.event("updated", id, bundle));
+            events.push(self.event("updated", id, process));
         }
     }
 
-    fn event(&self, kind: &str, id: u64, bundle: &str) -> serde_json::Value {
+    fn event(&self, kind: &str, id: u64, (pid, bundle): BrowserProcessKey) -> serde_json::Value {
         let mut event = detection_event(
             "unknown",
             DetectionEvidence::BrowserProcessOnly,
@@ -755,10 +760,20 @@ impl BrowserEpisode {
         if let Some(meeting) = &self.meeting {
             event["platform"] = serde_json::json!(meeting.platform);
             event["joinUrl"] = serde_json::json!(meeting.url.as_str());
+            if let Some((window, document)) = meeting.speaker_window {
+                set_speaker_window(&mut event, pid, window);
+                event["speakerDocumentId"] = serde_json::json!(document.to_string());
+            }
         }
         set_episode(&mut event, kind, id);
         event
     }
+}
+
+#[cfg(not(feature = "tauri-host"))]
+fn set_speaker_window(event: &mut serde_json::Value, pid: i32, window: usize) {
+    event["speakerPid"] = serde_json::json!(pid);
+    event["speakerWindowId"] = serde_json::json!(window.to_string());
 }
 
 #[cfg(not(feature = "tauri-host"))]
@@ -807,7 +822,7 @@ impl DetectionEngine {
         let mut events = Vec::new();
         self.browsers.retain(|&process, episode| {
             let mic = microphones.get(&process).copied().flatten();
-            episode.observe(now, mic, || read_meeting(process), process.1, &mut events);
+            episode.observe(now, mic, || read_meeting(process), process, &mut events);
             episode.call.id.is_some() || episode.call.evidence.mic_is_authoritative(now)
         });
         events
@@ -829,7 +844,8 @@ impl DetectionEngine {
     #[cfg(target_os = "macos")]
     pub(crate) fn sample(&mut self, now: Instant) -> Vec<serde_json::Value> {
         use crate::accessibility::macos::{
-            active_window_context_with_pid_impl, bundle_id_for_pid, focused_document_url_for_pid,
+            active_window_context_with_pid_impl, bundle_id_for_pid, focused_document_for_pid,
+            focused_speaker_window,
         };
         use crate::call_activity::{is_meet_pwa, MicrophoneSnapshot};
 
@@ -846,6 +862,19 @@ impl DetectionEngine {
                 self.observe_native(now, platform, mic, front_platform == Some(platform))
             {
                 event["bundleId"] = serde_json::json!(bundles[0]);
+                if let Some((pid, window)) = pid
+                    .zip(front)
+                    .filter(|&(pid, bundle)| {
+                        matches!(
+                            (platform, bundle.to_ascii_lowercase().as_str()),
+                            ("zoom", "us.zoom.xos") | ("teams", "com.microsoft.teams2")
+                        ) && event["type"] == "detected"
+                            && snapshot.microphone_for_process(pid, bundle) == Some(true)
+                    })
+                    .and_then(|(pid, _)| Some((pid, focused_speaker_window(pid)?)))
+                {
+                    set_speaker_window(&mut event, pid, window);
+                }
                 events.push(event);
             }
         }
@@ -864,8 +893,9 @@ impl DetectionEngine {
                 if pid == Some(browser_pid)
                     && front.is_some_and(|owner| bundle.eq_ignore_ascii_case(owner))
                 {
-                    let meeting =
-                        BrowserMeeting::from_url(&focused_document_url_for_pid(browser_pid)?)?;
+                    let (url, speaker_window) = focused_document_for_pid(browser_pid, bundle)?;
+                    let mut meeting = BrowserMeeting::from_url(&url)?;
+                    meeting.speaker_window = speaker_window;
                     if !is_meet_pwa(bundle) || meeting.platform == "meet" {
                         return Some(meeting);
                     }
@@ -2914,9 +2944,12 @@ mod engine_end_tests {
                 now + Duration::from_secs(seconds),
                 &HashMap::from([(browser, mic), (other, Some(false))]),
                 |process| {
-                    (process == focused)
-                        .then(|| BrowserMeeting::from_url(url))
-                        .flatten()
+                    if process != focused {
+                        return None;
+                    }
+                    let mut meeting = BrowserMeeting::from_url(url)?;
+                    meeting.speaker_window = Some((123, 456));
+                    Some(meeting)
                 },
             )
         };
@@ -2928,6 +2961,7 @@ mod engine_end_tests {
         assert_eq!(detected[0]["platform"], "unknown");
         assert_eq!(detected[0]["browserBundleId"], browser.1);
         assert!(detected[0].get("joinUrl").is_none());
+        assert!(detected[0].get("speakerDocumentId").is_none());
         assert!(sample(6, Some(true), browser, "https://meet.google.com/landing").is_empty());
         let promoted = sample(8, Some(true), browser, join_url);
         assert_eq!(promoted.len(), 1);
@@ -2935,6 +2969,9 @@ mod engine_end_tests {
         assert_eq!(promoted[0]["episodeId"], detected[0]["episodeId"]);
         assert_eq!(promoted[0]["platform"], "meet");
         assert_eq!(promoted[0]["joinUrl"], join_url);
+        assert_eq!(promoted[0]["speakerPid"], browser.0);
+        assert_eq!(promoted[0]["speakerWindowId"], "123");
+        assert_eq!(promoted[0]["speakerDocumentId"], "456");
         assert!(sample(10, Some(true), other, "").is_empty());
         assert!(sample(12, Some(false), other, "").is_empty());
         let ended = sample(14, Some(false), other, "");
