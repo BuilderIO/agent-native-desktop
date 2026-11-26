@@ -108,7 +108,7 @@ export type DesktopMeetingOptions = Omit<
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
   /** The note linked to a calendar event, so a recording started from its offer keeps attendees. */
-  calendarNoteFor?(eventId: string): Promise<string>;
+  calendarNoteFor?(eventId: string, expectedStart: string): Promise<string>;
   viewedCalendarEvent?(
     session: VoiceSession,
     identity: string,
@@ -135,6 +135,7 @@ type StartRequest =
       string,
       Record<string, unknown> | undefined,
       () => boolean,
+      (() => Promise<void>) | undefined,
     ];
 const sourceKey = detectionKeyFor;
 const matchesCall = (
@@ -149,6 +150,11 @@ const calendarReminderFreshnessMs = 4 * 60_000;
 
 const calendarEventId = (meeting: Record<string, unknown> | undefined) =>
   typeof meeting?.id === "string" && meeting.id ? meeting.id : undefined;
+
+function calendarReminderExpired(notice: DetectionNotice) {
+  const hideAt = notice.event.hideAt;
+  return typeof hideAt === "number" && Number.isFinite(hideAt) && Date.now() >= hideAt;
+}
 
 function freshCalendarReminder(meeting: Record<string, unknown>) {
   const start = meeting.scheduledStart ?? meeting.scheduled_start;
@@ -200,17 +206,16 @@ const isConfirmedRevocation = (error: unknown): boolean =>
   error instanceof MeetingIdentityRevokedError && !(error instanceof MeetingIdentityRefusedError);
 
 function joinPlatform(value: unknown): string | undefined {
-  if (typeof value !== "string" || !value) return;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password) return;
-    if (url.hostname === "meet.google.com") return "meet";
-    if (url.hostname === "teams.microsoft.com") return "teams";
-    if (url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us")) return "zoom";
-    if (url.hostname.endsWith(".webex.com")) return "webex";
-  } catch {
-    return;
-  }
+  const link = joinLink(value);
+  if (!link) return;
+  const url = new URL(link);
+  if (url.port) return;
+  const host = url.hostname.replace(/\.+$/, "");
+  const isProviderHost = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+  if (host === "meet.google.com") return "meet";
+  if (host === "teams.microsoft.com" || host === "teams.live.com") return "teams";
+  if (["zoom.us", "zoom.com", "zoomgov.com"].some(isProviderHost)) return "zoom";
+  if (["webex.com", "webex.us"].some(isProviderHost)) return "webex";
 }
 function platformFromKey(key: string): string | undefined {
   try {
@@ -221,17 +226,8 @@ function platformFromKey(key: string): string | undefined {
   }
 }
 function joinAppName(value: unknown): string | undefined {
-  if (typeof value !== "string" || !value) return;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password) return;
-    if (url.hostname === "meet.google.com") return "Meet";
-    if (url.hostname === "teams.microsoft.com") return "Microsoft Teams";
-    if (url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us")) return "Zoom";
-    if (url.hostname.endsWith(".webex.com")) return "Webex";
-  } catch {
-    return;
-  }
+  const platform = joinPlatform(value);
+  if (platform) return platform === "meet" ? "Meet" : callAppNames[platform];
 }
 
 /**
@@ -1049,7 +1045,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (pendingFinish) return "finishing";
         const blocked = noticeBlocked(notice.event);
         if (blocked) return blocked;
-        if (scheduled && !freshCalendarReminder(scheduled)) return "stale-event";
+        if (scheduled && (!freshCalendarReminder(scheduled) || calendarReminderExpired(notice)))
+          return "stale-event";
         if (
           callNotice &&
           lastCallNoticeAt !== undefined &&
@@ -1220,8 +1217,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const matchesRecording = matchesCall(key, recordingCall, recordingCallPlatform);
       if (replacingCall && matchesCall(key, replacingCall.key, replacingCall.platform))
         replacingCall.ended = true;
-      if (!matchesRecording || (!recording && !captureStarting)) return;
-      clearCallEnd();
+      if (!matchesRecording || (!recording && !captureStarting) || callEndTimer !== undefined)
+        return;
       const run = owner;
       const version = recordingEpoch;
       const expectedCall = recordingCall;
@@ -1507,7 +1504,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       noticeAllowed(offer.event) &&
       (!meeting || currentCalendarMeeting(meeting)) &&
       (offer.event.source !== "calendar" ||
-        freshCalendarReminder(offer.event.meeting as Record<string, unknown>))
+        (freshCalendarReminder(offer.event.meeting as Record<string, unknown>) &&
+          !calendarReminderExpired(offer)))
     );
   };
   const validateOffer = async (offer: DetectionNotice, run: Owner, expiresAt?: number) => {
@@ -1535,46 +1533,39 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     const meeting = notice && meetingFor(notice);
     const eventId = calendarEventId(meeting);
     const version = offerVersion;
-    const linkedNoteRequired = intent === "open" && notice?.event.source === "calendar";
+    const expectedStart = meeting?.scheduledStart ?? meeting?.scheduled_start;
     let linkedNote: string | undefined;
     let consumed = false;
     let enteredBegin = false;
     const expired = () => offer?.expiresAt !== undefined && Date.now() >= offer.expiresAt;
     const validate = (run: Owner) => notice && validateOffer(notice, run, offer?.expiresAt);
-    const requireLinkedNote = async () => {
-      if (!eventId || !options.calendarNoteFor || !flow.startForNote)
+    const resolveLinkedNote = async (run: Owner) => {
+      if (
+        !eventId ||
+        typeof expectedStart !== "string" ||
+        !options.calendarNoteFor ||
+        !flow.startForNote
+      )
         throw new Error("Meeting note unavailable");
-      const id = await options.calendarNoteFor(eventId);
+      const id = await options.calendarNoteFor(eventId, expectedStart);
       if (!id) throw new Error("Meeting note unavailable");
+      await authorize(run);
+      await validate(run);
       return id;
     };
     return startCapture([expected, intent, notice], {
       replace: notice?.event.source === "calendar",
-      async prepare(run, isCurrent, replacing) {
+      async prepare(run, _isCurrent, replacing) {
         if (replacing && !canReplaceRecording(notice))
           throw new Error("A meeting is already recording");
         await validate(run);
-        if (replacing && linkedNoteRequired) {
-          linkedNote = await requireLinkedNote();
-          if (!isCurrent()) return;
-          await authorize(run);
-          await validate(run);
-        }
+        if (replacing && eventId) linkedNote = await resolveLinkedNote(run);
       },
       async begin(run, isCurrent, replacing) {
         enteredBegin = true;
         if (replacing) await validate(run);
         const creation = offer && offerCreations.get(offer);
-        if (linkedNoteRequired) linkedNote ??= await requireLinkedNote();
-        else {
-          linkedNote = creation?.noteId;
-          if (!linkedNote && eventId && options.calendarNoteFor)
-            linkedNote = (await options.calendarNoteFor(eventId).catch(report)) || undefined;
-        }
-        if (notice && eventId && options.calendarNoteFor) {
-          await authorize(run);
-          await validate(run);
-        }
+        linkedNote ??= eventId ? await resolveLinkedNote(run) : creation?.noteId;
         const startupCurrent = () => isCurrent() && (!notice || offerEligible(notice));
         if (!startupCurrent()) throw new Error("Meeting session changed");
         consumed = true;
@@ -2009,8 +2000,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     meeting?: Record<string, unknown>,
     startupCurrent = alwaysCurrent,
     replace = false,
+    verifyForeground?: () => Promise<void>,
   ) =>
-    startCapture([owner, "note", id, meeting, startupCurrent], {
+    startCapture([owner, "note", id, meeting, startupCurrent, verifyForeground], {
       replace,
       note: id,
       pageCurrent: startupCurrent,
@@ -2023,7 +2015,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       },
       async begin(run, isCurrent) {
         await beginCapture(run, { meeting, note: id }, () =>
-          flow.startForNote!(id, run.identity, isCurrent, replace),
+          flow.startForNote!(
+            id,
+            run.identity,
+            isCurrent,
+            replace || verifyForeground !== undefined,
+            verifyForeground,
+          ),
         );
       },
     });

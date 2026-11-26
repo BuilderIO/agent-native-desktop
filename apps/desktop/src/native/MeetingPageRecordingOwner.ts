@@ -24,9 +24,10 @@ type GuestContents<Session extends object, Frame extends MainFrame> = {
 export function createMeetingPageRecordingOwner<
   Session extends object,
   Frame extends MainFrame,
+  Window extends MainWindow,
 >(options: {
   readonly meetingOrigin: string;
-  readonly mainWindow: () => MainWindow | null;
+  readonly mainWindow: () => Window | null;
   readonly fromId: (id: number) => GuestContents<Session, Frame> | undefined;
   readonly bindingEpoch: () => number;
   readonly isLive: () => boolean;
@@ -34,6 +35,12 @@ export function createMeetingPageRecordingOwner<
   readonly sessionFor: (session: Session, origin: string) => Session;
   readonly selectSession: () => Session | undefined;
   readonly selectedNote: () => string;
+  readonly noteForUrl: (url: string) => string | undefined;
+  readonly isWindowVisible: (window: Window) => boolean;
+  readonly isVisibleGuest: (
+    contents: GuestContents<Session, Frame>,
+    noteId: string,
+  ) => Promise<boolean>;
 }) {
   const bindGuest = (
     contents: GuestContents<Session, Frame> | undefined,
@@ -56,13 +63,34 @@ export function createMeetingPageRecordingOwner<
       options.ownsGuest(contents.mainFrame.url, options.meetingOrigin, contents.session) &&
       options.sessionFor(contents.session, options.meetingOrigin) === options.selectSession();
   };
+  const authorize = (sender: MeetingPageRecordingSender, noteId: string): (() => boolean) => {
+    if (sender.senderFrame == null) throw new Error("Untrusted meeting recording sender");
+    const guestCurrent = bindGuest(options.fromId(sender.sender.id), sender.senderFrame);
+    const current = () => guestCurrent() && options.selectedNote() === noteId;
+    if (!current()) throw new Error("Untrusted meeting recording sender");
+    return current;
+  };
   return {
     bindGuest,
-    authorize(sender: MeetingPageRecordingSender, noteId: string): () => boolean {
+    authorize,
+    async authorizeCalendar(sender: MeetingPageRecordingSender, noteId: string) {
       if (sender.senderFrame == null) throw new Error("Untrusted meeting recording sender");
-      const guestCurrent = bindGuest(options.fromId(sender.sender.id), sender.senderFrame);
-      const current = () => guestCurrent() && options.selectedNote() === noteId;
-      if (!current()) throw new Error("Untrusted meeting recording sender");
+      const contents = options.fromId(sender.sender.id);
+      const guestCurrent = bindGuest(contents, sender.senderFrame);
+      const main = options.mainWindow();
+      const current = () =>
+        guestCurrent() &&
+        !!main &&
+        options.isWindowVisible(main) &&
+        !!contents &&
+        options.noteForUrl(contents.mainFrame.url) === noteId;
+      if (
+        !contents ||
+        !current() ||
+        !(await options.isVisibleGuest(contents, noteId)) ||
+        !current()
+      )
+        throw new Error("Meeting note is not visible");
       return current;
     },
   };

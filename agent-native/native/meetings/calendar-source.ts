@@ -369,6 +369,7 @@ export async function openCalendarMeetingNote<S extends Session>(options: {
   identity(session: S): Promise<string>;
   origin: string;
   eventId: string;
+  expectedStart?: string;
   endAfter: string;
   startBefore: string;
   signal?: AbortSignal;
@@ -399,42 +400,52 @@ export async function openCalendarMeetingNote<S extends Session>(options: {
     check();
     if (current !== identity) throw new CalendarUnavailableError("Calendar session changed");
   };
-  await valid();
-  check();
-  const response = await session.fetch(
-    new URL("/_agent-native/actions/open-calendar-meeting-note", options.origin).href,
-    {
-      method: "POST",
-      credentials: "include",
-      redirect: "error",
-      cache: "no-store",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Agent-Native-CSRF": "1",
+  const request = async (expectedStart?: string) => {
+    await valid();
+    check();
+    const response = await session.fetch(
+      new URL("/_agent-native/actions/open-calendar-meeting-note", options.origin).href,
+      {
+        method: "POST",
+        credentials: "include",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Agent-Native-CSRF": "1",
+        },
+        body: JSON.stringify({
+          eventId: options.eventId,
+          expectedStart,
+          endAfter: options.endAfter,
+          startBefore: options.startBefore,
+        }),
+        ...(options.signal ? { signal: options.signal } : {}),
       },
-      body: JSON.stringify({
-        eventId: options.eventId,
-        endAfter: options.endAfter,
-        startBefore: options.startBefore,
-      }),
-      ...(options.signal ? { signal: options.signal } : {}),
-    },
-  );
-  await valid();
-  check();
-  if (!response.ok) throw new CalendarUnavailableError("Calendar note request failed");
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new CalendarUnavailableError("Invalid calendar note response");
-  }
-  await valid();
-  check();
-  if (!isRecord(payload) || !isRecord(payload.note))
-    throw new CalendarUnavailableError("Invalid calendar note response");
-  const id = payload.note.id;
-  if (typeof id !== "string" || !id || id.length > maxDocumentIdLength)
-    throw new CalendarUnavailableError("Invalid calendar note response");
+    );
+    await valid();
+    check();
+    if (expectedStart !== undefined && (response.status === 400 || response.status === 422)) return;
+    if (!response.ok) throw new CalendarUnavailableError("Calendar note request failed");
+    const payload: unknown = await response.json().catch(() => undefined);
+    await valid();
+    check();
+    if (expectedStart !== undefined) {
+      if (!isRecord(payload) || !("expectedStart" in payload)) return;
+      if (
+        typeof payload.expectedStart !== "string" ||
+        Date.parse(payload.expectedStart) !== Date.parse(expectedStart)
+      )
+        throw new CalendarUnavailableError("Calendar event changed");
+    }
+    const id = isRecord(payload) && isRecord(payload.note) ? payload.note.id : undefined;
+    if (typeof id !== "string" || !id || id.length > maxDocumentIdLength)
+      throw new CalendarUnavailableError("Invalid calendar note response");
+    return id;
+  };
+  const id =
+    (await request(options.expectedStart)) ??
+    (options.expectedStart === undefined ? undefined : await request());
+  if (!id) throw new CalendarUnavailableError("Invalid calendar note response");
   return id;
 }

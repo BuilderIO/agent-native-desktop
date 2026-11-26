@@ -85,3 +85,33 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "falls back to HTTPS after installed launch fails and propagates final failure",
+  async () => {
+    const url = new URL("https://us02web.zoom.us/j/1234567890");
+    const client = meetingAppJoinLink(url.href)!;
+    const offline = new Error("Web launcher unavailable");
+    for (const outcome of ["fallback", "failed", "stale"]) {
+      const requests: string[] = [];
+      let current = true;
+      const launch = openMeetingJoinLink(url, {
+        installed: async () => true,
+        authorize: async () => {},
+        canLaunch: () => current,
+        open: async (href) => {
+          requests.push(href);
+          if (href === client) {
+            current = outcome !== "stale";
+            throw new Error("Installed client unavailable");
+          }
+          if (outcome === "failed") throw offline;
+        },
+      });
+      if (outcome === "failed") await NodeAssert.rejects(launch, (error) => error === offline);
+      else if (outcome === "stale") await NodeAssert.rejects(launch, /notice expired/);
+      else await launch;
+      NodeAssert.deepEqual(requests, outcome === "stale" ? [client] : [client, url.href]);
+    }
+  },
+);

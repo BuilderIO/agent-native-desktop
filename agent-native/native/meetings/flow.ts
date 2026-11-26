@@ -238,6 +238,7 @@ export function createMeetingFlow(options: {
     startupCurrent: () => boolean = () => true,
     requireOwner = false,
     creation?: { clientCaptureId: string; onCreated(noteId: string): void },
+    verifyForeground?: () => Promise<void>,
   ) => {
     const isStartupCurrent = () => {
       try {
@@ -453,6 +454,11 @@ export function createMeetingFlow(options: {
           run.host.on("capture.audio.stalled", onStalled);
           run.host.on("disconnected", onDisconnected);
         }
+        if (verifyForeground) {
+          await verifyForeground();
+          synchronousCheck(run);
+          assertStartupCurrent();
+        }
         await run.recording.start(selected, identity, run.abort.signal);
         assertStartupCurrent();
         await validate(run);
@@ -628,7 +634,19 @@ export function createMeetingFlow(options: {
       expectedIdentity?: string,
       startupCurrent?: () => boolean,
       requireOwner?: boolean,
-    ) => begin(id, false, "", true, expectedIdentity, startupCurrent, requireOwner),
+      verifyForeground?: () => Promise<void>,
+    ) =>
+      begin(
+        id,
+        false,
+        "",
+        true,
+        expectedIdentity,
+        startupCurrent,
+        requireOwner,
+        undefined,
+        verifyForeground,
+      ),
     recover,
     stop,
     discardRecording,

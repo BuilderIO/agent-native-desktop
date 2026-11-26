@@ -330,10 +330,19 @@ fn update_meeting_calendar(watcher: &mut WatcherState, request: &Value) -> Resul
         .get("params")
         .and_then(|p| p.get("notificationLeadSeconds"))
     {
-        None => 60,
+        None => meetings_watcher::DEFAULT_REMINDER_LEAD_SECS,
         Some(value) => value
             .as_i64()
-            .filter(|value| [0, 60, 300, 600].contains(value))
+            .filter(|value| {
+                [
+                    0,
+                    meetings_watcher::DEFAULT_REMINDER_LEAD_SECS,
+                    60,
+                    300,
+                    600,
+                ]
+                .contains(value)
+            })
             .ok_or_else(|| json!({"code":-32602,"message":"invalid notification lead time"}))?,
     };
     let meetings = serde_json::from_value(Value::Array(events.clone()))
@@ -788,26 +797,28 @@ mod detection_tests {
 
     #[test]
     fn scheduled_events_are_emitted_once_per_start_time() {
-        let now = chrono::Utc::now();
-        let state = crate::meetings_watcher::ScheduledWatcher::default();
+        let now = "2026-11-01T12:00:00Z"
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap();
+        let mut state = crate::meetings_watcher::ScheduledWatcher::default();
         let item = crate::meetings_watcher::MeetingItem {
             id: "one".into(),
             title: Some("Team".into()),
             scheduled_start: Some((now + chrono::Duration::seconds(30)).to_rfc3339()),
-            scheduled_end: None,
+            scheduled_end: Some((now + chrono::Duration::hours(1)).to_rfc3339()),
             join_url: None,
             platform: None,
             source: None,
         };
-        state.update(vec![item.clone()]);
-        assert_eq!(state.due(now).len(), 1);
-        assert_eq!(state.due(now).len(), 0);
-        state.update(vec![]);
-        assert_eq!(state.due(now).len(), 0);
+        state.update(vec![item.clone()], now, 58);
+        assert_eq!(state.poll(now).0.len(), 1);
+        assert_eq!(state.poll(now).0.len(), 0);
+        state.update(vec![], now, 58);
+        assert_eq!(state.poll(now).0.len(), 0);
         let mut rescheduled = item;
         rescheduled.scheduled_start = Some((now + chrono::Duration::seconds(40)).to_rfc3339());
-        state.update(vec![rescheduled]);
-        assert_eq!(state.due(now).len(), 1);
+        state.update(vec![rescheduled], now, 58);
+        assert_eq!(state.poll(now).0.len(), 1);
     }
 
     #[test]

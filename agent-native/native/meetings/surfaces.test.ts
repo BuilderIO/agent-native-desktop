@@ -2494,6 +2494,7 @@ NodeTest.test("each menu row dispatches the action it names and the notice close
   NodeAssert.equal(settings.hidden, 1);
   NodeAssert.deepEqual(h.calls, ["notification-settings"]);
   NodeAssert.deepEqual(h.joinOpens, []);
+  NodeAssert.deepEqual(h.closedOffers, ["dismissed"]);
   h.surfaces.dispose();
 });
 
@@ -2535,6 +2536,74 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("a scheduled notice expires at the helper deadline", async (t) => {
+  const now = 1_000_000;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
+  const f = fixture();
+  try {
+    for (const lifetime of [240_000, 30_000]) {
+      const offer: DetectionNotice = {
+        event: { source: "calendar", hideAt: now + lifetime },
+        authorize: async () => {},
+      };
+      t.mock.timers.setTime(now);
+      await f.surfaces.showAskToRecord({
+        title: "Planning",
+        phase: "upcoming",
+        startsAt: now + 58_000,
+        body: "12:00 PM - 12:30 PM",
+        calendar: true,
+        notice: offer,
+      });
+      t.mock.timers.tick(lifetime - 1);
+      NodeAssert.equal(f.closedIdentities.includes(offer), false);
+      t.mock.timers.tick(1);
+      NodeAssert.equal(f.closedIdentities.at(-1), offer);
+    }
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("a scheduled notice cannot appear after expiring during document load", async (t) => {
+  const now = 1_000_000;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
+  const f = fixture();
+  const loading = Promise.withResolvers<void>();
+  try {
+    await f.surfaces.showAskToRecord({
+      title: "First",
+      phase: "started",
+      startsAt: now,
+      body: "First call",
+      calendar: true,
+    });
+    const notice = f.windows[0]!;
+    const shown = notice.shown;
+    notice.gate = loading.promise;
+    const offer = {
+      event: { source: "calendar", hideAt: now + 1000 },
+      authorize: async () => {},
+    };
+    const render = f.surfaces.showAskToRecord({
+      title: "Planning",
+      phase: "started",
+      startsAt: now,
+      body: "Call",
+      calendar: true,
+      notice: offer,
+    });
+    t.mock.timers.tick(1000);
+    loading.resolve();
+    await render;
+    NodeAssert.equal(notice.shown, shown);
+    NodeAssert.deepEqual(f.closedIdentities, [offer]);
+  } finally {
+    loading.resolve();
+    f.surfaces.dispose();
+  }
+});
 
 NodeTest.test(
   "the pill goes away while the app window is focused, and the recording keeps going",
@@ -2734,6 +2803,83 @@ NodeTest.test("notice waits for the meeting launch and ignores duplicate presses
     finish();
     await launched;
     NodeAssert.deepEqual(f.calls, ["start"]);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("the calendar reminder body shares the primary join action", async (t) => {
+  const now = 1_000_000;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
+  const launched = Promise.withResolvers<void>();
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched.promise);
+  try {
+    await f.surfaces.showAskToRecord({
+      title: "Planning",
+      phase: "upcoming",
+      startsAt: now + 1000,
+      body: "12:00 PM - 12:30 PM",
+      calendar: true,
+      joinApp: "Meet",
+      joinUrl: "https://meet.google.com/abc-defg-hij",
+    });
+    const notice = f.windows[0]!;
+    const html = decodeURIComponent(notice.loads.at(-1)!);
+    const copy = /<a[^>]*class="notice-copy"[^>]*>/.exec(html)?.[0];
+    const bodyAction = / href="([^"]+)"/.exec(copy ?? "")?.[1];
+    NodeAssert.equal(bodyAction, notice.action("start"));
+    notice.navigate(bodyAction!);
+    notice.navigate(notice.action("start"));
+    notice.navigate(notice.action("join"));
+    notice.navigate(notice.action("open"));
+    NodeAssert.deepEqual(f.joinOpens, ["https://meet.google.com/abc-defg-hij"]);
+    NodeAssert.deepEqual(f.calls, []);
+    t.mock.timers.tick(1000);
+    launched.resolve();
+    await launched.promise;
+    NodeAssert.deepEqual(f.calls, ["start"]);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("join-only can retry a failed launch and never starts recording", async () => {
+  const attempts = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let next = 0;
+  const f = fixture(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    {},
+    () => attempts[next++]!.promise,
+  );
+  try {
+    const url = "https://meet.google.com/abc-defg-hij";
+    await f.surfaces.showAskToRecord({
+      title: "Planning",
+      phase: "started",
+      body: "Call",
+      calendar: true,
+      joinApp: "Meet",
+      joinUrl: url,
+    });
+    const notice = f.windows[0]!;
+    const join = notice.action("join");
+    notice.navigate(join);
+    notice.navigate(join);
+    attempts[0]!.reject(new Error("Launch rejected"));
+    await attempts[0]!.promise.catch(() => {});
+    NodeAssert.deepEqual(f.joinOpens, [url]);
+    NodeAssert.equal(notice.hidden, 0);
+    notice.navigate(join);
+    attempts[1]!.resolve();
+    await attempts[1]!.promise;
+    NodeAssert.deepEqual(f.joinOpens, [url, url]);
+    NodeAssert.deepEqual(f.calls, []);
+    NodeAssert.equal(notice.hidden, 1);
+    NodeAssert.deepEqual(f.closedOffers, ["dismissed"]);
   } finally {
     f.surfaces.dispose();
   }

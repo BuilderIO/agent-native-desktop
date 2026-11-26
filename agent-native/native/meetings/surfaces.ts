@@ -272,6 +272,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       optimisticRecording
     );
   let noticeToken = 0;
+  let launchPending: number | undefined;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
   let recordingOffer = false;
@@ -415,6 +416,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (noticePhaseTimer) clearTimeout(noticePhaseTimer);
     noticePhaseTimer = undefined;
     noticeToken++;
+    launchPending = undefined;
     recordingOffer = false;
     presentedOffer = undefined;
     noticeBody = undefined;
@@ -566,7 +568,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
     settings: () => {
-      hide("notice");
+      closeOffer("dismissed");
       void options.actions.openNotificationSettings();
     },
     quick: () => options.actions.openQuickChat?.(),
@@ -754,23 +756,25 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       const action = match?.[1];
       if (!action || !capability.actions.has(action)) return;
       if (action === "start" && startBlocked()) return;
+      if (
+        launchPending === noticeToken &&
+        (action === "start" || action === "join" || action === "open")
+      )
+        return;
       if ((action === "start" || action === "join") && noticeJoinUrl && options.openJoinUrl) {
         const start = action === "start";
         const joinUrl = noticeJoinUrl;
         const open = options.openJoinUrl;
         const offer = presentedOffer?.notice;
+        const token = noticeToken;
+        launchPending = token;
         const stillCurrent = () =>
-          current() &&
-          !w.isDestroyed() &&
-          windowRoles.get(w) === kind &&
-          active.get(kind) === capability &&
-          versions.get(kind) === capability.version;
-        capability.actions.delete(action);
-        const restoreAction = () => {
-          if (stillCurrent()) capability.actions.add(action);
+          current() && !w.isDestroyed() && windowRoles.get(w) === kind && token === noticeToken;
+        const settled = () => {
+          if (launchPending === token) launchPending = undefined;
         };
         const failed = () => {
-          restoreAction();
+          settled();
           options.log?.("notice: meeting link launch failed");
         };
         const canLaunch = () => stillCurrent() && (!start || !startBlocked());
@@ -783,7 +787,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         };
         const continueJoin = (alreadyInCall: boolean) => {
           if (!canLaunch()) {
-            restoreAction();
+            settled();
             return;
           }
           if (alreadyInCall) {
@@ -791,6 +795,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               `notice: ${joinHost(joinUrl)} is already in a call; starting the note without reopening it`,
             );
             acceptRecording();
+            settled();
             return;
           }
           options.log?.(
@@ -800,22 +805,25 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             const launched = open(joinUrl, validate, canLaunch);
             if (launched) {
               void launched.then(() => {
+                settled();
                 if (!start) {
-                  if (stillCurrent()) hide("notice");
+                  if (stillCurrent()) closeOffer("dismissed");
                   return;
                 }
                 if (stillCurrent()) {
-                  if (startBlocked()) restoreAction();
-                  else acceptRecording();
+                  if (!startBlocked()) acceptRecording();
                 } else {
                   options.log?.(
                     "notice: the press did not start the note; the launch settled after the notice went away",
                   );
                 }
               }, failed);
-            } else if (stillCurrent()) {
-              if (start) acceptRecording();
-              else hide("notice");
+            } else {
+              settled();
+              if (stillCurrent()) {
+                if (start) acceptRecording();
+                else closeOffer("dismissed");
+              }
             }
           } catch {
             failed();
@@ -828,11 +836,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         void (async () => {
           const already = (await inCall?.(joinUrl).catch(() => false)) ?? false;
-          if (!stillCurrent()) return;
           try {
             await validate();
           } catch {
-            restoreAction();
+            settled();
             return;
           }
           continueJoin(already);
@@ -1734,15 +1741,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     void capability.window.webContents
       .executeJavaScript?.(`(() => {
       if (document.body.dataset.meterVersion !== ${JSON.stringify(`${kind}:${capability.version}`)}) return;
-      const control = document.querySelector('[data-offer-start]');
-      if (control instanceof HTMLButtonElement) control.disabled = ${disabled};
-      if (control instanceof HTMLAnchorElement) {
-        if (${disabled}) {
-          control.removeAttribute('href');
-          control.setAttribute('aria-disabled', 'true');
-        } else {
-          control.href = control.dataset.offerStart;
-          control.removeAttribute('aria-disabled');
+      for (const control of document.querySelectorAll('[data-offer-start]')) {
+        if (control instanceof HTMLButtonElement) control.disabled = ${disabled};
+        if (control instanceof HTMLAnchorElement) {
+          if (${disabled}) {
+            control.removeAttribute('href');
+            control.setAttribute('aria-disabled', 'true');
+          } else {
+            control.href = control.dataset.offerStart;
+            control.removeAttribute('aria-disabled');
+          }
         }
       }
     })()`)
@@ -1925,17 +1933,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         return;
       }
-      // Calendar expiry is four minutes after the scheduled start.
+      const hideAt = offer.notice?.event.hideAt;
       offer.expiresAt ??=
         calendar === false
           ? now + 120_000
-          : (startsAt !== undefined && Number.isFinite(startsAt) ? startsAt : now) + 240_000;
-      noticeExpiry = setTimeout(
-        () => {
-          if (current() && token === noticeToken) closeOffer("expired");
-        },
-        Math.max(0, offer.expiresAt - now),
-      );
+          : typeof hideAt === "number" && Number.isFinite(hideAt)
+            ? hideAt
+            : (startsAt !== undefined && Number.isFinite(startsAt) ? startsAt : now) + 240_000;
+      if (offer.expiresAt <= now) {
+        closeOffer("expired");
+        return;
+      }
+      noticeExpiry = setTimeout(() => {
+        if (current() && token === noticeToken) closeOffer("expired");
+      }, offer.expiresAt - now);
       noticeExpiry.unref();
       await render("notice", title, noticeLinks());
       if (token === noticeToken) refreshOfferStart();
@@ -1974,6 +1985,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         token === noticeToken &&
         recordingOffer &&
         phase === "upcoming" &&
+        !(calendar && body) &&
         Number.isFinite(delay) &&
         delay <= 2_147_483_647
       ) {
