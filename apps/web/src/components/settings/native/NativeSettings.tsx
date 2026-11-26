@@ -256,7 +256,7 @@ export function NativeSettings() {
                     : gt("Catalog {status}", { status: snapshot.status.replaceAll("-", " ") })
               }
               control={
-                <span className="text-xs text-muted-foreground">
+                <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-2xs text-muted-foreground">
                   {metadata.connection.authority}
                 </span>
               }
@@ -368,7 +368,13 @@ export function NativeSettings() {
               })}
               control={
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-2xs font-medium capitalize ${
+                      row.state === "granted"
+                        ? "border-success/25 bg-success/10 text-success-foreground"
+                        : "border-border/60 bg-muted/50 text-muted-foreground"
+                    }`}
+                  >
                     {row.state.replaceAll("-", " ")}
                   </span>
                   {row.state !== "granted" && row.state !== "unavailable" ? (

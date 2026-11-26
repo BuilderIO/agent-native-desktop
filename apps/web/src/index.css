@@ -2,6 +2,7 @@
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 @source "../../../agent-native/shell/settings/AppShortcuts.tsx";
+@source "../../../agent-native/shell/settings/browserControl.tsx";
 @source "../../../agent-native/shell/WorkspaceApps.tsx";
 @source "../../../agent-native/shell/AppRail.tsx";
 @source "../../../agent-native/shell/AppCatalog.tsx";
@@ -2792,6 +2793,29 @@ code {
   width: 1px;
   background: var(--sidebar-border);
   pointer-events: none;
+}
+
+/* Adopt the active guest app's canvas colour across the app header and collapsed app rail so the
+   chrome directly above and beside the app forms one seamless surface with readable polarity. */
+[data-guest-surface] [data-workspace-app-header] {
+  background-color: var(--shell-app-surface);
+  border-color: var(--shell-app-hairline, var(--border));
+  color: var(--shell-app-on-surface, var(--foreground));
+}
+[data-guest-surface] [data-workspace-app-header] button {
+  color: var(--shell-app-on-surface-muted, var(--muted-foreground));
+}
+[data-guest-surface] [data-workspace-app-header] button:hover,
+[data-guest-surface] [data-workspace-app-header] button[aria-pressed="true"] {
+  background-color: var(--shell-app-hairline, var(--accent));
+  color: var(--shell-app-on-surface, var(--foreground));
+}
+[data-guest-surface] [data-slot="collapsed-app-rail"] {
+  background-color: var(--shell-app-surface);
+  color: var(--shell-app-on-surface, var(--foreground));
+}
+[data-guest-surface] [data-slot="collapsed-app-rail"]::after {
+  background: var(--shell-app-hairline, var(--sidebar-border));
 }
 
 /* A workspace area with no control of its own takes F6 focus itself; keep that visible.

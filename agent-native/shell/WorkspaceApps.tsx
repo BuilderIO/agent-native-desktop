@@ -2414,13 +2414,14 @@ export function WorkspaceAppSurface({
   // progress bar; only a guest that has never painted, or one being retried, gets the blocking overlay.
   const [paintedKey, setPaintedKey] = useState<string | null>(null);
   const paintedKeyRef = useRef<string | null>(null);
-  // The paint-time colour adoption skips a staged guest; adopt it as it takes the screen.
-  const wasStagedRef = useRef(staged);
+  // Adopt the guest's canvas colour whenever an already-painted guest takes the screen (staged reveal or cached switch).
+  const wasShownRef = useRef(active && !staged && visible);
   useLayoutEffect(() => {
-    const revealedFromStage = wasStagedRef.current && active && visible;
-    wasStagedRef.current = staged;
+    const nowShown = active && !staged && visible;
+    const becameShown = !wasShownRef.current && nowShown;
+    wasShownRef.current = nowShown;
     const guest = guestRef.current;
-    if (revealedFromStage && guest && paintedKeyRef.current !== null)
+    if (becameShown && guest && paintedKeyRef.current !== null)
       void adoptGuestSurface(guest as SurfaceGuest);
   }, [active, staged, visible]);
   // A retry, navigation, or unmount bumps the attempt so a late paint or

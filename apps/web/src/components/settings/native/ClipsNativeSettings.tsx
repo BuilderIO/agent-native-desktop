@@ -60,7 +60,11 @@ export function ClipsNativeSettings() {
           </Button>
         }
       />
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="px-3 pb-3 text-xs text-destructive-foreground sm:px-4">
+          {error}
+        </p>
+      )}
     </>
   );
 }

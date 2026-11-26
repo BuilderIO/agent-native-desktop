@@ -5,6 +5,10 @@
 export const WORKSPACE_APP_SCREEN_LIMIT = 8000;
 
 export const WORKSPACE_APP_GUEST_SCRIPT = String.raw`(function () {
+  window.__AGENT_NATIVE_MOBILE_APP__ = true;
+  try {
+    if (document.documentElement) document.documentElement.dataset.agentNativeHost = "mobile";
+  } catch (e) {}
   if (window.__anWorkspace) return;
   if (/\/(sign-in|signin|login)(\/|$)/i.test(location.pathname)) {
     // The sign-in page opens Google in a popup, which this view would load into itself and wait on
