@@ -2544,9 +2544,6 @@ NodeTest.test("a detected notice offers to silence the app that triggered it", a
 NodeTest.test(
   "the menu opens over the live document and grows the window instead of reloading",
   async () => {
-    // The original resizes the notification window while its dropdown is open
-    // (`notification-dropdown-open`, main index.js 157675-157683) and keeps the card in place. A reload
-    // here would replay the card's entrance animation on every menu click.
     const f = fixture();
     await f.surfaces.showAskToRecord({
       title: "QA menu size",
@@ -2662,7 +2659,6 @@ NodeTest.test(
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
     const f = fixture();
-    // A meeting 30 s away: the old cap hid it 240 s after it appeared, i.e. 30 s before start + 240 s.
     await f.surfaces.showAskToRecord({
       title: "QA test soon",
       phase: "upcoming",
