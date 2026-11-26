@@ -159,6 +159,82 @@ NodeTest.test("Keep releases held preview audio on both tracks exactly once", as
   interim.close();
 });
 
+NodeTest.test("starts preview when a legacy server rejects language at begin", async (t) => {
+  const options = await fixture(t);
+  const begins: unknown[] = [];
+  const events: MeetingTranscriptEvent[] = [];
+  const errors: unknown[] = [];
+  const interim = new MeetingInterim({
+    ...options,
+    transcriptionLanguage: "multi",
+    tracks: ["microphone"],
+    startOffsetMs: () => 0,
+    isCurrent: () => true,
+    emit: (event) => events.push(event),
+    report: (error) => errors.push(error),
+    fetch: async (url, init) => {
+      if (url.endsWith("/begin-meeting-recording")) {
+        const body = JSON.parse(String(init.body));
+        begins.push(body);
+        return "transcriptionLanguage" in body
+          ? Response.json({ error: "Invalid action parameters" }, { status: 400 })
+          : Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+      }
+      form(url, init);
+      return Response.json({ text: "legacy preview" });
+    },
+  });
+  t.after(() => interim.close());
+  await NodeFSP.writeFile(NodePath.join(options.directory, "microphone-0.part"), wav(1));
+  interim.start(123);
+  await interim.poll();
+  NodeAssert.deepEqual(begins, [
+    { ...identity, captureStartedAtUnixMs: 123, transcriptionLanguage: "multi" },
+    { ...identity, captureStartedAtUnixMs: 123 },
+  ]);
+  NodeAssert.deepEqual(errors, []);
+  NodeAssert.deepEqual(events, [
+    {
+      ...identity,
+      kind: "interim",
+      track: "microphone",
+      seq: 0,
+      startMs: 0,
+      text: "legacy preview",
+    },
+  ]);
+});
+
+NodeTest.test("does not register again when begin returns an unrelated bad request", async (t) => {
+  const options = await fixture(t);
+  const begins: unknown[] = [];
+  const errors: unknown[] = [];
+  const interim = new MeetingInterim({
+    ...options,
+    transcriptionLanguage: "multi",
+    tracks: ["microphone"],
+    startOffsetMs: () => 0,
+    isCurrent: () => true,
+    emit: NodeAssert.fail,
+    report: (error) => errors.push(error),
+    fetch: async (url, init) => {
+      NodeAssert.ok(url.endsWith("/begin-meeting-recording"));
+      begins.push(JSON.parse(String(init.body)));
+      return Response.json(
+        { error: "Invalid meeting", errorCode: "invalid_meeting" },
+        { status: 400 },
+      );
+    },
+  });
+  t.after(() => interim.close());
+  interim.start(123);
+  await interim.poll();
+  NodeAssert.deepEqual(begins, [
+    { ...identity, captureStartedAtUnixMs: 123, transcriptionLanguage: "multi" },
+  ]);
+  NodeAssert.match(String(errors[0]), /Preview registration failed \(400\)/);
+});
+
 for (const status of [404, 409, 502]) {
   NodeTest.test(`HTTP ${status} disables only the affected track`, async (t) => {
     const options = await fixture(t);
@@ -336,6 +412,7 @@ NodeTest.test(
               documentId: identity.documentId,
               clientRecordingId: recordingId,
               captureStartedAtUnixMs: 123,
+              transcriptionLanguage: "en",
             });
             begun = true;
             return Response.json({ recording: { status: "processing", captureStoppedAt: null } });

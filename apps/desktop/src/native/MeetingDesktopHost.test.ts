@@ -257,6 +257,7 @@ it("shows persisted meeting settings and routes updates through the supplied gua
       autoDetect: true,
       notificationLeadSeconds: 60,
       systemAudio: true,
+      transcriptionLanguage: "en",
       calendarIds: null,
     }),
   );
@@ -272,6 +273,29 @@ it("shows persisted meeting settings and routes updates through the supplied gua
     await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
     expect(update.mock.calls[0]![0]).toMatchObject({ systemAudio: false });
     await vi.waitFor(() => expect(settings.html).toContain("Microphone only"));
+    expect(settings.html).toContain("Transcription language");
+    expect(settings.html).toContain("Select the language you speak in meetings.");
+    const languages = () =>
+      [
+        ...settings.html.matchAll(
+          /aria-current="(\w+)" href="[^"]*\/language\/([^"/]+)">([^<]+)<\/a>/g,
+        ),
+      ].map(([, selected, value, label]) => [value, label, selected]);
+    expect(languages()).toEqual([
+      ["en", "English (best quality)", "true"],
+      ["multi", "Multi-language", "false"],
+    ]);
+    f.action(settings, "/language/multi");
+    await vi.waitFor(() => expect(languages()).toContainEqual(["multi", "Multi-language", "true"]));
+    expect(update.mock.calls[1]![0]).toMatchObject({
+      systemAudio: false,
+      transcriptionLanguage: "multi",
+    });
+    f.action(settings, "/language/en");
+    await vi.waitFor(() =>
+      expect(languages()).toContainEqual(["en", "English (best quality)", "true"]),
+    );
+    expect(update.mock.calls[2]![0]).toMatchObject({ transcriptionLanguage: "en" });
   } finally {
     f.host.dispose();
   }

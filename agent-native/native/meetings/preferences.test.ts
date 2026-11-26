@@ -3,7 +3,11 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { createMeetingPreferencesStore, defaultMeetingPreferences } from "./preferences.ts";
+import {
+  createMeetingPreferencesStore,
+  defaultMeetingPreferences,
+  migrateMeetingPreferences,
+} from "./preferences.ts";
 
 NodeTest.test(
   "meeting settings persist per authenticated owner and reject corrupt/invalid state",
@@ -25,6 +29,7 @@ NodeTest.test(
         autoDetect: false,
         notificationLeadSeconds: 300,
         systemAudio: false,
+        transcriptionLanguage: "multi",
         calendarIds: ["calendar-a"],
       };
       await first.save(next);
@@ -37,9 +42,19 @@ NodeTest.test(
         next,
       );
       NodeAssert.equal((await second.load()).notificationLeadSeconds, 58);
+      NodeAssert.equal((await second.load()).transcriptionLanguage, "en");
+      await first.save({
+        version: 1,
+        autoDetect: next.autoDetect,
+        notificationLeadSeconds: 600,
+        systemAudio: next.systemAudio,
+        calendarIds: next.calendarIds,
+      });
+      NodeAssert.deepEqual(await first.load(), { ...next, notificationLeadSeconds: 600 });
+      await NodeAssert.rejects(first.save({ ...next, transcriptionLanguage: "fr" }));
       await NodeAssert.rejects(first.save({ ...next, notificationLeadSeconds: -1 }));
       await NodeAssert.rejects(first.save({ ...next, calendarIds: ["a", "a"] }));
-      NodeAssert.deepEqual(await first.load(), next);
+      NodeAssert.deepEqual(await first.load(), { ...next, notificationLeadSeconds: 600 });
       const files = await NodeFSP.readdir(NodePath.join(directory, "meeting-preferences"));
       NodeAssert.equal(files.length, 1);
       const file = NodePath.join(directory, "meeting-preferences", files[0]!);
@@ -52,6 +67,25 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("unset transcription language defaults to English in both settings versions", () => {
+  const version1 = {
+    version: 1,
+    autoDetect: true,
+    notificationLeadSeconds: 60,
+    systemAudio: true,
+    calendarIds: null,
+  };
+  const version2 = {
+    ...version1,
+    version: 2,
+    scheduledNotifications: true,
+    detectedNotifications: true,
+    silencedAppIds: [],
+  };
+  for (const settings of [version1, version2])
+    NodeAssert.equal(migrateMeetingPreferences(settings).transcriptionLanguage, "en");
+});
 
 NodeTest.test("revoked meeting settings write never replaces the previous file", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-settings-"));
@@ -73,7 +107,6 @@ NodeTest.test("revoked meeting settings write never replaces the previous file",
 NodeTest.test(
   "v1 migration preserves each stored field and remains durable and idempotent",
   async () => {
-    const { migrateMeetingPreferences } = await import("./preferences.ts");
     const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-settings-"));
     try {
       for (const autoDetect of [false, true]) {

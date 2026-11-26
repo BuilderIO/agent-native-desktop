@@ -939,6 +939,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     ...options,
     ...(localSpeech ? { openLocalSpeech: localSpeech.open } : {}),
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
+    transcriptionLanguage: () => preferences.transcriptionLanguage,
     onTranscript(event) {
       if (!flowOwner || !current(flowOwner) || !recording || !widgetTranscript?.update(event))
         return;
@@ -1189,7 +1190,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const callNotice = notice.event.source !== "calendar";
       if (callNotice) {
         trackCall(notice);
-        localSpeech?.warm(preferences.systemAudio ? 2 : 1);
+        localSpeech?.warm(preferences.systemAudio ? 2 : 1, preferences.transcriptionLanguage);
       }
       const configuredCooldown = options.callNoticeCooldownMs;
       const cooldown =
@@ -2580,6 +2581,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       autoDetect: value.autoDetect,
       notificationLeadSeconds: value.notificationLeadSeconds,
       systemAudio: value.systemAudio,
+      transcriptionLanguage: value.transcriptionLanguage,
       calendarIds: value.calendarIds,
     });
   }
@@ -2695,10 +2697,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       return parseMeetingPreferences(preferences);
     },
     async updatePreferences(input: unknown): Promise<MeetingPreferences> {
-      const next = parseMeetingPreferences(input);
       const run = await authorize();
       return settingsTransaction(async () => {
         await authorize(run);
+        const next = parseMeetingPreferences(input, preferences.transcriptionLanguage);
         const masterChanged = next.autoDetect !== preferences.autoDetect;
         await persistPreferences(
           {

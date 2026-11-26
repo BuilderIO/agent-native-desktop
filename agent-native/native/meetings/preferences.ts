@@ -4,12 +4,21 @@ import * as NodePath from "node:path";
 import { isKnownNotificationApplicationId } from "./notification-applications.ts";
 
 export const DEFAULT_REMINDER_LEAD_SECONDS = 58;
+export const DEFAULT_TRANSCRIPTION_LANGUAGE = "en";
+export type MeetingTranscriptionLanguage = "en" | "multi";
+
+export function isMeetingTranscriptionLanguage(
+  value: unknown,
+): value is MeetingTranscriptionLanguage {
+  return value === "en" || value === "multi";
+}
 
 export type MeetingPreferences = {
   version: 1;
   autoDetect: boolean;
   notificationLeadSeconds: number;
   systemAudio: boolean;
+  transcriptionLanguage: MeetingTranscriptionLanguage;
   /** null uses every available calendar; [] opts out of calendar prompts. */
   calendarIds: string[] | null;
 };
@@ -19,13 +28,18 @@ export function defaultMeetingPreferences(): MeetingPreferences {
     autoDetect: true,
     notificationLeadSeconds: DEFAULT_REMINDER_LEAD_SECONDS,
     systemAudio: true,
+    transcriptionLanguage: DEFAULT_TRANSCRIPTION_LANGUAGE,
     calendarIds: null,
   };
 }
-export function parseMeetingPreferences(input: unknown): MeetingPreferences {
+export function parseMeetingPreferences(
+  input: unknown,
+  fallbackLanguage: MeetingTranscriptionLanguage = DEFAULT_TRANSCRIPTION_LANGUAGE,
+): MeetingPreferences {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Invalid meeting settings");
   const value = input as Record<string, unknown>;
+  const { transcriptionLanguage = fallbackLanguage } = value;
   if (
     Object.keys(value).some(
       (key) =>
@@ -34,12 +48,14 @@ export function parseMeetingPreferences(input: unknown): MeetingPreferences {
           "autoDetect",
           "notificationLeadSeconds",
           "systemAudio",
+          "transcriptionLanguage",
           "calendarIds",
         ].includes(key),
     ) ||
     value.version !== 1 ||
     typeof value.autoDetect !== "boolean" ||
     typeof value.systemAudio !== "boolean" ||
+    !isMeetingTranscriptionLanguage(transcriptionLanguage) ||
     typeof value.notificationLeadSeconds !== "number" ||
     ![0, DEFAULT_REMINDER_LEAD_SECONDS, 60, 300, 600].includes(value.notificationLeadSeconds) ||
     (value.calendarIds !== null &&
@@ -56,6 +72,7 @@ export function parseMeetingPreferences(input: unknown): MeetingPreferences {
     autoDetect: value.autoDetect,
     notificationLeadSeconds: value.notificationLeadSeconds,
     systemAudio: value.systemAudio,
+    transcriptionLanguage,
     calendarIds: value.calendarIds === null ? null : [...(value.calendarIds as string[])],
   };
 }
@@ -73,6 +90,7 @@ function legacyPreferences(input: MeetingPreferencesV2): MeetingPreferences {
     autoDetect: input.autoDetect,
     notificationLeadSeconds: input.notificationLeadSeconds,
     systemAudio: input.systemAudio,
+    transcriptionLanguage: input.transcriptionLanguage,
     calendarIds: input.calendarIds,
   });
 }
@@ -184,9 +202,9 @@ export function createMeetingPreferencesStore(stateDir: string, origin: string, 
     });
   const save = (input: unknown, revalidate: () => Promise<void> = async () => {}) =>
     serialize(async () => {
-      const value = parseMeetingPreferences(input);
       await revalidate();
       const prior = migrateMeetingPreferences(await read());
+      const value = parseMeetingPreferences(input, prior.transcriptionLanguage);
       const changed = value.autoDetect !== prior.autoDetect;
       const next: MeetingPreferencesV2 = {
         ...prior,

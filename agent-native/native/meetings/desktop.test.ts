@@ -599,8 +599,11 @@ NodeTest.test(
     await tick();
     NodeAssert.equal(opened, 2);
     const handlers = { open() {}, message() {}, closed() {} };
-    await f.flow().openLocalSpeech!(handlers);
-    await f.flow().openLocalSpeech!(handlers);
+    const { openLocalSpeech, transcriptionLanguage } = f.flow();
+    const language = transcriptionLanguage?.();
+    NodeAssert.equal(language, "en");
+    await openLocalSpeech!(handlers, language);
+    await openLocalSpeech!(handlers, language);
     NodeAssert.equal(opened, 2, "the recording takes the warm streams instead of opening more");
     await f.desktop.dispose();
   },
@@ -1657,6 +1660,7 @@ NodeTest.test(
       autoDetect: true,
       notificationLeadSeconds: 60,
       systemAudio: true,
+      transcriptionLanguage: "en" as const,
       calendarIds: null as string[] | null,
     };
     const storage = {
@@ -1729,6 +1733,28 @@ NodeTest.test(
   },
 );
 
+NodeTest.test(
+  "legacy desktop settings updates preserve the chosen transcription language",
+  async (t) => {
+    const f = fixture();
+    t.after(() => f.desktop.dispose());
+    await f.desktop.enable();
+    await f.desktop.updatePreferences({
+      ...(await f.desktop.preferences()),
+      transcriptionLanguage: "multi",
+    });
+    const updated = await f.desktop.updatePreferences({
+      version: 1,
+      autoDetect: true,
+      notificationLeadSeconds: 60,
+      systemAudio: false,
+      calendarIds: null,
+    });
+    NodeAssert.equal(updated.systemAudio, false);
+    NodeAssert.equal(updated.transcriptionLanguage, "multi");
+  },
+);
+
 NodeTest.test("a settings save cannot change a replacement account's runtime", async () => {
   let release!: () => void;
   let started!: () => void;
@@ -1741,6 +1767,7 @@ NodeTest.test("a settings save cannot change a replacement account's runtime", a
         version: 1,
         autoDetect: true,
         systemAudio: true,
+        transcriptionLanguage: "en",
         notificationLeadSeconds: 60,
         calendarIds: null,
       }),
@@ -5471,6 +5498,112 @@ NodeTest.test(
     await NodeAssert.rejects(NodeFSP.stat(directory), { code: "ENOENT" });
   },
 );
+
+NodeTest.test("each desktop recording keeps the language selected at startup", async (t) => {
+  const f = await captureFixture(t);
+  await f.desktop.updatePreferences({ ...(await f.desktop.preferences()), systemAudio: false });
+  const begins: unknown[] = [];
+  const uploads: unknown[] = [];
+  f.setFetchHook((url, init) => {
+    const target = new URL(url);
+    if (target.pathname.endsWith("/get-meeting-note"))
+      return Response.json({ note: { id: target.searchParams.get("id") } });
+    if (target.pathname.endsWith("/begin-meeting-recording")) {
+      const { clientRecordingId, transcriptionLanguage } = JSON.parse(String(init?.body));
+      begins.push([clientRecordingId, transcriptionLanguage]);
+      return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+    }
+    if (target.pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+      uploads.push([init.body.get("clientRecordingId"), init.body.get("transcriptionLanguage")]);
+      return Response.json({ ok: true });
+    }
+    if (target.pathname.endsWith("/finish-meeting-recording"))
+      return Response.json({ status: "completed" });
+  });
+  const expected = [];
+  for (const [language, next] of [
+    ["en", "multi"],
+    ["multi", "en"],
+  ] as const) {
+    await f.desktop.startRecordingNote(`note-${language}`);
+    const { id, directory } = f.sessions.at(-1)!;
+    expected.push([id, language]);
+    await f.desktop.updatePreferences({
+      ...(await f.desktop.preferences()),
+      transcriptionLanguage: next,
+    });
+    const journal = await MeetingChunkStore.load(directory);
+    NodeAssert.equal(journal.manifest.transcriptionLanguage, language);
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
+    await f.desktop.finish();
+  }
+  NodeAssert.deepEqual(begins, expected);
+  NodeAssert.deepEqual(uploads, expected);
+});
+
+NodeTest.test("restarts off-record transcription with the current language", async (t) => {
+  const f = await captureFixture(t);
+  const current = () => true;
+  const note = "qa-note";
+  const begins: unknown[] = [];
+  const uploads: unknown[] = [];
+  const setLanguage = async (transcriptionLanguage: "en" | "multi") =>
+    f.desktop.updatePreferences({
+      ...(await f.desktop.preferences()),
+      systemAudio: false,
+      transcriptionLanguage,
+    });
+  f.setFetchHook((url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/get-meeting-note"))
+      return Response.json({ note: { id: searchParams.get("id") }, role: "owner" });
+    if (pathname.endsWith("/begin-meeting-recording")) {
+      const { clientRecordingId, transcriptionLanguage } = JSON.parse(String(init?.body));
+      begins.push([clientRecordingId, transcriptionLanguage]);
+      return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+    }
+    if (pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+      uploads.push([
+        init.body.get("clientRecordingId"),
+        init.body.get("transcriptionLanguage"),
+        init.body.get("seq"),
+      ]);
+      return Response.json({ ok: true });
+    }
+    if (pathname.endsWith("/finish-meeting-recording"))
+      return Response.json({ status: "completed" });
+  });
+  await setLanguage("multi");
+  await f.desktop.startRecordingNote(note);
+  for (const next of ["multi", "en"] as const) {
+    const { directory } = f.sessions.at(-1)!;
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
+    await f.desktop.requestOffRecord(note, current);
+    const prompt = await f.desktop.offRecordNotice(note);
+    NodeAssert.ok(prompt);
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-1-16000.wav"), fakeCaptureChunk());
+    await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
+    if (next === "en") await setLanguage(next);
+    await f.desktop.actOnOffRecord("resume", note, prompt.id, current);
+    NodeAssert.equal(await f.desktop.ownsCapture(note), true);
+  }
+  const { directory } = f.sessions.at(-1)!;
+  await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
+  await f.desktop.finish();
+
+  const ids = f.sessions.map(({ id }) => id);
+  NodeAssert.equal(new Set(ids).size, 3);
+  const expected = [
+    [ids[0], "multi"],
+    [ids[1], "multi"],
+    [ids[2], "en"],
+  ];
+  NodeAssert.deepEqual(begins, expected);
+  NodeAssert.deepEqual(
+    uploads,
+    expected.map(([id, language]) => [id, language, "0"]),
+  );
+});
 
 NodeTest.test(
   "stops and discards the trashed capture once when status and upload both report deletion",

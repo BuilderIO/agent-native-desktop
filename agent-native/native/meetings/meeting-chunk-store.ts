@@ -3,6 +3,10 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
+import {
+  isMeetingTranscriptionLanguage,
+  type MeetingTranscriptionLanguage,
+} from "./preferences.ts";
 
 export type ChunkTrack = "microphone" | "system";
 export interface StoredChunk {
@@ -25,6 +29,7 @@ export interface ChunkManifest {
   uploadConflict?: string;
   /** Absent in older journals: both tracks remain required. */
   systemAudio?: boolean;
+  transcriptionLanguage?: MeetingTranscriptionLanguage;
   /** Absent in older journals, whose first chunk is a full minute. */
   firstChunkDurationMs?: 10000;
   interimRegistration?: "possible" | "discard";
@@ -130,6 +135,8 @@ export class MeetingChunkStore {
       (record.abandoned !== undefined && typeof record.abandoned !== "boolean") ||
       (record.uploadConflict !== undefined && typeof record.uploadConflict !== "string") ||
       (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
+      (record.transcriptionLanguage !== undefined &&
+        !isMeetingTranscriptionLanguage(record.transcriptionLanguage)) ||
       (record.firstChunkDurationMs !== undefined && record.firstChunkDurationMs !== 10000) ||
       (record.interimRegistration !== undefined &&
         record.interimRegistration !== "possible" &&
