@@ -34,6 +34,13 @@ function sentences(committed: string, tentative: string) {
   return parts;
 }
 
+const transcriptText = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim();
+const includesText = (whole: string, part: string) => ` ${whole} `.includes(` ${part} `);
+
 const tailSize = 8;
 const PREVIEW_WINDOW_MS = 3000;
 
@@ -46,9 +53,14 @@ export class MeetingWidgetTranscript {
     { revision: number; firstSeen: number[]; segments: LiveMeetingSegment[] }
   >();
   private readonly committed = new Set<string>();
+  private readonly finalText = new Map<string, string>();
+  private readonly saved = new Set<string>();
 
-  constructor(identity: MeetingTranscriptIdentity) {
+  private readonly onProgress: (() => void) | undefined;
+
+  constructor(identity: MeetingTranscriptIdentity, onProgress?: () => void) {
     this.identity = identity;
+    this.onProgress = onProgress;
   }
 
   update(event: MeetingTranscriptEvent): boolean {
@@ -69,6 +81,7 @@ export class MeetingWidgetTranscript {
     if (event.kind === "local") {
       const previous = this.local.get(key);
       if (previous && previous.revision >= event.revision) return false;
+      this.progress(key, event.committed + event.tentative);
       // A sentence keeps the time it first appeared so the two tracks interleave as people speak.
       const firstSeen = previous?.firstSeen ?? [];
       const segments = sentences(event.committed, event.tentative).map((sentence, index) => ({
@@ -83,9 +96,15 @@ export class MeetingWidgetTranscript {
           if (start + PREVIEW_WINDOW_MS > takeover) windows.delete(start);
     } else if (event.kind === "interim") {
       const windows = this.previews.get(key) ?? new Map<number, LiveMeetingSegment>();
+      this.progress(key, event.text, event.startMs);
       windows.set(event.startMs, { ...line(event.startMs, event.text), interim: true });
       this.previews.set(key, windows);
     } else {
+      if (this.onProgress && event.segments.length) {
+        const text = event.segments.map((segment) => segment.text).join(" ");
+        this.progress(key, text);
+        this.finalText.set(key, transcriptText(text));
+      }
       this.committed.add(key);
       this.previews.delete(key);
       this.local.delete(key);
@@ -101,8 +120,36 @@ export class MeetingWidgetTranscript {
     return true;
   }
 
+  private progress(key: string, value: string, window?: number) {
+    if (!this.onProgress) return;
+    const text = transcriptText(value);
+    if (!text) return;
+    const local = transcriptText(
+      this.local
+        .get(key)
+        ?.segments.map((segment) => segment.content + (segment.tentative ?? ""))
+        .join(" ") ?? "",
+    );
+    const previews = this.previews.get(key);
+    const preview = transcriptText(
+      window === undefined
+        ? [...(previews?.entries() ?? [])]
+            .sort(([a], [b]) => a - b)
+            .map(([, segment]) => segment.content)
+            .join(" ")
+        : (previews?.get(window)?.content ?? ""),
+    );
+    if (
+      !includesText(local, text) &&
+      !includesText(preview, text) &&
+      !includesText(this.finalText.get(key) ?? "", text)
+    )
+      this.onProgress();
+  }
+
   acceptSaved(note: LiveMeetingNote): boolean {
     let changed = false;
+    const savedText = new Map<string, string[]>();
     for (const segment of note.segments) {
       if (
         segment.clientRecordingId !== this.identity.clientRecordingId ||
@@ -111,6 +158,16 @@ export class MeetingWidgetTranscript {
       )
         continue;
       const key = `${segment.source}:${segment.chunkSeq}`;
+      const parts = savedText.get(key) ?? [];
+      parts.push(segment.content);
+      savedText.set(key, parts);
+    }
+    for (const [key, parts] of savedText) {
+      if (this.onProgress && !this.saved.has(key)) {
+        this.progress(key, parts.join(" "));
+        this.finalText.delete(key);
+        this.saved.add(key);
+      }
       this.committed.add(key);
       if (this.previews.delete(key)) changed = true;
       if (this.local.delete(key)) changed = true;

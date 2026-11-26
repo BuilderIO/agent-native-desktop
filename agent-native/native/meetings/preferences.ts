@@ -63,6 +63,7 @@ export type MeetingPreferencesV2 = Omit<MeetingPreferences, "version"> & {
   version: 2;
   scheduledNotifications: boolean;
   detectedNotifications: boolean;
+  autoStartDetectedMeetings: boolean;
   silencedAppIds: string[];
 };
 
@@ -87,14 +88,22 @@ export function migrateMeetingPreferences(input: unknown): MeetingPreferencesV2 
       version: 2,
       scheduledNotifications: prior.autoDetect,
       detectedNotifications: prior.autoDetect,
+      autoStartDetectedMeetings: false,
       silencedAppIds: [],
     };
   }
-  const { scheduledNotifications, detectedNotifications, silencedAppIds, ...legacy } = value;
+  const {
+    scheduledNotifications,
+    detectedNotifications,
+    autoStartDetectedMeetings = false,
+    silencedAppIds,
+    ...legacy
+  } = value;
   if (
     value.version !== 2 ||
     typeof scheduledNotifications !== "boolean" ||
     typeof detectedNotifications !== "boolean" ||
+    typeof autoStartDetectedMeetings !== "boolean" ||
     !Array.isArray(silencedAppIds) ||
     silencedAppIds.length > 100 ||
     !silencedAppIds.every(isKnownNotificationApplicationId) ||
@@ -107,6 +116,7 @@ export function migrateMeetingPreferences(input: unknown): MeetingPreferencesV2 
     version: 2,
     scheduledNotifications,
     detectedNotifications,
+    autoStartDetectedMeetings,
     silencedAppIds: [...silencedAppIds],
   };
 }

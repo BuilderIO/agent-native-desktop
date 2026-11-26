@@ -33,6 +33,9 @@ type Props = {
   stopping?: boolean | undefined;
   pendingFinish: boolean;
   offerConsent?: boolean;
+  offerAutoStart?: boolean;
+  offerElapsedMs?: number;
+  inactivityNotice?: boolean;
   offerStartDisabled?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
   noticeBody?: string | undefined;
@@ -177,6 +180,13 @@ function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
         ),
   );
 }
+function OfferCountdown({ offerElapsedMs = 0 }: Props) {
+  return h("div", {
+    className: "offer-countdown",
+    "aria-hidden": true,
+    style: { animationDelay: `-${Math.max(0, offerElapsedMs)}ms` },
+  });
+}
 function MeetingOffer(props: Props & { prefix: string }) {
   const title = props.title.trim();
   const start = props.links.find(([id]) => id === "start");
@@ -212,8 +222,10 @@ function MeetingOffer(props: Props & { prefix: string }) {
         "aria-hidden": !!props.offerConsent,
       },
       h("p", { className: "offer-title", title: title || undefined }, title || "Take notes"),
-      props.noticeBody &&
-        h("p", { className: "offer-subtitle", title: props.noticeBody }, props.noticeBody),
+      props.offerAutoStart
+        ? h("p", { className: "offer-subtitle" }, "Auto-starting...")
+        : props.noticeBody &&
+            h("p", { className: "offer-subtitle", title: props.noticeBody }, props.noticeBody),
       h(
         "div",
         { className: "offer-actions" },
@@ -231,7 +243,7 @@ function MeetingOffer(props: Props & { prefix: string }) {
               action: dismiss,
               prefix: props.prefix,
               className: "offer-dismiss",
-              label: "Not now",
+              label: dismiss[1],
             })
           : h("span", { className: "offer-dismiss" }, "Not now"),
         mute &&
@@ -266,6 +278,32 @@ function MeetingOffer(props: Props & { prefix: string }) {
       ),
       h("p", null, "Always get consent when transcribing others"),
     ),
+    props.offerAutoStart && h(OfferCountdown, props),
+  );
+}
+function InactivityNotice(props: Props & { prefix: string }) {
+  return h(
+    "section",
+    { className: "notice-card inactivity-notice", "aria-label": props.title },
+    h(
+      "div",
+      { className: "notice-copy" },
+      h("strong", null, props.title),
+      props.noticeBody ? h("p", null, props.noticeBody) : null,
+    ),
+    h(
+      "div",
+      { className: "inactivity-actions" },
+      ...props.links.map((action) =>
+        h(ActionLink, {
+          key: action[0],
+          action,
+          prefix: props.prefix,
+          className:
+            action[0] === "inactivity-dismiss" || action[0] === "inactivity-stop" ? "" : "primary",
+        }),
+      ),
+    ),
   );
 }
 function MeetingNotice(props: Props & { prefix: string }) {
@@ -282,6 +320,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
         ? "Open note"
         : "Finish";
   const copy = [h("strong", { key: "title" }, props.title), h("p", { key: "body" }, body)];
+  const sublabel = props.offerAutoStart ? "Auto-starting..." : undefined;
   const menu = props.noticeMenu ?? [];
   return h(
     "div",
@@ -331,7 +370,12 @@ function MeetingNotice(props: Props & { prefix: string }) {
                 })
               : h(props.noticeCanJoin ? IconVideo : IconNotes, { size: 24, stroke: 1.7 }),
           ),
-          h("span", { className: "primary-copy" }, h("span", null, label)),
+          h(
+            "span",
+            { className: "primary-copy" },
+            h("span", null, label),
+            sublabel ? h("span", { className: "primary-sub" }, sublabel) : null,
+          ),
         ),
         h(
           "form",
@@ -349,9 +393,14 @@ function MeetingNotice(props: Props & { prefix: string }) {
       ),
       h(
         ActionLink,
-        { action: props.links[1]!, prefix: props.prefix, className: "dismiss" },
-        h(IconX, { size: 14 }),
+        {
+          action: props.links[1]!,
+          prefix: props.prefix,
+          className: props.offerAutoStart ? "offer-cancel" : "dismiss",
+        },
+        props.offerAutoStart ? "Cancel" : h(IconX, { size: 14 }),
       ),
+      props.offerAutoStart && h(OfferCountdown, props),
       h("a", {
         className: "notice-backdrop",
         href: props.prefix + "menu",
@@ -558,7 +607,7 @@ function surfaceComponent(props: Props) {
   return props.kind === "offer"
     ? h(MeetingOffer, full)
     : props.kind === "notice"
-      ? h(MeetingNotice, full)
+      ? h(props.inactivityNotice ? InactivityNotice : MeetingNotice, full)
       : props.kind === "dock" || props.kind === "transcript"
         ? h(RecordingPill, full)
         : props.kind === "quick"

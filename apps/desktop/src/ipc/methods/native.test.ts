@@ -6,6 +6,7 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
+import type { MeetingPageRecordingSnapshot } from "../../native/MeetingPageRecording.ts";
 import { installNativeIpc, type TrustedNativeRegistry } from "./native.ts";
 
 const electron = vi.hoisted(() => ({
@@ -82,7 +83,10 @@ describe("native IPC", () => {
   effectIt.effect(
     "routes note-page recording to the native helper without a browser capture",
     () => {
-      const meetingRecording = vi.fn(async () => ({ state: "recording", active: true }));
+      const meetingRecording = vi.fn(async (): Promise<MeetingPageRecordingSnapshot> => ({
+        state: "recording",
+        active: true,
+      }));
       return withIpc(
         undefined,
         async (invoke) => {
@@ -120,6 +124,22 @@ describe("native IPC", () => {
             }),
           ).rejects.toThrow();
           expect(meetingRecording).toHaveBeenCalledTimes(3);
+
+          const outcome = { id: "recording-1", minutes: 15 };
+          meetingRecording.mockResolvedValueOnce({
+            state: "ready",
+            active: false,
+            inactivity: outcome,
+          });
+          await expect(
+            invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, {
+              command: "status",
+              noteId: "qa-note",
+            }),
+          ).resolves.toEqual({ state: "ready", active: false, inactivity: outcome });
+          const resume = { command: "inactivity-resume", noteId: "qa-note", outcomeId: outcome.id };
+          await invoke(Channels.MEETING_PAGE_RECORDING_CHANNEL, valid, resume);
+          expect(meetingRecording).toHaveBeenLastCalledWith(resume, valid);
         },
         {
           meetingRecording,

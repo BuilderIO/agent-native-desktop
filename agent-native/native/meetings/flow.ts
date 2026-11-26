@@ -106,7 +106,6 @@ export function createMeetingFlow(options: {
     captureStartedAtUnixMs?: number;
   }) => void;
   onAudioLevels?: (levels: MeetingAudioLevels) => void;
-  onAudioActivity?: (recordingId: string) => void;
   onSilence?: (recordingId: string) => void;
   onRemoteStop?: (recordingId: string, reason: RecordingStopReason) => void;
   onUploadWarning?: (warning: boolean, error?: unknown) => void;
@@ -390,7 +389,6 @@ export function createMeetingFlow(options: {
             }
           },
           onLevels: (levels) => options.onAudioLevels?.(levels),
-          ...(options.onAudioActivity ? { onActivity: options.onAudioActivity } : {}),
           ...(options.onSilence ? { onSilence: options.onSilence } : {}),
           onClear: (recordingId) => {
             if (
