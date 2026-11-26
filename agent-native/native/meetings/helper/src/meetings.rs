@@ -43,7 +43,7 @@ impl Watcher {
                         return;
                     }
                 }
-                match stopped.recv_timeout(Duration::from_secs(2)) {
+                match stopped.recv_timeout(detector.sample_interval(Instant::now())) {
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     _ => return,
                 }

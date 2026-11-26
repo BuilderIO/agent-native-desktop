@@ -60,8 +60,9 @@ type InactivityOutcome = {
 };
 
 type FlowOptions = Parameters<typeof createMeetingFlow>[0];
-type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover"> &
-  Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover">>;
+type OptionalFlowMethod = "startForNote" | "recover" | "interruptStartup";
+type Flow = Omit<ReturnType<typeof createMeetingFlow>, OptionalFlowMethod> &
+  Partial<Pick<ReturnType<typeof createMeetingFlow>, OptionalFlowMethod>>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
 export type DesktopMeetingOptions = Omit<
   FlowOptions,
@@ -149,12 +150,15 @@ type StartRequest =
     ];
 const sourceKey = detectionKeyFor;
 const matchesCall = (
+  event: Record<string, unknown>,
   key: string | undefined,
   call: string | null | undefined,
-  platform: string | undefined,
+  joinUrl: string | undefined,
 ) =>
   key !== undefined &&
-  (call !== undefined ? key === call : platform !== undefined && platformFromKey(key) === platform);
+  (call !== undefined
+    ? key === call
+    : event.episodeId === undefined && callMatchesJoin(event, joinUrl));
 export const CALL_END_GRACE_MS = 2000;
 const calendarReminderFreshnessMs = 4 * 60_000;
 
@@ -227,13 +231,19 @@ function joinPlatform(value: unknown): string | undefined {
   if (["zoom.us", "zoom.com", "zoomgov.com"].some(isProviderHost)) return "zoom";
   if (["webex.com", "webex.us"].some(isProviderHost)) return "webex";
 }
-function platformFromKey(key: string): string | undefined {
-  try {
-    const parsed: unknown = JSON.parse(key);
-    return Array.isArray(parsed) && typeof parsed[1] === "string" ? parsed[1] : undefined;
-  } catch {
-    return;
-  }
+function callMatchesJoin(event: Record<string, unknown>, joinUrl: string | undefined): boolean {
+  if (!joinUrl) return false;
+  const platform = joinPlatform(joinUrl);
+  if (!platform || event.platform !== platform) return false;
+  if (event.source !== "browser") return true;
+  const detectedUrl = joinLink(event.joinUrl);
+  if (!detectedUrl) return event.episodeId === undefined;
+  const detected = new URL(detectedUrl);
+  const target = new URL(joinUrl);
+  return (
+    detected.origin === target.origin &&
+    detected.pathname.replace(/\/+$/, "") === target.pathname.replace(/\/+$/, "")
+  );
 }
 function joinAppName(value: unknown): string | undefined {
   const platform = joinPlatform(value);
@@ -335,18 +345,19 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let pendingFinish = false;
   const activeCalls = new Map<string, DetectionNotice>();
   let recordingCall: string | null | undefined;
-  let recordingCallPlatform: string | undefined;
+  let recordingJoinUrl: string | undefined;
   let recordingEventId: string | undefined;
   let startingNote: string | undefined;
   let replacingCall:
     | {
         version: number;
         key: string | null | undefined;
-        platform: string | undefined;
+        joinUrl: string | undefined;
         ended: boolean;
       }
     | undefined;
   let callEndTimer: ReturnType<typeof setTimeout> | undefined;
+  let expiredCallEpoch: number | undefined;
   const clearCallEnd = () => {
     if (callEndTimer) clearTimeout(callEndTimer);
     callEndTimer = undefined;
@@ -571,7 +582,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     clearCallEnd();
     activeCalls.clear();
     recordingCall = undefined;
-    recordingCallPlatform = undefined;
+    recordingJoinUrl = undefined;
     recordingEventId = undefined;
     startingNote = undefined;
     epoch++;
@@ -976,7 +987,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         clearCallEnd();
         clearInactivity();
         recordingCall = undefined;
-        recordingCallPlatform = undefined;
+        recordingJoinUrl = undefined;
         recordingEventId = undefined;
         clearLive();
         recordingEpoch++;
@@ -1000,6 +1011,44 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       void draw();
     },
   });
+  const activeCallFor = (joinUrl: string | undefined) => {
+    if (!joinUrl) {
+      if (activeCalls.size !== 1) return;
+      const entry = activeCalls.entries().next().value;
+      if (entry && (entry[1].event.source === "native" || joinLink(entry[1].event.joinUrl)))
+        return entry[0];
+      return;
+    }
+    const matches = [...activeCalls].filter(([, { event }]) => callMatchesJoin(event, joinUrl));
+    const browserMatches = matches.filter(
+      ([, { event }]) => event.source === "browser" && joinLink(event.joinUrl),
+    );
+    const candidates = browserMatches.length ? browserMatches : matches;
+    if (candidates.length === 1) return candidates[0]?.[0];
+  };
+  const trackCall = (notice: DetectionNotice) => {
+    const { event } = notice;
+    const key = sourceKey(event);
+    if (!key) return;
+    if (!activeCalls.has(key)) mark("call.detected", { call: key });
+    activeCalls.set(key, notice);
+    if (!recording && !captureStarting) return;
+    if (event.type === "rejoined") {
+      if (recordingCall === key) clearCallEnd();
+      return;
+    }
+    if (
+      recordingCall === undefined &&
+      callEndTimer === undefined &&
+      expiredCallEpoch !== recordingEpoch &&
+      (recordingJoinUrl || event.source === "native") &&
+      activeCallFor(recordingJoinUrl) === key
+    ) {
+      recordingCall = key;
+      if (replacingCall?.version === recordingEpoch) replacingCall.key = key;
+    }
+    if (recordingCall === key && event.episodeId === undefined) clearCallEnd();
+  };
   const detection = createMeetingDetection({
     session: options.session,
     identity: (session) => readMeetingIdentity(session, origin),
@@ -1009,40 +1058,23 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     createHelper:
       options.createDetectionHelper ??
       (() => createDetectionHelper(options.executable, options.stateDir)),
-    isRecordingKey(key) {
+    isRecordingKey(key, event) {
       return (
         ((recording || captureStarting) &&
-          matchesCall(key, recordingCall, recordingCallPlatform)) ||
-        (!!replacingCall && matchesCall(key, replacingCall.key, replacingCall.platform))
+          matchesCall(event, key, recordingCall, recordingJoinUrl)) ||
+        (!!replacingCall && matchesCall(event, key, replacingCall.key, replacingCall.joinUrl))
       );
+    },
+    onCallUpdate(notice) {
+      if (current()) trackCall(notice);
     },
     onNotice(notice) {
       if (!current()) return;
-      if (notice.event.source !== "calendar") {
-        const key = sourceKey(notice.event);
-        if (key) {
-          if (!activeCalls.has(key)) mark("call.detected", { call: key });
-          activeCalls.set(key, notice);
-          if (recording || captureStarting) {
-            if (recordingCall === undefined) {
-              if (!recordingCallPlatform || platformFromKey(key) === recordingCallPlatform) {
-                recordingCall = key;
-                if (replacingCall?.version === recordingEpoch) replacingCall.key = key;
-              }
-            }
-          }
-          if (
-            recordingCall === key ||
-            (recordingCall === undefined &&
-              recordingCallPlatform !== undefined &&
-              platformFromKey(key) === recordingCallPlatform)
-          )
-            clearCallEnd();
-        }
-      }
-      if (!current()) return;
       const callNotice = notice.event.source !== "calendar";
-      if (callNotice) localSpeech?.warm(preferences.systemAudio ? 2 : 1);
+      if (callNotice) {
+        trackCall(notice);
+        localSpeech?.warm(preferences.systemAudio ? 2 : 1);
+      }
       const configuredCooldown = options.callNoticeCooldownMs;
       const cooldown =
         configuredCooldown !== undefined &&
@@ -1164,6 +1196,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               ? "Call detected"
               : "Meeting detected";
         const title = typeof meeting?.title === "string" ? meeting.title : heading;
+        const joinUrl = meeting?.joinUrl ?? meeting?.join_url;
         const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
         const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
         const startsAt = typeof start === "string" ? Date.parse(start) : undefined;
@@ -1175,8 +1208,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           body: noticeTimeRange(start, end, options.locale) ?? appName,
           calendar: notice.event.source === "calendar",
           callTitle: typeof meeting?.title === "string" ? meeting.title.trim() : "",
-          joinApp: joinAppName(meeting?.joinUrl ?? meeting?.join_url),
-          joinUrl: joinLink(meeting?.joinUrl ?? meeting?.join_url),
+          joinApp: joinAppName(joinUrl),
+          joinUrl: joinLink(joinUrl),
           detectedApp:
             detectedApp ??
             (typeof notice.event.browserBundleId === "string"
@@ -1232,26 +1265,33 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         clearCallNoticeTimer();
         surfaces?.hideNotice();
       }
-      const matchesRecording = matchesCall(key, recordingCall, recordingCallPlatform);
-      if (replacingCall && matchesCall(key, replacingCall.key, replacingCall.platform))
+      const matchesRecording = matchesCall(notice.event, key, recordingCall, recordingJoinUrl);
+      if (replacingCall && matchesCall(notice.event, key, replacingCall.key, replacingCall.joinUrl))
         replacingCall.ended = true;
-      if (!matchesRecording || (!recording && !captureStarting) || callEndTimer !== undefined)
+      if (
+        !matchesRecording ||
+        (!recording && !captureStarting) ||
+        callEndTimer !== undefined ||
+        expiredCallEpoch === recordingEpoch
+      )
         return;
       const run = owner;
       const version = recordingEpoch;
       const expectedCall = recordingCall;
-      const expectedPlatform = recordingCallPlatform;
+      const expectedJoinUrl = recordingJoinUrl;
       callEndTimer = setTimeout(() => {
         callEndTimer = undefined;
         if (
           !current(run) ||
           recordingEpoch !== version ||
           recordingCall !== expectedCall ||
-          recordingCallPlatform !== expectedPlatform
+          recordingJoinUrl !== expectedJoinUrl
         )
           return;
+        expiredCallEpoch = version;
         options.log?.("meetings: the recorded call ended; stopping after the grace period");
         mark("stop.requested", { reason: "call-ended", note: recordingNote });
+        if (captureStarting && !recording) void flow.interruptStartup?.().catch(report);
         void finish(run, version).catch(report);
       }, CALL_END_GRACE_MS);
       callEndTimer.unref();
@@ -1440,7 +1480,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           ? {
               version: recordingEpoch,
               key: recordingCall,
-              platform: recordingCallPlatform,
+              joinUrl: recordingJoinUrl,
               ended: callEndTimer !== undefined,
             }
           : undefined;
@@ -1501,24 +1541,19 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       note?: string;
       reveal?: boolean;
     },
-    begin: () => Promise<void>,
+    begin: (isCallCurrent: () => boolean) => Promise<void>,
   ) => {
     const { meeting, notice, note, reveal, call } = target;
     recordingEpoch++;
+    const version = recordingEpoch;
     recordingEventId = calendarEventId(meeting);
-    const platform = joinPlatform(meeting?.joinUrl ?? meeting?.join_url);
-    recordingCallPlatform = platform;
-    const matchingActive =
-      platform === undefined
-        ? undefined
-        : [...activeCalls.keys()].find((candidate) => platformFromKey(candidate) === platform);
+    recordingJoinUrl = joinLink(meeting?.joinUrl ?? meeting?.join_url);
     recordingCall =
       call !== undefined
         ? call
         : notice && notice.event.source !== "calendar"
           ? sourceKey(notice.event)
-          : (matchingActive ??
-            (activeCalls.size === 1 ? activeCalls.keys().next().value : undefined));
+          : activeCallFor(recordingJoinUrl);
     if (notice) {
       clearPendingNotice(notice);
       surfaces?.hideNotice(true, notice);
@@ -1535,7 +1570,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     flowOwner = run;
     syncCaptureDetection();
     try {
-      await begin();
+      await begin(() => expiredCallEpoch !== version);
     } finally {
       if (current(run) && flowOwner === run) {
         captureStarting = false;
@@ -1634,9 +1669,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             ...(linkedNote ? { note: linkedNote } : {}),
             reveal: intent === "open" || intent === "fresh",
           },
-          async () => {
+          async (isCallCurrent) => {
+            const captureCurrent = () => isCallCurrent() && startupCurrent();
             if (linkedNote && flow.startForNote) {
-              await flow.startForNote(linkedNote, run.identity, startupCurrent);
+              await flow.startForNote(linkedNote, run.identity, captureCurrent);
               if (intent === "open" && current(run)) options.openNote(linkedNote);
               return;
             }
@@ -1648,7 +1684,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             await flow.startNew(
               title,
               run.identity,
-              startupCurrent,
+              captureCurrent,
               draft && {
                 clientCaptureId: draft.clientCaptureId,
                 onCreated(id) {
@@ -1835,13 +1871,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           canAutoStartOffer: (offer) =>
             current(run) && pendingNotice === offer && autoStartAllowed(offer),
           authorizeOffer: (offer) => validateOffer(offer, run),
-          callDetectedFor: (joinUrl) => {
-            const platform = joinPlatform(joinUrl);
-            return (
-              platform !== undefined &&
-              [...activeCalls.keys()].some((key) => platformFromKey(key) === platform)
-            );
-          },
+          callDetectedFor: (joinUrl) =>
+            [...activeCalls.values()].some(({ event }) => callMatchesJoin(event, joinUrl)),
           actions: {
             newNote: safe(() => newNote(run)),
             startFreshRecording: safe(() => startRecording(run, "fresh")),
@@ -2078,11 +2109,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         }
       },
       async begin(run, isCurrent) {
-        await beginCapture(run, { meeting, note: id, call }, () =>
+        await beginCapture(run, { meeting, note: id, call }, (isCallCurrent) =>
           flow.startForNote!(
             id,
             run.identity,
-            isCurrent,
+            () => isCallCurrent() && isCurrent(),
             replace || verifyForeground !== undefined,
             verifyForeground,
           ),

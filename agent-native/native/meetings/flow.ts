@@ -130,6 +130,7 @@ export function createMeetingFlow(options: {
   let recoveryStopped = Promise.resolve();
   let disposed = false;
   let starting = false;
+  let startupAbort: AbortController | undefined;
   let epoch = 0;
   const log = (line: string) => options.log?.(line);
   const report = (error: unknown) =>
@@ -457,9 +458,11 @@ export function createMeetingFlow(options: {
           synchronousCheck(run);
           assertStartupCurrent();
         }
-        await run.recording.start(selected, identity, run.abort.signal);
+        startupAbort = new AbortController();
+        const startupSignal = AbortSignal.any([run.abort.signal, startupAbort.signal]);
+        await run.recording.start(selected, identity, startupSignal);
         assertStartupCurrent();
-        await validate(run);
+        await validate(run, startupSignal);
         assertStartupCurrent();
         options.onRecordingNote?.(selected);
         synchronousCheck(run);
@@ -533,6 +536,7 @@ export function createMeetingFlow(options: {
       report(error);
       throw error;
     } finally {
+      startupAbort = undefined;
       starting = false;
     }
   };
@@ -647,6 +651,11 @@ export function createMeetingFlow(options: {
       ),
     recover,
     stop,
+    async interruptStartup() {
+      if (!startupAbort) return;
+      startupAbort.abort();
+      await owner?.recording.interrupt();
+    },
     discardRecording,
     cancel,
     async dispose() {

@@ -1923,6 +1923,336 @@ NodeTest.test(
   },
 );
 
+NodeTest.test(
+  "an unknown browser mic can offer without acquiring a manual recording",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    await f.desktop.enable();
+    const call = {
+      source: "browser",
+      platform: "unknown",
+      browserBundleId: "company.thebrowser.Browser",
+      episodeId: "browser-call",
+    };
+    const joinUrl = "https://meet.google.com/abc-defg-hij";
+    f.helper.emit("meetings.detect.detected", call);
+    await tick();
+    NodeAssert.deepEqual(f.notices, ["Meeting detected"]);
+    NodeAssert.deepEqual(f.noticeBodies, ["Arc"]);
+    NodeAssert.deepEqual(f.noticeJoinUrls, [undefined]);
+    NodeAssert.equal(f.callDetectedFor(joinUrl), false);
+    await f.desktop.startRecordingNote("manual-note");
+    const promoted = { ...call, type: "updated", platform: "meet", joinUrl };
+    f.helper.emit("meetings.detect.detected", promoted);
+    await tick();
+    NodeAssert.equal(f.callDetectedFor(joinUrl), true);
+    NodeAssert.equal(f.callDetectedFor("https://meet.google.com/xyz-abcd-efg"), false);
+    NodeAssert.deepEqual(f.notices, ["Meeting detected"]);
+    f.helper.emit("meetings.detect.ended", promoted);
+    await tick();
+    t.mock.timers.tick(CALL_END_GRACE_MS);
+    await tick();
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.finish();
+    const accepted = { ...call, episodeId: "accepted-browser-call" };
+    f.helper.emit("meetings.detect.detected", accepted);
+    await tick();
+    await f.acceptOffer();
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    f.helper.emit("meetings.detect.ended", accepted);
+    await tick();
+    t.mock.timers.tick(CALL_END_GRACE_MS);
+    await tick();
+    NodeAssert.equal(f.calls.filter((action) => action === "stop").length, 2);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "cancels the deadline on a verified return but not on a different call",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: scheduledFixtureNow });
+    const cooldown = 120_000;
+    const f = fixture({ callNoticeCooldownMs: cooldown });
+    await f.desktop.enable();
+    const first = {
+      source: "browser",
+      platform: "meet",
+      browserBundleId: "com.google.chrome",
+      episodeId: "first-call",
+      joinUrl: "https://meet.google.com/abc-defg-hij",
+    };
+    const second = {
+      ...first,
+      episodeId: "second-call",
+      joinUrl: "https://meet.google.com/xyz-abcd-efg",
+    };
+    const detect = async (event: Record<string, unknown>) => {
+      f.helper.emit("meetings.detect.detected", event);
+      await tick();
+    };
+    const end = async (event: Record<string, unknown>) => {
+      f.helper.emit("meetings.detect.ended", event);
+      await tick();
+    };
+    await detect(first);
+    await f.acceptOffer();
+    await end(first);
+    t.mock.timers.tick(CALL_END_GRACE_MS - 1);
+    await detect({ ...first, type: "rejoined" });
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    await detect({ ...second, episodeId: "overlapping-call" });
+    await end({ ...second, episodeId: "overlapping-call" });
+    t.mock.timers.tick(CALL_END_GRACE_MS);
+    await tick();
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await end(first);
+    t.mock.timers.tick(CALL_END_GRACE_MS - 1);
+    await detect(second);
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+    NodeAssert.equal(f.desktop.recordingState().recording, false);
+    NodeAssert.equal(f.notices.length, 1);
+    await end(second);
+    t.mock.timers.tick(cooldown - 3 * CALL_END_GRACE_MS - 1);
+    const withinCooldown = { ...second, episodeId: "another-call" };
+    await detect(withinCooldown);
+    NodeAssert.equal(f.notices.length, 1);
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    await end(withinCooldown);
+    await detect({ ...second, episodeId: "fresh-call" });
+    NodeAssert.equal(f.notices.length, 2);
+    NodeAssert.equal(f.noticeJoinUrls.at(-1), undefined);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "linked capture prefers the unique browser meeting over a provider-only call",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    const joinUrl = "https://zoom.us/j/123456789";
+    const native = { source: "native", platform: "zoom", episodeId: "native-call" };
+    const browser = {
+      source: "browser",
+      platform: "zoom",
+      browserBundleId: "com.google.chrome",
+      episodeId: "browser-call",
+      joinUrl,
+    };
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", native);
+      f.helper.emit("meetings.detect.detected", browser);
+      await tick();
+      await f.desktop.startRecordingNote("linked-note", { joinUrl });
+      f.helper.emit("meetings.detect.ended", native);
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS);
+      await tick();
+      NodeAssert.equal(f.desktop.recordingState().recording, true);
+      f.helper.emit("meetings.detect.ended", browser);
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS);
+      await tick();
+      NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "ambiguous browser episodes cannot take ownership of a linked recording",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    const joinUrl = "https://meet.google.com/abc-defg-hij";
+    const chrome = {
+      source: "browser",
+      platform: "meet",
+      browserBundleId: "com.google.chrome",
+      episodeId: "chrome-call",
+      joinUrl,
+    };
+    const pwa = {
+      ...chrome,
+      browserBundleId: "com.google.chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan",
+      episodeId: "pwa-call",
+    };
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", chrome);
+      f.helper.emit("meetings.detect.detected", pwa);
+      await tick();
+      await f.desktop.startRecordingNote("linked-note", { joinUrl });
+      f.helper.emit("meetings.detect.ended", chrome);
+      f.helper.emit("meetings.detect.ended", pwa);
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS);
+      await tick();
+      NodeAssert.equal(f.desktop.recordingState().recording, true);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "an end for the bound call stops locally while the session endpoint is unavailable",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    const call = { source: "native", platform: "zoom", episodeId: "bound-call" };
+    const identity = Promise.withResolvers<Response>();
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      await f.acceptOffer();
+      f.setFetchHook((url) => (url.endsWith("/auth/session") ? identity.promise : undefined));
+      f.helper.emit("meetings.detect.ended", { ...call, type: "ended" });
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS - 1);
+      await tick();
+      NodeAssert.equal(f.calls.includes("stop"), false);
+      t.mock.timers.tick(1);
+      await tick();
+      NodeAssert.equal(f.calls.filter((action) => action === "stop").length, 1);
+    } finally {
+      f.setFetchHook(undefined);
+      identity.resolve(Response.json({}));
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test("a bound call can still end after microphone tracking abstains", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  const call = { source: "native", platform: "zoom", episodeId: "abstaining-call" };
+  try {
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", call);
+    await tick();
+    await f.acceptOffer();
+    f.helper.emit("meetings.detect.abstained", { ...call, type: "abstained" });
+    await tick();
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    f.helper.emit("meetings.detect.ended", { ...call, type: "ended" });
+    await tick();
+    t.mock.timers.tick(CALL_END_GRACE_MS);
+    await tick();
+    NodeAssert.equal(f.calls.filter((action) => action === "stop").length, 1);
+  } finally {
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "capture startup cannot open the microphone after its call-end deadline",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    const call = { source: "native", platform: "zoom", episodeId: "startup-call" };
+    const b = barrier<void>();
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      f.setStartHook(() => b.wait());
+      const starting = f.desktop.startRecordingNote("manual-note").catch((error: unknown) => error);
+      await b.entered;
+      f.helper.emit("meetings.detect.ended", { ...call, type: "ended" });
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS);
+      await tick();
+      b.resolve();
+      NodeAssert.match(String(await starting), /session changed/);
+      NodeAssert.equal(f.desktop.recordingState().recording, false);
+    } finally {
+      b.resolve();
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "the call-end deadline interrupts local audio during startup validation",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-call-end-"));
+    const validation = barrier<Response>();
+    const call = { source: "native", platform: "zoom", episodeId: "startup-audio" };
+    let captured = false;
+    let interrupts = 0;
+    let startupSignal: AbortSignal | null | undefined;
+    const f = fixture({
+      stateDir: directory,
+      createFlow: (options) =>
+        createMeetingFlow({
+          ...options,
+          createHost: () =>
+            Object.assign(new NodeEvents.EventEmitter(), {
+              async request(method: string) {
+                if (method === "capture.audio.start") captured = true;
+                return { status: "ok" };
+              },
+              async terminateSession() {
+                interrupts++;
+              },
+              async stop() {},
+            }) as unknown as CaptureHelperHost,
+        }),
+    });
+    let starting: Promise<unknown> | undefined;
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      f.setFetchHook((url, init) => {
+        if (new URL(url).pathname.endsWith("/get-meeting-note"))
+          return Response.json({ note: { id: "linked-note" } });
+        if (captured && url.endsWith("/auth/session")) {
+          startupSignal = init?.signal;
+          return validation.wait();
+        }
+      });
+      starting = f.desktop.startRecordingNote("linked-note").catch((error: unknown) => error);
+      await Promise.race([
+        validation.entered,
+        starting.then((error) => {
+          throw new Error("Capture did not reach post-start validation", { cause: error });
+        }),
+      ]);
+      f.helper.emit("meetings.detect.ended", { ...call, type: "ended" });
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS - 1);
+      NodeAssert.equal(interrupts, 0);
+      t.mock.timers.tick(1);
+      await tick();
+      NodeAssert.equal(interrupts, 1);
+      NodeAssert.equal(startupSignal?.aborted, true);
+    } finally {
+      f.setFetchHook(undefined);
+      validation.resolve(
+        Response.json({ email: "qa@example.invalid", userId: "one", orgId: "org" }),
+      );
+      await starting;
+      await f.desktop.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 NodeTest.test("a call returning during the end grace period keeps recording", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const lines: string[] = [];
@@ -3416,6 +3746,45 @@ NodeTest.test("resuming a stopped note only follows the original active call", a
     } finally {
       await f.desktop.dispose();
     }
+  }
+});
+
+NodeTest.test("a detached resume ignores later episodes on the same platform", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const f = fixture();
+  const original = { source: "native", platform: "zoom", episodeId: "original-call" };
+  const replacement = { ...original, episodeId: "replacement-call" };
+  const later = { ...original, episodeId: "later-call" };
+  try {
+    f.setInactivityTimeouts({ autoStopMs: 60_000 });
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", original);
+    await tick();
+    await f.desktop.startRecording();
+    t.mock.timers.tick(60_000);
+    await tick();
+    const outcome = await f.desktop.inactivityOutcome("qa-recording");
+    NodeAssert.ok(outcome);
+
+    f.helper.emit("meetings.detect.ended", original);
+    f.helper.emit("meetings.detect.detected", replacement);
+    await tick();
+    await f.desktop.actOnInactivityOutcome("resume", "qa-recording", outcome.id, () => true);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+
+    for (const call of [replacement, later]) {
+      if (call === later) {
+        f.helper.emit("meetings.detect.detected", call);
+        await tick();
+      }
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS);
+      await tick();
+      NodeAssert.deepEqual(f.calls, ["start", "stop", "start-note"]);
+    }
+  } finally {
+    await f.desktop.dispose();
   }
 });
 
