@@ -6,6 +6,7 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconPlayerStop,
+  IconPlayerPause,
   IconRotateClockwise,
   IconMessageCircle,
   IconArrowUp,
@@ -35,7 +36,7 @@ type Props = {
   offerConsent?: boolean;
   offerAutoStart?: boolean;
   offerElapsedMs?: number;
-  inactivityNotice?: boolean;
+  transcriptionNotice?: boolean;
   offerStartDisabled?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
   noticeBody?: string | undefined;
@@ -281,7 +282,7 @@ function MeetingOffer(props: Props & { prefix: string }) {
     props.offerAutoStart && h(OfferCountdown, props),
   );
 }
-function InactivityNotice(props: Props & { prefix: string }) {
+function TranscriptionNotice(props: Props & { prefix: string }) {
   return h(
     "section",
     { className: "notice-card inactivity-notice", "aria-label": props.title },
@@ -295,13 +296,22 @@ function InactivityNotice(props: Props & { prefix: string }) {
       "div",
       { className: "inactivity-actions" },
       ...props.links.map((action) =>
-        h(ActionLink, {
-          key: action[0],
-          action,
-          prefix: props.prefix,
-          className:
-            action[0] === "inactivity-dismiss" || action[0] === "inactivity-stop" ? "" : "primary",
-        }),
+        h(
+          ActionLink,
+          {
+            key: action[0],
+            action,
+            prefix: props.prefix,
+            className:
+              action[0] === "inactivity-dismiss" ||
+              action[0] === "inactivity-stop" ||
+              action[0] === "off-record-keep" ||
+              action[0] === "off-record-dismiss"
+                ? ""
+                : "primary",
+          },
+          action[0] === "off-record-dismiss" ? h(IconX, { size: 16 }) : undefined,
+        ),
       ),
     ),
   );
@@ -428,6 +438,7 @@ function RecordingPill(props: Props & { prefix: string }) {
   const toggle = props.links.find(([id]) => id === "transcript");
   const openNote = props.links.find(([id]) => id === "notes");
   const finish = props.links.find(([id]) => id === "stop");
+  const pause = props.links.find(([id]) => id === "off-record-request");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
     : props.stopping
@@ -440,7 +451,12 @@ function RecordingPill(props: Props & { prefix: string }) {
   if (props.kind === "dock" && !props.pendingFinish)
     return h(
       "nav",
-      { className: "recording-pill", "data-stoppable": !!finish, "aria-label": status },
+      {
+        className: "recording-pill",
+        "data-stoppable": !!finish,
+        "data-pausable": pause ? true : undefined,
+        "aria-label": status,
+      },
       props.transcriptionWarning
         ? h(
             "span",
@@ -484,6 +500,13 @@ function RecordingPill(props: Props & { prefix: string }) {
             ActionLink,
             { action: finish, prefix: props.prefix, className: "pill-action" },
             h(IconPlayerStop, { size: 13 }),
+          )
+        : null,
+      pause
+        ? h(
+            ActionLink,
+            { action: pause, prefix: props.prefix, className: "pill-action" },
+            h(IconPlayerPause, { size: 13 }),
           )
         : null,
     );
@@ -607,7 +630,7 @@ function surfaceComponent(props: Props) {
   return props.kind === "offer"
     ? h(MeetingOffer, full)
     : props.kind === "notice"
-      ? h(props.inactivityNotice ? InactivityNotice : MeetingNotice, full)
+      ? h(props.transcriptionNotice ? TranscriptionNotice : MeetingNotice, full)
       : props.kind === "dock" || props.kind === "transcript"
         ? h(RecordingPill, full)
         : props.kind === "quick"

@@ -15,12 +15,36 @@ const BROWSER_CALL_APP_BUNDLE_IDS: &[&str] = &[
     "com.openai.atlas",
 ];
 
+#[cfg(not(feature = "tauri-host"))]
+const MEET_PWA_BUNDLE_IDS: &[&str] = &[
+    "com.google.chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan",
+    "com.google.chrome.beta.app.kjgfgldnnfoeklkmfkjfagphfepbbdan",
+    "company.thebrowser.dia.app.kjgfgldnnfoeklkmfkjfagphfepbbdan",
+];
+
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn supported_browser_bundle_id(bundle_id: &str) -> Option<&'static str> {
     BROWSER_CALL_APP_BUNDLE_IDS
         .iter()
         .copied()
         .find(|candidate| candidate.eq_ignore_ascii_case(bundle_id))
+}
+
+#[cfg(not(feature = "tauri-host"))]
+fn browser_call_owner(bundle_id: &str) -> Option<&'static str> {
+    supported_browser_bundle_id(bundle_id).or_else(|| {
+        MEET_PWA_BUNDLE_IDS
+            .iter()
+            .copied()
+            .find(|candidate| candidate.eq_ignore_ascii_case(bundle_id))
+    })
+}
+
+#[cfg(not(feature = "tauri-host"))]
+pub(crate) fn is_meet_pwa(bundle_id: &str) -> bool {
+    MEET_PWA_BUNDLE_IDS
+        .iter()
+        .any(|candidate| candidate.eq_ignore_ascii_case(bundle_id))
 }
 
 pub(crate) fn bundle_id_matches(bundle_id: &str, candidate: &str) -> bool {
@@ -41,17 +65,31 @@ pub(crate) fn bundle_id_matches(bundle_id: &str, candidate: &str) -> bool {
 }
 
 fn browser_helper_matches(bundle_id: &str, browser: &str) -> bool {
+    #[cfg(not(feature = "tauri-host"))]
+    if is_meet_pwa(browser) {
+        return helper_bundle_matches(bundle_id, browser)
+            || browser
+                .split_once(".app.")
+                .is_some_and(|(host, _)| browser_helper_matches(bundle_id, host));
+    }
     if browser == "com.apple.safari" && bundle_id == "com.apple.webkit.gpu" {
         return true;
     }
     BROWSER_CALL_APP_BUNDLE_IDS.contains(&browser)
-        && bundle_id
-            .strip_prefix(if browser == "com.openai.atlas" {
+        && helper_bundle_matches(
+            bundle_id,
+            if browser == "com.openai.atlas" {
                 "com.openai.atlas.web"
             } else {
                 browser
-            })
-            .is_some_and(|suffix| suffix == ".helper" || suffix.starts_with(".helper."))
+            },
+        )
+}
+
+fn helper_bundle_matches(bundle_id: &str, owner: &str) -> bool {
+    bundle_id
+        .strip_prefix(owner)
+        .is_some_and(|suffix| suffix == ".helper" || suffix.starts_with(".helper."))
 }
 
 #[cfg(target_os = "macos")]
@@ -71,24 +109,51 @@ fn parent_pid(pid: i32) -> Option<i32> {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) struct NativeMicrophoneSnapshot(Option<Vec<(String, Option<bool>)>>);
+struct AudioProcess {
+    pid: Option<i32>,
+    parent: Option<i32>,
+    bundle: Option<String>,
+    input: Option<bool>,
+}
 
 #[cfg(target_os = "macos")]
-impl NativeMicrophoneSnapshot {
+pub(crate) struct MicrophoneSnapshot(Option<Vec<AudioProcess>>);
+
+#[cfg(target_os = "macos")]
+impl MicrophoneSnapshot {
     pub(crate) fn read() -> Self {
+        use objc2_core_audio::kAudioProcessPropertyPID;
+
         Self(audio_processes().map(|processes| {
             processes
                 .into_iter()
-                .filter_map(|process| Some((process_bundle_id(process)?, process_input(process))))
+                .map(|process| {
+                    let pid = process_property::<i32>(process, kAudioProcessPropertyPID);
+                    let bundle = process_bundle_id(process);
+                    let parent = bundle
+                        .as_deref()
+                        .filter(|id| is_browser_helper(id))
+                        .and_then(|_| pid.and_then(parent_pid));
+                    AudioProcess {
+                        pid,
+                        parent,
+                        bundle,
+                        input: process_input(process),
+                    }
+                })
                 .collect()
         }))
     }
 
     pub(crate) fn microphone_for(&self, bundle_ids: &[&str]) -> Option<bool> {
         let mut status = Some(false);
-        for (bundle, running) in self.0.as_ref()? {
-            if bundle_ids.iter().any(|id| bundle_id_matches(bundle, id)) {
-                match running {
+        for process in self.0.as_ref()? {
+            if process
+                .bundle
+                .as_deref()
+                .is_some_and(|bundle| bundle_ids.iter().any(|id| bundle_id_matches(bundle, id)))
+            {
+                match process.input {
                     Some(true) => return Some(true),
                     Some(false) => {}
                     None => status = None,
@@ -97,53 +162,82 @@ impl NativeMicrophoneSnapshot {
         }
         status
     }
+
+    #[cfg(not(feature = "tauri-host"))]
+    pub(crate) fn browser_mic_owners(
+        &self,
+        bundle_for_pid: fn(i32) -> Option<String>,
+    ) -> impl Iterator<Item = (i32, &'static str)> + '_ {
+        self.0.iter().flatten().filter_map(move |process| {
+            if process.input != Some(true) {
+                return None;
+            }
+            let bundle = process.bundle.as_deref()?;
+            if let Some(browser) = browser_call_owner(bundle) {
+                return Some((process.pid?, browser));
+            }
+            let parent = process.parent?;
+            let browser = browser_call_owner(&bundle_for_pid(parent)?)?;
+            browser_helper_matches(bundle, browser).then_some((parent, browser))
+        })
+    }
+
+    pub(crate) fn microphone_for_process(&self, pid: i32, bundle_id: &str) -> Option<bool> {
+        let mut unreadable_pid = false;
+        let mut unreadable_target_bundle = false;
+        let mut unreadable_input = false;
+        let mut matched_bundle = false;
+
+        for process in self.0.as_ref()? {
+            let Some(process_pid) = process.pid else {
+                unreadable_pid = true;
+                continue;
+            };
+            let is_child = process_pid != pid;
+            if is_child && process.parent != Some(pid) {
+                continue;
+            }
+            let Some(bundle) = process.bundle.as_deref() else {
+                if !is_child {
+                    unreadable_target_bundle = true;
+                }
+                continue;
+            };
+            let matches = if is_child {
+                browser_helper_matches(bundle, bundle_id)
+            } else {
+                bundle_id_matches(bundle, bundle_id)
+            };
+            if !matches {
+                continue;
+            }
+            matched_bundle = true;
+            match process.input {
+                Some(true) => return Some(true),
+                Some(false) => {}
+                None => unreadable_input = true,
+            }
+        }
+
+        if unreadable_target_bundle || (unreadable_pid && !matched_bundle) || unreadable_input {
+            return None;
+        }
+        Some(false)
+    }
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn call_process_uses_microphone(pid: i32, bundle_id: &str) -> Option<bool> {
-    use objc2_core_audio::kAudioProcessPropertyPID;
-
-    let mut unreadable_pid = false;
-    let mut unreadable_target_bundle = false;
-    let mut unreadable_input = false;
-    let mut matched_bundle = false;
-
-    for process in audio_processes()? {
-        let Some(process_pid) = process_property::<i32>(process, kAudioProcessPropertyPID) else {
-            unreadable_pid = true;
-            continue;
-        };
-        let is_child = process_pid != pid;
-        // A helper can only vouch for the browser process that owns it.
-        if is_child && parent_pid(process_pid) != Some(pid) {
-            continue;
-        }
-        let Some(process_bundle) = process_bundle_id(process) else {
-            if !is_child {
-                unreadable_target_bundle = true;
-            }
-            continue;
-        };
-        let matches = if is_child {
-            browser_helper_matches(&process_bundle, bundle_id)
-        } else {
-            bundle_id_matches(&process_bundle, bundle_id)
-        };
-        if !matches {
-            continue;
-        }
-        matched_bundle = true;
-        match process_input(process) {
-            Some(true) => return Some(true),
-            Some(false) => {}
-            None => unreadable_input = true,
-        }
+fn is_browser_helper(bundle_id: &str) -> bool {
+    #[cfg(not(feature = "tauri-host"))]
+    if MEET_PWA_BUNDLE_IDS
+        .iter()
+        .any(|pwa| helper_bundle_matches(bundle_id, pwa))
+    {
+        return true;
     }
-
-    if unreadable_target_bundle || (unreadable_pid && !matched_bundle) || unreadable_input {
-        return None;
-    }
-    Some(false)
+    BROWSER_CALL_APP_BUNDLE_IDS
+        .iter()
+        .any(|browser| browser_helper_matches(bundle_id, browser))
 }
 
 #[cfg(target_os = "macos")]
@@ -315,6 +409,72 @@ mod tests {
             Some("com.google.chrome")
         );
         assert_eq!(supported_browser_bundle_id("com.google.chromium"), None);
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "tauri-host")))]
+    #[test]
+    fn browser_mic_owners_include_meet_apps_and_verify_helper_parents() {
+        use super::{AudioProcess, MicrophoneSnapshot, MEET_PWA_BUNDLE_IDS};
+
+        let process = |pid, parent, bundle: &str, input| AudioProcess {
+            pid: Some(pid),
+            parent,
+            bundle: Some(bundle.to_owned()),
+            input,
+        };
+        let mut processes = vec![
+            process(1, None, "com.google.chrome", Some(true)),
+            process(2, Some(3), "com.brave.browser.helper", Some(true)),
+            process(4, Some(5), "com.apple.webkit.gpu", Some(true)),
+            process(6, None, "org.mozilla.firefox", None),
+        ];
+        let expected = MEET_PWA_BUNDLE_IDS
+            .iter()
+            .enumerate()
+            .map(|(index, &bundle)| {
+                let pid = 7 + index as i32;
+                processes.push(process(pid, None, bundle, Some(true)));
+                (pid, bundle)
+            })
+            .collect::<Vec<_>>();
+        let snapshot = MicrophoneSnapshot(Some(processes));
+        let owners = snapshot
+            .browser_mic_owners(|pid| match pid {
+                3 => Some("com.google.Chrome".to_owned()),
+                5 => Some("com.apple.Safari".to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            owners,
+            [(1, "com.google.chrome"), (5, "com.apple.safari")]
+                .into_iter()
+                .chain(expected)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "tauri-host")))]
+    #[test]
+    fn a_meet_pwa_helpers_mic_is_attributed_to_the_pwa_process() {
+        use super::{AudioProcess, MicrophoneSnapshot, MEET_PWA_BUNDLE_IDS};
+
+        let pwa = MEET_PWA_BUNDLE_IDS[0];
+        let snapshot = MicrophoneSnapshot(Some(vec![AudioProcess {
+            pid: Some(12),
+            parent: Some(10),
+            bundle: Some("com.google.chrome.helper".to_owned()),
+            input: Some(true),
+        }]));
+        let owners = snapshot
+            .browser_mic_owners(|pid| (pid == 10).then(|| MEET_PWA_BUNDLE_IDS[0].to_owned()))
+            .collect::<Vec<_>>();
+        assert_eq!(owners, vec![(10, pwa)]);
+        assert_eq!(snapshot.microphone_for_process(10, pwa), Some(true));
+        assert_eq!(
+            snapshot.microphone_for_process(11, "com.google.chrome"),
+            Some(false)
+        );
     }
 
     #[test]

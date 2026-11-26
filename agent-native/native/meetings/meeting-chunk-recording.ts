@@ -24,6 +24,7 @@ export interface CaptureRouter {
   ): Promise<CapabilityResult>;
 }
 export type CaptureFetch = (url: string, init: RequestInit) => Promise<Response>;
+type CaptureStartup = { isCurrent(): boolean; authorize(): Promise<void> };
 export interface BoundCaptureSession {
   valid: boolean;
   assertValid(): void;
@@ -113,7 +114,8 @@ type Active = {
   fatal: ChunkUploadError | null;
 };
 
-type FinishReason = "document_deleted" | undefined;
+export type RecordingFinishIntent = "off_record_requested";
+type FinishReason = "document_deleted" | RecordingFinishIntent | undefined;
 
 async function readRecordingError(response: Response) {
   const data: unknown = await response.json().catch(() => null);
@@ -260,11 +262,16 @@ export class MeetingChunkRecording {
     };
   }
 
-  start(documentId: string, expectedScope?: string, signal?: AbortSignal): Promise<void> {
+  start(
+    documentId: string,
+    expectedScope?: string,
+    signal?: AbortSignal,
+    startup?: CaptureStartup,
+  ): Promise<void> {
     if (this.starting || this.discarding)
       return Promise.reject(new Error("Meeting capture is busy"));
     const epoch = this.epoch;
-    const starting = this.startCapture(documentId, epoch, expectedScope, signal);
+    const starting = this.startCapture(documentId, epoch, expectedScope, signal, startup);
     this.starting = starting;
     void starting.then(
       () => {
@@ -282,6 +289,7 @@ export class MeetingChunkRecording {
     epoch: number,
     expectedScope?: string,
     signal?: AbortSignal,
+    startup?: CaptureStartup,
   ): Promise<void> {
     if (this.active || this.pendingContext || this.recovering)
       throw new Error("Meeting capture is busy");
@@ -321,6 +329,7 @@ export class MeetingChunkRecording {
         this.validate(context);
       };
       validate();
+      if (startup?.isCurrent() === false) throw new Error("Meeting session changed");
       nativeStartAttempted = true;
       const result = await this.router.call(
         context.app,
@@ -353,8 +362,12 @@ export class MeetingChunkRecording {
         fatal: null,
       };
       this.active = active;
-      this.lastRecordingId = store.manifest.id;
       validate();
+      if (startup?.isCurrent() === false) throw new Error("Meeting session changed");
+      if (startup) await startup.authorize();
+      validate();
+      if (startup?.isCurrent() === false) throw new Error("Meeting session changed");
+      this.lastRecordingId = store.manifest.id;
       this.schedule(active, 0);
       if (emit) {
         active.interim = new MeetingInterim({
@@ -364,6 +377,7 @@ export class MeetingChunkRecording {
           clientRecordingId: id,
           tracks: this.captureSystem ? ["microphone", "system"] : ["microphone"],
           startOffsetMs: (seq) => active.store.startOffsetMs({ seq }),
+          previewAllowed: () => active.store.manifest.offRecord === undefined,
           isCurrent: () => {
             try {
               this.validate(context);
@@ -381,6 +395,11 @@ export class MeetingChunkRecording {
         active.interim.start(store.manifest.captureStartedAtUnixMs);
       }
     } catch (error) {
+      const stale = signal?.aborted || startup?.isCurrent() === false;
+      if (store && nativeStartAttempted && stale) {
+        store.manifest.abandoned = true;
+        await store.save().catch(() => this.log("capture: could not mark stale recording journal"));
+      }
       if (this.active) {
         const active = this.active;
         active.interim?.close();
@@ -410,7 +429,7 @@ export class MeetingChunkRecording {
         const hasAudio = names.some((name) =>
           /^(microphone|system)-\d+(?:\.part|-\d+\.wav)$/.test(name),
         );
-        if (hasAudio && this.epoch === epoch && !this.cancelling) {
+        if (hasAudio && !stale && this.epoch === epoch && !this.cancelling) {
           recoverFailedStart = true;
         } else await NodeFSP.rm(directory, { recursive: true, force: true });
       }
@@ -429,6 +448,21 @@ export class MeetingChunkRecording {
 
   stopInterim(): void {
     this.active?.interim?.stop();
+  }
+
+  holdOffRecord(recordingId: string): Promise<void> {
+    const active = this.active;
+    if (!active?.running || active.store.manifest.id !== recordingId)
+      throw new Error("This note is not recording");
+    this.validate(active.context);
+    return active.store.holdOffRecord();
+  }
+
+  async releaseOffRecord(recordingId: string): Promise<void> {
+    const active = this.active;
+    if (!active?.running || active.store.manifest.id !== recordingId) return;
+    this.validate(active.context);
+    await active.store.releaseOffRecord();
   }
 
   private schedule(active: Active, delay: number): void {
@@ -498,7 +532,7 @@ export class MeetingChunkRecording {
     this.validate(active.context);
     await active.store.discover();
     const pending = active.store.manifest.chunks
-      .filter((chunk) => !chunk.uploaded)
+      .filter((chunk) => !chunk.uploaded && active.store.allows(chunk))
       .sort((a, b) => a.seq - b.seq || a.track.localeCompare(b.track));
     for (const chunk of pending) await this.upload(active, chunk);
   }
@@ -534,7 +568,9 @@ export class MeetingChunkRecording {
 
   private async uploadOnce(active: Active, chunk: StoredChunk): Promise<void> {
     this.validate(active.context);
+    if (!active.store.allows(chunk)) return;
     const file = await NodeFSP.readFile(active.store.file(chunk));
+    if (!active.store.allows(chunk)) return;
     if (!file.length || file.length > 4 * 1024 * 1024)
       throw new Error("Invalid meeting audio chunk");
     const body = new FormData();
@@ -635,7 +671,9 @@ export class MeetingChunkRecording {
 
   private async finish(active: Active): Promise<FinishReason> {
     this.validate(active.context);
-    const chunkCounts = active.store.counts(active.store.manifest.interrupted === true);
+    const { offRecord, interrupted } = active.store.manifest;
+    const chunkCounts = active.store.counts(!!offRecord || interrupted === true);
+    const reason = offRecord ? "off_record_requested" : undefined;
     active.abort.signal.throwIfAborted();
     const response = await this.send(active)(
       meetingAppEndpoint(
@@ -654,6 +692,7 @@ export class MeetingChunkRecording {
           documentId: active.store.manifest.documentId,
           clientRecordingId: active.store.manifest.id,
           chunkCounts,
+          ...(reason ? { reason } : {}),
         }),
         signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(60_000)]),
       },
@@ -688,7 +727,7 @@ export class MeetingChunkRecording {
       throw new ChunkUploadError("Meeting recording is incomplete", status === "processing");
     this.validate(active.context);
     await NodeFSP.rm(active.store.directory, { recursive: true, force: true });
-    return undefined;
+    return reason;
   }
 
   private async stopNative(active: Active): Promise<boolean> {
@@ -721,9 +760,9 @@ export class MeetingChunkRecording {
     return this.stop();
   }
 
-  stop(): Promise<FinishReason> {
+  stop(intent?: RecordingFinishIntent): Promise<FinishReason> {
     if (this.stopping) return this.stopping;
-    const work = this.stopCapture();
+    const work = this.stopCapture(intent);
     this.stopping = work
       .then((reason) => {
         this.lastRecordingId = undefined;
@@ -735,7 +774,7 @@ export class MeetingChunkRecording {
     return this.stopping;
   }
 
-  private async stopCapture(): Promise<FinishReason> {
+  private async stopCapture(intent?: RecordingFinishIntent): Promise<FinishReason> {
     const active = this.active;
     if (!active) {
       if (this.lastContext && this.lastRecordingId)
@@ -748,6 +787,8 @@ export class MeetingChunkRecording {
     active.timer = null;
     const worker = active.worker;
     this.validate(active.context);
+    const holdMissing = intent && !active.store.manifest.offRecord;
+    if (holdMissing) active.store.manifest.offRecord = { microphone: 0, system: 0 };
     if (!active.finalized) {
       const interrupted = await this.stopNative(active);
       if (interrupted) {
@@ -757,6 +798,7 @@ export class MeetingChunkRecording {
       active.finalized = true;
     }
     try {
+      if (holdMissing) await active.store.save();
       const workerFailure = await worker?.then(
         () => undefined,
         (error: unknown) => ({ error }),
@@ -984,11 +1026,11 @@ export class MeetingChunkRecording {
     name: string,
   ): Promise<FinishReason> {
     const directory = captureRecordingDirectory(this.userData, context.app.id, name);
-    const store = await MeetingChunkStore.load(directory);
     await MeetingChunkStore.waitForLease(directory, () => {
       if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
       this.validate(context);
     });
+    const store = await MeetingChunkStore.load(directory);
     if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
     this.validate(context);
     if (store.manifest.appId !== context.app.id) throw new Error("Invalid meeting recording owner");

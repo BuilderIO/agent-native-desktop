@@ -215,6 +215,8 @@ function fixture(
         calls.push("notification-settings");
       },
       stopRecording: () => calls.push("stop"),
+      requestOffRecord: (id) => calls.push(`off-record:${id}`),
+      actOnOffRecord: (action, id) => calls.push(`${action}:${id}`),
       inactivityKeep: () => calls.push("keep"),
       inactivityStop: () => calls.push("idle-warning-stop"),
       inactivityResume: (id) => {
@@ -565,6 +567,47 @@ NodeTest.test(
     NodeAssert.match(markup(), /Transcription stopped/);
     NodeAssert.doesNotMatch(markup(), /Stop transcription|aria-label="Transcribing"/);
     f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "the Nub shows the off-record copy and scopes its actions to the rendered notice",
+  async () => {
+    const f = fixture();
+    const recording = { upcoming: [], recording: true };
+    const stopped = { upcoming: [], recording: false };
+    try {
+      await f.surfaces.update({ ...recording, offRecordRecordingId: "capture" });
+      const dock = f.windows[0]!;
+      dock.navigate(dock.action("off-record-request"));
+      NodeAssert.match(decodeURIComponent(dock.loads.at(-1)!), /aria-label="Go off the record"/);
+      await f.surfaces.update({
+        ...recording,
+        offRecord: { kind: "prompt", id: "prompt", keepsAt: 30_000 },
+      });
+      const notice = f.windows[1]!;
+      const markup = () => decodeURIComponent(notice.loads.at(-1)!);
+      NodeAssert.match(markup(), /Go off the record\?/);
+      NodeAssert.match(markup(), /Keep transcribing/);
+      NodeAssert.match(markup(), /Discard and pause/);
+      notice.navigate(notice.action("off-record-pause"));
+      const stale = notice.action("off-record-keep");
+      await f.surfaces.update({ ...stopped, offRecord: { kind: "paused", id: "prompt" } });
+      NodeAssert.match(markup(), /Paused, off the record/);
+      NodeAssert.match(markup(), /Restart transcribing/);
+      NodeAssert.match(markup(), /aria-label="Dismiss"/);
+      notice.navigate(stale);
+      notice.navigate(notice.action("off-record-dismiss"));
+      notice.navigate(notice.action("off-record-resume"));
+      NodeAssert.deepEqual(f.calls, [
+        "off-record:capture",
+        "pause:prompt",
+        "dismiss:prompt",
+        "resume:prompt",
+      ]);
+    } finally {
+      f.surfaces.dispose();
+    }
   },
 );
 

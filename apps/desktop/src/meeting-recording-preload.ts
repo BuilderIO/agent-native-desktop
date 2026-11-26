@@ -13,11 +13,13 @@ const request = (
   command: MeetingPageRecordingRequest["command"],
   noteId: string,
   outcomeId?: string,
+  offRecordAction?: MeetingPageRecordingRequest["offRecordAction"],
 ) =>
   ipcRenderer.invoke(MEETING_PAGE_RECORDING_CHANNEL, {
     command,
     noteId,
     ...(outcomeId === undefined ? {} : { outcomeId }),
+    ...(offRecordAction === undefined ? {} : { offRecordAction }),
   });
 
 contextBridge.exposeInMainWorld("agentNativeMeetingRecording", {
@@ -31,6 +33,12 @@ contextBridge.exposeInMainWorld("agentNativeMeetingRecording", {
   },
   stop: (noteId: string) => request("stop", noteId),
   status: (noteId: string) => request("status", noteId),
+  requestOffRecord: (noteId: string) => request("off-record-request", noteId),
+  respondOffRecord: (
+    noteId: string,
+    id: string,
+    action: NonNullable<MeetingPageRecordingRequest["offRecordAction"]>,
+  ) => request("off-record-respond", noteId, id, action),
   dismissInactivity: (noteId: string, outcomeId: string) =>
     request("inactivity-dismiss", noteId, outcomeId),
   resumeInactivity: (noteId: string, outcomeId: string) =>

@@ -99,6 +99,7 @@ NodeTest.test(
     NodeAssert.equal(read.offset, 0);
     NodeAssert.equal(read.pcm.length, frame);
     NodeAssert.deepEqual([read.pcm[0], read.pcm[1]], [0.5, -1]);
+    tailer.consume(read);
     NodeAssert.equal(await tailer.read(), undefined, "a partial frame waits for more audio");
     NodeAssert.deepEqual(tailer.position(), { seq: 0, offset: frame * 2 });
     await tailer.close();
@@ -112,8 +113,14 @@ NodeTest.test(
     const tailer = new MeetingPcmTailer(path, "system");
     const reads: unknown[] = [];
     const drain = async () => {
-      for (let read = await tailer.read(); read; read = await tailer.read())
-        reads.push(read.kind === "audio" ? [read.seq, read.offset, read.pcm.length] : read);
+      for (let read = await tailer.read(); read; read = await tailer.read()) {
+        reads.push(
+          read.kind === "audio"
+            ? [read.seq, read.offset, read.pcm.length]
+            : { kind: read.kind, seq: read.seq },
+        );
+        tailer.consume(read);
+      }
     };
     await NodeFSP.writeFile(NodePath.join(path, "system-0.part"), wav(frame + 1000));
     await drain();
@@ -269,6 +276,101 @@ NodeTest.test(
     NodeAssert.ok(resumed! >= 2880, "cloud resumes after what either path already covered");
   },
 );
+
+NodeTest.test("a held on-device window stays unread until Keep", async (t) => {
+  const path = await directory(t);
+  const part = NodePath.join(path, "microphone-0.part");
+  const speech = fakeSpeech(["socket"]);
+  const events: MeetingTranscriptEvent[] = [];
+  let held = false;
+  const track = new MeetingLocalTrack({
+    ...identity,
+    directory: path,
+    track: "microphone",
+    startOffsetMs: () => 0,
+    isCurrent: () => true,
+    previewAllowed: () => !held,
+    emit: (event) => events.push(event),
+    onEnd: NodeAssert.fail,
+  });
+  try {
+    await NodeFSP.writeFile(part, wav(frame));
+    await track.start(speech.open);
+    const socket = speech.sockets[0]!;
+    socket.handlers.message(JSON.stringify({ type: "ready" }));
+    await track.tick();
+    const update = JSON.stringify({ type: "update", text: { committed: "text", tentative: "" } });
+    socket.handlers.message(update);
+    await NodeFSP.writeFile(part, wav(frame * 2));
+    const inFlight = track.tick();
+    held = true;
+    await inFlight;
+    await track.tick();
+    NodeAssert.equal(socket.sent.length, 1);
+    held = false;
+    await track.tick();
+    socket.handlers.message(update);
+    NodeAssert.equal(socket.sent.length, 2);
+    NodeAssert.deepEqual(
+      events.map((event) => event.kind === "local" && event.startMs),
+      [160, 320],
+    );
+  } finally {
+    track.close();
+  }
+});
+
+NodeTest.test("Keep replays a local frame when the hold begins before it is sent", async (t) => {
+  const path = await directory(t);
+  const speech = fakeSpeech(["socket"]);
+  const read = MeetingPcmTailer.prototype.read;
+  let held = false;
+  let current = true;
+  let onRead = () => {
+    held = true;
+  };
+  const tail = t.mock.method(
+    MeetingPcmTailer.prototype,
+    "read",
+    async function (this: MeetingPcmTailer) {
+      const result = await read.call(this);
+      if (result?.kind === "audio") onRead();
+      return result;
+    },
+  );
+  const track = new MeetingLocalTrack({
+    ...identity,
+    directory: path,
+    track: "microphone",
+    startOffsetMs: () => 0,
+    isCurrent: () => current,
+    previewAllowed: () => !held,
+    emit: () => {},
+    onEnd: NodeAssert.fail,
+  });
+  try {
+    await NodeFSP.writeFile(NodePath.join(path, "microphone-0.part"), wav(frame));
+    await track.start(speech.open);
+    const socket = speech.sockets[0]!;
+    socket.handlers.message(JSON.stringify({ type: "ready" }));
+    await track.tick();
+    NodeAssert.equal(socket.sent.length, 0);
+    onRead = () => {};
+    held = false;
+    await track.tick();
+    NodeAssert.equal(socket.sent.length, 1);
+    await NodeFSP.writeFile(NodePath.join(path, "microphone-0.part"), wav(frame * 2));
+    onRead = () => {
+      current = false;
+    };
+    await track.tick();
+    NodeAssert.equal(socket.sent.length, 1);
+    NodeAssert.equal(socket.closed, true);
+  } finally {
+    tail.mock.restore();
+    track.close();
+  }
+});
 
 NodeTest.test("stopping the preview or losing ownership closes on-device streams", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });

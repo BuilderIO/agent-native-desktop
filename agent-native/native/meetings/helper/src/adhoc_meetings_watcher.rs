@@ -1,13 +1,5 @@
 //! Detects native and browser-based ad hoc calls.
 //!
-//! Samples supported conferencing apps and browsers every few seconds and asks
-//! whether a call is underway. Native call apps use their process microphone
-//! signal; browser calls also require the focused page to match a supported
-//! provider host. Browser associations persist while the user works in another
-//! app as long as the browser microphone remains active. On confirmation, the
-//! watcher creates a meeting row via `create-meeting` (matched to a calendar
-//! event when one lines up) and shows the existing meeting-notification overlay.
-//!
 //! Reuses `MeetingsWatcherState` session (server URL + cookie + auth token)
 //! so the popover only needs to push credentials once, and its rejection
 //! budget (`Poller::AdhocMeetings`) so a dead session stops attempting
@@ -158,16 +150,19 @@ const NATIVE_CALL_APPS: &[(&str, &str, &[&str])] = &[
         "Yandex Telemost",
         &["ru.yandex.desktop.telemost"],
     ),
+    #[cfg(feature = "tauri-host")]
     (
         "meet",
         "Google Meet",
         &["com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"],
     ),
+    #[cfg(feature = "tauri-host")]
     (
         "meet-chrome-beta",
         "Google Meet",
         &["com.google.Chrome.beta.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"],
     ),
+    #[cfg(feature = "tauri-host")]
     (
         "meet-dia",
         "Google Meet",
@@ -285,8 +280,6 @@ struct CallEvidence {
     call_ended: bool,
     mic_abstained: bool,
     mic_was_authoritative: bool,
-    #[cfg(not(feature = "tauri-host"))]
-    episode_reported: bool,
 }
 
 impl CallEvidence {
@@ -406,11 +399,6 @@ impl CallEvidence {
 
     fn take_mic_abstained(&mut self) -> bool {
         std::mem::take(&mut self.mic_abstained)
-    }
-
-    #[cfg(not(feature = "tauri-host"))]
-    fn report_episode(&mut self) -> bool {
-        !std::mem::replace(&mut self.episode_reported, true)
     }
 }
 
@@ -596,11 +584,194 @@ impl AdhocMeetingsWatcherInner {
 }
 
 #[cfg(not(feature = "tauri-host"))]
+const REJOIN_GRACE: Duration = Duration::from_secs(2);
+
+#[cfg(not(feature = "tauri-host"))]
+static NEXT_EPISODE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[cfg(not(feature = "tauri-host"))]
+#[derive(Default)]
+struct DetectionEpisode {
+    evidence: CallEvidence,
+    id: Option<u64>,
+    ended_at: Option<Instant>,
+    abstained: bool,
+}
+
+#[cfg(not(feature = "tauri-host"))]
+impl DetectionEpisode {
+    fn awaiting_return(&self, now: Instant) -> bool {
+        self.ended_at
+            .is_some_and(|ended| now.saturating_duration_since(ended) < REJOIN_GRACE)
+    }
+
+    fn expire(&mut self, now: Instant) -> bool {
+        if self.ended_at.is_some() && !self.awaiting_return(now) {
+            *self = Self::default();
+            return true;
+        }
+        false
+    }
+
+    fn observe(
+        &mut self,
+        now: Instant,
+        mic: Option<bool>,
+        frontmost: bool,
+    ) -> Option<(&'static str, u64)> {
+        self.expire(now);
+        self.evidence.observe(now, mic, frontmost);
+        if self.evidence.take_call_ended() {
+            let id = self.id?;
+            self.ended_at = Some(now);
+            self.abstained = false;
+            return Some(("ended", id));
+        }
+        if self.evidence.take_mic_abstained() {
+            let id = self.id?;
+            self.abstained = true;
+            return Some(("abstained", id));
+        }
+        if self.ended_at.is_some() || self.abstained {
+            if mic == Some(true) {
+                self.ended_at = None;
+                self.abstained = false;
+                return self.id.map(|id| ("rejoined", id));
+            }
+            return None;
+        }
+        if !self.evidence.mic_is_authoritative(now) && !frontmost {
+            self.id = None;
+        }
+        if self.id.is_none() && self.evidence.classify(now, mic, frontmost) == CallState::Live {
+            let id = NEXT_EPISODE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.id = Some(id);
+            return Some(("detected", id));
+        }
+        None
+    }
+}
+
+#[cfg(not(feature = "tauri-host"))]
+struct BrowserMeeting {
+    platform: &'static str,
+    url: url::Url,
+}
+
+#[cfg(not(feature = "tauri-host"))]
+impl BrowserMeeting {
+    fn from_url(raw: &str) -> Option<Self> {
+        let platform = platform_for_browser_url(raw)?;
+        let mut url = url::Url::parse(raw).ok()?;
+        let mut segments = url.path_segments()?;
+        let first = segments.next()?;
+        let second = segments.next().filter(|part| !part.is_empty());
+        let is_meeting = match platform {
+            "meet" => {
+                first.split('-').map(str::len).eq([3, 4, 3])
+                    && first
+                        .bytes()
+                        .all(|byte| byte == b'-' || byte.is_ascii_lowercase())
+            }
+            "zoom" => matches!(first, "j" | "w" | "s" | "my") && second.is_some(),
+            "teams" => {
+                first == "meet" && second.is_some()
+                    || first == "l"
+                        && second == Some("meetup-join")
+                        && segments.next().is_some_and(|part| !part.is_empty())
+            }
+            "webex" => matches!(first, "meet" | "join") && second.is_some(),
+            _ => false,
+        };
+        if !is_meeting {
+            return None;
+        }
+        url.set_fragment(None);
+        Some(Self { platform, url })
+    }
+
+    fn same_call(&self, other: &Self) -> bool {
+        self.url.origin() == other.url.origin()
+            && self.url.path().trim_end_matches('/') == other.url.path().trim_end_matches('/')
+    }
+}
+
+#[cfg(not(feature = "tauri-host"))]
+#[derive(Default)]
+struct BrowserEpisode {
+    call: DetectionEpisode,
+    meeting: Option<BrowserMeeting>,
+}
+
+#[cfg(not(feature = "tauri-host"))]
+impl BrowserEpisode {
+    fn observe(
+        &mut self,
+        now: Instant,
+        mic: Option<bool>,
+        read_meeting: impl FnOnce() -> Option<BrowserMeeting>,
+        bundle: &str,
+        events: &mut Vec<serde_json::Value>,
+    ) {
+        if self.call.expire(now) {
+            self.meeting = None;
+        }
+        let mut promoted = false;
+        let ending = self.call.awaiting_return(now);
+        let interrupted = self.call.evidence.mic_silent_since.is_some() || self.call.abstained;
+        if mic == Some(true) && (self.meeting.is_none() || ending || interrupted) {
+            let meeting = read_meeting();
+            let same_call = self
+                .meeting
+                .as_ref()
+                .zip(meeting.as_ref())
+                .is_some_and(|(current, next)| current.same_call(next));
+            if ending && !same_call {
+                *self = Self::default();
+            } else if interrupted && meeting.is_some() && !same_call {
+                if let Some(id) = self.call.id {
+                    events.push(self.event("ended", id, bundle));
+                }
+                *self = Self::default();
+            }
+            if let Some(meeting) = meeting {
+                promoted = self.meeting.is_none() && self.call.id.is_some();
+                self.meeting = Some(meeting);
+            }
+        }
+        if let Some((kind, id)) = self.call.observe(now, mic, false) {
+            events.push(self.event(kind, id, bundle));
+        } else if let Some(id) = self.call.id.filter(|_| promoted) {
+            events.push(self.event("updated", id, bundle));
+        }
+    }
+
+    fn event(&self, kind: &str, id: u64, bundle: &str) -> serde_json::Value {
+        let mut event = detection_event(
+            "unknown",
+            DetectionEvidence::BrowserProcessOnly,
+            Some(bundle),
+        );
+        if let Some(meeting) = &self.meeting {
+            event["platform"] = serde_json::json!(meeting.platform);
+            event["joinUrl"] = serde_json::json!(meeting.url.as_str());
+        }
+        set_episode(&mut event, kind, id);
+        event
+    }
+}
+
+#[cfg(not(feature = "tauri-host"))]
+fn set_episode(event: &mut serde_json::Value, kind: &str, id: u64) {
+    event["type"] = serde_json::json!(kind);
+    event["episodeId"] = serde_json::json!(format!("{}:{id}", std::process::id()));
+}
+
+#[cfg(not(feature = "tauri-host"))]
 #[derive(Default)]
 pub(crate) struct DetectionEngine {
-    inner: AdhocMeetingsWatcherInner,
-    ended: Vec<serde_json::Value>,
-    abstained: Vec<serde_json::Value>,
+    native: HashMap<&'static str, DetectionEpisode>,
+    browsers: HashMap<BrowserProcessKey, BrowserEpisode>,
 }
 
 #[cfg(not(feature = "tauri-host"))]
@@ -608,114 +779,102 @@ impl DetectionEngine {
     pub(crate) fn observe_native(
         &mut self,
         now: Instant,
-        platform: &str,
+        platform: &'static str,
         mic: Option<bool>,
         frontmost: bool,
-    ) -> Option<String> {
-        let evidence = self.inner.evidence.entry(platform.to_string()).or_default();
-        evidence.observe(now, mic, frontmost);
-        let call_state = evidence.classify(now, mic, frontmost);
-        let ended = evidence.take_call_ended();
-        let abstained = evidence.take_mic_abstained();
-        let mic_live = evidence.mic_live(now, mic);
-        let authoritative = evidence.mic_is_authoritative(now);
-        if ended {
-            self.ended
-                .push(serde_json::json!({"type":"ended", "source":"native", "platform":platform}));
-        }
-        if abstained {
-            self.abstained.push(
-                serde_json::json!({"type":"abstained", "source":"native", "platform":platform}),
-            );
-        }
-        if ended || abstained || (!mic_live && !frontmost && !authoritative) {
-            evidence.episode_reported = false;
-            return None;
-        }
-        if call_state == CallState::Live && evidence.report_episode() {
-            return Some(platform.to_string());
-        }
-        None
+    ) -> Option<serde_json::Value> {
+        let (kind, id) = self
+            .native
+            .entry(platform)
+            .or_default()
+            .observe(now, mic, frontmost)?;
+        let mut event = detection_event(platform, DetectionEvidence::Strong, None);
+        set_episode(&mut event, kind, id);
+        Some(event)
     }
 
-    pub(crate) fn take_ended(&mut self) -> Vec<serde_json::Value> {
-        std::mem::take(&mut self.ended)
+    fn observe_browsers(
+        &mut self,
+        now: Instant,
+        microphones: &HashMap<BrowserProcessKey, Option<bool>>,
+        mut read_meeting: impl FnMut(BrowserProcessKey) -> Option<BrowserMeeting>,
+    ) -> Vec<serde_json::Value> {
+        for (&process, &mic) in microphones {
+            if mic == Some(true) {
+                self.browsers.entry(process).or_default();
+            }
+        }
+        let mut events = Vec::new();
+        self.browsers.retain(|&process, episode| {
+            let mic = microphones.get(&process).copied().flatten();
+            episode.observe(now, mic, || read_meeting(process), process.1, &mut events);
+            episode.call.id.is_some() || episode.call.evidence.mic_is_authoritative(now)
+        });
+        events
     }
 
-    pub(crate) fn take_abstained(&mut self) -> Vec<serde_json::Value> {
-        std::mem::take(&mut self.abstained)
+    pub(crate) fn sample_interval(&self, now: Instant) -> Duration {
+        if self.native.values().any(|call| call.awaiting_return(now))
+            || self
+                .browsers
+                .values()
+                .any(|browser| browser.call.awaiting_return(now))
+        {
+            Duration::from_millis(200)
+        } else {
+            Duration::from_secs(POLL_SECS)
+        }
     }
 
     #[cfg(target_os = "macos")]
     pub(crate) fn sample(&mut self, now: Instant) -> Vec<serde_json::Value> {
-        let (context, _) = crate::accessibility::macos::active_window_context_with_pid_impl();
+        use crate::accessibility::macos::{
+            active_window_context_with_pid_impl, bundle_id_for_pid, focused_document_url_for_pid,
+        };
+        use crate::call_activity::{is_meet_pwa, MicrophoneSnapshot};
+
+        let (context, pid) = active_window_context_with_pid_impl();
         let front = context.bundle_id.as_deref();
         let front_platform = front
             .and_then(match_vc_bundle)
             .map(|(platform, _)| platform);
-        let candidate = active_browser_candidate(front);
+        let snapshot = MicrophoneSnapshot::read();
         let mut events = Vec::new();
-        let native_microphones = crate::call_activity::NativeMicrophoneSnapshot::read();
         for &(platform, _, bundles) in NATIVE_CALL_APPS {
-            let mic = native_microphones.microphone_for(bundles);
-            if let Some(platform) =
+            let mic = snapshot.microphone_for(bundles);
+            if let Some(mut event) =
                 self.observe_native(now, platform, mic, front_platform == Some(platform))
             {
-                let mut event = detection_event(&platform, DetectionEvidence::Strong, None);
                 event["bundleId"] = serde_json::json!(bundles[0]);
                 events.push(event);
             }
         }
-        events.extend(self.take_ended());
-        events.extend(self.take_abstained());
-        let mut processes = self.inner.browser_processes();
-        if let Some(candidate) = candidate {
-            processes.push((candidate.pid, candidate.bundle_id));
-        }
-        processes.sort_unstable();
-        processes.dedup();
-        let microphones = processes
-            .into_iter()
-            .map(|(pid, bundle)| {
-                (
-                    (pid, bundle),
-                    crate::call_activity::call_process_uses_microphone(pid, bundle),
-                )
-            })
+
+        let mut microphones: HashMap<_, _> = snapshot
+            .browser_mic_owners(bundle_id_for_pid)
+            .map(|owner| (owner, Some(true)))
             .collect();
-        let updates = self
-            .inner
-            .observe_browser_calls(now, candidate, &microphones);
-        for platform in &updates.ended_platforms {
-            events.push(browser_end_event(
-                platform,
-                updates.ended_browser_bundle_ids.get(platform).copied(),
-            ));
+        for &(pid, bundle) in self.browsers.keys() {
+            microphones
+                .entry((pid, bundle))
+                .or_insert_with(|| snapshot.microphone_for_process(pid, bundle));
         }
-        for platform in updates.abstained_platforms {
-            events.push(serde_json::json!({"type":"abstained", "source":"browser", "platform":platform, "browserBundleId":updates.abstained_browser_bundle_ids.get(platform)}));
-        }
-        for platform in updates.live_platforms {
-            if self
-                .inner
-                .browser_associations
-                .get_mut(platform)
-                .is_some_and(|association| association.evidence.report_episode())
-            {
-                events.push(detection_event(
-                    platform,
-                    DetectionEvidence::BrowserProcessOnly,
-                    updates.live_browser_bundle_ids.get(platform).copied(),
-                ));
-            }
-        }
+        events.extend(
+            self.observe_browsers(now, &microphones, |(browser_pid, bundle)| {
+                if pid == Some(browser_pid)
+                    && front.is_some_and(|owner| bundle.eq_ignore_ascii_case(owner))
+                {
+                    let meeting =
+                        BrowserMeeting::from_url(&focused_document_url_for_pid(browser_pid)?)?;
+                    if !is_meet_pwa(bundle) || meeting.platform == "meet" {
+                        return Some(meeting);
+                    }
+                }
+                None
+            }),
+        );
         events
     }
-}
-
-#[cfg(not(feature = "tauri-host"))]
-fn browser_end_event(platform: &str, bundle: Option<&str>) -> serde_json::Value {
-    serde_json::json!({"type":"ended", "source":"browser", "platform":platform, "browserBundleId":bundle})
 }
 
 #[cfg(feature = "tauri-host")]
@@ -817,7 +976,7 @@ fn platform_for_browser_url(url: &str) -> Option<&'static str> {
     platform_for_browser_host(url.host_str()?)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "tauri-host"))]
 fn active_browser_candidate(frontmost_bundle_id: Option<&str>) -> Option<BrowserCallCandidate> {
     let bundle_id = crate::call_activity::supported_browser_bundle_id(frontmost_bundle_id?)?;
     let (context, pid) = crate::accessibility::macos::active_window_context_with_pid_impl();
@@ -928,6 +1087,7 @@ async fn tick_macos(
     let now = Instant::now();
     let now_ts = chrono::Utc::now().timestamp();
 
+    let snapshot = crate::call_activity::MicrophoneSnapshot::read();
     let mut browser_processes = {
         let state = app
             .try_state::<AdhocMeetingsWatcherState>()
@@ -943,16 +1103,15 @@ async fn tick_macos(
     let browser_mic_by_process: HashMap<BrowserProcessKey, Option<bool>> = browser_processes
         .into_iter()
         .map(|(pid, bundle_id)| {
-            let mic = crate::call_activity::call_process_uses_microphone(pid, bundle_id);
+            let mic = snapshot.microphone_for_process(pid, bundle_id);
             ((pid, bundle_id), mic)
         })
         .collect();
 
     let mut confirmed = None;
     let mut deferred: Vec<&'static str> = Vec::new();
-    let native_microphones = crate::call_activity::NativeMicrophoneSnapshot::read();
     for &(platform, app_name, bundles) in NATIVE_CALL_APPS {
-        let mic = native_microphones.microphone_for(bundles);
+        let mic = snapshot.microphone_for(bundles);
         let frontmost = front_platform == Some(platform);
 
         let state = app
@@ -2614,7 +2773,7 @@ mod evidence_tests {
     }
 
     #[test]
-    fn recognizes_browser_apps_without_relaxing_the_meeting_url_requirement() {
+    fn recognizes_supported_browsers_and_provider_hosts() {
         for browser in [
             "com.google.chrome.beta",
             "company.thebrowser.dia",
@@ -2679,24 +2838,27 @@ mod evidence_tests {
 #[cfg(all(test, not(feature = "tauri-host")))]
 mod engine_end_tests {
     use super::*;
+
     #[test]
     fn native_end_requires_authoritative_silence_and_ignores_frontmost() {
         let mut engine = DetectionEngine::default();
         let now = Instant::now();
         engine.observe_native(now, "call", Some(true), true);
-        assert_eq!(
-            engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true),
-            Some("call".into())
-        );
-        engine.observe_native(now + Duration::from_secs(5), "call", Some(false), true);
-        engine.observe_native(now + Duration::from_secs(36), "call", Some(false), true);
-        assert_eq!(
-            engine.take_ended(),
-            vec![serde_json::json!({"type":"ended","source":"native","platform":"call"})]
-        );
-        engine.observe_native(now + Duration::from_secs(80), "call", None, false);
-        assert!(engine.take_ended().is_empty());
+        let detected = engine
+            .observe_native(now + Duration::from_secs(4), "call", Some(true), false)
+            .unwrap();
+        assert_eq!(detected["type"], "detected");
+        engine.observe_native(now + Duration::from_secs(5), "call", Some(false), false);
+        let ended = engine
+            .observe_native(now + Duration::from_secs(36), "call", Some(false), false)
+            .unwrap();
+        assert_eq!(ended["type"], "ended");
+        assert_eq!(ended["episodeId"], detected["episodeId"]);
+        assert!(engine
+            .observe_native(now + Duration::from_secs(80), "call", None, false)
+            .is_none());
     }
+
     #[test]
     fn a_call_ends_two_seconds_after_the_app_releases_the_mic() {
         let mut engine = DetectionEngine::default();
@@ -2704,87 +2866,206 @@ mod engine_end_tests {
         engine.observe_native(now, "call", Some(true), true);
         engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true);
         engine.observe_native(now + Duration::from_secs(5), "call", Some(false), true);
-        engine.observe_native(now + Duration::from_secs(6), "call", Some(false), true);
-        assert!(
-            engine.take_ended().is_empty(),
-            "one second of release is a blip"
-        );
-        engine.observe_native(now + Duration::from_secs(7), "call", Some(false), true);
-        assert_eq!(
-            engine.take_ended(),
-            vec![serde_json::json!({"type":"ended","source":"native","platform":"call"})]
-        );
-    }
-    #[test]
-    fn browser_end_retains_bundle_identity() {
-        let mut state = AdhocMeetingsWatcherInner::default();
-        let now = Instant::now();
-        let candidate = BrowserCallCandidate {
-            pid: 7,
-            bundle_id: "browser",
-            platform: "call",
-        };
-        let mut microphones = HashMap::new();
-        microphones.insert((7, "browser"), Some(true));
-        state.observe_browser_calls(now, Some(candidate), &microphones);
-        microphones.insert((7, "browser"), Some(false));
-        state.observe_browser_calls(now + Duration::from_secs(4), None, &microphones);
-        let updates =
-            state.observe_browser_calls(now + Duration::from_secs(35), None, &microphones);
-        assert_eq!(updates.ended_platforms, vec!["call"]);
-        assert_eq!(
-            browser_end_event(
-                "call",
-                updates.ended_browser_bundle_ids.get("call").copied()
-            ),
-            serde_json::json!({"type":"ended", "source":"browser", "platform":"call", "browserBundleId":"browser"})
-        );
-    }
-    #[test]
-    fn unreadable_mic_abstains_without_end() {
-        let mut engine = DetectionEngine::default();
-        let now = Instant::now();
-        engine.observe_native(now, "call", Some(true), true);
-        engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true);
-        engine.observe_native(now + Duration::from_secs(5), "call", None, false);
-        engine.observe_native(now + Duration::from_secs(60), "call", None, false);
-        assert!(engine.take_ended().is_empty());
+        assert!(engine
+            .observe_native(now + Duration::from_secs(6), "call", Some(false), true)
+            .is_none());
+        let ended = engine
+            .observe_native(now + Duration::from_secs(7), "call", Some(false), true)
+            .unwrap();
+        assert_eq!(ended["type"], "ended");
     }
 
     #[test]
-    fn the_detector_reports_a_new_episode_after_abstaining() {
+    fn a_native_mic_return_inside_grace_keeps_the_episode_without_new_dwell() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        let observe = |engine: &mut DetectionEngine, millis, mic| {
+            engine.observe_native(now + Duration::from_millis(millis), "zoom", mic, false)
+        };
+        assert!(observe(&mut engine, 0, Some(true)).is_none());
+        let detected = observe(&mut engine, 3_000, Some(true)).unwrap();
+        observe(&mut engine, 4_000, Some(false));
+        let ended = observe(&mut engine, 6_000, Some(false)).unwrap();
+        assert_eq!(ended["episodeId"], detected["episodeId"]);
+        assert!(engine.sample_interval(now + Duration::from_secs(6)) < REJOIN_GRACE);
+        assert!(observe(&mut engine, 7_000, None).is_none());
+        let returned = observe(&mut engine, 7_999, Some(true)).unwrap();
+        assert_eq!(returned["type"], "rejoined");
+        assert_eq!(returned["episodeId"], detected["episodeId"]);
+        observe(&mut engine, 8_000, Some(false));
+        assert_eq!(
+            observe(&mut engine, 10_000, Some(false)).unwrap()["type"],
+            "ended"
+        );
+        assert!(observe(&mut engine, 12_000, Some(true)).is_none());
+        let fresh = observe(&mut engine, 15_000, Some(true)).unwrap();
+        assert_eq!(fresh["type"], "detected");
+        assert_ne!(fresh["episodeId"], detected["episodeId"]);
+    }
+
+    #[test]
+    fn offers_once_for_a_known_browser_mic_without_ax_and_promotes_without_a_second_offer() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        let browser = (7, "com.google.chrome");
+        let other = (8, "org.mozilla.firefox");
+        let mut sample = |seconds, mic, focused, url| {
+            engine.observe_browsers(
+                now + Duration::from_secs(seconds),
+                &HashMap::from([(browser, mic), (other, Some(false))]),
+                |process| {
+                    (process == focused)
+                        .then(|| BrowserMeeting::from_url(url))
+                        .flatten()
+                },
+            )
+        };
+        let join_url = "https://meet.google.com/abc-defg-hij";
+        assert!(sample(0, Some(true), browser, "").is_empty());
+        let detected = sample(4, Some(true), other, join_url);
+        assert_eq!(detected.len(), 1);
+        assert_eq!(detected[0]["type"], "detected");
+        assert_eq!(detected[0]["platform"], "unknown");
+        assert_eq!(detected[0]["browserBundleId"], browser.1);
+        assert!(detected[0].get("joinUrl").is_none());
+        assert!(sample(6, Some(true), browser, "https://meet.google.com/landing").is_empty());
+        let promoted = sample(8, Some(true), browser, join_url);
+        assert_eq!(promoted.len(), 1);
+        assert_eq!(promoted[0]["type"], "updated");
+        assert_eq!(promoted[0]["episodeId"], detected[0]["episodeId"]);
+        assert_eq!(promoted[0]["platform"], "meet");
+        assert_eq!(promoted[0]["joinUrl"], join_url);
+        assert!(sample(10, Some(true), other, "").is_empty());
+        assert!(sample(12, Some(false), other, "").is_empty());
+        let ended = sample(14, Some(false), other, "");
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0]["type"], "ended");
+        assert_eq!(ended[0]["browserBundleId"], browser.1);
+        assert_eq!(ended[0]["episodeId"], detected[0]["episodeId"]);
+    }
+
+    #[test]
+    fn only_the_same_browser_meeting_can_return_inside_grace() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        let process = (7, "com.google.chrome");
+        let mut sample = |millis, mic, url| {
+            engine.observe_browsers(
+                now + Duration::from_millis(millis),
+                &HashMap::from([(process, mic)]),
+                |_| BrowserMeeting::from_url(url),
+            )
+        };
+        let first = "https://meet.google.com/abc-defg-hij";
+        let second = "https://meet.google.com/xyz-abcd-efg";
+        assert!(sample(0, Some(true), first).is_empty());
+        let detected = sample(3_000, Some(true), first);
+        sample(4_000, Some(false), "");
+        let ended = sample(6_000, Some(false), "");
+        assert_eq!(ended[0]["episodeId"], detected[0]["episodeId"]);
+        let returned = sample(7_999, Some(true), first);
+        assert_eq!(returned[0]["type"], "rejoined");
+        assert_eq!(returned[0]["episodeId"], detected[0]["episodeId"]);
+        assert_eq!(returned[0]["joinUrl"], first);
+        sample(8_000, Some(false), "");
+        assert_eq!(sample(10_000, Some(false), "")[0]["type"], "ended");
+        assert!(sample(11_000, Some(true), second).is_empty());
+        let fresh = sample(14_000, Some(true), second);
+        assert_eq!(fresh[0]["type"], "detected");
+        assert_eq!(fresh[0]["joinUrl"], second);
+        assert_ne!(fresh[0]["episodeId"], detected[0]["episodeId"]);
+    }
+
+    #[test]
+    fn a_browser_mic_return_without_the_same_verified_meeting_starts_a_fresh_episode() {
+        let first = "https://meet.google.com/abc-defg-hij";
+        let second = "https://meet.google.com/xyz-abcd-efg";
+        for (previous, next) in [(first, ""), ("", second), ("", "")] {
+            let mut engine = DetectionEngine::default();
+            let now = Instant::now();
+            let process = (7, "com.google.chrome");
+            let mut sample = |millis, mic, url| {
+                engine.observe_browsers(
+                    now + Duration::from_millis(millis),
+                    &HashMap::from([(process, mic)]),
+                    |_| BrowserMeeting::from_url(url),
+                )
+            };
+            sample(0, Some(true), previous);
+            let detected = sample(3_000, Some(true), previous);
+            sample(4_000, Some(false), "");
+            assert_eq!(sample(6_000, Some(false), "")[0]["type"], "ended");
+            assert!(sample(7_000, Some(true), next).is_empty());
+            let fresh = sample(10_000, Some(true), next);
+            assert_eq!(fresh[0]["type"], "detected");
+            assert_ne!(fresh[0]["episodeId"], detected[0]["episodeId"]);
+        }
+    }
+
+    #[test]
+    fn a_different_browser_meeting_after_a_mic_gap_ends_the_original_episode() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        let process = (7, "com.google.chrome");
+        let mut sample = |millis, mic, url| {
+            engine.observe_browsers(
+                now + Duration::from_millis(millis),
+                &HashMap::from([(process, mic)]),
+                |_| BrowserMeeting::from_url(url),
+            )
+        };
+        let first = "https://meet.google.com/abc-defg-hij";
+        let second = "https://meet.google.com/xyz-abcd-efg";
+        sample(0, Some(true), first);
+        let detected = sample(3_000, Some(true), first);
+        assert!(sample(4_000, Some(true), second).is_empty());
+        sample(5_000, Some(false), "");
+        let ended = sample(6_000, Some(true), second);
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0]["type"], "ended");
+        assert_eq!(ended[0]["episodeId"], detected[0]["episodeId"]);
+        let fresh = sample(9_000, Some(true), second);
+        assert_eq!(fresh[0]["type"], "detected");
+        assert_ne!(fresh[0]["episodeId"], detected[0]["episodeId"]);
+        assert_eq!(fresh[0]["joinUrl"], second);
+    }
+
+    #[test]
+    fn a_native_mic_pulse_without_a_detected_episode_cannot_report_an_end() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        assert!(engine
+            .observe_native(now, "zoom", Some(true), false)
+            .is_none());
+        engine.observe_native(now + Duration::from_secs(1), "zoom", Some(false), false);
+        assert!(engine
+            .observe_native(now + Duration::from_secs(3), "zoom", Some(false), false)
+            .is_none());
+    }
+
+    #[test]
+    fn an_abstained_episode_keeps_its_id_until_authoritative_end() {
         let mut engine = DetectionEngine::default();
         let now = Instant::now();
         let mut observe = |offset, mic| {
             engine.observe_native(now + Duration::from_secs(offset), "zoom", mic, false)
         };
         assert!(observe(0, Some(true)).is_none());
-        assert!(observe(4, Some(true)).is_some());
+        let detected = observe(4, Some(true)).unwrap();
         assert!(observe(5, Some(true)).is_none());
         assert!(observe(6, None).is_none());
-        assert!(observe(51, None).is_none());
-        assert!(observe(120, Some(true)).is_some());
-        assert!(observe(124, Some(true)).is_none());
+        let abstained = observe(51, None).unwrap();
+        assert_eq!(abstained["type"], "abstained");
+        assert_eq!(abstained["episodeId"], detected["episodeId"]);
+        let resumed = observe(120, Some(true)).unwrap();
+        assert_eq!(resumed["type"], "rejoined");
+        assert_eq!(resumed["episodeId"], detected["episodeId"]);
+        assert!(observe(124, Some(false)).is_none());
+        let ended = observe(126, Some(false)).unwrap();
+        assert_eq!(ended["type"], "ended");
+        assert_eq!(ended["episodeId"], detected["episodeId"]);
     }
-}
 
-#[cfg(all(test, not(feature = "tauri-host")))]
-mod abstain_event_tests {
-    use super::*;
-    #[test]
-    fn native_unreadable_mic_reports_abstention_not_end() {
-        let mut engine = DetectionEngine::default();
-        let now = Instant::now();
-        engine.observe_native(now, "call", Some(true), true);
-        engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true);
-        engine.observe_native(now + Duration::from_secs(5), "call", None, false);
-        engine.observe_native(now + Duration::from_secs(51), "call", None, false);
-        assert!(engine.take_ended().is_empty());
-        assert_eq!(
-            engine.take_abstained(),
-            vec![serde_json::json!({"type":"abstained","source":"native","platform":"call"})]
-        );
-    }
     #[test]
     fn browser_unreadable_mic_reports_bundle_with_abstention() {
         let mut state = AdhocMeetingsWatcherInner::default();

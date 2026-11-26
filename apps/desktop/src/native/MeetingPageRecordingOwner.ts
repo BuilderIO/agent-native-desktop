@@ -65,8 +65,13 @@ export function createMeetingPageRecordingOwner<
   };
   const authorize = (sender: MeetingPageRecordingSender, noteId: string): (() => boolean) => {
     if (sender.senderFrame == null) throw new Error("Untrusted meeting recording sender");
-    const guestCurrent = bindGuest(options.fromId(sender.sender.id), sender.senderFrame);
-    const current = () => guestCurrent() && options.selectedNote() === noteId;
+    const contents = options.fromId(sender.sender.id);
+    const guestCurrent = bindGuest(contents, sender.senderFrame);
+    const current = () =>
+      guestCurrent() &&
+      !!contents &&
+      options.noteForUrl(contents.mainFrame.url) === noteId &&
+      options.selectedNote() === noteId;
     if (!current()) throw new Error("Untrusted meeting recording sender");
     return current;
   };

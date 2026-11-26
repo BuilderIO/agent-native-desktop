@@ -24,6 +24,7 @@ type Owner<Session> = {
   id: string;
   helper: Helper;
   generation: number;
+  callEvents: Map<string, Promise<void>>;
 };
 export function detectionKeyFor(e: Event): string | undefined {
   if (e.source === "calendar") {
@@ -33,16 +34,21 @@ export function detectionKeyFor(e: Event): string | undefined {
     if (typeof meeting.id !== "string" || !meeting.id) return;
     return `calendar:${meeting.id}:${String(meeting.scheduled_start ?? meeting.scheduledStart ?? "")}`;
   }
-  if (
-    (e.source === "native" || e.source === "browser") &&
-    typeof e.platform === "string" &&
-    e.platform
-  )
-    return JSON.stringify([
-      e.source,
-      e.platform,
-      e.source === "browser" && typeof e.browserBundleId === "string" ? e.browserBundleId : null,
-    ]);
+  if (e.source !== "native" && e.source !== "browser") return;
+  const bundle =
+    e.source === "browser" && typeof e.browserBundleId === "string" && e.browserBundleId
+      ? e.browserBundleId.toLowerCase()
+      : null;
+  if (e.episodeId !== undefined) {
+    if (typeof e.episodeId !== "string" || !e.episodeId) return;
+    if (e.source === "browser")
+      return bundle ? JSON.stringify([e.source, bundle, e.episodeId]) : undefined;
+    if (typeof e.platform === "string" && e.platform && e.platform !== "unknown")
+      return JSON.stringify([e.source, e.platform, e.episodeId]);
+    return;
+  }
+  if (typeof e.platform === "string" && e.platform && e.platform !== "unknown")
+    return JSON.stringify([e.source, e.platform, bundle]);
 }
 
 export function calendarSignature(meeting: Event): string {
@@ -68,7 +74,8 @@ export function createMeetingDetection<Session>(options: {
   createHelper(): Helper;
   onNotice(notice: DetectionNotice): void;
   onEnd(notice: DetectionNotice): void;
-  isRecordingKey?(key: string): boolean;
+  onCallUpdate?(notice: DetectionNotice): void;
+  isRecordingKey?(key: string, event: Event): boolean;
   onAbstain?(event: Event): void;
   onClear(reason: "revoked" | "unavailable"): void;
   onError?(error: Error): void;
@@ -76,11 +83,10 @@ export function createMeetingDetection<Session>(options: {
   let generation = 0,
     disposed = false;
   let calendar = new Map<string, CalendarEntry>();
-  let sequence = 0;
   let owner: Owner<Session> | undefined;
   let enabling: Promise<void> | undefined;
   const seen = new Map<string, number>();
-  const active = new Map<string, number>();
+  const active = new Map<string, DetectionNotice>();
   const check = (o: Owner<Session>) => {
     if (disposed || owner !== o || generation !== o.generation || options.session() !== o.session)
       throw new MeetingIdentityRevokedError();
@@ -159,9 +165,14 @@ export function createMeetingDetection<Session>(options: {
     const entry = meeting ? calendar.get(key) : undefined;
     if (e.source === "calendar" && (!entry || entry.signature !== calendarSignature(meeting!)))
       return;
-    void (async () => {
+    const boundLifecycle =
+      typeof e.episodeId === "string" &&
+      (kind !== "detected" || e.type === "rejoined") &&
+      options.isRecordingKey?.(key, e) === true;
+    const deliver = async () => {
       try {
-        await valid(o);
+        if (boundLifecycle) check(o);
+        else await valid(o);
       } catch (error) {
         invalidateIdentity(o, error);
         return;
@@ -174,9 +185,7 @@ export function createMeetingDetection<Session>(options: {
         return;
       }
       if (kind === "ended") {
-        const token = active.get(key);
-        if (token === undefined && options.isRecordingKey?.(key) !== true) return;
-        active.delete(key);
+        if (!active.delete(key) && options.isRecordingKey?.(key, e) !== true) return;
         seen.delete(key);
         options.onEnd({
           event: e,
@@ -191,17 +200,19 @@ export function createMeetingDetection<Session>(options: {
         });
         return;
       }
+      if (e.source === "browser" && e.type === "updated") {
+        const notice = active.get(key);
+        if (!notice) return;
+        notice.event = e;
+        options.onCallUpdate?.(notice);
+        return;
+      }
       const now = Date.now();
       for (const [k, time] of seen) if (now - time > 8 * 60_000) seen.delete(k);
       if (seen.has(key) || active.has(key)) return;
       seen.set(key, now);
       while (seen.size > 256) seen.delete(seen.keys().next().value!);
-      const token = ++sequence;
-      if (e.source !== "calendar") {
-        active.set(key, token);
-        while (active.size > 256) active.delete(active.keys().next().value!);
-      }
-      options.onNotice({
+      const notice: DetectionNotice = {
         event: e,
         authorize: async () => {
           try {
@@ -210,19 +221,27 @@ export function createMeetingDetection<Session>(options: {
             invalidateIdentity(o, error);
             throw error;
           }
-          if (e.source === "calendar" ? calendar.get(key) !== entry : active.get(key) !== token)
+          if (e.source === "calendar" ? calendar.get(key) !== entry : active.get(key) !== notice)
             throw new Error("Meeting notice expired");
         },
-      });
-    })().catch(() => {
-      const error = new Error("Meeting detection callback failed");
-      try {
-        if (options.onError) options.onError(error);
-        else process.emitWarning(error);
-      } catch {
-        process.emitWarning(error);
+      };
+      if (e.source !== "calendar") {
+        active.set(key, notice);
+        while (active.size > 256) active.delete(active.keys().next().value!);
       }
-    });
+      if (e.source !== "calendar" && e.type === "rejoined") options.onCallUpdate?.(notice);
+      else options.onNotice(notice);
+    };
+    const queued = boundLifecycle ? undefined : o.callEvents.get(key);
+    const delivery = (queued ? queued.then(deliver) : deliver()).catch(() =>
+      report("Meeting detection callback failed"),
+    );
+    if (typeof e.episodeId === "string") {
+      o.callEvents.set(key, delivery);
+      void delivery.then(() => {
+        if (o.callEvents.get(key) === delivery) o.callEvents.delete(key);
+      });
+    }
   };
   const detected = (event: unknown) => dispatch(event, "detected");
   const ended = (event: unknown) => dispatch(event, "ended");
@@ -271,6 +290,7 @@ export function createMeetingDetection<Session>(options: {
           id: NodeCrypto.randomUUID(),
           helper: options.createHelper(),
           generation: current,
+          callEvents: new Map(),
         };
         owner = o;
         o.helper.on("meetings.detect.detected", detected);

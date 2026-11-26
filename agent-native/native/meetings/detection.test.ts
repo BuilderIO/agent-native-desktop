@@ -1,7 +1,7 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
-import { createMeetingDetection, type DetectionNotice } from "./detection.ts";
+import { createMeetingDetection, detectionKeyFor, type DetectionNotice } from "./detection.ts";
 
 class Helper extends NodeEvents.EventEmitter {
   calls: string[] = [];
@@ -161,6 +161,84 @@ NodeTest.test("revocation during permission check never starts helper", async ()
   await disabling;
   NodeAssert.deepEqual(helper.calls, []);
 });
+NodeTest.test(
+  "offers once for a recognized browser mic episode before AX identifies the meeting",
+  async () => {
+    const f = fixture();
+    await f.adapter.enable();
+    const call = {
+      source: "browser",
+      platform: "unknown",
+      browserBundleId: "com.google.chrome",
+      episodeId: "browser-call",
+    };
+    f.helper.emit("meetings.detect.detected", call);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    const first = f.notices[0]!;
+    NodeAssert.equal(first.event.joinUrl, undefined);
+    const promoted = {
+      ...call,
+      type: "updated",
+      browserBundleId: "com.google.Chrome",
+      platform: "meet",
+      joinUrl: "https://meet.google.com/abc-defg-hij",
+    };
+    f.helper.emit("meetings.detect.detected", promoted);
+    f.helper.emit("meetings.detect.detected", call);
+    await tick();
+    NodeAssert.deepEqual(f.notices, [first]);
+    NodeAssert.deepEqual(first.event, promoted);
+    await first.authorize();
+    f.helper.emit("meetings.detect.ended", promoted);
+    f.helper.emit("meetings.detect.ended", call);
+    await tick();
+    NodeAssert.equal(f.ends.length, 1);
+    await NodeAssert.rejects(first.authorize());
+    await f.adapter.dispose();
+  },
+);
+
+NodeTest.test("delivers a verified return after its end without replaying the offer", async () => {
+  const helper = new Helper();
+  const session = {};
+  const events: string[] = [];
+  const pendingIdentity = Promise.withResolvers<string>();
+  let pauseIdentity = false;
+  const d = createMeetingDetection({
+    session: () => session,
+    identity: async () => {
+      if (!pauseIdentity) return "owner";
+      pauseIdentity = false;
+      return pendingIdentity.promise;
+    },
+    permissionGranted: async () => true,
+    createHelper: () => helper,
+    onNotice: () => events.push("offer"),
+    onEnd: () => events.push("end"),
+    onCallUpdate: ({ event }) => events.push(String(event.type)),
+    onClear() {},
+  });
+  try {
+    await d.enable();
+    const call = { source: "native", platform: "zoom", episodeId: "one-call" };
+    helper.emit("meetings.detect.detected", call);
+    await tick();
+    pauseIdentity = true;
+    helper.emit("meetings.detect.ended", call);
+    helper.emit("meetings.detect.detected", { ...call, type: "rejoined" });
+    await tick();
+    NodeAssert.deepEqual(events, ["offer"]);
+    pendingIdentity.resolve("owner");
+    await tick();
+    await tick();
+    NodeAssert.deepEqual(events, ["offer", "end", "rejoined"]);
+  } finally {
+    pendingIdentity.resolve("owner");
+    await d.dispose();
+  }
+});
+
 NodeTest.test("native and browser identities remain independent across end events", async () => {
   const f = fixture();
   await f.adapter.enable();
@@ -193,6 +271,16 @@ NodeTest.test("native and browser identities remain independent across end event
   NodeAssert.equal(f.ends.length, 2);
   await NodeAssert.rejects(f.notices[0]!.authorize());
   await f.adapter.dispose();
+});
+
+NodeTest.test("legacy browser events keep separate platform identities", () => {
+  const chrome = { source: "browser", browserBundleId: "com.google.Chrome" };
+  NodeAssert.notEqual(
+    detectionKeyFor({ ...chrome, platform: "meet" }),
+    detectionKeyFor({ ...chrome, platform: "zoom" }),
+  );
+  NodeAssert.equal(detectionKeyFor({ ...chrome, platform: "unknown" }), undefined);
+  NodeAssert.equal(detectionKeyFor({ ...chrome, platform: "meet", episodeId: "" }), undefined);
 });
 NodeTest.test(
   "calendar refresh and disconnect invalidate notices and re-enable safely",

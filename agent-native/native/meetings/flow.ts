@@ -13,6 +13,7 @@ import {
   isPermanentChunkConflict,
   MeetingChunkRecording,
   type BoundCaptureSession,
+  type RecordingFinishIntent,
 } from "./meeting-chunk-recording.ts";
 import type { ChunkTrack } from "./meeting-chunk-store.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
@@ -140,6 +141,7 @@ export function createMeetingFlow(options: {
   let recoveryStopped = Promise.resolve();
   let disposed = false;
   let starting = false;
+  let startupAbort: AbortController | undefined;
   let epoch = 0;
   const log = (line: string) => options.log?.(line);
   const report = (error: unknown) =>
@@ -475,9 +477,12 @@ export function createMeetingFlow(options: {
           synchronousCheck(run);
           assertStartupCurrent();
         }
-        await run.recording.start(selected, identity, run.abort.signal);
-        assertStartupCurrent();
-        await validate(run);
+        startupAbort = new AbortController();
+        const startupSignal = AbortSignal.any([run.abort.signal, startupAbort.signal]);
+        await run.recording.start(selected, identity, startupSignal, {
+          isCurrent: isStartupCurrent,
+          authorize: () => validate(run, startupSignal),
+        });
         assertStartupCurrent();
         options.onRecordingNote?.(selected);
         synchronousCheck(run);
@@ -551,10 +556,11 @@ export function createMeetingFlow(options: {
       report(error);
       throw error;
     } finally {
+      startupAbort = undefined;
       starting = false;
     }
   };
-  const finish = async (run: Owner, work: () => Promise<"document_deleted" | undefined>) => {
+  const finish = async (run: Owner, work: () => ReturnType<MeetingChunkRecording["stop"]>) => {
     const finishEpoch = epoch;
     stopWatchingCapture(run);
     if (run.poll) clearInterval(run.poll);
@@ -564,7 +570,7 @@ export function createMeetingFlow(options: {
     try {
       // Stop local audio before network checks; uploads still validate the bound owner.
       const reason = await work();
-      if (!run.deleted && !reason) synchronousCheck(run);
+      if (!run.deleted && reason !== "document_deleted") synchronousCheck(run);
       await cleanup(run, false);
       if (!disposed && finishEpoch === epoch)
         options.onState("ready", run.deleted ? "document_deleted" : reason);
@@ -587,11 +593,11 @@ export function createMeetingFlow(options: {
       throw error;
     }
   };
-  const stop = async () => {
+  const stop = async (intent?: RecordingFinishIntent) => {
     const run = owner;
     if (!run) return;
     synchronousCheck(run);
-    return (run.finishing ??= finish(run, () => run.recording.stop()).finally(() => {
+    return (run.finishing ??= finish(run, () => run.recording.stop(intent)).finally(() => {
       delete run.finishing;
     }));
   };
@@ -672,6 +678,23 @@ export function createMeetingFlow(options: {
       ),
     recover,
     stop,
+    async interruptStartup() {
+      if (!startupAbort) return;
+      startupAbort.abort();
+      await owner?.recording.interrupt();
+    },
+    holdOffRecord(recordingId: string) {
+      const run = owner;
+      if (!run || run.finishing) throw new Error("This note is not recording");
+      synchronousCheck(run);
+      return run.recording.holdOffRecord(recordingId);
+    },
+    async releaseOffRecord(recordingId: string) {
+      const run = owner;
+      if (!run || run.finishing) return;
+      synchronousCheck(run);
+      await run.recording.releaseOffRecord(recordingId);
+    },
     discardRecording,
     cancel,
     async dispose() {

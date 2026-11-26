@@ -1364,6 +1364,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (
         value === "ready" &&
         reason !== "document_deleted" &&
+        reason !== "off_record_requested" &&
         meetingState === "Meeting stopping" &&
         meetingRecordingNoteId
       )
@@ -2253,6 +2254,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       await meeting.finishRecordingNote(id, current);
     },
     ownsCapture: async (id) => (await meeting?.ownsCapture(id)) ?? false,
+    requestOffRecord: async (id, current) => {
+      if (!meeting) throw new Error("Meeting controls unavailable");
+      await meeting.requestOffRecord(id, current);
+    },
+    offRecordNotice: async (id) => meeting?.offRecordNotice(id),
+    actOnOffRecord: async (action, id, noticeId, current) => {
+      await meeting?.actOnOffRecord(action, id, noticeId, current);
+    },
     inactivityOutcome: async (id) => meeting?.inactivityOutcome(id),
     actOnInactivityOutcome: async (action, id, outcomeId, current) => {
       await meeting?.actOnInactivityOutcome(action, id, outcomeId, current);

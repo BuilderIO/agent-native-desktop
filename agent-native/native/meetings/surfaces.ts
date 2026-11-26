@@ -117,12 +117,19 @@ export interface RecordingOffer {
   expiresAt?: number;
   autoStart?: boolean;
 }
+export type OffRecordNotice =
+  | { kind: "prompt"; id: string; keepsAt: number }
+  | { kind: "paused"; id: string; dismissed?: true };
+export type OffRecordAction = "keep" | "pause" | "resume" | "dismiss";
+
 export interface SurfaceActions {
   newNote(): void;
   startRecording(offer?: RecordingOffer, automatic?: boolean): void | Promise<void>;
   startFreshRecording(): void;
   openRecordingNotice(offer?: RecordingOffer): void | Promise<void>;
   stopRecording(): void;
+  requestOffRecord?(recordingId: string): void;
+  actOnOffRecord?(action: OffRecordAction, id: string): void;
   openNotes(): void;
   openSettings(): void;
   openNotificationSettings(): void | Promise<void>;
@@ -214,6 +221,8 @@ export interface MeetingSurfaces {
     starting?: boolean;
     stopping?: boolean;
     pendingFinish?: boolean;
+    offRecord?: OffRecordNotice;
+    offRecordRecordingId?: string;
     liveNote?: LiveMeetingNote;
     /**
      * "Are you still there?" - the original warns after a quiet period and can stop on its own.
@@ -303,8 +312,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // event carries a join link, otherwise "Take notes" (notification chunk 986 and 2228,
   // `M ? \`Join ${P ?? "Meeting"}\` : \`Take notes\``). Our calendar rows carry a join URL, not the
   // conference name, so the caller resolves the app from the URL.
-  let inactivityNotice:
-    | NonNullable<Parameters<MeetingSurfaces["update"]>[0]["inactivityWarning" | "inactivityStop"]>
+  let transcriptionNotice:
+    | NonNullable<
+        Parameters<MeetingSurfaces["update"]>[0][
+          | "inactivityWarning"
+          | "inactivityStop"
+          | "offRecord"]
+      >
     | undefined;
   let replacedInactivityStop: Parameters<MeetingSurfaces["update"]>[0]["inactivityStop"];
   let appFocused = false;
@@ -382,6 +396,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     const wasOffer = recordingOffer;
     hide("notice");
     if (wasOffer) options.actions.offerClosed?.(reason, offer);
+    if (wasOffer && lastState?.offRecord?.kind === "paused") void update(lastState).catch(() => {});
   }
   function hoverOffer(hovered: boolean) {
     if (offerHovered === hovered) return;
@@ -436,7 +451,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     launchPending = undefined;
     recordingOffer = false;
     presentedOffer = undefined;
-    inactivityNotice = undefined;
+    transcriptionNotice = undefined;
     noticeBody = undefined;
     noticeCalendar = undefined;
     noticeAppIcon = undefined;
@@ -578,7 +593,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   };
   const versions = new Map<Kind, number>();
   const pending = new Map<Kind, Promise<void>>();
-  const active = new Map<Kind, { version: number; window: SurfaceWindow; actions: Set<string> }>();
+  const active = new Map<
+    Kind,
+    { version: number; window: SurfaceWindow; actions: Set<string>; recordingId?: string }
+  >();
   const current = () => !disposed && options.isOwnerCurrent();
   const invoke = (fn: () => void) => () => {
     if (current()) fn();
@@ -614,12 +632,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     "inactivity-keep": () => options.actions.inactivityKeep?.(),
     "inactivity-stop": () => options.actions.inactivityStop?.(),
     "inactivity-resume": () => {
-      if (inactivityNotice && "id" in inactivityNotice)
-        void options.actions.inactivityResume?.(inactivityNotice.id);
+      if (transcriptionNotice && "minutes" in transcriptionNotice)
+        void options.actions.inactivityResume?.(transcriptionNotice.id);
     },
     "inactivity-dismiss": () => {
-      if (inactivityNotice && "id" in inactivityNotice)
-        options.actions.inactivityDismiss?.(inactivityNotice.id);
+      if (transcriptionNotice && "minutes" in transcriptionNotice)
+        options.actions.inactivityDismiss?.(transcriptionNotice.id);
     },
     transcript: () => {
       expanded = !expanded;
@@ -627,6 +645,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (lastState) return update({ ...lastState });
     },
   };
+  const offRecordActions = {
+    "off-record-keep": "keep",
+    "off-record-pause": "pause",
+    "off-record-resume": "resume",
+    "off-record-dismiss": "dismiss",
+  } satisfies Record<string, OffRecordAction>;
+  const blocksNotice = () =>
+    !!transcriptionNotice &&
+    ("autoStopAt" in transcriptionNotice ||
+      ("kind" in transcriptionNotice && transcriptionNotice.kind === "prompt"));
   function dispatchSurfaceAction(
     kind: Kind,
     capability: NonNullable<ReturnType<typeof active.get>>,
@@ -635,6 +663,21 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   ) {
     const w = capability.window;
     if (versions.get(kind) !== capability.version || w.isDestroyed()) return;
+    if (action === "off-record-request" && capability.recordingId) {
+      options.actions.requestOffRecord?.(capability.recordingId);
+      return;
+    }
+    if (
+      transcriptionNotice &&
+      "kind" in transcriptionNotice &&
+      Object.hasOwn(offRecordActions, action)
+    ) {
+      options.actions.actOnOffRecord?.(
+        offRecordActions[action as keyof typeof offRecordActions],
+        transcriptionNotice.id,
+      );
+      return;
+    }
     if (
       launchPending === noticeToken &&
       (action === "start" || action === "join" || action === "open")
@@ -1199,12 +1242,15 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         // A fresh document always draws the menu closed, at card height.
         if (kind === "notice") noticeMenuOpen = false;
         const w = getWindow(kind);
+        const recordingId = kind === "dock" ? lastState?.offRecordRecordingId : undefined;
         const [width, height] =
           kind === "offer" && noticeMenuOpen
             ? [147, 252]
             : kind === "offer" && !title.trim()
               ? [123, 152]
-              : dimensions[kind];
+              : recordingId
+                ? [42, 94]
+                : dimensions[kind];
         const mute = kind === "offer" && recordingOffer ? muteEntry() : undefined;
         const bounds = positionSurface(kind, w, width, height);
         if (kind === "notice") {
@@ -1214,10 +1260,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         active.set(kind, {
           version,
           window: w,
+          ...(recordingId ? { recordingId } : {}),
           actions: new Set(
             kind === "quick" && options.actions.submitQuickChat
               ? ["chat"]
-              : kind === "notice" && !inactivityNotice
+              : kind === "notice" && !transcriptionNotice
                 ? [...links.map(([id]) => id), ...noticeMenuActionIds(), "menu"]
                 : [
                     ...links.map(([id]) => id),
@@ -1302,7 +1349,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 offerStartDisabled: startBlocked(),
                 noticePhase,
                 noticeBody,
-                inactivityNotice: kind === "notice" && !!inactivityNotice,
+                transcriptionNotice: kind === "notice" && !!transcriptionNotice,
                 noticeCalendar,
                 noticeAppIcon,
                 noticeCanJoin: !!noticeJoinUrl,
@@ -1830,23 +1877,39 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (wasBlocked !== startBlocked()) refreshOfferStart();
     if (cornerBusy() && (cornerInside || active.has("corner") || cornerHide)) hide("corner");
     if (replacedInactivityStop !== state.inactivityStop) replacedInactivityStop = undefined;
-    const inactivity =
+    const offRecord = state.offRecord;
+    const notice =
+      (offRecord?.kind === "prompt" ||
+      (offRecord?.kind === "paused" && !offRecord.dismissed && !recordingOffer)
+        ? offRecord
+        : undefined) ??
       (replacedInactivityStop ? undefined : state.inactivityStop) ??
       state.inactivityWarning ??
       undefined;
-    if (inactivity !== inactivityNotice) {
-      if (inactivityNotice || inactivity) {
+    if (notice !== transcriptionNotice) {
+      if (transcriptionNotice || notice) {
         if (recordingOffer) closeOffer("expired");
         else hide("notice");
       }
-      if (inactivity) {
-        inactivityNotice = inactivity;
+      if (notice) {
+        transcriptionNotice = notice;
         const token = noticeToken;
         try {
-          if ("minutes" in inactivity) {
+          if ("kind" in notice) {
+            if (notice.kind === "prompt")
+              await render("notice", "Go off the record?", [
+                ["off-record-keep", "Keep transcribing"],
+                ["off-record-pause", "Discard and pause"],
+              ]);
+            else
+              await render("notice", "Paused, off the record", [
+                ["off-record-resume", "Restart transcribing"],
+                ["off-record-dismiss", "Dismiss"],
+              ]);
+          } else if ("minutes" in notice) {
             await render(
               "notice",
-              `Transcription stopped after ${inactivity.minutes} minutes of inactivity`,
+              `Transcription stopped after ${notice.minutes} minutes of inactivity`,
               [
                 ["inactivity-dismiss", "Dismiss"],
                 ["inactivity-resume", "Resume"],
@@ -1854,7 +1917,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             );
           } else {
             noticeBody =
-              inactivity.autoStopAt === null
+              notice.autoStopAt === null
                 ? "We haven't heard anything in a while."
                 : "We haven't heard anything in a while so we will stop transcribing shortly.";
             await render("notice", "Are you still there?", [
@@ -1875,13 +1938,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (!state.recording && !state.pendingFinish) {
       expanded = false;
       hoverSuppressed = false;
-      if (!inactivityNotice && noticePhase === "ended") hide("notice");
+      if (!transcriptionNotice && noticePhase === "ended") hide("notice");
     }
     if (!current()) {
       revoke();
       return;
     }
     pendingFinish = !!state.pendingFinish;
+    const offRecordRecordingId = state.offRecordRecordingId;
     options.tray.setTitle(state.upcoming[0]?.title ?? "");
     const entries: MenuEntry[] = [
       { label: "New Note", click: invoke(() => options.actions.newNote()) },
@@ -1897,6 +1961,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         : state.recording && !state.stopping
           ? [{ label: "Stop transcription", click: invoke(() => options.actions.stopRecording()) }]
           : []),
+      ...(offRecordRecordingId
+        ? [
+            {
+              label: "Go off the record",
+              click: invoke(() => options.actions.requestOffRecord?.(offRecordRecordingId)),
+            },
+          ]
+        : []),
       ...state.upcoming.map((item) => ({
         label: item.title,
         click: invoke(() => options.actions.openMeeting(item.id)),
@@ -1928,6 +2000,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ["notes", "Open note"],
               ...(state.recording && !state.stopping
                 ? [["stop", "Stop transcription"] as [string, string]]
+                : []),
+              ...(offRecordRecordingId
+                ? [["off-record-request", "Go off the record"] as [string, string]]
                 : []),
             ],
       );
@@ -1979,7 +2054,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (
         pendingFinish ||
         (offer.expiresAt !== undefined && offer.expiresAt <= now) ||
-        (inactivityNotice && "autoStopAt" in inactivityNotice)
+        blocksNotice()
       )
         return;
       replacedInactivityStop = lastState?.inactivityStop;
@@ -2088,7 +2163,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       }
     },
     showReminder(title) {
-      if (inactivityNotice && "autoStopAt" in inactivityNotice) return Promise.resolve();
+      if (blocksNotice()) return Promise.resolve();
       replacedInactivityStop = lastState?.inactivityStop;
       noticePhase = "upcoming";
       clearNativeNotice();
@@ -2098,7 +2173,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       ]);
     },
     showEndPrompt(title) {
-      if (inactivityNotice) return Promise.resolve();
+      if (transcriptionNotice) return Promise.resolve();
       noticePhase = "ended";
       clearNativeNotice();
       return render("notice", title, [
@@ -2174,7 +2249,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
     refreshOfferStart,
     hideNotice: (preserveConsent = false, offer) => {
-      if (inactivityNotice || (offer && offer !== presentedOffer?.notice)) return;
+      if (transcriptionNotice || (offer && offer !== presentedOffer?.notice)) return;
       if (!preserveConsent || !offerConsent) hide("notice");
     },
     revoke,

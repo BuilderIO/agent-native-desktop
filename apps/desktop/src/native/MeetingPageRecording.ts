@@ -3,6 +3,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
+import type { OffRecordAction, OffRecordNotice } from "@agent-native/native/meeting-surfaces";
 
 export function isMeetingRecordingAppUrl(address: string): boolean {
   const entry = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
@@ -37,9 +38,12 @@ export type MeetingPageRecordingRequest = {
     | "stop"
     | "status"
     | "inactivity-dismiss"
-    | "inactivity-resume";
+    | "inactivity-resume"
+    | "off-record-request"
+    | "off-record-respond";
   noteId: string;
   outcomeId?: string;
+  offRecordAction?: OffRecordAction;
 };
 
 type InactivityOutcome = { id: string; minutes: number };
@@ -47,6 +51,7 @@ export type MeetingPageRecordingSnapshot = {
   state: string;
   active: boolean;
   inactivity?: InactivityOutcome;
+  offRecord?: OffRecordNotice;
 };
 
 export function createMeetingPageRecording<Sender>(options: {
@@ -68,6 +73,14 @@ export function createMeetingPageRecording<Sender>(options: {
     outcomeId: string,
     current: () => boolean,
   ): Promise<void>;
+  requestOffRecord?(noteId: string, current: () => boolean): Promise<void>;
+  offRecordNotice?(noteId: string): Promise<OffRecordNotice | undefined>;
+  actOnOffRecord?(
+    action: OffRecordAction,
+    noteId: string,
+    id: string,
+    current: () => boolean,
+  ): Promise<void>;
 }) {
   let pending:
     | { command: MeetingPageRecordingRequest["command"]; noteId: string; work: Promise<void> }
@@ -80,14 +93,23 @@ export function createMeetingPageRecording<Sender>(options: {
     };
     check();
     const snapshot = async (owned = true): Promise<MeetingPageRecordingSnapshot> => {
-      const inactivity = await options.inactivityOutcome?.(request.noteId);
+      const [inactivity, offRecord] = await Promise.all([
+        options.inactivityOutcome?.(request.noteId),
+        options.offRecordNotice?.(request.noteId),
+      ]);
       check();
       const value = options.snapshot();
-      const state = owned && value.noteId === request.noteId ? value.state : "ready";
+      const state =
+        owned && value.noteId === request.noteId
+          ? value.state
+          : offRecord?.kind === "paused"
+            ? "paused"
+            : "ready";
       return {
         state,
         active: state === "recording" || state === "stopping",
         ...(inactivity ? { inactivity: { id: inactivity.id, minutes: inactivity.minutes } } : {}),
+        ...(offRecord ? { offRecord } : {}),
       };
     };
     const ownedSnapshot = async () => {
@@ -96,6 +118,21 @@ export function createMeetingPageRecording<Sender>(options: {
       return snapshot(owned);
     };
     if (request.command === "status") return ownedSnapshot();
+    if (request.command === "off-record-request") {
+      await options.requestOffRecord?.(request.noteId, current);
+      return ownedSnapshot();
+    }
+    if (request.command === "off-record-respond") {
+      if (!request.outcomeId || !request.offRecordAction)
+        throw new Error("Invalid off-record response");
+      await options.actOnOffRecord?.(
+        request.offRecordAction,
+        request.noteId,
+        request.outcomeId,
+        current,
+      );
+      return ownedSnapshot();
+    }
     if (request.command === "inactivity-dismiss" || request.command === "inactivity-resume") {
       const outcome = await options.inactivityOutcome?.(request.noteId);
       check();
