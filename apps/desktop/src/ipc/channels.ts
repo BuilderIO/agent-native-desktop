@@ -23,6 +23,7 @@ export const NATIVE_LIST_PERMISSIONS_CHANNEL = "desktop:native-list-permissions"
 export const NATIVE_PERMISSION_HELP_CHANNEL = "desktop:native-permission-help";
 export const NATIVE_OPEN_CLIPS_CHANNEL = "desktop:native-open-clips";
 export const MEETING_PAGE_RECORDING_CHANNEL = "desktop:meeting-page-recording";
+export const MEETING_SYSTEM_RESUME_CHANNEL = "desktop:meeting-system-resume";
 export const MEETING_NEW_NOTE_BLOCKED_CHANNEL = "desktop:meeting-new-note-blocked";
 export const NATIVE_NEW_MEETING_NOTE_CHANNEL = "desktop:native-new-meeting-note";
 export const WORKSPACE_APPS_CLOSE_CHANNEL = "desktop:workspace-apps-close";

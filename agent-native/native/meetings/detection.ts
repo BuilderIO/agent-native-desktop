@@ -1,4 +1,5 @@
 import * as NodeCrypto from "node:crypto";
+import { DEFAULT_REMINDER_LEAD_SECONDS } from "./preferences.ts";
 import { CaptureHelperHost } from "./host.ts";
 import {
   MeetingIdentityRefusedError,
@@ -331,17 +332,24 @@ export function createMeetingDetection<Session>(options: {
         invalidateIdentity(o, error);
         throw error;
       }
+      if (calendar !== next) return;
+      const superseded = new Error("Calendar snapshot changed");
       try {
         await o.helper.request(
           "meetings.detect.updateCalendar",
           {
             owner: o.id,
             meetings,
-            notificationLeadSeconds: options.notificationLeadSeconds?.() ?? 60,
+            notificationLeadSeconds:
+              options.notificationLeadSeconds?.() ?? DEFAULT_REMINDER_LEAD_SECONDS,
           },
-          () => check(o),
+          () => {
+            check(o);
+            if (calendar !== next) throw superseded;
+          },
         );
       } catch (error) {
+        if (error === superseded) return;
         await helperFailed(o);
         throw error;
       }

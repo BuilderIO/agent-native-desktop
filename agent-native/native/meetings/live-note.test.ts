@@ -1,6 +1,10 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
-import { readLiveMeetingNote, RecordingTimingUnavailableError } from "./live-note.ts";
+import {
+  readLiveMeetingNote,
+  readMeetingRecordingStatus,
+  RecordingTimingUnavailableError,
+} from "./live-note.ts";
 
 NodeTest.test(
   "live note reads all transcript pages through the bound actions and keeps the latest rows",
@@ -378,26 +382,49 @@ NodeTest.test("timing timeout is supplemental while owner abort remains an abort
   );
 });
 
-NodeTest.test(
-  "reports recordingStopRequested when server marked capture stopped while pending",
-  async () => {
-    const result = await readLiveMeetingNote({
-      origin: "https://example.invalid",
-      noteId: "note",
-      signal: new AbortController().signal,
-      session: {
-        async fetch(url: string) {
-          const pathname = new URL(url).pathname;
-          if (pathname.endsWith("get-meeting-note"))
-            return Response.json({
-              note: { id: "note", title: "Call" },
-              recordingActive: false,
-              transcriptionPending: true,
-            });
-          return Response.json({ segments: [], hasMore: false, nextOffset: null });
-        },
+NodeTest.test("uses the legacy note stop marker when the scoped action is missing", async () => {
+  const calls: string[] = [];
+  const reasons: string[] = [];
+  const options = {
+    origin: "https://example.invalid",
+    noteId: "note",
+    recordingId: "legacy-recording",
+    signal: new AbortController().signal,
+    session: {
+      async fetch(url: string) {
+        const action = new URL(url).pathname.split("/").at(-1)!;
+        calls.push(action);
+        if (action === "get-meeting-recording-status") return new Response(null, { status: 404 });
+        return Response.json({
+          note: { id: "note", title: "Call" },
+          recordingActive: false,
+          transcriptionPending: true,
+        });
       },
-    });
-    NodeAssert.equal(result.recordingStopRequested, true);
-  },
-);
+    },
+  };
+  const status = await readMeetingRecordingStatus(options);
+  NodeAssert.equal(status, "legacy");
+  const missingRoute = await readMeetingRecordingStatus({
+    ...options,
+    session: {
+      async fetch(url) {
+        return Response.json(
+          { error: "Cannot find any route matching " + new URL(url).pathname },
+          { status: 404 },
+        );
+      },
+    },
+  });
+  NodeAssert.equal(missingRoute, "legacy");
+  const result = await readLiveMeetingNote({
+    ...options,
+    onStopRequested: async (reason) => {
+      reasons.push(reason);
+      return true;
+    },
+  });
+  NodeAssert.deepEqual(reasons, ["recording_stopped"]);
+  NodeAssert.deepEqual(calls, ["get-meeting-recording-status", "get-meeting-note"]);
+  NodeAssert.equal(result, undefined);
+});

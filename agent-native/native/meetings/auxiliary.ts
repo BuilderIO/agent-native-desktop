@@ -1,4 +1,8 @@
-import { parseMeetingPreferences, type MeetingPreferences } from "./preferences.ts";
+import {
+  DEFAULT_REMINDER_LEAD_SECONDS,
+  parseMeetingPreferences,
+  type MeetingPreferences,
+} from "./preferences.ts";
 import { listNotificationApplications } from "./notification-applications.ts";
 import type {
   NotificationPreferencesSnapshot,
@@ -928,6 +932,10 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
       const notifications = notificationSettings;
       const adapter = options.actions.notificationSettings;
       const apps = listNotificationApplications();
+      const leadSeconds =
+        snapshot.notificationLeadSeconds === DEFAULT_REMINDER_LEAD_SECONDS
+          ? 60
+          : snapshot.notificationLeadSeconds;
       const notificationControls = !notifications
         ? ""
         : (
@@ -935,9 +943,9 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
               [
                 "scheduled",
                 "Scheduled meetings",
-                snapshot.notificationLeadSeconds === 0
+                leadSeconds === 0
                   ? "Show notifications when meetings start based on your Calendar"
-                  : `Show notifications ${snapshot.notificationLeadSeconds / 60} ${snapshot.notificationLeadSeconds === 60 ? "minute" : "minutes"} before meetings start based on your Calendar`,
+                  : `Show notifications ${leadSeconds / 60} ${leadSeconds === 60 ? "minute" : "minutes"} before meetings start based on your Calendar`,
                 notifications.scheduledNotifications,
               ],
               [
@@ -995,7 +1003,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         .map((seconds) =>
           control(
             `timing/${seconds}`,
-            `${seconds === 0 ? "At start" : `${seconds / 60} min before`}${seconds === snapshot.notificationLeadSeconds ? " ✓" : ""}`,
+            `${seconds === 0 ? "At start" : `${seconds / 60} min before`}${seconds === leadSeconds ? " ✓" : ""}`,
           ),
         )
         .join("");

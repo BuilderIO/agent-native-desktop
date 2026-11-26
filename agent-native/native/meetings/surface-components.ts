@@ -125,7 +125,7 @@ function Transcript({
   return h(
     "div",
     { className: "transcript", role: "log", "aria-label": "Live transcript" },
-    note?.phase === "ready" && note.segments.length
+    note?.segments.length
       ? note.segments.map((segment, index) =>
           h(
             "p",
@@ -142,7 +142,7 @@ function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
   return h(
     "div",
     { className: "bubble-viewport", role: "log", "aria-label": "Live transcript" },
-    note?.phase === "ready" && note.segments.length
+    note?.segments.length
       ? note.segments.map((segment, index) =>
           h(
             "div",
@@ -281,16 +281,27 @@ function MeetingNotice(props: Props & { prefix: string }) {
       : primaryAction[0] === "notes"
         ? "Open note"
         : "Finish";
-  const sublabel = null;
+  const copy = [h("strong", { key: "title" }, props.title), h("p", { key: "body" }, body)];
   const menu = props.noticeMenu ?? [];
   return h(
     "div",
     { className: "notice-stack", "data-menu": props.noticeMenuOpen ? "open" : "closed" },
     h(
       "section",
-      { className: "notice-card", "aria-label": phase },
+      {
+        className: "notice-card",
+        "aria-label": props.noticeCalendar && props.noticeBody ? props.title : phase,
+      },
       h("span", { className: mark, "aria-hidden": true }),
-      h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, body)),
+      props.noticeCalendar === true && primaryAction[0] === "start"
+        ? h(ActionLink, {
+            action: primaryAction,
+            prefix: props.prefix,
+            className: "notice-copy",
+            offerStartDisabled: props.offerStartDisabled,
+            children: copy,
+          })
+        : h("div", { className: "notice-copy" }, copy),
       // The original's action is a segmented control: the primary segment plus a disclosure chevron that
       // opens the menu (notification chunk 1154-1210: `flex shrink-0 rounded-xl shadow-xs`, primary
       // `rounded-r-none`, disclosure `h-12 rounded-l-none border-l-0 p-1.5`).
@@ -320,12 +331,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
                 })
               : h(props.noticeCanJoin ? IconVideo : IconNotes, { size: 24, stroke: 1.7 }),
           ),
-          h(
-            "span",
-            { className: "primary-copy" },
-            h("span", null, label),
-            sublabel ? h("span", { className: "primary-sub" }, sublabel) : null,
-          ),
+          h("span", { className: "primary-copy" }, h("span", null, label)),
         ),
         h(
           "form",

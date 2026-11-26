@@ -3,6 +3,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { isKnownNotificationApplicationId } from "./notification-applications.ts";
 
+export const DEFAULT_REMINDER_LEAD_SECONDS = 58;
+
 export type MeetingPreferences = {
   version: 1;
   autoDetect: boolean;
@@ -15,7 +17,7 @@ export function defaultMeetingPreferences(): MeetingPreferences {
   return {
     version: 1,
     autoDetect: true,
-    notificationLeadSeconds: 60,
+    notificationLeadSeconds: DEFAULT_REMINDER_LEAD_SECONDS,
     systemAudio: true,
     calendarIds: null,
   };
@@ -39,7 +41,7 @@ export function parseMeetingPreferences(input: unknown): MeetingPreferences {
     typeof value.autoDetect !== "boolean" ||
     typeof value.systemAudio !== "boolean" ||
     typeof value.notificationLeadSeconds !== "number" ||
-    ![0, 60, 300, 600].includes(value.notificationLeadSeconds) ||
+    ![0, DEFAULT_REMINDER_LEAD_SECONDS, 60, 300, 600].includes(value.notificationLeadSeconds) ||
     (value.calendarIds !== null &&
       (!Array.isArray(value.calendarIds) ||
         value.calendarIds.length > 100 ||

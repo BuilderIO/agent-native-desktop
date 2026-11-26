@@ -23,6 +23,10 @@ export class RecordingTimingAccessDeniedError extends RecordingTimingUnavailable
   }
 }
 
+export class LiveMeetingNoteAccessLostError extends Error {}
+
+export type RecordingStopReason = "recording_stopped" | "document_deleted";
+
 export type LiveMeetingSegment = {
   speaker: string | null;
   content: string;
@@ -41,23 +45,68 @@ export type LiveMeetingNote = {
   segments: LiveMeetingSegment[];
   phase: "loading" | "ready" | "unavailable";
   recordingTiming?: RecordingTiming;
-  recordingStopRequested?: boolean;
 };
 
-/** Bounded action reads keep transcript content in its existing account session. */
-export async function readLiveMeetingNote(options: {
+export async function readMeetingRecordingStatus(options: {
+  origin: string;
+  noteId: string;
+  recordingId: string;
+  session: VoiceSession;
+  signal: AbortSignal;
+}): Promise<RecordingStopReason | "legacy" | undefined> {
+  const { origin, noteId, recordingId, session, signal } = options;
+  const url = meetingAppEndpoint(origin, "/_agent-native/actions/get-meeting-recording-status");
+  url.searchParams.set("documentId", noteId);
+  url.searchParams.set("clientRecordingId", recordingId);
+  signal.throwIfAborted();
+  const response = await session.fetch(url.href, {
+    credentials: "include",
+    redirect: "error",
+    cache: "no-store",
+    signal,
+  });
+  signal.throwIfAborted();
+  if (response.status === 404) {
+    const body = await response.text();
+    signal.throwIfAborted();
+    if (!body.trim() || body.includes("Cannot find any route matching " + url.pathname))
+      return "legacy";
+    return;
+  }
+  if (!response.ok) return;
+  const status = (await response.json()) as Record<string, unknown> | null;
+  signal.throwIfAborted();
+  if (status?.clientRecordingId !== recordingId) return;
+  if (status.terminationReason === "document_deleted") return "document_deleted";
+  if (typeof status.stopRequestedAt === "string") return "recording_stopped";
+}
+
+type LiveNoteRead = {
   origin: string;
   noteId: string;
   session: VoiceSession;
   signal: AbortSignal;
   offset?: number;
   recordingId?: string;
+  skipTiming?: boolean;
+  onStopRequested?: (reason: RecordingStopReason) => Promise<boolean>;
   onTranscriptReady?: (note: LiveMeetingNote & { offset: number }) => void;
-}): Promise<LiveMeetingNote & { offset: number }> {
+};
+type LiveNoteResult = LiveMeetingNote & { offset: number };
+
+export function readLiveMeetingNote(
+  options: LiveNoteRead & Required<Pick<LiveNoteRead, "onStopRequested">>,
+): Promise<LiveNoteResult | undefined>;
+export function readLiveMeetingNote(
+  options: Omit<LiveNoteRead, "onStopRequested">,
+): Promise<LiveNoteResult>;
+/** Bounded action reads keep transcript content in its existing account session. */
+export async function readLiveMeetingNote(
+  options: LiveNoteRead,
+): Promise<LiveNoteResult | undefined> {
   const { signal, noteId } = options;
-  const read = async (action: string, params: Record<string, string>) => {
+  const read = async (url: URL, params: Record<string, string>) => {
     signal.throwIfAborted();
-    const url = new URL(`/_agent-native/actions/${action}`, options.origin);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     const response = await options.session.fetch(url.href, {
       credentials: "include",
@@ -66,23 +115,40 @@ export async function readLiveMeetingNote(options: {
       signal,
     });
     signal.throwIfAborted();
-    if (!response.ok) throw new Error("Live transcript unavailable");
+    return response;
+  };
+  const readData = async (response: Response) => {
     const data: unknown = await response.json();
     signal.throwIfAborted();
     if (!data || typeof data !== "object") throw new Error("Invalid live transcript response");
     return data as Record<string, unknown>;
   };
-  const data = await read("get-meeting-note", { id: noteId });
-  const note = data.note as { id?: unknown; title?: unknown } | undefined;
+  const readNoteData = async (action: string, params: Record<string, string>) => {
+    const url = new URL(`/_agent-native/actions/${action}`, options.origin);
+    const response = await read(url, params);
+    if (response.status === 401 || response.status === 403 || response.status === 404)
+      throw new LiveMeetingNoteAccessLostError("Live meeting note unavailable");
+    if (!response.ok) throw new Error("Live transcript unavailable");
+    return readData(response);
+  };
+
+  const data = await readNoteData("get-meeting-note", { id: noteId });
+  const note = data.note as { id?: unknown; title?: unknown; trashedAt?: unknown } | undefined;
   if (note?.id !== noteId || typeof note.title !== "string")
     throw new Error("Invalid live meeting note");
-  const recordingStopRequested =
-    data.recordingActive === false && data.transcriptionPending === true;
+  if (data.trashed === true || typeof note.trashedAt === "string")
+    throw new LiveMeetingNoteAccessLostError("Live meeting note is in Trash");
+  if (
+    data.recordingActive === false &&
+    data.transcriptionPending === true &&
+    (await options.onStopRequested?.("recording_stopped"))
+  )
+    return;
   let offset = options.offset ?? 0;
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid transcript offset");
   const tail: LiveMeetingNote["segments"] = [];
   for (let page = 0; page < 20; page++) {
-    const data = await read("list-transcript-segments", {
+    const data = await readNoteData("list-transcript-segments", {
       documentId: noteId,
       limit: "500",
       offset: String(offset),
@@ -136,10 +202,9 @@ export async function readLiveMeetingNote(options: {
         segments: tail,
         phase: "ready",
         offset: Math.max(0, offset + data.segments.length - 8),
-        ...(recordingStopRequested ? { recordingStopRequested: true } : {}),
       };
       options.onTranscriptReady?.(result);
-      if (options.recordingId !== undefined) {
+      if (options.recordingId !== undefined && !options.skipTiming) {
         try {
           result.recordingTiming = await readRecordingTiming(options.recordingId);
         } catch (error) {

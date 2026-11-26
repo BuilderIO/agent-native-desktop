@@ -20,6 +20,48 @@ const tick = async () => {
   await Promise.resolve();
   await Promise.resolve();
 };
+
+NodeTest.test(
+  "a superseded calendar refresh cannot overwrite the helper's current snapshot",
+  async () => {
+    const authorized = Promise.withResolvers<string>();
+    let gate: Promise<string> | undefined;
+    const snapshots: unknown[] = [];
+    const helper = new Helper();
+    helper.request = async (method, params, check = () => {}) => {
+      check();
+      if (method === "meetings.detect.updateCalendar") snapshots.push(params.meetings);
+      return { started: true };
+    };
+    const session = {};
+    const adapter = createMeetingDetection({
+      session: () => session,
+      identity: async () => {
+        const pending = gate;
+        gate = undefined;
+        return pending ?? "owner";
+      },
+      permissionGranted: async () => true,
+      createHelper: () => helper,
+      onNotice() {},
+      onEnd() {},
+      onClear() {},
+    });
+    try {
+      await adapter.enable();
+      gate = authorized.promise;
+      const stale = adapter.updateCalendar([{ id: "old" }]);
+      await adapter.updateCalendar([{ id: "current" }]);
+      authorized.resolve("owner");
+      await stale;
+      NodeAssert.deepEqual(snapshots, [[{ id: "current" }]]);
+    } finally {
+      authorized.resolve("owner");
+      await adapter.dispose();
+    }
+  },
+);
+
 function fixture() {
   const helper = new Helper();
   let identity = "a";

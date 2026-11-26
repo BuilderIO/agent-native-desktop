@@ -150,33 +150,42 @@ impl Drop for CreatedFiles {
 const STALL_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 const STALL_THRESHOLD: Duration = Duration::from_secs(12);
 
-/// Report a capture whose stream stopped delivering frames instead of recording silence forever.
-///
-/// macOS stops an `SCStream` without an error the app can observe (system sleep, display or audio
-/// device changes, permission churn). Nothing else in the helper notices: the recording looks alive,
-/// the dock's meter stops, and the meeting is lost with no reason anywhere. This turns that silence
-/// into one honest `capture.audio.stalled` notification, which the app shows as a recoverable
-/// failure. It re-arms after each report, so a long stall is reported once per threshold, not once
-/// per check.
-fn spawn_stall_watch(mut stalls: macos::CaptureStalls, event: Event) {
+struct StallWatch {
+    frames: u64,
+    quiet_since: Option<Duration>,
+}
+
+impl StallWatch {
+    fn observe(&mut self, frames: u64, now: Duration) -> Option<Duration> {
+        if frames != self.frames {
+            self.frames = frames;
+            self.quiet_since = Some(now);
+        }
+        let quiet = now - self.quiet_since?;
+        if quiet < STALL_THRESHOLD {
+            return None;
+        }
+        self.quiet_since = None;
+        Some(quiet)
+    }
+}
+
+fn spawn_stall_watch(stalls: macos::CaptureStalls, event: Event) {
     thread::spawn(move || {
-        let mut last = stalls.total();
-        let mut quiet_since = Instant::now();
+        let started = Instant::now();
+        let mut watch = StallWatch {
+            frames: stalls.total().0,
+            quiet_since: Some(Duration::ZERO),
+        };
         loop {
             thread::sleep(STALL_CHECK_INTERVAL);
-            let current = stalls.total();
-            if current.1 {
+            let (frames, finished) = stalls.total();
+            if finished {
                 return;
             }
-            if current.0 != last.0 {
-                last = current;
-                quiet_since = Instant::now();
+            let Some(quiet) = watch.observe(frames, started.elapsed()) else {
                 continue;
-            }
-            let quiet = quiet_since.elapsed();
-            if quiet < STALL_THRESHOLD {
-                continue;
-            }
+            };
             eprintln!(
                 "[meeting-audio] capture stalled: no audio frames for {}s; reporting capture.audio.stalled",
                 quiet.as_secs()
@@ -186,7 +195,6 @@ fn spawn_stall_watch(mut stalls: macos::CaptureStalls, event: Event) {
                 "method":"capture.audio.stalled",
                 "params":{"silentSeconds": quiet.as_secs()},
             }));
-            quiet_since = Instant::now();
         }
     });
 }
@@ -508,6 +516,24 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn frame_watch_reports_once_until_frames_resume() {
+        let mut watch = StallWatch {
+            frames: 0,
+            quiet_since: Some(Duration::ZERO),
+        };
+        let seconds = Duration::from_secs;
+        for step in 1..=10 {
+            assert_eq!(watch.observe(step, seconds(step * 2)), None);
+        }
+        assert_eq!(watch.observe(10, seconds(30)), None);
+        assert_eq!(watch.observe(10, seconds(32)), Some(seconds(12)));
+        assert_eq!(watch.observe(10, seconds(44)), None);
+        assert_eq!(watch.observe(11, seconds(46)), None);
+        assert_eq!(watch.observe(11, seconds(58)), Some(seconds(12)));
+        assert_eq!(watch.observe(11, seconds(80)), None);
+    }
 
     #[test]
     fn paired_level_event_uses_the_bounded_native_protocol_shape() {

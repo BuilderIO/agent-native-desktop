@@ -36,7 +36,7 @@ NodeTest.test(
         ).load(),
         next,
       );
-      NodeAssert.deepEqual(await second.load(), defaultMeetingPreferences());
+      NodeAssert.equal((await second.load()).notificationLeadSeconds, 58);
       await NodeAssert.rejects(first.save({ ...next, notificationLeadSeconds: -1 }));
       await NodeAssert.rejects(first.save({ ...next, calendarIds: ["a", "a"] }));
       NodeAssert.deepEqual(await first.load(), next);
@@ -87,7 +87,7 @@ NodeTest.test(
           autoDetect,
           systemAudio: false,
           calendarIds: [],
-          notificationLeadSeconds: 600,
+          notificationLeadSeconds: autoDetect ? 60 : 600,
         };
         await store.save(original);
         const files = await NodeFSP.readdir(NodePath.join(directory, "meeting-preferences"));

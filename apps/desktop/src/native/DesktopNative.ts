@@ -501,13 +501,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const meetingNoteId = (address: string) => {
     try {
       const url = new URL(address);
-      return routes.matches(url.href, meetingOrigin)
-        ? /^\/meeting\/([^/]+)\/?$/.exec(
-            url.pathname.slice(
-              new URL(routes.entryFor(meetingOrigin)!.url).pathname.replace(/\/$/, "").length,
-            ),
-          )?.[1]
-        : undefined;
+      if (!routes.matches(url.href, meetingOrigin)) return;
+      const prefix = new URL(routes.entryFor(meetingOrigin)!.url).pathname.replace(/\/$/, "");
+      const id = /^\/meeting\/([^/]+)\/?$/.exec(url.pathname.slice(prefix.length))?.[1];
+      if (id) return decodeURIComponent(id);
     } catch {
       return undefined;
     }
@@ -595,13 +592,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       )
         continue;
       const noteId = meetingNoteId(contents.getURL());
-      if (noteId) {
-        try {
-          return { contents, noteId: decodeURIComponent(noteId) };
-        } catch {
-          continue;
-        }
-      }
+      if (noteId) return { contents, noteId };
     }
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
@@ -1242,9 +1233,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     openLocalSpeech,
     // A recording with no call end to stop it (a manual note, a call left open) runs until someone stops it without these.
     inactivityTimeouts: () => ({ warningMs: 10 * 60_000, autoStopMs: 15 * 60_000 }),
-    calendarNoteFor: async (eventId) => {
+    calendarNoteFor: async (eventId, expectedStart) => {
       if (!menuSession) throw new Error("Meeting menu unavailable");
-      return menuSession.noteForEvent(eventId);
+      return menuSession.noteForEvent(eventId, expectedStart);
     },
     calendarEventForNote: readNoteEvent,
     async viewedCalendarEvent(session, identity) {
@@ -1285,37 +1276,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }
     },
     openJoinUrl: async (url, validate, canLaunch) => {
-      let target: URL;
-      try {
-        target = new URL(url);
-      } catch {
-        logMeeting("notice: refusing to open a meeting link that does not parse");
-        return;
-      }
-      if (target.protocol !== "https:" || target.username || target.password) {
-        logMeeting("notice: refusing to open a meeting link that is not https");
-        return;
-      }
-      const host = target.host;
-      // Hand the call to the client the person already has, the way the reference does, so the browser is
-      // not asked to open a second copy of it first. Without the client installed the plain address is all
-      // there is, which is also the reference's fallback.
+      const target = new URL(url);
       await openMeetingJoinLink(target, {
         installed: meetingAppInstalled,
         authorize: validate,
         canLaunch,
-        open: (href) => {
+        open: async (href) => {
           if (href !== target.href)
-            logMeeting(`notice: handing the meeting to the installed client (${host})`);
-          return Electron.shell.openExternal(href).then(
-            () => logMeeting(`notice: opened the meeting link (${host})`),
-            (failure) =>
-              logMeeting(
-                `notice: opening the meeting link failed (${host}): ${
-                  failure instanceof Error ? failure.message : "unknown"
-                }`,
-              ),
-          );
+            logMeeting(`notice: handing the meeting to the installed client (${target.host})`);
+          await Electron.shell.openExternal(href);
+          logMeeting(`notice: opened the meeting link (${target.host})`);
         },
       });
     },
@@ -1392,8 +1362,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     openNotificationSettings: () =>
       openApp("meeting-notes", new URL("/settings/notifications", meetingOrigin)),
     onError: report,
-    onState(value) {
-      if (value === "ready" && meetingState === "Meeting stopping" && meetingRecordingNoteId)
+    onState(value, reason) {
+      if (
+        value === "ready" &&
+        reason !== "document_deleted" &&
+        meetingState === "Meeting stopping" &&
+        meetingRecordingNoteId
+      )
         backgroundNotes.recordingStopped(meetingRecordingNoteId);
       meetingState = `Meeting ${value}`;
       meetingCapturing = value === "recording" || value === "stopping";
@@ -2175,6 +2150,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     event?: Record<string, unknown>,
     pageCurrent: () => boolean = () => true,
     replace = false,
+    verifyForeground?: () => Promise<void>,
   ) => {
     const controller = meeting;
     if (!controller) throw new Error("Meeting controls unavailable");
@@ -2192,7 +2168,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (!current()) throw new Error("Meeting session changed");
       if (!controller.isEnabled()) await enableMeeting();
       if (!current()) throw new Error("Meeting session changed");
-      await controller.startRecordingNote(id, event, current, replace);
+      await controller.startRecordingNote(id, event, current, replace, verifyForeground);
     } finally {
       meetingStartPending = false;
     }
@@ -2254,10 +2230,25 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     sessionFor: (session, origin) => routes.session(session, origin),
     selectSession: () => background.get(meetingOrigin),
     selectedNote,
+    noteForUrl: meetingNoteId,
+    isWindowVisible: (window) => window.isVisible() && !window.isMinimized(),
+    isVisibleGuest: async (contents, noteId) => {
+      const session = background.get(meetingOrigin);
+      if (!session) return false;
+      const viewed = await viewedNote(session);
+      return viewed?.contents === contents && viewed.noteId === noteId;
+    },
   });
   const meetingRecording = createMeetingPageRecording<DesktopIpcInvokeEvent>({
-    authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
+    authorize: (event, noteId, command) =>
+      command === "start-calendar"
+        ? meetingPageRecordingOwner.authorizeCalendar(event, noteId)
+        : meetingPageRecordingOwner.authorize(event, noteId),
     start: (id, current) => startMeetingNote(id, undefined, current),
+    startCalendar: (id, current, sender) =>
+      startMeetingNote(id, undefined, current, false, async () => {
+        await meetingPageRecordingOwner.authorizeCalendar(sender, id);
+      }),
     replace: (id, current) => startMeetingNote(id, undefined, current, true),
     finish: async (id, current) => {
       if (!meeting) throw new Error("Meeting controls unavailable");
@@ -2269,6 +2260,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       noteId: meetingRecordingNoteId,
     }),
   });
+  const meetingSystemResumed = () => {
+    const session = background.get(meetingOrigin);
+    if (!session) return;
+    void viewedNote(session)
+      .then((visible) => {
+        if (visible && !visible.contents.isDestroyed())
+          visible.contents.send(Channels.MEETING_SYSTEM_RESUME_CHANNEL);
+      })
+      .catch(report);
+  };
+  Electron.powerMonitor.on("resume", meetingSystemResumed);
   hostReady = true;
   const releaseMeetingDockMenu = meeting.installDockMenu();
   menuSession.start();
@@ -2384,6 +2386,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (disposed) return;
     disposed = true;
     releaseMeetingDockMenu?.();
+    Electron.powerMonitor.removeListener("resume", meetingSystemResumed);
     backgroundNotes.dispose();
     routes.dispose();
     cancelVoiceActivation();

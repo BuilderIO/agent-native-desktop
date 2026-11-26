@@ -42,6 +42,7 @@ describe("note-page native recording", () => {
     const request = createMeetingPageRecording({
       authorize,
       start,
+      startCalendar: vi.fn(),
       replace,
       finish,
       ownsCapture: async (id) => captureOwned && noteId === id,

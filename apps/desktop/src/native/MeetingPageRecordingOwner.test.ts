@@ -48,6 +48,8 @@ function fixture() {
   let live = true;
   let root = main;
   let note = "qa-note";
+  let windowVisible = true;
+  const isVisibleGuest = vi.fn(async () => true);
   const sessionFor = vi.fn((session: object) =>
     session === rawSession ? selectedSession : otherSession,
   );
@@ -75,6 +77,9 @@ function fixture() {
     sessionFor,
     selectSession: () => selected,
     selectedNote,
+    noteForUrl: (url) => new URL(url).pathname.split("/").at(-1),
+    isWindowVisible: () => windowVisible,
+    isVisibleGuest,
   });
   const sender = { sender: { id: 11 }, senderFrame: frame };
   return {
@@ -90,6 +95,10 @@ function fixture() {
     ownsGuest,
     sessionFor,
     selectedNote,
+    isVisibleGuest,
+    hideWindow() {
+      windowVisible = false;
+    },
     selectOtherSession() {
       selected = otherSession;
     },
@@ -220,6 +229,7 @@ describe("meeting page recording owner", () => {
     const recording = createMeetingPageRecording<typeof f.sender>({
       authorize: (sender, noteId) => f.owner.authorize(sender, noteId),
       start,
+      startCalendar: vi.fn(),
       replace: vi.fn(),
       finish: async () => {},
       ownsCapture: async () => false,
@@ -231,5 +241,46 @@ describe("meeting page recording owner", () => {
     release();
     await expect(request).rejects.toThrow("Meeting session changed");
     expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("authorizes calendar starts only for the visible owned note and revalidates its frame", async () => {
+    const f = fixture();
+    const startCalendar = vi.fn(async (_id: string, _current: () => boolean) => {});
+    const recording = createMeetingPageRecording<typeof f.sender>({
+      authorize: (sender, id, command) =>
+        command === "start-calendar"
+          ? f.owner.authorizeCalendar(sender, id)
+          : f.owner.authorize(sender, id),
+      start: vi.fn(),
+      startCalendar,
+      replace: vi.fn(),
+      finish: vi.fn(),
+      ownsCapture: async () => false,
+      snapshot: () => ({ state: "ready", noteId: undefined }),
+    });
+    const request = () => recording({ command: "start-calendar", noteId: "qa-note" }, f.sender);
+    f.isVisibleGuest.mockResolvedValueOnce(false);
+    await expect(request()).rejects.toThrow("Meeting note is not visible");
+    expect(startCalendar).not.toHaveBeenCalled();
+
+    const visibility = Promise.withResolvers<boolean>();
+    f.isVisibleGuest.mockReturnValueOnce(visibility.promise);
+    const pending = request();
+    const url = f.frame.url;
+    f.frame.url = url.replace("qa-note", "other-note");
+    visibility.resolve(true);
+    await expect(pending).rejects.toThrow("Meeting note is not visible");
+    expect(startCalendar).not.toHaveBeenCalled();
+
+    f.frame.url = url;
+    await request();
+    expect(startCalendar).toHaveBeenCalledExactlyOnceWith(
+      "qa-note",
+      expect.any(Function),
+      f.sender,
+    );
+    f.hideWindow();
+    const current = startCalendar.mock.lastCall?.[1];
+    expect(current?.()).toBe(false);
   });
 });

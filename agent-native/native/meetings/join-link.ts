@@ -34,11 +34,22 @@ export async function openMeetingJoinLink(
     open(href: string): void | Promise<void>;
   },
 ): Promise<void> {
+  if (url.protocol !== "https:" || url.username || url.password)
+    throw new Error("Meeting link unavailable");
+  const authorize = async () => {
+    await launcher.authorize();
+    if (!launcher.canLaunch()) throw new Error("Meeting notice expired");
+  };
   const client = meetingAppJoinLink(url.href);
-  const href = client && (await launcher.installed().catch(() => false)) ? client : url.href;
-  if (client) await launcher.authorize();
-  if (!launcher.canLaunch()) throw new Error("Meeting notice expired");
-  await launcher.open(href);
+  if (client && (await launcher.installed().catch(() => false))) {
+    await authorize();
+    try {
+      await launcher.open(client);
+      return;
+    } catch {}
+  }
+  await authorize();
+  await launcher.open(url.href);
 }
 
 // The reference caches this answer too; five minutes keeps a freshly installed client discoverable.

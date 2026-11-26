@@ -305,14 +305,6 @@ impl MeetingsWatcherState {
     /// until start. Callers mark them with `mark_notified` only once they know
     /// the banner will be delivered, so a skipped one stays due.
     fn due_alerts(&self, now: chrono::DateTime<chrono::Utc>) -> DueAlerts {
-        self.due_alerts_with_lead(now, NOTIFY_LEAD_SECS)
-    }
-
-    fn due_alerts_with_lead(
-        &self,
-        now: chrono::DateTime<chrono::Utc>,
-        lead_seconds: i64,
-    ) -> DueAlerts {
         let now_ts = now.timestamp();
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let inner = &mut *g;
@@ -333,7 +325,7 @@ impl MeetingsWatcherState {
             };
             let secs_until = parse_secs_until(start, now);
             let in_window =
-                secs_until <= lead_seconds && secs_until >= -NOTIFY_HOLD_AFTER_START_SECS;
+                secs_until <= NOTIFY_LEAD_SECS && secs_until >= -NOTIFY_HOLD_AFTER_START_SECS;
 
             let eligible = match inner.snoozed_until.get(&m.id).copied() {
                 Some(until) if now_ts < until => false, // still snoozed
@@ -474,55 +466,145 @@ impl MeetingsWatcherState {
 }
 
 #[cfg(not(feature = "tauri-host"))]
-pub(crate) struct ScheduledWatcher(MeetingsWatcherState, std::sync::atomic::AtomicI64);
+use chrono::{DateTime, TimeDelta, Utc};
 
 #[cfg(not(feature = "tauri-host"))]
-impl Default for ScheduledWatcher {
-    fn default() -> Self {
-        Self(
-            MeetingsWatcherState::default(),
-            std::sync::atomic::AtomicI64::new(NOTIFY_LEAD_SECS),
-        )
-    }
+pub(crate) const DEFAULT_REMINDER_LEAD_SECS: i64 = 58;
+
+#[cfg(not(feature = "tauri-host"))]
+const REMINDER_LIFETIME: TimeDelta = TimeDelta::minutes(4);
+
+#[cfg(not(feature = "tauri-host"))]
+#[derive(Default)]
+pub(crate) struct ScheduledWatcher {
+    meetings: Vec<ScheduledMeeting>,
+}
+
+#[cfg(not(feature = "tauri-host"))]
+enum Reminder {
+    Waiting,
+    Armed {
+        show_at: DateTime<Utc>,
+        hide_at: Option<DateTime<Utc>>,
+    },
+    Done,
+}
+
+#[cfg(not(feature = "tauri-host"))]
+struct ScheduledMeeting {
+    item: MeetingItem,
+    start: DateTime<Utc>,
+    lead_seconds: i64,
+    reminder: Reminder,
 }
 
 #[cfg(not(feature = "tauri-host"))]
 impl ScheduledWatcher {
-    pub(crate) fn set_lead_seconds(&self, value: i64) {
-        self.1.store(value, std::sync::atomic::Ordering::Relaxed);
-    }
-    pub(crate) fn update(&self, meetings: Vec<MeetingItem>) {
-        let mut state = self
-            .0
-            .inner
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let unchanged: std::collections::HashSet<String> = meetings
-            .iter()
-            .filter(|next| {
-                state.cached_meetings.iter().any(|previous| {
-                    previous.id == next.id
-                        && previous.scheduled_start == next.scheduled_start
-                        && previous.scheduled_end == next.scheduled_end
-                        && previous.title == next.title
-                        && previous.join_url == next.join_url
-                        && previous.platform == next.platform
-                        && previous.source == next.source
-                })
-            })
-            .map(|meeting| meeting.id.clone())
+    pub(crate) fn update(
+        &mut self,
+        meetings: Vec<MeetingItem>,
+        now: DateTime<Utc>,
+        lead_seconds: i64,
+    ) {
+        let mut previous: HashMap<_, _> = self
+            .meetings
+            .drain(..)
+            .map(|meeting| (meeting.item.id.clone(), meeting))
             .collect();
-        state.notified.retain(|id, _| unchanged.contains(id));
-        state.fetch_generation += 1;
-        state.cached_meetings = meetings;
+        let mut seen = std::collections::HashSet::new();
+        for item in meetings {
+            if !is_calendar_reminder_candidate(&item)
+                || item.id.is_empty()
+                || item
+                    .title
+                    .as_deref()
+                    .is_none_or(|title| title.trim().is_empty())
+                || item
+                    .scheduled_end
+                    .as_deref()
+                    .and_then(|end| end.parse::<DateTime<Utc>>().ok())
+                    .is_none()
+            {
+                continue;
+            }
+            let Some(start) = item
+                .scheduled_start
+                .as_deref()
+                .and_then(|start| start.parse::<DateTime<Utc>>().ok())
+            else {
+                continue;
+            };
+            if !seen.insert(item.id.clone()) {
+                continue;
+            }
+            let reminder = previous
+                .remove(&item.id)
+                .filter(|meeting| meeting.start == start)
+                .filter(|meeting| {
+                    meeting.lead_seconds == lead_seconds
+                        || matches!(meeting.reminder, Reminder::Done)
+                })
+                .map_or(Reminder::Waiting, |meeting| meeting.reminder);
+            let mut meeting = ScheduledMeeting {
+                item,
+                start,
+                lead_seconds,
+                reminder,
+            };
+            meeting.arm(now);
+            self.meetings.push(meeting);
+        }
     }
 
-    pub(crate) fn due(&self, now: chrono::DateTime<chrono::Utc>) -> Vec<(MeetingItem, i64)> {
-        self.0.mark_notified(
-            self.0
-                .due_alerts_with_lead(now, self.1.load(std::sync::atomic::Ordering::Relaxed)),
-            now.timestamp(),
-        )
+    pub(crate) fn poll(
+        &mut self,
+        now: DateTime<Utc>,
+    ) -> (Vec<(&MeetingItem, i64)>, Option<DateTime<Utc>>) {
+        let mut due = Vec::new();
+        let mut next = None;
+        for meeting in &mut self.meetings {
+            let deadline = meeting.arm(now);
+            let deadline = match meeting.reminder {
+                Reminder::Armed { show_at, hide_at } if show_at <= now => {
+                    if now < meeting.start + REMINDER_LIFETIME {
+                        let hide_at = hide_at.unwrap_or(now + REMINDER_LIFETIME);
+                        due.push((&meeting.item, hide_at.timestamp_millis()));
+                    }
+                    meeting.reminder = Reminder::Done;
+                    None
+                }
+                Reminder::Armed { show_at, .. } => Some(show_at),
+                _ => deadline,
+            };
+            if let Some(deadline) = deadline {
+                next = Some(next.map_or(deadline, |previous| std::cmp::min(previous, deadline)));
+            }
+        }
+        (due, next)
+    }
+}
+
+#[cfg(not(feature = "tauri-host"))]
+impl ScheduledMeeting {
+    fn arm(&mut self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        if !matches!(self.reminder, Reminder::Waiting) {
+            return None;
+        }
+        let lookahead = self.start - TimeDelta::minutes(10);
+        if now < lookahead {
+            return Some(lookahead);
+        }
+        let show_at = self.start - TimeDelta::seconds(self.lead_seconds);
+        let cutoff = self.start + REMINDER_LIFETIME;
+        self.reminder = if now >= cutoff {
+            Reminder::Done
+        } else {
+            Reminder::Armed {
+                show_at: show_at.max(now),
+                hide_at: (now >= show_at).then_some(cutoff),
+            }
+        };
+        None
     }
 }
 
@@ -1500,70 +1582,128 @@ mod tests {
 #[cfg(all(test, not(feature = "tauri-host")))]
 mod scheduled_update_tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{Duration, TimeZone, Utc};
 
-    #[test]
-    fn refresh_preserves_unchanged_and_reissues_changed_or_readded_events() {
-        let now = chrono::Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
-        let item = MeetingItem {
+    fn event(start: chrono::DateTime<Utc>) -> MeetingItem {
+        MeetingItem {
             id: "one".into(),
             title: Some("First".into()),
-            scheduled_start: Some("2026-11-01T12:00:00Z".into()),
-            scheduled_end: Some("2026-11-01T13:00:00Z".into()),
+            scheduled_start: Some(start.to_rfc3339()),
+            scheduled_end: Some((start + Duration::hours(1)).to_rfc3339()),
             join_url: Some("https://example.invalid/one".into()),
             platform: None,
             source: None,
-        };
-        let watcher = ScheduledWatcher::default();
-        watcher.update(vec![item.clone()]);
-        assert_eq!(watcher.due(now).len(), 1);
-        watcher.update(vec![item.clone()]);
-        assert!(watcher.due(now).is_empty());
+        }
+    }
+
+    #[test]
+    fn refresh_deduplicates_the_same_occurrence_and_reissues_readded_events() {
+        let now = Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let item = event(now);
+        let mut watcher = ScheduledWatcher::default();
+        watcher.update(vec![item.clone(), item.clone()], now, 58);
+        assert_eq!(watcher.poll(now).0.len(), 1);
+        watcher.update(vec![item.clone()], now, 58);
+        assert!(watcher.poll(now).0.is_empty());
         let mut changed = item.clone();
         changed.title = Some("Changed".into());
-        watcher.update(vec![changed.clone()]);
-        assert_eq!(watcher.due(now).len(), 1);
+        watcher.update(vec![changed.clone()], now, 58);
+        assert!(watcher.poll(now).0.is_empty());
         changed.scheduled_end = Some("2026-11-01T13:30:00Z".into());
-        watcher.update(vec![changed.clone()]);
-        assert_eq!(watcher.due(now).len(), 1);
+        watcher.update(vec![changed.clone()], now, 58);
+        assert!(watcher.poll(now).0.is_empty());
         changed.join_url = Some("https://example.invalid/two".into());
-        watcher.update(vec![changed.clone()]);
-        assert_eq!(watcher.due(now).len(), 1);
-        watcher.update(vec![]);
-        watcher.update(vec![changed]);
-        assert_eq!(watcher.due(now).len(), 1);
+        watcher.update(vec![changed.clone()], now, 58);
+        assert!(watcher.poll(now).0.is_empty());
+        watcher.update(vec![], now, 58);
+        watcher.update(vec![changed], now, 58);
+        assert_eq!(watcher.poll(now).0.len(), 1);
     }
-}
 
-#[cfg(all(test, not(feature = "tauri-host")))]
-mod configured_lead_tests {
-    use super::*;
-    use chrono::TimeZone;
     #[test]
     fn prompt_timing_keeps_the_actual_event_start_and_supports_at_start() {
-        let start = chrono::Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
-        let item = MeetingItem {
-            id: "timing".into(),
-            title: Some("QA test".into()),
-            scheduled_start: Some(start.to_rfc3339()),
-            scheduled_end: Some((start + chrono::Duration::hours(1)).to_rfc3339()),
-            join_url: None,
-            platform: None,
-            source: None,
-        };
-        let early = ScheduledWatcher::default();
-        early.set_lead_seconds(300);
-        early.update(vec![item.clone()]);
-        assert!(early.due(start - chrono::Duration::seconds(301)).is_empty());
-        let due = early.due(start - chrono::Duration::seconds(300));
+        let start = Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let item = event(start);
+        let mut watcher = ScheduledWatcher::default();
+        let before = start - Duration::seconds(301);
+        watcher.update(vec![item.clone()], before, 300);
+        assert!(watcher.poll(before).0.is_empty());
+        let due = watcher.poll(start - Duration::seconds(300)).0;
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].0.scheduled_start, item.scheduled_start);
-        let at_start = ScheduledWatcher::default();
-        at_start.set_lead_seconds(0);
-        at_start.update(vec![item]);
-        assert!(at_start
-            .due(start - chrono::Duration::seconds(1))
-            .is_empty());
-        assert_eq!(at_start.due(start).len(), 1);
+        watcher.update(vec![], before, 0);
+        watcher.update(vec![item], before, 0);
+        assert!(watcher.poll(start - Duration::seconds(1)).0.is_empty());
+        assert_eq!(watcher.poll(start).0.len(), 1);
+    }
+
+    #[test]
+    fn schedules_precise_reminder_deadlines_for_early_late_and_expired_events() {
+        let start = Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let lookahead = start - Duration::minutes(10);
+        let show_at = start - Duration::seconds(58);
+        let cutoff = start + Duration::minutes(4);
+        let item = event(start);
+        let lead = DEFAULT_REMINDER_LEAD_SECS;
+        let mut watcher = ScheduledWatcher::default();
+        let before = lookahead - Duration::milliseconds(1);
+        watcher.update(vec![item.clone()], before, lead);
+        assert_eq!(watcher.poll(before).1, Some(lookahead));
+        assert_eq!(watcher.poll(lookahead).1, Some(show_at));
+        let just_before = show_at - Duration::milliseconds(1);
+        assert!(watcher.poll(just_before).0.is_empty());
+        watcher.update(vec![item.clone()], show_at, lead);
+        let due = watcher.poll(show_at).0;
+        assert_eq!(due.len(), 1);
+        assert_eq!(
+            due[0].1,
+            (show_at + Duration::minutes(4)).timestamp_millis()
+        );
+        assert!(watcher.poll(show_at).0.is_empty());
+
+        for late in [show_at, start + Duration::seconds(20)] {
+            let mut watcher = ScheduledWatcher::default();
+            watcher.update(vec![item.clone()], late, lead);
+            let due = watcher.poll(late).0;
+            assert_eq!(due.len(), 1);
+            assert_eq!(due[0].1, cutoff.timestamp_millis());
+        }
+        let mut expired = ScheduledWatcher::default();
+        expired.update(vec![item.clone()], cutoff, lead);
+        assert!(expired.poll(cutoff).0.is_empty());
+        let mut slept = ScheduledWatcher::default();
+        slept.update(vec![item.clone()], lookahead, lead);
+        assert!(slept.poll(cutoff).0.is_empty());
+    }
+
+    #[test]
+    fn late_reminder_expiry_does_not_slide_before_dispatch() {
+        let start = Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let mut watcher = ScheduledWatcher::default();
+        watcher.update(vec![event(start)], start, DEFAULT_REMINDER_LEAD_SECS);
+        let due = watcher.poll(start + Duration::seconds(10)).0;
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].1, (start + Duration::minutes(4)).timestamp_millis());
+    }
+
+    #[test]
+    fn updating_an_event_preserves_its_deadline_and_deduplicates_by_start() {
+        let start = Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let mut item = event(start);
+        let mut watcher = ScheduledWatcher::default();
+        let lead = DEFAULT_REMINDER_LEAD_SECS;
+        let show_at = start - Duration::seconds(lead);
+        watcher.update(vec![item.clone()], show_at - Duration::seconds(1), lead);
+        item.title = Some("Edited title".into());
+        watcher.update(vec![item.clone()], show_at, lead);
+        let due = watcher.poll(show_at).0;
+        assert_eq!(due[0].0.title, item.title);
+        assert_eq!(
+            due[0].1,
+            (show_at + Duration::minutes(4)).timestamp_millis()
+        );
+        item.title = Some("Edited again".into());
+        watcher.update(vec![item], show_at, lead);
+        assert!(watcher.poll(show_at).0.is_empty());
     }
 }

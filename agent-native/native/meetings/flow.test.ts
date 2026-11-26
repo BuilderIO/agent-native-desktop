@@ -20,6 +20,71 @@ const tick = async () => {
 const executable = process.env.MEETING_FAKE_HELPER;
 const origin = "http://fixture.invalid";
 
+NodeTest.test(
+  "calendar startup rechecks the foreground after verifying the owned note",
+  async () => {
+    const directory = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "meeting-calendar-start-"),
+    );
+    const verifying = Promise.withResolvers<void>();
+    const note = Promise.withResolvers<Response>();
+    let visible = true;
+    const calls: string[] = [];
+    const helper = {
+      async request(method: string) {
+        calls.push(method);
+        return { status: "ok" };
+      },
+      async stop() {},
+      async terminateSession() {},
+    } as unknown as CaptureHelperHost;
+    const session = {
+      async fetch(url: string): Promise<Response> {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        if (pathname === "/_agent-native/actions/get-meeting-note") {
+          verifying.resolve();
+          return note.promise;
+        }
+        throw new Error(`Unexpected request ${pathname}`);
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState() {},
+      createHost: () => helper,
+    });
+    try {
+      const rejected = NodeAssert.rejects(
+        flow.startForNote(
+          "note-1",
+          undefined,
+          () => true,
+          true,
+          async () => {
+            if (!visible) throw new Error("Meeting note is not visible");
+          },
+        ),
+        /Meeting note is not visible/,
+      );
+      await verifying.promise;
+      visible = false;
+      note.resolve(Response.json({ role: "owner", note: { id: "note-1" } }));
+      await rejected;
+      NodeAssert.deepEqual(calls, []);
+    } finally {
+      note.resolve(Response.json({}));
+      await flow.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 NodeTest.test("stale note-page startup stops the helper without publishing the note", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-page-start-"));
   let current = true;
@@ -379,73 +444,124 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
-  "a capture stream that stops delivering frames takes the recovery path",
-  async (t) => {
-    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
-    const recordingId = "00000000-0000-4000-8000-0000000000ac";
-    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
-      request(): Promise<unknown>;
-      stop(): Promise<void>;
-      terminateSession(): Promise<void>;
-    };
-    helper.request = async () => ({ status: "ok" });
-    helper.stop = async () => {};
-    helper.terminateSession = async () => {};
-    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
-    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
-    t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
-      clientRecordingId: recordingId,
-    }));
-    const suspended = t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
-    t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
-    const session = {
-      async fetch(url: string) {
-        if (new URL(url).pathname !== "/_agent-native/auth/session")
-          throw new Error(`Unexpected request ${new URL(url).pathname}`);
-        return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
-      },
-    };
-    const states: string[] = [];
-    const reasons: string[] = [];
-    let recovery = 0;
-    const flow = createMeetingFlow({
-      executable: "fixture",
-      stateDir: "fixture",
-      origin,
-      session: () => session,
-      selectedNoteId: () => "note-1",
-      createHost: () => helper as unknown as CaptureHelperHost,
-      onState: (state, message) => states.push(message ? `${state}:${message}` : state),
-      onRecoveryNeeded: () => recovery++,
-      log: (line) => reasons.push(line),
-    });
-    await flow.start("note-1");
-    NodeAssert.equal(states.at(-1), "recording");
+NodeTest.test("reports one recovery for a stall followed by helper disconnect", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const recordingId = "00000000-0000-4000-8000-0000000000ac";
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request(): Promise<unknown>;
+    stop(): Promise<void>;
+    terminateSession(): Promise<void>;
+  };
+  helper.request = async () => ({ status: "ok" });
+  helper.stop = async () => {};
+  helper.terminateSession = async () => {};
+  t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+    clientRecordingId: recordingId,
+  }));
+  const suspended = t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
+  const session = {
+    async fetch(url: string) {
+      if (new URL(url).pathname !== "/_agent-native/auth/session")
+        throw new Error(`Unexpected request ${new URL(url).pathname}`);
+      return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+    },
+  };
+  const states: string[] = [];
+  const reasons: string[] = [];
+  const recoveries: unknown[] = [];
+  const flow = createMeetingFlow({
+    executable: "fixture",
+    stateDir: "fixture",
+    origin,
+    session: () => session,
+    selectedNoteId: () => "note-1",
+    createHost: () => helper as unknown as CaptureHelperHost,
+    onState: (state, message) => states.push(message ? `${state}:${message}` : state),
+    onRecoveryNeeded: (failure) => recoveries.push(failure),
+    log: (line) => reasons.push(line),
+  });
+  await flow.start("note-1");
+  NodeAssert.equal(states.at(-1), "recording");
 
+  helper.emit("capture.audio.stalled", { silentSeconds: 12 });
+  helper.emit("disconnected");
+  await tick();
+
+  NodeAssert.equal(
+    suspended.mock.callCount(),
+    1,
+    "the dead capture is suspended, its journal kept",
+  );
+  NodeAssert.deepEqual(recoveries, [{ recordingId, reason: "audio_stalled" }]);
+  NodeAssert.equal(states.at(-1)?.startsWith("error"), true, "and the failure is published");
+  NodeAssert.ok(
+    reasons.some((line) => line.includes("stopped delivering frames")),
+    "the reason is in the log",
+  );
+
+  helper.emit("capture.audio.stalled", { silentSeconds: 40 });
+  await tick();
+  NodeAssert.equal(suspended.mock.callCount(), 1);
+  NodeAssert.equal(recoveries.length, 1);
+  await flow.dispose();
+});
+
+NodeTest.test("latches a stall during the post-start identity check", async (t) => {
+  const recordingId = "00000000-0000-4000-8000-0000000000ac";
+  const helper = Object.assign(new NodeEvents.EventEmitter(), {
+    request: async () => ({ status: "ok" }),
+    stop: async () => {},
+  });
+  const identityCheckStarted = Promise.withResolvers<void>();
+  const identityCheck = Promise.withResolvers<void>();
+  let acknowledged = false;
+  t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "start", async () => {
+    acknowledged = true;
+  });
+  t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+    clientRecordingId: recordingId,
+  }));
+  const suspended = t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+  const session = {
+    async fetch() {
+      if (acknowledged) {
+        identityCheckStarted.resolve();
+        await identityCheck.promise;
+      }
+      return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+    },
+  };
+  const states: string[] = [];
+  const recoveries: unknown[] = [];
+  const flow = createMeetingFlow({
+    executable: "fixture",
+    stateDir: "fixture",
+    origin,
+    session: () => session,
+    selectedNoteId: () => "note-1",
+    createHost: () => helper as unknown as CaptureHelperHost,
+    onState: (state) => states.push(state),
+    onRecoveryNeeded: (failure) => recoveries.push(failure),
+  });
+  try {
+    const starting = flow.start("note-1");
+    await identityCheckStarted.promise;
     helper.emit("capture.audio.stalled", { silentSeconds: 12 });
-    await tick();
-
-    NodeAssert.equal(
-      suspended.mock.callCount(),
-      1,
-      "the dead capture is suspended, its journal kept",
-    );
-    NodeAssert.equal(recovery, 1, "the dock gets its recovery control instead of freezing");
-    NodeAssert.equal(states.at(-1)?.startsWith("error"), true, "and the failure is published");
-    NodeAssert.ok(
-      reasons.some((line) => line.includes("stopped delivering frames")),
-      "the reason is in the log",
-    );
-
-    // A second report from the stopped stream changes nothing and re-reports nothing.
-    helper.emit("capture.audio.stalled", { silentSeconds: 40 });
-    await tick();
+    NodeAssert.deepEqual(recoveries, []);
+    identityCheck.resolve();
+    await starting;
+    NodeAssert.deepEqual(states, ["starting", "error"]);
+    NodeAssert.deepEqual(recoveries, [{ recordingId, reason: "audio_stalled" }]);
     NodeAssert.equal(suspended.mock.callCount(), 1);
-    NodeAssert.equal(recovery, 1);
+  } finally {
+    identityCheck.resolve();
     await flow.dispose();
-  },
-);
+  }
+});
 
 const disconnectReason =
   "capture: the capture helper disconnected; keeping the recording for recovery";
