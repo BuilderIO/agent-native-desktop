@@ -1,4 +1,8 @@
 import type { VoiceSession } from "../dictation/flow.ts";
+import {
+  readTranscribingPolicyNotice,
+  type TranscribingPolicyNotice,
+} from "./transcribing-policy.ts";
 import { meetingAppEndpoint } from "./app-endpoint.ts";
 
 export type RecordingTiming = {
@@ -26,6 +30,11 @@ export class RecordingTimingAccessDeniedError extends RecordingTimingUnavailable
 export class LiveMeetingNoteAccessLostError extends Error {}
 
 export type RecordingStopReason = "recording_stopped" | "document_deleted";
+type RecordingPolicyStatus = {
+  policy: TranscribingPolicyNotice | "allow";
+  nextBoundaryAtUnixMs?: number;
+  stopRequested: boolean;
+};
 
 export type LiveMeetingSegment = {
   speaker: string | null;
@@ -53,11 +62,15 @@ export async function readMeetingRecordingStatus(options: {
   recordingId: string;
   session: VoiceSession;
   signal: AbortSignal;
-}): Promise<RecordingStopReason | "legacy" | undefined> {
+  evaluatePolicy?: boolean;
+  refreshCalendar?: boolean;
+}): Promise<RecordingStopReason | RecordingPolicyStatus | "legacy" | undefined> {
   const { origin, noteId, recordingId, session, signal } = options;
   const url = meetingAppEndpoint(origin, "/_agent-native/actions/get-meeting-recording-status");
   url.searchParams.set("documentId", noteId);
   url.searchParams.set("clientRecordingId", recordingId);
+  if (options.evaluatePolicy) url.searchParams.set("evaluatePolicy", "1");
+  if (options.refreshCalendar) url.searchParams.set("refreshCalendar", "1");
   signal.throwIfAborted();
   const response = await session.fetch(url.href, {
     credentials: "include",
@@ -78,7 +91,21 @@ export async function readMeetingRecordingStatus(options: {
   signal.throwIfAborted();
   if (status?.clientRecordingId !== recordingId) return;
   if (status.terminationReason === "document_deleted") return "document_deleted";
-  if (typeof status.stopRequestedAt === "string") return "recording_stopped";
+  const stopRequested = typeof status.stopRequestedAt === "string";
+  const policy = status.policy;
+  if (policy && typeof policy === "object" && "outcome" in policy) {
+    const decision = policy.outcome === "allow" ? "allow" : readTranscribingPolicyNotice(policy);
+    const boundary = "nextBoundaryAtUnixMs" in policy ? policy.nextBoundaryAtUnixMs : undefined;
+    if (decision)
+      return {
+        policy: decision,
+        stopRequested,
+        ...(typeof boundary === "number" && Number.isSafeInteger(boundary)
+          ? { nextBoundaryAtUnixMs: boundary }
+          : {}),
+      };
+  }
+  if (stopRequested) return "recording_stopped";
 }
 
 type LiveNoteRead = {

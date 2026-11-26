@@ -6,7 +6,15 @@ import * as NodePath from "node:path";
 
 import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
 import { readMeetingRecordingStatus, type RecordingStopReason } from "./live-note.ts";
-import { MeetingInterim } from "./meeting-interim.ts";
+import {
+  authorizeMeetingRecording,
+  postRecordingAction,
+  readRecordingError,
+  transcribingPolicyError,
+  TranscribingPolicyRefused,
+  type TranscribingPolicyNotice,
+} from "./transcribing-policy.ts";
+import { assertActiveMeetingRecording, MeetingInterim } from "./meeting-interim.ts";
 import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 import {
@@ -28,7 +36,12 @@ export interface CaptureRouter {
   ): Promise<CapabilityResult>;
 }
 export type CaptureFetch = (url: string, init: RequestInit) => Promise<Response>;
-type CaptureStartup = { isCurrent(): boolean; authorize(): Promise<void> };
+type CaptureStartup = {
+  isCurrent(): boolean;
+  authorize(): Promise<void>;
+  presentPolicy?(decision: TranscribingPolicyNotice, retryInMs?: number): Promise<boolean>;
+  requirePolicyAuthorization?: boolean;
+};
 export interface BoundCaptureSession {
   valid: boolean;
   assertValid(): void;
@@ -112,6 +125,7 @@ type Active = {
   finalized: boolean;
   checkpoint?: Promise<void>;
   deleted?: true;
+  policyAuthorized?: true;
   worker: Promise<unknown> | null;
   timer: ReturnType<typeof setTimeout> | null;
   failures: number;
@@ -120,28 +134,8 @@ type Active = {
   legacyChunkUpload?: true;
 };
 
-export type RecordingFinishIntent = "off_record_requested";
-type FinishReason = "document_deleted" | RecordingFinishIntent | undefined;
-
-async function readRecordingError(response: Response) {
-  const data: unknown = await response.json().catch(() => null);
-  const detail =
-    data &&
-    typeof data === "object" &&
-    "error" in data &&
-    data.error &&
-    typeof data.error === "object"
-      ? data.error
-      : data;
-  if (!detail || typeof detail !== "object") return {};
-  const code =
-    "code" in detail && typeof detail.code === "string"
-      ? detail.code
-      : "errorCode" in detail && typeof detail.errorCode === "string"
-        ? detail.errorCode
-        : undefined;
-  return { code, detail };
-}
+export type RecordingFinishIntent = "off_record_requested" | "calendar_policy";
+type FinishReason = "document_deleted" | "off_record_requested" | undefined;
 
 export class ChunkUploadError extends Error {
   readonly retryable: boolean;
@@ -259,12 +253,17 @@ export class MeetingChunkRecording {
     );
   }
 
-  currentRecording(): { clientRecordingId: string; captureStartedAtUnixMs?: number } | null {
+  currentRecording(): {
+    clientRecordingId: string;
+    captureStartedAtUnixMs?: number;
+    policyAuthorized?: true;
+  } | null {
     const active = this.active;
     if (!active) return null;
     this.validate(active.context);
     return {
       clientRecordingId: active.store.manifest.id,
+      ...(active.policyAuthorized && { policyAuthorized: true }),
       ...(active.store.manifest.captureStartedAtUnixMs === undefined
         ? {}
         : { captureStartedAtUnixMs: active.store.manifest.captureStartedAtUnixMs }),
@@ -317,6 +316,31 @@ export class MeetingChunkRecording {
     let nativeStartAttempted = false;
     try {
       if (this.bindSession) context.session = await this.bindSession(current);
+      const validate = () => {
+        if (this.epoch !== epoch) throw new Error("Meeting capture cancelled");
+        if (signal?.aborted) throw new Error("The listening indicator closed");
+        this.validate(context);
+      };
+      const validateStartup = () => {
+        validate();
+        if (startup?.isCurrent() === false) throw new Error("Meeting session changed");
+      };
+      validateStartup();
+      const fetch = context.session?.fetch ?? this.fetchSession;
+      const attempt = { documentId, clientRecordingId: id };
+      const authorization =
+        startup?.presentPolicy && signal
+          ? await authorizeMeetingRecording({
+              fetch,
+              baseUrl: context.baseUrl,
+              attempt,
+              signal,
+              isCurrent: startup.isCurrent,
+              present: startup.presentPolicy,
+              allowLegacy: !startup.requirePolicyAuthorization,
+            })
+          : undefined;
+      validateStartup();
       const emit = context.session ? this.onTranscript : undefined;
       await NodeFSP.mkdir(NodePath.dirname(directory), { recursive: true, mode: 0o700 });
       store = await MeetingChunkStore.create(directory, {
@@ -330,23 +354,19 @@ export class MeetingChunkRecording {
         systemAudio: this.captureSystem,
         transcriptionLanguage: this.transcriptionLanguage,
         firstChunkDurationMs: 10000,
-        ...(emit ? { interimRegistration: "possible" } : {}),
+        ...(emit || authorization ? { interimRegistration: "possible" } : {}),
+        ...(authorization && { abandoned: true }),
         chunks: [],
       });
-      const validate = () => {
-        if (this.epoch !== epoch) throw new Error("Meeting capture cancelled");
-        if (signal?.aborted) throw new Error("The listening indicator closed");
-        this.validate(context);
-      };
-      validate();
-      if (startup?.isCurrent() === false) throw new Error("Meeting session changed");
+      if (authorization) await startup?.authorize();
+      validateStartup();
       nativeStartAttempted = true;
       const result = await this.router.call(
         context.app,
         "capture.audio@1",
         "start",
         { recordingId: id },
-        validate,
+        authorization ? validateStartup : validate,
       );
       if (result.status !== "ok") throw new Error(result.reason);
       if (result.captureStartedAtUnixMs !== undefined) {
@@ -360,9 +380,38 @@ export class MeetingChunkRecording {
         await store.save();
         validate();
       }
+      if (authorization && signal) {
+        const registration = {
+          ...attempt,
+          policyAuthorization: authorization,
+          captureStartedAtUnixMs: store.manifest.captureStartedAtUnixMs,
+        };
+        const response = await postRecordingAction(
+          fetch,
+          context.baseUrl,
+          "begin-meeting-recording",
+          registration,
+          signal,
+        );
+        validateStartup();
+        if (!response.ok) {
+          const decision = transcribingPolicyError(
+            response.status,
+            await readRecordingError(response),
+          );
+          validateStartup();
+          if (decision) throw new TranscribingPolicyRefused(decision, documentId);
+          throw new Error(`Meeting recording registration failed (${response.status})`);
+        }
+        await assertActiveMeetingRecording(response);
+        validateStartup();
+        delete store.manifest.abandoned;
+        await store.save();
+      }
       const active: Active = {
         context,
         store,
+        ...(authorization && { policyAuthorized: true }),
         abort: new AbortController(),
         running: true,
         finalized: false,
@@ -372,11 +421,9 @@ export class MeetingChunkRecording {
         fatal: null,
       };
       this.active = active;
-      validate();
-      if (startup?.isCurrent() === false) throw new Error("Meeting session changed");
-      if (startup) await startup.authorize();
-      validate();
-      if (startup?.isCurrent() === false) throw new Error("Meeting session changed");
+      validateStartup();
+      if (startup && !authorization) await startup.authorize();
+      validateStartup();
       this.lastRecordingId = store.manifest.id;
       this.schedule(active, 0);
       if (emit) {
@@ -403,7 +450,7 @@ export class MeetingChunkRecording {
             this.log(`capture: ${error instanceof Error ? error.message : "Preview unavailable"}`),
           openLocalSpeech: this.openLocalSpeech,
         });
-        active.interim.start(store.manifest.captureStartedAtUnixMs);
+        active.interim.start(store.manifest.captureStartedAtUnixMs, authorization !== undefined);
       }
     } catch (error) {
       const stale = signal?.aborted || startup?.isCurrent() === false;
@@ -440,7 +487,13 @@ export class MeetingChunkRecording {
         const hasAudio = names.some((name) =>
           /^(microphone|system)-\d+(?:\.part|-\d+\.wav)$/.test(name),
         );
-        if (hasAudio && !stale && this.epoch === epoch && !this.cancelling) {
+        if (
+          hasAudio &&
+          !store.manifest.abandoned &&
+          !stale &&
+          this.epoch === epoch &&
+          !this.cancelling
+        ) {
           recoverFailedStart = true;
         } else await NodeFSP.rm(directory, { recursive: true, force: true });
       }
@@ -714,8 +767,10 @@ export class MeetingChunkRecording {
 
   private async finish(active: Active): Promise<FinishReason> {
     this.validate(active.context);
-    const { offRecord, interrupted } = active.store.manifest;
-    const chunkCounts = active.store.counts(!!offRecord || interrupted === true);
+    const { offRecord, interrupted, policyStopped } = active.store.manifest;
+    const chunkCounts = active.store.counts(
+      !!offRecord || interrupted === true || policyStopped === true,
+    );
     const reason = offRecord ? "off_record_requested" : undefined;
     active.abort.signal.throwIfAborted();
     const response = await this.send(active)(
@@ -842,8 +897,12 @@ export class MeetingChunkRecording {
       active.running = false;
       if (active.timer) clearTimeout(active.timer);
       active.timer = null;
-      if (intent && !active.store.manifest.offRecord) {
+      if (intent === "off_record_requested" && !active.store.manifest.offRecord) {
         active.store.manifest.offRecord = { microphone: 0, system: 0 };
+        await active.store.save();
+      }
+      if (intent === "calendar_policy" && !active.store.manifest.policyStopped) {
+        active.store.manifest.policyStopped = true;
         await active.store.save();
       }
       if (!active.finalized) {
