@@ -439,21 +439,30 @@ NodeTest.test(
   "retries one sleep-deferred finish on wake after the owner session responds",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const finishDeferred = Promise.withResolvers<void>();
+    const wakeRetryScheduled = Promise.withResolvers<void>();
+    const finishCompleted = Promise.withResolvers<void>();
+    const schedule = globalThis.setTimeout;
+    t.mock.method(globalThis, "setTimeout", (callback: () => void, delay?: number) => {
+      const timer = schedule(callback, delay);
+      if (delay === 500) wakeRetryScheduled.resolve();
+      return timer;
+    });
     const { options } = meetingControlsFixture();
     const powerMonitor = new NodeEvents.EventEmitter();
     const lines: string[] = [];
+    const transportUnavailable = new TypeError("Transport unavailable");
     let online = true;
-    let wakes = 0;
+    let wakeAuthorizations = 0;
     let starts = 0;
-    let stops = 0;
     let finishes = 0;
     let attempts = 0;
     const session = {
-      async fetch() {
-        if (!online) {
-          wakes++;
-          throw new TypeError("Transport unavailable");
-        }
+      async fetch(url: string, init?: RequestInit) {
+        if (new URL(url).pathname !== "/_agent-native/auth/session")
+          return new Response(null, { status: 404 });
+        if (init?.signal) wakeAuthorizations++;
+        if (!online) throw transportUnavailable;
         return Response.json({ email: "qa@example.invalid", userId: "qa" });
       },
     };
@@ -462,7 +471,9 @@ NodeTest.test(
       electron: { ...options.electron, powerMonitor },
       session: () => session,
       log: (line) => lines.push(line),
-      onError: () => {},
+      onError: (error) => {
+        if (error === transportUnavailable) finishDeferred.resolve();
+      },
       createFlow: (flow) => ({
         start: async () => {},
         startNew: async () => {
@@ -471,11 +482,12 @@ NodeTest.test(
           flow.onState("recording");
         },
         stop: async () => {
-          if (++attempts === 1) stops++;
+          attempts++;
           flow.onState("stopping");
-          if (!online) throw new TypeError("Transport unavailable");
+          if (!online) throw transportUnavailable;
           finishes++;
           flow.onState("ready");
+          finishCompleted.resolve();
         },
         discardRecording: async () => {},
         cancel: async () => {},
@@ -488,7 +500,7 @@ NodeTest.test(
     online = false;
     powerMonitor.emit("suspend");
     powerMonitor.emit("suspend");
-    for (let i = 0; i < 32; i++) await Promise.resolve();
+    await finishDeferred.promise;
     NodeAssert.equal(attempts, 1);
     NodeAssert.equal(desktop.recordingState().pendingFinish, true);
     NodeAssert.equal(lines.filter((line) => /stop.requested.*"sleep"/.test(line)).length, 1);
@@ -497,19 +509,18 @@ NodeTest.test(
     powerMonitor.emit("unlock-screen");
     powerMonitor.emit("resume");
     powerMonitor.emit("resume");
-    for (let i = 0; i < 12; i++) await Promise.resolve();
-    NodeAssert.equal(wakes, 1);
+    await wakeRetryScheduled.promise;
+    NodeAssert.equal(wakeAuthorizations, 1);
     NodeAssert.equal(attempts, 1);
     powerMonitor.emit("suspend");
     online = true;
     t.mock.timers.tick(500);
-    for (let i = 0; i < 32; i++) await Promise.resolve();
-    NodeAssert.equal(attempts, 1, "a queued wake retry cannot finish during a second sleep");
+    NodeAssert.equal(wakeAuthorizations, 1, "a queued wake retry cannot run during a second sleep");
     powerMonitor.emit("resume");
-    for (let i = 0; i < 32; i++) await Promise.resolve();
+    await finishCompleted.promise;
     NodeAssert.deepEqual(
-      { starts, stops, finishes, attempts },
-      { starts: 1, stops: 1, finishes: 1, attempts: 2 },
+      { starts, finishes, attempts, wakeAuthorizations },
+      { starts: 1, finishes: 1, attempts: 2, wakeAuthorizations: 2 },
     );
     await desktop.dispose();
     NodeAssert.deepEqual(powerMonitor.eventNames(), []);
