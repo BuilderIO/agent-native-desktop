@@ -6,6 +6,7 @@
 @source "../../../agent-native/shell/AppRail.tsx";
 @source "../../../agent-native/shell/AppCatalog.tsx";
 @source "../../../agent-native/shell/AppsLauncher.tsx";
+@source "../../../agent-native/shell/AppIcon.tsx";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));

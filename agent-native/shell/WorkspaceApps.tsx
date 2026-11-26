@@ -70,6 +70,7 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { shellAppKey, workspaceRpcAppId, type ShellAppEntry } from "./appProfile";
+import { AppIconBadge } from "./AppIcon";
 import {
   classifyAppIntent,
   isAppsListRequest,
@@ -99,7 +100,7 @@ import {
 } from "./workspaceAppUiCapability";
 const storageKey = "agent-native.workspace-app";
 const headerButton =
-  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
 const retryButton =
   "inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -2878,7 +2879,10 @@ export function WorkspaceAppSurface({
           className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center justify-between gap-3 border-b border-border px-4"
           data-workspace-app-header
         >
-          <span className="min-w-0 truncate font-medium">{entry.displayName}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <AppIconBadge entry={entry} size="sm" />
+            <span className="min-w-0 truncate text-sm font-medium">{entry.displayName}</span>
+          </span>
           <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
             {appHeaderAction?.(entry, environmentId)}
             {foreignSignInKey === key
