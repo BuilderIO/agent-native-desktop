@@ -256,29 +256,33 @@ pub(crate) mod macos {
 
     pub(crate) struct RawSckAudioCapture {
         stream: SCStream,
-        cancelled: Arc<AtomicBool>,
-        ticks: Arc<Vec<Arc<AtomicU32>>>,
+        stalls: CaptureStalls,
     }
 
-    /// Liveness of the capture's frame delivery, for the stall watchdog.
-    ///
-    /// macOS stops an `SCStream` without an error the app can see (system sleep, a display or
-    /// audio-device change, permission churn). The stream object stays alive and delivers nothing,
-    /// so without this a meeting records silence forever and the dock just stops moving.
+    // macOS can leave an SCStream alive after frame delivery stops.
+    #[derive(Clone)]
     pub(crate) struct CaptureStalls {
-        ticks: Arc<Vec<Arc<AtomicU32>>>,
+        ticks: Vec<(&'static str, Arc<AtomicU32>)>,
         cancelled: Arc<AtomicBool>,
     }
 
     impl CaptureStalls {
-        /// Total frames delivered on every track, and whether the capture was stopped underneath us.
-        pub(crate) fn total(&self) -> (u64, bool) {
-            let total = self
-                .ticks
+        pub(crate) fn new(
+            ticks: Vec<(&'static str, Arc<AtomicU32>)>,
+            cancelled: Arc<AtomicBool>,
+        ) -> Self {
+            Self { ticks, cancelled }
+        }
+
+        pub(crate) fn frames(&self) -> impl Iterator<Item = (&'static str, u32)> + '_ {
+            self.ticks
                 .iter()
-                .map(|tick| u64::from(tick.load(Ordering::Relaxed)))
-                .sum();
-            (total, self.cancelled.load(Ordering::SeqCst))
+                .take_while(|_| !self.stopped())
+                .map(|(source, tick)| (*source, tick.load(Ordering::Relaxed)))
+        }
+
+        pub(crate) fn stopped(&self) -> bool {
+            self.cancelled.load(Ordering::SeqCst)
         }
     }
 
@@ -295,14 +299,11 @@ pub(crate) mod macos {
         }
 
         pub(crate) fn stalls(&self) -> CaptureStalls {
-            CaptureStalls {
-                ticks: self.ticks.clone(),
-                cancelled: self.cancelled.clone(),
-            }
+            self.stalls.clone()
         }
 
         pub(crate) fn stop_checked(self) -> Result<(), String> {
-            self.cancelled.store(true, Ordering::SeqCst);
+            self.stalls.cancelled.store(true, Ordering::SeqCst);
             let stream = self.stream;
             crate::capture_stop::run_bounded_capture_stop(
                 move || {
@@ -423,11 +424,11 @@ pub(crate) mod macos {
         }
 
         let cancelled = Arc::new(AtomicBool::new(false));
-        let mut ticks: Vec<Arc<AtomicU32>> = Vec::new();
+        let mut ticks = Vec::new();
         let mut stream = SCStream::new(&filter, &config);
-        if let Some(on_samples) = on_system_samples {
+        if let Some(on_samples) = on_system_samples.filter(|_| capture_system) {
             let tick = Arc::new(AtomicU32::new(0));
-            ticks.push(tick.clone());
+            ticks.push(("system", tick.clone()));
             let forwarder = RawAudioForwarder {
                 on_samples,
                 on_level: on_level.clone(),
@@ -440,7 +441,7 @@ pub(crate) mod macos {
         }
         if let Some(on_samples) = on_mic_samples {
             let tick = Arc::new(AtomicU32::new(0));
-            ticks.push(tick.clone());
+            ticks.push(("microphone", tick.clone()));
             let forwarder = RawAudioForwarder {
                 on_samples,
                 on_level,
@@ -459,8 +460,7 @@ pub(crate) mod macos {
 
         Ok(RawSckAudioCapture {
             stream,
-            cancelled,
-            ticks: Arc::new(ticks),
+            stalls: CaptureStalls::new(ticks, cancelled),
         })
     }
 
