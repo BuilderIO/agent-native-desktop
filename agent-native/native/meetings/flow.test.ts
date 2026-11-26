@@ -775,6 +775,7 @@ async function disconnectFixture(
   t: NodeTest.TestContext,
   {
     systemAudio = false,
+    speakerTarget,
     fetch: fetchOverride,
     interim = false,
     onRevoked,
@@ -782,6 +783,7 @@ async function disconnectFixture(
     captureStartedAtUnixMs,
   }: {
     systemAudio?: boolean;
+    speakerTarget?: Parameters<typeof createMeetingFlow>[0]["speakerTarget"];
     fetch?: (url: string, init?: RequestInit) => Promise<Response | undefined>;
     interim?: boolean;
     captureStartedAtUnixMs?: number;
@@ -809,6 +811,7 @@ async function disconnectFixture(
   audio.writeInt16LE(100, 44);
 
   const starts: string[] = [];
+  const captureTargets: unknown[] = [];
   const stopRequests: string[] = [];
   const helper = Object.assign(new NodeEvents.EventEmitter(), {
     async request(method: string, params: Record<string, unknown>) {
@@ -816,6 +819,7 @@ async function disconnectFixture(
         const { outputDir } = params;
         NodeAssert.ok(typeof outputDir === "string");
         starts.push(outputDir);
+        captureTargets.push(params.speakerTarget);
         await NodeFSP.writeFile(NodePath.join(outputDir, "microphone-0.part"), audio);
       } else if (method === "capture.audio.stop") {
         stopRequests.push(method);
@@ -872,6 +876,7 @@ async function disconnectFixture(
       session: () => session,
       selectedNoteId: () => "note-1",
       captureSources: () => ({ systemAudio }),
+      ...(speakerTarget ? { speakerTarget } : {}),
       createHost: () => helper as unknown as CaptureHelperHost,
       ...(interim ? { onTranscript() {} } : {}),
       onState: (state) => states.push(state),
@@ -899,6 +904,7 @@ async function disconnectFixture(
     reasons,
     recovered: recovery.promise,
     starts,
+    captureTargets,
     stateDir: directory,
     stopRequests,
     states,
@@ -2102,6 +2108,24 @@ NodeTest.test("recovery uploads only after the policy grant was registered", asy
         await starting.catch(() => {});
         await restarted.dispose();
       }
+    });
+  }
+});
+
+NodeTest.test("binds the speaker reader only to the system recording", async (t) => {
+  const target = {
+    platform: "meet" as const,
+    bundleId: "com.google.chrome",
+    pid: 123,
+    windowId: "456",
+    documentId: "654",
+    joinUrl: "https://meet.google.com/abc-defg-hij",
+  };
+  for (const systemAudio of [true, false]) {
+    await t.test(systemAudio ? "system recording" : "microphone only", async (t) => {
+      const f = await disconnectFixture(t, { systemAudio, speakerTarget: () => target });
+      await f.flow.start("note-1");
+      NodeAssert.deepEqual(f.captureTargets, [systemAudio ? target : undefined]);
     });
   }
 });

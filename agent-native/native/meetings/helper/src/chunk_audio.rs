@@ -4,9 +4,10 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 const INPUT_RATE: u64 = 48_000;
-const OUTPUT_RATE: u64 = 16_000;
-const FIRST_CHUNK_SAMPLES: u64 = OUTPUT_RATE * 10;
-const CHUNK_SAMPLES: u64 = OUTPUT_RATE * 60;
+pub(crate) const SAMPLES_PER_MS: u64 = 16;
+const OUTPUT_RATE: u64 = SAMPLES_PER_MS * 1_000;
+pub(crate) const FIRST_CHUNK_SAMPLES: u64 = OUTPUT_RATE * 10;
+pub(crate) const CHUNK_SAMPLES: u64 = OUTPUT_RATE * 60;
 
 pub(crate) fn pcm_spec() -> hound::WavSpec {
     hound::WavSpec {
@@ -122,6 +123,14 @@ impl ChunkSink {
             if let Err(error) = self.write(samples) {
                 self.error = Some(error);
             }
+        }
+    }
+
+    pub(crate) fn written_samples(&self) -> u64 {
+        if self.seq == 0 {
+            self.samples
+        } else {
+            FIRST_CHUNK_SAMPLES + (self.seq - 1) * CHUNK_SAMPLES + self.samples
         }
     }
 

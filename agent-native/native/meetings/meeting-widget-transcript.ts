@@ -3,6 +3,7 @@ import type { ChunkTrack } from "./meeting-chunk-store.ts";
 
 export type MeetingTranscriptIdentity = { documentId: string; clientRecordingId: string };
 type ChunkIdentity = MeetingTranscriptIdentity & { track: ChunkTrack; seq: number };
+export type MeetingFinalSegment = { startMs: number; text: string; speakerName?: string };
 export type MeetingTranscriptEvent = ChunkIdentity &
   (
     | { kind: "interim"; startMs: number; text: string }
@@ -14,7 +15,7 @@ export type MeetingTranscriptEvent = ChunkIdentity &
         committed: string;
         tentative: string;
       }
-    | { kind: "final"; segments: { startMs: number; text: string }[] }
+    | { kind: "final"; segments: MeetingFinalSegment[] }
   );
 
 /** Splits a chunk's running text into sentences, each with its stable and still-revisable parts. */
@@ -111,7 +112,10 @@ export class MeetingWidgetTranscript {
       if (event.segments.length) {
         this.finals.set(
           key,
-          event.segments.slice(-tailSize).map((segment) => line(segment.startMs, segment.text)),
+          event.segments.slice(-tailSize).map((segment) => ({
+            ...line(segment.startMs, segment.text),
+            speaker: event.track === "system" ? (segment.speakerName ?? speaker) : speaker,
+          })),
         );
         const oldest = this.finals.keys().next().value;
         if (this.finals.size > tailSize && oldest !== undefined) this.finals.delete(oldest);

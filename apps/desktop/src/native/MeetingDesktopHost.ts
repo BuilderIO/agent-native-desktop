@@ -57,6 +57,7 @@ export function createMeetingDesktopHost(options: {
   recording?(): boolean;
   onPermissionsChanged?(): void;
   openPermissionSettings(kind: PermissionKind, isCurrent: () => boolean): Promise<void>;
+  requestAccessibility?(): void;
   closePermissionSettings(): void;
   watchSettings(changed: (value: SettingsWindow) => void, unavailable: () => void): () => void;
   openNotes(): void;
@@ -97,10 +98,12 @@ export function createMeetingDesktopHost(options: {
       update: (input, live) => adapter.update(input, () => current() && live()),
     };
     let settingsGeneration = 0;
+    let settingsKind: PermissionKind | undefined;
     let stopWatch: (() => void) | undefined;
     let spotlightDeadline: ReturnType<typeof setTimeout> | undefined;
     const stopSettings = () => {
       settingsGeneration++;
+      settingsKind = undefined;
       options.closePermissionSettings();
       stopWatch?.();
       stopWatch = undefined;
@@ -130,6 +133,39 @@ export function createMeetingDesktopHost(options: {
       workArea: (anchor) => options.electron.screen.getDisplayMatching(anchor).workArea,
       isOwnerCurrent: current,
     });
+    async function openPermissionSettings(kind: PermissionKind) {
+      if (!current()) return;
+      stopSettings();
+      settingsKind = kind;
+      const request = settingsGeneration;
+      const valid = () => current() && request === settingsGeneration;
+      await options.openPermissionSettings(kind, valid);
+      if (!valid()) return;
+      const stop = options.watchSettings((settings) => {
+        if (!valid()) {
+          stopSettings();
+          return;
+        }
+        if (!settings?.frontmost) {
+          spotlight.hide();
+          return;
+        }
+        const display = options.electron.screen.getDisplayMatching(settings).bounds;
+        void spotlight.show(display, settings).catch(options.onError);
+      }, stopSettings);
+      if (!valid()) {
+        stop();
+        return;
+      }
+      stopWatch = stop;
+      spotlightDeadline = setTimeout(stopSettings, 120000);
+      spotlightDeadline.unref();
+    }
+    async function setupSpeakerTags() {
+      if (!current() || options.capturePermissions().accessibility !== "denied") return;
+      options.requestAccessibility?.();
+      await openPermissionSettings("accessibility");
+    }
     const auxiliary = bootMeetingAuxiliary({
       ...(options.permissionKinds ? { permissionKinds: options.permissionKinds } : {}),
       platform: options.platform,
@@ -149,33 +185,13 @@ export function createMeetingDesktopHost(options: {
       },
       actions: {
         ...(notificationSettings ? { notificationSettings } : {}),
-        async openPermissionSettings(kind) {
-          if (!current()) return;
-          stopSettings();
-          const request = settingsGeneration;
-          const valid = () => current() && request === settingsGeneration;
-          await options.openPermissionSettings(kind, valid);
-          if (!valid()) return;
-          const stop = options.watchSettings((settings) => {
-            if (!valid()) {
-              stopSettings();
-              return;
+        openPermissionSettings,
+        ...(options.platform === "darwin" && options.requestAccessibility
+          ? {
+              speakerTagsPermission: () => options.capturePermissions().accessibility,
+              setupSpeakerTags,
             }
-            if (!settings?.frontmost) {
-              spotlight.hide();
-              return;
-            }
-            const display = options.electron.screen.getDisplayMatching(settings).bounds;
-            void spotlight.show(display, settings).catch(options.onError);
-          }, stopSettings);
-          if (!valid()) {
-            stop();
-            return;
-          }
-          stopWatch = stop;
-          spotlightDeadline = setTimeout(stopSettings, 120000);
-          spotlightDeadline.unref();
-        },
+          : {}),
         async recheckPermissions() {
           await showPermissions();
         },
@@ -230,17 +246,26 @@ export function createMeetingDesktopHost(options: {
         );
       }
     }
-    let permissions = JSON.stringify(options.capturePermissions());
+    let permissions = options.capturePermissions();
+    const audioPermissionsChanged = (next: typeof permissions) =>
+      next.microphone !== permissions.microphone ||
+      next["system-audio"] !== permissions["system-audio"];
     const monitor = setInterval(() => {
       if (!current()) {
         refreshOwner();
         return;
       }
       try {
-        const next = JSON.stringify(options.capturePermissions());
-        if (next === permissions) return;
-        if (options.recording?.() === true) {
-          permissions = next;
+        const next = options.capturePermissions();
+        const audioChanged = audioPermissionsChanged(next);
+        const accessibilityChanged = next.accessibility !== permissions.accessibility;
+        if (!audioChanged && !accessibilityChanged) return;
+        permissions = next;
+        if (accessibilityChanged) {
+          if (next.accessibility === "granted" && settingsKind === "accessibility") stopSettings();
+          void auxiliary.refreshSpeakerTags().catch(options.onError);
+        }
+        if (!audioChanged || options.recording?.() === true) {
           options.onPermissionsChanged?.();
           return;
         }
@@ -255,8 +280,9 @@ export function createMeetingDesktopHost(options: {
     monitor.unref();
     return {
       owner,
-      permissions,
+      audioPermissionsChanged,
       current,
+      setupSpeakerTags,
       auxiliary,
       preview,
       showPermissions,
@@ -285,7 +311,7 @@ export function createMeetingDesktopHost(options: {
     const scopeChanged = !sameScope(bound.owner);
     let permissionsChanged = true;
     try {
-      permissionsChanged = JSON.stringify(options.capturePermissions()) !== bound.permissions;
+      permissionsChanged = bound.audioPermissionsChanged(options.capturePermissions());
     } catch (error) {
       options.onError(error);
     }
@@ -320,6 +346,7 @@ export function createMeetingDesktopHost(options: {
     refreshOwner,
     showPermissions: () => get().showPermissions(),
     showSettings: () => get().showSettings(),
+    setupSpeakerTags: () => get().setupSpeakerTags(),
     async showPreview(anchor: Rect) {
       const run = get();
       const image = await run.owner.contents.capturePage();
