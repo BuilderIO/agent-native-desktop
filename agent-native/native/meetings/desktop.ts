@@ -74,6 +74,7 @@ type OffRecordSession = {
   owner: Owner;
   noteId: string;
   recordingId: string;
+  version: number;
   call: string | null | undefined;
   joinUrl: string | undefined;
   eventId: string | undefined;
@@ -2373,7 +2374,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             }),
             requestOffRecord: (id) => {
               if (flowOwner === run && recordingId === id && recordingNote)
-                void requestOffRecord(recordingNote, alwaysCurrent).catch(report);
+                void requestOffRecord(recordingNote, id, alwaysCurrent).catch(report);
             },
             actOnOffRecord: (action, id) => {
               if (offRecord?.owner === run)
@@ -2632,15 +2633,35 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     await authorize(run);
     if (recordingEpoch === version && captureNote === id) return { run, version };
   };
-  async function requestOffRecord(noteId: string, pageCurrent: () => boolean) {
+  async function requestOffRecord(
+    noteId: string,
+    expectedClientRecordingId: string,
+    pageCurrent: () => boolean,
+  ) {
     const run = assertCurrent(flowOwner);
-    const id = recordingId;
+    const version = recordingEpoch;
+    const captureCurrent = () =>
+      current(run) &&
+      flowOwner === run &&
+      recordingEpoch === version &&
+      captureNote === noteId &&
+      recordingNote === noteId &&
+      recordingId === expectedClientRecordingId &&
+      capturePhase === "recording";
     if (!pageCurrent()) throw new Error("Meeting session changed");
-    if (offRecord && offRecord.noteId === noteId && offRecord.recordingId === id) return;
+    if (!expectedClientRecordingId || !captureCurrent())
+      throw new Error("This note is not recording");
+    await authorize(run);
+    if (!pageCurrent()) throw new Error("Meeting session changed");
+    if (!captureCurrent()) throw new Error("This note is not recording");
     if (
-      recordingNote !== noteId ||
-      !id ||
-      capturePhase !== "recording" ||
+      offRecord?.owner === run &&
+      offRecord.version === version &&
+      offRecord.noteId === noteId &&
+      offRecord.recordingId === expectedClientRecordingId
+    )
+      return;
+    if (
       systemSleeping ||
       forcedQuit ||
       captureOperationBusy() ||
@@ -2652,20 +2673,21 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       notice: { kind: "prompt", id: NodeCrypto.randomUUID(), keepsAt: 0 },
       owner: run,
       noteId,
-      recordingId: id,
+      recordingId: expectedClientRecordingId,
+      version,
       call: recordingCall,
       joinUrl: recordingJoinUrl,
       eventId: recordingEventId,
     };
     offRecord = prompt;
     try {
-      await flow.holdOffRecord(id);
+      await flow.holdOffRecord(expectedClientRecordingId);
     } catch (error) {
-      if (offRecord === prompt && current(run))
-        await finish(run, recordingEpoch, undefined, "off_record_requested").catch(report);
+      if (offRecord === prompt && captureCurrent())
+        await finish(run, version, undefined, "off_record_requested").catch(report);
       throw error;
     }
-    if (offRecord !== prompt || !current(run)) return;
+    if (offRecord !== prompt || !captureCurrent()) return;
     const timeout = 30_000;
     prompt.notice = { ...prompt.notice, kind: "prompt", keepsAt: Date.now() + timeout };
     prompt.ready = true;
@@ -2873,7 +2895,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
     /** Recording flags for the tray: a failed finish needs a retry, not a stop. */
     recordingState: () => ({ recording, pendingFinish }),
-    ownsCapture: async (id: string) => !!(await ownedCapture(id)),
+    async captureSnapshot(noteId: string) {
+      const capture = await ownedCapture(noteId);
+      if (!capture || capture.version !== recordingEpoch || !current(capture.run)) return;
+      return { clientRecordingId: recording && recordingNote === noteId ? recordingId : undefined };
+    },
     requestOffRecord,
     async offRecordNotice(noteId: string) {
       const pause = offRecord;

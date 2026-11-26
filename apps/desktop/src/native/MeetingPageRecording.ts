@@ -42,6 +42,7 @@ export type MeetingPageRecordingRequest = {
     | "off-record-request"
     | "off-record-respond";
   noteId: string;
+  expectedClientRecordingId?: string;
   outcomeId?: string;
   offRecordAction?: OffRecordAction;
 };
@@ -50,6 +51,7 @@ type InactivityOutcome = { id: string; minutes: number };
 export type MeetingPageRecordingSnapshot = {
   state: string;
   active: boolean;
+  clientRecordingId?: string;
   inactivity?: InactivityOutcome;
   offRecord?: OffRecordNotice;
 };
@@ -64,7 +66,7 @@ export function createMeetingPageRecording<Sender>(options: {
   start(noteId: string, isCurrent: () => boolean): Promise<void>;
   replace(noteId: string, isCurrent: () => boolean): Promise<void>;
   finish(noteId: string, isCurrent: () => boolean): Promise<void>;
-  ownsCapture(noteId: string): Promise<boolean>;
+  captureSnapshot(noteId: string): Promise<{ clientRecordingId: string | undefined } | undefined>;
   snapshot(): { state: string; noteId: string | undefined };
   inactivityOutcome?(noteId: string): Promise<InactivityOutcome | undefined>;
   actOnInactivityOutcome?(
@@ -73,7 +75,11 @@ export function createMeetingPageRecording<Sender>(options: {
     outcomeId: string,
     current: () => boolean,
   ): Promise<void>;
-  requestOffRecord?(noteId: string, current: () => boolean): Promise<void>;
+  requestOffRecord?(
+    noteId: string,
+    expectedClientRecordingId: string,
+    current: () => boolean,
+  ): Promise<void>;
   offRecordNotice?(noteId: string): Promise<OffRecordNotice | undefined>;
   actOnOffRecord?(
     action: OffRecordAction,
@@ -92,35 +98,37 @@ export function createMeetingPageRecording<Sender>(options: {
       if (!current()) throw new Error("Meeting session changed");
     };
     check();
-    const snapshot = async (owned = true): Promise<MeetingPageRecordingSnapshot> => {
+    const snapshot = async (): Promise<MeetingPageRecordingSnapshot> => {
       const [inactivity, offRecord] = await Promise.all([
         options.inactivityOutcome?.(request.noteId),
         options.offRecordNotice?.(request.noteId),
       ]);
+      const capture = await options.captureSnapshot(request.noteId);
       check();
       const value = options.snapshot();
       const state =
-        owned && value.noteId === request.noteId
+        capture && value.noteId === request.noteId
           ? value.state
           : offRecord?.kind === "paused"
             ? "paused"
             : "ready";
+      const active = state === "recording" || state === "stopping";
       return {
         state,
-        active: state === "recording" || state === "stopping",
+        active,
+        ...(active && capture?.clientRecordingId
+          ? { clientRecordingId: capture.clientRecordingId }
+          : {}),
         ...(inactivity ? { inactivity: { id: inactivity.id, minutes: inactivity.minutes } } : {}),
         ...(offRecord ? { offRecord } : {}),
       };
     };
-    const ownedSnapshot = async () => {
-      const owned = await options.ownsCapture(request.noteId);
-      check();
-      return snapshot(owned);
-    };
-    if (request.command === "status") return ownedSnapshot();
+    if (request.command === "status") return snapshot();
     if (request.command === "off-record-request") {
-      await options.requestOffRecord?.(request.noteId, current);
-      return ownedSnapshot();
+      const { expectedClientRecordingId } = request;
+      if (!expectedClientRecordingId) throw new Error("Missing off-record recording ID");
+      await options.requestOffRecord?.(request.noteId, expectedClientRecordingId, current);
+      return snapshot();
     }
     if (request.command === "off-record-respond") {
       if (!request.outcomeId || !request.offRecordAction)
@@ -131,7 +139,7 @@ export function createMeetingPageRecording<Sender>(options: {
         request.outcomeId,
         current,
       );
-      return ownedSnapshot();
+      return snapshot();
     }
     if (request.command === "inactivity-dismiss" || request.command === "inactivity-resume") {
       const outcome = await options.inactivityOutcome?.(request.noteId);
@@ -144,7 +152,7 @@ export function createMeetingPageRecording<Sender>(options: {
           current,
         );
       }
-      return ownedSnapshot();
+      return snapshot();
     }
     if (pending) {
       if (
@@ -154,7 +162,7 @@ export function createMeetingPageRecording<Sender>(options: {
       )
         throw new Error("Meeting capture is busy");
       await pending.work;
-      return ownedSnapshot();
+      return snapshot();
     }
     const work =
       request.command === "start"

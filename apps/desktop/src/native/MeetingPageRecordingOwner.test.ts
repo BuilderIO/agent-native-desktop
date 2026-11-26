@@ -208,7 +208,7 @@ describe("meeting page recording owner", () => {
       startCalendar: vi.fn(),
       replace: vi.fn(),
       finish: vi.fn(),
-      ownsCapture: async () => false,
+      captureSnapshot: async () => undefined,
       snapshot: () => ({ state: "ready", noteId: undefined }),
       actOnOffRecord,
     });
@@ -263,7 +263,7 @@ describe("meeting page recording owner", () => {
       startCalendar: vi.fn(),
       replace: vi.fn(),
       finish: async () => {},
-      ownsCapture: async () => false,
+      captureSnapshot: async () => undefined,
       snapshot: () => ({ state: "ready", noteId: undefined }),
     });
     const request = recording({ command: "start", noteId: "qa-note" }, f.sender);
@@ -286,7 +286,7 @@ describe("meeting page recording owner", () => {
       startCalendar,
       replace: vi.fn(),
       finish: vi.fn(),
-      ownsCapture: async () => false,
+      captureSnapshot: async () => undefined,
       snapshot: () => ({ state: "ready", noteId: undefined }),
     });
     const request = () => recording({ command: "start-calendar", noteId: "qa-note" }, f.sender);

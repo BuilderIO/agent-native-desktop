@@ -1219,12 +1219,12 @@ for (const action of ["status", "stop"]) {
     const f = fixture();
     await f.desktop.enable();
     await f.desktop.startRecordingNote("same");
-    NodeAssert.equal(await f.desktop.ownsCapture("same"), true);
-    NodeAssert.equal(await f.desktop.ownsCapture("other"), false);
+    NodeAssert.ok(await f.desktop.captureSnapshot("same"));
+    NodeAssert.equal(await f.desktop.captureSnapshot("other"), undefined);
     f.switchAccount();
     await NodeAssert.rejects(
       action === "status"
-        ? f.desktop.ownsCapture("same")
+        ? f.desktop.captureSnapshot("same")
         : f.desktop.finishRecordingNote("same", () => true),
       /session changed/,
     );
@@ -3741,7 +3741,7 @@ NodeTest.test(
       t.mock.timers.tick(60_000);
       await tick();
       NodeAssert.ok(await f.desktop.inactivityOutcome("qa-recording"));
-      NodeAssert.equal(await f.desktop.ownsCapture("qa-recording"), false);
+      NodeAssert.equal(await f.desktop.captureSnapshot("qa-recording"), undefined);
       f.switchAccount();
       NodeAssert.equal(await f.desktop.inactivityOutcome("qa-recording"), undefined);
     } finally {
@@ -3749,6 +3749,85 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("a delayed off-record control cannot hold a newer run on the same note", async () => {
+  let recordingId = "capture-one";
+  const f = fixture({ testRecordingId: () => recordingId });
+  const note = "qa-note";
+  const current = () => true;
+  try {
+    await f.desktop.enable();
+    await f.desktop.startRecordingNote(note);
+    const first = (await f.desktop.captureSnapshot(note))?.clientRecordingId;
+    NodeAssert.equal(first, "capture-one");
+    NodeAssert.equal(f.views.at(-1)?.offRecordRecordingId, first);
+    const delayedRequest = () => f.desktop.requestOffRecord(note, first, current);
+
+    await f.desktop.finishRecordingNote(note, current);
+    recordingId = "capture-two";
+    await f.desktop.startRecordingNote(note);
+    const second = (await f.desktop.captureSnapshot(note))?.clientRecordingId;
+    NodeAssert.equal(second, "capture-two");
+    const result = await delayedRequest().catch((error: unknown) => error);
+    NodeAssert.deepEqual(
+      { notice: await f.desktop.offRecordNotice(note), calls: f.calls },
+      { notice: undefined, calls: ["start-note", "stop", "start-note"] },
+    );
+    NodeAssert.equal(f.views.at(-1)?.offRecord, undefined);
+    NodeAssert.match(String(result), /This note is not recording/);
+
+    await f.desktop.requestOffRecord(note, second, current);
+    const prompt = await f.desktop.offRecordNotice(note);
+    NodeAssert.equal(prompt?.kind, "prompt");
+    await f.desktop.requestOffRecord(note, second, current);
+    NodeAssert.deepEqual(await f.desktop.offRecordNotice(note), prompt);
+    NodeAssert.deepEqual(f.calls, ["start-note", "stop", "start-note", "hold:capture-two"]);
+  } finally {
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test("off-record requests recheck the page and run after authorizing", async () => {
+  const note = "qa-note";
+  const recordingId = "capture";
+  for (const change of ["navigation", "replacement", "account"] as const) {
+    const f = fixture({ testRecordingId: () => recordingId });
+    try {
+      await f.desktop.enable();
+      await f.desktop.startRecordingNote(note);
+      let pageCurrent = true;
+      const authorization = barrier<Response>();
+      f.setFetchHook((url) => {
+        if (!url.endsWith("/auth/session")) return;
+        f.setFetchHook(undefined);
+        return authorization.wait();
+      });
+      const request = NodeAssert.rejects(
+        f.desktop.requestOffRecord(note, recordingId, () => pageCurrent),
+        /Meeting session changed|This note is not recording/,
+      );
+      await authorization.entered;
+      if (change === "navigation") pageCurrent = false;
+      if (change === "replacement") {
+        await f.desktop.finishRecordingNote(note, () => true);
+        await f.desktop.startRecordingNote(note);
+      }
+      if (change === "account") f.switchAccount();
+      authorization.resolve(
+        Response.json({
+          email: "qa@example.invalid",
+          userId: change === "account" ? "two" : "one",
+          orgId: "org",
+        }),
+      );
+      await request;
+      NodeAssert.equal(await f.desktop.offRecordNotice(note), undefined);
+      NodeAssert.equal(f.calls.includes("hold:capture"), false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  }
+});
 
 NodeTest.test(
   "off-record responses are scoped to the current note and resume that note once",
@@ -3761,13 +3840,13 @@ NodeTest.test(
     try {
       await f.desktop.enable();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, recordingId, current);
       const first = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(first);
       NodeAssert.equal(first?.kind, "prompt");
       NodeAssert.equal(first.keepsAt, 1_030_000);
       await f.desktop.actOnOffRecord("keep", note, first.id, current);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, recordingId, current);
       const second = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(second);
       NodeAssert.equal(second?.kind, "prompt");
@@ -3775,13 +3854,13 @@ NodeTest.test(
       await f.desktop.actOnOffRecord("pause", note, first.id, current);
       await f.desktop.actOnOffRecord("pause", "other-note", second.id, current);
       await f.desktop.actOnOffRecord("pause", note, second.id, () => false);
-      NodeAssert.equal(await f.desktop.ownsCapture(note), true);
+      NodeAssert.ok(await f.desktop.captureSnapshot(note));
       await f.desktop.actOnOffRecord("pause", note, second.id, current);
       NodeAssert.deepEqual(await f.desktop.offRecordNotice(note), {
         kind: "paused",
         id: second.id,
       });
-      NodeAssert.equal(await f.desktop.ownsCapture(note), false);
+      NodeAssert.equal(await f.desktop.captureSnapshot(note), undefined);
       await f.desktop.systemWillSleep();
       await f.desktop.actOnOffRecord("resume", note, second.id, current);
       NodeAssert.deepEqual(f.startedNotes, [note]);
@@ -3809,14 +3888,14 @@ NodeTest.test(
         "start-note",
       ]);
       NodeAssert.equal(f.views.at(-1)?.offRecordRecordingId, "capture-two");
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, recordingId, current);
       const third = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(third);
       await f.desktop.actOnOffRecord("pause", note, third.id, current);
       await f.desktop.startRecordingNote("new-note");
       NodeAssert.equal(await f.desktop.offRecordNotice(note), undefined);
       await f.desktop.actOnOffRecord("resume", note, third.id, current);
-      NodeAssert.equal(await f.desktop.ownsCapture("new-note"), true);
+      NodeAssert.ok(await f.desktop.captureSnapshot("new-note"));
       NodeAssert.deepEqual(f.startedNotes, [note, note, "new-note"]);
     } finally {
       await f.desktop.dispose();
@@ -3837,14 +3916,14 @@ NodeTest.test(
       f.helper.emit("meetings.detect.detected", call);
       await tick();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture-one", current);
       t.mock.timers.tick(29_999);
       NodeAssert.equal((await f.desktop.offRecordNotice(note))?.kind, "prompt");
       t.mock.timers.tick(1);
       await tick();
       NodeAssert.equal(await f.desktop.offRecordNotice(note), undefined);
       NodeAssert.deepEqual(f.calls, ["start-note", "hold:capture-one", "keep:capture-one"]);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture-one", current);
       const prompt = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(prompt);
       await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -3871,7 +3950,7 @@ NodeTest.test("Stop and quit clear a paused note without starting another captur
     try {
       await f.desktop.enable();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture", current);
       const prompt = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(prompt);
       await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -3896,7 +3975,7 @@ NodeTest.test("publishes the paused Nub only after the off-record finish succeed
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.setStopHook(async () => {
@@ -3941,7 +4020,7 @@ NodeTest.test(
       f.helper.emit("meetings.detect.detected", call);
       await tick();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture", current);
       const prompt = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(prompt);
       await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -3986,7 +4065,7 @@ NodeTest.test("rediscovering the paused call does not offer to record it again",
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.helper.emit("meetings.detect.detected", call);
@@ -4027,7 +4106,7 @@ NodeTest.test("resuming a paused note stays bound to the rejoined call episode",
     f.helper.emit("meetings.detect.detected", call);
     await tick();
     await f.desktop.startRecordingNote(note, { joinUrl: call.joinUrl });
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -4068,7 +4147,7 @@ NodeTest.test("a failed Keep leaves the off-record timeout available", async (t)
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.setReleaseHook(async () => {
@@ -4094,7 +4173,7 @@ NodeTest.test("the off-record timeout waits for an in-flight response", async (t
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.setReleaseHook(() => {
@@ -4127,11 +4206,11 @@ NodeTest.test("a failed off-record hold stops capture without releasing audio", 
       throw new Error("Could not save recording journal");
     });
     await NodeAssert.rejects(
-      f.desktop.requestOffRecord(note, () => true),
+      f.desktop.requestOffRecord(note, "capture", () => true),
       /journal/,
     );
     NodeAssert.deepEqual(f.calls, ["start-note", "hold:capture", "stop", "off_record_requested"]);
-    NodeAssert.equal(await f.desktop.ownsCapture(note), false);
+    NodeAssert.equal(await f.desktop.captureSnapshot(note), undefined);
   } finally {
     await f.desktop.dispose();
   }
@@ -4144,7 +4223,7 @@ NodeTest.test("Keep cannot release an audio hold after the account changes", asy
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.switchAccount();
@@ -5425,7 +5504,7 @@ NodeTest.test("sleep preserves the off-record hold while Keep is authorizing", a
   const { id, directory } = f.sessions[0]!;
   for (const track of ["microphone", "system"])
     await NodeFSP.writeFile(NodePath.join(directory, `${track}-0.part`), fakeCaptureChunk());
-  await f.desktop.requestOffRecord(note, current);
+  await f.desktop.requestOffRecord(note, id, current);
   const prompt = await f.desktop.offRecordNotice(note);
   NodeAssert.ok(prompt);
   for (const track of ["microphone", "system"])
@@ -5588,16 +5667,16 @@ NodeTest.test("restarts off-record transcription with the current language", asy
   await setLanguage("multi");
   await f.desktop.startRecordingNote(note);
   for (const next of ["multi", "en"] as const) {
-    const { directory } = f.sessions.at(-1)!;
+    const { id, directory } = f.sessions.at(-1)!;
     await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, id, current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     await NodeFSP.writeFile(NodePath.join(directory, "microphone-1-16000.wav"), fakeCaptureChunk());
     await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
     if (next === "en") await setLanguage(next);
     await f.desktop.actOnOffRecord("resume", note, prompt.id, current);
-    NodeAssert.equal(await f.desktop.ownsCapture(note), true);
+    NodeAssert.ok(await f.desktop.captureSnapshot(note));
   }
   const { directory } = f.sessions.at(-1)!;
   await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
@@ -6088,7 +6167,7 @@ NodeTest.test("retries a stopped pause without uploading held audio", async (t) 
   const { id, directory } = f.sessions[0]!;
   for (const track of ["microphone", "system"])
     await NodeFSP.writeFile(NodePath.join(directory, `${track}-0-16000.wav`), fakeCaptureChunk());
-  await f.desktop.requestOffRecord(note, current);
+  await f.desktop.requestOffRecord(note, id, current);
   const prompt = await f.desktop.offRecordNotice(note);
   NodeAssert.ok(prompt);
   for (const track of ["microphone", "system"])
