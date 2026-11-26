@@ -17,8 +17,9 @@ import { ComposerActionButton } from "../../components/ComposerToolbar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
+import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { useDeviceType } from "../../native/native-layout-metrics";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { ComposerEditor } from "../../native/T3ComposerEditor";
 import {
   clearComposerDraftContent,
@@ -92,6 +93,7 @@ export function AgentNativeBottomRow() {
 
   const { width: windowWidth } = useWindowDimensions();
   const deviceType = useDeviceType();
+  const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
   const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
 
   const surface = useAppSurface();
@@ -318,9 +320,12 @@ export function AgentNativeBottomRow() {
       pointerEvents="box-none"
       style={{
         position: "absolute",
-        left: 0,
-        right: splitRight === null ? 0 : Math.max(0, windowWidth - splitRight),
-        bottom: 0,
+        left: controlInsets.left,
+        right:
+          splitRight === null
+            ? controlInsets.right
+            : Math.max(controlInsets.right, windowWidth - splitRight),
+        bottom: controlInsets.bottom,
       }}
     >
       <View

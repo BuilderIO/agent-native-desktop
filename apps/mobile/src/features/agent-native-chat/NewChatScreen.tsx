@@ -1,5 +1,5 @@
 import * as Haptics from "expo-haptics";
-import { Keyboard, Pressable, View } from "react-native";
+import { Keyboard, Pressable, View, useWindowDimensions } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -7,6 +7,7 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { useDeviceType } from "../../native/native-layout-metrics";
 import { setComposerDraftText } from "../../state/use-composer-drafts";
 import { AGENT_NATIVE_DRAFT_KEY } from "../bottom-row/bottomRow";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
@@ -47,6 +48,9 @@ export function NewChatScreen(props: {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const deviceType = useDeviceType();
+  const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
   const pinned = usePinnedApps();
   const openIds = useOpenAppIds();
 
@@ -67,7 +71,7 @@ export function NewChatScreen(props: {
           paddingHorizontal: 20,
         }}
       >
-        <View className="gap-5">
+        <View className="gap-5" style={{ width: "100%", maxWidth: 480, alignSelf: "center" }}>
           <Text
             className="text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
@@ -114,7 +118,7 @@ export function NewChatScreen(props: {
             ))}
           </View>
 
-          {props.onOpenApp ? (
+          {!isWide && props.onOpenApp ? (
             <View className="flex-row items-start justify-center gap-3 pt-1">
               {pinned.slice(0, 4).map((app) => {
                 const warm = openIds.includes(app.app);
