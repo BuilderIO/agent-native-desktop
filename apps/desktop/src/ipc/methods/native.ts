@@ -28,7 +28,10 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
-import type { MeetingPageRecordingRequest } from "../../native/MeetingPageRecording.ts";
+import type {
+  MeetingPageRecordingRequest,
+  MeetingPageRecordingSnapshot,
+} from "../../native/MeetingPageRecording.ts";
 import {
   closeWorkspaceGuests,
   closeWorkspaceGuest,
@@ -175,7 +178,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     meetingRecording?(
       request: MeetingPageRecordingRequest,
       event: DesktopIpc.DesktopIpcInvokeEvent,
-    ): Promise<{ state: string; active: boolean }>;
+    ): Promise<MeetingPageRecordingSnapshot>;
     newMeetingNote?(title: string): Promise<void>;
     menuBarPreferences?(): typeof MenuBarPreferences.Type;
     updateMenuBarPreferences?(
@@ -207,10 +210,27 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       // The meeting note runs in a guest webview; MeetingPageRecordingOwner.authorize checks it.
       authorizesSender: true,
       payload: Schema.Struct({
-        command: Schema.Literals(["start", "start-calendar", "replace", "stop", "status"]),
+        command: Schema.Literals([
+          "start",
+          "start-calendar",
+          "replace",
+          "stop",
+          "status",
+          "inactivity-dismiss",
+          "inactivity-resume",
+        ]),
         noteId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+        outcomeId: Schema.optionalKey(
+          Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+        ),
       }),
-      result: Schema.Struct({ state: Schema.String, active: Schema.Boolean }),
+      result: Schema.Struct({
+        state: Schema.String,
+        active: Schema.Boolean,
+        inactivity: Schema.optionalKey(
+          Schema.Struct({ id: Schema.String, minutes: Schema.Number }),
+        ),
+      }),
       handler: Effect.fn("desktop.ipc.native.meetingRecording")(function* (request, event) {
         if (!event || !native?.meetingRecording) return yield* new NativeIpcUnauthorized();
         return yield* Effect.tryPromise({

@@ -123,7 +123,14 @@ export function bootMeetingDesktopElectron(
       clearAuxiliary();
       options.onRevoked?.();
     },
-    createSurfaces({ actions, isOwnerCurrent, callDetectedFor, captureBusy, authorizeOffer }) {
+    createSurfaces({
+      actions,
+      isOwnerCurrent,
+      callDetectedFor,
+      captureBusy,
+      authorizeOffer,
+      canAutoStartOffer,
+    }) {
       const widgetDisplay = meetingWidgetDisplay(electron.screen);
       const feed = options.trayFeed;
       const tray = feed
@@ -156,6 +163,7 @@ export function bootMeetingDesktopElectron(
         isOwnerCurrent,
         captureBusy,
         authorizeOffer,
+        canAutoStartOffer,
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
         widgetDisplay,
         compactCallOffers: options.compactCallOffers === true,

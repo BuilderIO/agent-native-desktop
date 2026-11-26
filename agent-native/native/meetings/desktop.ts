@@ -52,19 +52,32 @@ import {
   type RecordingOffer,
 } from "./surfaces.ts";
 
+type InactivityOutcome = {
+  notice: { id: string; minutes: number };
+  noteId: string;
+  owner: Owner;
+  detection: DetectionNotice | undefined;
+};
+
 type FlowOptions = Parameters<typeof createMeetingFlow>[0];
 type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover"> &
   Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover">>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
 export type DesktopMeetingOptions = Omit<
   FlowOptions,
-  "onState" | "onNoteCreated" | "onAudioLevels" | "onAudioLevelsCleared" | "onSilence"
+  | "onState"
+  | "onNoteCreated"
+  | "onAudioLevels"
+  | "onAudioLevelsCleared"
+  | "onSilence"
+  | "onTranscript"
 > & {
   permissionGranted(
     sources?: { systemAudio: boolean },
     isCurrent?: () => boolean,
   ): Promise<boolean>;
   detectionPermissionGranted?(): Promise<boolean>;
+  canAutoStartCapture?(sources: { systemAudio: boolean }): boolean;
   createDetectionHelper?: DetectionOptions["createHelper"];
   /** The Electron adapter supplies windows and a dedicated tray. */
   createSurfaces(
@@ -72,6 +85,7 @@ export type DesktopMeetingOptions = Omit<
       callDetectedFor(joinUrl: string): boolean;
       captureBusy(offer?: DetectionNotice): boolean;
       authorizeOffer(offer: DetectionNotice): Promise<void>;
+      canAutoStartOffer(offer: DetectionNotice): boolean;
     },
   ): MeetingSurfaces;
   createFlow?: (options: FlowOptions) => Flow;
@@ -99,11 +113,6 @@ export type DesktopMeetingOptions = Omit<
   compactCallOffers?: boolean;
   /** The app locale for notice times; absent uses the process locale. */
   locale?(): string | undefined;
-  /**
-   * The inactivity pair the account configures, in ms: `warningMs` shows "Are you still there?"
-   * and `autoStopMs` stops on its own. Absent (the default) leaves the feature off, which is what
-   * the original does when the two timeouts are unconfigured (90616dbf…:301066-301160, s3()).
-   */
   inactivityTimeouts?(): { warningMs?: number; autoStopMs?: number } | undefined;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
@@ -128,7 +137,7 @@ export type DesktopMeetingOptions = Omit<
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 type RecordingIntent = "offer" | "open" | "fresh" | "manual";
 type StartRequest =
-  | readonly [Owner | undefined, RecordingIntent, DetectionNotice | undefined]
+  | readonly [Owner | undefined, RecordingIntent, DetectionNotice | undefined, boolean]
   | readonly [
       Owner | undefined,
       "note",
@@ -136,11 +145,12 @@ type StartRequest =
       Record<string, unknown> | undefined,
       () => boolean,
       (() => Promise<void>) | undefined,
+      string | null | undefined,
     ];
 const sourceKey = detectionKeyFor;
 const matchesCall = (
   key: string | undefined,
-  call: string | undefined,
+  call: string | null | undefined,
   platform: string | undefined,
 ) =>
   key !== undefined &&
@@ -260,7 +270,6 @@ export function meetingSettingsAdapter(options: {
 
 /** Owns the path from a permission-approved detection to a user-approved recording.
  * The shell must call revoke on logout/workspace switch, and dispose on quit.
- * No permissions are requested and no recording starts just because a call is detected.
  */
 export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const origin = new URL(options.origin).origin;
@@ -269,6 +278,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     | ReturnType<NonNullable<DesktopMeetingOptions["preferencesStore"]>>
     | undefined;
   let notificationPreferences = migrateMeetingPreferences(preferences);
+  let autoStartRevision = 0;
   let preferenceRevision = NodeCrypto.randomUUID();
   const noticesEnabled = () =>
     notificationPreferences.scheduledNotifications || notificationPreferences.detectedNotifications;
@@ -323,13 +333,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let recording = false;
   let pendingFinish = false;
-  const activeCalls = new Set<string>();
-  let recordingCall: string | undefined;
+  const activeCalls = new Map<string, DetectionNotice>();
+  let recordingCall: string | null | undefined;
   let recordingCallPlatform: string | undefined;
   let recordingEventId: string | undefined;
   let startingNote: string | undefined;
   let replacingCall:
-    | { version: number; key: string | undefined; platform: string | undefined; ended: boolean }
+    | {
+        version: number;
+        key: string | null | undefined;
+        platform: string | undefined;
+        ended: boolean;
+      }
     | undefined;
   let callEndTimer: ReturnType<typeof setTimeout> | undefined;
   const clearCallEnd = () => {
@@ -341,11 +356,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let transcriptionWarning: string | undefined;
   let markedBlocked = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
-  let inactivityStop: { minutes: number } | null = null;
-  let inactivityStoppedNote: string | undefined;
+  let inactivityStop: InactivityOutcome | undefined;
+  let pendingInactivityStop: InactivityOutcome | undefined;
+  let inactivityExpiry: ReturnType<typeof setTimeout> | undefined;
+  let resumingInactivityStop: InactivityOutcome | undefined;
+  let transcriptInactivityEnabled = false;
   let inactivityWarningTimer: ReturnType<typeof setTimeout> | undefined;
   let inactivityStopTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastActivityAt = 0;
   let recordingNote: string | undefined;
   let captureNote: string | undefined;
   let recordingId: string | undefined;
@@ -365,59 +382,55 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (inactivityStopTimer) clearTimeout(inactivityStopTimer);
     inactivityWarningTimer = undefined;
     inactivityStopTimer = undefined;
+    inactivityWarning = null;
+  };
+  const clearInactivityStop = () => {
+    if (inactivityExpiry) clearTimeout(inactivityExpiry);
+    inactivityExpiry = undefined;
+    inactivityStop = undefined;
   };
   const armInactivity = () => {
+    if (capturePhase !== "recording") return;
+    const warned = inactivityWarning !== null;
     clearInactivity();
-    const configured = options.inactivityTimeouts?.();
-    if (!recording || !configured) return;
-    const { warningMs, autoStopMs } = configured;
-    const autoStopAt = autoStopMs ? lastActivityAt + autoStopMs : null;
-    if (autoStopMs)
-      inactivityStopTimer = setTimeout(
-        () => {
-          options.log?.("meetings: auto-stopping transcription after inactivity");
-          mark("stop.requested", { reason: "quiet", note: recordingNote });
-          inactivityStop = { minutes: Math.round(autoStopMs / 60_000) };
-          inactivityStoppedNote = recordingNote;
-          inactivityWarning = null;
-          clearInactivity();
-          void finish().catch(report);
-          void draw();
-        },
-        Math.max(0, autoStopAt! - Date.now()),
-      );
-    if (warningMs)
-      inactivityWarningTimer = setTimeout(
-        () => {
-          inactivityWarning = { autoStopAt };
-          options.log?.("meetings: warning that the call has gone quiet");
-          mark("quiet.warned", { note: recordingNote });
-          void draw();
-        },
-        Math.max(0, lastActivityAt + warningMs - Date.now()),
-      );
-  };
-  const noteActivity = () => {
-    lastActivityAt = Date.now();
-    if (inactivityWarning) {
-      inactivityWarning = null;
-      void draw();
+    const run = flowOwner;
+    const noteId = recordingNote;
+    const version = recordingEpoch;
+    const { warningMs, autoStopMs } = options.inactivityTimeouts?.() ?? {};
+    transcriptInactivityEnabled = !!(warningMs || autoStopMs);
+    if (!run || !noteId) return;
+    const valid = () =>
+      current(run) &&
+      capturePhase === "recording" &&
+      recordingEpoch === version &&
+      recordingNote === noteId;
+    const autoStopAt = autoStopMs ? Date.now() + autoStopMs : null;
+    if (autoStopMs) {
+      inactivityStopTimer = setTimeout(() => {
+        if (!valid() || operations.has("finish")) return;
+        mark("stop.requested", { reason: "quiet", note: noteId });
+        pendingInactivityStop = {
+          notice: { id: String(version), minutes: Math.round(autoStopMs / 60_000) },
+          noteId,
+          owner: run,
+          detection: typeof recordingCall === "string" ? activeCalls.get(recordingCall) : undefined,
+        };
+        void finish(run, version).catch(report);
+      }, autoStopMs);
+      inactivityStopTimer.unref();
     }
-    armInactivity();
+    if (warningMs) {
+      inactivityWarningTimer = setTimeout(() => {
+        if (!valid()) return;
+        inactivityWarning = { autoStopAt };
+        mark("quiet.warned", { note: noteId });
+        void draw();
+      }, warningMs);
+      inactivityWarningTimer.unref();
+    }
+    if (warned) void draw();
   };
   const publishLevels = (levels: MeetingAudioLevels | null) => {
-    if (!options.createFlow) {
-      // Production flow delivers raw-RMS activity via onAudioActivity so normalized quiet room
-      // hum cannot keep resetting inactivityTimeouts forever.
-    } else {
-      const gain = levels
-        ? Math.max(
-            levels.microphoneMuted === true ? 0 : levels.microphone,
-            levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
-          )
-        : 0;
-      if (gain > 0.02) noteActivity();
-    }
     try {
       surfaces?.setAudioLevels?.(levels);
     } catch (error) {
@@ -431,9 +444,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const clearInactivityState = () => {
     clearInactivity();
-    inactivityWarning = null;
-    inactivityStop = null;
-    inactivityStoppedNote = undefined;
+    clearInactivityStop();
+    pendingInactivityStop = undefined;
+    resumingInactivityStop = undefined;
   };
   const stopLiveReads = () => {
     stopStatusWatch?.();
@@ -547,7 +560,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         ...(liveNote ? { liveNote: widgetTranscript?.note(liveNote) ?? liveNote } : {}),
         ...(transcriptionWarning ? { transcriptionWarning } : {}),
         ...(inactivityWarning ? { inactivityWarning } : {}),
-        ...(inactivityStop ? { inactivityStop } : {}),
+        ...(inactivityStop ? { inactivityStop: inactivityStop.notice } : {}),
       })
       .catch(report);
   const revoke = async () => {
@@ -616,6 +629,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     }
   };
   let liveWork: Promise<void> | undefined;
+  const createWidgetTranscript = (
+    session: ConstructorParameters<typeof MeetingWidgetTranscript>[0],
+  ) =>
+    new MeetingWidgetTranscript(
+      session,
+      options.inactivityTimeouts &&
+        (() => {
+          if (transcriptInactivityEnabled) armInactivity();
+        }),
+    );
   function refreshLiveNote(): Promise<void> {
     if (liveWork) return liveWork;
     const work = readLiveNote();
@@ -646,6 +669,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (reason === "document_deleted") {
       if (!id) return false;
       deletedEpoch = version;
+      pendingInactivityStop = undefined;
       mark("stop.requested", { reason, note: recordingNote, recordingId: id });
       clearLive();
       void draw();
@@ -735,7 +759,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       !abort.signal.aborted;
     const publish = async (next: LiveMeetingNote & { offset: number }) => {
       if (!widgetTranscript && clientRecordingId)
-        widgetTranscript = new MeetingWidgetTranscript({ documentId: noteId, clientRecordingId });
+        widgetTranscript = createWidgetTranscript({ documentId: noteId, clientRecordingId });
       const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
       const replaced = widgetTranscript?.acceptSaved(next);
       if (!markedSavedTranscript && next.segments.length) {
@@ -847,23 +871,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       )
         publishLevels(null);
     },
-    onAudioActivity(id) {
-      if (
-        !flowOwner ||
-        !current(flowOwner) ||
-        !recording ||
-        capturePhase === "stopping" ||
-        recordingId !== id
-      )
-        return;
-      noteActivity();
-    },
     onSilence(id) {
       if (
         !flowOwner ||
         !current(flowOwner) ||
-        !recording ||
-        capturePhase === "stopping" ||
+        capturePhase !== "recording" ||
+        transcriptInactivityEnabled ||
         recordingId !== id
       )
         return;
@@ -922,7 +935,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (timingDeniedRecordingId !== session.clientRecordingId)
         timingDeniedRecordingId = undefined;
       recordingId = session.clientRecordingId;
-      widgetTranscript = new MeetingWidgetTranscript(session);
+      widgetTranscript = createWidgetTranscript(session);
     },
     onRecoveryNeeded(failure) {
       if (flowOwner && current(flowOwner)) {
@@ -948,8 +961,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       recording = state === "recording" || state === "stopping";
       mark(`recording.${state}`, { note: recordingNote });
       const hadLiveNote = recordingNote !== undefined;
-      // A recording that has just started is activity: the quiet period counts from here.
-      if (state === "recording") noteActivity();
+      if (state === "recording") {
+        clearInactivityStop();
+        armInactivity();
+      }
       if (state === "stopping") {
         clearCallEnd();
         clearInactivity();
@@ -957,6 +972,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         publishLevels(null);
       }
       if (state === "ready" || state === "disabled" || state === "error") {
+        if (message === "document_deleted") pendingInactivityStop = undefined;
         clearCallEnd();
         clearInactivity();
         recordingCall = undefined;
@@ -1006,7 +1022,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         const key = sourceKey(notice.event);
         if (key) {
           if (!activeCalls.has(key)) mark("call.detected", { call: key });
-          activeCalls.add(key);
+          activeCalls.set(key, notice);
           if (recording || captureStarting) {
             if (recordingCall === undefined) {
               if (!recordingCallPlatform || platformFromKey(key) === recordingCallPlatform) {
@@ -1043,6 +1059,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         )
           return "recording";
         if (pendingFinish) return "finishing";
+        if (inactivityWarning) return "inactivity-notice";
         const blocked = noticeBlocked(notice.event);
         if (blocked) return blocked;
         if (scheduled && (!freshCalendarReminder(scheduled) || calendarReminderExpired(notice)))
@@ -1168,6 +1185,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
                 ? notice.event.appId
                 : undefined),
           notice,
+          autoStart: autoStartAllowed(notice),
         });
         if (!current(presentationOwner) || pendingNotice !== notice) return;
         mark("offer.shown", { source: notice.event.source, platform });
@@ -1239,7 +1257,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       callEndTimer.unref();
     },
     onAbstain(event) {
-      if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(event)) {
+      const key = sourceKey(event);
+      if (key) activeCalls.delete(key);
+      if (pendingNotice && sourceKey(pendingNotice.event) === key) {
         pendingNotice = undefined;
         clearCallNoticeTimer();
         surfaces?.hideNotice();
@@ -1327,11 +1347,23 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       .catch(() => {});
     return work;
   };
+  const autoStartAllowed = (offer: DetectionNotice) => {
+    const key = sourceKey(offer.event);
+    return (
+      offer.event.source !== "calendar" &&
+      key !== undefined &&
+      activeCalls.get(key) === offer &&
+      notificationPreferences.autoStartDetectedMeetings &&
+      noticeAllowed(offer.event) &&
+      options.canAutoStartCapture?.({ systemAudio: preferences.systemAudio }) === true
+    );
+  };
   const finishCapture = async (run: Owner, version?: number, deletedRecordingId?: string) => {
     assertCurrent(run);
     if (version !== undefined && recordingEpoch !== version) return;
     clearCallEnd();
     clearInactivity();
+    const outcome = pendingInactivityStop;
     const offer = captureOffer;
     try {
       if (deletedRecordingId) await flow.discardRecording(deletedRecordingId);
@@ -1340,6 +1372,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       pendingFinish = false;
       if (offer) surfaces?.hideNotice(false, offer);
       captureOffer = undefined;
+      if (outcome && pendingInactivityStop === outcome) {
+        pendingInactivityStop = undefined;
+        clearInactivityStop();
+        inactivityStop = outcome;
+        inactivityExpiry = setTimeout(() => {
+          if (inactivityStop !== outcome) return;
+          clearInactivityStop();
+          void draw();
+        }, 30 * 60_000);
+        inactivityExpiry.unref();
+        await draw();
+      }
     } catch (error) {
       if (current(run) && isConfirmedRevocation(error)) {
         await revoke();
@@ -1371,7 +1415,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     target: {
       replace: boolean;
       note?: string;
-      pageCurrent?: () => boolean;
+      startupCurrent?: () => boolean;
+      automatic?: boolean;
       prepare(run: Owner, isCurrent: () => boolean, replacing: boolean): Promise<void>;
       begin(run: Owner, isCurrent: () => boolean, replacing: boolean): Promise<void>;
       onFailure?(isCurrent: () => boolean): Promise<void>;
@@ -1381,14 +1426,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       target.replace ? "replace" : "start",
       async () => {
         const expected = request[0];
-        const pageCurrent = () => {
+        const targetCurrent = () => {
           try {
-            return target.pageCurrent?.() ?? true;
+            return target.startupCurrent?.() ?? true;
           } catch {
             return false;
           }
         };
-        if (!pageCurrent()) throw new Error("Meeting session changed");
+        if (!targetCurrent()) throw new Error("Meeting session changed");
         if (pendingFinish) throw new Error("Retry finishing the previous recording first");
         if (recording && !target.replace) throw new Error("A meeting is already recording");
         const original = recording
@@ -1400,24 +1445,24 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             }
           : undefined;
         replacingCall = original;
-        const isCurrent = () => current(expected) && pageCurrent() && !original?.ended;
+        const isCurrent = () => current(expected) && targetCurrent() && !original?.ended;
         const check = () => {
           assertCurrent(expected);
-          if (!pageCurrent()) throw new Error("Meeting session changed");
+          if (!targetCurrent()) throw new Error("Meeting session changed");
           if (pendingFinish) throw new Error("Retry finishing the previous recording first");
           if (original?.ended) throw new Error("The recorded call ended");
         };
         try {
           const run = await authorize(expected);
           if (original && recording && target.note && target.note === captureNote) {
-            if (!pageCurrent() || flowOwner !== run) throw new MeetingIdentityRevokedError();
+            if (!targetCurrent() || flowOwner !== run) throw new MeetingIdentityRevokedError();
             return;
           }
           check();
-          const permitted = await options.permissionGranted(
-            { systemAudio: preferences.systemAudio },
-            isCurrent,
-          );
+          const sources = { systemAudio: preferences.systemAudio };
+          const permitted = target.automatic
+            ? options.canAutoStartCapture?.(sources)
+            : await options.permissionGranted(sources, isCurrent);
           check();
           if (!permitted) throw new Error("Meeting capture permission required");
           await authorize(run);
@@ -1452,12 +1497,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     target: {
       meeting?: Record<string, unknown> | undefined;
       notice?: DetectionNotice | undefined;
+      call?: string | null | undefined;
       note?: string;
       reveal?: boolean;
     },
     begin: () => Promise<void>,
   ) => {
-    const { meeting, notice, note, reveal } = target;
+    const { meeting, notice, note, reveal, call } = target;
     recordingEpoch++;
     recordingEventId = calendarEventId(meeting);
     const platform = joinPlatform(meeting?.joinUrl ?? meeting?.join_url);
@@ -1465,12 +1511,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     const matchingActive =
       platform === undefined
         ? undefined
-        : [...activeCalls].find((candidate) => platformFromKey(candidate) === platform);
+        : [...activeCalls.keys()].find((candidate) => platformFromKey(candidate) === platform);
     recordingCall =
-      notice && notice.event.source !== "calendar"
-        ? sourceKey(notice.event)
-        : (matchingActive ??
-          (activeCalls.size === 1 ? activeCalls.values().next().value : undefined));
+      call !== undefined
+        ? call
+        : notice && notice.event.source !== "calendar"
+          ? sourceKey(notice.event)
+          : (matchingActive ??
+            (activeCalls.size === 1 ? activeCalls.keys().next().value : undefined));
     if (notice) {
       clearPendingNotice(notice);
       surfaces?.hideNotice(true, notice);
@@ -1526,14 +1574,21 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     expected = owner,
     intent: RecordingIntent = "manual",
     offer?: RecordingOffer,
+    automatic = false,
   ) => {
     const notice = offer?.notice;
-    if ((intent === "offer" || intent === "open") && !notice)
+    if ((intent === "offer" || intent === "open" || automatic) && !notice)
       return Promise.reject(new Error("Meeting notice expired"));
     const meeting = notice && meetingFor(notice);
     const eventId = calendarEventId(meeting);
     const version = offerVersion;
     const expectedStart = meeting?.scheduledStart ?? meeting?.scheduled_start;
+    const autoStartToken = autoStartRevision;
+    const autoStartCurrent = () =>
+      !!notice &&
+      version === offerVersion &&
+      autoStartToken === autoStartRevision &&
+      autoStartAllowed(notice);
     let linkedNote: string | undefined;
     let consumed = false;
     let enteredBegin = false;
@@ -1553,8 +1608,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       await validate(run);
       return id;
     };
-    return startCapture([expected, intent, notice], {
-      replace: notice?.event.source === "calendar",
+    return startCapture([expected, intent, notice, automatic], {
+      replace: !automatic && notice?.event.source === "calendar",
+      automatic,
+      ...(automatic ? { startupCurrent: autoStartCurrent } : {}),
       async prepare(run, _isCurrent, replacing) {
         if (replacing && !canReplaceRecording(notice))
           throw new Error("A meeting is already recording");
@@ -1603,7 +1660,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         );
       },
       async onFailure(isCurrent) {
-        if (!offer || !notice || !current(expected)) return;
+        if (automatic || !offer || !notice || !current(expected)) return;
         if (intent === "offer") await surfaces?.recordingStartFailed?.(notice);
         const restorable = () =>
           isCurrent() &&
@@ -1618,6 +1675,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             await authorize(expected);
             if (restorable()) {
               pendingNotice = notice;
+              offer.autoStart = false;
               await surfaces?.showAskToRecord(offer);
               return;
             }
@@ -1774,49 +1832,54 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         surfaces = options.createSurfaces({
           isOwnerCurrent: () => current(run),
           captureBusy,
+          canAutoStartOffer: (offer) =>
+            current(run) && pendingNotice === offer && autoStartAllowed(offer),
           authorizeOffer: (offer) => validateOffer(offer, run),
           callDetectedFor: (joinUrl) => {
             const platform = joinPlatform(joinUrl);
             return (
               platform !== undefined &&
-              [...activeCalls].some((key) => platformFromKey(key) === platform)
+              [...activeCalls.keys()].some((key) => platformFromKey(key) === platform)
             );
           },
           actions: {
             newNote: safe(() => newNote(run)),
             startFreshRecording: safe(() => startRecording(run, "fresh")),
             openRecordingNotice: (offer) => startRecording(run, "open", offer).catch(report),
-            startRecording: (offer) =>
-              startRecording(run, offer ? "offer" : "manual", offer).catch(report),
+            startRecording: (offer, automatic) =>
+              startRecording(run, offer ? "offer" : "manual", offer, automatic)
+                .catch(async (error) => {
+                  if (automatic && offer?.notice && current(run)) {
+                    clearPendingNotice(offer.notice);
+                    await surfaces?.recordingStartFailed?.(offer.notice);
+                    surfaces?.hideNotice(false, offer.notice);
+                  }
+                  report(error);
+                })
+                .catch(report),
             stopRecording: safe(() => {
               mark("stop.requested", { reason: "user", note: recordingNote });
               return finish(run);
             }),
-            // "I'm still here": the person answered, so the quiet period restarts.
             inactivityKeep: safe(async () => {
+              const warning = inactivityWarning;
               await authorize(run);
-              assertCurrent(run);
-              inactivityWarning = null;
-              noteActivity();
-              await draw();
+              if (warning && inactivityWarning === warning) armInactivity();
             }),
-            // "Resume" after an auto-stop starts a fresh recording for the same note.
-            inactivityResume: safe(async () => {
+            inactivityStop: safe(async () => {
+              const warning = inactivityWarning;
               await authorize(run);
-              assertCurrent(run);
-              const note = inactivityStoppedNote;
-              inactivityStop = null;
-              inactivityStoppedNote = undefined;
-              await draw();
-              assertCurrent(run);
-              if (note) await startRecordingNote(note);
-              else await startRecording(run);
+              if (!warning || inactivityWarning !== warning) return;
+              mark("stop.requested", {
+                reason: "user_stopped_from_inactivity_warning",
+                note: recordingNote,
+              });
+              await finish(run, recordingEpoch);
             }),
-            inactivityDismiss: safe(async () => {
-              inactivityStop = null;
-              inactivityStoppedNote = undefined;
-              await draw();
-            }),
+            inactivityResume: (id) => actOnInactivityStop("resume", id).catch(report),
+            inactivityDismiss: (id) => {
+              void actOnInactivityStop("dismiss", id).catch(report);
+            },
             openNotes: safe(async () => {
               await authorize(run);
               assertCurrent(run);
@@ -2001,11 +2064,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     startupCurrent = alwaysCurrent,
     replace = false,
     verifyForeground?: () => Promise<void>,
+    call?: string | null,
   ) =>
-    startCapture([owner, "note", id, meeting, startupCurrent, verifyForeground], {
+    startCapture([owner, "note", id, meeting, startupCurrent, verifyForeground, call], {
       replace,
       note: id,
-      pageCurrent: startupCurrent,
+      startupCurrent,
       async prepare(run, isCurrent, replacing) {
         if (!flow.startForNote) throw new Error("Calendar capture unavailable");
         if (replacing && recording) {
@@ -2014,7 +2078,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         }
       },
       async begin(run, isCurrent) {
-        await beginCapture(run, { meeting, note: id }, () =>
+        await beginCapture(run, { meeting, note: id, call }, () =>
           flow.startForNote!(
             id,
             run.identity,
@@ -2032,6 +2096,56 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     await authorize(run);
     if (recordingEpoch === version && captureNote === id) return { run, version };
   };
+  const inactivityOutcome = async (noteId: string) => {
+    const outcome = inactivityStop;
+    if (outcome?.noteId !== noteId || !current(outcome.owner)) return;
+    try {
+      await authorize(outcome.owner);
+    } catch (error) {
+      if (isConfirmedRevocation(error)) return;
+      throw error;
+    }
+    if (inactivityStop === outcome && current(outcome.owner)) return outcome.notice;
+  };
+  async function actOnInactivityStop(
+    action: "dismiss" | "resume",
+    id: string,
+    pageCurrent = alwaysCurrent,
+  ) {
+    const outcome = inactivityStop;
+    if (outcome?.notice.id !== id || !pageCurrent()) return;
+    const run = await authorize(outcome.owner);
+    if (inactivityStop !== outcome || !pageCurrent()) return;
+    if (action === "resume") {
+      if (resumingInactivityStop === outcome || captureOperationBusy()) return;
+      if (!recording) {
+        const detection = outcome.detection;
+        const key = detection && sourceKey(detection.event);
+        const call = key !== undefined && activeCalls.get(key) === detection ? key : null;
+        resumingInactivityStop = outcome;
+        try {
+          await startRecordingNote(
+            outcome.noteId,
+            undefined,
+            () =>
+              current(run) &&
+              inactivityStop === outcome &&
+              pageCurrent() &&
+              (call === null || activeCalls.get(call) === detection),
+            false,
+            undefined,
+            call,
+          );
+        } finally {
+          if (resumingInactivityStop === outcome) resumingInactivityStop = undefined;
+        }
+      }
+    }
+    if (inactivityStop === outcome) {
+      clearInactivityStop();
+      await draw();
+    }
+  }
   function legacyPreferences(value: MeetingPreferencesV2): MeetingPreferences {
     return parseMeetingPreferences({
       version: 1,
@@ -2059,16 +2173,24 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (
         next.scheduledNotifications !== next.autoDetect ||
         next.detectedNotifications !== next.autoDetect ||
-        next.silencedAppIds.length
+        next.silencedAppIds.length ||
+        next.autoStartDetectedMeetings
       )
         throw new Error("Notification settings storage unavailable");
       await store.save(legacyPreferences(next), validate);
     }
     await validate();
+    const autoStartChanged =
+      notificationPreferences.autoStartDetectedMeetings !== next.autoStartDetectedMeetings;
+    if (autoStartChanged) autoStartRevision++;
     notificationPreferences = migrateMeetingPreferences(next);
     preferences = legacyPreferences(next);
     preferenceRevision = NodeCrypto.randomUUID();
-    if (pendingNotice && !noticeAllowed(pendingNotice.event)) {
+    if (
+      pendingNotice &&
+      (!noticeAllowed(pendingNotice.event) ||
+        (autoStartChanged && pendingNotice.event.source !== "calendar"))
+    ) {
       pendingNotice = undefined;
       clearCallNoticeTimer();
       surfaces?.hideNotice();
@@ -2149,7 +2271,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (!current(run) || run.session !== session) throw new MeetingIdentityRevokedError();
       await startRecording(run, "fresh");
     },
-    startRecordingNote,
+    startRecordingNote: (
+      id: string,
+      meeting?: Record<string, unknown>,
+      startupCurrent?: () => boolean,
+      replace?: boolean,
+      verifyForeground?: () => Promise<void>,
+    ) => startRecordingNote(id, meeting, startupCurrent, replace, verifyForeground),
     finish: (reason: "user" | "quit" = "user") => {
       mark("stop.requested", { reason, note: recordingNote });
       return finish();
@@ -2160,6 +2288,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       return finish();
     },
     refreshLiveNote,
+    inactivityOutcome,
+    actOnInactivityOutcome(
+      action: "dismiss" | "resume",
+      noteId: string,
+      outcomeId: string,
+      pageCurrent: () => boolean,
+    ) {
+      if (inactivityStop?.noteId !== noteId) return Promise.resolve();
+      return actOnInactivityStop(action, outcomeId, pageCurrent);
+    },
     newNote: () => newNote(),
     revoke,
     updateCalendar,
@@ -2191,7 +2329,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         mark("shutdown", { recording, note: recordingNote });
         disposed = true;
         clearCallEnd();
-        clearInactivity();
+        clearInactivityState();
         try {
           await flow.dispose();
         } finally {

@@ -1,11 +1,107 @@
 import * as NodeEvents from "node:events";
+import type { createMeetingFlow } from "@agent-native/native/meetings";
 import type * as Electron from "electron";
 import { expect, it, vi } from "vite-plus/test";
-import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { bootDesktopMeetingCapture, createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { readMeetingPermissionStatuses } from "./MeetingPermissionStatus.ts";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
 const area = { x: 0, y: 0, width: 1200, height: 900 };
+
+it("warns at ten minutes and stops at fifteen through the desktop host without transcript progress", async () => {
+  vi.useFakeTimers();
+  const lines: string[] = [];
+  const helper = Object.assign(new NodeEvents.EventEmitter(), {
+    request: async () => ({ started: true }),
+    stop: async () => {},
+  });
+  const session = {
+    fetch: async () => Response.json({ userId: "owner", email: "qa@example.invalid" }),
+  };
+  let flow!: Parameters<typeof createMeetingFlow>[0];
+  const stop = vi.fn(async () => flow.onState("ready"));
+  const host = bootDesktopMeetingCapture({
+    electron: {
+      BrowserWindow: class {
+        webContents = { on() {}, setWindowOpenHandler() {} };
+        isDestroyed = () => false;
+        destroy() {}
+        hide() {}
+        showInactive() {}
+        setBounds() {}
+        setFocusable() {}
+        async loadURL() {}
+      },
+      Tray: class {
+        setTitle() {}
+        setToolTip() {}
+        setContextMenu() {}
+        destroy() {}
+      },
+      Menu: { buildFromTemplate: (entries) => entries },
+      screen: {
+        getDisplayNearestPoint: () => ({ workArea: area, bounds: area }),
+        getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      },
+    },
+    trayIcon: "",
+    executable: "",
+    stateDir: "",
+    origin: "https://example.invalid",
+    session: () => session,
+    selectedNoteId: () => null,
+    permissionGranted: async () => true,
+    calendarPolling: false,
+    createDetectionHelper: () => helper,
+    createFlow: (options) => {
+      flow = options;
+      return {
+        start: async () => {},
+        startNew: async () => {
+          options.onRecordingNote?.("note-a");
+          options.onRecordingSession?.({ documentId: "note-a", clientRecordingId: "recording-a" });
+          options.onState("recording");
+        },
+        stop,
+        discardRecording: async () => {},
+        cancel: async () => {},
+        dispose: async () => {},
+      };
+    },
+    openNote() {},
+    openNotes() {},
+    openSettings() {},
+    openQuickChat() {},
+    onError() {},
+    log: (line) => lines.push(line),
+  });
+  const warnings = () => lines.filter((line) => line.includes('"event":"quiet.warned"'));
+  try {
+    await host.enable();
+    await host.startRecording();
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+    expect(warnings()).toHaveLength(0);
+    flow.onAudioLevels?.({
+      documentId: "note-a",
+      clientRecordingId: "recording-a",
+      microphone: 0.05,
+      system: 0,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(warnings()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
+    expect(stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stop).toHaveBeenCalledOnce();
+  } finally {
+    await host.dispose();
+    vi.useRealTimers();
+  }
+});
+
 function fixture(
   setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"],
   backgroundProof = true,

@@ -10,6 +10,7 @@ export type NotificationPreferencesSnapshot = {
   version: 2;
   scheduledNotifications: boolean;
   detectedNotifications: boolean;
+  autoStartDetectedMeetings: boolean;
   silencedAppIds: readonly string[];
   revision: string;
 };
@@ -33,9 +34,11 @@ export class NotificationPreferencesAccessError extends Error {
   }
 }
 type Toggle = "scheduledNotifications" | "detectedNotifications";
+type BooleanField = Toggle | "autoStartDetectedMeetings";
 export type NotificationPreferencesUpdate = { expectedRevision: string } & (
   | { scheduledNotifications: boolean }
   | { detectedNotifications: boolean }
+  | { autoStartDetectedMeetings: boolean }
   | { silencedAppIds: string[] }
 );
 export type NotificationSettings = {
@@ -46,7 +49,7 @@ export type NotificationSettings = {
   ): Promise<NotificationPreferencesResult>;
 };
 type Patch = { expectedRevision: string } & (
-  | { field: Toggle; value: boolean }
+  | { field: BooleanField; value: boolean }
   | { field: "silencedAppIds"; value: string[] }
 );
 export type NotificationPreferencesBackend = {
@@ -78,7 +81,11 @@ function parsePatch(input: unknown): Patch {
   )
     throw new NotificationPreferencesAccessError("invalid_input");
   const field = fields[0];
-  if (field === "scheduledNotifications" || field === "detectedNotifications") {
+  if (
+    field === "scheduledNotifications" ||
+    field === "detectedNotifications" ||
+    field === "autoStartDetectedMeetings"
+  ) {
     if (typeof data[field] === "boolean")
       return { expectedRevision: data.expectedRevision, field, value: data[field] };
   } else if (field === "silencedAppIds") {
@@ -105,6 +112,7 @@ function snapshot(
     version: 2,
     scheduledNotifications: state.preferences.scheduledNotifications,
     detectedNotifications: state.preferences.detectedNotifications,
+    autoStartDetectedMeetings: state.preferences.autoStartDetectedMeetings,
     silencedAppIds: [...state.preferences.silencedAppIds],
     revision: state.revision,
   };
@@ -156,7 +164,7 @@ export function createNotificationPreferencesAdapter(backend: NotificationPrefer
             return { status: "ok", snapshot: snapshot(before) };
           }
           if (
-            patch.field !== "silencedAppIds" &&
+            (patch.field === "scheduledNotifications" || patch.field === "detectedNotifications") &&
             previous === true &&
             patch.value === false &&
             backend.authentication?.required()

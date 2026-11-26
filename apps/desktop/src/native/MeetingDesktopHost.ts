@@ -2,6 +2,7 @@
 import type * as Electron from "electron";
 import {
   bootMeetingAuxiliary,
+  bootMeetingDesktopElectron,
   bootMeetingImagePreview,
   bootMeetingPermissionSpotlight,
   type PermissionKind,
@@ -11,6 +12,15 @@ import {
   type NotificationSettings,
 } from "@agent-native/native/meeting-desktop-electron";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
+
+export function bootDesktopMeetingCapture(
+  options: Omit<Parameters<typeof bootMeetingDesktopElectron>[0], "inactivityTimeouts">,
+) {
+  return bootMeetingDesktopElectron({
+    ...options,
+    inactivityTimeouts: () => ({ warningMs: 10 * 60_000, autoStopMs: 15 * 60_000 }),
+  });
+}
 
 type Rect = Electron.Rectangle;
 type Owner = {

@@ -5,13 +5,15 @@ import {
   NotificationPreferencesAccessError,
   type NotificationPreferencesBackend,
 } from "./notification-preferences.ts";
+import type { MeetingPreferencesV2 } from "./preferences.ts";
 
 function fixture() {
-  let state = {
-    version: 2 as const,
+  let state: MeetingPreferencesV2 = {
+    version: 2,
     autoDetect: true,
     scheduledNotifications: true,
     detectedNotifications: true,
+    autoStartDetectedMeetings: false,
     silencedAppIds: [] as string[],
     notificationLeadSeconds: 300,
     systemAudio: false,
@@ -101,6 +103,7 @@ NodeTest.test(
         version: 2,
         scheduledNotifications: false,
         detectedNotifications: true,
+        autoStartDetectedMeetings: false,
         silencedAppIds: [],
         revision: "revision-1",
       },
@@ -236,5 +239,29 @@ NodeTest.test(
       "revoked",
     );
     NodeAssert.equal(f.writes(), 0);
+  },
+);
+
+NodeTest.test(
+  "detected auto-start is off by default and can be independently enabled and disabled",
+  async () => {
+    const f = fixture();
+    f.requireAuthentication();
+    const read = await f.adapter.readNotificationPreferences();
+    NodeAssert.equal(read.status, "ok");
+    if (read.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(read.snapshot.autoStartDetectedMeetings, false);
+
+    for (const enabled of [true, false]) {
+      const result = await f.adapter.updateNotificationPreferences(
+        { expectedRevision: f.revision(), autoStartDetectedMeetings: enabled },
+        () => true,
+      );
+      NodeAssert.equal(result.status, "ok");
+      if (result.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(result.snapshot.autoStartDetectedMeetings, enabled);
+      NodeAssert.equal(result.snapshot.detectedNotifications, true);
+    }
+    NodeAssert.equal(f.authentications(), 0);
   },
 );

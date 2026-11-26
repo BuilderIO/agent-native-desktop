@@ -755,6 +755,7 @@ NodeTest.test("changes the detected switch without changing scheduled notificati
     version: 2,
     scheduledNotifications: true,
     detectedNotifications: true,
+    autoStartDetectedMeetings: false,
     silencedAppIds: ["us.zoom.xos"],
     revision: "first",
   };
@@ -798,6 +799,20 @@ NodeTest.test("changes the detected switch without changing scheduled notificati
       { expectedRevision: "write-3", silencedAppIds: [] },
     ]);
     NodeAssert.doesNotMatch(markup(window), /aria-label="Remove Zoom"/);
+    NodeAssert.match(
+      markup(window),
+      /aria-label="Auto-start detected meetings" aria-checked="false"/,
+    );
+    window.navigate(href(window, "/auto-start"));
+    await flush();
+    NodeAssert.deepEqual(writes.at(-1), {
+      expectedRevision: "write-4",
+      autoStartDetectedMeetings: true,
+    });
+    NodeAssert.match(
+      markup(window),
+      /aria-label="Auto-start detected meetings" aria-checked="true"/,
+    );
   } finally {
     f.auxiliary.dispose();
   }
@@ -812,6 +827,7 @@ NodeTest.test("the scheduled switch describes the selected reminder timing", asy
       version: 2,
       scheduledNotifications: true,
       detectedNotifications: true,
+      autoStartDetectedMeetings: false,
       silencedAppIds: [],
       revision: "current",
     });

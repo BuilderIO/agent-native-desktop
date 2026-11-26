@@ -9,8 +9,16 @@ import type {
   MeetingPageRecordingRequest,
 } from "./native/MeetingPageRecording.ts";
 
-const request = (command: MeetingPageRecordingRequest["command"], noteId: string) =>
-  ipcRenderer.invoke(MEETING_PAGE_RECORDING_CHANNEL, { command, noteId });
+const request = (
+  command: MeetingPageRecordingRequest["command"],
+  noteId: string,
+  outcomeId?: string,
+) =>
+  ipcRenderer.invoke(MEETING_PAGE_RECORDING_CHANNEL, {
+    command,
+    noteId,
+    ...(outcomeId === undefined ? {} : { outcomeId }),
+  });
 
 contextBridge.exposeInMainWorld("agentNativeMeetingRecording", {
   start: (noteId: string, options?: { replace?: boolean }) =>
@@ -23,6 +31,10 @@ contextBridge.exposeInMainWorld("agentNativeMeetingRecording", {
   },
   stop: (noteId: string) => request("stop", noteId),
   status: (noteId: string) => request("status", noteId),
+  dismissInactivity: (noteId: string, outcomeId: string) =>
+    request("inactivity-dismiss", noteId, outcomeId),
+  resumeInactivity: (noteId: string, outcomeId: string) =>
+    request("inactivity-resume", noteId, outcomeId),
   onNewNoteBlocked(listener: (message: MeetingNewNoteBlocked) => void) {
     const receive = (_event: Electron.IpcRendererEvent, message: MeetingNewNoteBlocked) =>
       listener(message);

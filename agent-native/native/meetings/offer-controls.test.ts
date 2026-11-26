@@ -54,3 +54,18 @@ for (const [title, actionLabel, expectedLabel] of [
     NodeAssert.doesNotMatch(html, /<button[^>]*aria-label=/);
   });
 }
+
+NodeTest.test("an opted-in offer keeps the launch label and exposes a Cancel control", () => {
+  const html = renderMeetingSurface({
+    ...base,
+    title: "QA Zoom call",
+    offerAutoStart: true,
+    links: [
+      ["start", "Launch Zoom and take notes"],
+      ["dismiss", "Cancel"],
+    ],
+  });
+  NodeAssert.match(html, />Auto-starting\.\.\.</);
+  NodeAssert.match(html, />Launch Zoom and take notes<\/button>/);
+  NodeAssert.match(html, />Cancel<\/button>/);
+});

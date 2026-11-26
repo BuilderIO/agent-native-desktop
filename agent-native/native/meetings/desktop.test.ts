@@ -156,6 +156,7 @@ function fixture(
     noticeJoinApps: (string | undefined)[] = [],
     noticeJoinUrls: (string | undefined)[] = [],
     noticeDetectedApps: (string | undefined)[] = [],
+    autoStartOffers: (boolean | undefined)[] = [],
     startedTitles: string[] = [],
     startedNotes: string[] = [];
   let fetchHook:
@@ -178,7 +179,7 @@ function fixture(
     | Parameters<Parameters<typeof createMeetingDesktop>[0]["createSurfaces"]>[0]["actions"]
     | undefined;
   let flowOptions: Parameters<typeof createMeetingFlow>[0] | undefined;
-  let flowState: ((state: "ready" | "recording") => void) | undefined;
+  let flowState: Parameters<typeof createMeetingFlow>[0]["onState"] | undefined;
   let captureSources: (() => { systemAudio: boolean }) | undefined;
   let cancelHook: (() => Promise<void>) | undefined;
   let startHook: ((startupCurrent?: () => boolean) => Promise<void>) | undefined;
@@ -211,18 +212,25 @@ function fixture(
       if (input.createFlow) return input.createFlow(options);
       return {
         start: async () => {},
-        startForNote: async (id, _expectedIdentity, startupCurrent = () => true) => {
+        startForNote: async (
+          id,
+          _expectedIdentity,
+          startupCurrent = () => true,
+          _requireOwner,
+          verifyForeground,
+        ) => {
           calls.push("start-note");
           startedNotes.push(id);
           await startHook?.(startupCurrent);
           if (!startupCurrent()) throw new Error("Meeting session changed");
+          await verifyForeground?.();
           options.onRecordingNote?.(id);
           if (testRecordingId)
             options.onRecordingSession?.({ documentId: id, clientRecordingId: testRecordingId() });
           options.onState("recording");
         },
         startNew: async (title, _expectedIdentity, startupCurrent = () => true) => {
-          startedTitles.push(title);
+          startedTitles.push(title ?? "");
           calls.push("start");
           await startHook?.(startupCurrent);
           if (!startupCurrent()) throw new Error("Meeting session changed");
@@ -265,8 +273,18 @@ function fixture(
           viewHook?.();
         },
         showAskToRecord: async (offer) => {
-          const { title, phase, body, calendar, callTitle, joinApp, joinUrl, detectedApp, notice } =
-            offer;
+          const {
+            title,
+            phase,
+            body,
+            calendar,
+            callTitle,
+            joinApp,
+            joinUrl,
+            detectedApp,
+            notice,
+            autoStart,
+          } = offer;
           await noticeHook?.();
           notices.push(title);
           noticePhases.push(phase);
@@ -277,6 +295,7 @@ function fixture(
           noticeJoinUrls.push(joinUrl);
           noticeDetectedApps.push(detectedApp);
           noticeIdentities.push(notice);
+          autoStartOffers.push(autoStart);
           visibleOffer = offer;
         },
         showEndPrompt: async () => {
@@ -322,6 +341,7 @@ function fixture(
     desktop,
     callDetectedFor: (joinUrl: string) => callDetectedFor?.(joinUrl),
     emitTranscript: (event: MeetingTranscriptEvent) => flowOptions?.onTranscript?.(event),
+    emitSilence: (id: string) => flowOptions?.onSilence?.(id),
     emitAudioLevels: (levels: MeetingAudioLevels) => audioLevels?.(levels),
     emitAudioLevelsCleared: (session: { documentId: string; clientRecordingId: string }) =>
       audioLevelsCleared?.(session),
@@ -346,6 +366,7 @@ function fixture(
     },
     notices,
     noticeIdentities,
+    autoStartOffers,
     noticePhases,
     noticeBodies,
     noticeCalendars,
@@ -975,6 +996,25 @@ NodeTest.test("navigation after a completed note-page start does not stop record
   NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
   await f.desktop.dispose();
 });
+NodeTest.test(
+  "desktop calendar note startup forwards the foreground recheck to capture",
+  async () => {
+    const f = fixture();
+    try {
+      await f.desktop.enable();
+      await NodeAssert.rejects(
+        f.desktop.startRecordingNote("qa-note", undefined, undefined, false, async () => {
+          throw new Error("Meeting note is not visible");
+        }),
+        /Meeting note is not visible/,
+      );
+      NodeAssert.deepEqual(f.startedNotes, ["qa-note"]);
+      NodeAssert.equal(f.views.at(-1)?.recording, false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
 NodeTest.test(
   "replaces capture only on explicit owned-note intent after the old recording finishes",
   async () => {
@@ -3096,6 +3136,7 @@ NodeTest.test(
             version: 2,
             scheduledNotifications: true,
             detectedNotifications: true,
+            autoStartDetectedMeetings: false,
             silencedAppIds: [],
           };
         },
@@ -3158,6 +3199,402 @@ NodeTest.test(
 );
 
 NodeTest.test(
+  "rearms inactivity from transcript progress and lets Keep reset both deadlines",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture({ testRecordingId: () => "recording-one" });
+    const preview = {
+      kind: "interim" as const,
+      documentId: "qa-recording",
+      clientRecordingId: "recording-one",
+      track: "microphone" as const,
+      seq: 0,
+      startMs: 0,
+      text: "Hello there",
+    };
+    let title = "Daily sync";
+    let saved = false;
+    f.setFetchHook((url) => {
+      if (url.includes("get-meeting-note"))
+        return Response.json({ note: { id: "qa-recording", title } });
+      if (url.includes("list-transcript-segments"))
+        return Response.json({
+          segments: saved
+            ? [
+                {
+                  ...preview,
+                  chunkSeq: 0,
+                  source: "microphone",
+                  speaker: null,
+                  content: "Hello there.",
+                },
+              ]
+            : [],
+          hasMore: false,
+        });
+      if (url.includes("get-recording-transcript-timing"))
+        return new Response(null, { status: 403 });
+      return undefined;
+    });
+    try {
+      f.setInactivityTimeouts({ warningMs: 60_000, autoStopMs: 120_000 });
+      await f.desktop.enable();
+      await f.desktop.startRecording();
+      await f.desktop.refreshLiveNote();
+      t.mock.timers.tick(45_000);
+      f.emitTranscript(preview);
+      t.mock.timers.tick(45_000);
+      const levels = {
+        documentId: preview.documentId,
+        clientRecordingId: preview.clientRecordingId,
+        microphone: 0.05,
+        system: 0,
+        systemEnabled: true,
+        microphoneMuted: null,
+        systemMuted: null,
+      };
+      f.emitAudioLevels(levels);
+      NodeAssert.deepEqual(f.surfaceLevels.at(-1), levels);
+      f.emitTranscript({ ...preview, clientRecordingId: "old-recording", text: "Stale" });
+      f.emitTranscript({
+        ...preview,
+        kind: "local",
+        revision: 1,
+        committed: "Hello ",
+        tentative: "there.",
+      });
+      f.emitTranscript({
+        ...preview,
+        kind: "final",
+        segments: [{ startMs: 0, text: "Hello there." }],
+      });
+      title = "Renamed";
+      saved = true;
+      await f.desktop.refreshLiveNote();
+      NodeAssert.equal(f.views.at(-1)?.liveNote?.title, "Renamed");
+      NodeAssert.deepEqual(f.views.at(-1)?.liveNote?.segments, [
+        {
+          speaker: "You",
+          content: "Hello there.",
+          source: "microphone",
+          startMs: 0,
+          clientRecordingId: preview.clientRecordingId,
+          chunkSeq: 0,
+        },
+      ]);
+      t.mock.timers.tick(14_999);
+      NodeAssert.equal(f.views.at(-1)?.inactivityWarning, undefined);
+      t.mock.timers.tick(1);
+      NodeAssert.deepEqual(f.views.at(-1)?.inactivityWarning, { autoStopAt: 1_165_000 });
+
+      f.actions().inactivityKeep?.();
+      await tick();
+      NodeAssert.equal(f.views.at(-1)?.inactivityWarning, undefined);
+      t.mock.timers.tick(59_999);
+      NodeAssert.equal(f.views.at(-1)?.inactivityWarning, undefined);
+      t.mock.timers.tick(1);
+      NodeAssert.deepEqual(f.views.at(-1)?.inactivityWarning, { autoStopAt: 1_225_000 });
+      NodeAssert.equal(f.calls.includes("stop"), false);
+      f.actions().inactivityStop?.();
+      await tick();
+      NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+      NodeAssert.equal(f.views.at(-1)?.inactivityStop, undefined);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test("a final transcript during Stop cannot arm an inactivity warning", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const f = fixture({ testRecordingId: () => "recording-one" });
+  const upload = barrier<void>();
+  f.setStopHook(async () => {
+    f.flow().onState("stopping");
+    f.emitTranscript({
+      kind: "final",
+      documentId: "qa-recording",
+      clientRecordingId: "recording-one",
+      track: "microphone",
+      seq: 0,
+      segments: [{ startMs: 0, text: "Last words" }],
+    });
+    await upload.wait();
+  });
+  let stopping: Promise<void> | undefined;
+  try {
+    f.setInactivityTimeouts({ warningMs: 60_000, autoStopMs: 120_000 });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    stopping = f.desktop.finish();
+    await upload.entered;
+    NodeAssert.equal(f.views.at(-1)?.stopping, true);
+    NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "Last words");
+    t.mock.timers.tick(120_000);
+    NodeAssert.equal(
+      f.views.some((view) => view.inactivityWarning),
+      false,
+    );
+    NodeAssert.deepEqual(f.calls, ["start", "stop"]);
+  } finally {
+    upload.resolve();
+    await stopping;
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "a stopped note cannot expose its inactivity outcome after an account switch",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture();
+    try {
+      f.setInactivityTimeouts({ autoStopMs: 60_000 });
+      await f.desktop.enable();
+      await f.desktop.startRecordingNote("qa-recording");
+      t.mock.timers.tick(60_000);
+      await tick();
+      NodeAssert.ok(await f.desktop.inactivityOutcome("qa-recording"));
+      NodeAssert.equal(await f.desktop.ownsCapture("qa-recording"), false);
+      f.switchAccount();
+      NodeAssert.equal(await f.desktop.inactivityOutcome("qa-recording"), undefined);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test("resuming a stopped note only follows the original active call", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const call = { source: "native", platform: "zoom" };
+  const nextCall = { source: "native", platform: "teams" };
+  for (const signal of ["active", "ended", "abstained"]) {
+    const f = fixture();
+    try {
+      f.setInactivityTimeouts({ autoStopMs: 60_000 });
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      await f.desktop.startRecording();
+      t.mock.timers.tick(60_000);
+      await tick();
+      const outcome = await f.desktop.inactivityOutcome("qa-recording");
+      NodeAssert.ok(outcome);
+      if (signal !== "active") {
+        f.helper.emit(`meetings.detect.${signal}`, call);
+        await tick();
+      }
+      if (signal === "ended") {
+        f.helper.emit("meetings.detect.detected", call);
+        await tick();
+      }
+      await f.desktop.actOnInactivityOutcome("resume", "qa-recording", outcome.id, () => true);
+      NodeAssert.equal(f.views.at(-1)?.recording, true);
+      if (signal === "abstained") {
+        f.helper.emit("meetings.detect.detected", call);
+        await tick();
+      }
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      t.mock.timers.tick(1_999);
+      await tick();
+      NodeAssert.deepEqual(f.calls, ["start", "stop", "start-note"], signal);
+      t.mock.timers.tick(1);
+      await tick();
+      if (signal === "active") {
+        NodeAssert.deepEqual(f.calls, ["start", "stop", "start-note", "stop"]);
+        continue;
+      }
+      NodeAssert.deepEqual(f.calls, ["start", "stop", "start-note"], signal);
+      f.helper.emit("meetings.detect.detected", nextCall);
+      await tick();
+      f.helper.emit("meetings.detect.ended", nextCall);
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS);
+      await tick();
+      NodeAssert.deepEqual(f.calls, ["start", "stop", "start-note"], signal);
+    } finally {
+      await f.desktop.dispose();
+    }
+  }
+});
+
+NodeTest.test(
+  "a stopped note keeps its outcome while the next reminder and call offer appear",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: scheduledFixtureNow - 60_000 });
+    const f = fixture();
+    try {
+      f.setInactivityTimeouts({ autoStopMs: 60_000 });
+      await f.desktop.enable();
+      await f.desktop.startRecording();
+      t.mock.timers.tick(60_000);
+      await tick();
+      const outcome = await f.desktop.inactivityOutcome("qa-recording");
+      NodeAssert.ok(outcome);
+      const event = scheduledOffer("Next meeting");
+      await f.desktop.updateCalendar([event]);
+      remind(f, event);
+      await tick();
+      NodeAssert.deepEqual(f.noticeCalendars, [true]);
+      f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+      await tick();
+      NodeAssert.deepEqual(f.noticeCalendars, [true, false]);
+      NodeAssert.deepEqual(await f.desktop.inactivityOutcome("qa-recording"), outcome);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "publishes the idle-stop notice after finish and resumes its document exactly once",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture();
+    const finishing = barrier<void>();
+    try {
+      f.setInactivityTimeouts({ autoStopMs: 120_000 });
+      f.setStopHook(finishing.wait);
+      await f.desktop.enable();
+      await f.desktop.startRecordingNote("qa-recording");
+      t.mock.timers.tick(120_000);
+      await tick();
+      NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+      NodeAssert.equal(f.views.at(-1)?.inactivityStop, undefined);
+      finishing.resolve();
+      await tick();
+      const outcome = await f.desktop.inactivityOutcome("qa-recording");
+      NodeAssert.ok(outcome);
+      NodeAssert.equal(f.views.at(-1)?.recording, false);
+      NodeAssert.deepEqual(f.views.at(-1)?.inactivityStop, outcome);
+      NodeAssert.equal(outcome.minutes, 2);
+
+      f.setPermissionHook(async () => false);
+      await NodeAssert.rejects(
+        f.desktop.actOnInactivityOutcome("resume", "qa-recording", outcome.id, () => true),
+        /permission required/,
+      );
+      NodeAssert.deepEqual(await f.desktop.inactivityOutcome("qa-recording"), outcome);
+      f.setPermissionHook(async () => true);
+      const resume = f.desktop.actOnInactivityOutcome(
+        "resume",
+        "qa-recording",
+        outcome.id,
+        () => true,
+      );
+      f.actions().inactivityResume?.(outcome.id);
+      await resume;
+      NodeAssert.deepEqual(
+        f.calls.filter((call) => call.startsWith("start")),
+        ["start-note", "start-note"],
+      );
+      NodeAssert.equal(await f.desktop.inactivityOutcome("qa-recording"), undefined);
+      NodeAssert.equal(f.views.at(-1)?.recording, true);
+    } finally {
+      finishing.resolve();
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test("call end cancels a same-note resume waiting for permission", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const f = fixture();
+  const call = { source: "native", platform: "zoom" };
+  const permission = barrier<boolean>();
+  try {
+    f.setInactivityTimeouts({ autoStopMs: 60_000 });
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", call);
+    await tick();
+    await f.desktop.startRecording();
+    t.mock.timers.tick(60_000);
+    await tick();
+    const outcome = await f.desktop.inactivityOutcome("qa-recording");
+    NodeAssert.ok(outcome);
+
+    f.setPermissionHook(permission.wait);
+    const cancelled = NodeAssert.rejects(
+      f.desktop.actOnInactivityOutcome("resume", "qa-recording", outcome.id, () => true),
+      /session changed/,
+    );
+    await permission.entered;
+    f.helper.emit("meetings.detect.ended", call);
+    await tick();
+    permission.resolve(true);
+    await cancelled;
+    NodeAssert.deepEqual(f.calls, ["start", "stop"]);
+    NodeAssert.deepEqual(await f.desktop.inactivityOutcome("qa-recording"), outcome);
+  } finally {
+    permission.resolve(true);
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "idle-stop notice dismiss and expiry are scoped to the stopped recording",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture();
+    try {
+      f.setInactivityTimeouts({ autoStopMs: 60_000 });
+      await f.desktop.enable();
+      await f.desktop.startRecording();
+      t.mock.timers.tick(60_000);
+      await tick();
+      const first = await f.desktop.inactivityOutcome("qa-recording");
+      NodeAssert.ok(first);
+      f.actions().inactivityDismiss?.(first.id);
+      await tick();
+      NodeAssert.equal(f.views.at(-1)?.inactivityStop, undefined);
+
+      await f.desktop.startRecording();
+      t.mock.timers.tick(60_000);
+      await tick();
+      const second = await f.desktop.inactivityOutcome("qa-recording");
+      NodeAssert.ok(second);
+      f.actions().inactivityResume?.(first.id);
+      f.actions().inactivityDismiss?.(first.id);
+      await tick();
+      t.mock.timers.tick(30 * 60_000 - 1);
+      NodeAssert.equal(f.views.at(-1)?.inactivityStop?.id, second.id);
+      t.mock.timers.tick(1);
+      NodeAssert.equal(f.views.at(-1)?.inactivityStop, undefined);
+      NodeAssert.deepEqual(
+        f.calls.filter((call) => call.startsWith("start")),
+        ["start", "start"],
+      );
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "transcript inactivity takes precedence over the raw silence safeguard when configured",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    for (const enabled of [true, false]) {
+      const f = fixture({ testRecordingId: () => "recording-one" });
+      try {
+        if (enabled) f.setInactivityTimeouts({ warningMs: 360_000 });
+        await f.desktop.enable();
+        await f.desktop.startRecording();
+        t.mock.timers.tick(300_000);
+        f.emitSilence("recording-one");
+        await tick();
+        NodeAssert.equal(f.calls.includes("stop"), !enabled);
+        t.mock.timers.tick(60_000);
+        NodeAssert.equal(!!f.views.at(-1)?.inactivityWarning, enabled);
+      } finally {
+        await f.desktop.dispose();
+      }
+    }
+  },
+);
+
+NodeTest.test(
   "a quiet call warns, then stops itself, when the timeouts are configured",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
@@ -3187,10 +3624,13 @@ NodeTest.test(
     NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1, "it stopped on its own");
     NodeAssert.deepEqual(
       f.views.at(-1)?.inactivityStop,
-      { minutes: 2 },
+      await f.desktop.inactivityOutcome("qa-recording"),
       "and the toast says how long",
     );
-    await f.actions().inactivityResume?.();
+    const outcome = await f.desktop.inactivityOutcome("qa-recording");
+    NodeAssert.ok(outcome);
+    NodeAssert.equal(outcome.minutes, 2);
+    await f.actions().inactivityResume?.(outcome.id);
     NodeAssert.deepEqual(
       f.calls.filter((call) => call.startsWith("start")),
       ["start", "start-note"],
@@ -4142,9 +4582,11 @@ NodeTest.test(
 );
 
 NodeTest.test("a finish-only deletion clears the journal and exits recovery", async (t) => {
-  for (const retry of [false, true]) {
-    await t.test(retry ? "retry finishing" : "first finish", async (subtest) => {
+  for (const mode of ["first finish", "retry finishing", "inactivity stop"] as const) {
+    await t.test(mode, async (subtest) => {
       const f = await captureFixture(subtest);
+      const retry = mode === "retry finishing";
+      if (mode === "inactivity stop") f.setInactivityTimeouts({ autoStopMs: 60_000 });
       let finishes = 0;
       let uploads = 0;
       const uploaded = Promise.withResolvers<void>();
@@ -4188,13 +4630,17 @@ NodeTest.test("a finish-only deletion clears the journal and exits recovery", as
         NodeAssert.equal(f.views.at(-1)?.pendingFinish, true);
         await NodeFSP.stat(directory);
       }
-      await f.desktop.finish();
+      if (mode === "inactivity stop") subtest.mock.timers.tick(60_000);
+      else await f.desktop.finish();
       await f.readyAfterDeletion;
+      await tick();
       NodeAssert.equal(finishes, retry ? 2 : 1);
       NodeAssert.equal(f.capturing(), false);
       NodeAssert.equal(f.helperCalls.filter((call) => call === "capture.audio.stop").length, 1);
       NodeAssert.equal(f.views.at(-1)?.pendingFinish, false);
       NodeAssert.equal(f.views.at(-1)?.liveNote, undefined);
+      NodeAssert.equal(f.views.at(-1)?.inactivityStop, undefined);
+      NodeAssert.equal(await f.desktop.inactivityOutcome("trash-me"), undefined);
       await NodeAssert.rejects(NodeFSP.stat(directory), { code: "ENOENT" });
     });
   }
@@ -4728,3 +5174,92 @@ NodeTest.test("manual tray start cannot reuse an expired offer's calendar note",
     await f.desktop.dispose();
   }
 });
+
+NodeTest.test(
+  "automatic acceptance requires an opted-in current call and granted capture policy",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    let policyGranted = true;
+    const f = fixture({ canAutoStartCapture: () => policyGranted });
+    const call = { source: "native", platform: "zoom" };
+    const startup = barrier<void>();
+    const setOptIn = async (value: boolean) => {
+      const read = await f.desktop.readNotificationPreferences();
+      if (read.status !== "ok") throw new Error("Missing notification settings");
+      NodeAssert.equal(
+        (
+          await f.desktop.updateNotificationPreferences(
+            { expectedRevision: read.snapshot.revision, autoStartDetectedMeetings: value },
+            () => true,
+          )
+        ).status,
+        "ok",
+      );
+    };
+    try {
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      NodeAssert.equal(f.autoStartOffers.at(-1), false);
+      f.actions().startRecording(f.presentedOffer(), true);
+      await tick();
+      NodeAssert.equal(f.calls.includes("start"), false);
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+
+      await setOptIn(true);
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      NodeAssert.equal(f.autoStartOffers.at(-1), true);
+      const eligible = f.presentedOffer();
+      NodeAssert.ok(eligible);
+      policyGranted = false;
+      f.actions().startRecording(eligible, true);
+      await tick();
+      NodeAssert.equal(f.calls.includes("start"), false);
+
+      policyGranted = true;
+      await setOptIn(false);
+      f.actions().startRecording(eligible, true);
+      await tick();
+      NodeAssert.equal(f.calls.includes("start"), false);
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      await setOptIn(true);
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+
+      f.setPermissionHook(async () => {
+        throw new Error("Automatic capture must not prompt");
+      });
+      f.setStartHook(startup.wait);
+      const cancelled = f.actions().startRecording(f.presentedOffer(), true);
+      await startup.entered;
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      startup.resolve();
+      await cancelled;
+      NodeAssert.equal(f.desktop.recordingState().recording, false);
+
+      f.setStartHook(undefined);
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      await f.actions().startRecording(f.presentedOffer(), true);
+      NodeAssert.equal(f.desktop.recordingState().recording, true);
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      t.mock.timers.tick(1999);
+      NodeAssert.equal(f.desktop.recordingState().recording, true);
+      t.mock.timers.tick(1);
+      await tick();
+      NodeAssert.equal(f.desktop.recordingState().recording, false);
+    } finally {
+      startup.resolve();
+      await f.desktop.dispose();
+    }
+  },
+);
