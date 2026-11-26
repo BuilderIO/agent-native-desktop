@@ -134,6 +134,10 @@ export class MeetingWidgetTranscript {
       (a, b) =>
         (a.startMs ?? -1) - (b.startMs ?? -1) || (a.source ?? "").localeCompare(b.source ?? ""),
     );
-    return { ...saved, phase: "ready", segments: [...earlier, ...current].slice(-tailSize) };
+    return {
+      ...saved,
+      phase: saved.phase === "loading" ? "ready" : saved.phase,
+      segments: [...earlier, ...current].slice(-tailSize),
+    };
   }
 }

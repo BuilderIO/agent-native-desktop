@@ -264,7 +264,7 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   f.menu().find((x) => x.label === "Planning")!.click!();
   f.menu().find((x) => x.label === "Stop transcription")!.click!();
   await f.surfaces.update({ upcoming: [], recording: false });
-  await f.surfaces.showAskToRecord("<unsafe>");
+  await f.surfaces.showAskToRecord({ title: "<unsafe>" });
   const notice = f.windows[1]!;
   NodeAssert.match(decodeURIComponent(notice.loads[0]!), /&lt;unsafe&gt;/);
   notice.navigate(notice.action("start"));
@@ -391,7 +391,11 @@ NodeTest.test("hide and dispose prevent in-flight loads from showing", async () 
 // left non-focusable when the notice was made focusable.
 NodeTest.test("the compact call offer is focusable and takes the first click", async () => {
   const f = fixture(false, undefined, () => ({ x: -10000, y: -10000 }), undefined, true);
-  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  await f.surfaces.showAskToRecord({
+    title: "QA test call",
+    body: "Call app",
+    calendar: false,
+  });
   NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
   NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
   NodeAssert.equal(
@@ -408,7 +412,11 @@ NodeTest.test("the focusable notice still never takes focus when it appears", as
   // Making the panel focusable must not turn the card into a focus grabber: it is shown with
   // showInactive() and never focused, so the call app keeps the keyboard while it appears.
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA test no focus steal", "started", undefined, "Zoom", false);
+  await f.surfaces.showAskToRecord({
+    title: "QA test no focus steal",
+    body: "Zoom",
+    calendar: false,
+  });
   NodeAssert.equal(f.optionsSeen[0]!.show, false);
   NodeAssert.equal(f.windows[0]!.shown, 1);
   NodeAssert.equal(f.windows[0]!.focused, 0);
@@ -419,7 +427,11 @@ NodeTest.test("the notice window can become key so its buttons take the first cl
   // A non-focusable macOS panel never receives a mouseDown, which is why "hover works, clicks pass
   // through" reproduced on 0.2.341. The card must be a focusable non-activating panel instead.
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA test clickable", "started", undefined, "Zoom", false);
+  await f.surfaces.showAskToRecord({
+    title: "QA test clickable",
+    body: "Zoom",
+    calendar: false,
+  });
   NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
   NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
   NodeAssert.equal(f.windows[0]!.focusable.at(-1), true);
@@ -663,7 +675,7 @@ NodeTest.test(
   "replaced and hidden notices cannot dispatch a previous render's action",
   async () => {
     const f = fixture();
-    await f.surfaces.showAskToRecord("QA test call");
+    await f.surfaces.showAskToRecord({ title: "QA test call" });
     const notice = f.windows[0]!;
     const old = /href="([^"]+)"/.exec(decodeURIComponent(notice.loads.at(-1)!))![1]!;
     await f.surfaces.showReminder("QA test reminder");
@@ -729,24 +741,24 @@ NodeTest.skip(
         };
       },
     });
-    await f.surfaces.showAskToRecord("QA test first");
+    await f.surfaces.showAskToRecord({ title: "QA test first" });
     NodeAssert.equal(notices.length, 1);
     NodeAssert.equal(notices[0]!.title, "QA test first");
     notices[0]!.start();
     notices[0]!.start();
     NodeAssert.deepEqual(f.calls, ["start"]);
     NodeAssert.equal(notices[0]!.closed, 1);
-    await f.surfaces.showAskToRecord("QA test second");
+    await f.surfaces.showAskToRecord({ title: "QA test second" });
     const stale = notices[1]!;
     await f.surfaces.showReminder("QA test reminder");
     stale.start();
     NodeAssert.deepEqual(f.calls, ["start"]);
     NodeAssert.equal(stale.closed, 1);
-    await f.surfaces.showAskToRecord("QA test third");
+    await f.surfaces.showAskToRecord({ title: "QA test third" });
     f.surfaces.hideNotice();
     notices[2]!.start();
     NodeAssert.deepEqual(f.calls, ["start"]);
-    await f.surfaces.showAskToRecord("QA test fourth");
+    await f.surfaces.showAskToRecord({ title: "QA test fourth" });
     f.revokeOwner();
     notices[3]!.start();
     NodeAssert.deepEqual(f.calls, ["start"]);
@@ -783,7 +795,7 @@ NodeTest.test("live transcript refresh preserves the meeting-end decision", asyn
 
 NodeTest.test("notice primary shares the source action button size", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA test primary");
+  await f.surfaces.showAskToRecord({ title: "QA test primary" });
   const html = decodeURIComponent(f.windows[0]!.loads[0]!);
   const start = html.indexOf('class="primary"');
   NodeAssert.ok(start >= 0, "notice primary is present");
@@ -798,7 +810,7 @@ NodeTest.test("notice primary shares the source action button size", async () =>
 
 NodeTest.test("notice dismiss button uses the source cross size and shadow", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA test dismiss");
+  await f.surfaces.showAskToRecord({ title: "QA test dismiss" });
   const html = decodeURIComponent(f.windows[0]!.loads[0]!);
   const start = html.indexOf('class="dismiss"');
   NodeAssert.ok(start >= 0, "notice dismiss is present");
@@ -810,7 +822,7 @@ NodeTest.test("notice dismiss button uses the source cross size and shadow", asy
 
 NodeTest.test("notice anchors below menu bar and recording pill stays at right edge", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA test geometry");
+  await f.surfaces.showAskToRecord({ title: "QA test geometry" });
   NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 592, y: 4, width: 404, height: 90 });
   await f.surfaces.update({ upcoming: [], recording: true });
   NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 958, y: 604, width: 42, height: 70 });
@@ -824,7 +836,7 @@ NodeTest.test(
     t.mock.timers.enable({ apis: ["setInterval"] });
     let point = { x: 700, y: 250 };
     const f = fixture(false, undefined, () => point);
-    await f.surfaces.showAskToRecord("QA test hit region");
+    await f.surfaces.showAskToRecord({ title: "QA test hit region" });
     const w = f.windows[0]!;
     NodeAssert.deepEqual(w.mouseIgnored, [true]);
     point = { x: 700, y: 40 };
@@ -847,7 +859,11 @@ NodeTest.test(
   async () => {
     for (const action of ["start", "dismiss"]) {
       const f = fixture(false, undefined, () => ({ x: 700, y: 40 }));
-      await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+      await f.surfaces.showAskToRecord({
+        title: "QA test call",
+        body: "Call app",
+        calendar: false,
+      });
       const notice = f.windows[0]!;
       NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
       // Retired expectation (was `false`): a macOS window that cannot become key never receives the
@@ -905,7 +921,7 @@ NodeTest.test(
     await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
     html = decodeURIComponent(w.loads.at(-1)!);
     NodeAssert.equal([...html.matchAll(/href="[^"]+\/stop"/g)].length, 1);
-    await f.surfaces.showAskToRecord("QA test another call");
+    await f.surfaces.showAskToRecord({ title: "QA test another call" });
     NodeAssert.equal(f.windows.length, 2);
     f.surfaces.dispose();
   },
@@ -916,12 +932,20 @@ NodeTest.test(
     const now = Date.UTC(2027, 0, 5, 18);
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
     const f = fixture();
-    await f.surfaces.showAskToRecord("QA test phase", "upcoming", now + 60000);
+    await f.surfaces.showAskToRecord({
+      title: "QA test phase",
+      phase: "upcoming",
+      startsAt: now + 60000,
+    });
     NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Starting soon/);
     t.mock.timers.tick(60000);
     for (let i = 0; i < 8; i++) await Promise.resolve();
     NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Meeting detected/);
-    await f.surfaces.showAskToRecord("QA test hidden", "upcoming", now + 120000);
+    await f.surfaces.showAskToRecord({
+      title: "QA test hidden",
+      phase: "upcoming",
+      startsAt: now + 120000,
+    });
     f.surfaces.hideNotice();
     const count = f.windows[0]!.loads.length;
     t.mock.timers.tick(60000);
@@ -933,33 +957,45 @@ NodeTest.test(
 
 NodeTest.test("the notice body is the caller's time range, not the phase word", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA test range", "upcoming", undefined, "9:30 AM - 10:00 AM");
+  await f.surfaces.showAskToRecord({
+    title: "QA test range",
+    phase: "upcoming",
+    body: "9:30 AM - 10:00 AM",
+  });
   const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
   NodeAssert.match(html, /9:30 AM - 10:00 AM/);
-  await f.surfaces.showAskToRecord("QA test fallback");
+  await f.surfaces.showAskToRecord({ title: "QA test fallback" });
   NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Meeting detected/);
   f.surfaces.dispose();
 });
 
-NodeTest.test("the compact offer displays the detected call heading and app subtitle", async () => {
-  const f = fixture(false, undefined, undefined, undefined, true);
-  try {
-    await f.surfaces.showAskToRecord("Huddle detected", "started", undefined, "Slack", false, "");
-    const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
-    NodeAssert.match(html, /class="offer-title"[^>]*>Huddle detected</);
-    NodeAssert.match(html, />Slack</);
-  } finally {
-    f.surfaces.dispose();
-  }
-});
+NodeTest.test(
+  "the untitled compact offer displays its prompt heading and app subtitle",
+  async () => {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    try {
+      await f.surfaces.showAskToRecord({
+        title: "Huddle detected",
+        body: "Slack",
+        calendar: false,
+        callTitle: "",
+      });
+      const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+      NodeAssert.match(html, /class="offer-title"[^>]*>Take notes</);
+      NodeAssert.match(html, />Slack</);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);
 
 NodeTest.test("the notice rail is dashed without a calendar event", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA test detected", "started", undefined, undefined, false);
+  await f.surfaces.showAskToRecord({ title: "QA test detected", calendar: false });
   const detected = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
   NodeAssert.match(detected, /class="notice-mark dashed"/);
   NodeAssert.equal(detected.includes("open note"), false);
-  await f.surfaces.showAskToRecord("QA test calendar", "started", undefined, undefined, true);
+  await f.surfaces.showAskToRecord({ title: "QA test calendar", calendar: true });
   const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
   NodeAssert.match(html, /class="notice-mark"/);
   NodeAssert.equal(html.includes("notice-mark dashed"), false);
@@ -972,13 +1008,13 @@ NodeTest.test(
   "ownership loss during notice measurement tears down an already visible surface",
   async () => {
     const f = fixture(false, undefined, () => ({ x: 0, y: 0 }));
-    await f.surfaces.showAskToRecord("QA test visible");
+    await f.surfaces.showAskToRecord({ title: "QA test visible" });
     const w = f.windows[0]!;
     let release!: () => void;
     w.measurementGate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const work = f.surfaces.showAskToRecord("QA test replacement");
+    const work = f.surfaces.showAskToRecord({ title: "QA test replacement" });
     for (let i = 0; i < 16; i++) await Promise.resolve();
     f.revokeOwner();
     release();
@@ -994,13 +1030,17 @@ NodeTest.test(
     const now = Date.UTC(2027, 0, 5, 18);
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
     const f = fixture();
-    await f.surfaces.showAskToRecord("QA test first");
+    await f.surfaces.showAskToRecord({ title: "QA test first" });
     const w = f.windows[0]!;
     let release!: () => void;
     w.gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const work = f.surfaces.showAskToRecord("QA test slow render", "upcoming", now + 1000);
+    const work = f.surfaces.showAskToRecord({
+      title: "QA test slow render",
+      phase: "upcoming",
+      startsAt: now + 1000,
+    });
     for (let i = 0; i < 8; i++) await Promise.resolve();
     t.mock.timers.tick(2000);
     release();
@@ -1017,7 +1057,11 @@ NodeTest.test(
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const f = fixture();
-    await f.surfaces.showAskToRecord("Call detected", "started", undefined, "Call app", false);
+    await f.surfaces.showAskToRecord({
+      title: "Call detected",
+      body: "Call app",
+      calendar: false,
+    });
     const notice = f.windows[0]!;
     const start = notice.action("start");
     t.mock.timers.tick(120_000);
@@ -1033,15 +1077,19 @@ NodeTest.test(
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     const compact = fixture(false, undefined, undefined, undefined, true);
-    await compact.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    await compact.surfaces.showAskToRecord({ title: "Call", calendar: false });
     compact.windows[0]!.navigate(compact.windows[0]!.action("dismiss"));
-    await compact.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    await compact.surfaces.showAskToRecord({ title: "Call", calendar: false });
     t.mock.timers.tick(20_000);
     NodeAssert.deepEqual(compact.closedOffers, ["dismissed", "expired"]);
     compact.surfaces.dispose();
 
     const f = fixture();
-    await f.surfaces.showAskToRecord("Call detected", "started", undefined, "Call app", false);
+    await f.surfaces.showAskToRecord({
+      title: "Call detected",
+      body: "Call app",
+      calendar: false,
+    });
     t.mock.timers.tick(120_000);
     await f.surfaces.showReminder("QA test reminder");
     f.windows[0]!.navigate(f.windows[0]!.action("dismiss"));
@@ -1053,7 +1101,11 @@ NodeTest.test(
 NodeTest.test("an invalid calendar timestamp does not expire the offer immediately", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture();
-  await f.surfaces.showAskToRecord("Meeting", "started", NaN, undefined, true);
+  await f.surfaces.showAskToRecord({
+    title: "Meeting",
+    startsAt: NaN,
+    calendar: true,
+  });
   const notice = f.windows[0]!;
   t.mock.timers.tick(1);
   NodeAssert.equal(notice.hidden, 0);
@@ -1232,7 +1284,7 @@ NodeTest.test(
       undefined,
       true,
     );
-    await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "QA test event", calendar: false });
     const offer = f.windows[0]!;
     NodeAssert.deepEqual(offer.bounds, { x: 853, y: 604, width: 147, height: 184 });
     const html = decodeURIComponent(offer.loads.at(-1)!);
@@ -1257,7 +1309,7 @@ NodeTest.test(
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
     let point = { x: 0, y: 0 };
     const f = fixture(false, undefined, () => point, undefined, true);
-    await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "QA test event", calendar: false });
     const offer = f.windows[0]!;
     t.mock.timers.tick(5_000);
     point = { x: offer.bounds!.x + 10, y: offer.bounds!.y + 10 };
@@ -1272,7 +1324,7 @@ NodeTest.test(
     NodeAssert.equal(offer.hidden, 1);
     // First-show placement uses the new state's width; later resizes retain position.
     const fresh = fixture(false, undefined, undefined, undefined, true);
-    await fresh.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+    await fresh.surfaces.showAskToRecord({ title: "", calendar: false });
     const freshOffer = fresh.windows[0]!;
     NodeAssert.deepEqual(freshOffer.bounds, { x: 877, y: 604, width: 123, height: 152 });
     NodeAssert.match(decodeURIComponent(freshOffer.loads.at(-1)!), />Start</);
@@ -1290,9 +1342,9 @@ NodeTest.test(
   "calendar notices keep their calendar rail beside the independent call offer",
   async () => {
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "Call", calendar: false });
     const offer = f.windows[0]!;
-    await f.surfaces.showAskToRecord("QA test calendar", "started", undefined, undefined, true);
+    await f.surfaces.showAskToRecord({ title: "QA test calendar", calendar: true });
     const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
     NodeAssert.match(html, /class="notice-mark"/);
     NodeAssert.equal(html.includes("notice-mark dashed"), false);
@@ -1310,7 +1362,7 @@ NodeTest.skip(
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "QA test event", calendar: false });
     const offer = f.windows[0]!;
     const start = offer.action("start");
     offer.navigate(start);
@@ -1340,13 +1392,13 @@ NodeTest.skip(
 
 NodeTest.test("call end and owner loss revoke compact offer controls during loading", async () => {
   const f = fixture(false, undefined, undefined, undefined, true);
-  await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+  await f.surfaces.showAskToRecord({ title: "QA test event", calendar: false });
   const offer = f.windows[0]!;
   const start = offer.action("start");
   f.surfaces.hideNotice();
   offer.navigate(start);
   NodeAssert.deepEqual(f.calls, []);
-  await f.surfaces.showAskToRecord("New call", "started", undefined, undefined, false);
+  await f.surfaces.showAskToRecord({ title: "New call", calendar: false });
   const current = offer.action("start");
   f.revokeOwner();
   offer.navigate(current);
@@ -1355,29 +1407,37 @@ NodeTest.test("call end and owner loss revoke compact offer controls during load
 });
 
 NodeTest.test(
-  "failed offer start restores its controls but late failures cannot revive a dismissed call",
+  "failed offer startup clears the consent card without repainting the offer",
   async () => {
     const f = fixture(false, undefined, undefined, undefined, true);
     const identity = { event: { source: "native", platform: "zoom" }, authorize: async () => {} };
-    await f.surfaces.showAskToRecord(
-      "QA event",
-      "started",
-      undefined,
-      "Zoom",
-      false,
-      "Linked title",
-      undefined,
-      undefined,
-      "us.zoom.xos",
-      identity,
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA event",
+      body: "Zoom",
+      calendar: false,
+      callTitle: "Linked title",
+      detectedApp: "us.zoom.xos",
+      notice: identity,
+    });
     const offer = f.windows[0]!;
-    offer.navigate(offer.action("start"));
-    await f.surfaces.recordingStartFailed?.();
+    const start = offer.action("start");
+    offer.navigate(start);
+    await f.surfaces.recordingStartFailed?.(identity);
+    NodeAssert.ok(offer.hidden > 0);
+    offer.navigate(start);
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    await f.surfaces.showAskToRecord({
+      title: "QA event",
+      body: "Zoom",
+      calendar: false,
+      callTitle: "Linked title",
+      detectedApp: "us.zoom.xos",
+      notice: identity,
+    });
     NodeAssert.match(decodeURIComponent(offer.loads.at(-1)!), /Linked title/);
     offer.navigate(offer.action("dismiss"));
     NodeAssert.strictEqual(f.closedIdentities[0], identity);
-    await f.surfaces.showAskToRecord("New offer", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "New offer", calendar: false });
     offer.navigate(offer.action("start"));
     f.surfaces.hideNotice();
     const count = offer.shown;
@@ -1391,7 +1451,7 @@ NodeTest.test(
 // Assertions retained; the shared-window consent/recovery regressions replace this model.
 NodeTest.skip("startup recovery replaces the consent card with actionable recovery", async () => {
   const f = fixture(false, undefined, undefined, undefined, true);
-  await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+  await f.surfaces.showAskToRecord({ title: "QA event", calendar: false });
   const offer = f.windows[0]!;
   offer.navigate(offer.action("start"));
   await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
@@ -1407,7 +1467,7 @@ NodeTest.test(
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
     let point = { x: 0, y: 0 };
     const f = fixture(false, undefined, () => point, undefined, true);
-    await f.surfaces.showAskToRecord("First", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "First", calendar: false });
     const offer = f.windows[0]!;
     offer.webContents.executeJavaScript = async (script) =>
       NodeVM.runInNewContext(script, {
@@ -1422,7 +1482,7 @@ NodeTest.test(
         },
       });
     point = { x: offer.bounds!.x + 99, y: offer.bounds!.y + 118 };
-    await f.surfaces.showAskToRecord("Second", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "Second", calendar: false });
     NodeAssert.equal(offer.mouseIgnored.at(-1), false);
     const hidden = offer.hidden;
     t.mock.timers.tick(30_000);
@@ -1434,7 +1494,7 @@ NodeTest.test(
 NodeTest.test("default notice hit region is independent of its slide-in transform", async () => {
   let point = { x: 0, y: 0 };
   const f = fixture(false, undefined, () => point);
-  await f.surfaces.showAskToRecord("First", "started", undefined, undefined, true);
+  await f.surfaces.showAskToRecord({ title: "First", calendar: true });
   const notice = f.windows[0]!;
   notice.webContents.executeJavaScript = async (script) =>
     NodeVM.runInNewContext(script, {
@@ -1449,7 +1509,7 @@ NodeTest.test("default notice hit region is independent of its slide-in transfor
       },
     });
   point = { x: notice.bounds!.x + 20, y: notice.bounds!.y + 20 };
-  await f.surfaces.showAskToRecord("Second", "started", undefined, undefined, true);
+  await f.surfaces.showAskToRecord({ title: "Second", calendar: true });
   NodeAssert.equal(notice.mouseIgnored.at(-1), false);
   notice.navigate(notice.action("start"));
   NodeAssert.deepEqual(f.calls, ["start"]);
@@ -1490,6 +1550,23 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("the live transcript renders saved text across an unavailable read", async () => {
+  const f = fixture();
+  const state = {
+    upcoming: [],
+    recording: true,
+    liveNote: {
+      title: "QA test note",
+      phase: "unavailable" as const,
+      segments: [{ speaker: "Me", content: "Previously saved" }],
+    },
+  };
+  await f.surfaces.update(state);
+  await f.hover(state);
+  NodeAssert.match(decodeURIComponent(f.windows[1]!.loads.at(-1)!), /Previously saved/);
+  f.surfaces.dispose();
+});
 
 NodeTest.test("empty normal transcript shows its active source instruction", async () => {
   const f = fixture();
@@ -1554,27 +1631,31 @@ NodeTest.test(
 );
 
 NodeTest.test(
-  "offer consent and recording reuse one inactive window at its retained position",
+  "keeps the compact consent reminder for five seconds even when capture is ready",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "QA event", calendar: false });
     const widget = f.windows[0]!;
     const start = widget.action("start");
     NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 147, height: 184 });
     widget.navigate(start);
     widget.navigate(start);
     f.surfaces.hideNotice(true);
-    await f.surfaces.update({ upcoming: [], recording: true });
-    t.mock.timers.tick(4999);
-    NodeAssert.equal(f.windows.length, 1);
+    t.mock.timers.tick(200);
     NodeAssert.equal(widget.bounds!.width, 147);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    t.mock.timers.tick(4799);
+    NodeAssert.equal(widget.bounds!.width, 147);
+    NodeAssert.equal(widget.hidden, 0);
     t.mock.timers.tick(1);
     await f.surfaces.update({ upcoming: [], recording: true });
     NodeAssert.equal(f.windows.length, 1);
     NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 42, height: 70 });
+    NodeAssert.match(decodeURIComponent(widget.loads.at(-1)!), /aria-label="Stop transcription"/);
     widget.navigate(start);
     NodeAssert.deepEqual(f.calls, ["start"]);
+    NodeAssert.deepEqual(f.joinOpens, []);
     widget.navigate(widget.action("notes"));
     NodeAssert.deepEqual(f.calls, ["start", "notes"]);
     await f.surfaces.update({ upcoming: [], recording: false });
@@ -1591,7 +1672,7 @@ NodeTest.test(
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "QA event", calendar: false });
     const widget = f.windows[0]!;
     const start = widget.action("start");
     widget.navigate(start);
@@ -1611,19 +1692,13 @@ NodeTest.test(
   "late offer loading cannot replace the recording state in the shared widget",
   async () => {
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "QA event", calendar: false });
     const widget = f.windows[0]!;
     let release!: () => void;
     widget.gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const old = f.surfaces.showAskToRecord(
-      "Replacing event",
-      "started",
-      undefined,
-      undefined,
-      false,
-    );
+    const old = f.surfaces.showAskToRecord({ title: "Replacing event", calendar: false });
     for (let i = 0; i < 8; i++) await Promise.resolve();
     widget.gate = undefined;
     await f.surfaces.update({ upcoming: [], recording: true });
@@ -1639,12 +1714,20 @@ NodeTest.test(
 );
 
 NodeTest.test(
-  "shared widget waits for a late recording acknowledgement after consent time",
+  "an untitled compact offer shows Start and remains in startup until capture is ready",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({
+      title: "Meeting detected",
+      calendar: false,
+      callTitle: "",
+    });
     const widget = f.windows[0]!;
+    NodeAssert.match(
+      decodeURIComponent(widget.loads.at(-1)!),
+      /class="offer-start"[^>]*>Start<\/button>/,
+    );
     widget.navigate(widget.action("start"));
     f.surfaces.hideNotice(true);
     await f.surfaces.update({ upcoming: [], recording: false });
@@ -1668,12 +1751,12 @@ NodeTest.test(
         return { close() {} };
       },
     });
-    await f.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "Call", calendar: false });
     const notice = f.windows[0]!;
     NodeAssert.equal(notice.shown, 1);
     NodeAssert.equal(systemNotices, 0);
     const old = notice.action("start");
-    await f.surfaces.showAskToRecord("Calendar", "started", undefined, undefined, true);
+    await f.surfaces.showAskToRecord({ title: "Calendar", calendar: true });
     NodeAssert.equal(systemNotices, 0);
     notice.navigate(old);
     NodeAssert.deepEqual(f.calls, []);
@@ -1810,7 +1893,7 @@ NodeTest.test("meter script updates mirrored halves only for its rendered versio
 NodeTest.test("consent indicator animates only during the current consent window", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const f = fixture(false, undefined, undefined, undefined, true);
-  await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+  await f.surfaces.showAskToRecord({ title: "Event", calendar: false });
   const w = f.windows[0]!;
   w.navigate(w.action("start"));
   for (let i = 0; i < 32; i++) await Promise.resolve();
@@ -1843,7 +1926,7 @@ NodeTest.test("consent animation stops on recording transition and owner revocat
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   for (const end of ["recording", "revoke", "owner-loss", "failure"] as const) {
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "Event", calendar: false });
     const w = f.windows[0]!;
     w.navigate(w.action("start"));
     for (let i = 0; i < 32; i++) await Promise.resolve();
@@ -1870,7 +1953,7 @@ NodeTest.test(
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
     const f = fixture(false, undefined, undefined, undefined, true);
-    await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+    await f.surfaces.showAskToRecord({ title: "Event", calendar: false });
     const w = f.windows[0]!;
     const initialHtml = decodeURIComponent(w.loads.at(-1)!);
     NodeAssert.match(initialHtml, /class="offer-consent"[^>]*inert=""[^>]*aria-hidden="true"/);
@@ -1917,7 +2000,7 @@ NodeTest.test(
 NodeTest.test("late consent mutation completion cannot revive a revoked widget", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const f = fixture(false, undefined, undefined, undefined, true);
-  await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+  await f.surfaces.showAskToRecord({ title: "Event", calendar: false });
   const w = f.windows[0]!;
   const execute = w.webContents.executeJavaScript;
   let release!: (value: boolean) => void;
@@ -1951,7 +2034,12 @@ NodeTest.test("floating cards report pointer entry before the cursor poll", asyn
   for (const kind of ["offer", "dock"]) {
     const f = fixture(false, undefined, undefined, undefined, kind === "offer");
     if (kind === "dock") await f.surfaces.update({ upcoming: [], recording: true });
-    else await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+    else
+      await f.surfaces.showAskToRecord({
+        title: "QA test call",
+        body: "Call app",
+        calendar: false,
+      });
     const w = f.windows[0]!;
     const script = w.scripts.filter((value) => value.includes("reportFloatingHover")).at(-1);
     NodeAssert.ok(script, `${kind} must install the renderer pointer bridge`);
@@ -2021,7 +2109,11 @@ NodeTest.test("visible notices accept input without a cursor poll or hover prelo
       const f = fixture(false, undefined, () => ({ x: -10000, y: -10000 }), undefined, false, mode);
       if (action === "notes") await f.surfaces.showReminder("QA test call");
       else
-        await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+        await f.surfaces.showAskToRecord({
+          title: "QA test call",
+          body: "Call app",
+          calendar: false,
+        });
       const notice = f.windows[0]!;
       NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
       // Retired expectation (was `false`): a macOS window that cannot become key never receives the
@@ -2077,7 +2169,11 @@ NodeTest.test(
     // link, otherwise "Take notes" (notification chunk 986 and 2228). "Start recording" appears
     // nowhere in that chunk, so it was our invention and is gone.
     const f = fixture();
-    await f.surfaces.showAskToRecord("QA notice label", "started", undefined, "Zoom", true);
+    await f.surfaces.showAskToRecord({
+      title: "QA notice label",
+      body: "Zoom",
+      calendar: true,
+    });
     const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
     NodeAssert.equal(noticePrimary(html), "Take notes");
     NodeAssert.doesNotMatch(html, /Start recording/);
@@ -2087,17 +2183,13 @@ NodeTest.test(
 
 NodeTest.test("the ask notice joins the meeting app when the event has a join link", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord(
-    "QA notice label",
-    "started",
-    undefined,
-    "Zoom",
-    true,
-    undefined,
-    "Zoom",
-    // Source notification bundle 977-986: the Join label requires a join URI.
-    "https://example.com/qa-meeting",
-  );
+  await f.surfaces.showAskToRecord({
+    title: "QA notice label",
+    body: "Zoom",
+    calendar: true,
+    joinApp: "Zoom",
+    joinUrl: "https://example.com/qa-meeting",
+  });
   const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
   NodeAssert.equal(noticePrimary(html), "Launch Zoom and take notes");
   f.surfaces.dispose();
@@ -2143,7 +2235,11 @@ NodeTest.test(
     // Creating the note and starting capture are network and session work that takes seconds; the press has
     // to answer in under 100 ms, so the pill is drawn from the press itself and the real state lands over it.
     const f = fixture();
-    await f.surfaces.showAskToRecord("QA start feedback", "started", undefined, "Zoom", true);
+    await f.surfaces.showAskToRecord({
+      title: "QA start feedback",
+      body: "Zoom",
+      calendar: true,
+    });
     const notice = f.windows[0]!;
     notice.navigate(notice.action("start"));
     // The pill renders from the press; the load and pointer work still take a few turns of the loop.
@@ -2164,7 +2260,11 @@ NodeTest.test(
 
 NodeTest.test("a start that fails takes the optimistic pill back down", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA start rollback", "started", undefined, "Zoom", true);
+  await f.surfaces.showAskToRecord({
+    title: "QA start rollback",
+    body: "Zoom",
+    calendar: true,
+  });
   const notice = f.windows[0]!;
   notice.navigate(notice.action("start"));
   for (let i = 0; i < 80; i++) await Promise.resolve();
@@ -2223,16 +2323,13 @@ NodeTest.test(
     // "clicking the widget to join doesn't launch the meeting" bug.
     const f = fixture();
     const token = "https://us02web.zoom.us/j/1234567890?pwd=private-join-token";
-    await f.surfaces.showAskToRecord(
-      "QA join",
-      "started",
-      undefined,
-      "Zoom",
-      true,
-      undefined,
-      "Zoom",
-      token,
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA join",
+      body: "Zoom",
+      calendar: true,
+      joinApp: "Zoom",
+      joinUrl: token,
+    });
     const notice = f.windows[0]!;
     NodeAssert.match(decodeURIComponent(notice.loads.at(-1)!), /Launch Zoom and take notes/);
     notice.navigate(notice.action("start"));
@@ -2253,16 +2350,13 @@ NodeTest.test(
   "the notice's disclosure menu carries the original's rows, in its order",
   async () => {
     const f = fixture();
-    await f.surfaces.showAskToRecord(
-      "QA menu",
-      "started",
-      undefined,
-      "Zoom",
-      true,
-      undefined,
-      "Zoom",
-      "https://example.com/qa-meeting",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA menu",
+      body: "Zoom",
+      calendar: true,
+      joinApp: "Zoom",
+      joinUrl: "https://example.com/qa-meeting",
+    });
     const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
     NodeAssert.match(html, /class="notice-action-group"/);
     NodeAssert.match(html, /class="notice-toggle"/);
@@ -2282,17 +2376,13 @@ NodeTest.test(
 
 NodeTest.test("a detected notice offers to silence the app that triggered it", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord(
-    "QA detected menu",
-    "started",
-    undefined,
-    "Zoom",
-    false,
-    "QA standup",
-    undefined,
-    undefined,
-    "us.zoom.xos",
-  );
+  await f.surfaces.showAskToRecord({
+    title: "QA detected menu",
+    body: "Zoom",
+    calendar: false,
+    callTitle: "QA standup",
+    detectedApp: "us.zoom.xos",
+  });
   const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
   NodeAssert.deepEqual(menuLabels(html), [
     "Open Meeting Notes",
@@ -2313,7 +2403,11 @@ NodeTest.test(
     // (`notification-dropdown-open`, main index.js 157675-157683) and keeps the card in place. A reload
     // here would replay the card's entrance animation on every menu click.
     const f = fixture();
-    await f.surfaces.showAskToRecord("QA menu size", "started", undefined, "Zoom", true);
+    await f.surfaces.showAskToRecord({
+      title: "QA menu size",
+      body: "Zoom",
+      calendar: true,
+    });
     const notice = f.windows[0]!;
     const loads = notice.loads.length;
     const closed = notice.bounds!.height;
@@ -2343,16 +2437,13 @@ NodeTest.test(
 
 NodeTest.test("menu Open leaves the reminder actionable until recording can start", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord(
-    "QA menu rows",
-    "started",
-    undefined,
-    "Zoom",
-    true,
-    undefined,
-    "Zoom",
-    "https://example.com/qa-meeting-row",
-  );
+  await f.surfaces.showAskToRecord({
+    title: "QA menu rows",
+    body: "Zoom",
+    calendar: true,
+    joinApp: "Zoom",
+    joinUrl: "https://example.com/qa-meeting-row",
+  });
   const notice = f.windows[0]!;
   notice.navigate(notice.action("open"));
   NodeAssert.deepEqual(f.calls, ["open-recording"]);
@@ -2365,32 +2456,26 @@ NodeTest.test("menu Open leaves the reminder actionable until recording can star
 
 NodeTest.test("each menu row dispatches the action it names and the notice closes", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord(
-    "QA menu rows",
-    "started",
-    undefined,
-    "Zoom",
-    true,
-    undefined,
-    "Zoom",
-    "https://example.com/qa-meeting-row",
-  );
+  await f.surfaces.showAskToRecord({
+    title: "QA menu rows",
+    body: "Zoom",
+    calendar: true,
+    joinApp: "Zoom",
+    joinUrl: "https://example.com/qa-meeting-row",
+  });
   const notice = f.windows[0]!;
   notice.navigate(notice.action("open"));
   NodeAssert.deepEqual(f.calls, ["open-recording"]);
   f.surfaces.dispose();
 
   const g = fixture();
-  await g.surfaces.showAskToRecord(
-    "QA menu rows",
-    "started",
-    undefined,
-    "Zoom",
-    true,
-    undefined,
-    "Zoom",
-    "https://example.com/qa-meeting-row",
-  );
+  await g.surfaces.showAskToRecord({
+    title: "QA menu rows",
+    body: "Zoom",
+    calendar: true,
+    joinApp: "Zoom",
+    joinUrl: "https://example.com/qa-meeting-row",
+  });
   const joined = g.windows[0]!;
   joined.navigate(joined.action("join"));
   NodeAssert.deepEqual(g.joinOpens, ["https://example.com/qa-meeting-row"]);
@@ -2399,7 +2484,11 @@ NodeTest.test("each menu row dispatches the action it names and the notice close
   g.surfaces.dispose();
 
   const h = fixture();
-  await h.surfaces.showAskToRecord("QA menu rows", "started", undefined, "Zoom", true);
+  await h.surfaces.showAskToRecord({
+    title: "QA menu rows",
+    body: "Zoom",
+    calendar: true,
+  });
   const settings = h.windows[0]!;
   settings.navigate(settings.action("settings"));
   NodeAssert.equal(settings.hidden, 1);
@@ -2410,7 +2499,11 @@ NodeTest.test("each menu row dispatches the action it names and the notice close
 
 NodeTest.test("a notice without a join link opens no link", async () => {
   const f = fixture();
-  await f.surfaces.showAskToRecord("QA no join", "started", undefined, "Zoom", true);
+  await f.surfaces.showAskToRecord({
+    title: "QA no join",
+    body: "Zoom",
+    calendar: true,
+  });
   const notice = f.windows[0]!;
   notice.navigate(notice.action("start"));
   NodeAssert.deepEqual(f.joinOpens, []);
@@ -2424,13 +2517,13 @@ NodeTest.test(
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
     const f = fixture();
     // A meeting 30 s away: the old cap hid it 240 s after it appeared, i.e. 30 s before start + 240 s.
-    await f.surfaces.showAskToRecord(
-      "QA test soon",
-      "upcoming",
-      1_000_000 + 30_000,
-      "12:00 PM - 12:30 PM",
-      true,
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA test soon",
+      phase: "upcoming",
+      startsAt: 1_000_000 + 30_000,
+      body: "12:00 PM - 12:30 PM",
+      calendar: true,
+    });
     const notice = f.windows[0]!;
     NodeAssert.equal(notice.hidden, 0);
     t.mock.timers.tick(268_000);
@@ -2547,10 +2640,18 @@ NodeTest.test(
 
 NodeTest.test("surfaces other than the pill and its transcript always reload", async () => {
   const f = fixture(false, undefined, undefined, undefined, true);
-  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  await f.surfaces.showAskToRecord({
+    title: "QA test call",
+    body: "Call app",
+    calendar: false,
+  });
   const offer = f.windows[0]!;
   offer.morphAccepts = true;
-  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  await f.surfaces.showAskToRecord({
+    title: "QA test call",
+    body: "Call app",
+    calendar: false,
+  });
   NodeAssert.equal(morphScripts(offer).length, 0);
   NodeAssert.ok(offer.loads.length >= 2);
   f.surfaces.dispose();
@@ -2617,16 +2718,13 @@ NodeTest.test("notice waits for the meeting launch and ignores duplicate presses
   });
   const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched);
   try {
-    await f.surfaces.showAskToRecord(
-      "QA launch",
-      "started",
-      undefined,
-      "Call",
-      true,
-      undefined,
-      "Call",
-      "https://meeting.example/test",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA launch",
+      body: "Call",
+      calendar: true,
+      joinApp: "Call",
+      joinUrl: "https://meeting.example/test",
+    });
     const notice = f.windows[0]!;
     const action = notice.action("start");
     notice.navigate(action);
@@ -2650,16 +2748,13 @@ NodeTest.test("a rejected meeting launch does not start notes and allows retry",
     return settled;
   });
   try {
-    await f.surfaces.showAskToRecord(
-      "QA retry",
-      "started",
-      undefined,
-      "Call",
-      true,
-      undefined,
-      "Call",
-      "https://meeting.example/test",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA retry",
+      body: "Call",
+      calendar: true,
+      joinApp: "Call",
+      joinUrl: "https://meeting.example/test",
+    });
     const notice = f.windows[0]!;
     notice.navigate(notice.action("start"));
     await settled.catch(() => {});
@@ -2683,16 +2778,13 @@ NodeTest.test("late launch completion cannot start notes after owner loss", asyn
   });
   const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched);
   try {
-    await f.surfaces.showAskToRecord(
-      "QA owner",
-      "started",
-      undefined,
-      "Call",
-      true,
-      undefined,
-      "Call",
-      "https://meeting.example/test",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA owner",
+      body: "Call",
+      calendar: true,
+      joinApp: "Call",
+      joinUrl: "https://meeting.example/test",
+    });
     const notice = f.windows[0]!;
     notice.navigate(notice.action("start"));
     f.revokeOwner();
@@ -2723,17 +2815,13 @@ NodeTest.test("late app icon cannot invalidate an in-flight Join capability", as
     async () => launch,
   );
   try {
-    await f.surfaces.showAskToRecord(
-      "QA test join",
-      "started",
-      undefined,
-      undefined,
-      true,
-      undefined,
-      "Meeting",
-      "https://meeting.example/qa",
-      "meeting",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA test join",
+      calendar: true,
+      joinApp: "Meeting",
+      joinUrl: "https://meeting.example/qa",
+      detectedApp: "meeting",
+    });
     const notice = f.windows[0]!;
     notice.navigate(notice.action("start"));
     await Promise.resolve();
@@ -2778,17 +2866,13 @@ NodeTest.test("late icon from a replaced meeting never patches the new notice", 
     readMeetingAppIcon: async () => pending,
   });
   try {
-    await f.surfaces.showAskToRecord(
-      "QA test old",
-      "started",
-      undefined,
-      undefined,
-      true,
-      undefined,
-      "Meeting",
-      "https://meeting.example/qa",
-      "meeting",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA test old",
+      calendar: true,
+      joinApp: "Meeting",
+      joinUrl: "https://meeting.example/qa",
+      detectedApp: "meeting",
+    });
     await f.surfaces.showReminder("QA test reminder");
     release("data:image/png;base64,AAAA");
     await Promise.resolve();
@@ -2809,7 +2893,7 @@ NodeTest.test(
   async () => {
     const f = fixture(false, undefined, undefined, undefined, true);
     try {
-      await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+      await f.surfaces.showAskToRecord({ title: "", calendar: false });
       const offer = f.windows[0]!;
       const start = offer.action("start");
       const dismiss = offer.action("dismiss");
@@ -2820,7 +2904,7 @@ NodeTest.test(
       NodeAssert.equal(offer.hidden, hidden + 1);
       offer.navigate(start + "?");
       NodeAssert.deepEqual(f.calls, []);
-      await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+      await f.surfaces.showAskToRecord({ title: "", calendar: false });
       offer.navigate(start + "?");
       NodeAssert.deepEqual(f.calls, []);
       const currentStart = offer.action("start") + "?";
@@ -2837,17 +2921,15 @@ NodeTest.test("mutes the triggering browser from the compact offer menu", async 
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   const f = fixture(false, undefined, undefined, undefined, true);
   try {
-    await f.surfaces.showAskToRecord(
-      "Meeting detected",
-      "started",
-      undefined,
-      "Chrome",
-      false,
-      "",
-      "Meet",
-      "https://meet.google.com/abc-defg-hij",
-      "com.google.Chrome",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "Meeting detected",
+      body: "Chrome",
+      calendar: false,
+      callTitle: "",
+      joinApp: "Meet",
+      joinUrl: "https://meet.google.com/abc-defg-hij",
+      detectedApp: "com.google.Chrome",
+    });
     const offer = f.windows[0]!;
     const toggle = offer.action("menu");
     offer.navigate(toggle.replace(/\/menu$/, "/mute"));
@@ -2874,16 +2956,13 @@ NodeTest.test(
     try {
       const recording = { upcoming: [], recording: true };
       await f.surfaces.update(recording);
-      await f.surfaces.showAskToRecord(
-        "Next meeting",
-        "started",
-        undefined,
-        undefined,
-        true,
-        "",
-        "Meet",
-        "https://meet.google.com/abc-defg-hij",
-      );
+      await f.surfaces.showAskToRecord({
+        title: "Next meeting",
+        calendar: true,
+        callTitle: "",
+        joinApp: "Meet",
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+      });
       const notice = f.windows.find((window) =>
         decodeURIComponent(window.loads.at(-1) ?? "").includes("Next meeting"),
       )!;
@@ -3046,7 +3125,11 @@ NodeTest.test("an error state swaps the frozen meter for the reference's spinner
   errored.surfaces.dispose();
 
   const starting = fixture();
-  await starting.surfaces.showAskToRecord("QA spinner", "started", undefined, "Zoom", true);
+  await starting.surfaces.showAskToRecord({
+    title: "QA spinner",
+    body: "Zoom",
+    calendar: true,
+  });
   const notice = starting.windows[0]!;
   notice.navigate(notice.action("start"));
   for (let i = 0; i < 80; i++) await Promise.resolve();
@@ -3077,7 +3160,7 @@ NodeTest.test(
     // The reported three call states: the log has to distinguish "opened the meeting link" from
     // "started the note and touched no meeting app", or a readback cannot tell which control fired.
     const f = fixture();
-    await f.surfaces.showAskToRecord("QA no link", "started");
+    await f.surfaces.showAskToRecord({ title: "QA no link" });
     const notice = f.windows[0]!;
     NodeAssert.deepEqual(f.joinOpens, [], "no link to open");
     notice.navigate(notice.action("start"));
@@ -3097,16 +3180,13 @@ NodeTest.test(
       finish = resolve;
     });
     const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched);
-    await f.surfaces.showAskToRecord(
-      "QA stale launch",
-      "started",
-      undefined,
-      "Call",
-      true,
-      undefined,
-      "Call",
-      "https://meeting.example/test",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA stale launch",
+      body: "Call",
+      calendar: true,
+      joinApp: "Call",
+      joinUrl: "https://meeting.example/test",
+    });
     const notice = f.windows[0]!;
     notice.navigate(notice.action("start"));
     f.surfaces.dispose();
@@ -3127,16 +3207,13 @@ NodeTest.test("a launch that settles while the notice is still up logs no stop l
   // The stop line must mean "this press did not start the note". The desktop host resolves its launch
   // promise whether or not a link opened, so a successful press must not emit it.
   const f = fixture(false, undefined, undefined, undefined, false, {}, () => Promise.resolve());
-  await f.surfaces.showAskToRecord(
-    "QA settling launch",
-    "started",
-    undefined,
-    "Call",
-    true,
-    undefined,
-    "Call",
-    "https://meeting.example/test",
-  );
+  await f.surfaces.showAskToRecord({
+    title: "QA settling launch",
+    body: "Call",
+    calendar: true,
+    joinApp: "Call",
+    joinUrl: "https://meeting.example/test",
+  });
   const notice = f.windows[0]!;
   notice.navigate(notice.action("start"));
   for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -3153,7 +3230,7 @@ NodeTest.test("the call offer's Take notes press names its own surface in the lo
   // The offer card is the other place a "Take notes" press can happen with no meeting link. Its line
   // must not read as the notice window's, and it must not be silent.
   const f = fixture(false, undefined, undefined, undefined, true);
-  await f.surfaces.showAskToRecord("QA offer", "started", undefined, undefined, false);
+  await f.surfaces.showAskToRecord({ title: "QA offer", calendar: false });
   const offer = f.windows[0]!;
   offer.navigate(offer.action("start"));
   NodeAssert.deepEqual(f.calls, ["start"], "the note still starts from the card");
@@ -3185,16 +3262,13 @@ NodeTest.test(
       undefined,
       async () => true,
     );
-    await f.surfaces.showAskToRecord(
-      "QA in call",
-      "started",
-      undefined,
-      "Zoom",
-      true,
-      undefined,
-      "Zoom",
-      "https://us02web.zoom.us/j/1234567890?pwd=private-join-token",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "QA in call",
+      body: "Zoom",
+      calendar: true,
+      joinApp: "Zoom",
+      joinUrl: "https://us02web.zoom.us/j/1234567890?pwd=private-join-token",
+    });
     const notice = f.windows[0]!;
     notice.navigate(notice.action("start"));
     for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -3226,16 +3300,13 @@ NodeTest.test("when the client is not in a call the press opens the link, as bef
     undefined,
     async () => false,
   );
-  await f.surfaces.showAskToRecord(
-    "QA not in call",
-    "started",
-    undefined,
-    "Zoom",
-    true,
-    undefined,
-    "Zoom",
-    "https://us02web.zoom.us/j/1234567890",
-  );
+  await f.surfaces.showAskToRecord({
+    title: "QA not in call",
+    body: "Zoom",
+    calendar: true,
+    joinApp: "Zoom",
+    joinUrl: "https://us02web.zoom.us/j/1234567890",
+  });
   const notice = f.windows[0]!;
   notice.navigate(notice.action("start"));
   for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -3346,18 +3417,11 @@ NodeTest.test("dismissing an offer forwards the same notice object", async () =>
   const f = fixture();
   const identity = { event: { source: "calendar" }, authorize: async () => {} };
   try {
-    await f.surfaces.showAskToRecord(
-      "Calendar reminder",
-      "started",
-      undefined,
-      undefined,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      identity,
-    );
+    await f.surfaces.showAskToRecord({
+      title: "Calendar reminder",
+      calendar: true,
+      notice: identity,
+    });
     const notice = f.windows[0]!;
     notice.navigate(notice.action("dismiss"));
     NodeAssert.deepEqual(f.closedOffers, ["dismissed"]);
@@ -3381,18 +3445,13 @@ NodeTest.test(
       };
       const url = "https://meet.google.com/abc-defg-hij";
       try {
-        await f.surfaces.showAskToRecord(
-          "Calendar reminder",
-          "started",
-          undefined,
-          undefined,
-          true,
-          undefined,
-          "Meet",
-          url,
-          undefined,
-          identity,
-        );
+        await f.surfaces.showAskToRecord({
+          title: "Calendar reminder",
+          calendar: true,
+          joinApp: "Meet",
+          joinUrl: url,
+          notice: identity,
+        });
         const notice = f.windows[0]!;
         notice.navigate(notice.action(action));
         await flushSurfaceActions();
@@ -3418,20 +3477,16 @@ NodeTest.test(
       captureBusy: () => starting,
     });
     try {
-      await f.surfaces.showAskToRecord("Detected call", "started", undefined, undefined, false);
+      await f.surfaces.showAskToRecord({ title: "Detected call", calendar: false });
       const offer = f.windows[0]!;
       offer.navigate(offer.action("start"));
       starting = true;
-      await f.surfaces.showAskToRecord(
-        "Next call",
-        "started",
-        undefined,
-        undefined,
-        true,
-        undefined,
-        "Meet",
-        "https://meet.google.com/abc-defg-hij",
-      );
+      await f.surfaces.showAskToRecord({
+        title: "Next call",
+        calendar: true,
+        joinApp: "Meet",
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+      });
       const notice = f.windows.find((w) =>
         decodeURIComponent(w.loads.at(-1) ?? "").includes("Next call"),
       )!;
@@ -3466,16 +3521,12 @@ NodeTest.test("the reminder checks capture again after the meeting-client probe"
     () => client,
   );
   try {
-    await f.surfaces.showAskToRecord(
-      "Next call",
-      "started",
-      undefined,
-      undefined,
-      true,
-      undefined,
-      "Meet",
-      "https://meet.google.com/abc-defg-hij",
-    );
+    await f.surfaces.showAskToRecord({
+      title: "Next call",
+      calendar: true,
+      joinApp: "Meet",
+      joinUrl: "https://meet.google.com/abc-defg-hij",
+    });
     const notice = f.windows[0]!;
     const press = notice.action("start");
     notice.navigate(press);
@@ -3499,18 +3550,13 @@ NodeTest.test(
     const f = fixture(false, undefined, undefined, undefined, true);
     const identity = { event: { source: "native", platform: "zoom" }, authorize: async () => {} };
     try {
-      await f.surfaces.showAskToRecord(
-        "Detected call",
-        "started",
-        undefined,
-        "Zoom",
-        false,
-        undefined,
-        undefined,
-        undefined,
-        "us.zoom.xos",
-        identity,
-      );
+      await f.surfaces.showAskToRecord({
+        title: "Detected call",
+        body: "Zoom",
+        calendar: false,
+        detectedApp: "us.zoom.xos",
+        notice: identity,
+      });
       const offer = f.windows[0]!;
       const hidden = offer.hidden;
       offer.failLoad = true;
@@ -3547,18 +3593,13 @@ NodeTest.test(
     });
     const url = "https://us02web.zoom.us/j/1234567890";
     try {
-      await f.surfaces.showAskToRecord(
-        "Next call",
-        "started",
-        undefined,
-        undefined,
-        true,
-        undefined,
-        "Zoom",
-        url,
-        undefined,
-        identity,
-      );
+      await f.surfaces.showAskToRecord({
+        title: "Next call",
+        calendar: true,
+        joinApp: "Zoom",
+        joinUrl: url,
+        notice: identity,
+      });
       const notice = f.windows[0]!;
       notice.navigate(notice.action("start"));
       const { completion } = await launching.promise;
