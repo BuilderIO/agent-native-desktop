@@ -489,6 +489,17 @@ export default defineConfig({
         },
       },
       {
+        files: [
+          "apps/mobile/src/features/agent-native-chat/**",
+          "apps/mobile/src/features/bottom-row/**",
+          "apps/mobile/src/features/workspace-apps/**",
+        ],
+        excludeFiles: ["**/*.test.*"],
+        rules: {
+          "t3code/no-mobile-fork-parity-regressions": "error",
+        },
+      },
+      {
         files: ["apps/mobile/src/**"],
         excludeFiles: [
           "apps/mobile/src/components/ui/AppSymbol.tsx",

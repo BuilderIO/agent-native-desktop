@@ -1,9 +1,12 @@
+import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
-import Animated from "react-native-reanimated";
+import Animated, { FadeInDown, FadeOutDown, ReduceMotion } from "react-native-reanimated";
 import { WebView } from "react-native-webview";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { GlassSurface } from "../../components/ui/GlassSurface";
 import { AppPoster, useAppSnapshot } from "./AppPoster";
 import { PagerEdgeStrips, useHostedLayerStyle } from "./appPager";
 import {
@@ -274,20 +277,78 @@ function HostedPage(props: {
 function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNotice: boolean }) {
   const gt = useGT();
   const { surface } = props;
-  const [replyOpen, setReplyOpen] = useState(false);
+  const [dismissedReply, setDismissedReply] = useState<string | null>(null);
+  const showReply =
+    surface.latestReply !== null && !props.hasNotice && surface.latestReply !== dismissedReply;
+
   return (
     <>
-      {surface.latestReply !== null && !props.hasNotice ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Latest reply")}
-          onPress={() => setReplyOpen((value) => !value)}
-          className="absolute inset-x-3 bottom-3 rounded-2xl border border-border bg-sheet px-3.5 py-2.5"
+      {showReply ? (
+        <Animated.View
+          entering={FadeInDown.duration(180).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOutDown.duration(140).reduceMotion(ReduceMotion.System)}
+          className="absolute inset-x-3 bottom-3 z-20"
         >
-          <Text className="text-sm text-foreground" numberOfLines={replyOpen ? 12 : 3}>
-            {surface.latestReply}
-          </Text>
-        </Pressable>
+          <GlassSurface
+            chrome="none"
+            className="border border-composer-border"
+            glassEffectStyle="regular"
+            tintColor="transparent"
+            fallbackClassName="border border-composer-border bg-composer-surface"
+            style={{
+              borderRadius: 20,
+              borderCurve: "continuous",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              paddingLeft: 12,
+              paddingRight: 8,
+              paddingVertical: 9,
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Open latest reply in chat")}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                surface.onChat();
+              }}
+              className="min-w-0 flex-1 flex-row items-center gap-2.5 active:opacity-75"
+            >
+              <View className="size-7 items-center justify-center rounded-full bg-primary/15">
+                <SymbolView
+                  name="bubble.left"
+                  size={13}
+                  tintColorClassName="accent-primary"
+                  type="monochrome"
+                />
+              </View>
+              <Text
+                className="min-w-0 flex-1 text-xs font-t3-medium text-foreground"
+                numberOfLines={2}
+              >
+                {surface.latestReply}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Dismiss reply preview")}
+              hitSlop={6}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                setDismissedReply(surface.latestReply);
+              }}
+              className="size-7 items-center justify-center rounded-full bg-subtle/80 active:opacity-70"
+            >
+              <SymbolView
+                name="xmark"
+                size={11}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </Pressable>
+          </GlassSurface>
+        </Animated.View>
       ) : null}
       <PagerEdgeStrips companionKey={surface.key} baseUrl={surface.baseUrl} top={0} />
     </>

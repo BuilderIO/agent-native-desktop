@@ -3,7 +3,6 @@ import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useDeviceType } from "../../native/native-layout-metrics";
-import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { useChatBackend } from "../agent-native-chat/chatBackend";
 
 /** Height of the tab pill and of the chat bar beside it when it holds one line. */
@@ -17,16 +16,11 @@ const KEYBOARD_GAP = 8;
 
 export const AGENT_NATIVE_DRAFT_KEY = "agent-native:chat";
 
-/** The one-row bottom bar replaces the tab pill's floating layout on phones using the hosted chat. */
+/** Unified bottom row for all iPhones on Agent Native chat (GlassSurface handles iOS <26 fallback). */
 export function useBottomRowEnabled() {
   const deviceType = useDeviceType();
   const chatBackend = useChatBackend();
-  return (
-    Platform.OS === "ios" &&
-    NATIVE_LIQUID_GLASS_SUPPORTED &&
-    deviceType !== "pad" &&
-    chatBackend === "agent-native"
-  );
+  return Platform.OS === "ios" && deviceType !== "pad" && chatBackend === "agent-native";
 }
 
 /** Distance from the screen bottom to the row, and how far the keyboard may overlap it. */
@@ -36,7 +30,6 @@ export function useBottomRowMetrics() {
   return { gap, keyboardOffset: gap - KEYBOARD_GAP };
 }
 
-// The bar's measured height (its row plus the gap under it), shared with the screens it covers.
 let measuredHeight = 0;
 const listeners = new Set<() => void>();
 
