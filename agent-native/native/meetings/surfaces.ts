@@ -103,11 +103,24 @@ export interface MeetingItem {
   title: string;
   startAt?: string;
 }
+export interface RecordingOffer {
+  title: string;
+  phase?: "upcoming" | "started";
+  startsAt?: number | undefined;
+  body?: string | undefined;
+  calendar?: boolean | undefined;
+  callTitle?: string | undefined;
+  joinApp?: string | undefined;
+  joinUrl?: string | undefined;
+  detectedApp?: string | undefined;
+  notice?: DetectionNotice;
+  expiresAt?: number;
+}
 export interface SurfaceActions {
   newNote(): void;
-  startRecording(offer?: DetectionNotice): void | Promise<void>;
+  startRecording(offer?: RecordingOffer): void | Promise<void>;
   startFreshRecording(): void;
-  openRecordingNotice(offer?: DetectionNotice): void | Promise<void>;
+  openRecordingNotice(offer?: RecordingOffer): void | Promise<void>;
   stopRecording(): void;
   openNotes(): void;
   openSettings(): void;
@@ -214,18 +227,7 @@ export interface MeetingSurfaces {
      */
     transcriptionWarning?: string;
   }): Promise<void>;
-  showAskToRecord(
-    title: string,
-    phase?: "upcoming" | "started",
-    startsAt?: number,
-    body?: string,
-    calendar?: boolean,
-    callTitle?: string,
-    joinApp?: string,
-    joinUrl?: string,
-    detectedApp?: string,
-    offer?: DetectionNotice,
-  ): Promise<void>;
+  showAskToRecord(offer: RecordingOffer): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
   enableHotCorner(enabled: boolean): void;
@@ -234,7 +236,7 @@ export interface MeetingSurfaces {
   showHotCorner(): Promise<void>;
   hideNotice(preserveConsent?: boolean, offer?: DetectionNotice): void;
   refreshOfferStart?(): void;
-  recordingStartFailed?(): Promise<void>;
+  recordingStartFailed?(notice?: DetectionNotice): Promise<void>;
   revoke(): void;
   dispose(): void;
 }
@@ -308,7 +310,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let noticeDetectedApp: string | undefined;
   let noticeMenuOpen = false;
   let offerTitle = "";
-  let compactOfferDetails: Parameters<MeetingSurfaces["showAskToRecord"]> | undefined;
   let offerHovered = false;
   let offerRemaining = 20_000;
   let offerRunStarted: number | undefined;
@@ -350,14 +351,17 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       return;
     const token = noticeToken;
     offerRunStarted = Date.now();
-    noticeExpiry = setTimeout(() => {
-      noticeExpiry = undefined;
-      if (current() && token === noticeToken) closeOffer("expired");
-    }, offerRemaining);
+    noticeExpiry = setTimeout(
+      () => {
+        noticeExpiry = undefined;
+        if (current() && token === noticeToken) closeOffer("expired");
+      },
+      Math.min(offerRemaining, (presentedOffer?.expiresAt ?? Infinity) - offerRunStarted),
+    );
     noticeExpiry.unref();
   }
   function closeOffer(reason: "dismissed" | "expired" | "muted") {
-    const offer = recordingOffer ? noticeIdentity : undefined;
+    const offer = recordingOffer ? presentedOffer?.notice : undefined;
     const wasOffer = recordingOffer;
     hide("notice");
     if (wasOffer) options.actions.offerClosed?.(reason, offer);
@@ -392,12 +396,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
-    stopConsentAnimation();
     if (consentTimer) clearTimeout(consentTimer);
     consentTimer = undefined;
+    stopConsentAnimation();
     offerConsent = false;
     compactOffer = false;
-    compactOfferDetails = undefined;
     consentReady = false;
     stopPointerWatch("offer");
     versions.set("offer", (versions.get("offer") ?? 0) + 1);
@@ -413,7 +416,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     noticePhaseTimer = undefined;
     noticeToken++;
     recordingOffer = false;
-    noticeIdentity = undefined;
+    presentedOffer = undefined;
     noticeBody = undefined;
     noticeCalendar = undefined;
     noticeAppIcon = undefined;
@@ -468,11 +471,28 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     !!(
       pendingFinish ||
       optimisticRecording ||
-      (options.captureBusy ? options.captureBusy(noticeIdentity) : lastState?.recording)
+      (options.captureBusy ? options.captureBusy(presentedOffer?.notice) : lastState?.recording)
     );
+  function offerForAcceptance() {
+    const offer = presentedOffer;
+    if (!recordingOffer || !offer) return;
+    const now = Date.now();
+    if (compactOffer) {
+      offer.expiresAt = Math.min(
+        offer.expiresAt ?? Infinity,
+        (offerRunStarted ?? now) + offerRemaining,
+      );
+    }
+    if (offer.expiresAt !== undefined && offer.expiresAt <= now) {
+      closeOffer("expired");
+      return;
+    }
+    return offer;
+  }
   function acceptRecording() {
-    if (!current() || !recordingOffer || startBlocked()) return;
-    const offer = noticeIdentity;
+    if (!current() || startBlocked()) return;
+    const offer = offerForAcceptance();
+    if (!offer) return;
     if (compactOffer) {
       if (noticeExpiry) clearTimeout(noticeExpiry);
       noticeExpiry = undefined;
@@ -501,7 +521,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let noticePhase: "upcoming" | "started" | "ended" = "started";
   let noticeBody: string | undefined;
   let noticeCalendar: boolean | undefined;
-  let noticeIdentity: DetectionNotice | undefined;
+  let presentedOffer: RecordingOffer | undefined;
   let pendingFinish = false;
   // The pill is drawn the moment Start is pressed, before the note and the capture exist.
   let optimisticRecording = false;
@@ -555,7 +575,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       void setNoticeMenu(!noticeMenuOpen).catch(() => {});
     },
     open: () => {
-      void options.actions.openRecordingNotice(noticeIdentity);
+      const offer = offerForAcceptance();
+      if (offer) void options.actions.openRecordingNotice(offer);
     },
     mute: () => {
       const app = noticeDetectedApp;
@@ -737,7 +758,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         const start = action === "start";
         const joinUrl = noticeJoinUrl;
         const open = options.openJoinUrl;
-        const offer = noticeIdentity;
+        const offer = presentedOffer?.notice;
         const stillCurrent = () =>
           current() &&
           !w.isDestroyed() &&
@@ -1870,42 +1891,33 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     setAudioLevels,
     refreshGeometry,
     setAppFocused,
-    async showAskToRecord(...details) {
-      if (pendingFinish) return;
-      const [
-        title,
-        phase = "started",
-        startsAt,
-        body,
-        calendar,
-        callTitle,
-        joinApp,
-        joinUrl,
-        detectedApp,
-        offer,
-      ] = details;
-      noticePhase = phase;
+    async showAskToRecord(offer) {
+      const now = Date.now();
+      if (pendingFinish || (offer.expiresAt !== undefined && offer.expiresAt <= now)) return;
+      const { title, startsAt, body, calendar, callTitle, joinApp, joinUrl, detectedApp } = offer;
+      const phase =
+        startsAt !== undefined && startsAt <= now ? "started" : (offer.phase ?? "started");
       clearNativeNotice();
+      presentedOffer = offer;
+      noticePhase = phase;
       noticeBody = body;
       noticeCalendar = calendar;
       noticeJoinApp = joinApp;
       noticeJoinUrl = joinUrl;
       noticeDetectedApp = detectedApp;
-      noticeIdentity = offer;
       const token = noticeToken;
       noticeAppIcon = undefined;
       const iconKey = detectedApp ?? joinApp?.toLowerCase();
       recordingOffer = true;
       if (calendar === false && options.compactCallOffers === true) {
         compactOffer = true;
-        compactOfferDetails = details;
         hide("dock");
         const notice = windows.get("notice");
         versions.set("notice", (versions.get("notice") ?? 0) + 1);
         active.delete("notice");
         stopPointerWatch("notice");
         if (notice && !notice.isDestroyed()) notice.hide();
-        offerTitle = callTitle || title;
+        offerTitle = callTitle ?? title;
         await render("offer", offerTitle, compactOfferLinks());
         if (current() && token === noticeToken && recordingOffer) {
           refreshOfferStart();
@@ -1913,6 +1925,18 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         return;
       }
+      // Calendar expiry is four minutes after the scheduled start.
+      offer.expiresAt ??=
+        calendar === false
+          ? now + 120_000
+          : (startsAt !== undefined && Number.isFinite(startsAt) ? startsAt : now) + 240_000;
+      noticeExpiry = setTimeout(
+        () => {
+          if (current() && token === noticeToken) closeOffer("expired");
+        },
+        Math.max(0, offer.expiresAt - now),
+      );
+      noticeExpiry.unref();
       await render("notice", title, noticeLinks());
       if (token === noticeToken) refreshOfferStart();
       if (iconKey && noticeJoinUrl && options.readMeetingAppIcon) {
@@ -1943,21 +1967,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           })()`);
           })
           .catch(() => {});
-      }
-      if (current() && token === noticeToken && recordingOffer) {
-        // A calendar notice hides four minutes after the meeting starts, not four minutes after it
-        // appeared: for a meeting 5-55 s away the old cap hid it up to 55 s early (oracle row, the
-        // original's own scheduler).
-        const lifetime =
-          calendar === false
-            ? 120_000
-            : startsAt === undefined || !Number.isFinite(startsAt)
-              ? 240_000
-              : Math.max(0, startsAt + 240_000 - Date.now());
-        noticeExpiry = setTimeout(() => {
-          if (current() && token === noticeToken) closeOffer("expired");
-        }, lifetime);
-        noticeExpiry.unref();
       }
       const delay = startsAt === undefined ? NaN : startsAt - Date.now();
       if (
@@ -2054,18 +2063,17 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       quickActive = true;
       return render("quick", "Quick Chat", [["quick", "Open Quick Chat"]]);
     },
-    async recordingStartFailed() {
+    async recordingStartFailed(notice) {
       if (!current()) return;
-      // The optimistic pill must go away with the failure, or it would claim a recording that never began.
       clearOptimisticRecording();
+      if (offerConsent && presentedOffer?.notice === notice) hide("notice");
       refreshOfferStart();
-      if (lastState && !lastState.recording) await update({ ...lastState, recording: false });
+      if (lastState) await update(lastState);
       else hide("dock");
-      if (offerConsent && compactOfferDetails) await this.showAskToRecord(...compactOfferDetails);
     },
     refreshOfferStart,
     hideNotice: (preserveConsent = false, offer) => {
-      if (offer && offer !== noticeIdentity) return;
+      if (offer && offer !== presentedOffer?.notice) return;
       if (!preserveConsent || !offerConsent) hide("notice");
     },
     revoke,

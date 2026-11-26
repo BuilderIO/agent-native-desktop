@@ -1392,8 +1392,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     openNotificationSettings: () =>
       openApp("meeting-notes", new URL("/settings/notifications", meetingOrigin)),
     onError: report,
-    onState(value) {
-      if (value === "ready" && meetingState === "Meeting stopping" && meetingRecordingNoteId)
+    onState(value, reason) {
+      if (
+        value === "ready" &&
+        reason !== "document_deleted" &&
+        meetingState === "Meeting stopping" &&
+        meetingRecordingNoteId
+      )
         backgroundNotes.recordingStopped(meetingRecordingNoteId);
       meetingState = `Meeting ${value}`;
       meetingCapturing = value === "recording" || value === "stopping";

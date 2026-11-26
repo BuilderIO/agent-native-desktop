@@ -8,11 +8,13 @@ import * as NodePath from "node:path";
 import { CALL_END_GRACE_MS, createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
 import { ChunkUploadError } from "./meeting-chunk-recording.ts";
 import { MeetingChunkStore } from "./meeting-chunk-store.ts";
-import type { createMeetingFlow } from "./flow.ts";
+import { createMeetingFlow } from "./flow.ts";
+import type { CaptureHelperHost } from "./host.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 import type { DetectionNotice } from "./detection.ts";
+import type { RecordingOffer } from "./surfaces.ts";
 
 const scheduledFixtureNow = Date.parse("2027-01-05T17:29:00Z");
 
@@ -127,7 +129,7 @@ function fixture(
   };
   let calendarOwner = "";
   let hiddenNotices = 0;
-  let visibleOffer: DetectionNotice | undefined;
+  let visibleOffer: RecordingOffer | undefined;
   let calendarHook: (() => Promise<void>) | undefined;
   const snapshots: unknown[] = [];
   let viewHook: (() => void) | undefined;
@@ -182,6 +184,7 @@ function fixture(
   let stopHook: (() => Promise<void>) | undefined;
   let chatHook: ((prompt: string) => Promise<void>) | undefined;
   const prompts: string[] = [];
+  const errors: Error[] = [];
   const noticeIdentities: (DetectionNotice | undefined)[] = [];
   const noticePhases: (string | undefined)[] = [];
   const desktop = createMeetingDesktop({
@@ -191,7 +194,7 @@ function fixture(
     ...options,
     executable: "fixture",
     calendarPolling: false,
-    stateDir: "",
+    stateDir: options.stateDir ?? "",
     origin: testOrigin ?? "http://fixture.invalid",
     session: () => session,
     selectedNoteId: () => null,
@@ -203,6 +206,7 @@ function fixture(
       audioLevelsCleared = options.onAudioLevelsCleared;
       captureSources = options.captureSources;
       flowState = options.onState;
+      if (input.createFlow) return input.createFlow(options);
       return {
         start: async () => {},
         startForNote: async (id, _expectedIdentity, startupCurrent = () => true) => {
@@ -232,6 +236,10 @@ function fixture(
           await stopHook?.();
           options.onState("ready");
         },
+        discardRecording: async () => {
+          calls.push("discard-recording");
+          options.onState("ready", "document_deleted");
+        },
         cancel: async () => {
           calls.push("cancel");
           await cancelHook?.();
@@ -253,18 +261,9 @@ function fixture(
           views.push(view);
           viewHook?.();
         },
-        showAskToRecord: async (
-          title: string,
-          phase?: "upcoming" | "started",
-          _startsAt?: number,
-          body?: string,
-          calendar?: boolean,
-          callTitle?: string,
-          joinApp?: string,
-          joinUrl?: string,
-          detectedApp?: string,
-          offer?: DetectionNotice,
-        ) => {
+        showAskToRecord: async (offer) => {
+          const { title, phase, body, calendar, callTitle, joinApp, joinUrl, detectedApp, notice } =
+            offer;
           await noticeHook?.();
           notices.push(title);
           noticePhases.push(phase);
@@ -274,7 +273,7 @@ function fixture(
           noticeJoinApps.push(joinApp);
           noticeJoinUrls.push(joinUrl);
           noticeDetectedApps.push(detectedApp);
-          noticeIdentities.push(offer);
+          noticeIdentities.push(notice);
           visibleOffer = offer;
         },
         showEndPrompt: async () => {
@@ -284,7 +283,7 @@ function fixture(
         showQuickChat: async () => {},
         showHotCorner: async () => {},
         hideNotice(_preserveConsent, expected) {
-          if (expected && expected !== visibleOffer) return;
+          if (expected && expected !== visibleOffer?.notice) return;
           visibleOffer = undefined;
           hiddenNotices++;
         },
@@ -311,7 +310,10 @@ function fixture(
       prompts.push(prompt);
       await chatHook?.(prompt);
     },
-    onError: () => {},
+    onError: (error) => {
+      errors.push(error);
+      options.onError?.(error);
+    },
   });
   return {
     desktop,
@@ -351,6 +353,7 @@ function fixture(
     openReveals,
     startedTitles,
     prompts,
+    errors,
     setStopHook: (hook: typeof stopHook) => {
       stopHook = hook;
     },
@@ -368,7 +371,12 @@ function fixture(
     ownerCheck: () => ownerCheck(),
     calendarOwner: () => calendarOwner,
     hiddenNotices: () => hiddenNotices,
-    visibleOffer: () => visibleOffer,
+    visibleOffer: () => visibleOffer?.notice,
+    presentedOffer: () => visibleOffer,
+    acceptOffer: () => {
+      NodeAssert.ok(visibleOffer);
+      return surfaceActions!.startRecording(visibleOffer);
+    },
     surfaceCaptureBusy: (offer?: DetectionNotice) => surfaceCaptureBusy?.(offer),
     setCalendarHook: (hook: typeof calendarHook) => {
       calendarHook = hook;
@@ -566,7 +574,7 @@ NodeTest.test("ended notice cannot start after its authorization was delayed", a
   f.setFetchHook((url) => {
     if (url.includes("auth/session") && ++count === 3) return b.wait();
   });
-  const work = f.desktop.startRecording();
+  const work = f.acceptOffer();
   await b.entered;
   f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
   await tick();
@@ -898,10 +906,11 @@ NodeTest.test("failed recording start restores an unexpired ask notice", async (
   f.setStartHook(async () => {
     throw new Error("start unavailable");
   });
-  await NodeAssert.rejects(f.desktop.startRecording(), /start unavailable/);
+  await f.acceptOffer();
+  NodeAssert.match(f.errors.at(-1)?.message ?? "", /start unavailable/);
   NodeAssert.equal(f.notices.length, 2);
   f.setStartHook(undefined);
-  await f.desktop.startRecording();
+  await f.acceptOffer();
   await f.desktop.finish();
   await f.desktop.dispose();
 });
@@ -1394,7 +1403,7 @@ NodeTest.test(
     await f.desktop.finish();
     recordingId = "recording-two";
     await f.desktop.startRecording();
-    await tick();
+    await f.desktop.refreshLiveNote();
     NodeAssert.deepEqual(timingIds, ["recording-one", "recording-two"]);
     await f.desktop.dispose();
   },
@@ -1434,13 +1443,18 @@ NodeTest.test("transient and malformed timing failures preserve transcript and r
     }
     return undefined;
   });
+  const published = Promise.withResolvers<void>();
+  f.setViewHook(() => {
+    if (f.views.at(-1)?.liveNote?.segments[0]?.content === "Fresh transcript") published.resolve();
+  });
   await f.desktop.enable();
   await f.desktop.startRecording();
-  await tick();
+  await published.promise;
   NodeAssert.equal(timingCalls, 1);
   NodeAssert.equal(f.views.at(-1)?.liveNote?.phase, "ready");
   NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "Fresh transcript");
   NodeAssert.equal(f.views.at(-1)?.liveNote?.recordingTiming?.basis, "unknown");
+  await f.desktop.refreshLiveNote();
   await f.desktop.refreshLiveNote();
   NodeAssert.equal(timingCalls, 2);
   NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "Fresh transcript");
@@ -1702,6 +1716,7 @@ NodeTest.test("failed upcoming recording start retains its scheduled notice phas
     id: "qa-phase",
     title: "QA test planning",
     scheduledStart,
+    joinUrl: "https://meet.google.com/abc-defg-hij",
   };
   await f.desktop.updateCalendar([meeting]);
   f.helper.emit("meetings.detect.detected", {
@@ -1711,11 +1726,16 @@ NodeTest.test("failed upcoming recording start retains its scheduled notice phas
   });
   await tick();
   NodeAssert.deepEqual(f.noticePhases, ["upcoming"]);
+  const offer = f.presentedOffer();
+  NodeAssert.equal(offer?.joinUrl, meeting.joinUrl);
+  NodeAssert.equal(offer?.joinApp, "Meet");
   f.setStartHook(async () => {
     throw new Error("start unavailable");
   });
-  await NodeAssert.rejects(f.desktop.startRecording(), /start unavailable/);
+  await f.acceptOffer();
+  NodeAssert.match(f.errors.at(-1)?.message ?? "", /start unavailable/);
   NodeAssert.deepEqual(f.noticePhases, ["upcoming", "upcoming"]);
+  NodeAssert.strictEqual(f.presentedOffer(), offer);
   await f.desktop.dispose();
 });
 
@@ -2124,7 +2144,7 @@ NodeTest.test(
     await tick();
     NodeAssert.equal(f.noticeCallTitles.at(-1), "Upcoming event");
     NodeAssert.deepEqual(f.startedTitles, []);
-    await f.desktop.startRecording();
+    await f.acceptOffer();
     NodeAssert.deepEqual(f.startedTitles, ["Upcoming event"]);
     await f.desktop.dispose();
   },
@@ -2148,8 +2168,7 @@ NodeTest.test(
     f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
     await tick();
     f.setPermissionHook(async () => false);
-    f.actions().startRecording();
-    await tick();
+    await f.acceptOffer();
     NodeAssert.equal(f.calls.includes("start"), false);
     NodeAssert.equal(f.calls.filter((call) => call === "offer-retry").length, 1);
     await f.desktop.dispose();
@@ -2245,7 +2264,7 @@ NodeTest.test(
         await detect(teams);
         NodeAssert.deepEqual(f.notices, ["Old event", "Replacement event"]);
         f.actions().offerClosed!(reason, closed);
-        await f.desktop.startRecording();
+        await f.acceptOffer();
         NodeAssert.deepEqual(f.startedTitles, ["", "Replacement event"]);
       } finally {
         await f.desktop.dispose();
@@ -2628,18 +2647,18 @@ NodeTest.test(
     await tick();
     f.setPermissionHook(async () => false);
     const hidden = f.hiddenNotices();
-    await f.actions().openRecordingNotice();
+    await f.actions().openRecordingNotice(f.presentedOffer());
     NodeAssert.equal(f.hiddenNotices(), hidden);
     NodeAssert.deepEqual(lookedUp, []);
     f.setPermissionHook(undefined);
 
-    await f.actions().openRecordingNotice();
+    await f.actions().openRecordingNotice(f.presentedOffer());
     NodeAssert.deepEqual(lookedUp, ["reminder"]);
     NodeAssert.deepEqual(f.calls, []);
     NodeAssert.equal(f.notices.length, 2);
 
     available = true;
-    await f.actions().openRecordingNotice?.();
+    await f.actions().openRecordingNotice(f.presentedOffer());
     NodeAssert.deepEqual(lookedUp, ["reminder", "reminder"]);
     NodeAssert.deepEqual(f.calls, ["start-note", "open:linked"]);
     NodeAssert.equal(f.visibleOffer(), undefined);
@@ -2693,7 +2712,7 @@ NodeTest.test("a settings click preserves the newer reminder's Open action", asy
   );
   await opening;
   NodeAssert.deepEqual(settings, ["notifications"]);
-  await f.actions().openRecordingNotice();
+  await f.actions().openRecordingNotice(f.presentedOffer());
   NodeAssert.deepEqual(f.calls, ["start-note", "open:newer"]);
   await f.desktop.dispose();
 });
@@ -3263,7 +3282,7 @@ NodeTest.test(
       meeting,
     });
     await tick();
-    await f.desktop.startRecording();
+    await f.acceptOffer();
     NodeAssert.equal(f.desktop.recordingState().recording, true);
     // Zoom ends without a prior native detected event (e.g., suppressed by cooldown)
     f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
@@ -3331,7 +3350,7 @@ NodeTest.test(
     ]);
     f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
     await tick();
-    await f.desktop.startRecording();
+    await f.acceptOffer();
     NodeAssert.deepEqual(linked, ["standup"]);
     NodeAssert.deepEqual(
       f.calls.filter((call) => call.startsWith("start")),
@@ -3342,7 +3361,7 @@ NodeTest.test(
     f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
     f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
     await tick();
-    await f.desktop.startRecording();
+    await f.acceptOffer();
     NodeAssert.deepEqual(
       f.startedTitles,
       ["Standup"],
@@ -3384,92 +3403,108 @@ NodeTest.test(
 NodeTest.test(
   "enabling after a crash finishes the interrupted recording without starting one",
   { timeout: 5000 },
-  async () => {
-    const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-launch-"));
-    const id = NodeCrypto.randomUUID();
-    const journal = NodePath.join(
-      stateDir,
-      "capture-recordings",
-      NodeCrypto.createHash("sha256").update("meeting-notes-2").digest("hex"),
-      id,
-    );
-    await NodeFSP.mkdir(NodePath.dirname(journal), { recursive: true });
-    const chunk = { track: "microphone" as const, seq: 0, samples: 16000, uploaded: false };
-    const store = await MeetingChunkStore.create(journal, {
-      version: 1,
-      id,
-      documentId: "crashed-note",
-      scope: JSON.stringify(["one", "org"]),
-      appId: "meeting-notes-2",
-      baseUrl: "http://fixture.invalid",
-      finalized: false,
-      systemAudio: false,
-      chunks: [chunk],
-    });
-    await NodeFSP.writeFile(store.file(chunk), Buffer.alloc(44 + 32000));
-    const requests: string[] = [];
-    const finished = Promise.withResolvers<void>();
-    const session = {
-      fetch: async (url: string) => {
-        const pathname = new URL(url).pathname;
-        if (pathname === "/_agent-native/auth/session") return auth();
-        requests.push(pathname);
-        if (pathname === "/_agent-native/actions/finish-meeting-recording") finished.resolve();
-        return Response.json({ ok: true, status: "completed" });
-      },
-    };
-    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
-      request: () => Promise<unknown>;
-      stop: () => Promise<void>;
-    };
-    helper.request = async () => ({ started: true });
-    helper.stop = async () => {};
-    const states: string[] = [];
-    const desktop = createMeetingDesktop({
-      executable: "fixture",
-      stateDir,
-      origin: "http://fixture.invalid",
-      calendarPolling: false,
-      session: () => session,
-      selectedNoteId: () => null,
-      permissionGranted: async () => true,
-      createDetectionHelper: () => helper,
-      createHost: () => {
-        throw new Error("capture helper spawned");
-      },
-      preferencesStore: () => ({
-        load: async () => defaultMeetingPreferences(),
-        save: async () => {},
-      }),
-      createSurfaces: () => ({
-        update: async () => {},
-        showAskToRecord: async () => {},
-        showEndPrompt: async () => {},
-        showReminder: async () => {},
-        showQuickChat: async () => {},
-        hideNotice() {},
-        revoke() {},
-        dispose() {},
-        enableHotCorner() {},
-        sampleCorner: async () => {},
-      }),
-      onState: (state) => states.push(state),
-      openNote: () => {},
-      openNotes: () => {},
-      openSettings: () => {},
-      onError: () => {},
-    });
-    try {
-      await desktop.enable();
-      await finished.promise;
-      NodeAssert.deepEqual(requests, [
-        "/api/meeting-recording",
-        "/_agent-native/actions/finish-meeting-recording",
-      ]);
-      NodeAssert.deepEqual(states, []);
-    } finally {
-      await desktop.dispose();
-      await NodeFSP.rm(stateDir, { recursive: true, force: true });
+  async (t) => {
+    for (const deleted of [false, true]) {
+      await t.test(deleted ? "deleted note" : "interrupted recording", async () => {
+        const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-launch-"));
+        const id = NodeCrypto.randomUUID();
+        const journal = NodePath.join(
+          stateDir,
+          "capture-recordings",
+          NodeCrypto.createHash("sha256").update("meeting-notes-2").digest("hex"),
+          id,
+        );
+        await NodeFSP.mkdir(NodePath.dirname(journal), { recursive: true });
+        const chunk = { track: "microphone" as const, seq: 0, samples: 16000, uploaded: false };
+        const store = await MeetingChunkStore.create(journal, {
+          version: 1,
+          id,
+          documentId: "crashed-note",
+          scope: JSON.stringify(["one", "org"]),
+          appId: "meeting-notes-2",
+          baseUrl: "http://fixture.invalid",
+          finalized: false,
+          systemAudio: false,
+          chunks: [chunk],
+        });
+        await NodeFSP.writeFile(store.file(chunk), Buffer.alloc(44 + 32000));
+        const requests: string[] = [];
+        const finished = Promise.withResolvers<void>();
+        const deletionReady = Promise.withResolvers<void>();
+        const session = {
+          fetch: async (url: string) => {
+            const pathname = new URL(url).pathname;
+            if (pathname === "/_agent-native/auth/session") return auth();
+            requests.push(pathname);
+            if (pathname === "/_agent-native/actions/finish-meeting-recording") {
+              finished.resolve();
+              if (deleted)
+                return Response.json({ error: { code: "document_deleted" } }, { status: 404 });
+            }
+            return Response.json({ ok: true, status: "completed" });
+          },
+        };
+        const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+          request: () => Promise<unknown>;
+          stop: () => Promise<void>;
+        };
+        helper.request = async () => ({ started: true });
+        helper.stop = async () => {};
+        const states: string[] = [];
+        const desktop = createMeetingDesktop({
+          executable: "fixture",
+          stateDir,
+          origin: "http://fixture.invalid",
+          calendarPolling: false,
+          session: () => session,
+          selectedNoteId: () => null,
+          permissionGranted: async () => true,
+          createDetectionHelper: () => helper,
+          createHost: () => {
+            throw new Error("capture helper spawned");
+          },
+          preferencesStore: () => ({
+            load: async () => defaultMeetingPreferences(),
+            save: async () => {},
+          }),
+          createSurfaces: () => ({
+            update: async () => {},
+            showAskToRecord: async () => {},
+            showEndPrompt: async () => {},
+            showReminder: async () => {},
+            showQuickChat: async () => {},
+            hideNotice() {},
+            revoke() {},
+            dispose() {},
+            enableHotCorner() {},
+            sampleCorner: async () => {},
+          }),
+          onState: (state, reason) => {
+            states.push(reason ? `${state}:${reason}` : state);
+            if (state === "ready" && reason === "document_deleted") deletionReady.resolve();
+          },
+          openNote: () => {},
+          openNotes: () => {},
+          openSettings: () => {},
+          onError: () => {},
+        });
+        try {
+          await desktop.enable();
+          await finished.promise;
+          NodeAssert.deepEqual(requests, [
+            "/api/meeting-recording",
+            "/_agent-native/actions/finish-meeting-recording",
+          ]);
+          if (deleted) {
+            await deletionReady.promise;
+            await NodeAssert.rejects(NodeFSP.stat(journal), { code: "ENOENT" });
+          }
+          NodeAssert.deepEqual(states, deleted ? ["ready:document_deleted"] : []);
+        } finally {
+          await desktop.dispose();
+          await NodeFSP.rm(stateDir, { recursive: true, force: true });
+        }
+      });
     }
   },
 );
@@ -3714,7 +3749,7 @@ NodeTest.test(
         await startup.wait();
         throw new Error("Capture unavailable");
       });
-      const failed = NodeAssert.rejects(f.desktop.startRecording(), /Capture unavailable/);
+      const failed = f.acceptOffer();
       await startup.entered;
       remind(f, next);
       await tick();
@@ -3722,10 +3757,11 @@ NodeTest.test(
       NodeAssert.ok(replacement);
       startup.resolve();
       await failed;
+      NodeAssert.match(f.errors.at(-1)?.message ?? "", /Capture unavailable/);
       NodeAssert.deepEqual(f.notices, [old.title, next.title]);
       NodeAssert.strictEqual(f.visibleOffer(), replacement);
       f.setStartHook(undefined);
-      await f.desktop.startRecording();
+      await f.acceptOffer();
       NodeAssert.deepEqual(f.startedTitles, [old.title, next.title]);
     } finally {
       startup.resolve();
@@ -3745,7 +3781,7 @@ NodeTest.test("finishing a capture leaves an unrelated calendar reminder visible
     await f.desktop.updateCalendar([old, next]);
     remind(f, old);
     await tick();
-    await f.desktop.startRecording();
+    await f.acceptOffer();
     f.setStopHook(stop.wait);
     const finishing = f.desktop.finish();
     await stop.entered;
@@ -3756,7 +3792,7 @@ NodeTest.test("finishing a capture leaves an unrelated calendar reminder visible
     stop.resolve();
     await finishing;
     NodeAssert.strictEqual(f.visibleOffer(), replacement);
-    await f.desktop.startRecording();
+    await f.acceptOffer();
     NodeAssert.deepEqual(f.startedTitles, [old.title, next.title]);
   } finally {
     stop.resolve();
@@ -3778,7 +3814,7 @@ NodeTest.test(
       await f.desktop.updateCalendar([first, next]);
       remind(f, first);
       await tick();
-      await f.desktop.startRecording();
+      await f.acceptOffer();
       remind(f, next);
       await tick();
       const offer = f.visibleOffer();
@@ -3787,9 +3823,9 @@ NodeTest.test(
       await NodeAssert.rejects(f.desktop.startRecording(), /already recording/);
       f.setStopHook(stop.wait);
       f.setStartHook(started.wait);
-      f.actions().startRecording(offer);
+      f.actions().startRecording(f.presentedOffer());
       await stop.entered;
-      f.actions().startRecording(offer);
+      f.actions().startRecording(f.presentedOffer());
       await NodeAssert.rejects(
         f.desktop.startRecordingNote("owned", undefined, undefined, true),
         /capture operation is already in progress/,
@@ -3811,6 +3847,591 @@ NodeTest.test(
   },
 );
 
+async function captureFixture(t: NodeTest.TestContext) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-capture-"));
+  const lines: string[] = [];
+  const helperCalls: string[] = [];
+  const sessions: { id: string; directory: string }[] = [];
+  const readyAfterDeletion = Promise.withResolvers<void>();
+  let failStart = false;
+  let capturing = false;
+  const f = fixture({
+    stateDir,
+    createFlow: createMeetingFlow,
+    log: (line) => lines.push(line),
+    onState: (state, reason) => {
+      if (state === "ready" && reason === "document_deleted") readyAfterDeletion.resolve();
+    },
+    createHost: () => {
+      const host = Object.assign(new NodeEvents.EventEmitter(), {
+        async request(method: string, params: { recordingId: string; outputDir: string }) {
+          helperCalls.push(method);
+          if (method === "capture.audio.start") {
+            if (failStart) throw new Error("Capture failed to start");
+            sessions.push({ id: params.recordingId, directory: params.outputDir });
+            capturing = true;
+          }
+          if (method === "capture.audio.stop") capturing = false;
+          return {};
+        },
+        async stop() {
+          capturing = false;
+        },
+        async terminateSession() {
+          capturing = false;
+        },
+      });
+      return host as unknown as CaptureHelperHost;
+    },
+  });
+  t.after(async () => {
+    await f.desktop.dispose();
+    await NodeFSP.rm(stateDir, { recursive: true, force: true });
+  });
+  await f.desktop.enable();
+  return {
+    ...f,
+    lines,
+    helperCalls,
+    sessions,
+    readyAfterDeletion: readyAfterDeletion.promise,
+    capturing: () => capturing,
+    failStart: (value: boolean) => {
+      failStart = value;
+    },
+  };
+}
+
+function fakeCaptureChunk(): Buffer {
+  const bytes = Buffer.alloc(44 + 32000);
+  bytes.write("RIFF");
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write("WAVEfmt ", 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(16000, 24);
+  bytes.writeUInt32LE(32000, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write("data", 36);
+  bytes.writeUInt32LE(32000, 40);
+  return bytes;
+}
+
+NodeTest.test(
+  "stops and discards the trashed capture once when status and upload both report deletion",
+  async (t) => {
+    for (const first of ["upload", "status"] as const) {
+      await t.test(first, async (subtest) => {
+        const f = await captureFixture(subtest);
+        const uploadEntered = Promise.withResolvers<void>();
+        const uploadReply = Promise.withResolvers<Response>();
+        const rejected = () => Response.json({ errorCode: "document_deleted" }, { status: 404 });
+        const statusEntered = Promise.withResolvers<void>();
+        const statusReply = Promise.withResolvers<Response>();
+        let trashed = false;
+        let uploads = 0;
+        let finishes = 0;
+        f.setFetchHook((url, init) => {
+          const target = new URL(url);
+          if (target.pathname.endsWith("get-meeting-note")) {
+            const id = target.searchParams.get("id");
+            return Response.json({ note: { id, title: id } });
+          }
+          if (target.pathname.endsWith("get-meeting-recording-status")) {
+            if (trashed) {
+              statusEntered.resolve();
+              return statusReply.promise;
+            }
+            return Response.json({
+              clientRecordingId: target.searchParams.get("clientRecordingId"),
+              terminationReason: null,
+              stopRequestedAt: null,
+            });
+          }
+          if (target.pathname.endsWith("list-transcript-segments"))
+            return Response.json({ segments: [], hasMore: false });
+          if (target.pathname.endsWith("get-recording-transcript-timing"))
+            return new Response(null, { status: 404 });
+          if (target.pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+            uploads++;
+            uploadEntered.resolve();
+            return uploadReply.promise;
+          }
+          if (target.pathname.endsWith("finish-meeting-recording")) finishes++;
+          return undefined;
+        });
+
+        await f.desktop.startRecordingNote("trash-me");
+        await f.desktop.refreshLiveNote();
+        const { id, directory } = f.sessions[0]!;
+        await NodeFSP.writeFile(
+          NodePath.join(directory, "microphone-0-16000.wav"),
+          fakeCaptureChunk(),
+        );
+        await NodeFSP.writeFile(NodePath.join(directory, "system-0-16000.wav"), fakeCaptureChunk());
+        const otherId = NodeCrypto.randomUUID();
+        const unrelated = NodePath.join(NodePath.dirname(directory), otherId);
+        await MeetingChunkStore.create(unrelated, {
+          version: 1,
+          id: otherId,
+          documentId: "unrelated-note",
+          scope: JSON.stringify(["another-owner", "org"]),
+          appId: "meeting-notes-2",
+          baseUrl: "http://fixture.invalid",
+          finalized: false,
+          chunks: [],
+        });
+        subtest.mock.timers.tick(0);
+        await uploadEntered.promise;
+        const requested = Promise.withResolvers<void>();
+        f.setViewHook(() => {
+          if (timelineOf(f.lines).some(({ event }) => event === "stop.requested"))
+            requested.resolve();
+        });
+        trashed = true;
+        subtest.mock.timers.tick(5000);
+        await statusEntered.promise;
+        const deletionStatus = Response.json({
+          clientRecordingId: id,
+          terminationReason: "document_deleted",
+          stopRequestedAt: null,
+        });
+        try {
+          if (first === "status") statusReply.resolve(deletionStatus);
+          else uploadReply.resolve(rejected());
+          await requested.promise;
+          NodeAssert.equal(f.views.at(-1)?.liveNote, undefined);
+          if (first === "status") uploadReply.resolve(rejected());
+          else statusReply.resolve(deletionStatus);
+          await f.readyAfterDeletion;
+        } finally {
+          uploadReply.resolve(rejected());
+          statusReply.resolve(deletionStatus);
+        }
+        const stopMarks = () =>
+          timelineOf(f.lines).filter(({ event }) => event === "stop.requested");
+        NodeAssert.deepEqual(
+          stopMarks().map(({ reason, recordingId }) => [reason, recordingId]),
+          [["document_deleted", id]],
+        );
+        subtest.mock.timers.tick(5000);
+        await tick();
+        NodeAssert.equal(stopMarks().length, 1);
+        NodeAssert.equal(f.helperCalls.filter((call) => call === "capture.audio.stop").length, 1);
+        NodeAssert.equal(f.capturing(), false);
+        NodeAssert.equal(uploads, 1);
+        NodeAssert.equal(finishes, 0);
+        await NodeAssert.rejects(NodeFSP.stat(directory), /ENOENT/);
+        NodeAssert.equal(
+          (await MeetingChunkStore.load(unrelated)).manifest.documentId,
+          "unrelated-note",
+        );
+
+        trashed = false;
+        await f.desktop.startRecordingNote("new-note");
+        NodeAssert.equal(f.capturing(), true);
+        NodeAssert.notEqual(f.sessions[1]?.id, id);
+      });
+    }
+  },
+);
+
+NodeTest.test("a finish-only deletion clears the journal and exits recovery", async (t) => {
+  for (const retry of [false, true]) {
+    await t.test(retry ? "retry finishing" : "first finish", async (subtest) => {
+      const f = await captureFixture(subtest);
+      let finishes = 0;
+      let uploads = 0;
+      const uploaded = Promise.withResolvers<void>();
+      const commitChunk = MeetingChunkStore.prototype.uploaded;
+      let committed = 0;
+      subtest.mock.method(
+        MeetingChunkStore.prototype,
+        "uploaded",
+        async function (this: MeetingChunkStore, chunk: Parameters<typeof commitChunk>[0]) {
+          await commitChunk.call(this, chunk);
+          if (++committed === 2) uploaded.resolve();
+        },
+      );
+      f.setFetchHook((url, init) => {
+        const target = new URL(url);
+        if (target.pathname.endsWith("get-meeting-note"))
+          return Response.json({ note: { id: "trash-me", title: "Call" } });
+        if (target.pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+          uploads++;
+          return Response.json({ finalSegments: [] });
+        }
+        if (target.pathname.endsWith("finish-meeting-recording")) {
+          finishes++;
+          NodeAssert.equal(uploads, 2);
+          if (retry && finishes === 1) return new Response(null, { status: 503 });
+          return Response.json({ errorCode: "document_deleted" }, { status: 404 });
+        }
+        return undefined;
+      });
+      await f.desktop.startRecordingNote("trash-me");
+      const { directory } = f.sessions[0]!;
+      await NodeFSP.writeFile(
+        NodePath.join(directory, "microphone-0-16000.wav"),
+        fakeCaptureChunk(),
+      );
+      await NodeFSP.writeFile(NodePath.join(directory, "system-0-16000.wav"), fakeCaptureChunk());
+      subtest.mock.timers.tick(0);
+      await uploaded.promise;
+      if (retry) {
+        await NodeAssert.rejects(f.desktop.finish(), /finish failed .503./);
+        NodeAssert.equal(f.views.at(-1)?.pendingFinish, true);
+        await NodeFSP.stat(directory);
+      }
+      await f.desktop.finish();
+      await f.readyAfterDeletion;
+      NodeAssert.equal(finishes, retry ? 2 : 1);
+      NodeAssert.equal(f.capturing(), false);
+      NodeAssert.equal(f.helperCalls.filter((call) => call === "capture.audio.stop").length, 1);
+      NodeAssert.equal(f.views.at(-1)?.pendingFinish, false);
+      NodeAssert.equal(f.views.at(-1)?.liveNote, undefined);
+      await NodeAssert.rejects(NodeFSP.stat(directory), { code: "ENOENT" });
+    });
+  }
+});
+
+NodeTest.test(
+  "discards an abandoned capture only when its own recording status is terminated",
+  async (t) => {
+    const f = await captureFixture(t);
+    let terminatedId: string | undefined;
+    const queried: string[] = [];
+    f.setFetchHook((url, init) => {
+      const target = new URL(url);
+      if (target.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: "abandoned-note", title: "Meeting Notes" } });
+      if (target.pathname.endsWith("get-meeting-recording-status")) {
+        const id = target.searchParams.get("clientRecordingId");
+        queried.push(target.searchParams.get("documentId")!);
+        NodeAssert.equal(init?.method ?? "GET", "GET");
+        return Response.json({
+          clientRecordingId: terminatedId ?? id,
+          terminationReason: terminatedId ? "document_deleted" : null,
+          stopRequestedAt: null,
+        });
+      }
+      if (target.pathname.endsWith("list-transcript-segments"))
+        return Response.json({ segments: [], hasMore: false });
+      if (target.pathname.endsWith("get-recording-transcript-timing"))
+        return new Response(null, { status: 404 });
+      return undefined;
+    });
+    await f.desktop.startRecordingNote("abandoned-note");
+    await f.desktop.refreshLiveNote();
+    const capture = f.sessions[0]!;
+    terminatedId = "stale-recording";
+    t.mock.timers.tick(5000);
+    await tick();
+    NodeAssert.equal(f.capturing(), true);
+    terminatedId = capture.id;
+    t.mock.timers.tick(5000);
+    await f.readyAfterDeletion;
+    NodeAssert.deepEqual(queried, ["abandoned-note", "abandoned-note", "abandoned-note"]);
+    NodeAssert.deepEqual(
+      timelineOf(f.lines)
+        .filter(({ event }) => event === "stop.requested")
+        .map(({ reason, recordingId }) => [reason, recordingId]),
+      [["document_deleted", capture.id]],
+    );
+    NodeAssert.equal(f.helperCalls.filter((call) => call === "capture.audio.stop").length, 1);
+    NodeAssert.equal(f.capturing(), false);
+    NodeAssert.equal(f.views.at(-1)?.liveNote, undefined);
+    await NodeAssert.rejects(NodeFSP.stat(capture.directory), /ENOENT/);
+    NodeAssert.deepEqual(f.errors, []);
+  },
+);
+
+NodeTest.test(
+  "honors the current capture's remote stop even when its transcript read fails",
+  async (t) => {
+    const verifyOrder = async (subtest: NodeTest.TestContext, first: "note" | "server") => {
+      const f = await captureFixture(subtest);
+      const uploadEntered = Promise.withResolvers<void>();
+      const uploadReply = Promise.withResolvers<Response>();
+      const statusEntered = Promise.withResolvers<void>();
+      const statusReply = Promise.withResolvers<Response>();
+      const stopAccepted = Promise.withResolvers<void>();
+      const stopped = Promise.withResolvers<void>();
+      let matching = false;
+      let transcriptReads = 0;
+      let finishes = 0;
+      const postStopChunk = () =>
+        Response.json({ errorCode: "recording_stopped" }, { status: 409 });
+      f.setFetchHook((url, init) => {
+        const action = new URL(url).pathname.split("/").at(-1);
+        if (action === "get-meeting-recording-status") {
+          if (matching) {
+            statusEntered.resolve();
+            return statusReply.promise;
+          }
+          return Response.json({
+            clientRecordingId: "foreign",
+            stopRequestedAt: "2026-01-01T00:00:00.000Z",
+            terminationReason: null,
+          });
+        }
+        if (action === "get-meeting-note")
+          return Response.json({ note: { id: "current-note", title: "Current note" } });
+        if (action === "list-transcript-segments") {
+          transcriptReads++;
+          return new Response(null, { status: 503 });
+        }
+        if (action === "meeting-recording" && init?.body instanceof FormData) {
+          if (init.body.get("track") === "microphone") {
+            uploadEntered.resolve();
+            return uploadReply.promise;
+          }
+          return Response.json({ finalSegments: [] });
+        }
+        if (action === "finish-meeting-recording") {
+          finishes++;
+          return Response.json({ status: "completed" });
+        }
+        return undefined;
+      });
+      await f.desktop.startRecordingNote("current-note");
+      await f.desktop.refreshLiveNote();
+      NodeAssert.equal(transcriptReads, 1);
+      NodeAssert.equal(f.capturing(), true);
+
+      const { id, directory } = f.sessions[0]!;
+      await NodeFSP.writeFile(
+        NodePath.join(directory, "microphone-0-16000.wav"),
+        fakeCaptureChunk(),
+      );
+      await NodeFSP.writeFile(NodePath.join(directory, "system-0-16000.wav"), fakeCaptureChunk());
+      subtest.mock.timers.tick(0);
+      await uploadEntered.promise;
+      f.setViewHook(() => {
+        if (timelineOf(f.lines).some(({ event }) => event === "stop.requested"))
+          stopAccepted.resolve();
+        if (!f.desktop.recordingState().recording) stopped.resolve();
+      });
+      const status = () =>
+        Response.json({
+          clientRecordingId: id,
+          stopRequestedAt: "2026-01-01T00:00:00.000Z",
+          terminationReason: null,
+        });
+      matching = true;
+      subtest.mock.timers.tick(5000);
+      await statusEntered.promise;
+      try {
+        if (first === "note") {
+          statusReply.resolve(status());
+          await stopAccepted.promise;
+          NodeAssert.deepEqual(
+            timelineOf(f.lines)
+              .filter(({ event }) => event === "stop.requested")
+              .map(({ reason }) => reason),
+            ["note"],
+          );
+          uploadReply.resolve(postStopChunk());
+        } else {
+          uploadReply.resolve(postStopChunk());
+          await stopAccepted.promise;
+          statusReply.resolve(status());
+        }
+        await stopped.promise;
+        NodeAssert.equal(f.helperCalls.filter((call) => call === "capture.audio.stop").length, 1);
+        NodeAssert.equal(finishes, 1);
+        NodeAssert.deepEqual(
+          timelineOf(f.lines)
+            .filter(({ event }) => event === "stop.requested")
+            .map(({ reason }) => reason),
+          [first],
+        );
+        NodeAssert.deepEqual(f.errors, []);
+      } finally {
+        uploadReply.resolve(postStopChunk());
+        statusReply.resolve(status());
+      }
+    };
+    await t.test("note", (subtest) => verifyOrder(subtest, "note"));
+    await t.test("server", (subtest) => verifyOrder(subtest, "server"));
+  },
+);
+
+NodeTest.test("a stalled status poll does not block transcript refreshes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = fixture({ testRecordingId: () => "current" });
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  let transcriptReads = 0;
+  let statusReads = 0;
+  f.setFetchHook((url, init) => {
+    const target = new URL(url);
+    if (target.pathname.endsWith("get-meeting-recording-status")) {
+      statusReads++;
+      return new Promise((_, reject) => {
+        const signal = init?.signal;
+        NodeAssert.ok(signal);
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }
+    if (target.pathname.endsWith("get-meeting-note"))
+      return Response.json({ note: { id: "qa-recording", title: "Call" } });
+    if (target.pathname.endsWith("list-transcript-segments")) {
+      transcriptReads++;
+      return Response.json({
+        segments: [
+          { documentId: "qa-recording", speaker: "Me", content: "Read " + transcriptReads },
+        ],
+        hasMore: false,
+      });
+    }
+    return undefined;
+  });
+  f.setViewHook(() => {
+    const text = f.views.at(-1)?.liveNote?.segments[0]?.content;
+    if (text === "Read 1") first.resolve();
+    if (text === "Read 2") second.resolve();
+  });
+  try {
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await first.promise;
+    await f.desktop.refreshLiveNote();
+    t.mock.timers.tick(5000);
+    await second.promise;
+    NodeAssert.equal(statusReads, 1);
+    NodeAssert.equal(transcriptReads, 2);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+  } finally {
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "a scoped missing recording cannot stop capture via another capture's flags",
+  async () => {
+    const f = fixture({ testRecordingId: () => "current" });
+    const statusRead = Promise.withResolvers<void>();
+    f.setFetchHook((url) => {
+      const target = new URL(url);
+      if (target.pathname.endsWith("get-meeting-recording-status")) {
+        statusRead.resolve();
+        return Response.json({ errorCode: "not_found" }, { status: 404 });
+      }
+      if (target.pathname.endsWith("get-meeting-note"))
+        return Response.json({
+          note: { id: "qa-recording", title: "Call" },
+          recordingActive: false,
+          transcriptionPending: true,
+        });
+      if (target.pathname.endsWith("list-transcript-segments"))
+        return Response.json({ segments: [], hasMore: false });
+      return undefined;
+    });
+    try {
+      await f.desktop.enable();
+      await f.desktop.startRecording();
+      await statusRead.promise;
+      await f.desktop.refreshLiveNote();
+      await f.desktop.refreshLiveNote();
+      NodeAssert.equal(f.desktop.recordingState().recording, true);
+      NodeAssert.equal(f.calls.includes("stop"), false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "retains saved text while a live-note read fails and recovers on the same capture",
+  async () => {
+    const lines: string[] = [];
+    const f = fixture({ testRecordingId: () => "current", log: (line) => lines.push(line) });
+    const offsets: string[] = [];
+    const saved = Array.from({ length: 9 }, (_, index) => ({
+      documentId: "qa-recording",
+      speaker: "Me",
+      content: `Saved text ${index}`,
+    }));
+    let step: "success" | "transcript" | "timing" | "removed" = "success";
+    f.setFetchHook((url) => {
+      const target = new URL(url);
+      const action = target.pathname.split("/").at(-1);
+      if (action === "get-meeting-recording-status") return new Response(null, { status: 404 });
+      if (action === "get-meeting-note")
+        return step === "removed"
+          ? new Response(null, { status: 404 })
+          : Response.json({ note: { id: "qa-recording", title: "Current note" } });
+      if (action === "list-transcript-segments") {
+        const offset = target.searchParams.get("offset")!;
+        offsets.push(offset);
+        return step === "transcript"
+          ? new Response(null, { status: 503 })
+          : Response.json({ segments: saved.slice(Number(offset)), hasMore: false });
+      }
+      if (action === "get-recording-transcript-timing")
+        return step === "timing"
+          ? new Response(null, { status: 503 })
+          : Response.json({
+              clientRecordingId: "current",
+              captureStartedAtUnixMs: 1_000_000,
+              firstSystemStartMs: null,
+              firstSystemTranscriptAtUnixMs: null,
+              basis: "native-capture-start-acknowledged",
+            });
+      return undefined;
+    });
+    try {
+      await f.desktop.enable();
+      await f.desktop.startRecording();
+      await f.desktop.refreshLiveNote();
+      const last = () => f.views.at(-1)?.liveNote;
+      const savedText = last()?.segments.map(({ content }) => content);
+      NodeAssert.equal(savedText?.length, 8);
+      step = "transcript";
+      await f.desktop.refreshLiveNote();
+      NodeAssert.equal(last()?.phase, "unavailable");
+      NodeAssert.deepEqual(
+        last()?.segments.map(({ content }) => content),
+        savedText,
+      );
+      f.emitTranscript({
+        kind: "interim",
+        documentId: "qa-recording",
+        clientRecordingId: "current",
+        track: "microphone",
+        seq: 1,
+        startMs: 10_000,
+        text: "Live preview",
+      });
+      NodeAssert.equal(last()?.phase, "unavailable");
+      NodeAssert.equal(last()?.segments.at(-1)?.content, "Live preview");
+      step = "timing";
+      await f.desktop.refreshLiveNote();
+      NodeAssert.equal(last()?.recordingTiming?.basis, "unknown");
+      NodeAssert.equal(last()?.segments.at(-2)?.content, "Saved text 8");
+      step = "success";
+      await f.desktop.refreshLiveNote();
+      NodeAssert.equal(last()?.recordingTiming?.clientRecordingId, "current");
+      NodeAssert.equal(last()?.phase, "ready");
+      NodeAssert.deepEqual(offsets, ["0", "1", "1", "1"]);
+      NodeAssert.equal(
+        timelineOf(lines).filter(({ event }) => event === "transcript.first").length,
+        1,
+      );
+      step = "removed";
+      await f.desktop.refreshLiveNote();
+      NodeAssert.deepEqual(last()?.segments, []);
+      NodeAssert.equal(f.calls.includes("stop"), false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
 NodeTest.test("a calendar replacement revalidates the reminder after finishing", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: scheduledFixtureNow });
   const stop = barrier<void>();
@@ -3823,13 +4444,13 @@ NodeTest.test("a calendar replacement revalidates the reminder after finishing",
     await f.desktop.updateCalendar([first, next]);
     remind(f, first);
     await tick();
-    await f.desktop.startRecording();
+    await f.acceptOffer();
     remind(f, next);
     await tick();
     const offer = f.visibleOffer();
     NodeAssert.ok(offer);
     f.setStopHook(stop.wait);
-    const switching = f.actions().startRecording(offer);
+    const switching = f.actions().startRecording(f.presentedOffer());
     await stop.entered;
     await f.desktop.updateCalendar([first]);
     stop.resolve();
@@ -3840,6 +4461,168 @@ NodeTest.test("a calendar replacement revalidates the reminder after finishing",
     NodeAssert.ok(logs.some((line) => line.includes("Meeting notice expired")));
   } finally {
     stop.resolve();
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "restores one intact offer and retries the same note after capture startup fails",
+  async (t) => {
+    const f = await captureFixture(t);
+    const createBodies: unknown[] = [];
+    const noteReads: string[] = [];
+    f.setFetchHook((url, init) => {
+      const target = new URL(url);
+      if (target.pathname.endsWith("create-meeting-note")) {
+        if (typeof init?.body !== "string") throw new Error("Missing create body");
+        createBodies.push(JSON.parse(init.body));
+        return Response.json({ note: { id: "created-note" } });
+      }
+      if (target.pathname.endsWith("get-meeting-note")) {
+        const id = target.searchParams.get("id")!;
+        noteReads.push(id);
+        return Response.json({ note: { id, title: "Created note" } });
+      }
+      if (target.pathname.endsWith("list-transcript-segments"))
+        return Response.json({ segments: [], hasMore: false });
+      return undefined;
+    });
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.deepEqual(f.noticeBodies, ["Zoom"]);
+    f.failStart(true);
+    await f.acceptOffer();
+    NodeAssert.match(f.errors.at(-1)?.message ?? "", /Capture failed to start/);
+    NodeAssert.equal(f.capturing(), false);
+    NodeAssert.deepEqual(f.notices, ["Meeting detected", "Meeting detected"]);
+    NodeAssert.deepEqual(f.noticeBodies, ["Zoom", "Zoom"]);
+    NodeAssert.deepEqual(f.noticeDetectedApps, ["us.zoom.xos", "us.zoom.xos"]);
+    NodeAssert.equal(f.calls.filter((call) => call === "offer-retry").length, 1);
+    f.failStart(false);
+    await f.acceptOffer();
+    NodeAssert.equal(createBodies.length, 1);
+    NodeAssert.match(
+      (createBodies[0] as { clientCaptureId: string }).clientCaptureId,
+      /^[0-9a-f-]+$/,
+    );
+    NodeAssert.equal(noteReads[0], "created-note");
+    NodeAssert.equal(f.sessions.length, 1);
+    NodeAssert.deepEqual(f.openReveals, [false]);
+  },
+);
+
+NodeTest.test(
+  "retrying an offer after a lost create response uses the same capture ID",
+  async (t) => {
+    const f = await captureFixture(t);
+    const captureIds: string[] = [];
+    f.setFetchHook((url, init) => {
+      const target = new URL(url);
+      if (target.pathname.endsWith("create-meeting-note")) {
+        NodeAssert.equal(typeof init?.body, "string");
+        captureIds.push(JSON.parse(init!.body as string).clientCaptureId);
+        if (captureIds.length === 1) return new Response(null, { status: 502 });
+        return Response.json({ note: { id: "created-note" } });
+      }
+      if (target.pathname.endsWith("get-meeting-note")) {
+        const id = target.searchParams.get("id");
+        return Response.json({ note: { id, title: "Created note" } });
+      }
+      return undefined;
+    });
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.acceptOffer();
+    NodeAssert.equal(f.sessions.length, 0);
+    await f.acceptOffer();
+    NodeAssert.equal(f.sessions.length, 1);
+    NodeAssert.equal(captureIds.length, 2);
+    NodeAssert.match(captureIds[0] ?? "", /^[0-9a-f-]+$/);
+    NodeAssert.equal(captureIds[0], captureIds[1]);
+  },
+);
+
+NodeTest.test(
+  "does not repaint an expired, superseded, or revoked offer after start fails",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+    for (const stale of ["expired", "superseded", "revoked"] as const) {
+      const f = fixture();
+      await f.desktop.enable();
+      f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+      await tick();
+      const permission = Promise.withResolvers<boolean>();
+      const entered = Promise.withResolvers<void>();
+      f.setPermissionHook(() => {
+        entered.resolve();
+        return permission.promise;
+      });
+      f.presentedOffer()!.expiresAt = 2000;
+      const starting = f.acceptOffer();
+      await entered.promise;
+      if (stale === "expired") t.mock.timers.setTime(2000);
+      else if (stale === "superseded") {
+        f.helper.emit("meetings.detect.detected", { source: "native", platform: "teams" });
+        await tick();
+      } else await f.desktop.revoke();
+      permission.resolve(false);
+      await starting;
+      NodeAssert.deepEqual(
+        f.noticeBodies,
+        stale === "superseded" ? ["Zoom", "Microsoft Teams"] : ["Zoom"],
+      );
+      await f.desktop.dispose();
+      t.mock.timers.setTime(1000);
+    }
+  },
+);
+
+NodeTest.test("manual tray start cannot reuse an expired offer's calendar note", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: scheduledFixtureNow });
+  const linked: string[] = [];
+  const f = fixture({
+    calendarNoteFor: async (event) => {
+      linked.push(event);
+      return "linked";
+    },
+  });
+  const permission = barrier<boolean>();
+  try {
+    await f.desktop.enable();
+    const event = scheduledOffer("Calendar event");
+    await f.desktop.updateCalendar([event]);
+    remind(f, event);
+    await tick();
+    const offer = f.presentedOffer();
+    NodeAssert.ok(offer);
+    offer.expiresAt = scheduledFixtureNow + 1000;
+    f.setPermissionHook(permission.wait);
+    const starting = f.acceptOffer();
+    await permission.entered;
+    t.mock.timers.setTime(offer.expiresAt);
+    permission.resolve(false);
+    await starting;
+    f.setPermissionHook(undefined);
+
+    NodeAssert.equal(f.visibleOffer(), undefined);
+    await f.actions().startRecording();
+    NodeAssert.deepEqual(linked, []);
+    NodeAssert.deepEqual(f.startedTitles, [""]);
+    NodeAssert.equal(f.calls.includes("start-note"), false);
+    await f.desktop.finish();
+
+    const newer = scheduledOffer("Newer calendar event");
+    await f.desktop.updateCalendar([newer]);
+    remind(f, newer);
+    await tick();
+    const newerOffer = f.visibleOffer();
+    NodeAssert.ok(newerOffer);
+    await f.actions().startRecording();
+    NodeAssert.deepEqual(linked, []);
+    NodeAssert.deepEqual(f.startedTitles, ["", ""]);
+    NodeAssert.equal(f.visibleOffer(), newerOffer);
+  } finally {
+    permission.resolve(false);
     await f.desktop.dispose();
   }
 });

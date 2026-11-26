@@ -19,9 +19,12 @@ import {
 } from "./preferences.ts";
 import {
   readLiveMeetingNote,
+  readMeetingRecordingStatus,
+  LiveMeetingNoteAccessLostError,
   RecordingTimingAccessDeniedError,
   RecordingTimingUnavailableError,
   type LiveMeetingNote,
+  type RecordingStopReason,
 } from "./live-note.ts";
 import { readMeetingCalendar } from "./calendar-source.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
@@ -42,7 +45,12 @@ import {
   calendarSignature,
   detectionKeyFor,
 } from "./detection.ts";
-import { type MeetingSurfaces, type MeetingSurfacesOptions, type MeetingItem } from "./surfaces.ts";
+import {
+  type MeetingSurfaces,
+  type MeetingSurfacesOptions,
+  type MeetingItem,
+  type RecordingOffer,
+} from "./surfaces.ts";
 
 type FlowOptions = Parameters<typeof createMeetingFlow>[0];
 type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote" | "recover"> &
@@ -77,7 +85,7 @@ export type DesktopMeetingOptions = Omit<
   openQuickChat?(): void;
   submitQuickChat?(prompt: string): void | Promise<void>;
   onError(error: Error): void;
-  onState?(state: MeetingState): void;
+  onState?(state: MeetingState, reason?: "document_deleted"): void;
   onRevoked?(): void;
   /** Null clears the previous recording's levels; mute remains unknown when unobserved. */
   onAudioLevels?(levels: MeetingAudioLevels | null): void;
@@ -118,7 +126,7 @@ export type DesktopMeetingOptions = Omit<
   notificationAuthentication?: NotificationPreferencesBackend["authentication"];
 };
 type Owner = { session: VoiceSession; identity: string; epoch: number };
-type RecordingIntent = "offer" | "open" | "fresh";
+type RecordingIntent = "offer" | "open" | "fresh" | "manual";
 type StartRequest =
   | readonly [Owner | undefined, RecordingIntent, DetectionNotice | undefined]
   | readonly [
@@ -291,6 +299,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let pendingNotice: DetectionNotice | undefined;
   let offerVersion = 0;
   let captureOffer: DetectionNotice | undefined;
+  const offerCreations = new WeakMap<
+    RecordingOffer,
+    { clientCaptureId: string; noteId?: string }
+  >();
   const callMeetings = new WeakMap<DetectionNotice, Record<string, unknown>>();
   const meetingFor = (notice: DetectionNotice) =>
     notice.event.source === "calendar"
@@ -344,11 +356,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let timingDeniedRecordingId: string | undefined;
   let liveNote: LiveMeetingNote | undefined;
   let widgetTranscript: MeetingWidgetTranscript | undefined;
+  let markedSavedTranscript = false;
   let markedInterim = false;
   let markedLocal = false;
   let liveOffset = 0;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveAbort: AbortController | undefined;
+  let stopStatusWatch: (() => void) | undefined;
+  let legacyStopStatus = false;
   const clearInactivity = () => {
     if (inactivityWarningTimer) clearTimeout(inactivityWarningTimer);
     if (inactivityStopTimer) clearTimeout(inactivityStopTimer);
@@ -424,16 +439,23 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     inactivityStop = null;
     inactivityStoppedNote = undefined;
   };
-  const clearLive = () => {
-    transcriptionWarning = undefined;
-    markedBlocked = false;
+  const stopLiveReads = () => {
+    stopStatusWatch?.();
+    stopStatusWatch = undefined;
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = undefined;
     liveAbort?.abort();
     liveAbort = undefined;
+  };
+  const clearLive = () => {
+    transcriptionWarning = undefined;
+    markedBlocked = false;
+    stopLiveReads();
+    legacyStopStatus = false;
     liveWork = undefined;
     liveNote = undefined;
     widgetTranscript = undefined;
+    markedSavedTranscript = false;
     markedInterim = false;
     markedLocal = false;
     recordingNote = undefined;
@@ -446,6 +468,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let capturePhase: MeetingState = "ready";
   let revealNewRecordingNote = false;
   let recordingEpoch = 0;
+  let remoteStopEpoch: number | undefined;
+  let deletedEpoch: number | undefined;
   let upcoming: MeetingItem[] = [];
   let enabling: Promise<void> | undefined;
   const operations = new Map<
@@ -607,8 +631,94 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       .catch(report);
     return work;
   }
+  function requestRecordingStop(
+    run: Owner,
+    version: number,
+    id: string | undefined,
+    reason: RecordingStopReason,
+    source: "note" | "server",
+  ): boolean {
+    if (
+      !current(run) ||
+      flowOwner !== run ||
+      version !== recordingEpoch ||
+      !recording ||
+      recordingId !== id ||
+      deletedEpoch === version
+    )
+      return false;
+    if (reason === "document_deleted") {
+      if (!id) return false;
+      deletedEpoch = version;
+      mark("stop.requested", { reason, note: recordingNote, recordingId: id });
+      clearLive();
+      void draw();
+      void finish(run, version, id).catch(report);
+    } else {
+      if (capturePhase === "stopping" || remoteStopEpoch === version) return true;
+      remoteStopEpoch = version;
+      options.log?.(
+        source === "note"
+          ? "meetings: stop requested remotely on note; finishing capture"
+          : "meetings: server reported recording_stopped; stopping capture",
+      );
+      mark("stop.requested", { reason: source, note: recordingNote, recordingId: id });
+      void finish(run, version).catch(report);
+    }
+    return true;
+  }
+  function watchRecordingStatus(run: Owner, noteId: string, id: string) {
+    const version = recordingEpoch;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    stopStatusWatch = () => {
+      controller.abort();
+      if (timer) clearTimeout(timer);
+    };
+    const valid = () =>
+      !controller.signal.aborted &&
+      current(run) &&
+      version === recordingEpoch &&
+      recordingId === id;
+    const poll = async () => {
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+        const status = await readMeetingRecordingStatus({
+          origin: options.origin,
+          noteId,
+          recordingId: id,
+          session: run.session,
+          signal,
+        });
+        if (!valid()) return;
+        if (status === "legacy") {
+          legacyStopStatus = true;
+          return;
+        }
+        if (status) {
+          await authorize(run);
+          if (valid()) requestRecordingStop(run, version, id, status, "note");
+        }
+      } catch {
+      } finally {
+        if (valid() && !legacyStopStatus) {
+          timer = setTimeout(() => void poll(), 5000);
+          timer.unref();
+        }
+      }
+    };
+    void poll();
+  }
   async function readLiveNote() {
-    if (liveAbort || !recording || !recordingNote || !flowOwner || !current(flowOwner)) return;
+    if (
+      liveAbort ||
+      !recording ||
+      capturePhase === "stopping" ||
+      !recordingNote ||
+      !flowOwner ||
+      !current(flowOwner)
+    )
+      return;
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = undefined;
     const run = flowOwner,
@@ -616,16 +726,30 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       clientRecordingId = recordingId,
       version = recordingEpoch;
     const abort = new AbortController();
-    const transcript = widgetTranscript;
     liveAbort = abort;
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]);
     let transcriptCandidate: (LiveMeetingNote & { offset: number }) | undefined;
     const valid = () =>
       current(run) &&
       recording &&
+      capturePhase !== "stopping" &&
       recordingNote === noteId &&
       recordingId === clientRecordingId &&
       version === recordingEpoch &&
       !abort.signal.aborted;
+    const publish = async (next: LiveMeetingNote & { offset: number }) => {
+      if (!widgetTranscript && clientRecordingId)
+        widgetTranscript = new MeetingWidgetTranscript({ documentId: noteId, clientRecordingId });
+      const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
+      const replaced = widgetTranscript?.acceptSaved(next);
+      if (!markedSavedTranscript && next.segments.length) {
+        markedSavedTranscript = true;
+        mark("transcript.first", { note: noteId });
+      }
+      liveNote = next;
+      liveOffset = next.offset;
+      if (changed || replaced) await draw();
+    };
     try {
       await authorize(run);
       if (!valid()) return;
@@ -634,75 +758,57 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         noteId,
         session: run.session,
         offset: liveOffset,
-        ...(clientRecordingId && timingDeniedRecordingId !== clientRecordingId
-          ? { recordingId: clientRecordingId }
-          : {}),
+        ...(clientRecordingId ? { recordingId: clientRecordingId } : {}),
+        skipTiming: timingDeniedRecordingId === clientRecordingId,
+        onStopRequested: async (reason) => {
+          if (!legacyStopStatus) return false;
+          await authorize(run);
+          return valid() && requestRecordingStop(run, version, clientRecordingId, reason, "note");
+        },
         onTranscriptReady: (candidate) => {
           transcriptCandidate = candidate;
         },
-        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
+        signal,
       });
+      if (!next) return;
       await authorize(run);
-      if (!valid()) return;
-      const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
-      const replaced = transcript?.acceptSaved(next);
-      if (!liveNote?.segments.length && next.segments.length)
-        mark("transcript.first", { note: noteId });
-      liveNote = next;
-      liveOffset = next.offset;
-      if (changed || replaced) await draw();
-      if (next.recordingStopRequested) {
-        options.log?.("meetings: stop requested remotely on note; finishing capture");
-        mark("stop.requested", { reason: "note", note: noteId });
-        void finish(run, version).catch(report);
-        return;
-      }
+      if (valid()) await publish(next);
     } catch (error) {
-      if (valid()) {
-        if (
-          error instanceof RecordingTimingUnavailableError &&
-          transcriptCandidate &&
-          clientRecordingId
-        ) {
-          try {
-            await authorize(run);
-          } catch {
-            return;
-          }
-          if (!valid() || recordingId !== clientRecordingId || recordingNote !== noteId) return;
-          if (error instanceof RecordingTimingAccessDeniedError)
-            timingDeniedRecordingId = clientRecordingId;
-          const next = {
-            ...transcriptCandidate,
-            recordingTiming: {
-              clientRecordingId,
-              captureStartedAtUnixMs: null,
-              firstSystemStartMs: null,
-              firstSystemTranscriptAtUnixMs: null,
-              basis: "unknown" as const,
-            },
-          };
-          const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
-          const replaced = transcript?.acceptSaved(next);
-          if (!liveNote?.segments.length && next.segments.length)
-            mark("transcript.first", { note: noteId });
-          liveNote = next;
-          liveOffset = next.offset;
-          if (changed || replaced) await draw();
-          if (next.recordingStopRequested) {
-            options.log?.("meetings: stop requested remotely on note; finishing capture");
-            mark("stop.requested", { reason: "note", note: noteId });
-            void finish(run, version).catch(report);
-            return;
-          }
-        } else {
-          liveNote = {
-            title: liveNote?.title ?? "Meeting Notes",
-            segments: [],
-            phase: "unavailable",
-          };
-          await draw();
+      if (!valid()) return;
+      if (
+        error instanceof RecordingTimingUnavailableError &&
+        transcriptCandidate &&
+        clientRecordingId
+      ) {
+        try {
+          await authorize(run);
+        } catch {
+          return;
         }
+        if (!valid()) return;
+        if (error instanceof RecordingTimingAccessDeniedError)
+          timingDeniedRecordingId = clientRecordingId;
+        await publish({
+          ...transcriptCandidate,
+          recordingTiming: {
+            clientRecordingId,
+            captureStartedAtUnixMs: null,
+            firstSystemStartMs: null,
+            firstSystemTranscriptAtUnixMs: null,
+            basis: "unknown",
+          },
+        });
+      } else {
+        if (error instanceof LiveMeetingNoteAccessLostError) {
+          liveNote = undefined;
+          liveOffset = 0;
+          widgetTranscript = undefined;
+        }
+        liveNote = {
+          ...(liveNote ?? { title: "Meeting Notes", segments: [] }),
+          phase: "unavailable",
+        };
+        await draw();
       }
     } finally {
       if (liveAbort === abort) liveAbort = undefined;
@@ -739,28 +845,40 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         flowOwner &&
         current(flowOwner) &&
         recording &&
+        capturePhase !== "stopping" &&
         recordingNote === session.documentId &&
         recordingId === session.clientRecordingId
       )
         publishLevels(null);
     },
     onAudioActivity(id) {
-      if (!flowOwner || !current(flowOwner) || !recording || recordingId !== id) return;
+      if (
+        !flowOwner ||
+        !current(flowOwner) ||
+        !recording ||
+        capturePhase === "stopping" ||
+        recordingId !== id
+      )
+        return;
       noteActivity();
     },
     onSilence(id) {
-      if (!flowOwner || !current(flowOwner) || !recording || recordingId !== id) return;
+      if (
+        !flowOwner ||
+        !current(flowOwner) ||
+        !recording ||
+        capturePhase === "stopping" ||
+        recordingId !== id
+      )
+        return;
       options.log?.(
         "meetings: stopping after five minutes of observed silence on both audio sources",
       );
       mark("stop.requested", { reason: "silence", note: recordingNote });
       void finish(flowOwner, recordingEpoch).catch(report);
     },
-    onRemoteStop(id) {
-      if (!flowOwner || !current(flowOwner) || !recording || recordingId !== id) return;
-      options.log?.("meetings: server reported recording_stopped; stopping capture");
-      mark("stop.requested", { reason: "server", note: recordingNote });
-      void finish(flowOwner, recordingEpoch).catch(report);
+    onRemoteStop(id, reason) {
+      if (flowOwner) requestRecordingStop(flowOwner, recordingEpoch, id, reason, "server");
     },
     onUploadWarning(warning, error) {
       if (!flowOwner || !current(flowOwner) || !recording) return;
@@ -783,6 +901,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         !flowOwner ||
         !current(flowOwner) ||
         !recording ||
+        capturePhase === "stopping" ||
         recordingNote !== levels.documentId ||
         recordingId !== levels.clientRecordingId
       )
@@ -809,8 +928,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       recordingId = session.clientRecordingId;
       widgetTranscript = new MeetingWidgetTranscript(session);
     },
-    onRecoveryNeeded() {
+    onRecoveryNeeded(failure) {
       if (flowOwner && current(flowOwner)) {
+        if (failure)
+          mark("capture.recovery-needed", {
+            recordingId: failure.recordingId,
+            reason: failure.reason,
+          });
         pendingFinish = true;
         recording = false;
         clearCallEnd();
@@ -822,7 +946,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onNoteCreated: (id) => {
       if (flowOwner && current(flowOwner)) options.openNote(id, { reveal: revealNewRecordingNote });
     },
-    onState(state) {
+    onState(state, message) {
       if (!flowOwner || !current(flowOwner)) return;
       capturePhase = state;
       recording = state === "recording" || state === "stopping";
@@ -833,11 +957,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (state === "stopping") {
         clearCallEnd();
         clearInactivity();
-        if (liveTimer) clearTimeout(liveTimer);
-        liveTimer = undefined;
-        liveAbort?.abort();
-        liveAbort = undefined;
-        recordingId = undefined;
+        stopLiveReads();
         publishLevels(null);
       }
       if (state === "ready" || state === "disabled" || state === "error") {
@@ -859,8 +979,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       // is the "widget disappeared mid-call" report. clearLive() drops the note, so this is decided from
       // the note that was live when the error arrived.
       transcriptionWarning = state === "error" && hadLiveNote ? "Transcription stopped" : undefined;
-      options.onState?.(state);
+      options.onState?.(state, message === "document_deleted" ? message : undefined);
       if (state === "recording") {
+        if (!stopStatusWatch && recordingNote && recordingId)
+          watchRecordingStatus(flowOwner, recordingNote, recordingId);
         void refreshLiveNote().catch(report);
       }
       void draw();
@@ -1030,28 +1152,26 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         const title = typeof meeting?.title === "string" ? meeting.title : heading;
         const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
         const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
-        const phase =
-          typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
+        const startsAt = typeof start === "string" ? Date.parse(start) : undefined;
         if (!surfaces) return;
-        await surfaces.showAskToRecord(
+        await surfaces.showAskToRecord({
           title,
-          phase,
-          typeof start === "string" ? Date.parse(start) : undefined,
-          noticeTimeRange(start, end, options.locale) ?? appName,
-          notice.event.source === "calendar",
-          typeof meeting?.title === "string" ? meeting.title.trim() : "",
-          joinAppName(meeting?.joinUrl ?? meeting?.join_url),
-          joinLink(meeting?.joinUrl ?? meeting?.join_url),
-          // A known application id lets the notice read its own icon and offer
-          // `Turn off notifications for <app>`; older detector events only name a platform.
-          detectedApp ??
+          phase: startsAt !== undefined && startsAt > Date.now() ? "upcoming" : "started",
+          startsAt,
+          body: noticeTimeRange(start, end, options.locale) ?? appName,
+          calendar: notice.event.source === "calendar",
+          callTitle: typeof meeting?.title === "string" ? meeting.title.trim() : "",
+          joinApp: joinAppName(meeting?.joinUrl ?? meeting?.join_url),
+          joinUrl: joinLink(meeting?.joinUrl ?? meeting?.join_url),
+          detectedApp:
+            detectedApp ??
             (typeof notice.event.browserBundleId === "string"
               ? notice.event.browserBundleId
-              : typeof platform === "string" && callAppNames[platform]
-                ? platform
+              : typeof notice.event.appId === "string"
+                ? notice.event.appId
                 : undefined),
           notice,
-        );
+        });
         if (!current(presentationOwner) || pendingNotice !== notice) return;
         mark("offer.shown", { source: notice.event.source, platform });
         if (callNotice) lastCallNoticeAt = Date.now();
@@ -1210,14 +1330,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       .catch(() => {});
     return work;
   };
-  const finishCapture = async (run: Owner, version?: number) => {
+  const finishCapture = async (run: Owner, version?: number, deletedRecordingId?: string) => {
     assertCurrent(run);
     if (version !== undefined && recordingEpoch !== version) return;
     clearCallEnd();
     clearInactivity();
     const offer = captureOffer;
     try {
-      await flow.stop();
+      if (deletedRecordingId) await flow.discardRecording(deletedRecordingId);
+      else await flow.stop();
       if (!current(run)) return;
       pendingFinish = false;
       if (offer) surfaces?.hideNotice(false, offer);
@@ -1239,7 +1360,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const finish = (
     expected = owner,
     version = operations.has("replace") ? recordingEpoch : undefined,
-  ) => single("finish", () => finishCapture(assertCurrent(expected), version));
+    deletedRecordingId?: string,
+  ) => {
+    if (deletedRecordingId && operations.has("finish"))
+      return flow.discardRecording(deletedRecordingId);
+    return single("finish", () =>
+      finishCapture(assertCurrent(expected), version, deletedRecordingId),
+    );
+  };
   const alwaysCurrent = () => true;
   const startCapture = (
     request: StartRequest,
@@ -1249,6 +1377,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       pageCurrent?: () => boolean;
       prepare(run: Owner, isCurrent: () => boolean, replacing: boolean): Promise<void>;
       begin(run: Owner, isCurrent: () => boolean, replacing: boolean): Promise<void>;
+      onFailure?(isCurrent: () => boolean): Promise<void>;
     },
   ) =>
     single(
@@ -1309,6 +1438,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             check();
           }
           await target.begin(run, isCurrent, !!original);
+        } catch (error) {
+          await target.onFailure?.(isCurrent).catch(report);
+          throw error;
         } finally {
           if (original && replacingCall === original) {
             replacingCall = undefined;
@@ -1378,14 +1510,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         freshCalendarReminder(offer.event.meeting as Record<string, unknown>))
     );
   };
-  const validateOffer = async (offer: DetectionNotice, run: Owner) => {
+  const validateOffer = async (offer: DetectionNotice, run: Owner, expiresAt?: number) => {
     assertCurrent(run);
-    if (pendingNotice !== offer) throw new Error("Meeting notice expired");
+    const stillOffered = () =>
+      pendingNotice === offer && (expiresAt === undefined || Date.now() < expiresAt);
     try {
+      if (!stillOffered()) throw new Error("Meeting notice expired");
       await offer.authorize();
       assertCurrent(run);
-      if (pendingNotice !== offer || !offerEligible(offer))
-        throw new Error("Meeting notice expired");
+      if (!stillOffered() || !offerEligible(offer)) throw new Error("Meeting notice expired");
     } catch (error) {
       if (clearPendingNotice(offer)) surfaces?.hideNotice(false, offer);
       throw error;
@@ -1393,16 +1526,21 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const startRecording = (
     expected = owner,
-    intent: RecordingIntent = "offer",
-    acceptedOffer?: DetectionNotice,
+    intent: RecordingIntent = "manual",
+    offer?: RecordingOffer,
   ) => {
-    const notice = intent === "fresh" ? undefined : (acceptedOffer ?? pendingNotice);
-    if (intent === "open" && !notice) return Promise.reject(new Error("Meeting notice expired"));
-    const noticeMeeting = notice && meetingFor(notice);
-    const eventId = calendarEventId(noticeMeeting);
+    const notice = offer?.notice;
+    if ((intent === "offer" || intent === "open") && !notice)
+      return Promise.reject(new Error("Meeting notice expired"));
+    const meeting = notice && meetingFor(notice);
+    const eventId = calendarEventId(meeting);
     const version = offerVersion;
     const linkedNoteRequired = intent === "open" && notice?.event.source === "calendar";
     let linkedNote: string | undefined;
+    let consumed = false;
+    let enteredBegin = false;
+    const expired = () => offer?.expiresAt !== undefined && Date.now() >= offer.expiresAt;
+    const validate = (run: Owner) => notice && validateOffer(notice, run, offer?.expiresAt);
     const requireLinkedNote = async () => {
       if (!eventId || !options.calendarNoteFor || !flow.startForNote)
         throw new Error("Meeting note unavailable");
@@ -1411,92 +1549,92 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       return id;
     };
     return startCapture([expected, intent, notice], {
-      replace: acceptedOffer?.event.source === "calendar",
+      replace: notice?.event.source === "calendar",
       async prepare(run, isCurrent, replacing) {
-        if (replacing && !canReplaceRecording(acceptedOffer))
+        if (replacing && !canReplaceRecording(notice))
           throw new Error("A meeting is already recording");
-        if (notice) await validateOffer(notice, run);
+        await validate(run);
         if (replacing && linkedNoteRequired) {
           linkedNote = await requireLinkedNote();
           if (!isCurrent()) return;
           await authorize(run);
-          await validateOffer(notice!, run);
+          await validate(run);
         }
       },
       async begin(run, isCurrent, replacing) {
-        if (replacing && notice) await validateOffer(notice, run);
-        let consumed = false;
-        try {
-          if (!linkedNote && linkedNoteRequired) linkedNote = await requireLinkedNote();
-          else if (!linkedNote && eventId && options.calendarNoteFor)
+        enteredBegin = true;
+        if (replacing) await validate(run);
+        const creation = offer && offerCreations.get(offer);
+        if (linkedNoteRequired) linkedNote ??= await requireLinkedNote();
+        else {
+          linkedNote = creation?.noteId;
+          if (!linkedNote && eventId && options.calendarNoteFor)
             linkedNote = (await options.calendarNoteFor(eventId).catch(report)) || undefined;
-          if (notice && eventId && options.calendarNoteFor) {
-            await authorize(run);
-            await validateOffer(notice, run);
-          }
-          const startupCurrent = () => isCurrent() && (!notice || offerEligible(notice));
-          if (!startupCurrent()) throw new Error("Meeting session changed");
-          consumed = true;
-          await beginCapture(
-            run,
-            { meeting: noticeMeeting, notice, reveal: intent !== "offer" },
-            async () => {
-              if (linkedNote && flow.startForNote) {
-                await flow.startForNote(linkedNote, run.identity, startupCurrent);
-                if (intent === "open" && current(run)) options.openNote(linkedNote);
-              } else {
-                const title =
-                  options.newNoteTitle?.slice(0, 500) ??
-                  (typeof noticeMeeting?.title === "string"
-                    ? noticeMeeting.title.slice(0, 500)
-                    : "");
-                await flow.startNew(title, run.identity, startupCurrent);
-              }
-            },
-          );
-        } catch (error) {
-          if (
-            notice &&
-            isCurrent() &&
-            version === offerVersion &&
-            (consumed || pendingNotice === notice) &&
-            offerEligible(notice)
-          ) {
-            await notice
-              .authorize()
-              .then(async () => {
-                if (
-                  !isCurrent() ||
-                  version !== offerVersion ||
-                  (!consumed && pendingNotice !== notice) ||
-                  !offerEligible(notice)
-                )
-                  return;
-                pendingNotice = notice;
-                const meeting = noticeMeeting;
-                const rawStart = meeting?.scheduledStart ?? meeting?.scheduled_start;
-                const startsAt = typeof rawStart === "string" ? Date.parse(rawStart) : undefined;
-                await surfaces?.showAskToRecord(
-                  typeof meeting?.title === "string"
-                    ? meeting.title
-                    : "Recording could not start. Try again?",
-                  startsAt !== undefined && startsAt > Date.now() ? "upcoming" : "started",
-                  startsAt,
-                  undefined,
-                  notice.event.source === "calendar",
-                  typeof meeting?.title === "string" ? meeting.title.trim() : "",
-                  joinAppName(meeting?.joinUrl ?? meeting?.join_url),
-                  joinLink(meeting?.joinUrl ?? meeting?.join_url),
-                  notificationApplicationId(notice.event),
-                  notice,
-                );
-              })
-              .catch(() => {
-                if (clearPendingNotice(notice)) surfaces?.hideNotice(false, notice);
-              });
-          }
-          throw error;
         }
+        if (notice && eventId && options.calendarNoteFor) {
+          await authorize(run);
+          await validate(run);
+        }
+        const startupCurrent = () => isCurrent() && (!notice || offerEligible(notice));
+        if (!startupCurrent()) throw new Error("Meeting session changed");
+        consumed = true;
+        await beginCapture(
+          run,
+          {
+            meeting,
+            notice,
+            ...(linkedNote ? { note: linkedNote } : {}),
+            reveal: intent === "open" || intent === "fresh",
+          },
+          async () => {
+            if (linkedNote && flow.startForNote) {
+              await flow.startForNote(linkedNote, run.identity, startupCurrent);
+              if (intent === "open" && current(run)) options.openNote(linkedNote);
+              return;
+            }
+            const title =
+              options.newNoteTitle?.slice(0, 500) ??
+              (typeof meeting?.title === "string" ? meeting.title.slice(0, 500) : "");
+            const draft = offer && (creation ?? { clientCaptureId: NodeCrypto.randomUUID() });
+            if (offer && draft) offerCreations.set(offer, draft);
+            await flow.startNew(
+              title,
+              run.identity,
+              startupCurrent,
+              draft && {
+                clientCaptureId: draft.clientCaptureId,
+                onCreated(id) {
+                  draft.noteId = id;
+                },
+              },
+            );
+          },
+        );
+      },
+      async onFailure(isCurrent) {
+        if (!offer || !notice || !current(expected)) return;
+        if (intent === "offer") await surfaces?.recordingStartFailed?.(notice);
+        const restorable = () =>
+          isCurrent() &&
+          version === offerVersion &&
+          (consumed || pendingNotice === notice) &&
+          !expired() &&
+          offerEligible(notice);
+        if (restorable()) {
+          if (intent === "open" && !enteredBegin) return;
+          try {
+            await notice.authorize();
+            await authorize(expected);
+            if (restorable()) {
+              pendingNotice = notice;
+              await surfaces?.showAskToRecord(offer);
+              return;
+            }
+          } catch (error) {
+            if (current(expected) && restorable()) report(error);
+          }
+        }
+        if (clearPendingNotice(notice)) surfaces?.hideNotice(false, notice);
       },
     });
   };
@@ -1656,15 +1794,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           actions: {
             newNote: safe(() => newNote(run)),
             startFreshRecording: safe(() => startRecording(run, "fresh")),
-            openRecordingNotice: (offer = pendingNotice) =>
-              startRecording(run, "open", offer).catch(report),
+            openRecordingNotice: (offer) => startRecording(run, "open", offer).catch(report),
             startRecording: (offer) =>
-              startRecording(run, "offer", offer)
-                .catch(async (error) => {
-                  if (current(run)) await surfaces?.recordingStartFailed?.();
-                  report(error);
-                })
-                .catch(report),
+              startRecording(run, offer ? "offer" : "manual", offer).catch(report),
             stopRecording: safe(() => {
               mark("stop.requested", { reason: "user", note: recordingNote });
               return finish(run);
@@ -1770,7 +1902,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         else mark("detection.disabled", { reason: "notices-off" });
         await authorize(run);
         assertCurrent(run);
-        void flow.recover?.(run.identity);
+        void flow
+          .recover?.(run.identity)
+          .then((reason) => {
+            if (reason && current(run) && !flowOwner && !captureOperationBusy())
+              options.onState?.("ready", reason);
+          })
+          .catch(report);
         await draw();
         if (options.calendarPolling !== false) {
           calendarAbort = new AbortController();

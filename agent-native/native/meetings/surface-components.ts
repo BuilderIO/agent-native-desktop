@@ -125,7 +125,7 @@ function Transcript({
   return h(
     "div",
     { className: "transcript", role: "log", "aria-label": "Live transcript" },
-    note?.phase === "ready" && note.segments.length
+    note?.segments.length
       ? note.segments.map((segment, index) =>
           h(
             "p",
@@ -142,7 +142,7 @@ function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
   return h(
     "div",
     { className: "bubble-viewport", role: "log", "aria-label": "Live transcript" },
-    note?.phase === "ready" && note.segments.length
+    note?.segments.length
       ? note.segments.map((segment, index) =>
           h(
             "div",

@@ -172,6 +172,7 @@ NodeTest.test(
             recordingStarted.resolve();
           },
           stop: async () => {},
+          discardRecording: async () => {},
           cancel: async () => {},
           dispose: async () => {},
         };
@@ -331,6 +332,7 @@ NodeTest.test("an injected menu feed keeps detection from constructing a second 
       start: async () => {},
       startNew: async () => {},
       stop: async () => {},
+      discardRecording: async () => {},
       cancel: async () => {},
       dispose: async () => {},
     }),
@@ -410,6 +412,7 @@ NodeTest.test("quitting during a recording asks first and finishes it only on Qu
         stops++;
         flow.onState("ready");
       },
+      discardRecording: async () => {},
       cancel: async () => {},
       dispose: async () => {},
     }),
@@ -577,6 +580,7 @@ NodeTest.skip(
             recorded();
           },
           stop: async () => {},
+          discardRecording: async () => {},
           cancel: async () => {},
           dispose: async () => {},
         };
@@ -777,6 +781,7 @@ NodeTest.skip(
             starts++;
           },
           stop: async () => {},
+          discardRecording: async () => {},
           cancel: async () => {},
           dispose: async () => {},
         };
