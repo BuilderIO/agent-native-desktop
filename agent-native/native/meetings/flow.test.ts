@@ -778,11 +778,17 @@ async function disconnectFixture(
     fetch: fetchOverride,
     interim = false,
     onRevoked,
+    presentTranscribingPolicy,
+    captureStartedAtUnixMs,
   }: {
     systemAudio?: boolean;
     fetch?: (url: string, init?: RequestInit) => Promise<Response | undefined>;
     interim?: boolean;
+    captureStartedAtUnixMs?: number;
     onRevoked?: () => void;
+    presentTranscribingPolicy?: Parameters<
+      typeof createMeetingFlow
+    >[0]["presentTranscribingPolicy"];
   } = {},
 ) {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
@@ -818,7 +824,7 @@ async function disconnectFixture(
       } else {
         throw new Error(`Unexpected helper request ${method}`);
       }
-      return { status: "ok" };
+      return { status: "ok", captureStartedAtUnixMs };
     },
     async stop() {
       disconnect();
@@ -871,6 +877,7 @@ async function disconnectFixture(
       onState: (state) => states.push(state),
       onRecoveryNeeded,
       ...(onRevoked ? { onRevoked } : {}),
+      ...(presentTranscribingPolicy ? { presentTranscribingPolicy } : {}),
       log: (line) => reasons.push(line),
     });
   const flow = makeFlow();
@@ -1824,3 +1831,263 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "opens no audio source before the scoped policy and consent checks allow it",
+  async (t) => {
+    const cases = [
+      "legacy",
+      "allow",
+      "block",
+      "decline",
+      "confirm",
+      "changed rule",
+      "repeated challenge",
+      "stale",
+      "missing note",
+      "unrelated missing route",
+      "stopped registration",
+    ] as const;
+    for (const outcome of cases) {
+      await t.test(outcome, async (t) => {
+        const waiting = Promise.withResolvers<void>();
+        const decision = Promise.withResolvers<boolean>();
+        const requests: Record<string, unknown>[] = [];
+        const begins: Record<string, unknown>[] = [];
+        const rules: (string | undefined)[] = [];
+        const fixture = await disconnectFixture(t, {
+          interim: outcome === "block" || outcome === "decline" || outcome === "stale",
+          captureStartedAtUnixMs: 1_700_000_000_000,
+          async fetch(url, init) {
+            if (url.includes("/get-meeting-note?"))
+              return Response.json({ note: { id: "note-1" }, role: "owner" });
+            if (url.endsWith("/authorize-meeting-recording")) {
+              const request = JSON.parse(String(init?.body));
+              requests.push(request);
+              if (outcome === "legacy") return new Response(null, { status: 404 });
+              if (outcome === "missing note")
+                return Response.json({ errorCode: "not_found" }, { status: 404 });
+              if (outcome === "unrelated missing route")
+                return Response.json(
+                  { statusMessage: "Cannot find any route matching /internal/policy" },
+                  { status: 404 },
+                );
+              if (outcome === "block") {
+                return Response.json(
+                  {
+                    errorCode: "transcribing_blocked",
+                    details: { outcome: "block", rule: "Policy" },
+                  },
+                  { status: 403 },
+                );
+              }
+              if (
+                outcome !== "allow" &&
+                outcome !== "stopped registration" &&
+                (requests.length === 1 ||
+                  ((outcome === "changed rule" || outcome === "repeated challenge") &&
+                    requests.length === 2))
+              ) {
+                return Response.json(
+                  {
+                    errorCode: "transcribing_confirmation_required",
+                    details: {
+                      outcome: "confirm",
+                      rule: `Policy ${requests.length}`,
+                      challenge:
+                        outcome === "repeated challenge"
+                          ? "challenge-1"
+                          : `challenge-${requests.length}`,
+                    },
+                  },
+                  { status: 409 },
+                );
+              }
+              return Response.json({ authorization: "authorized-attempt" });
+            }
+            if (url.endsWith("/begin-meeting-recording")) {
+              begins.push(JSON.parse(String(init?.body)));
+              return Response.json({
+                recording: {
+                  status: "processing",
+                  captureStoppedAt:
+                    outcome === "stopped registration" ? "2026-11-26T12:00:00Z" : null,
+                },
+              });
+            }
+          },
+          async presentTranscribingPolicy(note, policy) {
+            NodeAssert.equal(note, "note-1");
+            rules.push(policy.rule);
+            waiting.resolve();
+            return rules.length === 1 && decision.promise;
+          },
+        });
+        let current = true;
+        const start = fixture.flow.startForNote("note-1", undefined, () => current);
+        const result = start.then(
+          () => true,
+          () => false,
+        );
+        if (
+          outcome !== "legacy" &&
+          outcome !== "allow" &&
+          outcome !== "missing note" &&
+          outcome !== "unrelated missing route" &&
+          outcome !== "stopped registration"
+        ) {
+          await Promise.race([waiting.promise, result]);
+          NodeAssert.equal(fixture.starts.length, 0);
+          NodeAssert.deepEqual(begins, []);
+          NodeAssert.deepEqual(fixture.uploads, []);
+          current = outcome !== "stale";
+          decision.resolve(outcome !== "decline");
+        }
+        const allowed = outcome === "legacy" || outcome === "allow" || outcome === "confirm";
+        NodeAssert.equal(await result, allowed);
+        NodeAssert.equal(
+          fixture.starts.length,
+          allowed || outcome === "stopped registration" ? 1 : 0,
+        );
+        const initial = requests[0]!;
+        NodeAssert.match(String(initial.clientRecordingId), /^[0-9a-f-]+$/);
+        NodeAssert.deepEqual(initial, {
+          documentId: "note-1",
+          clientRecordingId: initial.clientRecordingId,
+        });
+        const acknowledgement = { ...initial, acknowledgement: "challenge-1" };
+        NodeAssert.deepEqual(
+          requests,
+          outcome === "confirm" || outcome === "changed rule" || outcome === "repeated challenge"
+            ? [initial, acknowledgement]
+            : [initial],
+        );
+        if (outcome === "changed rule") NodeAssert.deepEqual(rules, ["Policy 1", "Policy 2"]);
+        if (outcome === "repeated challenge") NodeAssert.deepEqual(rules, ["Policy 1"]);
+        NodeAssert.deepEqual(
+          begins,
+          (allowed && outcome !== "legacy") || outcome === "stopped registration"
+            ? [
+                {
+                  ...initial,
+                  policyAuthorization: "authorized-attempt",
+                  captureStartedAtUnixMs: 1_700_000_000_000,
+                },
+              ]
+            : [],
+        );
+        NodeAssert.deepEqual(fixture.uploads, []);
+      });
+    }
+  },
+);
+
+NodeTest.test("keeps current Labs preview and upload refusals on the existing path", async (t) => {
+  const calls: string[] = [];
+  const message = "Confirm before notes are taken for this meeting.";
+  const fixture = await disconnectFixture(t, {
+    interim: true,
+    captureStartedAtUnixMs: 1_700_000_000_000,
+    presentTranscribingPolicy: async () => {
+      NodeAssert.fail("Current Labs must not open a preflight prompt");
+    },
+    async fetch(url, init) {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/authorize-meeting-recording")) {
+        return Response.json(
+          { statusCode: 404, statusMessage: `Cannot find any route matching [POST] ${url}` },
+          { status: 404 },
+        );
+      }
+      if (pathname.endsWith("/begin-meeting-recording")) {
+        calls.push("begin");
+        NodeAssert.deepEqual(JSON.parse(String(init?.body)), {
+          documentId: "note-1",
+          clientRecordingId: NodePath.basename(fixture.starts[0]!),
+          captureStartedAtUnixMs: 1_700_000_000_000,
+        });
+        return Response.json(
+          {
+            error: message,
+            errorCode: "transcribing_confirmation_required",
+            details: { rule: "Ask first.", outcome: "confirm" },
+          },
+          { status: 409 },
+        );
+      }
+      if (pathname === "/api/meeting-recording") {
+        calls.push("upload");
+        return Response.json(
+          { error: message, errorCode: "transcribing_confirmation_required", retryable: false },
+          { status: 409 },
+        );
+      }
+    },
+  });
+  await fixture.flow.start();
+  const directory = fixture.starts[0]!;
+  await NodeFSP.rename(
+    NodePath.join(directory, "microphone-0.part"),
+    NodePath.join(directory, "microphone-0-1.wav"),
+  );
+  NodeAssert.deepEqual(calls, ["begin"]);
+  NodeAssert.equal(fixture.states.at(-1), "recording");
+  NodeAssert.ok(fixture.reasons.some((line) => line.includes("Preview registration failed (409)")));
+  await NodeAssert.rejects(fixture.flow.stop(), {
+    message: "Meeting chunk upload failed (409): transcribing_confirmation_required",
+    status: 409,
+    errorCode: "transcribing_confirmation_required",
+  });
+  NodeAssert.deepEqual(calls, ["begin", "upload"]);
+  NodeAssert.equal(fixture.stopRequests.length, 1);
+  NodeAssert.deepEqual(fixture.finishes, []);
+  const { manifest } = await MeetingChunkStore.load(directory);
+  NodeAssert.equal(manifest.chunks[0]?.uploaded, false);
+});
+
+NodeTest.test("recovery uploads only after the policy grant was registered", async (t) => {
+  for (const registered of [false, true]) {
+    await t.test(registered ? "registered" : "registration pending", async (t) => {
+      const entered = Promise.withResolvers<void>();
+      const response = Promise.withResolvers<Response>();
+      let uploads = 0;
+      const f = await disconnectFixture(t, {
+        presentTranscribingPolicy: async () => false,
+        async fetch(url) {
+          const { pathname } = new URL(url);
+          if (pathname.endsWith("/authorize-meeting-recording"))
+            return Response.json({ authorization: "grant" });
+          if (pathname.endsWith("/begin-meeting-recording")) {
+            entered.resolve();
+            return response.promise;
+          }
+          if (pathname === "/api/meeting-recording") uploads++;
+        },
+      });
+      const starting = f.flow.start();
+      await entered.promise;
+      const directory = f.starts[0]!;
+      await NodeFSP.rename(
+        NodePath.join(directory, "microphone-0.part"),
+        NodePath.join(directory, "microphone-0-1.wav"),
+      );
+      if (registered) {
+        response.resolve(
+          Response.json({ recording: { status: "processing", captureStoppedAt: null } }),
+        );
+        await starting;
+        await f.flow.dispose();
+      }
+      const restarted = f.makeFlow();
+      try {
+        await restarted.recover(fixtureIdentity);
+        NodeAssert.equal(uploads, Number(registered));
+        NodeAssert.equal(f.finishes.length, Number(registered));
+      } finally {
+        response.resolve(Response.json({ errorCode: "transcribing_blocked" }, { status: 403 }));
+        await starting.catch(() => {});
+        await restarted.dispose();
+      }
+    });
+  }
+});

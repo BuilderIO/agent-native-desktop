@@ -52,6 +52,21 @@ async function readCaptureWindow(filePath: string, offset: number, size: number)
   }
 }
 
+export async function assertActiveMeetingRecording(response: Response) {
+  const result: unknown = await response.json();
+  const recording =
+    result && typeof result === "object" && "recording" in result ? result.recording : null;
+  if (
+    !recording ||
+    typeof recording !== "object" ||
+    !("status" in recording) ||
+    recording.status !== "processing" ||
+    !("captureStoppedAt" in recording) ||
+    recording.captureStoppedAt !== null
+  )
+    throw new Error("Preview recording is no longer active");
+}
+
 export class MeetingInterim {
   private readonly abort = new AbortController();
   private readonly options: Options;
@@ -76,9 +91,11 @@ export class MeetingInterim {
     };
   }
 
-  start(captureStartedAtUnixMs: number | undefined): void {
+  start(captureStartedAtUnixMs: number | undefined, registered = false): void {
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(15000)]);
-    this.registration = this.register(captureStartedAtUnixMs, signal).catch((error: unknown) => {
+    this.registration = (
+      registered ? Promise.resolve() : this.register(captureStartedAtUnixMs, signal)
+    ).catch((error: unknown) => {
       this.handleError(error);
       for (const track of this.options.tracks) this.unavailable.add(track);
       if (this.timer) clearInterval(this.timer);
@@ -148,18 +165,7 @@ export class MeetingInterim {
         response = await begin();
     }
     if (!response.ok) throw new Error(`Preview registration failed (${response.status})`);
-    const result: unknown = await response.json();
-    const recording =
-      result && typeof result === "object" && "recording" in result ? result.recording : null;
-    if (
-      !recording ||
-      typeof recording !== "object" ||
-      !("status" in recording) ||
-      recording.status !== "processing" ||
-      !("captureStoppedAt" in recording) ||
-      recording.captureStoppedAt !== null
-    )
-      throw new Error("Preview recording is no longer active");
+    await assertActiveMeetingRecording(response);
   }
 
   private current(): boolean {

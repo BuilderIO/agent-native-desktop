@@ -1,3 +1,4 @@
+import type { TranscribingPolicyNotice } from "./transcribing-policy.ts";
 import {
   renderMeetingSurface,
   renderMeetingSurfaceBody,
@@ -240,6 +241,10 @@ export interface MeetingSurfaces {
     transcriptionWarning?: string;
   }): Promise<void>;
   showAskToRecord(offer: RecordingOffer): Promise<void>;
+  showTranscribingPolicy?(
+    decision: TranscribingPolicyNotice,
+    signal: AbortSignal,
+  ): Promise<boolean>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
   enableHotCorner(enabled: boolean): void;
@@ -320,6 +325,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           | "offRecord"]
       >
     | undefined;
+  let policyResponse: ((accepted: boolean) => void) | undefined;
   let replacedInactivityStop: Parameters<MeetingSurfaces["update"]>[0]["inactivityStop"];
   let appFocused = false;
   let noticeJoinApp: string | undefined;
@@ -428,6 +434,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
+    const respond = policyResponse;
+    policyResponse = undefined;
+    respond?.(false);
     if (consentTimer) clearTimeout(consentTimer);
     consentTimer = undefined;
     stopConsentAnimation();
@@ -614,6 +623,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       void options.actions.openNotificationSettings();
     },
     quick: () => options.actions.openQuickChat?.(),
+    "policy-accept": () => answerPolicy(true),
+    "policy-decline": () => answerPolicy(false),
     dismiss: () => closeOffer("dismissed"),
     menu: () => {
       void setNoticeMenu(!noticeMenuOpen).catch(() => {});
@@ -652,9 +663,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     "off-record-dismiss": "dismiss",
   } satisfies Record<string, OffRecordAction>;
   const blocksNotice = () =>
-    !!transcriptionNotice &&
-    ("autoStopAt" in transcriptionNotice ||
-      ("kind" in transcriptionNotice && transcriptionNotice.kind === "prompt"));
+    !!policyResponse ||
+    (!!transcriptionNotice &&
+      ("autoStopAt" in transcriptionNotice ||
+        ("kind" in transcriptionNotice && transcriptionNotice.kind === "prompt")));
   function dispatchSurfaceAction(
     kind: Kind,
     capability: NonNullable<ReturnType<typeof active.get>>,
@@ -1248,9 +1260,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             ? [147, 252]
             : kind === "offer" && !title.trim()
               ? [123, 152]
-              : recordingId
-                ? [42, 94]
-                : dimensions[kind];
+              : kind === "notice" && policyResponse
+                ? [404, 245]
+                : recordingId
+                  ? [42, 94]
+                  : dimensions[kind];
         const mute = kind === "offer" && recordingOffer ? muteEntry() : undefined;
         const bounds = positionSurface(kind, w, width, height);
         if (kind === "notice") {
@@ -1264,7 +1278,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           actions: new Set(
             kind === "quick" && options.actions.submitQuickChat
               ? ["chat"]
-              : kind === "notice" && !transcriptionNotice
+              : kind === "notice" && !transcriptionNotice && !policyResponse
                 ? [...links.map(([id]) => id), ...noticeMenuActionIds(), "menu"]
                 : [
                     ...links.map(([id]) => id),
@@ -1349,7 +1363,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 offerStartDisabled: startBlocked(),
                 noticePhase,
                 noticeBody,
-                transcriptionNotice: kind === "notice" && !!transcriptionNotice,
+                transcriptionNotice: kind === "notice" && !!(transcriptionNotice || policyResponse),
+                policyNotice: kind === "notice" && !!policyResponse,
                 noticeCalendar,
                 noticeAppIcon,
                 noticeCanJoin: !!noticeJoinUrl,
@@ -1886,7 +1901,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       (replacedInactivityStop ? undefined : state.inactivityStop) ??
       state.inactivityWarning ??
       undefined;
-    if (notice !== transcriptionNotice) {
+    if (!policyResponse && notice !== transcriptionNotice) {
       if (transcriptionNotice || notice) {
         if (recordingOffer) closeOffer("expired");
         else hide("notice");
@@ -1938,7 +1953,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (!state.recording && !state.pendingFinish) {
       expanded = false;
       hoverSuppressed = false;
-      if (!transcriptionNotice && noticePhase === "ended") hide("notice");
+      if (!transcriptionNotice && !policyResponse && noticePhase === "ended") hide("notice");
     }
     if (!current()) {
       revoke();
@@ -1979,6 +1994,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     options.tray.setContextMenu(entries);
     if (
       offerConsent ||
+      policyResponse ||
       (!pendingFinish &&
         !state.recording &&
         !state.starting &&
@@ -2042,6 +2058,75 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           ]
         : [],
     );
+  }
+  function answerPolicy(accepted: boolean) {
+    const respond = policyResponse;
+    if (!respond) return;
+    policyResponse = undefined;
+    hide("notice");
+    respond(accepted);
+  }
+  async function showTranscribingPolicy(decision: TranscribingPolicyNotice, signal: AbortSignal) {
+    if (!current() || signal.aborted) return false;
+    hide("notice");
+    clearOptimisticRecording();
+    hide("dock");
+    const app = options.appName ?? "Meeting Notes";
+    const event = decision.concurrentEvent;
+    const title = event?.title?.trim();
+    const overlap = event
+      ? `A current event in your calendar matches this policy${title ? `: "${title}"` : ""}.`
+      : undefined;
+    const confirmation = `By starting ${app} you are confirming this meeting is compliant with your workspace's policies.`;
+    let heading: string;
+    let description: string;
+    let approve: string | undefined;
+    switch (decision.outcome) {
+      case "block":
+        heading = decision.calendarActive
+          ? `${app} can't take notes right now`
+          : `${app} can't take notes in this meeting`;
+        description = overlap ?? "This meeting matches a policy set by your workspace.";
+        break;
+      case "confirm":
+        heading = decision.always ? `Confirm before using ${app}` : `Should you be using ${app}?`;
+        description = overlap
+          ? `${overlap}
+
+${confirmation}`
+          : confirmation;
+        approve = `Start ${app}`;
+        break;
+      case "override":
+        heading = `Your workspace policy says not to use ${app}`;
+        description = "Only continue if you have a valid reason to override this policy.";
+        if (overlap) description = `${overlap} ${description}`;
+        approve = "Override and continue";
+        break;
+      case "unavailable":
+        heading = "Checking your workspace policy";
+        description = "There was a problem checking your workspace policy. Retrying.";
+        approve = "Try now";
+        break;
+    }
+    noticeBody = [decision.rule, description].filter(Boolean).join("\n\n");
+    const answer = Promise.withResolvers<boolean>();
+    policyResponse = answer.resolve;
+    const onAbort = () => {
+      if (policyResponse === answer.resolve) answerPolicy(false);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    const links: [string, string][] = [
+      ["policy-decline", decision.outcome === "block" ? "Got it" : "Don't take notes"],
+    ];
+    if (approve) links.push(["policy-accept", approve]);
+    try {
+      await render("notice", heading, links);
+      return await answer.promise;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+      if (policyResponse === answer.resolve) answerPolicy(false);
+    }
   }
   const showHotCorner = () => render("corner", "New Note", [["fresh", "Start transcribing"]]);
   return {
@@ -2173,7 +2258,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       ]);
     },
     showEndPrompt(title) {
-      if (transcriptionNotice) return Promise.resolve();
+      if (transcriptionNotice || policyResponse) return Promise.resolve();
       noticePhase = "ended";
       clearNativeNotice();
       return render("notice", title, [
@@ -2235,6 +2320,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       return Promise.resolve();
     },
     showHotCorner,
+    showTranscribingPolicy,
     showQuickChat: () => {
       quickActive = true;
       return render("quick", "Quick Chat", [["quick", "Open Quick Chat"]]);
@@ -2249,7 +2335,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
     refreshOfferStart,
     hideNotice: (preserveConsent = false, offer) => {
-      if (transcriptionNotice || (offer && offer !== presentedOffer?.notice)) return;
+      if (transcriptionNotice || policyResponse || (offer && offer !== presentedOffer?.notice))
+        return;
       if (!preserveConsent || !offerConsent) hide("notice");
     },
     revoke,

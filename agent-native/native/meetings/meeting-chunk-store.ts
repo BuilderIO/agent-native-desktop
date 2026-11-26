@@ -24,7 +24,7 @@ export interface ChunkManifest {
   baseUrl: string;
   finalized: boolean;
   interrupted?: boolean;
-  /** Its note is gone from the server; the audio stays on disk but is never re-sent. */
+  policyStopped?: true;
   abandoned?: boolean;
   uploadConflict?: string;
   /** Absent in older journals: both tracks remain required. */
@@ -132,6 +132,7 @@ export class MeetingChunkStore {
       typeof record.baseUrl !== "string" ||
       typeof record.finalized !== "boolean" ||
       (record.interrupted !== undefined && typeof record.interrupted !== "boolean") ||
+      (record.policyStopped !== undefined && record.policyStopped !== true) ||
       (record.abandoned !== undefined && typeof record.abandoned !== "boolean") ||
       (record.uploadConflict !== undefined && typeof record.uploadConflict !== "string") ||
       (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
@@ -460,7 +461,11 @@ export class MeetingChunkStore {
         throw new Error(`Incomplete ${track} recording`);
       counts[track] = chunks.length;
     }
-    if (counts.microphone + counts.system === 0 && !this.manifest.offRecord)
+    if (
+      counts.microphone + counts.system === 0 &&
+      !this.manifest.offRecord &&
+      !this.manifest.policyStopped
+    )
       throw new Error("No meeting audio recorded");
     return counts;
   }

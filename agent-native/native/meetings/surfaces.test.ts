@@ -4026,3 +4026,84 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("policy actions answer only the notice that displayed the decision", async () => {
+  const f = fixture();
+  const first = new AbortController();
+  try {
+    const confirmation = f.surfaces.showTranscribingPolicy(
+      { outcome: "confirm", always: true },
+      first.signal,
+    );
+    await tick();
+    const notice = f.windows[0]!;
+    const stale = notice.action("policy-accept");
+    const confirmationHtml = decodeURIComponent(notice.loads.at(-1)!);
+    NodeAssert.match(confirmationHtml, /Confirm before using Meeting Notes/);
+    NodeAssert.match(confirmationHtml, /Start Meeting Notes/);
+    first.abort();
+    NodeAssert.equal(await confirmation, false);
+
+    const block = f.surfaces.showTranscribingPolicy(
+      { outcome: "block", calendarActive: true },
+      new AbortController().signal,
+    );
+    await tick();
+    const blockHtml = decodeURIComponent(notice.loads.at(-1)!);
+    NodeAssert.match(blockHtml, /Meeting Notes can&#x27;t take notes right now/);
+    NodeAssert.doesNotMatch(blockHtml, /policy-accept/);
+    notice.navigate(stale);
+    notice.navigate(notice.action("policy-decline"));
+    NodeAssert.equal(await block, false);
+
+    const current = f.surfaces.showTranscribingPolicy(
+      { outcome: "override" },
+      new AbortController().signal,
+    );
+    await tick();
+    notice.navigate(notice.action("policy-accept"));
+    NodeAssert.equal(await current, true);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test(
+  "keeps policy confirmation visible after an ended reminder and rejects the previous answer",
+  async () => {
+    const f = fixture();
+    try {
+      await f.surfaces.showEndPrompt("Previous call");
+      const confirmation = f.surfaces.showTranscribingPolicy(
+        { outcome: "confirm", concurrentEvent: { title: " Budget " }, rule: "Ask first." },
+        new AbortController().signal,
+      );
+      await tick();
+      const notice = f.windows[0]!;
+      const previous = notice.action("policy-accept");
+      const html = decodeURIComponent(notice.loads.at(-1)!);
+      for (const message of [
+        "Should you be using Meeting Notes?",
+        "Ask first.",
+        "A current event in your calendar matches this policy: &quot;Budget&quot;.",
+        "By starting Meeting Notes you are confirming this meeting is compliant with your workspace&#x27;s policies.",
+        "Don&#x27;t take notes",
+        "Start Meeting Notes",
+      ])
+        NodeAssert.ok(html.includes(message), message);
+      await f.surfaces.update({ upcoming: [], recording: false, starting: true });
+      const override = f.surfaces.showTranscribingPolicy(
+        { outcome: "override" },
+        new AbortController().signal,
+      );
+      await tick();
+      NodeAssert.equal(await confirmation, false);
+      await f.surfaces.update({ upcoming: [], recording: false, starting: true });
+      notice.navigate(previous);
+      notice.navigate(notice.action("policy-accept"));
+      NodeAssert.equal(await override, true);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);

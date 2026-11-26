@@ -26,6 +26,7 @@ import {
   type LiveMeetingNote,
   type RecordingStopReason,
 } from "./live-note.ts";
+import { TranscribingPolicyRefused, type TranscribingPolicyNotice } from "./transcribing-policy.ts";
 import { readMeetingCalendar } from "./calendar-source.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
 import {
@@ -103,6 +104,7 @@ export type DesktopMeetingOptions = Omit<
   | "onAudioLevelsCleared"
   | "onSilence"
   | "onTranscript"
+  | "presentTranscribingPolicy"
 > & {
   permissionGranted(
     sources?: { systemAudio: boolean },
@@ -180,6 +182,7 @@ type StartRequest =
       (() => Promise<void>) | undefined,
       string | null | undefined,
       boolean,
+      TranscribingPolicyNotice | undefined,
     ];
 const sourceKey = detectionKeyFor;
 const matchesCall = (
@@ -338,6 +341,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let initializingPreferences: Promise<Owner> | undefined;
   let pausingDetection = false;
   let calendarSnapshot: Record<string, unknown>[] = [];
+  let calendarRevision = 0;
   let epoch = 0,
     disposed = false;
   let disposing: Promise<void> | undefined;
@@ -431,7 +435,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveAbort: AbortController | undefined;
   let stopStatusWatch: (() => void) | undefined;
+  let recheckRecordingPolicy: (() => void) | undefined;
+  let policyPrompt: AbortController | undefined;
+  let policyCallCurrent: (() => boolean) | undefined;
   let legacyStopStatus = false;
+  let recordingPolicyAuthorized = false;
   const clearInactivity = () => {
     if (inactivityWarningTimer) clearTimeout(inactivityWarningTimer);
     if (inactivityStopTimer) clearTimeout(inactivityStopTimer);
@@ -508,6 +516,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const stopLiveReads = () => {
     stopStatusWatch?.();
     stopStatusWatch = undefined;
+    recheckRecordingPolicy = undefined;
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = undefined;
     liveAbort?.abort();
@@ -518,6 +527,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     markedBlocked = false;
     stopLiveReads();
     legacyStopStatus = false;
+    recordingPolicyAuthorized = false;
     liveWork = undefined;
     liveNote = undefined;
     widgetTranscript = undefined;
@@ -656,6 +666,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (revoking) return revoking;
     options.log?.("meetings: revoking surfaces and recording");
     clearInactivityState();
+    policyPrompt?.abort();
     clearOffRecord();
     clearCallEnd();
     clearFinishRetry();
@@ -780,10 +791,114 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     }
     return true;
   }
-  function watchRecordingStatus(run: Owner, noteId: string, id: string) {
+  async function presentPolicy(
+    decision: TranscribingPolicyNotice,
+    signal?: AbortSignal,
+    retryInMs?: number,
+  ) {
+    policyPrompt?.abort();
+    const prompt = new AbortController();
+    const promptSignal = signal ? AbortSignal.any([prompt.signal, signal]) : prompt.signal;
+    policyPrompt = prompt;
+    let shouldRetry = false;
+    const timer =
+      retryInMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            if (prompt.signal.aborted || signal?.aborted) return;
+            shouldRetry = true;
+            prompt.abort();
+          }, retryInMs);
+    timer?.unref();
+    try {
+      const accepted = await surfaces?.showTranscribingPolicy?.(decision, promptSignal);
+      return !signal?.aborted && (shouldRetry || (!promptSignal.aborted && accepted === true));
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (policyPrompt === prompt) policyPrompt = undefined;
+    }
+  }
+  function policyContextCurrent(call: string | null | undefined) {
+    const observedCall = call ? activeCalls.get(call) : undefined;
+    const revision = calendarRevision;
+    return () =>
+      calendarRevision === revision &&
+      (!call || (!!observedCall && activeCalls.get(call) === observedCall));
+  }
+  function retainPolicyCall(call: string | null | undefined, contextCurrent: () => boolean) {
+    if (!call) return;
+    policyCallCurrent = contextCurrent;
+    return () => {
+      if (policyCallCurrent !== contextCurrent) return;
+      policyCallCurrent = undefined;
+      syncCaptureDetection();
+    };
+  }
+  async function stopForPolicy(
+    run: Owner,
+    version: number,
+    noteId: string,
+    id: string,
+    decision: TranscribingPolicyNotice,
+  ) {
+    if (
+      !current(run) ||
+      flowOwner !== run ||
+      recordingEpoch !== version ||
+      recordingId !== id ||
+      !recording ||
+      capturePhase === "stopping" ||
+      remoteStopEpoch === version
+    )
+      return;
+    remoteStopEpoch = version;
+    pendingInactivityStop = undefined;
+    const intent = offRecord?.notice.kind === "prompt" ? "off_record_requested" : "calendar_policy";
+    clearOffRecord();
+    const call = recordingCall;
+    const contextCurrent = policyContextCurrent(call);
+    const meeting = { id: recordingEventId, joinUrl: recordingJoinUrl };
+    mark("stop.requested", { reason: "calendar-policy", note: noteId, recordingId: id });
+    const releaseCall = retainPolicyCall(call, contextCurrent);
+    try {
+      await finish(run, version, undefined, intent);
+      const ready = () =>
+        recordingEpoch === version + 1 && !recording && !operations.has("replace");
+      await offerPolicyResume(run, noteId, meeting, call, decision, ready, contextCurrent);
+    } finally {
+      releaseCall?.();
+    }
+  }
+  async function offerPolicyResume(
+    run: Owner,
+    noteId: string,
+    meeting: Record<string, unknown> | undefined,
+    call: string | null | undefined,
+    decision: TranscribingPolicyNotice,
+    ready: () => boolean,
+    contextCurrent: () => boolean,
+  ) {
+    const isCurrent = () => current(run) && !offersSuppressed() && contextCurrent();
+    if (!isCurrent() || !ready()) return;
+    const accepted = await presentPolicy(
+      decision,
+      undefined,
+      decision.outcome === "unavailable" ? 5000 : undefined,
+    );
+    if (!accepted || !isCurrent() || !ready() || isCaptureBusy() || decision.outcome === "block")
+      return;
+    await startRecordingNote(noteId, meeting, isCurrent, false, undefined, call, true, decision);
+  }
+  function watchRecordingStatus(run: Owner, noteId: string, id: string, policyAuthorized: boolean) {
     const version = recordingEpoch;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let polling = false;
+    let revision = 0;
+    let evaluated = 0;
+    let nextRefresh = 0;
+    let nextBoundary = Infinity;
+    let policyCheck: "evaluate" | "refresh" | undefined;
     stopStatusWatch = () => {
       controller.abort();
       if (timer) clearTimeout(timer);
@@ -794,6 +909,20 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       version === recordingEpoch &&
       recordingId === id;
     const poll = async () => {
+      if (polling || !valid() || legacyStopStatus) return;
+      if (timer) clearTimeout(timer);
+      polling = true;
+      const now = Date.now();
+      const readingRevision = revision;
+      if (policyAuthorized) {
+        if (now >= nextRefresh) {
+          policyCheck = "refresh";
+          nextRefresh = now + 600_000 + Math.floor(Math.random() * 5000);
+        }
+        if (now >= nextBoundary || revision !== evaluated) policyCheck ??= "evaluate";
+        if (policyCheck) evaluated = readingRevision;
+        if (now >= nextBoundary) nextBoundary = Infinity;
+      }
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
         const status = await readMeetingRecordingStatus({
@@ -802,24 +931,51 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           recordingId: id,
           session: run.session,
           signal,
+          evaluatePolicy: policyCheck !== undefined,
+          refreshCalendar: policyCheck === "refresh",
         });
         if (!valid()) return;
         if (status === "legacy") {
           legacyStopStatus = true;
           return;
         }
-        if (status) {
-          await authorize(run);
-          if (valid()) requestRecordingStop(run, version, id, status, "note");
-        }
+        let reason: RecordingStopReason | undefined;
+        if (typeof status === "object") {
+          if (revision === readingRevision) {
+            const boundary = status.nextBoundaryAtUnixMs;
+            if (policyCheck || boundary !== undefined)
+              nextBoundary =
+                boundary !== undefined && boundary + 100 > now ? boundary + 100 : Infinity;
+            policyCheck = undefined;
+            if (status.policy !== "allow") {
+              void stopForPolicy(run, version, noteId, id, status.policy).catch(report);
+              return;
+            }
+          }
+          if (status.stopRequested) reason = "recording_stopped";
+        } else reason = status;
+        if (!reason) return;
+        await authorize(run);
+        if (valid()) requestRecordingStop(run, version, id, reason, "note");
       } catch {
       } finally {
+        polling = false;
         if (valid() && !legacyStopStatus) {
-          timer = setTimeout(() => void poll(), 5000);
+          const time = Date.now();
+          const due = policyAuthorized
+            ? Math.min(nextRefresh, nextBoundary, revision !== evaluated ? time : Infinity)
+            : Infinity;
+          timer = setTimeout(() => void poll(), Math.min(5000, Math.max(0, due - time)));
           timer.unref();
         }
       }
     };
+    if (policyAuthorized)
+      recheckRecordingPolicy = () => {
+        if (!valid()) return;
+        revision++;
+        void poll();
+      };
     void poll();
   }
   async function readLiveNote() {
@@ -983,6 +1139,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onRemoteStop(id, reason) {
       if (flowOwner) requestRecordingStop(flowOwner, recordingEpoch, id, reason, "server");
     },
+    presentTranscribingPolicy(_noteId, decision, signal, retryInMs) {
+      return presentPolicy(decision, signal, retryInMs);
+    },
     onUploadWarning(warning, error) {
       if (!flowOwner || !current(flowOwner) || !recording) return;
       const reason = error instanceof ChunkUploadError ? error.errorCode : undefined;
@@ -1031,6 +1190,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (timingDeniedRecordingId !== session.clientRecordingId)
         timingDeniedRecordingId = undefined;
       recordingId = session.clientRecordingId;
+      recordingPolicyAuthorized = session.policyAuthorized === true;
       widgetTranscript = createWidgetTranscript(session);
     },
     onRevoked() {
@@ -1111,7 +1271,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       );
       if (state === "recording") {
         if (!stopStatusWatch && recordingNote && recordingId)
-          watchRecordingStatus(flowOwner, recordingNote, recordingId);
+          watchRecordingStatus(flowOwner, recordingNote, recordingId, recordingPolicyAuthorized);
         void refreshLiveNote().catch(report);
       }
       void draw();
@@ -1471,7 +1631,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       offRecord?.notice.kind === "paused" &&
       (typeof offRecord.call === "string" ||
         (offRecord.call === undefined && offRecord.joinUrl !== undefined));
-    if (noticesEnabled() || recording || captureStarting || replacingCall || pausedCall) {
+    if (
+      noticesEnabled() ||
+      recording ||
+      captureStarting ||
+      replacingCall ||
+      pausedCall ||
+      policyCallCurrent?.()
+    ) {
       if (!detection.owner()) await enableDetection();
     } else if (detection.owner()) {
       pausingDetection = true;
@@ -1633,6 +1800,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const systemWillSleep = () => {
     if (!systemSleeping) startEpoch++;
     systemSleeping = true;
+    policyPrompt?.abort();
     const intent = stopOffRecordPrompt();
     const warned = inactivityWarning !== null;
     clearInactivity();
@@ -1659,6 +1827,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const systemDidWake = () => {
     systemSleeping = false;
+    recheckRecordingPolicy?.();
     const stop = sleepStop;
     if (!stop || stop.wake) return;
     if (!current(stop.run)) {
@@ -1755,6 +1924,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             }
           : undefined;
         replacingCall = original;
+        policyPrompt?.abort();
         const isCurrent = () => canStart() && current(expected) && !original?.ended;
         const check = () => {
           assertCurrent(expected);
@@ -1791,6 +1961,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           }
           await target.begin(run, isCurrent, !!original);
         } catch (error) {
+          if (error instanceof TranscribingPolicyRefused) return;
           await target.onFailure?.(isCurrent).catch(report);
           throw error;
         } finally {
@@ -1810,6 +1981,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       call?: string | null | undefined;
       note?: string;
       reveal?: boolean;
+      startupCurrent: () => boolean;
     },
     begin: (isCallCurrent: () => boolean) => Promise<void>,
   ) => {
@@ -1840,8 +2012,33 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     revealNewRecordingNote = reveal ?? false;
     flowOwner = run;
     syncCaptureDetection();
+    const captureCall = recordingCall;
+    const captureContextCurrent = policyContextCurrent(captureCall);
+    const contextCurrent = () => target.startupCurrent() && captureContextCurrent();
     try {
       await begin(() => expiredCallEpoch !== version);
+    } catch (error) {
+      if (error instanceof TranscribingPolicyRefused && error.unregisteredDocumentId) {
+        const noteId = error.unregisteredDocumentId;
+        const ready = () => recordingEpoch === version + 1 && expiredCallEpoch !== version;
+        const startup = operations.get("start") ?? operations.get("replace");
+        const releaseCall = startup && retainPolicyCall(captureCall, contextCurrent);
+        void startup?.work
+          .then(() =>
+            offerPolicyResume(
+              run,
+              noteId,
+              meeting,
+              captureCall,
+              error.decision,
+              ready,
+              contextCurrent,
+            ),
+          )
+          .finally(releaseCall)
+          .catch(report);
+      }
+      throw error;
     } finally {
       if (current(run) && flowOwner === run) {
         captureStarting = false;
@@ -1940,6 +2137,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             notice,
             ...(linkedNote ? { note: linkedNote } : {}),
             reveal: intent === "open" || intent === "fresh",
+            startupCurrent,
           },
           async (isCallCurrent) => {
             const captureCurrent = () => isCallCurrent() && startupCurrent();
@@ -2301,7 +2499,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const updateCalendar = async (meetings: Record<string, unknown>[], expected = owner) => {
     const run = await authorize(expected);
     const snapshot = meetings.map((event) => ({ ...event }));
+    const changed = JSON.stringify(calendarSnapshot) !== JSON.stringify(snapshot);
     calendarSnapshot = snapshot;
+    if (changed) {
+      calendarRevision++;
+      recheckRecordingPolicy?.();
+    }
     const selected = preferences.calendarIds;
     const visible =
       selected === null
@@ -2380,9 +2583,20 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     verifyForeground?: () => Promise<void>,
     call?: string | null,
     requireOwner = false,
+    policyToResume?: TranscribingPolicyNotice,
   ) =>
     startCapture(
-      [owner, "note", id, meeting, startupCurrent, verifyForeground, call, requireOwner],
+      [
+        owner,
+        "note",
+        id,
+        meeting,
+        startupCurrent,
+        verifyForeground,
+        call,
+        requireOwner,
+        policyToResume,
+      ],
       {
         replace,
         note: id,
@@ -2395,14 +2609,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           }
         },
         async begin(run, isCurrent) {
-          await beginCapture(run, { meeting, note: id, call }, (isCallCurrent) =>
-            flow.startForNote!(
-              id,
-              run.identity,
-              () => isCallCurrent() && isCurrent(),
-              requireOwner || replace || verifyForeground !== undefined,
-              verifyForeground,
-            ),
+          await beginCapture(
+            run,
+            { meeting, note: id, call, startupCurrent: isCurrent },
+            (isCallCurrent) =>
+              flow.startForNote!(
+                id,
+                run.identity,
+                () => isCallCurrent() && isCurrent(),
+                requireOwner || replace || verifyForeground !== undefined,
+                verifyForeground,
+                policyToResume,
+              ),
           );
         },
       },
@@ -2762,11 +2980,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     systemDidWake,
     lockScreen() {
       screenLocked = true;
+      policyPrompt?.abort();
       offerVersion++;
       hidePendingNotice();
     },
     async unlockScreen() {
       screenLocked = false;
+      recheckRecordingPolicy?.();
       if (!current() || forcedQuit) return;
       if (options.refreshCalendarOnUnlock) {
         await authorize();
@@ -2783,6 +3003,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const intent = stopOffRecordPrompt();
       const work = Promise.resolve().then(async () => {
         startEpoch++;
+        policyPrompt?.abort();
         clearSleepStop();
         clearFinishRetry();
         hidePendingNotice();
@@ -2862,6 +3083,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       disposing ??= (async () => {
         mark("shutdown", { recording, note: recordingNote });
         disposed = true;
+        policyPrompt?.abort();
+        stopLiveReads();
         clearSleepStop();
         clearCallEnd();
         clearFinishRetry();
