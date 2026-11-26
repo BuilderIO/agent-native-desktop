@@ -1,4 +1,5 @@
 import { readMeetingCalendarSnapshot, openCalendarMeetingNote } from "./calendar-source.ts";
+import { calendarSignature } from "./detection.ts";
 import {
   readMeetingIdentity,
   MeetingIdentityRefusedError,
@@ -307,25 +308,56 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
     refreshing = work;
     return work;
   };
-  const calendarNote = (run: typeof owner, current: Snapshot, event: MenuBarEvent) =>
+  const eventCurrent = (run: typeof owner, event: Snapshot["events"][number]) => {
+    const signature = calendarSignature(event);
+    return () =>
+      !!run &&
+      !disposed &&
+      owner === run &&
+      options.session() === run.session &&
+      snapshot?.events.some(
+        (candidate) =>
+          candidate.calendarId === event.calendarId &&
+          candidate.allDay === event.allDay &&
+          calendarSignature(candidate) === signature,
+      ) === true;
+  };
+  const requireCurrentEvent = (isCurrent: () => boolean) => {
+    if (!isCurrent()) throw new Error("Meeting changed; refresh the menu");
+  };
+  const calendarNote = (
+    run: typeof owner,
+    current: Snapshot,
+    event: MenuBarEvent,
+    isCurrent = eventCurrent(run, event),
+  ) =>
     openCalendarMeetingNote({
       session: options.session,
       identity: async (session) => {
         const authorized = await valid(run);
         if (session !== authorized.session) throw new MeetingIdentityRevokedError();
+        requireCurrentEvent(isCurrent);
         return authorized.identity;
       },
       origin: options.origin,
       eventId: event.id,
+      ...(!event.allDay ? { expectedStart: event.scheduledStart } : {}),
       endAfter: current.endAfter,
       startBefore: current.startBefore,
     });
-  const noteForEvent = async (eventId: string) => {
+  const noteForEvent = async (eventId: string, expectedStart: string) => {
     const run = owner,
       current = snapshot;
     await valid(run);
     const event = current?.events.find((candidate) => candidate.id === eventId);
-    if (!current || !event) throw new Error("Meeting changed; refresh the menu");
+    if (
+      !current ||
+      current !== snapshot ||
+      !event ||
+      event.allDay ||
+      Date.parse(event.scheduledStart) !== Date.parse(expectedStart)
+    )
+      throw new Error("Meeting changed; refresh the menu");
     return calendarNote(run, current, event);
   };
   const openMeeting = (event: MenuBarEvent, join: boolean) => {
@@ -336,23 +368,25 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       await valid(run);
       if (!current || current !== snapshot || !current.events.includes(event))
         throw new Error("Meeting changed; refresh the menu");
+      const isCurrent = eventCurrent(run, event);
       if (join && event.joinUrl) {
         const url = new URL(event.joinUrl);
         if (url.protocol !== "https:" || url.username || url.password)
           throw new Error("Meeting link unavailable");
         await valid(run);
+        requireCurrentEvent(isCurrent);
         if (!options.joinMeeting) throw new Error("Meeting join unavailable");
         await options.joinMeeting(url.href);
-        await valid(run);
-        if (current !== snapshot) throw new Error("Meeting changed; refresh the menu");
       }
-      const id = await calendarNote(run, current, event);
+      const id = await calendarNote(run, current, event, isCurrent);
       await valid(run);
+      requireCurrentEvent(isCurrent);
       options.openNote(id);
       if (join) {
         if (!options.startRecordingNote) throw new Error("Meeting recording unavailable");
         await valid(run);
-        await options.startRecordingNote(id, event);
+        requireCurrentEvent(isCurrent);
+        await options.startRecordingNote(id, event, isCurrent);
         await valid(run);
       }
     })().finally(() => {

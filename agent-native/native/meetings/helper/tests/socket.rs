@@ -55,8 +55,19 @@ fn scheduled_detection_is_pushed_over_the_real_socket() {
             break;
         }
     }
-    let start = (chrono::Utc::now() + chrono::Duration::seconds(30)).to_rfc3339();
-    writeln!(stream, "{}", json!({"token":TOKEN,"jsonrpc":"2.0","id":2,"method":"meetings.detect.updateCalendar","params":{"owner":"app-a","meetings":[{"id":"one","title":"Test","scheduledStart":start}]}})).unwrap();
+    let start = chrono::Utc::now() + chrono::Duration::seconds(30);
+    let end = start + chrono::Duration::minutes(30);
+    writeln!(
+        stream,
+        "{}",
+        json!({
+            "token":TOKEN,"jsonrpc":"2.0","id":2,"method":"meetings.detect.updateCalendar",
+            "params":{"owner":"app-a","meetings":[{
+                "id":"one","title":"Test","scheduledStart":start.to_rfc3339(),"scheduledEnd":end.to_rfc3339()
+            }]}
+        })
+    )
+    .unwrap();
     let mut updated = false;
     let mut delivered = false;
     while !updated || !delivered {
@@ -71,6 +82,10 @@ fn scheduled_detection_is_pushed_over_the_real_socket() {
         {
             assert_eq!(value["params"]["owner"], "app-a");
             assert_eq!(value["params"]["meeting"]["id"], "one");
+            assert_eq!(
+                value["params"]["hideAt"],
+                (start + chrono::Duration::minutes(4)).timestamp_millis()
+            );
             delivered = true;
         }
     }

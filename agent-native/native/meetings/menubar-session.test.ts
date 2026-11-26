@@ -539,6 +539,133 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("resolves only the occurrence shown in the calendar offer", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const actions: string[] = [];
+  const start = new Date(now + 60_000).toISOString();
+  const movedStart = new Date(now + 120_000).toISOString();
+  let event = {
+    id: "planning",
+    title: "Planning",
+    joinUrl: "https://meet.google.com/abc-defg-hij",
+    scheduledStart: start,
+    scheduledEnd: new Date(now + 600_000).toISOString(),
+  };
+  const session = {
+    fetch: async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      calls.push(body);
+      if ("expectedStart" in body)
+        return Response.json({ error: "Unknown field expectedStart" }, { status: 422 });
+      return Response.json({ note: { id: "linked" } });
+    },
+  };
+  const host = createMeetingMenuSession({
+    origin: "https://example.invalid",
+    session: () => session,
+    identity: async () => "owner",
+    readCalendar: async () => ({
+      events: [event],
+      providerState: { connectionCount: 1, needsConnection: false, partial: false },
+      endAfter: new Date(now).toISOString(),
+      startBefore: new Date(now + 86_400_000).toISOString(),
+    }),
+    detection: {
+      permission: async () => "denied",
+      enable: async () => {},
+      revoke: async () => {},
+      updateCalendar: async () => {},
+    },
+    publish() {},
+    openNote: (id) => actions.push(`open:${id}`),
+    joinMeeting: async () => {
+      actions.push("join");
+    },
+    startRecordingNote: async (id) => {
+      actions.push(`record:${id}`);
+    },
+    onError() {},
+  });
+  try {
+    await host.refresh();
+    event = { ...event, scheduledStart: movedStart };
+    await host.refresh();
+    await NodeAssert.rejects(host.noteForEvent(event.id, start), /Meeting changed/);
+    NodeAssert.equal(calls.length, 0);
+    NodeAssert.equal(await host.noteForEvent(event.id, movedStart), "linked");
+    await host.openMeeting(event, true);
+    const legacy = {
+      eventId: event.id,
+      endAfter: new Date(now).toISOString(),
+      startBefore: new Date(now + 86_400_000).toISOString(),
+    };
+    NodeAssert.deepEqual(calls, [
+      { ...legacy, expectedStart: movedStart },
+      legacy,
+      { ...legacy, expectedStart: movedStart },
+      legacy,
+    ]);
+    NodeAssert.deepEqual(actions, ["join", "open:linked", "record:linked"]);
+  } finally {
+    await host.dispose();
+  }
+});
+
+NodeTest.test(
+  "a reschedule during calendar note open prevents navigation, recording and legacy retry",
+  async () => {
+    const requested = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<Response>();
+    let requests = 0;
+    let event = {
+      id: "planning",
+      title: "Planning",
+      scheduledStart: new Date(now + 60_000).toISOString(),
+      scheduledEnd: new Date(now + 600_000).toISOString(),
+    };
+    const session = {
+      fetch: async () => {
+        requests++;
+        requested.resolve();
+        return response.promise;
+      },
+    };
+    const host = createMeetingMenuSession({
+      origin: "https://example.invalid",
+      session: () => session,
+      identity: async () => "owner",
+      readCalendar: async () => ({
+        events: [event],
+        providerState: { connectionCount: 1, needsConnection: false, partial: false },
+        endAfter: new Date(now).toISOString(),
+        startBefore: new Date(now + 86_400_000).toISOString(),
+      }),
+      detection: {
+        permission: async () => "denied",
+        enable: async () => {},
+        revoke: async () => {},
+        updateCalendar: async () => {},
+      },
+      publish() {},
+      openNote: () => NodeAssert.fail("Opened a stale note"),
+      startRecordingNote: async () => NodeAssert.fail("Started a stale note"),
+      onError: NodeAssert.fail,
+    });
+    try {
+      await host.refresh();
+      const stale = NodeAssert.rejects(host.openMeeting(event, true), /Meeting changed/);
+      await requested.promise;
+      event = { ...event, scheduledStart: new Date(now + 120_000).toISOString() };
+      await host.refresh();
+      response.resolve(Response.json({ note: { id: "linked" } }));
+      await stale;
+      NodeAssert.equal(requests, 1);
+    } finally {
+      await host.dispose();
+    }
+  },
+);
+
 NodeTest.test(
   "transient identity failure and single 401 do not revoke established detection or clear cached events",
   async () => {

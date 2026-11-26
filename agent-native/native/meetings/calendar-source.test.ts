@@ -391,10 +391,14 @@ NodeTest.test("open posts through the guarded action and returns a bounded note 
     fetch: async (url: string, init?: RequestInit) => {
       urls.push(url);
       inits.push(init!);
-      return Response.json({ note: { id: "note-123" } });
+      return Response.json({
+        expectedStart: JSON.parse(String(init?.body)).expectedStart,
+        note: { id: "note-123" },
+      });
     },
   };
   const eventId = "event-1";
+  const expectedStart = "2026-11-01T12:00:00.000Z";
   const endAfter = "2026-11-01T11:00:00.000Z";
   const startBefore = "2026-11-03T00:00:00.000Z";
   const id = await openCalendarMeetingNote({
@@ -402,6 +406,7 @@ NodeTest.test("open posts through the guarded action and returns a bounded note 
     identity: async () => "a",
     origin: "https://example.invalid",
     eventId,
+    expectedStart,
     endAfter,
     startBefore,
   });
@@ -416,10 +421,81 @@ NodeTest.test("open posts through the guarded action and returns a bounded note 
   NodeAssert.equal(headers.get("x-agent-native-csrf"), "1");
   NodeAssert.deepEqual(JSON.parse(String(inits[0]!.body)), {
     eventId,
+    expectedStart,
     endAfter,
     startBefore,
   });
+  NodeAssert.equal(inits.length, 1);
 });
+
+NodeTest.test(
+  "open retries the legacy request when the server rejects or ignores expectedStart",
+  async () => {
+    for (const status of [200, 400, 422]) {
+      const calls: unknown[] = [];
+      const eventId = "event-1";
+      const expectedStart = "2026-11-01T12:00:00.000Z";
+      const endAfter = "2026-11-01T11:00:00.000Z";
+      const startBefore = "2026-11-03T00:00:00.000Z";
+      const session = {
+        fetch: async (_url: string, init?: RequestInit) => {
+          const body = JSON.parse(String(init?.body));
+          calls.push(body);
+          if ("expectedStart" in body) {
+            return status === 200
+              ? Response.json({ note: { id: "unconfirmed" } })
+              : Response.json({ error: "Unknown field expectedStart" }, { status });
+          }
+          return Response.json({ note: { id: "linked-calendar-note" } });
+        },
+      };
+      const id = await openCalendarMeetingNote({
+        session: () => session,
+        identity: async () => "owner",
+        origin: "https://example.invalid",
+        eventId,
+        expectedStart,
+        endAfter,
+        startBefore,
+      });
+      NodeAssert.equal(id, "linked-calendar-note");
+      NodeAssert.deepEqual(calls, [
+        { eventId, expectedStart, endAfter, startBefore },
+        { eventId, endAfter, startBefore },
+      ]);
+    }
+  },
+);
+
+NodeTest.test(
+  "open does not drop expectedStart after an occurrence conflict or account change",
+  async () => {
+    for (const status of [409, 422]) {
+      let identity = "owner";
+      let calls = 0;
+      const session = {
+        fetch: async () => {
+          calls++;
+          if (status === 422) identity = "other";
+          return Response.json({ error: "Conflict" }, { status });
+        },
+      };
+      await NodeAssert.rejects(
+        openCalendarMeetingNote({
+          session: () => session,
+          identity: async () => identity,
+          origin: "https://example.invalid",
+          eventId: "event-1",
+          expectedStart: "2026-11-01T12:00:00.000Z",
+          endAfter: "2026-11-01T11:00:00.000Z",
+          startBefore: "2026-11-03T00:00:00.000Z",
+        }),
+        CalendarUnavailableError,
+      );
+      NodeAssert.equal(calls, 1);
+    }
+  },
+);
 
 NodeTest.test("open rejects identity switches and invalid note ids without retry", async () => {
   let identity = "a";

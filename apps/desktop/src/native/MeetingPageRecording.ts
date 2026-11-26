@@ -30,12 +30,17 @@ export type MeetingNewNoteBlocked = {
 };
 
 export type MeetingPageRecordingRequest = {
-  command: "start" | "replace" | "stop" | "status";
+  command: "start" | "start-calendar" | "replace" | "stop" | "status";
   noteId: string;
 };
 
 export function createMeetingPageRecording<Sender>(options: {
-  authorize(sender: Sender, noteId: string): () => boolean;
+  authorize(
+    sender: Sender,
+    noteId: string,
+    command: MeetingPageRecordingRequest["command"],
+  ): (() => boolean) | Promise<() => boolean>;
+  startCalendar(noteId: string, isCurrent: () => boolean, sender: Sender): Promise<void>;
   start(noteId: string, isCurrent: () => boolean): Promise<void>;
   replace(noteId: string, isCurrent: () => boolean): Promise<void>;
   finish(noteId: string, isCurrent: () => boolean): Promise<void>;
@@ -46,7 +51,8 @@ export function createMeetingPageRecording<Sender>(options: {
     | { command: MeetingPageRecordingRequest["command"]; noteId: string; work: Promise<void> }
     | undefined;
   return async (request: MeetingPageRecordingRequest, sender: Sender) => {
-    const current = options.authorize(sender, request.noteId);
+    const authorization = options.authorize(sender, request.noteId, request.command);
+    const current = typeof authorization === "function" ? authorization : await authorization;
     const check = () => {
       if (!current()) throw new Error("Meeting session changed");
     };
@@ -75,9 +81,11 @@ export function createMeetingPageRecording<Sender>(options: {
     const work =
       request.command === "start"
         ? options.start(request.noteId, current)
-        : request.command === "replace"
-          ? options.replace(request.noteId, current)
-          : options.finish(request.noteId, current);
+        : request.command === "start-calendar"
+          ? options.startCalendar(request.noteId, current, sender)
+          : request.command === "replace"
+            ? options.replace(request.noteId, current)
+            : options.finish(request.noteId, current);
     pending = { command: request.command, noteId: request.noteId, work };
     try {
       await work;

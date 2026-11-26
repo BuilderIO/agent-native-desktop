@@ -20,6 +20,71 @@ const tick = async () => {
 const executable = process.env.MEETING_FAKE_HELPER;
 const origin = "http://fixture.invalid";
 
+NodeTest.test(
+  "calendar startup rechecks the foreground after verifying the owned note",
+  async () => {
+    const directory = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "meeting-calendar-start-"),
+    );
+    const verifying = Promise.withResolvers<void>();
+    const note = Promise.withResolvers<Response>();
+    let visible = true;
+    const calls: string[] = [];
+    const helper = {
+      async request(method: string) {
+        calls.push(method);
+        return { status: "ok" };
+      },
+      async stop() {},
+      async terminateSession() {},
+    } as unknown as CaptureHelperHost;
+    const session = {
+      async fetch(url: string): Promise<Response> {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        if (pathname === "/_agent-native/actions/get-meeting-note") {
+          verifying.resolve();
+          return note.promise;
+        }
+        throw new Error(`Unexpected request ${pathname}`);
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState() {},
+      createHost: () => helper,
+    });
+    try {
+      const rejected = NodeAssert.rejects(
+        flow.startForNote(
+          "note-1",
+          undefined,
+          () => true,
+          true,
+          async () => {
+            if (!visible) throw new Error("Meeting note is not visible");
+          },
+        ),
+        /Meeting note is not visible/,
+      );
+      await verifying.promise;
+      visible = false;
+      note.resolve(Response.json({ role: "owner", note: { id: "note-1" } }));
+      await rejected;
+      NodeAssert.deepEqual(calls, []);
+    } finally {
+      note.resolve(Response.json({}));
+      await flow.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 NodeTest.test("stale note-page startup stops the helper without publishing the note", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-page-start-"));
   let current = true;
