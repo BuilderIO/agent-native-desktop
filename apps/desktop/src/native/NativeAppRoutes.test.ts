@@ -16,6 +16,41 @@ import {
 } from "./NativeAppRoutes.ts";
 import type { Session } from "electron";
 
+it("releases a destroyed guest immediately and keeps listening to its replacement", () => {
+  const restore = vi.fn();
+  const shortcut = vi.fn();
+  const listeners = observeNativeAppContents({
+    changed: restore,
+    watchesFocus: () => false,
+    focused: vi.fn(),
+    beforeInput: shortcut,
+  });
+  const makeGuest = () =>
+    Object.assign(new NodeEvents.EventEmitter(), {
+      getType: () => "webview" as const,
+      isDestroyed: () => false,
+    });
+  const first = makeGuest();
+  const second = makeGuest();
+  const releaseFirst = vi.spyOn(first, "removeListener");
+  listeners.track(first);
+  listeners.track(first);
+  first.emit("did-finish-load");
+  expect(restore.mock.calls).toEqual([[first]]);
+  first.emit("destroyed");
+  expect(first.eventNames()).toEqual([]);
+  const released = releaseFirst.mock.calls.length;
+
+  listeners.track(second);
+  second.emit("did-navigate-in-page");
+  second.emit("before-input-event", {}, { key: "n" });
+  expect(restore.mock.calls).toEqual([[first], [first], [second]]);
+  expect(shortcut).toHaveBeenCalledExactlyOnceWith(second, {}, { key: "n" });
+  listeners.dispose();
+  expect(releaseFirst).toHaveBeenCalledTimes(released);
+  expect(second.eventNames()).toEqual([]);
+});
+
 describe("native workspace routing", () => {
   it("routes app actions and cookies to the shared session without mixing app paths", async () => {
     const routes = createNativeAppRoutes(

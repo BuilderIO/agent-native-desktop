@@ -784,6 +784,78 @@ NodeTest.test("calendar note capture verifies access without consulting an open 
   }
 });
 
+NodeTest.test("checks page ownership after note headers before reading the body", async () => {
+  let current = true;
+  let reads = 0;
+  const response = new Response();
+  response.json = async () => {
+    reads++;
+    return { note: { id: "qa-note" } };
+  };
+  const flow = createMeetingFlow({
+    executable: "",
+    stateDir: "",
+    origin,
+    session: () => session,
+    selectedNoteId: () => null,
+    onState() {},
+  });
+  const session = {
+    fetch: async (url: string) => {
+      if (new URL(url).pathname === "/_agent-native/auth/session") return identity();
+      current = false;
+      return response;
+    },
+  };
+  await NodeAssert.rejects(
+    flow.startForNote("qa-note", undefined, () => current),
+    /session changed/,
+  );
+  NodeAssert.equal(reads, 0);
+  await flow.dispose();
+});
+
+NodeTest.test("aborts a stalled note body when startup loses its page", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let current = true;
+  let signal: AbortSignal | null | undefined;
+  const reading = Promise.withResolvers<void>();
+  const body = Promise.withResolvers<{ note: { id: string } }>();
+  const response = new Response();
+  response.json = () => {
+    reading.resolve();
+    return body.promise;
+  };
+  const session = {
+    fetch: async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname === "/_agent-native/auth/session") return identity();
+      signal = init?.signal;
+      signal?.addEventListener("abort", () => body.reject(signal?.reason), { once: true });
+      return response;
+    },
+  };
+  const flow = createMeetingFlow({
+    executable: "",
+    stateDir: "",
+    origin,
+    session: () => session,
+    selectedNoteId: () => null,
+    onState() {},
+  });
+  const start = flow.startForNote("qa-note", undefined, () => current);
+  const rejected = NodeAssert.rejects(start, /session changed/);
+  try {
+    await reading.promise;
+    current = false;
+    t.mock.timers.tick(1000);
+    NodeAssert.equal(signal?.aborted, true);
+  } finally {
+    body.resolve({ note: { id: "qa-note" } });
+    await rejected;
+    await flow.dispose();
+  }
+});
+
 NodeTest.test(
   "controller identity is pinned across the flow handoff before a note read or write",
   async () => {

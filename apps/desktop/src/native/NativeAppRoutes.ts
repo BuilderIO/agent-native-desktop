@@ -1,5 +1,5 @@
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
-import type { Session } from "electron";
+import type { Event, Input, Session } from "electron";
 import { Effect, Option } from "effect";
 import type { ShellAppEntry } from "@agent-native/shell/appProfile";
 import type { NativeCookieFetch } from "./NativeCookieFetch.ts";
@@ -199,18 +199,23 @@ export async function readVisibleAppGuestIds(
 type ObservedContents = Pick<
   Electron.WebContents,
   "isDestroyed" | "on" | "once" | "removeListener"
->;
+> &
+  Partial<Pick<Electron.WebContents, "getType">>;
 
 export function observeNativeAppContents<T extends ObservedContents>(options: {
   changed(contents: T): void;
   watchesFocus(contents: T): boolean;
   focused(): void;
+  beforeInput?(contents: T, event: Event, input: Input): void;
 }) {
   const listeners = new Map<T, () => void>();
   return {
     track(contents: T) {
       if (listeners.has(contents) || contents.isDestroyed()) return;
       let watchingFocus = false;
+      const watchesInput = options.beforeInput && contents.getType?.() === "webview";
+      const beforeInput = (event: Event, input: Input) =>
+        options.beforeInput?.(contents, event, input);
       const focus = () => {
         if (options.watchesFocus(contents)) options.focused();
       };
@@ -234,12 +239,14 @@ export function observeNativeAppContents<T extends ObservedContents>(options: {
         contents.removeListener("did-finish-load", changed);
         contents.removeListener("did-navigate-in-page", changed);
         if (watchingFocus) contents.removeListener("focus", focus);
+        if (watchesInput) contents.removeListener("before-input-event", beforeInput);
         contents.removeListener("destroyed", destroyed);
       };
       listeners.set(contents, remove);
       contents.on("did-finish-load", changed);
       contents.on("did-navigate-in-page", changed);
       contents.once("destroyed", destroyed);
+      if (watchesInput) contents.on("before-input-event", beforeInput);
       syncFocus();
     },
     dispose() {

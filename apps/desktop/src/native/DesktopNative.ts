@@ -1348,14 +1348,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     origin: meetingOrigin,
     session: () => selectSession(meetingOrigin),
     selectedNoteId: selectedNote,
-    permissionGranted: async (sources) => {
-      const selectedSources = sources ?? meeting?.captureSources();
+    permissionGranted: async (sources, startupCurrent = () => true) => {
+      const selectedSources = () => sources ?? meeting?.captureSources() ?? { systemAudio: true };
       const epoch = bindingEpoch;
       const owned = selectSession(meetingOrigin);
       const identity = await readMeetingIdentity(owned, meetingOrigin);
       const current = () =>
-        !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
-      await captureAccess.prepare(current, selectedSources);
+        !disposed &&
+        epoch === bindingEpoch &&
+        background.get(meetingOrigin) === owned &&
+        startupCurrent();
+      await prepareCaptureWith(captureAccess, selectedSources, current);
       if (
         !current() ||
         (await readMeetingIdentity(owned, meetingOrigin)) !== identity ||
@@ -1364,7 +1367,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         throw new Error("Meeting session changed");
       meetingHost?.invalidate();
       meetingHost?.observe();
-      return meetingCapturePermissionGranted(captureStatuses(), selectedSources);
+      return meetingCapturePermissionGranted(captureStatuses(), selectedSources());
     },
     // The watcher reads calendar/activity metadata; capture grants are checked at recording demand.
     detectionPermissionGranted: async () => true,
@@ -1386,6 +1389,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
     openSettings: () => void meetingHost?.showSettings().catch(report),
+    openNotificationSettings: () =>
+      openApp("meeting-notes", new URL("/settings/notifications", meetingOrigin)),
     onError: report,
     onState(value) {
       if (value === "ready" && meetingState === "Meeting stopping" && meetingRecordingNoteId)
@@ -1580,13 +1585,28 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       void menuSession?.refresh().catch(report);
     },
   });
+  let meetingStartPending = false;
+  const blockNewMeetingNote = () => {
+    if (!meetingStartPending && !meeting?.isCaptureBusy()) return false;
+    const title = "Can't create a new note while transcribing";
+    const description = "Wrap up your current meeting first, then try again.";
+    const guest = meetingGuest();
+    if (environment.platform === "darwin" && guest?.isFocused() && mainWindow()?.isVisible())
+      guest.send(Channels.MEETING_NEW_NOTE_BLOCKED_CHANNEL, { title, description });
+    else new Electron.Notification({ title, body: description, silent: true }).show();
+    return true;
+  };
   const enableMeeting = async () => {
     if (!meeting) throw new Error("Meeting controls unavailable");
     await meeting.enable();
+    if (environment.platform === "darwin" && args.includes("--agent-native-meeting-hot-corner"))
+      meeting.setHotCorner(true);
   };
-  const newMeetingNote = async (title?: string) => {
+  const newMeetingNote = async (title?: string, isCurrent?: () => boolean) => {
     if (!menuSession) throw new Error("Meeting menu unavailable");
-    await menuSession.newNote(title);
+    if (isCurrent && !isCurrent()) throw new Error("Meeting session changed");
+    if (blockNewMeetingNote()) return;
+    await menuSession.newNote(title, isCurrent);
   };
   const applicationMenu = Electron.Menu.getApplicationMenu();
   const meetingMenu = new Electron.MenuItem({
@@ -1594,7 +1614,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     label: "Meeting Notes",
     submenu: [
       {
-        label: "New note",
+        label: "New",
         accelerator: "CommandOrControl+Shift+N",
         click: () => {
           if (!disposed) void newMeetingNote().catch(report);
@@ -2032,16 +2052,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const missing = Object.entries(captureStatuses()).some(
       ([key, status]) => key !== "calendar" && status !== "granted",
     );
-    const capture = meetingState.endsWith("starting")
-      ? "starting"
-      : meetingRecordingNoteId && meetingState.endsWith("recording")
-        ? "recording"
-        : meetingRecordingNoteId && meetingState.endsWith("stopping")
-          ? "stopping"
-          : meetingRecordingNoteId && meetingState.endsWith("error")
-            ? "error"
-            : undefined;
     const recordingState = meeting?.recordingState() ?? { recording: false, pendingFinish: false };
+    const capture = recordingState.pendingFinish
+      ? "error"
+      : meetingState.endsWith("starting")
+        ? "starting"
+        : meetingRecordingNoteId && meetingState.endsWith("recording")
+          ? "recording"
+          : meetingRecordingNoteId && meetingState.endsWith("stopping")
+            ? "stopping"
+            : meetingRecordingNoteId && meetingState.endsWith("error")
+              ? "error"
+              : undefined;
     menuBar.update({
       ...menuState,
       ...(capture ? { capture } : {}),
@@ -2152,30 +2174,28 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     id: string,
     event?: Record<string, unknown>,
     pageCurrent: () => boolean = () => true,
+    replace = false,
   ) => {
-    if (meetingState === "Meeting recording" || meetingState === "Meeting stopping")
+    const controller = meeting;
+    if (!controller) throw new Error("Meeting controls unavailable");
+    if (meetingStartPending || (!replace && controller.isCaptureBusy()))
       throw new Error("Finish the current recording first");
-    const epoch = bindingEpoch;
-    const owned = selectSession(meetingOrigin);
-    const identity = await readMeetingIdentity(owned, meetingOrigin);
-    const current = () =>
-      !disposed &&
-      epoch === bindingEpoch &&
-      background.get(meetingOrigin) === owned &&
-      pageCurrent();
-    if (!current()) throw new Error("Meeting session changed");
-    await prepareCaptureWith(
-      captureAccess,
-      () => meeting?.captureSources() ?? { systemAudio: true },
-      current,
-    );
-    if (!current() || (await readMeetingIdentity(owned, meetingOrigin)) !== identity || !current())
-      throw new Error("Meeting session changed");
-    if (!meeting?.isEnabled()) await enableMeeting();
-    if (!current()) throw new Error("Meeting session changed");
-    meetingHost?.invalidate();
-    meetingHost?.observe();
-    await meeting!.startRecordingNote(id, event, pageCurrent);
+    meetingStartPending = true;
+    try {
+      const epoch = bindingEpoch;
+      const owned = selectSession(meetingOrigin);
+      const current = () =>
+        !disposed &&
+        epoch === bindingEpoch &&
+        background.get(meetingOrigin) === owned &&
+        pageCurrent();
+      if (!current()) throw new Error("Meeting session changed");
+      if (!controller.isEnabled()) await enableMeeting();
+      if (!current()) throw new Error("Meeting session changed");
+      await controller.startRecordingNote(id, event, current, replace);
+    } finally {
+      meetingStartPending = false;
+    }
   };
   menuSession = createMeetingMenuSession({
     origin: meetingOrigin,
@@ -2220,6 +2240,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       await captureAccess.fix(current, meeting?.captureSources());
       if (owned && current()) await meetingHost?.showPermissions();
     },
+    blockNewNote: blockNewMeetingNote,
     startRecordingNote: startMeetingNote,
     onError: () => report(new Error("Meeting calendar unavailable")),
   });
@@ -2231,22 +2252,25 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     isLive: () => !disposed,
     ownsGuest: (url, origin, session) => routes.ownsGuest(url, origin, session),
     sessionFor: (session, origin) => routes.session(session, origin),
-    selectSession: () => selectSession(meetingOrigin),
+    selectSession: () => background.get(meetingOrigin),
     selectedNote,
   });
   const meetingRecording = createMeetingPageRecording<DesktopIpcInvokeEvent>({
     authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
     start: (id, current) => startMeetingNote(id, undefined, current),
-    finish: async () => {
+    replace: (id, current) => startMeetingNote(id, undefined, current, true),
+    finish: async (id, current) => {
       if (!meeting) throw new Error("Meeting controls unavailable");
-      await meeting.finish();
+      await meeting.finishRecordingNote(id, current);
     },
+    ownsCapture: async (id) => (await meeting?.ownsCapture(id)) ?? false,
     snapshot: () => ({
       state: meetingState.replace(/^Meeting /, ""),
       noteId: meetingRecordingNoteId,
     }),
   });
   hostReady = true;
+  const releaseMeetingDockMenu = meeting.installDockMenu();
   menuSession.start();
   const restored = new Set<string>();
   const restoreFor = (contents: Electron.WebContents) => {
@@ -2331,6 +2355,24 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       meetingHost?.refreshOwner();
       void meeting?.recheckViewedReminder().catch(report);
     },
+    beforeInput(contents, event, input) {
+      const mac = environment.platform === "darwin";
+      if (
+        disposed ||
+        input.type !== "keyDown" ||
+        !input.shift ||
+        input.alt ||
+        input.meta !== mac ||
+        input.control === mac ||
+        input.key.toLowerCase() !== "n" ||
+        meetingGuest() !== contents
+      )
+        return;
+      const current = meetingPageRecordingOwner.bindGuest(contents);
+      if (!current()) return;
+      event.preventDefault();
+      if (!input.isAutoRepeat) void newMeetingNote(undefined, current).catch(report);
+    },
   });
   const created = (_event: Electron.Event, contents: Electron.WebContents) =>
     appContents.track(contents);
@@ -2341,6 +2383,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const close = async () => {
     if (disposed) return;
     disposed = true;
+    releaseMeetingDockMenu?.();
     backgroundNotes.dispose();
     routes.dispose();
     cancelVoiceActivation();

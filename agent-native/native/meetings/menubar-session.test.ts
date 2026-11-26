@@ -615,3 +615,86 @@ NodeTest.test(
     await host.dispose();
   },
 );
+
+NodeTest.test(
+  "guards New through capture contention and changes to the shortcut guest",
+  async () => {
+    let busy = true;
+    let guestCurrent = true;
+    let pendingIdentity: ReturnType<typeof Promise.withResolvers<string>> | undefined;
+    const checkingGuest = Promise.withResolvers<void>();
+    let pendingCreate: ReturnType<typeof Promise.withResolvers<Response>> | undefined;
+    const creatingNote = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    const session = {
+      fetch: async (_url: string, init?: RequestInit) => {
+        NodeAssert.equal(init?.method, "POST");
+        calls.push("create");
+        if (pendingCreate) {
+          creatingNote.resolve();
+          return pendingCreate.promise;
+        }
+        return Response.json({ note: { id: "fresh" } });
+      },
+    };
+    const host = createMeetingMenuSession({
+      origin: "https://example.invalid",
+      session: () => session,
+      identity: async () => {
+        if (!pendingIdentity) return "qa";
+        checkingGuest.resolve();
+        return pendingIdentity.promise;
+      },
+      readCalendar: async () => ({
+        events: [],
+        providerState: { connectionCount: 1, needsConnection: false, partial: false },
+        endAfter: new Date(now).toISOString(),
+        startBefore: new Date(now + 86400000).toISOString(),
+      }),
+      detection: {
+        permission: async () => "granted",
+        enable: async () => {},
+        revoke: async () => {},
+        updateCalendar: async () => {},
+      },
+      publish() {},
+      blockNewNote() {
+        if (busy) calls.push("blocked");
+        return busy;
+      },
+      openNote: (id) => calls.push(`open:${id}`),
+      startRecordingNote: async (id) => {
+        calls.push(`start:${id}`);
+      },
+      onError: NodeAssert.fail,
+    });
+    await host.refresh();
+    await host.newNote();
+    NodeAssert.deepEqual(calls, ["blocked"]);
+    busy = false;
+    await host.newNote();
+    NodeAssert.deepEqual(calls, ["blocked", "create", "open:fresh", "start:fresh"]);
+    const current = () => guestCurrent;
+    pendingIdentity = Promise.withResolvers<string>();
+    const staleBeforeWrite = NodeAssert.rejects(
+      host.newNote(undefined, current),
+      /session changed/,
+    );
+    await checkingGuest.promise;
+    guestCurrent = false;
+    pendingIdentity.resolve("qa");
+    await staleBeforeWrite;
+    NodeAssert.deepEqual(calls, ["blocked", "create", "open:fresh", "start:fresh"]);
+
+    pendingIdentity = undefined;
+    guestCurrent = true;
+    pendingCreate = Promise.withResolvers<Response>();
+    const staleAfterWrite = NodeAssert.rejects(host.newNote(undefined, current), /session changed/);
+    await creatingNote.promise;
+    guestCurrent = false;
+    pendingCreate.resolve(Response.json({ note: { id: "stale" } }));
+    await staleAfterWrite;
+    NodeAssert.deepEqual(calls, ["blocked", "create", "open:fresh", "start:fresh", "create"]);
+    await host.dispose();
+  },
+);

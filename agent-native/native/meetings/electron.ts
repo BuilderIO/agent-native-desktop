@@ -42,6 +42,7 @@ export type MeetingElectronHost = {
   };
   app?: {
     getName(): string;
+    dock?: { getMenu(): unknown; setMenu(menu: unknown): void };
     on(event: "before-quit", listener: () => void): unknown;
     removeListener(event: "before-quit", listener: () => void): unknown;
   };
@@ -95,6 +96,7 @@ export function bootMeetingDesktopElectron(
   let auxiliary: MeetingAuxiliary | undefined;
   let terminated = false;
   let stopGeometry = () => {};
+  let releaseDockMenu: (() => void) | undefined;
   function auxiliarySurfaces() {
     if (terminated || !options.auxiliary) throw new Error("Meeting auxiliary surfaces unavailable");
     auxiliary ??= bootMeetingAuxiliary({
@@ -142,6 +144,7 @@ export function bootMeetingDesktopElectron(
           })();
       const surfaces = bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
+        ...(electron.app ? { appName: electron.app.getName() } : {}),
         ...(options.log === undefined ? {} : { log: options.log }),
         ...(options.openJoinUrl === undefined ? {} : { openJoinUrl: options.openJoinUrl }),
         meetingClientInCall: async (joinUrl) =>
@@ -159,8 +162,9 @@ export function bootMeetingDesktopElectron(
         readMeetingAppIcon: (key) => readMeetingAppIcon(key, options.platform),
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
-        displayBounds: () =>
-          electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).bounds,
+        displayBounds: (point) =>
+          electron.screen.getDisplayNearestPoint(point ?? electron.screen.getCursorScreenPoint())
+            .bounds,
         ...(options.backgroundProof === undefined
           ? {}
           : { backgroundProof: options.backgroundProof }),
@@ -216,16 +220,48 @@ export function bootMeetingDesktopElectron(
     get auxiliary() {
       return auxiliarySurfaces();
     },
-    /** Off until the user explicitly enables it. Polling never reads another app. */
+    installDockMenu() {
+      const dock = electron.app?.dock;
+      if (options.platform !== "darwin" || !dock || terminated) return;
+      if (releaseDockMenu) return releaseDockMenu;
+      const previous = dock.getMenu();
+      const menu = electron.Menu.buildFromTemplate([
+        {
+          label: "New Note",
+          click: () => {
+            if (releaseDockMenu === release)
+              void desktop.startFreshRecording().catch(options.onError);
+          },
+        },
+        {
+          label: `Open ${electron.app?.getName() ?? "Meeting Notes"}`,
+          click: () => {
+            if (releaseDockMenu === release) options.openNotes();
+          },
+        },
+        {
+          label: "Settings",
+          click: () => {
+            if (releaseDockMenu === release) options.openSettings();
+          },
+        },
+      ]);
+      dock.setMenu(menu);
+      const release = () => {
+        if (releaseDockMenu !== release) return;
+        releaseDockMenu = undefined;
+        if (dock.getMenu() === menu) dock.setMenu(previous ?? electron.Menu.buildFromTemplate([]));
+      };
+      releaseDockMenu = release;
+      return release;
+    },
     setHotCorner(enabled: boolean) {
       stopSampling();
       desktop.enableHotCorner(enabled);
       if (enabled && desktop.isEnabled()) {
         sampling = setInterval(() => {
-          void desktop
-            .sampleCorner(electron.screen.getCursorScreenPoint(), Date.now())
-            .catch(options.onError);
-        }, 250);
+          void desktop.sampleCorner(electron.screen.getCursorScreenPoint()).catch(options.onError);
+        }, 80);
         sampling.unref();
       }
     },
@@ -243,6 +279,7 @@ export function bootMeetingDesktopElectron(
     },
     async dispose() {
       terminated = true;
+      releaseDockMenu?.();
       electron.powerMonitor?.removeListener("suspend", stopOnSleep);
       electron.app?.removeListener("before-quit", finishOnQuit);
       stopGeometry();

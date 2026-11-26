@@ -315,7 +315,7 @@ export function bootMeetingMenuBar(options: {
     else if (!state.capture && state.recording && options.actions.stopRecording)
       entries.push({
         id: "meeting-stop",
-        label: "Stop recording",
+        label: "Stop transcription",
         click: run(options.actions.stopRecording),
       });
     entries.push(
@@ -337,7 +337,7 @@ export function bootMeetingMenuBar(options: {
                     ? "Finishing recording…"
                     : state.capture === "error"
                       ? "Retry finishing"
-                      : "Stop recording",
+                      : "Stop transcription",
               enabled:
                 (state.capture === "recording" || state.capture === "error") &&
                 !!options.actions.stopRecording,
