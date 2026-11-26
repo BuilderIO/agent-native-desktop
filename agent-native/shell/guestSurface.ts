@@ -11,9 +11,64 @@ export const GUEST_SURFACE_ON_SURFACE_VARIABLE = "--shell-app-on-surface";
 export const GUEST_SURFACE_ON_SURFACE_MUTED_VARIABLE = "--shell-app-on-surface-muted";
 export const GUEST_SURFACE_HAIRLINE_VARIABLE = "--shell-app-hairline";
 
-/** Reads the colour the guest paints its page with; never guesses when the page has no opaque canvas. */
-export const GUEST_SURFACE_PROBE =
-  "(()=>{const b=getComputedStyle(document.body).backgroundColor;return b||''})()";
+/** Reads the colour the guest paints its visible top canvas with, resolving CSS Color Level 4 (oklch/lab/color-mix)
+ * through a 1x1 canvas; never guesses when the page has no opaque canvas. */
+export const GUEST_SURFACE_PROBE = `(()=>{
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  const toOpaqueRgb = (color) => {
+    if (!color || color === "transparent" || color === "none") return null;
+    if (!ctx) return color;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0,0,0,0)";
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    if (d[3] < 250) return null;
+    return "rgb(" + d[0] + ", " + d[1] + ", " + d[2] + ")";
+  };
+  const sampleAt = (x, y) => {
+    if (!document.elementFromPoint) return null;
+    let cur = document.elementFromPoint(x, y);
+    while (cur && cur !== document.documentElement) {
+      const rgb = toOpaqueRgb(getComputedStyle(cur).backgroundColor);
+      if (rgb) return rgb;
+      cur = cur.parentElement;
+    }
+    return null;
+  };
+  if (innerWidth > 0 && innerHeight > 0) {
+    const samples = [
+      sampleAt(Math.floor(innerWidth * 0.12), 4),
+      sampleAt(Math.floor(innerWidth * 0.5), 4),
+      sampleAt(Math.floor(innerWidth * 0.85), 4),
+    ].filter(Boolean);
+    if (samples.length > 0) {
+      const counts = Object.create(null);
+      let best = samples[0];
+      let bestCount = 0;
+      for (const c of samples) {
+        counts[c] = (counts[c] || 0) + 1;
+        if (counts[c] > bestCount) {
+          bestCount = counts[c];
+          best = c;
+        }
+      }
+      return best;
+    }
+  }
+  if (document.body) {
+    const b = toOpaqueRgb(getComputedStyle(document.body).backgroundColor);
+    if (b) return b;
+  }
+  if (document.documentElement) {
+    const h = toOpaqueRgb(getComputedStyle(document.documentElement).backgroundColor);
+    if (h) return h;
+  }
+  return "";
+})()`;
 
 const OPAQUE_RGB =
   /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(0?\.\d+|1|1\.0+)\s*)?\)$/i;

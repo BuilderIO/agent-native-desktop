@@ -214,15 +214,18 @@ export function VoiceNativeSettings() {
         />
       )}
       {setupClient && (
-        <Button
-          variant="outline"
-          disabled={setupPending || setupController !== null}
-          onClick={() => {
-            void openVoiceSetup();
-          }}
-        >
-          {setupPending ? gt("Opening voice setup…") : gt("Run guided voice setup")}
-        </Button>
+        <div className="px-3 py-2 sm:px-4">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={setupPending || setupController !== null}
+            onClick={() => {
+              void openVoiceSetup();
+            }}
+          >
+            {setupPending ? gt("Opening voice setup…") : gt("Run guided voice setup")}
+          </Button>
+        </div>
       )}
       <Dialog
         open={setupController !== null}
@@ -252,7 +255,10 @@ export function VoiceNativeSettings() {
       </Dialog>
 
       {voice?.status === "ok" ? (
-        <fieldset disabled={voiceUpdating || setupPending || setupController !== null}>
+        <fieldset
+          disabled={voiceUpdating || setupPending || setupController !== null}
+          className="px-3 py-2 sm:px-4"
+        >
           <VoiceSettings
             preferences={{
               ...voice.preferences,
@@ -283,16 +289,22 @@ export function VoiceNativeSettings() {
                 .finally(() => setVoiceUpdating(false));
             }}
           />
-          <p role="status">{voice.state}</p>
+          <p role="status" className="mt-2 text-xs text-muted-foreground">
+            {voice.state}
+          </p>
         </fieldset>
       ) : (
-        <p>
+        <p className="px-3 py-3 text-xs text-muted-foreground sm:px-4">
           {voice == null && api?.voicePreferences
             ? gt("Loading voice settings…")
             : gt("Sign in to a Voice workspace to change settings.")}
         </p>
       )}
-      {voiceError && <p role="alert">{voiceError}</p>}
+      {voiceError && (
+        <p role="alert" className="px-3 pb-3 text-xs text-destructive-foreground sm:px-4">
+          {voiceError}
+        </p>
+      )}
     </>
   );
 }

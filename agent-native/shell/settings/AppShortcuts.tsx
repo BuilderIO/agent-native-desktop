@@ -317,7 +317,11 @@ function ShortcutRecorder({
         setRecording(false);
         void bridge.setRecording(false).catch(() => {});
       }}
-      className="inline-flex h-7 items-center rounded-md border border-border/60 bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+      className={`inline-flex h-7 cursor-pointer items-center rounded-(--control-radius) border px-2.5 text-xs font-medium shadow-xs/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 ${
+        recording
+          ? "border-primary/40 bg-primary/10 text-primary"
+          : "border-border/60 bg-background text-foreground hover:bg-accent/60"
+      }`}
     >
       {recording ? "Press keys\u2026" : accelerator === null ? "Set shortcut" : "Change"}
     </button>
@@ -345,24 +349,35 @@ function ShortcutRow({
 }) {
   const message = error ?? rowMessage(row);
   const clearDisabled = row.accelerator === null || disabled;
+  const display = formatAcceleratorDisplay(row.accelerator, platform);
   return (
     <div data-slot="settings-row" className="px-3 py-3 sm:px-4">
       <div className="@container/shortcut-row">
-        <div className="flex flex-col gap-3 @min-[34rem]/shortcut-row:grid @min-[34rem]/shortcut-row:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex flex-col gap-3 @min-[34rem]/shortcut-row:grid @min-[34rem]/shortcut-row:grid-cols-[minmax(0,1fr)_auto] @min-[34rem]/shortcut-row:items-center">
           <div className="min-w-0 space-y-1">
             <h3 className="truncate text-sm font-medium text-foreground">{row.name}</h3>
             <p className="truncate text-xs text-muted-foreground">{row.workspaceName}</p>
-            <p className="text-xs text-muted-foreground" role="status">
-              {saving ? "Saving…" : formatAcceleratorDisplay(row.accelerator, platform)}
-            </p>
             {message !== null && (
-              <p className="flex items-start gap-1 text-xs text-destructive" role="alert">
+              <p
+                className="flex items-start gap-1 text-xs text-destructive-foreground"
+                role="alert"
+              >
                 <IconAlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 <span>{message}</span>
               </p>
             )}
           </div>
           <div className="flex items-center gap-2 @min-[34rem]/shortcut-row:justify-end">
+            <span
+              role="status"
+              className={
+                row.accelerator !== null && !saving
+                  ? "inline-flex h-7 items-center rounded-(--control-radius) border border-border/70 bg-muted/60 px-2 font-mono text-2xs font-medium text-foreground"
+                  : "text-xs text-muted-foreground"
+              }
+            >
+              {saving ? "Saving…" : display}
+            </span>
             <ShortcutRecorder
               row={row}
               bridge={bridge}
@@ -375,7 +390,7 @@ function ShortcutRow({
               aria-label={`Clear shortcut for ${row.name}`}
               disabled={clearDisabled}
               onClick={() => onClear(row.appKey)}
-              className="inline-flex size-7 items-center justify-center rounded-md border border-border/60 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-(--control-radius) border border-border/60 bg-background text-muted-foreground shadow-xs/5 transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
             >
               <IconX className="size-3.5" aria-hidden="true" />
             </button>
