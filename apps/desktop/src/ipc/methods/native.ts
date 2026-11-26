@@ -222,6 +222,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
           "off-record-respond",
         ]),
         noteId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+        expectedClientRecordingId: Schema.optionalKey(
+          Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+        ),
         outcomeId: Schema.optionalKey(
           Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
         ),
@@ -232,6 +235,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Struct({
         state: Schema.String,
         active: Schema.Boolean,
+        clientRecordingId: Schema.optionalKey(Schema.String),
         inactivity: Schema.optionalKey(
           Schema.Struct({ id: Schema.String, minutes: Schema.Number }),
         ),

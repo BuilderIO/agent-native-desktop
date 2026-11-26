@@ -6,6 +6,7 @@ import {
   MeetingIdentityRefusedError,
   MeetingIdentityUnavailableError,
 } from "./identity.ts";
+import { TranscribingPolicyRefused, type TranscribingPolicyNotice } from "./transcribing-policy.ts";
 import type { RecordingStopReason } from "./live-note.ts";
 import { CaptureHelperHost } from "./host.ts";
 import {
@@ -141,10 +142,17 @@ export function createMeetingFlow(options: {
     documentId: string;
     clientRecordingId: string;
     captureStartedAtUnixMs?: number;
+    policyAuthorized?: true;
   }) => void;
   onAudioLevels?: (levels: MeetingAudioLevels) => void;
   onSilence?: (recordingId: string) => void;
   onRemoteStop?: (recordingId: string, reason: RecordingStopReason) => void;
+  presentTranscribingPolicy?(
+    documentId: string,
+    decision: TranscribingPolicyNotice,
+    signal: AbortSignal,
+    retryInMs?: number,
+  ): Promise<boolean>;
   onUploadWarning?: (warning: boolean, error?: unknown) => void;
   onTranscript?: (event: MeetingTranscriptEvent) => void;
   /** Streams live preview to on-device recognition; tracks without it use cloud preview. */
@@ -323,6 +331,7 @@ export function createMeetingFlow(options: {
     requireOwner = false,
     creation?: { clientCaptureId: string; onCreated(noteId: string): void },
     verifyForeground?: () => Promise<void>,
+    policyToResume?: TranscribingPolicyNotice,
   ) => {
     const startEpoch = epoch;
     const isStartupCurrent = () => {
@@ -557,9 +566,26 @@ export function createMeetingFlow(options: {
         }
         startupAbort = new AbortController();
         const startupSignal = AbortSignal.any([run.abort.signal, startupAbort.signal]);
+        const documentId = selected;
+        const presentPolicy = options.presentTranscribingPolicy;
+        let approval = policyToResume;
         await run.recording.start(selected, identity, startupSignal, {
           isCurrent: isStartupCurrent,
           authorize: () => validate(run, startupSignal),
+          ...(presentPolicy && {
+            presentPolicy: (decision, retryInMs) => {
+              const previous = approval;
+              approval = undefined;
+              if (
+                previous?.ruleKey &&
+                (decision.outcome === "confirm" || decision.outcome === "override") &&
+                JSON.stringify(previous) === JSON.stringify(decision)
+              )
+                return Promise.resolve(true);
+              return presentPolicy(documentId, decision, startupSignal, retryInMs);
+            },
+          }),
+          ...(policyToResume && { requirePolicyAuthorization: true }),
         });
         assertStartupCurrent();
         options.onRecordingNote?.(selected);
@@ -571,10 +597,7 @@ export function createMeetingFlow(options: {
           synchronousCheck(run);
           options.onRecordingSession?.({
             documentId: selected,
-            clientRecordingId: currentRecording.clientRecordingId,
-            ...(currentRecording.captureStartedAtUnixMs === undefined
-              ? {}
-              : { captureStartedAtUnixMs: currentRecording.captureStartedAtUnixMs }),
+            ...currentRecording,
           });
           synchronousCheck(run);
         }
@@ -631,7 +654,10 @@ export function createMeetingFlow(options: {
         throw error;
       }
     } catch (error) {
-      if (!disposed && startEpoch === epoch) report(error);
+      if (!disposed && startEpoch === epoch) {
+        if (error instanceof TranscribingPolicyRefused) options.onState("ready");
+        else report(error);
+      }
       throw error;
     } finally {
       startupAbort = undefined;
@@ -777,6 +803,7 @@ export function createMeetingFlow(options: {
       startupCurrent?: () => boolean,
       requireOwner?: boolean,
       verifyForeground?: () => Promise<void>,
+      policyToResume?: TranscribingPolicyNotice,
     ) =>
       begin(
         id,
@@ -788,6 +815,7 @@ export function createMeetingFlow(options: {
         requireOwner,
         undefined,
         verifyForeground,
+        policyToResume,
       ),
     recover,
     stop,

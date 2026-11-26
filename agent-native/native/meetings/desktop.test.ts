@@ -164,9 +164,14 @@ function fixture(
     | undefined;
   let permissionHook: (() => Promise<boolean>) | undefined;
   let noticeHook: (() => Promise<void>) | undefined;
+  let policyHook:
+    | NonNullable<import("./surfaces.ts").MeetingSurfaces["showTranscribingPolicy"]>
+    | undefined;
   const session = {
     fetch: async (url: string, init?: RequestInit) => {
       const response = fetchHook?.(url, init);
+      if (!response && url.endsWith("/authorize-meeting-recording"))
+        return new Response(null, { status: 404 });
       return (
         response ?? Response.json({ email: "qa@example.invalid", userId: account, orgId: "org" })
       );
@@ -312,6 +317,7 @@ function fixture(
         showEndPrompt: async () => {
           notices.push("end");
         },
+        showTranscribingPolicy: async (decision, signal) => policyHook?.(decision, signal) ?? false,
         showReminder: async () => {},
         showQuickChat: async () => {},
         showHotCorner: async () => {},
@@ -360,6 +366,9 @@ function fixture(
     helper,
     setInactivityTimeouts: (value: typeof inactivityTimeouts) => {
       inactivityTimeouts = value;
+    },
+    setPolicyHook: (hook: typeof policyHook) => {
+      policyHook = hook;
     },
     setFetchHook: (hook: typeof fetchHook) => {
       fetchHook = hook;
@@ -1210,12 +1219,12 @@ for (const action of ["status", "stop"]) {
     const f = fixture();
     await f.desktop.enable();
     await f.desktop.startRecordingNote("same");
-    NodeAssert.equal(await f.desktop.ownsCapture("same"), true);
-    NodeAssert.equal(await f.desktop.ownsCapture("other"), false);
+    NodeAssert.ok(await f.desktop.captureSnapshot("same"));
+    NodeAssert.equal(await f.desktop.captureSnapshot("other"), undefined);
     f.switchAccount();
     await NodeAssert.rejects(
       action === "status"
-        ? f.desktop.ownsCapture("same")
+        ? f.desktop.captureSnapshot("same")
         : f.desktop.finishRecordingNote("same", () => true),
       /session changed/,
     );
@@ -3732,7 +3741,7 @@ NodeTest.test(
       t.mock.timers.tick(60_000);
       await tick();
       NodeAssert.ok(await f.desktop.inactivityOutcome("qa-recording"));
-      NodeAssert.equal(await f.desktop.ownsCapture("qa-recording"), false);
+      NodeAssert.equal(await f.desktop.captureSnapshot("qa-recording"), undefined);
       f.switchAccount();
       NodeAssert.equal(await f.desktop.inactivityOutcome("qa-recording"), undefined);
     } finally {
@@ -3740,6 +3749,85 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("a delayed off-record control cannot hold a newer run on the same note", async () => {
+  let recordingId = "capture-one";
+  const f = fixture({ testRecordingId: () => recordingId });
+  const note = "qa-note";
+  const current = () => true;
+  try {
+    await f.desktop.enable();
+    await f.desktop.startRecordingNote(note);
+    const first = (await f.desktop.captureSnapshot(note))?.clientRecordingId;
+    NodeAssert.equal(first, "capture-one");
+    NodeAssert.equal(f.views.at(-1)?.offRecordRecordingId, first);
+    const delayedRequest = () => f.desktop.requestOffRecord(note, first, current);
+
+    await f.desktop.finishRecordingNote(note, current);
+    recordingId = "capture-two";
+    await f.desktop.startRecordingNote(note);
+    const second = (await f.desktop.captureSnapshot(note))?.clientRecordingId;
+    NodeAssert.equal(second, "capture-two");
+    const result = await delayedRequest().catch((error: unknown) => error);
+    NodeAssert.deepEqual(
+      { notice: await f.desktop.offRecordNotice(note), calls: f.calls },
+      { notice: undefined, calls: ["start-note", "stop", "start-note"] },
+    );
+    NodeAssert.equal(f.views.at(-1)?.offRecord, undefined);
+    NodeAssert.match(String(result), /This note is not recording/);
+
+    await f.desktop.requestOffRecord(note, second, current);
+    const prompt = await f.desktop.offRecordNotice(note);
+    NodeAssert.equal(prompt?.kind, "prompt");
+    await f.desktop.requestOffRecord(note, second, current);
+    NodeAssert.deepEqual(await f.desktop.offRecordNotice(note), prompt);
+    NodeAssert.deepEqual(f.calls, ["start-note", "stop", "start-note", "hold:capture-two"]);
+  } finally {
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test("off-record requests recheck the page and run after authorizing", async () => {
+  const note = "qa-note";
+  const recordingId = "capture";
+  for (const change of ["navigation", "replacement", "account"] as const) {
+    const f = fixture({ testRecordingId: () => recordingId });
+    try {
+      await f.desktop.enable();
+      await f.desktop.startRecordingNote(note);
+      let pageCurrent = true;
+      const authorization = barrier<Response>();
+      f.setFetchHook((url) => {
+        if (!url.endsWith("/auth/session")) return;
+        f.setFetchHook(undefined);
+        return authorization.wait();
+      });
+      const request = NodeAssert.rejects(
+        f.desktop.requestOffRecord(note, recordingId, () => pageCurrent),
+        /Meeting session changed|This note is not recording/,
+      );
+      await authorization.entered;
+      if (change === "navigation") pageCurrent = false;
+      if (change === "replacement") {
+        await f.desktop.finishRecordingNote(note, () => true);
+        await f.desktop.startRecordingNote(note);
+      }
+      if (change === "account") f.switchAccount();
+      authorization.resolve(
+        Response.json({
+          email: "qa@example.invalid",
+          userId: change === "account" ? "two" : "one",
+          orgId: "org",
+        }),
+      );
+      await request;
+      NodeAssert.equal(await f.desktop.offRecordNotice(note), undefined);
+      NodeAssert.equal(f.calls.includes("hold:capture"), false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  }
+});
 
 NodeTest.test(
   "off-record responses are scoped to the current note and resume that note once",
@@ -3752,13 +3840,13 @@ NodeTest.test(
     try {
       await f.desktop.enable();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, recordingId, current);
       const first = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(first);
       NodeAssert.equal(first?.kind, "prompt");
       NodeAssert.equal(first.keepsAt, 1_030_000);
       await f.desktop.actOnOffRecord("keep", note, first.id, current);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, recordingId, current);
       const second = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(second);
       NodeAssert.equal(second?.kind, "prompt");
@@ -3766,13 +3854,13 @@ NodeTest.test(
       await f.desktop.actOnOffRecord("pause", note, first.id, current);
       await f.desktop.actOnOffRecord("pause", "other-note", second.id, current);
       await f.desktop.actOnOffRecord("pause", note, second.id, () => false);
-      NodeAssert.equal(await f.desktop.ownsCapture(note), true);
+      NodeAssert.ok(await f.desktop.captureSnapshot(note));
       await f.desktop.actOnOffRecord("pause", note, second.id, current);
       NodeAssert.deepEqual(await f.desktop.offRecordNotice(note), {
         kind: "paused",
         id: second.id,
       });
-      NodeAssert.equal(await f.desktop.ownsCapture(note), false);
+      NodeAssert.equal(await f.desktop.captureSnapshot(note), undefined);
       await f.desktop.systemWillSleep();
       await f.desktop.actOnOffRecord("resume", note, second.id, current);
       NodeAssert.deepEqual(f.startedNotes, [note]);
@@ -3800,14 +3888,14 @@ NodeTest.test(
         "start-note",
       ]);
       NodeAssert.equal(f.views.at(-1)?.offRecordRecordingId, "capture-two");
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, recordingId, current);
       const third = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(third);
       await f.desktop.actOnOffRecord("pause", note, third.id, current);
       await f.desktop.startRecordingNote("new-note");
       NodeAssert.equal(await f.desktop.offRecordNotice(note), undefined);
       await f.desktop.actOnOffRecord("resume", note, third.id, current);
-      NodeAssert.equal(await f.desktop.ownsCapture("new-note"), true);
+      NodeAssert.ok(await f.desktop.captureSnapshot("new-note"));
       NodeAssert.deepEqual(f.startedNotes, [note, note, "new-note"]);
     } finally {
       await f.desktop.dispose();
@@ -3828,14 +3916,14 @@ NodeTest.test(
       f.helper.emit("meetings.detect.detected", call);
       await tick();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture-one", current);
       t.mock.timers.tick(29_999);
       NodeAssert.equal((await f.desktop.offRecordNotice(note))?.kind, "prompt");
       t.mock.timers.tick(1);
       await tick();
       NodeAssert.equal(await f.desktop.offRecordNotice(note), undefined);
       NodeAssert.deepEqual(f.calls, ["start-note", "hold:capture-one", "keep:capture-one"]);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture-one", current);
       const prompt = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(prompt);
       await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -3862,7 +3950,7 @@ NodeTest.test("Stop and quit clear a paused note without starting another captur
     try {
       await f.desktop.enable();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture", current);
       const prompt = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(prompt);
       await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -3887,7 +3975,7 @@ NodeTest.test("publishes the paused Nub only after the off-record finish succeed
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.setStopHook(async () => {
@@ -3932,7 +4020,7 @@ NodeTest.test(
       f.helper.emit("meetings.detect.detected", call);
       await tick();
       await f.desktop.startRecordingNote(note);
-      await f.desktop.requestOffRecord(note, current);
+      await f.desktop.requestOffRecord(note, "capture", current);
       const prompt = await f.desktop.offRecordNotice(note);
       NodeAssert.ok(prompt);
       await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -3977,7 +4065,7 @@ NodeTest.test("rediscovering the paused call does not offer to record it again",
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.helper.emit("meetings.detect.detected", call);
@@ -4018,7 +4106,7 @@ NodeTest.test("resuming a paused note stays bound to the rejoined call episode",
     f.helper.emit("meetings.detect.detected", call);
     await tick();
     await f.desktop.startRecordingNote(note, { joinUrl: call.joinUrl });
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
@@ -4059,7 +4147,7 @@ NodeTest.test("a failed Keep leaves the off-record timeout available", async (t)
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.setReleaseHook(async () => {
@@ -4085,7 +4173,7 @@ NodeTest.test("the off-record timeout waits for an in-flight response", async (t
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.setReleaseHook(() => {
@@ -4118,11 +4206,11 @@ NodeTest.test("a failed off-record hold stops capture without releasing audio", 
       throw new Error("Could not save recording journal");
     });
     await NodeAssert.rejects(
-      f.desktop.requestOffRecord(note, () => true),
+      f.desktop.requestOffRecord(note, "capture", () => true),
       /journal/,
     );
     NodeAssert.deepEqual(f.calls, ["start-note", "hold:capture", "stop", "off_record_requested"]);
-    NodeAssert.equal(await f.desktop.ownsCapture(note), false);
+    NodeAssert.equal(await f.desktop.captureSnapshot(note), undefined);
   } finally {
     await f.desktop.dispose();
   }
@@ -4135,7 +4223,7 @@ NodeTest.test("Keep cannot release an audio hold after the account changes", asy
   try {
     await f.desktop.enable();
     await f.desktop.startRecordingNote(note);
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, "capture", current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     f.switchAccount();
@@ -5310,8 +5398,10 @@ NodeTest.test(
   },
 );
 
-async function captureFixture(t: NodeTest.TestContext) {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+const captureFixtureNow = 1_000_000;
+
+async function captureFixture(t: NodeTest.TestContext, onError?: () => void) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: captureFixtureNow });
   const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-capture-"));
   const lines: string[] = [];
   const helperCalls: string[] = [];
@@ -5322,6 +5412,7 @@ async function captureFixture(t: NodeTest.TestContext) {
   const f = fixture({
     stateDir,
     createFlow: createMeetingFlow,
+    ...(onError && { onError }),
     log: (line) => lines.push(line),
     onState: (state, reason) => {
       if (state === "ready" && reason === "document_deleted") readyAfterDeletion.resolve();
@@ -5413,7 +5504,7 @@ NodeTest.test("sleep preserves the off-record hold while Keep is authorizing", a
   const { id, directory } = f.sessions[0]!;
   for (const track of ["microphone", "system"])
     await NodeFSP.writeFile(NodePath.join(directory, `${track}-0.part`), fakeCaptureChunk());
-  await f.desktop.requestOffRecord(note, current);
+  await f.desktop.requestOffRecord(note, id, current);
   const prompt = await f.desktop.offRecordNotice(note);
   NodeAssert.ok(prompt);
   for (const track of ["microphone", "system"])
@@ -5576,16 +5667,16 @@ NodeTest.test("restarts off-record transcription with the current language", asy
   await setLanguage("multi");
   await f.desktop.startRecordingNote(note);
   for (const next of ["multi", "en"] as const) {
-    const { directory } = f.sessions.at(-1)!;
+    const { id, directory } = f.sessions.at(-1)!;
     await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
-    await f.desktop.requestOffRecord(note, current);
+    await f.desktop.requestOffRecord(note, id, current);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
     await NodeFSP.writeFile(NodePath.join(directory, "microphone-1-16000.wav"), fakeCaptureChunk());
     await f.desktop.actOnOffRecord("pause", note, prompt.id, current);
     if (next === "en") await setLanguage(next);
     await f.desktop.actOnOffRecord("resume", note, prompt.id, current);
-    NodeAssert.equal(await f.desktop.ownsCapture(note), true);
+    NodeAssert.ok(await f.desktop.captureSnapshot(note));
   }
   const { directory } = f.sessions.at(-1)!;
   await NodeFSP.writeFile(NodePath.join(directory, "microphone-0-16000.wav"), fakeCaptureChunk());
@@ -6076,7 +6167,7 @@ NodeTest.test("retries a stopped pause without uploading held audio", async (t) 
   const { id, directory } = f.sessions[0]!;
   for (const track of ["microphone", "system"])
     await NodeFSP.writeFile(NodePath.join(directory, `${track}-0-16000.wav`), fakeCaptureChunk());
-  await f.desktop.requestOffRecord(note, current);
+  await f.desktop.requestOffRecord(note, id, current);
   const prompt = await f.desktop.offRecordNotice(note);
   NodeAssert.ok(prompt);
   for (const track of ["microphone", "system"])
@@ -6743,5 +6834,608 @@ NodeTest.test(
       startupBeforeLock.resolve();
       await f.desktop.dispose();
     }
+  },
+);
+
+NodeTest.test(
+  "stops only the current recording when a calendar boundary makes policy deny it",
+  async (t) => {
+    const f = await captureFixture(t);
+    const boundary = captureFixtureNow + 4_000;
+    const initial = Promise.withResolvers<void>();
+    const staleRead = Promise.withResolvers<void>();
+    const staleReply = Promise.withResolvers<Response>();
+    const shown = Promise.withResolvers<void>();
+    const requests: string[] = [];
+    let firstId: string | undefined;
+    f.setPolicyHook(async (decision) => {
+      NodeAssert.equal(decision.outcome, "block");
+      NodeAssert.equal(f.capturing(), false);
+      shown.resolve();
+      return false;
+    });
+    f.setFetchHook((url) => {
+      const target = new URL(url);
+      const action = target.pathname.split("/").at(-1);
+      if (action === "get-meeting-note")
+        return Response.json({
+          note: { id: target.searchParams.get("id"), title: "Calendar note" },
+        });
+      if (action === "authorize-meeting-recording")
+        return Response.json({ authorization: "grant" });
+      if (action === "begin-meeting-recording")
+        return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+      if (action === "finish-meeting-recording") return Response.json({ status: "completed" });
+      if (action === "meeting-recording") return Response.json({ finalSegments: [] });
+      if (action !== "get-meeting-recording-status") return;
+      const id = target.searchParams.get("clientRecordingId")!;
+      firstId ??= id;
+      NodeAssert.equal(target.searchParams.get("evaluatePolicy"), "1");
+      requests.push(id);
+      if (id === firstId && requests.length === 2) {
+        staleRead.resolve();
+        return staleReply.promise;
+      }
+      if (requests.length === 4)
+        return Response.json({
+          clientRecordingId: id,
+          policy: { outcome: "block", calendarActive: true },
+        });
+      initial.resolve();
+      const nextBoundaryAtUnixMs = id === firstId ? boundary : boundary + 1_000;
+      return Response.json({
+        clientRecordingId: id,
+        policy: { outcome: "allow", nextBoundaryAtUnixMs },
+      });
+    });
+
+    const writeAudio = async (index: number) => {
+      for (const track of ["microphone", "system"])
+        await NodeFSP.writeFile(
+          NodePath.join(f.sessions[index]!.directory, `${track}-0-16000.wav`),
+          fakeCaptureChunk(),
+        );
+    };
+    await f.desktop.startRecordingNote("first-note");
+    await writeAudio(0);
+    await initial.promise;
+    await tick();
+    t.mock.timers.tick(4099);
+    await tick();
+    NodeAssert.equal(requests.length, 1);
+    NodeAssert.equal(f.capturing(), true);
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(requests.length, 2);
+    await staleRead.promise;
+    await f.desktop.finish();
+    await f.desktop.startRecordingNote("second-note");
+    await tick();
+    const secondId = f.sessions[1]!.id;
+    staleReply.resolve(Response.json({ clientRecordingId: firstId, policy: { outcome: "block" } }));
+    await tick();
+    t.mock.timers.tick(999);
+    await tick();
+    NodeAssert.equal(f.capturing(), true);
+    NodeAssert.equal(requests.length, 3);
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(requests.length, 4);
+    await shown.promise;
+    NodeAssert.deepEqual(requests.slice(1), [firstId, secondId, secondId]);
+    NodeAssert.deepEqual(
+      timelineOf(f.lines)
+        .filter(({ reason }) => reason === "calendar-policy")
+        .map(({ recordingId }) => recordingId),
+      [secondId],
+    );
+    NodeAssert.equal(f.helperCalls.filter((call) => call === "capture.audio.stop").length, 2);
+    NodeAssert.deepEqual(f.errors, []);
+  },
+);
+
+NodeTest.test(
+  "a runtime confirmation restarts only through a fresh authorization for the accepted rule",
+  async (t) => {
+    for (const resume of [
+      "approve",
+      "changed rule",
+      "changed outcome",
+      "changed overlap",
+      "changed calendar",
+      "aborted answer",
+      "missing authorization",
+      "decline",
+    ] as const) {
+      await t.test(resume, async (t) => {
+        const error = Promise.withResolvers<void>();
+        const f = await captureFixture(t, error.resolve);
+        const prompt = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<boolean>();
+        const restarted = Promise.withResolvers<void>();
+        const renewed = Promise.withResolvers<void>();
+        const authorizations: Record<string, unknown>[] = [];
+        let statusChecks = 0;
+        let prompts = 0;
+        let recording = false;
+        f.setPolicyHook(async (decision) => {
+          prompts++;
+          NodeAssert.equal(f.capturing(), false);
+          if (
+            decision.ruleKey === "changed" ||
+            decision.outcome === "override" ||
+            decision.concurrentEvent?.title === "Another meeting"
+          ) {
+            renewed.resolve();
+            return false;
+          }
+          prompt.resolve();
+          return answer.promise;
+        });
+        f.setViewHook(() => {
+          if (f.sessions.length === 2 && f.desktop.recordingState().recording) restarted.resolve();
+          if (f.desktop.recordingState().recording) recording = true;
+        });
+        f.setFetchHook((url, init) => {
+          const target = new URL(url);
+          const action = target.pathname.split("/").at(-1);
+          if (action === "get-meeting-note")
+            return Response.json({ note: { id: target.searchParams.get("id") }, role: "owner" });
+          if (action === "finish-meeting-recording") return Response.json({ status: "completed" });
+          if (action === "begin-meeting-recording")
+            return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+          if (action === "authorize-meeting-recording") {
+            const request = JSON.parse(String(init?.body));
+            authorizations.push(request);
+            if (!recording || request.acknowledgement)
+              return Response.json({ authorization: "grant" });
+            if (resume === "missing authorization") return new Response(null, { status: 404 });
+            return Response.json(
+              {
+                errorCode: "transcribing_confirmation_required",
+                details: {
+                  outcome: resume === "changed outcome" ? "override" : "confirm",
+                  ruleKey: resume === "changed rule" ? "changed" : "calendar-rule",
+                  challenge: "new-attempt",
+                  ...(resume === "changed overlap" && {
+                    concurrentEvent: { title: "Another meeting" },
+                  }),
+                },
+              },
+              { status: 409 },
+            );
+          }
+          if (action === "get-meeting-recording-status") {
+            statusChecks++;
+            return Response.json({
+              clientRecordingId: target.searchParams.get("clientRecordingId"),
+              policy:
+                statusChecks === 2
+                  ? {
+                      outcome: "confirm",
+                      ruleKey: "calendar-rule",
+                      ...(resume === "changed overlap" && {
+                        concurrentEvent: { title: "Calendar event" },
+                      }),
+                    }
+                  : { outcome: "allow" },
+            });
+          }
+          return;
+        });
+        await f.desktop.startRecordingNote("policy-note");
+        await tick();
+        await f.desktop.updateCalendar([{ id: "overlap", title: "Calendar event" }]);
+        await tick();
+        NodeAssert.equal(statusChecks, 2);
+        await prompt.promise;
+        NodeAssert.equal(f.sessions.length, 1);
+        NodeAssert.equal(authorizations.length, 1);
+        if (resume === "changed calendar") {
+          await f.desktop.updateCalendar([{ id: "other-overlap", title: "Another meeting" }]);
+        }
+        if (resume === "aborted answer") {
+          f.desktop.lockScreen();
+          await f.desktop.unlockScreen();
+        }
+        let resumePermissionChecks = 0;
+        f.setPermissionHook(async () => {
+          resumePermissionChecks++;
+          return true;
+        });
+        answer.resolve(resume !== "decline");
+        if (resume === "approve") {
+          await restarted.promise;
+          NodeAssert.equal(prompts, 1);
+          NodeAssert.equal(f.sessions.length, 2);
+          const attempt = { documentId: "policy-note", clientRecordingId: f.sessions[1]!.id };
+          NodeAssert.deepEqual(authorizations.slice(1), [
+            attempt,
+            { ...attempt, acknowledgement: "new-attempt" },
+          ]);
+        } else {
+          if (
+            resume === "changed rule" ||
+            resume === "changed outcome" ||
+            resume === "changed overlap"
+          ) {
+            await Promise.race([renewed.promise, restarted.promise]);
+            NodeAssert.equal(prompts, 2);
+          }
+          if (resume === "missing authorization") {
+            await Promise.race([error.promise, restarted.promise]);
+            NodeAssert.equal(f.errors.length, 1);
+          }
+          await tick();
+          NodeAssert.equal(f.sessions.length, 1);
+          const stillCurrent =
+            resume !== "decline" && resume !== "changed calendar" && resume !== "aborted answer";
+          NodeAssert.equal(resumePermissionChecks, Number(stillCurrent));
+          NodeAssert.equal(authorizations.length, stillCurrent ? 2 : 1);
+        }
+      });
+    }
+  },
+);
+
+NodeTest.test(
+  "refreshes policy on the jittered cadence and holds capture while policy is unavailable",
+  async (t) => {
+    t.mock.method(Math, "random", () => 0.5);
+    const f = await captureFixture(t);
+    const held = Promise.withResolvers<void>();
+    const resumed = Promise.withResolvers<void>();
+    let evaluations = 0;
+    let authorizations = 0;
+    f.setPolicyHook(async (decision, signal) => {
+      NodeAssert.equal(decision.outcome, "unavailable");
+      NodeAssert.equal(f.capturing(), false);
+      held.resolve();
+      return new Promise((resolve) =>
+        signal.addEventListener("abort", () => resolve(false), { once: true }),
+      );
+    });
+    f.setViewHook(() => {
+      if (f.sessions.length === 2 && f.desktop.recordingState().recording) resumed.resolve();
+    });
+    f.setFetchHook((url) => {
+      const target = new URL(url);
+      const action = target.pathname.split("/").at(-1);
+      if (action === "get-meeting-note")
+        return Response.json({ note: { id: target.searchParams.get("id") }, role: "owner" });
+      if (action === "authorize-meeting-recording") {
+        authorizations++;
+        return Response.json({ authorization: "grant" });
+      }
+      if (action === "begin-meeting-recording")
+        return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+      if (action === "finish-meeting-recording") return Response.json({ status: "completed" });
+      if (action !== "get-meeting-recording-status") return;
+      const evaluate = target.searchParams.has("evaluatePolicy");
+      if (evaluate) evaluations++;
+      return Response.json({
+        clientRecordingId: target.searchParams.get("clientRecordingId"),
+        ...(evaluate ? { policy: { outcome: evaluations === 2 ? "unavailable" : "allow" } } : {}),
+      });
+    });
+
+    await f.desktop.startRecordingNote("policy-note");
+    await tick();
+    t.mock.timers.tick(602_499);
+    await tick();
+    NodeAssert.equal(evaluations, 1);
+    NodeAssert.equal(f.capturing(), true);
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(evaluations, 2);
+    await held.promise;
+    t.mock.timers.tick(4_999);
+    await tick();
+    NodeAssert.equal(authorizations, 1);
+    NodeAssert.equal(f.capturing(), false);
+    t.mock.timers.tick(1);
+    await resumed.promise;
+    NodeAssert.equal(authorizations, 2);
+    NodeAssert.equal(f.sessions.length, 2);
+  },
+);
+
+NodeTest.test(
+  "stops before showing a policy change returned by recording registration",
+  async (t) => {
+    for (const pageStillCurrent of [true, false])
+      await t.test(pageStillCurrent ? "same note" : "navigated away", async (t) => {
+        const f = await captureFixture(t);
+        const shown = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<boolean>();
+        let pageCurrent = true;
+        let resumePermissionChecks = 0;
+        const authorizations: Record<string, unknown>[] = [];
+        const registrations: Record<string, unknown>[] = [];
+        const restarted = Promise.withResolvers<void>();
+        f.setPolicyHook(async (decision) => {
+          NodeAssert.equal(decision.outcome, "confirm");
+          NodeAssert.equal(f.capturing(), false);
+          NodeAssert.equal(f.sessions.length, 1);
+          shown.resolve();
+          return answer.promise;
+        });
+        f.setViewHook(() => {
+          if (f.sessions.length === 2 && f.desktop.recordingState().recording) restarted.resolve();
+        });
+        f.setFetchHook((url, init) => {
+          const target = new URL(url);
+          const action = target.pathname.split("/").at(-1);
+          if (action === "get-meeting-note")
+            return Response.json({ note: { id: target.searchParams.get("id") }, role: "owner" });
+          if (action === "authorize-meeting-recording") {
+            const input = JSON.parse(String(init?.body));
+            authorizations.push(input);
+            if (!registrations.length || input.acknowledgement === "current-rule") {
+              return Response.json({ authorization: "grant" });
+            }
+            return Response.json(
+              {
+                errorCode: "transcribing_confirmation_required",
+                details: { outcome: "confirm", ruleKey: "updated", challenge: "current-rule" },
+              },
+              { status: 409 },
+            );
+          }
+          if (action === "begin-meeting-recording") {
+            registrations.push(JSON.parse(String(init?.body)));
+            if (registrations.length === 1)
+              return Response.json(
+                {
+                  errorCode: "transcribing_confirmation_required",
+                  details: { outcome: "confirm", ruleKey: "updated" },
+                },
+                { status: 409 },
+              );
+            return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+          }
+          return;
+        });
+        await f.desktop.startRecordingNote("policy-note", undefined, () => pageCurrent);
+        NodeAssert.equal(f.capturing(), false);
+        await shown.promise;
+        f.setPermissionHook(async () => {
+          resumePermissionChecks++;
+          return true;
+        });
+        pageCurrent = pageStillCurrent;
+        answer.resolve(true);
+        if (!pageStillCurrent) {
+          await tick();
+          NodeAssert.equal(resumePermissionChecks, 0);
+          NodeAssert.equal(authorizations.length, 1);
+          NodeAssert.equal(f.capturing(), false);
+          return;
+        }
+        await restarted.promise;
+        NodeAssert.deepEqual(
+          authorizations.map((request) => request.clientRecordingId),
+          [f.sessions[0]!.id, f.sessions[1]!.id, f.sessions[1]!.id],
+        );
+        NodeAssert.equal(authorizations[2]!.acknowledgement, "current-rule");
+      });
+  },
+);
+
+NodeTest.test(
+  "reads and stops a current Labs recording with the existing status contract",
+  async (t) => {
+    const f = await captureFixture(t);
+    const reads: [string, string][] = [];
+    const firstStatus = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    const prompts: string[] = [];
+    let stop = false;
+    f.setPolicyHook(async ({ outcome }) => {
+      prompts.push(outcome);
+      return false;
+    });
+    f.setFetchHook((url, init) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith("/get-meeting-note"))
+        return Response.json({ note: { id: searchParams.get("id") }, role: "owner" });
+      if (pathname.endsWith("/authorize-meeting-recording")) {
+        return Response.json(
+          { statusCode: 404, statusMessage: `Cannot find any route matching [POST] ${url}` },
+          { status: 404 },
+        );
+      }
+      if (pathname.endsWith("/begin-meeting-recording"))
+        return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+      if (pathname.endsWith("/get-meeting-recording-status")) {
+        reads.push(...searchParams);
+        firstStatus.resolve();
+        return Response.json({
+          clientRecordingId: f.sessions[0]!.id,
+          stopRequestedAt: stop ? "2026-11-26T12:00:00Z" : null,
+          terminationReason: null,
+        });
+      }
+      if (pathname === "/api/meeting-recording") return Response.json({ finalSegments: [] });
+      if (pathname.endsWith("/finish-meeting-recording")) {
+        NodeAssert.deepEqual(JSON.parse(String(init?.body)), {
+          documentId: "legacy",
+          clientRecordingId: f.sessions[0]!.id,
+          chunkCounts: { microphone: 1, system: 1 },
+        });
+        finished.resolve();
+        return Response.json({
+          recording: { status: "completed" },
+          missingCount: { microphone: 0, system: 0 },
+        });
+      }
+    });
+    await f.desktop.startRecordingNote("legacy");
+    await firstStatus.promise;
+    for (const track of ["microphone", "system"])
+      await NodeFSP.writeFile(
+        NodePath.join(f.sessions[0]!.directory, `${track}-0-16000.wav`),
+        fakeCaptureChunk(),
+      );
+    await tick();
+    await f.desktop.updateCalendar([{ id: "overlap", title: "Calendar event" }]);
+    NodeAssert.equal(f.capturing(), true);
+    stop = true;
+    t.mock.timers.tick(5_000);
+    await finished.promise;
+    const scope = [
+      ["documentId", "legacy"],
+      ["clientRecordingId", f.sessions[0]!.id],
+    ];
+    NodeAssert.deepEqual(reads, [...scope, ...scope]);
+    NodeAssert.deepEqual(prompts, []);
+    NodeAssert.equal(f.capturing(), false);
+  },
+);
+
+NodeTest.test(
+  "a scoped policy denial closes capture when identity cannot be refreshed",
+  async (t) => {
+    const f = await captureFixture(t);
+    const denied = Promise.withResolvers<void>();
+    const finishing = Promise.withResolvers<void>();
+    const shown: string[] = [];
+    let allow = true;
+    f.setPolicyHook(async ({ outcome }) => {
+      shown.push(outcome);
+      return true;
+    });
+    f.setViewHook(() => {
+      if (f.views.at(-1)?.pendingFinish) finishing.resolve();
+    });
+    f.setFetchHook((url) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith("/auth/session") && !allow) return new Response(null, { status: 503 });
+      if (pathname.endsWith("/get-meeting-note"))
+        return Response.json({ note: { id: searchParams.get("id") }, role: "owner" });
+      if (pathname.endsWith("/authorize-meeting-recording"))
+        return Response.json({ authorization: "grant" });
+      if (pathname.endsWith("/begin-meeting-recording"))
+        return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+      if (pathname.endsWith("/get-meeting-recording-status")) {
+        if (!allow) denied.resolve();
+        return Response.json({
+          clientRecordingId: f.sessions[0]!.id,
+          policy: { outcome: allow ? "allow" : "confirm", ruleKey: "calendar-rule" },
+        });
+      }
+    });
+    await f.desktop.startRecordingNote("runtime-note");
+    await tick();
+    allow = false;
+    t.mock.timers.tick(5_000);
+    await denied.promise;
+    await tick();
+    NodeAssert.ok(f.views.some(({ stopping }) => stopping));
+    await finishing.promise;
+    NodeAssert.equal(f.capturing(), false);
+    NodeAssert.deepEqual(shown, []);
+  },
+);
+
+NodeTest.test("a failed calendar boundary check is retried on the next status poll", async (t) => {
+  const f = await captureFixture(t);
+  const boundary = captureFixtureNow + 4_000;
+  const evaluations: (string | null)[] = [];
+  const stopped = Promise.withResolvers<void>();
+  f.setPolicyHook(async ({ outcome }) => {
+    NodeAssert.equal(outcome, "block");
+    stopped.resolve();
+    return false;
+  });
+  f.setFetchHook((url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/get-meeting-note"))
+      return Response.json({ note: { id: searchParams.get("id") }, role: "owner" });
+    if (pathname.endsWith("/authorize-meeting-recording"))
+      return Response.json({ authorization: "grant" });
+    if (pathname.endsWith("/begin-meeting-recording"))
+      return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+    if (pathname.endsWith("/finish-meeting-recording"))
+      return Response.json({ recording: { status: "completed" } });
+    if (pathname.endsWith("/get-meeting-recording-status")) {
+      const evaluate = searchParams.get("evaluatePolicy");
+      evaluations.push(evaluate);
+      if (evaluations.length === 2) return new Response(null, { status: 503 });
+      return Response.json({
+        clientRecordingId: f.sessions[0]!.id,
+        ...(evaluate && {
+          policy:
+            evaluations.length === 1
+              ? { outcome: "allow", nextBoundaryAtUnixMs: boundary }
+              : { outcome: "block" },
+        }),
+      });
+    }
+  });
+  await f.desktop.startRecordingNote("boundary-note");
+  await tick();
+  t.mock.timers.tick(4_100);
+  await tick();
+  NodeAssert.equal(f.capturing(), true);
+  NodeAssert.deepEqual(evaluations, ["1", "1"]);
+  t.mock.timers.tick(5_000);
+  await tick();
+  NodeAssert.deepEqual(evaluations, ["1", "1", "1"]);
+  await stopped.promise;
+  NodeAssert.equal(f.capturing(), false);
+});
+
+NodeTest.test(
+  "keeps the call tracked while policy awaits an answer with notifications off",
+  async (t) => {
+    const f = await captureFixture(t);
+    const prompted = Promise.withResolvers<void>();
+    const detectionStopped = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<boolean>();
+    let block = false;
+    f.helper.stop = async () => detectionStopped.resolve();
+    f.setPolicyHook(async () => {
+      prompted.resolve();
+      return answer.promise;
+    });
+    f.setFetchHook((url) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith("/get-meeting-note"))
+        return Response.json({ note: { id: searchParams.get("id") }, role: "owner" });
+      if (pathname.endsWith("/authorize-meeting-recording"))
+        return Response.json({ authorization: "grant" });
+      if (pathname.endsWith("/begin-meeting-recording"))
+        return Response.json({ recording: { status: "processing", captureStoppedAt: null } });
+      if (pathname.endsWith("/finish-meeting-recording"))
+        return Response.json({ recording: { status: "completed" } });
+      if (pathname.endsWith("/get-meeting-recording-status"))
+        return Response.json({
+          clientRecordingId: f.sessions[0]!.id,
+          policy: block ? { outcome: "confirm", ruleKey: "calendar" } : { outcome: "allow" },
+        });
+    });
+    await f.desktop.startRecordingNote("runtime-note");
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.updatePreferences({ ...(await f.desktop.preferences()), autoDetect: false });
+    NodeAssert.equal(f.desktop.isDetecting(), true);
+    block = true;
+    t.mock.timers.tick(5_000);
+    try {
+      NodeAssert.equal(
+        await Promise.race([
+          prompted.promise.then(() => "prompted"),
+          detectionStopped.promise.then(() => "detection stopped"),
+        ]),
+        "prompted",
+      );
+      NodeAssert.equal(f.desktop.isDetecting(), true);
+      NodeAssert.equal(f.capturing(), false);
+    } finally {
+      answer.resolve(false);
+    }
+    await detectionStopped.promise;
+    NodeAssert.equal(f.sessions.length, 1);
   },
 );

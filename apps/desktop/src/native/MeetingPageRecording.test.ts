@@ -39,7 +39,7 @@ describe("note-page native recording", () => {
       bridge.startCalendar("qa-note");
       bridge.resumeInactivity("qa-note", "latest");
       bridge.dismissInactivity("qa-note", "latest");
-      bridge.requestOffRecord("qa-note");
+      bridge.requestOffRecord("qa-note", "recording-1");
       bridge.respondOffRecord("qa-note", "prompt", "pause");
       bridge.respondOffRecord("qa-note", "prompt", "resume");
       expect(invoke.mock.calls).toEqual([
@@ -55,7 +55,11 @@ describe("note-page native recording", () => {
         ],
         [
           Channels.MEETING_PAGE_RECORDING_CHANNEL,
-          { command: "off-record-request", noteId: "qa-note" },
+          {
+            command: "off-record-request",
+            noteId: "qa-note",
+            expectedClientRecordingId: "recording-1",
+          },
         ],
         [
           Channels.MEETING_PAGE_RECORDING_CHANNEL,
@@ -136,7 +140,8 @@ describe("note-page native recording", () => {
       startCalendar: vi.fn(),
       replace,
       finish,
-      ownsCapture: async (id) => captureOwned && noteId === id,
+      captureSnapshot: async (id) =>
+        captureOwned && noteId === id ? { clientRecordingId: undefined } : undefined,
       snapshot: () => ({ state, noteId }),
     });
     return {
@@ -214,7 +219,7 @@ describe("note-page native recording", () => {
       start: vi.fn(),
       startCalendar: vi.fn(),
       replace: vi.fn(),
-      ownsCapture: async () => false,
+      captureSnapshot: async () => undefined,
       finish: vi.fn(),
       snapshot: () => ({ state: "ready", noteId: undefined }),
       inactivityOutcome: async () => outcome,
@@ -238,16 +243,19 @@ describe("note-page native recording", () => {
   });
   it("projects the off-record prompt and pause only to the authorized note page", async () => {
     const noteId = "qa-note";
+    let clientRecordingId = "recording-1";
     const prompt = { kind: "prompt", id: "current", keepsAt: 30_000 } as const;
     const paused = { kind: "paused", id: "current" } as const;
     let notice: typeof prompt | typeof paused | undefined;
     let active = true;
+    let captureOwned = true;
     const requestOffRecord = vi.fn(async () => {
       notice = prompt;
     });
     const actOnOffRecord = vi.fn(async (action: string, id: string, promptId: string) => {
       if (id !== noteId || promptId !== notice?.id) return;
       active = action === "resume";
+      if (active) clientRecordingId = "recording-2";
       notice = active ? undefined : paused;
     });
     const request = createMeetingPageRecording({
@@ -256,17 +264,44 @@ describe("note-page native recording", () => {
       startCalendar: vi.fn(),
       replace: vi.fn(),
       finish: vi.fn(),
-      ownsCapture: async (id) => active && id === noteId,
+      captureSnapshot: async (id) =>
+        active && captureOwned && id === noteId ? { clientRecordingId } : undefined,
       snapshot: () => ({ state: active ? "recording" : "ready", noteId }),
       requestOffRecord,
       offRecordNotice: async (id) => (id === noteId ? notice : undefined),
       actOnOffRecord,
     });
-    await expect(request({ command: "off-record-request", noteId }, "owner")).resolves.toEqual({
+    const status = { command: "status", noteId } as const;
+    await expect(request(status, "owner")).resolves.toEqual({
       state: "recording",
       active: true,
+      clientRecordingId,
+    });
+    captureOwned = false;
+    await expect(request(status, "owner")).resolves.toEqual({ state: "ready", active: false });
+    captureOwned = true;
+    const pauseRequest = { command: "off-record-request", noteId } as const;
+    for (const invalid of [
+      pauseRequest,
+      { ...pauseRequest, expectedClientRecordingId: "" },
+      { ...pauseRequest, outcomeId: clientRecordingId },
+    ]) {
+      await expect(request(invalid, "owner")).rejects.toThrow("Missing off-record recording ID");
+    }
+    const valid = { ...pauseRequest, expectedClientRecordingId: clientRecordingId };
+    await expect(request(valid, "foreign")).rejects.toThrow("session changed");
+    expect(requestOffRecord).not.toHaveBeenCalled();
+    await expect(request(valid, "owner")).resolves.toEqual({
+      state: "recording",
+      active: true,
+      clientRecordingId,
       offRecord: prompt,
     });
+    expect(requestOffRecord).toHaveBeenCalledExactlyOnceWith(
+      noteId,
+      clientRecordingId,
+      expect.any(Function),
+    );
     const response = { command: "off-record-respond", noteId, outcomeId: "current" } as const;
     await expect(request({ ...response, offRecordAction: "pause" }, "foreign")).rejects.toThrow(
       "session changed",
@@ -284,6 +319,7 @@ describe("note-page native recording", () => {
     await expect(request({ ...response, offRecordAction: "resume" }, "owner")).resolves.toEqual({
       state: "recording",
       active: true,
+      clientRecordingId: "recording-2",
     });
   });
   it("rejects inactivity status if the note page changes during identity validation", async () => {
@@ -296,7 +332,7 @@ describe("note-page native recording", () => {
       startCalendar: vi.fn(),
       replace: vi.fn(),
       finish: vi.fn(),
-      ownsCapture: async () => false,
+      captureSnapshot: async () => undefined,
       snapshot: () => ({ state: "ready", noteId: undefined }),
       inactivityOutcome: () => {
         entered.resolve();
