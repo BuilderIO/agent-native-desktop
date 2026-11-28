@@ -23,7 +23,6 @@ import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { WideAppsPopover } from "../bottom-row/AppsDock";
 import { BOTTOM_ROW_SIDE_GAP } from "../bottom-row/bottomRow";
-import { FloatingIconButton } from "../bottom-row/ShellControls";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import type { CompanionSplit } from "./companionHostContext";
@@ -140,12 +139,38 @@ export function LandscapeSplitLayout(props: {
                 zIndex: 30,
               }}
             >
-              <FloatingIconButton
-                label={gt("Collapse chat sidebar")}
-                symbol="sidebar.left"
-                expanded
-                onPress={toggleCollapsed}
-              />
+              <GlassSurface
+                chrome="none"
+                className="border border-composer-border"
+                glassEffectStyle="regular"
+                tintColor="transparent"
+                fallbackClassName="border border-composer-border bg-composer-surface"
+                style={{
+                  height: COLLAPSED_PILL_HEIGHT,
+                  borderRadius: COLLAPSED_PILL_HEIGHT / 2,
+                  borderCurve: "continuous",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingHorizontal: 2,
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("Collapse chat sidebar")}
+                  accessibilityState={{ expanded: true }}
+                  hitSlop={4}
+                  onPress={toggleCollapsed}
+                  className="items-center justify-center rounded-full active:opacity-70"
+                  style={{ width: 40, height: 40 }}
+                >
+                  <SymbolView
+                    name="sidebar.left"
+                    size={18}
+                    tintColorClassName="accent-icon"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </GlassSurface>
             </View>
           ) : null}
         </Animated.View>

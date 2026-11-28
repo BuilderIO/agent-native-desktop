@@ -85,7 +85,7 @@ vi.mock("@react-navigation/native", async () => {
 });
 
 vi.mock("../../components/ui/AppSymbol", () => ({
-  SymbolView: () => null,
+  SymbolView: (props: { readonly name?: string }) => <span data-symbol={props.name} />,
 }));
 
 vi.mock("../../components/ui/AppText", () => ({
@@ -123,21 +123,6 @@ vi.mock("../bottom-row/AppsDock", () => ({
     <div data-testid="landscape-apps-popover">
       <button type="button" aria-label="Close apps" onClick={props.onClose} />
     </div>
-  ),
-}));
-
-vi.mock("../bottom-row/ShellControls", () => ({
-  FloatingIconButton: (props: {
-    readonly label: string;
-    readonly symbol: string;
-    readonly onPress: () => void;
-  }) => (
-    <button
-      type="button"
-      aria-label={props.label}
-      data-symbol={props.symbol}
-      onClick={props.onPress}
-    />
   ),
 }));
 
@@ -268,7 +253,7 @@ describe("LandscapeSplitLayout", () => {
     const sidebar = navLayer?.querySelector('[data-testid="landscape-chat-sidebar"]');
     const collapseBtn = sidebar?.querySelector('button[aria-label="Collapse chat sidebar"]');
     expect(collapseBtn).not.toBeNull();
-    expect(collapseBtn?.getAttribute("data-symbol")).toBe("sidebar.left");
+    expect(collapseBtn?.querySelector('[data-symbol="sidebar.left"]')).not.toBeNull();
     expect(overlayLayer?.querySelector('button[aria-label="Collapse chat sidebar"]')).toBeNull();
     act(() => {
       collapseBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
