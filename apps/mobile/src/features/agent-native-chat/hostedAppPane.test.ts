@@ -1,9 +1,18 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { connectedWorkspaceId } from "@agent-native/shell/appProfile";
+import { connectedWorkspacesStore } from "../workspace-apps/connectedWorkspacesStore";
 import { allApps, phoneApps } from "../workspace-apps/mobileApps";
 import { hostedAppTarget, hostedMessageText } from "./hostedAppPane";
 
 const base = "https://labs.agent-native.com/mail-2";
 const teamChatBase = "https://labs.agent-native.com/slack-2";
+const socialBase = "https://labs.agent-native.com/social";
+
+afterEach(() => {
+  for (const ws of connectedWorkspacesStore.getConnectedWorkspaces()) {
+    connectedWorkspacesStore.removeWorkspace(ws.origin);
+  }
+});
 
 describe("hosted app routes", () => {
   it("keeps live app context out of the visible user message", () => {
@@ -41,6 +50,53 @@ describe("hosted app routes", () => {
       baseUrl: teamChatBase,
       icon: "messages",
       ready: true,
+    });
+    expect(hostedAppTarget({ url: `${socialBase}/compose` })).toMatchObject({
+      app: "social",
+      name: "Social",
+      baseUrl: socialBase,
+      url: `${socialBase}/compose`,
+    });
+  });
+
+  it("opens apps from connected Agent-Native workspaces", () => {
+    const origin = "https://workspace-a.example";
+    const workspaceId = connectedWorkspaceId(origin);
+    connectedWorkspacesStore.connectWorkspace({
+      origin,
+      workspaceId,
+      displayName: "workspace-a.example",
+      apps: [
+        {
+          appId: "fleet",
+          displayName: "Fleet",
+          origin,
+          startPath: "/fleet",
+          catalogId: "fleet",
+          capabilities: ["preview"],
+          source: "workspace-app",
+        },
+        {
+          appId: "community",
+          displayName: "Community",
+          origin,
+          startPath: "/community",
+          catalogId: "community",
+          capabilities: ["preview"],
+          source: "workspace-app",
+        },
+      ],
+    });
+    expect(hostedAppTarget({ url: `${origin}/fleet/executive` })).toMatchObject({
+      app: `${workspaceId}:fleet`,
+      name: "Fleet",
+      baseUrl: `${origin}/fleet`,
+      url: `${origin}/fleet/executive`,
+    });
+    expect(hostedAppTarget({ url: `${origin}/community` })).toMatchObject({
+      app: `${workspaceId}:community`,
+      name: "Community",
+      baseUrl: `${origin}/community`,
     });
   });
 

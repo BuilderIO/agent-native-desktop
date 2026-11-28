@@ -4,7 +4,7 @@ import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { NAVIGATION_TAB_ORDER } from "./navigation-tab-order";
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -28,6 +28,8 @@ import { AndroidWorkspaceSidebar } from "./AndroidWorkspaceSidebar.android";
 import { workspaceUsesColumns, type WorkspaceTab } from "./workspace-tabs-state";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useHardwareBack } from "../../../lib/backHandler";
+import { useChatBackend } from "../../agent-native-chat/chatBackend";
+import { setAppSurfaceVisible } from "../../workspace-apps/appViewSurface";
 
 const TABS: readonly WorkspaceTab[] = NAVIGATION_TAB_ORDER;
 
@@ -54,6 +56,10 @@ function WorkspaceRoot() {
           : 16,
   };
   const tab = workspace.state.selectedTab;
+  const hostedChat = useChatBackend() === "agent-native";
+  const appVisible = hostedChat && tab === "threads" && !workspace.settingsOpen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the root WebView layer when switching to the Apps grid or Settings on Android
+  useLayoutEffect(() => setAppSurfaceVisible(appVisible), [appVisible]);
   const selectTab = useSelectWorkspaceTab();
   // Tabs are panes of Home, not routes, so Back has nothing to pop and would leave the app.
   // An open search keeps Back for itself.

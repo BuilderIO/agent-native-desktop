@@ -40,7 +40,6 @@ import { PagerChatOverlay } from "../workspace-apps/appPager";
 import { useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
 import { companionKey, showCompanion, useCompanion } from "../workspace-apps/companionStore";
 import type { CatalogApp } from "../workspace-apps/mobileApps";
-import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import { appViewPool } from "../workspace-apps/warmRuntime";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
 import { AgentNativeThreadsSheet } from "./AgentNativeThreadsSheet";
@@ -203,7 +202,6 @@ export function AgentNativeChatScreen() {
   const gt = useGT();
   const chat = useAgentNativeChat();
   const selectTab = useSelectWorkspaceTab();
-  const appNav = useAppNavigation();
   const threadId = useActiveAgentNativeThread();
   const [threadsOpen, setThreadsOpen] = useState(false);
   const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
@@ -331,7 +329,7 @@ export function AgentNativeChatScreen() {
                 void chat.send(text);
               }}
               onOpenApp={openAppFromStart}
-              onOpenAllApps={() => appNav.dispatch({ type: "tab", tab: "apps" })}
+              onOpenAllApps={() => selectTab("apps")}
             />
             {activeCompanion ? (
               <WorkspaceAppCompanion

@@ -30,7 +30,7 @@ import {
   type Companion,
 } from "./companionStore";
 import { launchStartedAt, logLaunch } from "./launchTimings";
-import { findCatalogApp, phoneApps } from "./mobileApps";
+import { findCatalogApp, usePhoneApps } from "./mobileApps";
 import { openAppsStore } from "./pinnedAppsStore";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
@@ -274,6 +274,7 @@ const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
 function AppPicker(props: { readonly companionKey: string; readonly top: number }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const apps = usePhoneApps();
   return (
     <View
       pointerEvents="box-none"
@@ -295,7 +296,7 @@ function AppPicker(props: { readonly companionKey: string; readonly top: number 
       </Pressable>
       {open ? (
         <View className="mt-2 min-w-36 overflow-hidden rounded-2xl border border-border bg-sheet shadow-md shadow-black/20">
-          {phoneApps.map((app) => (
+          {apps.map((app) => (
             <Pressable
               key={app.app}
               accessibilityRole="button"

@@ -18,7 +18,7 @@ import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
-import { allApps, type CatalogApp } from "../workspace-apps/mobileApps";
+import { useReadyApps, useWorkspaceAppGroups, type CatalogApp } from "../workspace-apps/mobileApps";
 import {
   openAppsStore,
   pinnedAppsStore,
@@ -106,12 +106,18 @@ export function AppScrubberPill(props: {
             void Haptics.selectionAsync().catch(() => {});
             props.onOpenSwitcher();
           }}
-          className="h-9 max-w-28 flex-row items-center gap-1.5 rounded-full px-1.5 active:opacity-70"
+          className="h-9 max-w-32 flex-row items-center gap-1.5 rounded-full px-1.5 active:opacity-70"
         >
           <AppGlyph icon={props.icon} size={14} variant="badge" badgeSize={24} />
           <Text className="shrink text-xs font-t3-bold text-foreground" numberOfLines={1}>
             {props.appName}
           </Text>
+          <SymbolView
+            name="square.grid.2x2"
+            size={11}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
         </Pressable>
 
         {props.canCycle ? (
@@ -231,13 +237,17 @@ export function WideAppsDock(props: {
 export function WideAppsPopover(props: {
   readonly activeAppId: string | null;
   readonly maxWidth: number;
+  readonly maxHeight?: number;
   readonly onSelectApp: (app: CatalogApp) => void;
+  readonly onConnectWorkspace?: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
-  const readyApps = allApps.filter((app) => app.ready);
+  const readyApps = useReadyApps();
+  const groups = useWorkspaceAppGroups();
+  const showGroupHeaders = groups.length > 1;
   const runningCount = openIds.filter((id) => readyApps.some((app) => app.app === id)).length;
 
   return (
@@ -280,10 +290,29 @@ export function WideAppsPopover(props: {
               </View>
             ) : null}
           </View>
-          <View className="flex-row items-center gap-2.5">
+          <View className="flex-row items-center gap-2">
             <Text className="text-2xs text-foreground-muted">
               <T>Hold to pin</T>
             </Text>
+            {props.onConnectWorkspace ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Connect workspace")}
+                hitSlop={6}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  props.onConnectWorkspace?.();
+                }}
+                className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
+              >
+                <SymbolView
+                  name="plus"
+                  size={12}
+                  tintColorClassName="accent-icon"
+                  type="monochrome"
+                />
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("Close apps")}
@@ -304,87 +333,109 @@ export function WideAppsPopover(props: {
           </View>
         </View>
 
-        <View className="flex-row flex-wrap">
-          {readyApps.map((app) => {
-            const active = props.activeAppId === app.app;
-            const pinned = pinnedIds.includes(app.app);
-            const isOpen = openIds.includes(app.app);
-            return (
-              <View key={app.app} style={{ width: "25%" }} className="items-center py-2">
-                <Menu
-                  shouldOpenOnLongPress
-                  actions={[
-                    { id: "open", title: gt("Open"), image: "arrow.up.right" },
-                    {
-                      id: "pin",
-                      title: pinned ? gt("Unpin from dock") : gt("Pin to dock"),
-                      image: pinned ? "pin.slash" : "pin",
-                    },
-                    ...(isOpen
-                      ? [
-                          {
-                            id: "close",
-                            title: gt("Close app"),
-                            image: "xmark.circle",
-                            attributes: { destructive: true as const },
-                          },
-                        ]
-                      : []),
-                  ]}
-                  onPressAction={({ nativeEvent }) => {
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    if (nativeEvent.event === "open") props.onSelectApp(app);
-                    else if (nativeEvent.event === "pin") pinnedAppsStore.togglePin(app.app);
-                    else if (nativeEvent.event === "close") openAppsStore.closeOpen(app.app);
-                  }}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          style={props.maxHeight ? { maxHeight: props.maxHeight } : undefined}
+          contentContainerClassName="gap-2"
+        >
+          {groups.map((group) => (
+            <View key={group.workspaceId}>
+              {showGroupHeaders ? (
+                <Text
+                  className="px-2 pb-1 pt-1 text-2xs font-t3-bold uppercase text-foreground-muted"
+                  numberOfLines={1}
                 >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt("Open {name}", { name: app.name })}
-                    accessibilityState={{ selected: active }}
-                    onPress={() => {
-                      void Haptics.selectionAsync().catch(() => {});
-                      props.onSelectApp(app);
-                    }}
-                    className="w-full items-center gap-1.5 px-1 active:opacity-75"
-                  >
-                    <View
-                      className={cn(
-                        "size-[54px] items-center justify-center border",
-                        active ? "border-primary/50 bg-primary/15" : "border-border bg-card/90",
-                      )}
-                      style={{ borderRadius: 16, borderCurve: "continuous" }}
-                    >
-                      <AppGlyph icon={app.icon} size={22} variant="badge" badgeSize={38} />
-                      {pinned ? (
-                        <View className="absolute -right-1 -top-1 size-4 items-center justify-center rounded-full border border-border bg-sheet-solid">
-                          <SymbolView
-                            name="pin"
-                            size={8}
-                            tintColorClassName="accent-primary"
-                            type="monochrome"
-                          />
-                        </View>
-                      ) : null}
-                      {isOpen ? (
-                        <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
-                      ) : null}
+                  {group.workspaceName}
+                </Text>
+              ) : null}
+              <View className="flex-row flex-wrap">
+                {group.apps.map((app) => {
+                  const active = props.activeAppId === app.app;
+                  const pinned = pinnedIds.includes(app.app);
+                  const isOpen = openIds.includes(app.app);
+                  return (
+                    <View key={app.app} style={{ width: "25%" }} className="items-center py-2">
+                      <Menu
+                        shouldOpenOnLongPress
+                        actions={[
+                          { id: "open", title: gt("Open"), image: "arrow.up.right" },
+                          {
+                            id: "pin",
+                            title: pinned ? gt("Unpin from dock") : gt("Pin to dock"),
+                            image: pinned ? "pin.slash" : "pin",
+                          },
+                          ...(isOpen
+                            ? [
+                                {
+                                  id: "close",
+                                  title: gt("Close app"),
+                                  image: "xmark.circle",
+                                  attributes: { destructive: true as const },
+                                },
+                              ]
+                            : []),
+                        ]}
+                        onPressAction={({ nativeEvent }) => {
+                          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                            () => {},
+                          );
+                          if (nativeEvent.event === "open") props.onSelectApp(app);
+                          else if (nativeEvent.event === "pin") pinnedAppsStore.togglePin(app.app);
+                          else if (nativeEvent.event === "close") openAppsStore.closeOpen(app.app);
+                        }}
+                      >
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={gt("Open {name}", { name: app.name })}
+                          accessibilityState={{ selected: active }}
+                          onPress={() => {
+                            void Haptics.selectionAsync().catch(() => {});
+                            props.onSelectApp(app);
+                          }}
+                          className="w-full items-center gap-1.5 px-1 active:opacity-75"
+                        >
+                          <View
+                            className={cn(
+                              "size-[54px] items-center justify-center border",
+                              active
+                                ? "border-primary/50 bg-primary/15"
+                                : "border-border bg-card/90",
+                            )}
+                            style={{ borderRadius: 16, borderCurve: "continuous" }}
+                          >
+                            <AppGlyph icon={app.icon} size={22} variant="badge" badgeSize={38} />
+                            {pinned ? (
+                              <View className="absolute -right-1 -top-1 size-4 items-center justify-center rounded-full border border-border bg-sheet-solid">
+                                <SymbolView
+                                  name="pin"
+                                  size={8}
+                                  tintColorClassName="accent-primary"
+                                  type="monochrome"
+                                />
+                              </View>
+                            ) : null}
+                            {isOpen ? (
+                              <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
+                            ) : null}
+                          </View>
+                          <Text
+                            className={cn(
+                              "text-center text-2xs font-t3-medium",
+                              active ? "text-primary" : "text-foreground",
+                            )}
+                            numberOfLines={1}
+                          >
+                            {app.name}
+                          </Text>
+                        </Pressable>
+                      </Menu>
                     </View>
-                    <Text
-                      className={cn(
-                        "text-center text-2xs font-t3-medium",
-                        active ? "text-primary" : "text-foreground",
-                      )}
-                      numberOfLines={1}
-                    >
-                      {app.name}
-                    </Text>
-                  </Pressable>
-                </Menu>
+                  );
+                })}
               </View>
-            );
-          })}
-        </View>
+            </View>
+          ))}
+        </ScrollView>
       </GlassSurface>
     </Animated.View>
   );

@@ -17,6 +17,7 @@ import { ComposerActionButton } from "../../components/ComposerToolbar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
+import { OverlayPortal } from "../../components/ui/OverlayPortal";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
@@ -46,7 +47,8 @@ import {
   showCompanion,
   useCompanion,
 } from "../workspace-apps/companionStore";
-import { findCatalogApp, type CatalogApp } from "../workspace-apps/mobileApps";
+import { ConnectWorkspaceSheet } from "../workspace-apps/ConnectWorkspaceSheet";
+import { findCatalogApp, getReadyApps, type CatalogApp } from "../workspace-apps/mobileApps";
 import { openAppsStore, useOpenAppIds } from "../workspace-apps/pinnedAppsStore";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import { appViewPool } from "../workspace-apps/warmRuntime";
@@ -57,6 +59,7 @@ import {
   BOTTOM_ROW_ITEM_GAP,
   BOTTOM_ROW_SIDE_GAP,
   setBottomRowHeight,
+  useBottomRowHeight,
   useBottomRowMetrics,
 } from "./bottomRow";
 
@@ -91,8 +94,10 @@ export function AgentNativeBottomRow() {
   const [contentHeight, setContentHeight] = useState(0);
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
   const [wideAppsExpanded, setWideAppsExpanded] = useState(false);
+  const [connectWorkspaceOpen, setConnectWorkspaceOpen] = useState(false);
+  const bottomRowHeight = useBottomRowHeight();
 
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const deviceType = useDeviceType();
   const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
   const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
@@ -207,7 +212,7 @@ export function AgentNativeBottomRow() {
       onPressAction={({ nativeEvent }) => {
         void Haptics.selectionAsync().catch(() => {});
         if (nativeEvent.event === "new-chat") startNewChat();
-        else if (nativeEvent.event === "apps") navigation.dispatch({ type: "tab", tab: "apps" });
+        else if (nativeEvent.event === "apps") selectTab("apps");
         else if (nativeEvent.event === "servers") setChatBackend("servers");
         else if (nativeEvent.event === "settings") selectTab("settings");
       }}
@@ -315,18 +320,71 @@ export function AgentNativeBottomRow() {
 
   const availableWidth =
     windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
-  const showWidePopover = isWide && wideAppsExpanded && !focused;
+  const showWidePopover = isWide && wideAppsExpanded && !focused && !connectWorkspaceOpen;
 
   if (workspace.settingsOpen) return null;
 
   return (
     <>
       {showWidePopover ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Dismiss apps")}
-          onPress={() => setWideAppsExpanded(false)}
-          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+        <OverlayPortal>
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 100,
+              elevation: 24,
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Dismiss apps")}
+              onPress={() => setWideAppsExpanded(false)}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+            />
+            <View
+              pointerEvents="box-none"
+              style={{
+                position: "absolute",
+                right: controlInsets.right + BOTTOM_ROW_SIDE_GAP,
+                bottom: controlInsets.bottom + bottomRowHeight + 4,
+              }}
+            >
+              <WideAppsPopover
+                activeAppId={activeAppId}
+                maxWidth={availableWidth}
+                maxHeight={Math.min(440, Math.round(windowHeight * 0.56))}
+                onSelectApp={(app) => {
+                  selectApp(app);
+                  setWideAppsExpanded(false);
+                }}
+                onConnectWorkspace={() => {
+                  setWideAppsExpanded(false);
+                  setConnectWorkspaceOpen(true);
+                }}
+                onClose={() => setWideAppsExpanded(false)}
+              />
+            </View>
+          </View>
+        </OverlayPortal>
+      ) : null}
+      {connectWorkspaceOpen ? (
+        <ConnectWorkspaceSheet
+          onConnected={(connected) => {
+            const first =
+              getReadyApps().find(
+                (candidate) =>
+                  candidate.workspaceId === connected.workspaceId &&
+                  candidate.baseUrl.endsWith("/dispatch"),
+              ) ??
+              getReadyApps().find((candidate) => candidate.workspaceId === connected.workspaceId);
+            if (first) selectApp(first);
+          }}
+          onClose={() => setConnectWorkspaceOpen(false)}
         />
       ) : null}
       <KeyboardStickyView
@@ -347,17 +405,6 @@ export function AgentNativeBottomRow() {
           pointerEvents="box-none"
           style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
         >
-          {showWidePopover ? (
-            <WideAppsPopover
-              activeAppId={activeAppId}
-              maxWidth={availableWidth}
-              onSelectApp={(app) => {
-                selectApp(app);
-                setWideAppsExpanded(false);
-              }}
-              onClose={() => setWideAppsExpanded(false)}
-            />
-          ) : null}
           <View
             pointerEvents="box-none"
             onLayout={(event: LayoutChangeEvent) =>
@@ -389,7 +436,7 @@ export function AgentNativeBottomRow() {
                     height={rowHeight}
                     canCycle={openIds.length > 1}
                     onCycle={cycleOpenApp}
-                    onOpenSwitcher={() => navigation.dispatch({ type: "tab", tab: "apps" })}
+                    onOpenSwitcher={() => selectTab("apps")}
                   />
                 ) : null}
                 <View className="min-w-0 flex-1">{promptBar}</View>
