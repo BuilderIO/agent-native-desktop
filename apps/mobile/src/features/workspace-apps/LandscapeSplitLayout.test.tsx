@@ -84,6 +84,8 @@ vi.mock("@react-navigation/native", async () => {
   };
 });
 
+vi.mock("../agent-native-chat/chatBackend", () => ({ startNewAgentNativeChat: () => {} }));
+
 vi.mock("../../components/ui/AppSymbol", () => ({
   SymbolView: (props: { readonly name?: string }) => <span data-symbol={props.name} />,
 }));

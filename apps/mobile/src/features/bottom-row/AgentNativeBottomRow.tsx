@@ -386,6 +386,9 @@ export function AgentNativeBottomRow() {
     windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
   const showAppsPopover = appsPopoverOpen && !focused && !connectWorkspaceOpen;
 
+  const appsPopoverBlocked = focused || workspace.settingsOpen || isLandscapeCollapsed;
+  if (appsPopoverOpen && appsPopoverBlocked) setAppsPopoverOpen(false);
+
   if (workspace.settingsOpen || isLandscapeCollapsed) return null;
 
   const appsControl = isWideNoSplit ? (
@@ -482,48 +485,51 @@ export function AgentNativeBottomRow() {
               <View className="min-w-0 flex-1">{promptBar}</View>
             </View>
           ) : (
-            <View pointerEvents="box-none">
-              <Animated.View
-                pointerEvents={focused ? "none" : "box-none"}
-                style={[
-                  {
-                    position: "absolute",
-                    bottom: 0,
-                    left: 0,
-                    zIndex: 1,
-                  },
-                  newChatStyle,
-                ]}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={gt("New chat")}
-                  hitSlop={4}
-                  onPress={startNewChat}
+            <View pointerEvents="box-none" className="flex-row items-end gap-2">
+              <View pointerEvents="box-none" className="min-w-0 flex-1">
+                <Animated.View
+                  pointerEvents={focused ? "none" : "box-none"}
+                  style={[
+                    {
+                      position: "absolute",
+                      bottom: 0,
+                      left: 0,
+                      zIndex: 1,
+                    },
+                    newChatStyle,
+                  ]}
                 >
-                  <GlassSurface
-                    chrome="none"
-                    className="items-center justify-center border border-composer-border"
-                    glassEffectStyle="regular"
-                    tintColor="transparent"
-                    fallbackClassName="border border-composer-border bg-composer-surface"
-                    style={{
-                      width: rowHeight,
-                      height: rowHeight,
-                      borderRadius: rowHeight / 2,
-                      borderCurve: "continuous",
-                    }}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt("New chat")}
+                    hitSlop={4}
+                    onPress={startNewChat}
                   >
-                    <SymbolView
-                      name="square.and.pencil"
-                      size={19}
-                      tintColorClassName="accent-icon"
-                      type="monochrome"
-                    />
-                  </GlassSurface>
-                </Pressable>
-              </Animated.View>
-              <Animated.View style={barStyle}>{promptBar}</Animated.View>
+                    <GlassSurface
+                      chrome="none"
+                      className="items-center justify-center border border-composer-border"
+                      glassEffectStyle="regular"
+                      tintColor="transparent"
+                      fallbackClassName="border border-composer-border bg-composer-surface"
+                      style={{
+                        width: rowHeight,
+                        height: rowHeight,
+                        borderRadius: rowHeight / 2,
+                        borderCurve: "continuous",
+                      }}
+                    >
+                      <SymbolView
+                        name="square.and.pencil"
+                        size={19}
+                        tintColorClassName="accent-icon"
+                        type="monochrome"
+                      />
+                    </GlassSurface>
+                  </Pressable>
+                </Animated.View>
+                <Animated.View style={barStyle}>{promptBar}</Animated.View>
+              </View>
+              {!focused ? appsControl : null}
             </View>
           )}
         </View>

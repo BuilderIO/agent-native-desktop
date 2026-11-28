@@ -30,6 +30,7 @@ import { COMPANION_CHAT_MIN_WIDTH } from "./companionLayout";
 import { setLandscapeChatCollapsed, showCompanion, type Companion } from "./companionStore";
 import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
 import { getReadyApps, type CatalogApp } from "./mobileApps";
+import { NewChatButton } from "./NewChatButton";
 import { appViewPool } from "./warmRuntime";
 
 export const LANDSCAPE_SPLIT_SPRING = {
@@ -154,6 +155,7 @@ export function LandscapeSplitLayout(props: {
                   paddingHorizontal: 2,
                 }}
               >
+                <NewChatButton companionKey={key} size={40} />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt("Collapse chat sidebar")}

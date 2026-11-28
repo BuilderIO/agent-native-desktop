@@ -374,3 +374,34 @@ it("hides the left-column composer when landscape chat sidebar is collapsed", ()
 
   expect(container.querySelector('button[aria-label="Show all apps"]')).toBeNull();
 });
+
+it("shows the Apps grid bubble beside the blank-chat composer and opens the sheet on tap", () => {
+  mockWindow = { width: 390, height: 844 };
+  setAppSurfaceVisible(false);
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => {
+    root.render(
+      <>
+        <div data-layer="navigation">
+          <AgentNativeBottomRow />
+        </div>
+        <div data-layer="overlay-portal-host">
+          <OverlayPortalHost />
+        </div>
+      </>,
+    );
+  });
+
+  const bubble = container.querySelector('button[aria-label="Show all apps"]');
+  expect(bubble).not.toBeNull();
+  act(() => {
+    bubble?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
+  expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
+});
