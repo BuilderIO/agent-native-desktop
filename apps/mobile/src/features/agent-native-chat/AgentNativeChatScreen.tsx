@@ -151,7 +151,7 @@ function ChatTopBar(props: {
         <View>
           <FloatingIconButton
             label={props.threadsOpen ? gt("Hide chats") : gt("Show chats")}
-            symbol="sidebar.left"
+            symbol={split ? "line.3.horizontal" : "sidebar.left"}
             expanded={props.threadsOpen}
             onPress={props.onToggleThreads}
           />
@@ -166,7 +166,7 @@ function ChatTopBar(props: {
         <View pointerEvents="box-none" className="flex-1 items-center">
           {!split && !props.hasCompanionPill ? <EnvironmentPillMenu /> : null}
         </View>
-        {props.bottomRow ? (
+        {split ? null : props.bottomRow ? (
           <FloatingIconButton
             label={gt("Settings")}
             symbol="gearshape"

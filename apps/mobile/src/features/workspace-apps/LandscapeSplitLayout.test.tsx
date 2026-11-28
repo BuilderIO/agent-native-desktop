@@ -84,8 +84,10 @@ vi.mock("@react-navigation/native", async () => {
   };
 });
 
+vi.mock("../agent-native-chat/chatBackend", () => ({ startNewAgentNativeChat: () => {} }));
+
 vi.mock("../../components/ui/AppSymbol", () => ({
-  SymbolView: () => null,
+  SymbolView: (props: { readonly name?: string }) => <span data-symbol={props.name} />,
 }));
 
 vi.mock("../../components/ui/AppText", () => ({
@@ -248,9 +250,13 @@ describe("LandscapeSplitLayout", () => {
     expect(probe?.getAttribute("data-app-left")).toBe("392");
     expect(probe?.getAttribute("data-app-width")).toBe("559");
 
-    // Collapse toggle lives in OverlayPortalHost above AppViewHost so WebViews never cover it.
-    const collapseBtn = overlayLayer?.querySelector('button[aria-label="Collapse chat sidebar"]');
+    // Collapse button lives inside the Chat sidebar header (not on the divider overlay),
+    // matching Claude & ChatGPT's native sidebar collapse UX.
+    const sidebar = navLayer?.querySelector('[data-testid="landscape-chat-sidebar"]');
+    const collapseBtn = sidebar?.querySelector('button[aria-label="Collapse chat sidebar"]');
     expect(collapseBtn).not.toBeNull();
+    expect(collapseBtn?.querySelector('[data-symbol="sidebar.left"]')).not.toBeNull();
+    expect(overlayLayer?.querySelector('button[aria-label="Collapse chat sidebar"]')).toBeNull();
     act(() => {
       collapseBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });

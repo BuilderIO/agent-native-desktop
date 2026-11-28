@@ -95,6 +95,9 @@ vi.mock("@react-navigation/native", async () => {
   };
 });
 
+const { startNewAgentNativeChat } = vi.hoisted(() => ({ startNewAgentNativeChat: vi.fn() }));
+vi.mock("../agent-native-chat/chatBackend", () => ({ startNewAgentNativeChat }));
+
 vi.mock("../../components/ui/AppSymbol", () => ({
   SymbolView: () => null,
 }));
@@ -320,5 +323,15 @@ describe("Portrait ChatDrawerOverlay (including Duo unfolded portrait)", () => {
       collapseBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(getCompanion(KEY)?.mode).toBe("app");
+
+    // One-tap New chat from the open drawer header starts a blank chat and leaves the drawer.
+    act(() => setCompanionMode(KEY, "chat"));
+    const newChatBtn = overlayLayer?.querySelector('button[aria-label="New chat"]');
+    expect(newChatBtn).not.toBeNull();
+    act(() => {
+      newChatBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(startNewAgentNativeChat).toHaveBeenCalledTimes(1);
+    expect(getCompanion(KEY)).toBeNull();
   });
 });
