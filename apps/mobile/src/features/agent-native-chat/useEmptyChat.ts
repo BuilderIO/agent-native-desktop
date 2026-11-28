@@ -8,8 +8,11 @@ import { AGENT_NATIVE_ENVIRONMENT_ID } from "./chatBackend";
 export function useEmptyChat(chat: {
   readonly threadId: string;
   readonly feed: readonly unknown[];
+  readonly pendingApprovals?: readonly unknown[];
 }): boolean {
   const hasApp = useCompanion(companionKey(AGENT_NATIVE_ENVIRONMENT_ID, chat.threadId)) !== null;
   const appPending = usePendingApp();
-  return chat.feed.length === 0 && !hasApp && !appPending;
+  return (
+    chat.feed.length === 0 && (chat.pendingApprovals?.length ?? 0) === 0 && !hasApp && !appPending
+  );
 }

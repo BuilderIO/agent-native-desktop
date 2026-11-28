@@ -68,6 +68,7 @@ const reactTests = [
   "src/features/bottom-row/AgentNativeBottomRow.test.tsx",
   "src/features/workspace-apps/ChatDrawerOverlay.test.tsx",
   "src/features/workspace-apps/LandscapeSplitLayout.test.tsx",
+  "src/features/agent-native-chat/AgentNativeChatApprovals.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;
