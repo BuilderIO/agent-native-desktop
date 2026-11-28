@@ -329,9 +329,9 @@ function AppContent() {
                 <Dialog.Host />
                 <ThreadArrangementHost />
                 <ProjectChipIconRasterizer />
+                <OverlayPortalHost />
               </NativeLayoutMetricsProvider>
             </GlobalVoiceInputControl>
-            <OverlayPortalHost />
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>

@@ -1,7 +1,14 @@
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
-import Animated, { FadeInDown, FadeOutDown, ReduceMotion } from "react-native-reanimated";
+import Animated, {
+  FadeInDown,
+  FadeOutDown,
+  ReduceMotion,
+  useAnimatedStyle,
+  useDerivedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { WebView } from "react-native-webview";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -10,6 +17,7 @@ import { GlassSurface } from "../../components/ui/GlassSurface";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { AppPoster, useAppSnapshot } from "./AppPoster";
 import { PagerEdgeStrips, useHostedLayerStyle } from "./appPager";
+import { LANDSCAPE_SPLIT_SPRING } from "./LandscapeSplitLayout";
 import {
   registerAppViewControls,
   setAppBackgroundColor,
@@ -175,7 +183,10 @@ export function AppViewHost() {
   useEffect(() => pool.setActive(surface?.baseUrl ?? null), [surface?.baseUrl]);
   const layer = frame ?? { top: 100, bottom: Math.round(height * (1 - PAGE_HEIGHT_FRACTION)) };
   const bleedEdges =
-    activeBackground !== null && surface !== null && surface.interactive && !surface.split;
+    activeBackground !== null &&
+    surface !== null &&
+    !surface.split &&
+    (surface.interactive || surface.drawerMode === true);
   const leftBleed = layer.left ?? 0;
   const rightBleed = layer.right ?? 0;
   return (
@@ -263,7 +274,16 @@ function HostedPage(props: {
   const { colorScheme } = useControlTheme();
   const sampledBackground = useAppBackgroundColor(baseUrl);
   const loaded = isLoaded(app);
-  const style = useHostedLayerStyle(surface?.key ?? null, surface?.split);
+  const stationary = surface?.split === true || surface?.drawerMode === true;
+  const style = useHostedLayerStyle(surface?.key ?? null, stationary);
+  const isSplit = surface?.split === true;
+  const targetLeft = props.layer.left ?? 0;
+  const animatedLeft = useDerivedValue(() =>
+    isSplit ? withSpring(targetLeft, LANDSCAPE_SPLIT_SPRING) : targetLeft,
+  );
+  const splitLeftStyle = useAnimatedStyle(() => ({
+    left: animatedLeft.value,
+  }));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-samples the hosted page background when shown or when system appearance flips
   useEffect(() => {
@@ -339,13 +359,13 @@ function HostedPage(props: {
         {
           top: props.layer.top,
           bottom: props.layer.bottom,
-          left: props.layer.left ?? 0,
           right: props.layer.right ?? 0,
           opacity: shown ? 1 : 0,
           zIndex: shown ? 10 : -1,
           elevation: shown ? 10 : 0,
           ...(sampledBackground ? { backgroundColor: sampledBackground } : {}),
         },
+        splitLeftStyle,
         style,
       ]}
     >
@@ -538,7 +558,9 @@ function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNoti
           </GlassSurface>
         </Animated.View>
       ) : null}
-      <PagerEdgeStrips companionKey={surface.key} baseUrl={surface.baseUrl} top={0} />
+      {!surface.drawerMode ? (
+        <PagerEdgeStrips companionKey={surface.key} baseUrl={surface.baseUrl} top={0} />
+      ) : null}
     </>
   );
 }
