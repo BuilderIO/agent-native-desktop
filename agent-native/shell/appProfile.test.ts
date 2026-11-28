@@ -556,3 +556,15 @@ describe("connected workspace apps", () => {
     }
   });
 });
+
+it("gives catalog apps without an icon a deterministic fallback glyph", () => {
+  const rows = [
+    { id: "fleet", name: "Fleet", path: "/fleet", status: "ready" },
+    { id: "community", name: "Community", path: "/community", status: "ready" },
+  ];
+  const read = () => parseDispatchCatalog(rows)?.apps ?? [];
+  const first = read();
+  expect(first).toHaveLength(2);
+  expect(first.every((app) => typeof app.icon === "string" && app.icon.length > 0)).toBe(true);
+  expect(read()).toEqual(first);
+});
