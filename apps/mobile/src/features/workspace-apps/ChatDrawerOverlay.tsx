@@ -39,6 +39,7 @@ import { AppGlyph } from "./AppGlyph";
 import { CompanionHostContext, SplitContext } from "./companionHostContext";
 import { setCompanionMode, type Companion } from "./companionStore";
 import { findCatalogApp } from "./mobileApps";
+import { NewChatButton } from "./NewChatButton";
 
 export const CHAT_DRAWER_HEIGHT_FRACTION = 0.85;
 export const CHAT_DRAWER_OPEN_THRESHOLD = 0.18;
@@ -422,6 +423,9 @@ export function ChatDrawerOverlay(props: {
               collapsable={false}
               className="items-center border-b border-border-subtle bg-screen pb-2 pt-2.5"
             >
+              <View className="absolute left-4 top-2.5">
+                <NewChatButton companionKey={key} />
+              </View>
               <View className="mb-2 h-1.5 w-10 rounded-full bg-border" />
               <Pressable
                 accessibilityRole="button"

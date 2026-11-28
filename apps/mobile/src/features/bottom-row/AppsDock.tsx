@@ -263,7 +263,7 @@ export function WideAppsPopover(props: {
     >
       <GlassSurface
         chrome="none"
-        className="border border-composer-border shadow-xl shadow-adaptive-black-a10-a25"
+        className="border border-composer-border bg-sheet-solid shadow-xl shadow-adaptive-black-a10-a25"
         glassEffectStyle="regular"
         tintColor="transparent"
         fallbackClassName="border border-composer-border bg-sheet"
