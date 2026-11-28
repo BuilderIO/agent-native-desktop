@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { allowsAppViewNavigation, WORKSPACE_APP_ORIGIN_WHITELIST } from "./appViewNavigation";
+import {
+  allowsAppViewNavigation,
+  decideAppViewRequest,
+  isLoadInFlight,
+  WORKSPACE_APP_ORIGIN_WHITELIST,
+} from "./appViewNavigation";
 
 const app = "https://labs.agent-native.com/mail-2";
 
@@ -29,5 +34,60 @@ describe("hosted app navigation", () => {
       "not a URL",
     ])
       expect(allowsAppViewNavigation(url, app, false)).toBe(false);
+  });
+});
+
+describe("external request decisions", () => {
+  const base = { baseUrl: app, canOpenExternal: true };
+
+  it("never shows the other-site notice for child frames or automatic requests", () => {
+    for (const url of ["https://example.test/ad", "data:text/html,x", "blob:https://x.test/1"]) {
+      expect(decideAppViewRequest({ ...base, url, isTopFrame: false })).toBe("block");
+      expect(
+        decideAppViewRequest({ ...base, url, isTopFrame: false, navigationType: "click" }),
+      ).toBe("block");
+      expect(
+        decideAppViewRequest({ ...base, url, isTopFrame: true, navigationType: "other" }),
+      ).toBe("block");
+    }
+  });
+
+  it("opens a tapped external link in the system browser", () => {
+    expect(
+      decideAppViewRequest({
+        ...base,
+        url: "https://example.test/",
+        isTopFrame: true,
+        navigationType: "click",
+      }),
+    ).toBe("open-external");
+  });
+
+  it("reserves the notice for a tapped link nothing can open", () => {
+    expect(
+      decideAppViewRequest({
+        ...base,
+        url: "sms:555",
+        isTopFrame: true,
+        navigationType: "click",
+      }),
+    ).toBe("notice");
+    expect(
+      decideAppViewRequest({
+        ...base,
+        canOpenExternal: false,
+        url: "https://example.test/",
+        isTopFrame: true,
+        navigationType: "click",
+      }),
+    ).toBe("block");
+  });
+
+  it("allows same-origin requests", () => {
+    expect(decideAppViewRequest({ ...base, url: app + "/home", isTopFrame: true })).toBe("allow");
+  });
+
+  it("reports a load as in flight only between start and finish", () => {
+    expect([0, 0.4, 1].map(isLoadInFlight)).toEqual([false, true, false]);
   });
 });

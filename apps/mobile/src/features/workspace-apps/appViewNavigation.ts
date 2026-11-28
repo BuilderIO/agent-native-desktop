@@ -29,3 +29,27 @@ export function allowsAppViewNavigation(
     return false;
   }
 }
+
+export type AppViewRequestDecision = "allow" | "open-external" | "notice" | "block";
+
+/**
+ * Only a link the user tapped in the top document earns a message. Child frames (analytics, auth,
+ * embeds) and automatic redirects that leave the app are refused without one.
+ */
+export function decideAppViewRequest(input: {
+  readonly url: string;
+  readonly baseUrl: string;
+  readonly isTopFrame?: boolean;
+  readonly navigationType?: string;
+  readonly canOpenExternal: boolean;
+}): AppViewRequestDecision {
+  if (allowsAppViewNavigation(input.url, input.baseUrl, input.isTopFrame)) return "allow";
+  if (input.isTopFrame === false || input.navigationType !== "click") return "block";
+  if (!input.canOpenExternal) return "block";
+  return isWorkspaceAppLink(input.url) ? "open-external" : "notice";
+}
+
+/** The page is mid-load: started, not yet finished. */
+export function isLoadInFlight(progress: number): boolean {
+  return progress > 0 && progress < 1;
+}
