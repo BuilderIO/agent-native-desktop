@@ -12,6 +12,7 @@ import Animated, {
 import { WebView } from "react-native-webview";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { useControlTheme } from "../../components/ui/useControlTheme";
@@ -43,6 +44,8 @@ import { useAppForeground } from "../../lib/appState";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import {
   allowsAppViewNavigation,
+  decideAppViewRequest,
+  isLoadInFlight,
   isWorkspaceAppLink,
   WORKSPACE_APP_ORIGIN_WHITELIST,
 } from "./appViewNavigation";
@@ -288,6 +291,7 @@ function HostedPage(props: {
   );
   const notice = failure?.loadId === loadId ? failure.text : null;
   const setNotice = (text: string | null) => setFailure(text === null ? null : { loadId, text });
+  const [loadProgress, setLoadProgress] = useState(0);
   const googleInFlight = useRef(false);
   const loggedLoad = useRef(0);
   const loggedStart = useRef(0);
@@ -454,8 +458,11 @@ function HostedPage(props: {
               logLaunch(baseUrl, "load-start", { shown });
             }
           }}
+          onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
           onLoadEnd={(event) => {
             nativeBridge.onLoadEnd();
+            setLoadProgress(0);
+            if (notice === OTHER_SITE) setNotice(null);
             // The session endpoint has set the cookie: forget the token and open the app itself.
             if (isSessionPromoteUrl(app.url)) {
               pool.reload(baseUrl, baseUrl);
@@ -494,17 +501,16 @@ function HostedPage(props: {
               startGoogleSignIn(request.url);
               return false;
             }
-            if (allowsAppViewNavigation(request.url, baseUrl, request.isTopFrame)) return true;
-            if (
-              interactive &&
-              foreground &&
-              request.navigationType === "click" &&
-              isWorkspaceAppLink(request.url)
-            ) {
-              openExternalLink(request.url);
-              return false;
-            }
-            setNotice(OTHER_SITE);
+            const decision = decideAppViewRequest({
+              url: request.url,
+              baseUrl,
+              isTopFrame: request.isTopFrame,
+              navigationType: request.navigationType,
+              canOpenExternal: interactive && foreground,
+            });
+            if (decision === "allow") return true;
+            if (decision === "open-external") openExternalLink(request.url);
+            else if (decision === "notice") setNotice(OTHER_SITE);
             return false;
           }}
           onOpenWindow={
@@ -529,6 +535,7 @@ function HostedPage(props: {
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
       </View>
+      {shown && isLoadInFlight(loadProgress) ? <LoadingStrip progress={loadProgress} /> : null}
       {notice === null ? (
         <AppPoster
           key={loadId}

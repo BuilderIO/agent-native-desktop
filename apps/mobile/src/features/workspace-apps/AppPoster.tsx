@@ -9,6 +9,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppGlyph } from "./AppGlyph";
 import { workspaceAppSnapshots } from "./warmRuntime";
 
@@ -24,7 +25,7 @@ export function useAppSnapshot(baseUrl: string) {
 
 /**
  * Covers the app panel until its live page is ready: the app's last screen when there is one,
- * otherwise a plain surface with the app's icon. Never text, never a spinner.
+ * otherwise a plain surface with the app's icon and a small spinner. Never text.
  */
 export function AppPoster(props: {
   readonly uri: string | null;
@@ -67,8 +68,11 @@ export function AppPoster(props: {
           style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
         />
       ) : (
-        <View className="opacity-75">
-          <AppGlyph icon={props.icon} size={32} variant="badge" badgeSize={56} />
+        <View className="items-center gap-4">
+          <View className="opacity-75">
+            <AppGlyph icon={props.icon} size={32} variant="badge" badgeSize={56} />
+          </View>
+          <AppActivityIndicator size="small" />
         </View>
       )}
     </Animated.View>
