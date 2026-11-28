@@ -1,6 +1,6 @@
 import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { use, useLayoutEffect, useRef, type ReactNode } from "react";
+import { use, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { Keyboard, Pressable, View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
@@ -11,6 +11,7 @@ import Animated, {
   makeMutable,
   runOnJS,
   useAnimatedStyle,
+  useSharedValue,
   withSpring,
   type SharedValue,
 } from "react-native-reanimated";
@@ -19,9 +20,13 @@ import { useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import {
+  ChatDrawerGestureContext,
+  type ChatDrawerGestureState,
+} from "../../components/ui/ChatDrawerGestureContext";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
-import { deriveBottomControlInsets } from "../../lib/reserved-regions";
+import { deriveBottomControlInsets, deriveContentSideInsets } from "../../lib/reserved-regions";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import {
   NativeWorkspaceTabActivityContext,
@@ -95,6 +100,13 @@ export function drawerGestureCommits(
 
 const progressByKey = new Map<string, SharedValue<number>>();
 
+export { ChatDrawerGestureContext, type ChatDrawerGestureState };
+
+export function canBodyGestureDismissDrawer(isScrollable: boolean, scrollOffsetY: number): boolean {
+  "worklet";
+  return !isScrollable || scrollOffsetY <= 2;
+}
+
 /** 0 = collapsed to bottom chat bar, 1 = open 85% drawer above live app. */
 export function chatDrawerProgress(key: string): SharedValue<number> {
   let value = progressByKey.get(key);
@@ -110,16 +122,16 @@ export function PortraitBottomChatBar(props: {
   readonly companionKey: string;
   readonly appName: string;
   readonly height?: number;
-  readonly onOpenDrawer: () => void;
+  readonly onOpenDrawer: (options?: { readonly focusComposer?: boolean }) => void;
 }) {
   const gt = useGT();
   const { height: windowHeight } = useWindowDimensions();
   const drawerHeight = drawerHeightForViewport(windowHeight);
   const progress = chatDrawerProgress(props.companionKey);
 
-  const openDrawer = () => {
+  const openDrawer = (focusComposer: boolean) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    props.onOpenDrawer();
+    props.onOpenDrawer({ focusComposer });
   };
 
   const flickUpGesture = usePanGesture({
@@ -137,7 +149,7 @@ export function PortraitBottomChatBar(props: {
         event.canceled,
       );
       progress.set(withSpring(commit ? 1 : 0, CHAT_DRAWER_SPRING));
-      if (commit) runOnJS(openDrawer)();
+      if (commit) runOnJS(openDrawer)(false);
     },
   });
 
@@ -149,7 +161,7 @@ export function PortraitBottomChatBar(props: {
         accessibilityRole="button"
         accessibilityLabel={gt("Open chat about {name}", { name: props.appName })}
         accessibilityHint={gt("Tap or swipe up to open the chat drawer")}
-        onPress={openDrawer}
+        onPress={() => openDrawer(true)}
         className="min-w-0 flex-1 active:opacity-85"
       >
         <GlassSurface
@@ -217,7 +229,16 @@ export function ChatDrawerOverlay(props: {
   const { themeAppearance } = useAppearancePreferences();
   const bottomRow = useBottomRowEnabled();
   const selectTab = useSelectWorkspaceTab();
-  const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
+  const nativeMetrics = useNativeLayoutMetrics();
+  const controlInsets = deriveBottomControlInsets(nativeMetrics);
+  const sideInsets = deriveContentSideInsets(nativeMetrics);
+  const scrollOffsetY = useSharedValue(0);
+  const isScrollable = useSharedValue(false);
+  const bodyDragging = useSharedValue(false);
+  const drawerGestureState = useMemo<ChatDrawerGestureState>(
+    () => ({ scrollOffsetY, isScrollable }),
+    [scrollOffsetY, isScrollable],
+  );
 
   // Forward navigation and workspace contexts into the OverlayPortal host subtree.
   const navigation = use(NavigationContext);
@@ -286,6 +307,36 @@ export function ChatDrawerOverlay(props: {
     },
   });
 
+  const bodyDismissGesture = usePanGesture({
+    enabled: open,
+    activeOffsetY: [-10_000, 10],
+    failOffsetX: [-18, 18],
+    onBegin: () => {
+      bodyDragging.set(canBodyGestureDismissDrawer(isScrollable.value, scrollOffsetY.value));
+    },
+    onActivate: () => {
+      bodyDragging.set(canBodyGestureDismissDrawer(isScrollable.value, scrollOffsetY.value));
+    },
+    onUpdate: (event) => {
+      if (!bodyDragging.value) return;
+      if (event.translationY < 0) return;
+      progress.set(drawerDragProgress(true, event.translationY, drawerHeight));
+    },
+    onDeactivate: (event) => {
+      if (!bodyDragging.value) return;
+      bodyDragging.set(false);
+      const commit = drawerGestureCommits(
+        true,
+        event.translationY,
+        event.velocityY,
+        drawerHeight,
+        event.canceled,
+      );
+      progress.set(withSpring(commit ? 0 : 1, CHAT_DRAWER_SPRING));
+      if (commit) runOnJS(collapseDrawer)();
+    },
+  });
+
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       progress.value,
@@ -308,7 +359,9 @@ export function ChatDrawerOverlay(props: {
   const drawerInsets = { ...insets, top: DRAWER_HEADER_TOP_INSET };
 
   let bridgedChildren: ReactNode = (
-    <SafeAreaInsetsContext value={drawerInsets}>{props.children}</SafeAreaInsetsContext>
+    <ChatDrawerGestureContext value={drawerGestureState}>
+      <SafeAreaInsetsContext value={drawerInsets}>{props.children}</SafeAreaInsetsContext>
+    </ChatDrawerGestureContext>
   );
   bridgedChildren = (
     <CompanionHostContext value={hostContext}>
@@ -400,8 +453,8 @@ export function ChatDrawerOverlay(props: {
           style={[
             {
               position: "absolute",
-              left: 0,
-              right: 0,
+              left: sideInsets.left,
+              right: sideInsets.right,
               bottom: 0,
               height: drawerHeight,
               borderTopLeftRadius: DRAWER_TOP_RADIUS,
@@ -447,7 +500,11 @@ export function ChatDrawerOverlay(props: {
             </View>
           </GestureDetector>
 
-          <View className="min-h-0 flex-1">{bridgedChildren}</View>
+          <GestureDetector gesture={bodyDismissGesture}>
+            <View collapsable={false} className="min-h-0 flex-1">
+              {bridgedChildren}
+            </View>
+          </GestureDetector>
         </Animated.View>
 
         {/* Fallback ever-present bottom bar on iPad Portrait / Android where AgentNativeBottomRow is off */}

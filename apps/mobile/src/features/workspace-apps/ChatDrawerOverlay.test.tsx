@@ -109,6 +109,7 @@ vi.mock("../../components/ui/GlassSurface", () => ({
 
 vi.mock("../../lib/reserved-regions", () => ({
   deriveBottomControlInsets: () => ({ left: 0, right: 0, bottom: 0 }),
+  deriveContentSideInsets: () => ({ left: 0, right: 0 }),
 }));
 
 vi.mock("../../native/native-layout-metrics", () => ({
@@ -179,6 +180,7 @@ vi.mock("./warmRuntime", () => ({
 import { OverlayPortalHost } from "../../components/ui/OverlayPortal";
 import {
   CHAT_DRAWER_HEIGHT_FRACTION,
+  canBodyGestureDismissDrawer,
   drawerDragProgress,
   drawerGestureCommits,
   drawerHeightForViewport,
@@ -227,6 +229,14 @@ describe("ChatDrawerOverlay gesture math", () => {
     expect(drawerGestureCommits(true, 160, 0, 800, false)).toBe(true);
     expect(drawerGestureCommits(true, 20, 500, 800, false)).toBe(true);
     expect(drawerGestureCommits(true, 300, 800, 800, true)).toBe(false);
+  });
+
+  it("allows body swipe-down dismiss when empty or scrolled to top, and blocks mid-scroll", () => {
+    expect(canBodyGestureDismissDrawer(false, 0)).toBe(true);
+    expect(canBodyGestureDismissDrawer(false, 50)).toBe(true);
+    expect(canBodyGestureDismissDrawer(true, 0)).toBe(true);
+    expect(canBodyGestureDismissDrawer(true, 2)).toBe(true);
+    expect(canBodyGestureDismissDrawer(true, 24)).toBe(false);
   });
 });
 

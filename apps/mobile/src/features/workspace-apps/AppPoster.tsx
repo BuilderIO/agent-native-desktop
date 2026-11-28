@@ -12,8 +12,8 @@ import Animated, {
 import { AppGlyph } from "./AppGlyph";
 import { workspaceAppSnapshots } from "./warmRuntime";
 
-const SETTLE_MS = 220;
-const FADE_MS = 160;
+const SETTLE_MS = 60;
+const FADE_MS = 180;
 
 /** The picture saved for an app, re-read whenever the cache changes. */
 export function useAppSnapshot(baseUrl: string) {
@@ -29,8 +29,9 @@ export function useAppSnapshot(baseUrl: string) {
 export function AppPoster(props: {
   readonly uri: string | null;
   readonly icon: string | undefined;
-  /** True once the live page has loaded. */
+  /** True once the live page has loaded and painted. */
   readonly ready: boolean;
+  readonly backgroundColor?: string | null;
 }) {
   const opacity = useSharedValue(1);
   const [gone, setGone] = useState(false);
@@ -55,7 +56,7 @@ export function AppPoster(props: {
     <Animated.View
       pointerEvents="none"
       className="absolute inset-0 items-center justify-center bg-sheet-solid"
-      style={fadeStyle}
+      style={[fadeStyle, props.backgroundColor ? { backgroundColor: props.backgroundColor } : null]}
     >
       {props.uri !== null ? (
         <Image

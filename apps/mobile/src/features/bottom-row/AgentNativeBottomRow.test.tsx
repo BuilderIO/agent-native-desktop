@@ -4,6 +4,12 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 let mockWindow = { width: 820, height: 1180 };
 
+vi.mock("expo-blur", () => ({
+  BlurView: (props: { readonly children?: ReactNode }) => (
+    <div data-blur="true">{props.children}</div>
+  ),
+}));
+
 vi.mock("expo-haptics", () => ({
   selectionAsync: vi.fn(async () => {}),
   impactAsync: vi.fn(async () => {}),
@@ -14,6 +20,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Keyboard: { dismiss: vi.fn() },
   useWindowDimensions: () => mockWindow,
+  StyleSheet: { absoluteFill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } },
   View: (props: { readonly children?: ReactNode; readonly style?: unknown }) => (
     <div data-view="true">{props.children}</div>
   ),
@@ -40,6 +47,8 @@ vi.mock("react-native-reanimated", () => ({
   },
   Easing: { out: () => () => 0, cubic: () => 0 },
   Extrapolation: { CLAMP: "clamp" },
+  FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
+  FadeOut: { duration: () => ({ reduceMotion: () => ({}) }) },
   FadeInDown: {
     duration: () => ({
       springify: () => ({
@@ -281,7 +290,7 @@ it("renders the Apps grid popover inside OverlayPortalHost above AppViewHost whe
   const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
   expect(navLayer?.querySelector('button[aria-label="Close apps"]')).toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Open Chat"]')).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Open Team Chat"]')).not.toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Connect workspace"]')).not.toBeNull();
 });
 
