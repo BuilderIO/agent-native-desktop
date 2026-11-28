@@ -1,0 +1,507 @@
+import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
+import * as Haptics from "expo-haptics";
+import { use, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Keyboard, Pressable, View, useWindowDimensions } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, {
+  Extrapolation,
+  ReduceMotion,
+  cancelAnimation,
+  interpolate,
+  makeMutable,
+  runOnJS,
+  useAnimatedStyle,
+  withSpring,
+  type SharedValue,
+} from "react-native-reanimated";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useGT } from "gt-react-native";
+
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { GlassSurface } from "../../components/ui/GlassSurface";
+import { OverlayPortal } from "../../components/ui/OverlayPortal";
+import { deriveBottomControlInsets } from "../../lib/reserved-regions";
+import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import {
+  NativeWorkspaceTabActivityContext,
+  WorkspaceSlotOptionsContext,
+} from "../../native/v5-workspace-context";
+import { useBottomRowEnabled } from "../bottom-row/bottomRow";
+import {
+  AdaptiveWorkspaceContext,
+  WorkspacePaneStateContext,
+} from "../layout/adaptive-workspace-context";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { WorkspaceTabsContext } from "../layout/workspace/WorkspaceTabsContext";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { AppGlyph } from "./AppGlyph";
+import { CompanionHostContext, SplitContext } from "./companionHostContext";
+import { setCompanionMode, type Companion } from "./companionStore";
+import { findCatalogApp } from "./mobileApps";
+
+export const CHAT_DRAWER_HEIGHT_FRACTION = 0.85;
+export const CHAT_DRAWER_OPEN_THRESHOLD = 0.18;
+export const CHAT_DRAWER_VELOCITY_THRESHOLD = 450;
+export const CHAT_DRAWER_SPRING = {
+  damping: 30,
+  stiffness: 320,
+  mass: 0.9,
+  overshootClamping: true,
+  reduceMotion: ReduceMotion.System,
+} as const;
+
+const DRAWER_TOP_RADIUS = 28;
+const DRAWER_HEADER_TOP_INSET = 4;
+const DRAWER_BACKDROP_MAX_OPACITY = 0.36;
+
+export function drawerHeightForViewport(windowHeight: number): number {
+  return Math.max(0, Math.round(windowHeight * CHAT_DRAWER_HEIGHT_FRACTION));
+}
+
+export function drawerDragProgress(
+  startOpen: boolean,
+  translationY: number,
+  drawerHeight: number,
+): number {
+  "worklet";
+  if (drawerHeight <= 0) return startOpen ? 1 : 0;
+  const base = startOpen ? 1 : 0;
+  // Dragging upward (negative translationY) increases progress toward 1; downward decreases toward 0.
+  const next = base - translationY / drawerHeight;
+  return Math.min(1, Math.max(0, next));
+}
+
+export function drawerGestureCommits(
+  startOpen: boolean,
+  translationY: number,
+  velocityY: number,
+  drawerHeight: number,
+  canceled: boolean,
+): boolean {
+  "worklet";
+  if (canceled || drawerHeight <= 0) return false;
+  if (!startOpen) {
+    return (
+      -translationY > drawerHeight * CHAT_DRAWER_OPEN_THRESHOLD ||
+      -velocityY > CHAT_DRAWER_VELOCITY_THRESHOLD
+    );
+  }
+  return (
+    translationY > drawerHeight * CHAT_DRAWER_OPEN_THRESHOLD ||
+    velocityY > CHAT_DRAWER_VELOCITY_THRESHOLD
+  );
+}
+
+const progressByKey = new Map<string, SharedValue<number>>();
+
+/** 0 = collapsed to bottom chat bar, 1 = open 85% drawer above live app. */
+export function chatDrawerProgress(key: string): SharedValue<number> {
+  let value = progressByKey.get(key);
+  if (!value) progressByKey.set(key, (value = makeMutable(0)));
+  return value;
+}
+
+/**
+ * Reusable Liquid Glass bottom chat bar with native grabber handle + upward flick gesture.
+ * Rendered inside OverlayPortal above AppViewHost so WebViews never cover it.
+ */
+export function PortraitBottomChatBar(props: {
+  readonly companionKey: string;
+  readonly appName: string;
+  readonly height?: number;
+  readonly onOpenDrawer: () => void;
+}) {
+  const gt = useGT();
+  const { height: windowHeight } = useWindowDimensions();
+  const drawerHeight = drawerHeightForViewport(windowHeight);
+  const progress = chatDrawerProgress(props.companionKey);
+
+  const openDrawer = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    props.onOpenDrawer();
+  };
+
+  const flickUpGesture = usePanGesture({
+    activeOffsetY: [-8, 10_000],
+    failOffsetX: [-18, 18],
+    onUpdate: (event) => {
+      progress.set(drawerDragProgress(false, event.translationY, drawerHeight));
+    },
+    onDeactivate: (event) => {
+      const commit = drawerGestureCommits(
+        false,
+        event.translationY,
+        event.velocityY,
+        drawerHeight,
+        event.canceled,
+      );
+      progress.set(withSpring(commit ? 1 : 0, CHAT_DRAWER_SPRING));
+      if (commit) runOnJS(openDrawer)();
+    },
+  });
+
+  const barHeight = props.height ?? 54;
+
+  return (
+    <GestureDetector gesture={flickUpGesture}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt("Open chat about {name}", { name: props.appName })}
+        accessibilityHint={gt("Tap or swipe up to open the chat drawer")}
+        onPress={openDrawer}
+        className="min-w-0 flex-1 active:opacity-85"
+      >
+        <GlassSurface
+          chrome="none"
+          className="border border-composer-border"
+          glassEffectStyle="regular"
+          tintColor="transparent"
+          fallbackClassName="border border-composer-border bg-composer-surface"
+          style={{
+            height: barHeight,
+            borderRadius: barHeight / 2,
+            borderCurve: "continuous",
+            justifyContent: "center",
+            paddingHorizontal: 14,
+          }}
+        >
+          <View
+            pointerEvents="none"
+            className="items-center"
+            style={{ position: "absolute", top: 5, left: 0, right: 0 }}
+          >
+            <View className="h-1 w-9 rounded-full bg-border" />
+          </View>
+          <View className="mt-1 flex-row items-center gap-2.5">
+            <SymbolView
+              name="bubble.left"
+              size={16}
+              tintColorClassName="accent-icon"
+              type="monochrome"
+            />
+            <Text
+              className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
+              numberOfLines={1}
+            >
+              {gt("Ask about {name}…", { name: props.appName })}
+            </Text>
+            <SymbolView
+              name="chevron.up"
+              size={13}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          </View>
+        </GlassSurface>
+      </Pressable>
+    </GestureDetector>
+  );
+}
+
+/**
+ * Portrait (~85% height) native Chat Drawer portaled inside `<OverlayPortal>` ABOVE `<AppViewHost>`.
+ * Used for ALL portrait viewports (`height >= width`), including iPhone, Duo folded, Duo unfolded
+ * portrait, and iPad portrait. Keeps the live app mounted and peeking at the top 15%.
+ */
+export function ChatDrawerOverlay(props: {
+  readonly companionKey: string;
+  readonly companion: Companion;
+  readonly screenTopInset: number;
+  readonly children: ReactNode;
+}) {
+  const { companionKey: key, companion } = props;
+  const gt = useGT();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { themeAppearance } = useAppearancePreferences();
+  const bottomRow = useBottomRowEnabled();
+  const selectTab = useSelectWorkspaceTab();
+  const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
+
+  // Forward navigation and workspace contexts into the OverlayPortal host subtree.
+  const navigation = use(NavigationContext);
+  const route = use(NavigationRouteContext);
+  const workspaceTabs = use(WorkspaceTabsContext);
+  const adaptiveWorkspace = use(AdaptiveWorkspaceContext);
+  const workspacePaneState = use(WorkspacePaneStateContext);
+  const slotOptions = use(WorkspaceSlotOptionsContext);
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const hostContext = use(CompanionHostContext);
+  const splitContext = use(SplitContext);
+
+  const open = companion.mode === "chat";
+  const drawerHeight = drawerHeightForViewport(windowHeight);
+  const topPeekHeight = Math.max(0, windowHeight - drawerHeight);
+  const progress = chatDrawerProgress(key);
+  const firstSync = useRef(true);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the shared Reanimated drawer progress from companion mode
+  useLayoutEffect(() => {
+    const target = open ? 1 : 0;
+    if (firstSync.current) {
+      progress.set(target);
+      firstSync.current = false;
+      return;
+    }
+    progress.set(withSpring(target, CHAT_DRAWER_SPRING));
+  }, [open, progress]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets shared drawer progress cleanly on unmount
+  useLayoutEffect(
+    () => () => {
+      cancelAnimation(progress);
+      progress.set(0);
+    },
+    [progress],
+  );
+
+  const collapseDrawer = () => {
+    Keyboard.dismiss();
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setCompanionMode(key, "app");
+  };
+
+  const openDrawer = () => {
+    setCompanionMode(key, "chat");
+  };
+
+  const flickDownGesture = usePanGesture({
+    enabled: open,
+    activeOffsetY: [-10_000, 8],
+    failOffsetX: [-18, 18],
+    onUpdate: (event) => {
+      progress.set(drawerDragProgress(true, event.translationY, drawerHeight));
+    },
+    onDeactivate: (event) => {
+      const commit = drawerGestureCommits(
+        true,
+        event.translationY,
+        event.velocityY,
+        drawerHeight,
+        event.canceled,
+      );
+      progress.set(withSpring(commit ? 0 : 1, CHAT_DRAWER_SPRING));
+      if (commit) runOnJS(collapseDrawer)();
+    },
+  });
+
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      progress.value,
+      [0, 1],
+      [0, DRAWER_BACKDROP_MAX_OPACITY],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateY: interpolate(progress.value, [0, 1], [drawerHeight, 0], Extrapolation.CLAMP),
+      },
+    ],
+  }));
+
+  const appIcon = findCatalogApp(companion.baseUrl)?.icon;
+  const isDark = themeAppearance === "dark";
+  const drawerInsets = { ...insets, top: DRAWER_HEADER_TOP_INSET };
+
+  let bridgedChildren: ReactNode = (
+    <SafeAreaInsetsContext value={drawerInsets}>{props.children}</SafeAreaInsetsContext>
+  );
+  bridgedChildren = (
+    <CompanionHostContext value={hostContext}>
+      <SplitContext value={splitContext}>{bridgedChildren}</SplitContext>
+    </CompanionHostContext>
+  );
+  if (workspaceTabs) {
+    bridgedChildren = (
+      <WorkspaceTabsContext value={workspaceTabs}>{bridgedChildren}</WorkspaceTabsContext>
+    );
+  }
+  bridgedChildren = (
+    <AdaptiveWorkspaceContext value={adaptiveWorkspace}>
+      <WorkspacePaneStateContext value={workspacePaneState}>
+        {bridgedChildren}
+      </WorkspacePaneStateContext>
+    </AdaptiveWorkspaceContext>
+  );
+  if (slotOptions) {
+    bridgedChildren = (
+      <WorkspaceSlotOptionsContext value={slotOptions}>
+        {bridgedChildren}
+      </WorkspaceSlotOptionsContext>
+    );
+  }
+  if (tabActivity) {
+    bridgedChildren = (
+      <NativeWorkspaceTabActivityContext value={tabActivity}>
+        {bridgedChildren}
+      </NativeWorkspaceTabActivityContext>
+    );
+  }
+  if (route) {
+    bridgedChildren = (
+      <NavigationRouteContext value={route}>{bridgedChildren}</NavigationRouteContext>
+    );
+  }
+  if (navigation) {
+    bridgedChildren = <NavigationContext value={navigation}>{bridgedChildren}</NavigationContext>;
+  }
+
+  return (
+    <OverlayPortal>
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 10,
+          elevation: 16,
+        }}
+      >
+        {/* Subtle dimmed backdrop over the live app's top 15% peek */}
+        <Animated.View
+          pointerEvents={open ? "auto" : "none"}
+          style={[
+            {
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: "#000000",
+            },
+            backdropStyle,
+          ]}
+        >
+          {open ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Return to {name}", { name: companion.name })}
+              accessibilityHint={gt("Closes the chat drawer to show the live app")}
+              onPress={collapseDrawer}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, height: topPeekHeight }}
+            />
+          ) : null}
+        </Animated.View>
+
+        {/* Native 85%-height Chat Drawer sheet above AppViewHost */}
+        <Animated.View
+          testID="chat-drawer-sheet"
+          pointerEvents={open ? "auto" : "none"}
+          accessibilityElementsHidden={!open}
+          importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+          className="border-t border-border bg-screen"
+          style={[
+            {
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: drawerHeight,
+              borderTopLeftRadius: DRAWER_TOP_RADIUS,
+              borderTopRightRadius: DRAWER_TOP_RADIUS,
+              borderCurve: "continuous",
+              overflow: "hidden",
+              shadowColor: "#000000",
+              shadowOpacity: isDark ? 0.42 : 0.16,
+              shadowRadius: 24,
+              shadowOffset: { width: 0, height: -8 },
+              elevation: 24,
+            },
+            sheetStyle,
+          ]}
+        >
+          <GestureDetector gesture={flickDownGesture}>
+            <View
+              collapsable={false}
+              className="items-center border-b border-border-subtle bg-screen pb-2 pt-2.5"
+            >
+              <View className="mb-2 h-1.5 w-10 rounded-full bg-border" />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Collapse chat drawer")}
+                accessibilityHint={gt("Swipe down or tap to return to {name}", {
+                  name: companion.name,
+                })}
+                hitSlop={8}
+                onPress={collapseDrawer}
+                className="flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/90 px-3 py-1 active:opacity-75"
+              >
+                <AppGlyph icon={appIcon} size={12} variant="badge" badgeSize={18} />
+                <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+                  {companion.name}
+                </Text>
+                <SymbolView
+                  name="chevron.down"
+                  size={11}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              </Pressable>
+            </View>
+          </GestureDetector>
+
+          <View className="min-h-0 flex-1">{bridgedChildren}</View>
+        </Animated.View>
+
+        {/* Fallback ever-present bottom bar on iPad Portrait / Android where AgentNativeBottomRow is off */}
+        {!bottomRow && !open ? (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              left: controlInsets.left + 16,
+              right: controlInsets.right + 16,
+              bottom: Math.max(insets.bottom, controlInsets.bottom, 12),
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <PortraitBottomChatBar
+              companionKey={key}
+              appName={companion.name}
+              onOpenDrawer={openDrawer}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Apps")}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                selectTab("apps");
+              }}
+              className="active:opacity-75"
+            >
+              <GlassSurface
+                chrome="none"
+                className="items-center justify-center border border-composer-border"
+                glassEffectStyle="regular"
+                tintColor="transparent"
+                fallbackClassName="border border-composer-border bg-composer-surface"
+                style={{
+                  width: 54,
+                  height: 54,
+                  borderRadius: 27,
+                  borderCurve: "continuous",
+                }}
+              >
+                <SymbolView
+                  name="square.grid.2x2"
+                  size={18}
+                  tintColorClassName="accent-icon"
+                  type="monochrome"
+                />
+              </GlassSurface>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    </OverlayPortal>
+  );
+}

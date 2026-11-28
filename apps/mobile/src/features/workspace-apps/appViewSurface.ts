@@ -7,15 +7,19 @@ export interface AppSurface {
   readonly key: string;
   readonly baseUrl: string;
   readonly name: string;
-  /** False while the chat is showing: the page is slid away and takes no touches. */
+  /** False while the chat covers the app: the page takes no touches. */
   readonly interactive: boolean;
   readonly split?: boolean;
+  /** True while the landscape chat sidebar is collapsed and the app fills the width. */
+  readonly splitCollapsed?: boolean;
+  /** True in portrait drawer mode: the live app stays mounted underneath the flick-up chat drawer. */
+  readonly drawerMode?: boolean;
   /** While split, the chat column's right edge in window points: the chat's controls stay left of it. */
   readonly chatRight?: number;
   readonly latestReply: string | null;
   readonly onBack: () => void;
   readonly onReload: () => void;
-  /** Slides the app away for the chat; only meaningful while it is not split. */
+  /** Opens chat over the app (flick-up drawer in portrait). */
   readonly onChat: () => void;
 }
 
@@ -47,9 +51,13 @@ export const publishAppSurface = (next: AppSurface | null) => {
   surface = next;
   emit();
 };
-/** Withdraws the surface only if it is still this thread's: a newer thread may have taken over. */
-export const withdrawAppSurface = (key: string) => {
-  if (surface?.key === key) publishAppSurface(null);
+/** Withdraws only if this exact surface (or key) is still active, preventing portal-to-split handoff races. */
+export const withdrawAppSurface = (expected: string | AppSurface) => {
+  if (typeof expected === "string") {
+    if (surface?.key === expected) publishAppSurface(null);
+  } else if (surface === expected) {
+    publishAppSurface(null);
+  }
 };
 /** The last known frame stays after the surface leaves, so hidden pages keep their size. */
 export const setSurfaceFrame = (next: SurfaceFrame) => {
@@ -69,8 +77,8 @@ export const setAppSurfaceVisible = (next: boolean) => {
   visible = next;
   emit();
 };
-export const useAppSurface = () =>
-  useSyncExternalStore(subscribe, () => (visible ? surface : null));
+export const getAppSurface = () => (visible ? surface : null);
+export const useAppSurface = () => useSyncExternalStore(subscribe, getAppSurface);
 export const useSurfaceFrame = () => useSyncExternalStore(subscribe, () => frame);
 
 export const setAppBackgroundColor = (baseUrl: string, color: string | null) => {
@@ -87,7 +95,8 @@ export const useAppBackgroundColor = (baseUrl: string | null) =>
 /** Sampled background of the currently showing full-screen app, for Safari-style chrome blending. */
 export const useActiveAppBackgroundColor = () =>
   useSyncExternalStore(subscribe, () => {
-    if (!visible || !surface || !surface.interactive || surface.split) return null;
+    if (!visible || !surface || surface.split) return null;
+    if (!surface.interactive && !surface.drawerMode) return null;
     return backgrounds.get(surface.baseUrl) ?? null;
   });
 

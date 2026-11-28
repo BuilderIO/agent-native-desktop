@@ -1,51 +1,74 @@
-import { createContext, use, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { View, useWindowDimensions, type ViewInstance } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import { runOnJS, useSharedValue } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
-import { companionLayout, COMPANION_CHAT_MIN_WIDTH } from "./companionLayout";
-import { useCompanion } from "./companionStore";
-import { useGT } from "gt-react-native";
+import { ChatDrawerOverlay } from "./ChatDrawerOverlay";
+import {
+  CompanionHostContext,
+  SplitContext,
+  useCompanionHost,
+  useCompanionSplit,
+  type CompanionSplit,
+} from "./companionHostContext";
+import {
+  COMPANION_CHAT_MIN_WIDTH,
+  companionLayout,
+  deriveCompanionPresentationMode,
+} from "./companionLayout";
+import { useCompanion, useLandscapeChatCollapsed } from "./companionStore";
+import { LandscapeSplitLayout } from "./LandscapeSplitLayout";
 
-type CompanionSplit = NonNullable<ReturnType<typeof companionLayout>> & {
-  /** The chat column's left edge in the window. */
-  readonly originX: number;
-};
-const SplitContext = createContext<CompanionSplit | null>(null);
-export const useCompanionSplit = () => use(SplitContext);
+export { useCompanionHost, useCompanionSplit, type CompanionSplit };
 
 export function CompanionWorkspace(props: {
   readonly companionKey: string;
   readonly children: ReactNode;
 }) {
-  const gt = useGT();
   const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const metrics = useNativeLayoutMetrics();
   const companion = useCompanion(props.companionKey);
+  const landscapeCollapsed = useLandscapeChatCollapsed();
   const body = useRef<ViewInstance>(null);
-  const [bounds, setBounds] = useState({ width: 0, x: 0 });
+  const [bounds, setBounds] = useState<{ readonly width: number; readonly x: number } | null>(null);
   const [preferredWidth, setPreferredWidth] = useState(380);
-  const startWidth = useSharedValue(preferredWidth);
-  const layout = companion
-    ? companionLayout({
-        width: bounds.width,
-        height: window.height,
-        preferredWidth,
-        originX: bounds.x,
-        reservedRegions: metrics?.reservedRegions ?? [],
-      })
+
+  const effectiveWidth = bounds && bounds.width > 0 ? bounds.width : window.width;
+  const originX = bounds?.x ?? 0;
+
+  // Presentation mode is strictly orientation-keyed: ANY portrait (`height >= width`),
+  // including Duo unfolded portrait, uses the live app + flick-up 85% Chat Drawer.
+  const presentationMode = companion
+    ? deriveCompanionPresentationMode({ width: effectiveWidth, height: window.height })
     : null;
-  const split = layout ? { ...layout, originX: bounds.x } : null;
-  const resize = (width: number) =>
-    setPreferredWidth(Math.max(COMPANION_CHAT_MIN_WIDTH, Math.min(width, bounds.width - 332)));
-  const gesture = usePanGesture({
-    activeOffsetX: [-2, 2],
-    onActivate: () => {
-      startWidth.set(split?.chatWidth ?? preferredWidth);
-    },
-    onUpdate: (event) => runOnJS(resize)(startWidth.value + event.translationX),
-  });
+
+  const layout =
+    companion && presentationMode === "landscape-split"
+      ? companionLayout({
+          width: effectiveWidth,
+          height: window.height,
+          preferredWidth,
+          originX,
+          reservedRegions: metrics?.reservedRegions ?? [],
+          collapsed: landscapeCollapsed,
+        })
+      : null;
+
+  const split: CompanionSplit | null = layout
+    ? { ...layout, originX, totalWidth: effectiveWidth }
+    : null;
+
+  const portraitDrawerActive = companion !== null && split === null;
+  const hostState = {
+    mode: presentationMode,
+    portraitDrawerActive,
+    screenTopInset: insets.top,
+  };
+
+  const resizeChat = (width: number) =>
+    setPreferredWidth(Math.max(COMPANION_CHAT_MIN_WIDTH, Math.min(width, effectiveWidth - 332)));
+
   return (
     <View style={{ flex: 1 }}>
       <View
@@ -53,41 +76,39 @@ export function CompanionWorkspace(props: {
         className="flex-1"
         onLayout={() =>
           body.current?.measureInWindow((x, _y, width) => {
+            if (width <= 0) return;
             setBounds((previous) =>
-              previous.width === width && previous.x === x ? previous : { width, x },
+              previous !== null && previous.width === width && previous.x === x
+                ? previous
+                : { width, x },
             );
           })
         }
       >
-        <SplitContext value={split}>
-          <View style={{ flex: 1, width: split?.chatWidth }}>{props.children}</View>
-          {split && !split.fixed ? (
-            <GestureDetector gesture={gesture}>
-              <View
-                accessible
-                accessibilityRole="adjustable"
-                accessibilityLabel={gt("Chat width")}
-                accessibilityHint={gt("Drag to resize the chat and app panes")}
-                accessibilityValue={{
-                  min: COMPANION_CHAT_MIN_WIDTH,
-                  max: bounds.width - 332,
-                  now: Math.round(split.chatWidth),
-                }}
-                accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-                onAccessibilityAction={(event) =>
-                  resize(
-                    split.chatWidth + (event.nativeEvent.actionName === "increment" ? 32 : -32),
-                  )
-                }
-                hitSlop={{ left: 16, right: 16 }}
-                className="absolute bottom-0 top-0 z-30 items-center justify-center bg-screen"
-                style={{ left: split.chatWidth, width: split.dividerWidth }}
+        <CompanionHostContext value={hostState}>
+          <SplitContext value={split}>
+            {split && companion ? (
+              <LandscapeSplitLayout
+                companionKey={props.companionKey}
+                companion={companion}
+                split={split}
+                onResizeChat={resizeChat}
               >
-                <View className="h-10 w-1 rounded-full bg-border" />
-              </View>
-            </GestureDetector>
-          ) : null}
-        </SplitContext>
+                {props.children}
+              </LandscapeSplitLayout>
+            ) : portraitDrawerActive ? (
+              <ChatDrawerOverlay
+                companionKey={props.companionKey}
+                companion={companion}
+                screenTopInset={insets.top}
+              >
+                {props.children}
+              </ChatDrawerOverlay>
+            ) : (
+              props.children
+            )}
+          </SplitContext>
+        </CompanionHostContext>
       </View>
     </View>
   );

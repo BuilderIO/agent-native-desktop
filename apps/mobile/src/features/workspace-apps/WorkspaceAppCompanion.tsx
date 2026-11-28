@@ -9,7 +9,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import Animated from "react-native-reanimated";
 
-import { useCompanionSplit } from "./CompanionWorkspace";
+import { useCompanionHost, useCompanionSplit } from "./CompanionWorkspace";
 import { AppGlyph } from "./AppGlyph";
 import { PagerChatOverlay, useAppPageStyle, usePagerSync } from "./appPager";
 import {
@@ -99,9 +99,12 @@ function CompanionPanel(props: {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const split = useCompanionSplit();
+  const host = useCompanionHost();
   const windowHeight = window.height;
   const selectTab = useSelectWorkspaceTab();
   const bodyRef = useRef<ViewInstance>(null);
+  const drawerMode = host.portraitDrawerActive;
+  const topInset = drawerMode || split ? host.screenTopInset : insets.top;
 
   const leave = (action: () => void) => {
     const controls = getAppViewControls(baseUrl);
@@ -156,30 +159,79 @@ function CompanionPanel(props: {
   }, [baseUrl]);
 
   const splitShowing = split !== null;
+  const splitCollapsed = split?.collapsed === true;
   const chatShowing = !split && companion.mode === "chat";
-  const chatRight = split ? split.originX + split.chatWidth : undefined;
+  const chatRight = split ? (split.collapsed ? 0 : split.originX + split.chatWidth) : undefined;
+  const portraitBottomInset = Math.max(insets.bottom, props.bottomReserve);
+  const splitLeft = split ? split.originX + split.appLeft : 0;
+  const splitRightInset = split
+    ? Math.max(0, window.width - (split.originX + split.appLeft + split.appWidth))
+    : 0;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes deterministic window frame in drawer and split modes so AppViewHost never tracks drawer transforms
+  useLayoutEffect(() => {
+    if (drawerMode) {
+      setSurfaceFrame({
+        top: topInset,
+        bottom: portraitBottomInset,
+        left: 0,
+        right: 0,
+      });
+      return;
+    }
+    if (splitShowing) {
+      setSurfaceFrame({
+        top: topInset,
+        bottom: insets.bottom,
+        left: splitLeft,
+        right: splitRightInset,
+      });
+    }
+  }, [
+    drawerMode,
+    splitShowing,
+    topInset,
+    portraitBottomInset,
+    insets.bottom,
+    splitLeft,
+    splitRightInset,
+  ]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app view host which app to put on screen, and takes it away when this panel goes
   useLayoutEffect(() => {
-    publishAppSurface({
+    const published = {
       key,
       baseUrl,
       name: companion.name,
-      interactive: !chatShowing,
+      interactive: splitShowing ? true : !chatShowing,
       split: splitShowing,
+      splitCollapsed,
+      drawerMode,
       chatRight,
       latestReply: props.latestReply,
       onBack: () => actionsRef.current.back(),
       onReload: () => actionsRef.current.reload(),
       onChat: () => actionsRef.current.chat(),
-    });
-    return () => withdrawAppSurface(key);
-  }, [key, baseUrl, companion.name, chatShowing, props.latestReply, splitShowing, chatRight]);
+    };
+    publishAppSurface(published);
+    return () => withdrawAppSurface(published);
+  }, [
+    key,
+    baseUrl,
+    companion.name,
+    chatShowing,
+    props.latestReply,
+    splitShowing,
+    splitCollapsed,
+    drawerMode,
+    chatRight,
+  ]);
   usePagerSync(key, chatShowing);
   const pageStyle = useAppPageStyle(key);
   const sampledBackground = useAppBackgroundColor(baseUrl);
   return (
     <>
-      {chatShowing ? (
+      {chatShowing && !drawerMode ? (
         <PagerChatOverlay companionKey={key}>
           {/* Floats in the top row between the chat's corner controls, like a title pill. */}
           <View
@@ -226,30 +278,30 @@ function CompanionPanel(props: {
           </View>
         </PagerChatOverlay>
       ) : null}
-      <View
-        pointerEvents={chatShowing ? "none" : "auto"}
-        className="absolute z-10"
-        style={{
-          // The app's own top bar sits right under the safe area; the shell draws no header.
-          top: insets.top,
-          // Beside the chat the app runs the full height; alone, it stops above the chat bar.
-          bottom: split ? insets.bottom : Math.max(insets.bottom, props.bottomReserve),
-          left: split?.appLeft ?? 0,
-          right: split ? undefined : 0,
-          width: split?.appWidth,
-        }}
-      >
+      {!drawerMode && !splitShowing ? (
         <View
-          ref={bodyRef}
-          pointerEvents="none"
-          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
-          onLayout={() => measureBody(bodyRef, windowHeight, window.width)}
-        />
-        <Animated.View
-          className="flex-1 bg-sheet-solid"
-          style={[pageStyle, sampledBackground ? { backgroundColor: sampledBackground } : null]}
-        />
-      </View>
+          pointerEvents={chatShowing ? "none" : "auto"}
+          className="absolute z-10"
+          style={{
+            // The app's own top bar sits right under the safe area; the shell draws no header.
+            top: insets.top,
+            bottom: portraitBottomInset,
+            left: 0,
+            right: 0,
+          }}
+        >
+          <View
+            ref={bodyRef}
+            pointerEvents="none"
+            style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
+            onLayout={() => measureBody(bodyRef, windowHeight, window.width)}
+          />
+          <Animated.View
+            className="flex-1 bg-sheet-solid"
+            style={[pageStyle, sampledBackground ? { backgroundColor: sampledBackground } : null]}
+          />
+        </View>
+      ) : null}
     </>
   );
 }

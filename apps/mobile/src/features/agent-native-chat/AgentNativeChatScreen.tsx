@@ -358,9 +358,9 @@ export function AgentNativeChatScreen() {
             activeWorkStartedAt={null}
             isCompacting={false}
             creationState={null}
-            activePendingApproval={null}
-            activePendingApprovals={[]}
-            respondingApprovalId={null}
+            activePendingApproval={chat.activePendingApproval}
+            activePendingApprovals={chat.pendingApprovals}
+            respondingApprovalId={chat.respondingApprovalId}
             activePendingUserInput={null}
             activePendingUserInputDrafts={{}}
             activePendingUserInputAnswers={null}
@@ -395,16 +395,25 @@ export function AgentNativeChatScreen() {
             onResumeQueue={null}
             offersSideChat={false}
             onSendCommand={async () => null}
-            onSendMessage={async () => {
+            onSendMessage={async (_followUp, beforeDispatch) => {
               const text = getComposerDraftSnapshot(DRAFT_KEY).text.trim();
               if (text.length === 0) return null;
+              if (beforeDispatch !== undefined) {
+                const response = await beforeDispatch(text, false);
+                if (!response) return null;
+                if (getComposerDraftSnapshot(DRAFT_KEY).text.trim() !== text) return null;
+                if (response === "responded") {
+                  clearComposerDraftContent(DRAFT_KEY);
+                  return null;
+                }
+              }
               clearComposerDraftContent(DRAFT_KEY);
               void chat.send(text);
               return MessageId.make(`local-${Date.now()}`);
             }}
             onReconnectEnvironment={noop}
             canSwitchThreadProvider={false}
-            onRespondToApproval={async () => undefined}
+            onRespondToApproval={chat.respondToApproval}
             onSelectUserInputOption={noop}
             onChangeUserInputCustomAnswer={noop}
             onSubmitUserInput={noopAsync}

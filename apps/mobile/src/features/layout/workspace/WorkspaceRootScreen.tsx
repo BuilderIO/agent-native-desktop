@@ -26,8 +26,14 @@ import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
-import { useChatBackend } from "../../agent-native-chat/chatBackend";
+import {
+  AGENT_NATIVE_ENVIRONMENT_ID,
+  useActiveAgentNativeThread,
+  useChatBackend,
+} from "../../agent-native-chat/chatBackend";
 import { ChatsTab } from "../../agent-native-chat/ChatsTab";
+import { CompanionWorkspace } from "../../workspace-apps/CompanionWorkspace";
+import { companionKey } from "../../workspace-apps/companionStore";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
@@ -119,6 +125,7 @@ function WorkspaceRootContent() {
   const appBackgroundColor = useActiveAppBackgroundColor();
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
+  const activeAgentNativeThread = useActiveAgentNativeThread();
   const hostedChat =
     useChatBackend() === "agent-native" &&
     !workspace.settingsOpen &&
@@ -221,7 +228,15 @@ function WorkspaceRootContent() {
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
           ) : state.selectedTab === "threads" ? (
-            <ChatsTab />
+            hostedChat ? (
+              <CompanionWorkspace
+                companionKey={companionKey(AGENT_NATIVE_ENVIRONMENT_ID, activeAgentNativeThread)}
+              >
+                <ChatsTab />
+              </CompanionWorkspace>
+            ) : (
+              <ChatsTab />
+            )
           ) : state.selectedTab === "pullRequests" ? (
             <PullRequestsScreen />
           ) : state.selectedTab === "issues" ? (
