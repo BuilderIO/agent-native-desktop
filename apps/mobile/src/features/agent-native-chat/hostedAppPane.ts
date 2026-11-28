@@ -3,7 +3,7 @@ import type { AgentThreadState } from "@agent-native/agentkit";
 import { companionKey, getCompanion } from "../workspace-apps/companionStore";
 import { getAppViewControls } from "../workspace-apps/appViewSurface";
 import { WORKSPACE_APP_SCREEN_LIMIT } from "../workspace-apps/guestScript";
-import { phoneApps } from "../workspace-apps/mobileApps";
+import { getPhoneApps } from "../workspace-apps/mobileApps";
 import { createThreadPaneHost } from "../workspace-apps/paneRegistry";
 
 export function hostedAppTarget(result: unknown) {
@@ -12,11 +12,12 @@ export function hostedAppTarget(result: unknown) {
     if (!value || typeof value !== "object" || !("url" in value) || typeof value.url !== "string")
       return null;
     const url = new URL(value.url);
-    const app = phoneApps.find((candidate) => {
+    const app = getPhoneApps().find((candidate) => {
       const base = new URL(candidate.baseUrl);
+      const basePath = base.pathname.replace(/\/+$/, "");
       return (
         url.origin === base.origin &&
-        (url.pathname === base.pathname || url.pathname.startsWith(`${base.pathname}/`))
+        (url.pathname === basePath || url.pathname.startsWith(`${basePath}/`))
       );
     });
     return app ? { ...app, url: url.href, wholeApp: false } : null;

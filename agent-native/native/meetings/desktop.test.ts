@@ -5816,8 +5816,10 @@ NodeTest.test(
 );
 
 NodeTest.test("a finish-only deletion clears the journal and exits recovery", async (t) => {
-  for (const mode of ["first finish", "retry finishing", "inactivity stop"] as const) {
-    await t.test(mode, async (subtest) => {
+  const modes = ["first finish", "retry finishing", "inactivity stop"] as const;
+  const cases = [404, 409].flatMap((status) => modes.map((mode) => ({ mode, status })));
+  for (const { mode, status } of cases) {
+    await t.test(`${mode} (${status})`, async (subtest) => {
       const f = await captureFixture(subtest);
       const retry = mode === "retry finishing";
       if (mode === "inactivity stop") f.setInactivityTimeouts({ autoStopMs: 60_000 });
@@ -5846,7 +5848,7 @@ NodeTest.test("a finish-only deletion clears the journal and exits recovery", as
           finishes++;
           NodeAssert.equal(uploads, 2);
           if (retry && finishes === 1) return new Response(null, { status: 503 });
-          return Response.json({ errorCode: "document_deleted" }, { status: 404 });
+          return Response.json({ errorCode: "document_deleted" }, { status });
         }
         return undefined;
       });

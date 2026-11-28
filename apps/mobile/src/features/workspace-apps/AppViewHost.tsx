@@ -22,6 +22,7 @@ import {
 } from "./appViewSurface";
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
 import { logLaunch, logPageTimings } from "./launchTimings";
+import { connectedWorkspacesStore, DISPATCH_CATALOG_PATH } from "./connectedWorkspacesStore";
 import { findCatalogApp } from "./mobileApps";
 import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
 import { useNativeBridge } from "../native-bridge/useNativeBridge";
@@ -48,7 +49,41 @@ const GIVE_UP_MS = 20_000;
 const PAGE_HEIGHT_FRACTION = 0.85;
 const THEME_SETTLE_MS = 450;
 const THEME_HYDRATE_MS = 1200;
+const CATALOG_REFRESH_MS = 5 * 60_000;
 const SAFE_CSS_COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.,\s/]+\))$/i;
+const SIGN_IN_PATH_PATTERN = /\/(sign-in|signin|login)(\/|\?|$)/i;
+const lastCatalogSyncByOrigin = new Map<string, number>();
+
+const READ_DISPATCH_CATALOG_SCRIPT = `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null), () => null)`;
+
+function refreshWorkspaceCatalogFromWebView(
+  origin: string,
+  pageUrl: string,
+  evaluate: (expression: string) => Promise<unknown>,
+) {
+  if (SIGN_IN_PATH_PATTERN.test(pageUrl)) return;
+  const connected = connectedWorkspacesStore
+    .getConnectedWorkspaces()
+    .find((ws) => ws.origin === origin);
+  const onlyDispatch =
+    connected !== undefined &&
+    connected.apps.length <= 1 &&
+    connected.apps.every((app) => app.appId === "dispatch");
+  const lastSync = lastCatalogSyncByOrigin.get(origin) ?? 0;
+  if (!onlyDispatch && Date.now() - lastSync < CATALOG_REFRESH_MS) return;
+  lastCatalogSyncByOrigin.set(origin, Date.now());
+  void evaluate(READ_DISPATCH_CATALOG_SCRIPT)
+    .then((payload) => {
+      if (payload) {
+        connectedWorkspacesStore.applyWorkspaceCatalog(origin, payload);
+      } else if (onlyDispatch) {
+        lastCatalogSyncByOrigin.delete(origin);
+      }
+    })
+    .catch(() => {
+      if (onlyDispatch) lastCatalogSyncByOrigin.delete(origin);
+    });
+}
 
 function sampleAppBackground(
   baseUrl: string,
@@ -307,7 +342,8 @@ function HostedPage(props: {
           left: props.layer.left ?? 0,
           right: props.layer.right ?? 0,
           opacity: shown ? 1 : 0,
-          zIndex: shown ? 10 : 0,
+          zIndex: shown ? 10 : -1,
+          elevation: shown ? 10 : 0,
           ...(sampledBackground ? { backgroundColor: sampledBackground } : {}),
         },
         style,
@@ -335,6 +371,7 @@ function HostedPage(props: {
             pool.loaded(baseUrl, loadId);
             snap.pageLoaded(event.nativeEvent.url);
             sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+            refreshWorkspaceCatalogFromWebView(origin, event.nativeEvent.url, evaluator.evaluate);
             setTimeout(
               () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
               THEME_SETTLE_MS,

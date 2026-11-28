@@ -1153,9 +1153,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       positionSurface(kind, w, bounds.width, bounds.height, bounds);
     }
   }
-  // The original grows its notification window while the dropdown is open and restores the card height
-  // when it closes (main index.js 157675-157690). Only the height changes: the card keeps its top edge and
-  // the menu is drawn over the extra room, so nothing inside the card moves.
+  // Resizing must preserve the card's top edge.
   async function setNoticeMenu(open: boolean) {
     if (noticeMenuOpen === open) return;
     if (compactOffer) {

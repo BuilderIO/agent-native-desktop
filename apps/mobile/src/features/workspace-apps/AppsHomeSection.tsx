@@ -9,7 +9,7 @@ import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend } from "../agent-native-chat/chatBackend";
 import { AppGlyph } from "./AppGlyph";
-import { allApps, type CatalogApp } from "./mobileApps";
+import { useReadyApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
 
 export function AppTile(props: {
@@ -91,7 +91,7 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
   const [showAll, setShowAll] = useState(false);
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
-  const readyApps = allApps.filter((app) => app.ready);
+  const readyApps = useReadyApps();
 
   return (
     <View className="gap-3 px-4 pb-3 pt-1">
