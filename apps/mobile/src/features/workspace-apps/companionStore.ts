@@ -119,3 +119,33 @@ export function takePendingApp(now = Date.now()) {
   emitPending();
   return taken;
 }
+
+let landscapeChatCollapsed = false;
+const landscapeCollapseListeners = new Set<() => void>();
+const emitLandscapeCollapse = () => {
+  for (const listener of landscapeCollapseListeners) listener();
+};
+
+export const isLandscapeChatCollapsed = () => landscapeChatCollapsed;
+
+export function setLandscapeChatCollapsed(collapsed: boolean) {
+  if (landscapeChatCollapsed === collapsed) return;
+  landscapeChatCollapsed = collapsed;
+  emitLandscapeCollapse();
+}
+
+export function toggleLandscapeChatCollapsed() {
+  setLandscapeChatCollapsed(!landscapeChatCollapsed);
+}
+
+export function useLandscapeChatCollapsed(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      landscapeCollapseListeners.add(listener);
+      return () => {
+        landscapeCollapseListeners.delete(listener);
+      };
+    },
+    () => landscapeChatCollapsed,
+  );
+}

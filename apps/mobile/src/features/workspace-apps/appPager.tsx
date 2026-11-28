@@ -13,7 +13,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { pagerOffset, swipeActivation, swipeCommits, swipeProgress } from "./appNavigation";
-import { useCompanionSplit } from "./CompanionWorkspace";
+import { useCompanionHost, useCompanionSplit } from "./CompanionWorkspace";
 import { setCompanionMode, showCompanion, useCompanion } from "./companionStore";
 import { openAppsStore, useOpenAppIds } from "./pinnedAppsStore";
 import { findCatalogApp } from "./mobileApps";
@@ -63,10 +63,12 @@ export function usePagerSync(key: string, chatShowing: boolean) {
 /** The app page slides right as the chat comes in from the left. */
 export function useAppPageStyle(key: string) {
   const split = useCompanionSplit();
+  const host = useCompanionHost();
+  const stationary = split !== null || host.portraitDrawerActive;
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: split ? 0 : pagerOffset("app", progress.value, width) }],
+    transform: [{ translateX: stationary ? 0 : pagerOffset("app", progress.value, width) }],
   }));
 }
 
@@ -83,10 +85,12 @@ export function useHostedLayerStyle(key: string | null, split = false) {
 
 function useChatPageStyle(key: string) {
   const split = useCompanionSplit();
+  const host = useCompanionHost();
+  const stationary = split !== null || host.portraitDrawerActive;
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: split ? 0 : pagerOffset("chat", progress.value, width) }],
+    transform: [{ translateX: stationary ? 0 : pagerOffset("chat", progress.value, width) }],
   }));
 }
 
@@ -101,9 +105,10 @@ export function PagerChatPage(props: {
   const { width } = useWindowDimensions();
   const hasApp = useCompanion(key) !== null;
   const split = useCompanionSplit();
+  const host = useCompanionHost();
   const style = useChatPageStyle(key);
   const gesture = usePanGesture({
-    enabled: hasApp && !split,
+    enabled: hasApp && !split && !host.portraitDrawerActive,
     activeOffsetX: swipeActivation("chat", 16),
     failOffsetY: [-12, 12],
     onUpdate: (event) => {

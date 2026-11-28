@@ -20,7 +20,7 @@ import { Menu } from "../../components/ui/Menu";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { ComposerEditor } from "../../native/T3ComposerEditor";
 import {
   clearComposerDraftContent,
@@ -41,9 +41,11 @@ import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { useAppSurface } from "../workspace-apps/appViewSurface";
+import { chatDrawerProgress, PortraitBottomChatBar } from "../workspace-apps/ChatDrawerOverlay";
 import {
   closeCompanion,
   companionKey,
+  setCompanionMode,
   showCompanion,
   useCompanion,
 } from "../workspace-apps/companionStore";
@@ -65,16 +67,54 @@ import {
 
 const CONTROL_SIZE = 44;
 const COMPACT_ROW_HEIGHT = 48;
+const PORTRAIT_DRAWER_BAR_HEIGHT = 54;
 const BORDER_TOTAL = 2;
 const MAX_LINES = 5;
 const EXPAND_MS = 220;
 
-/**
- * Unified Liquid Glass bottom dock:
- * - On Chat/Home: New Chat button + unified composer with native `+` menu and voice dictation.
- * - On an open App: Safari-style App Scrubber pill (`‹ Mail ›`) beside contextual `Ask about Mail…`.
- * - On wide/Duo: prompt bar beside `WideAppsDock`.
- */
+function AppsGridButton(props: {
+  readonly expanded: boolean;
+  readonly size: number;
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.expanded ? gt("Hide all apps") : gt("Show all apps")}
+      accessibilityState={{ expanded: props.expanded, selected: props.expanded }}
+      hitSlop={4}
+      onPress={() => {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        props.onPress();
+      }}
+      className="active:opacity-75"
+    >
+      <GlassSurface
+        chrome="none"
+        className="items-center justify-center border border-composer-border"
+        glassEffectStyle="regular"
+        tintColor="transparent"
+        fallbackClassName="border border-composer-border bg-composer-surface"
+        style={{
+          width: props.size,
+          height: props.size,
+          borderRadius: props.size / 2,
+          borderCurve: "continuous",
+        }}
+      >
+        <SymbolView
+          name="square.grid.2x2"
+          size={18}
+          tintColorClassName={props.expanded ? "accent-primary" : "accent-icon"}
+          type="monochrome"
+        />
+      </GlassSurface>
+    </Pressable>
+  );
+}
+
+/** Unified Liquid Glass bottom dock: flick-up chat bar on portrait apps, composer in drawer and landscape split. */
 export function AgentNativeBottomRow() {
   const gt = useGT();
   const chat = useAgentNativeChat();
@@ -93,21 +133,33 @@ export function AgentNativeBottomRow() {
   if (!focused && !keyboardVisible && liftsWithKeyboard) setLiftsWithKeyboard(false);
   const [contentHeight, setContentHeight] = useState(0);
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
-  const [wideAppsExpanded, setWideAppsExpanded] = useState(false);
+  const [appsPopoverOpen, setAppsPopoverOpen] = useState(false);
   const [connectWorkspaceOpen, setConnectWorkspaceOpen] = useState(false);
   const bottomRowHeight = useBottomRowHeight();
 
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const deviceType = useDeviceType();
   const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
-  const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
 
   const surface = useAppSurface();
   const onChatTab = !workspace.settingsOpen && workspace.state.selectedTab === "threads";
+  const isLandscapeSplit = onChatTab && surface?.split === true;
+  const isLandscapeCollapsed = isLandscapeSplit && surface?.splitCollapsed === true;
+  const portraitDrawerActive = onChatTab && surface?.drawerMode === true;
+  const portraitDrawerOpen = portraitDrawerActive && !surface.interactive;
   const splitRight =
-    onChatTab && surface?.split && surface.chatRight !== undefined ? surface.chatRight : null;
-  const appSurface = onChatTab && surface && !surface.split && surface.interactive ? surface : null;
-  const rowHeight = appSurface ? COMPACT_ROW_HEIGHT : BOTTOM_ROW_HEIGHT;
+    isLandscapeSplit && !isLandscapeCollapsed && surface.chatRight !== undefined
+      ? surface.chatRight
+      : null;
+  const legacyAppSurface =
+    onChatTab && surface && !surface.split && !surface.drawerMode && surface.interactive
+      ? surface
+      : null;
+  const isWideNoSplit = !isLandscapeSplit && windowWidth >= 600;
+  const rowHeight = legacyAppSurface
+    ? COMPACT_ROW_HEIGHT
+    : portraitDrawerActive && !portraitDrawerOpen
+      ? PORTRAIT_DRAWER_BAR_HEIGHT
+      : BOTTOM_ROW_HEIGHT;
   const newChatWidth = rowHeight + BOTTOM_ROW_ITEM_GAP;
 
   const threadId = useActiveAgentNativeThread();
@@ -116,14 +168,15 @@ export function AgentNativeBottomRow() {
   const openIds = useOpenAppIds();
   const activeAppId =
     companion && (companion.mode === "app" || splitRight !== null) ? companion.app : null;
-  const activeCatalogApp = appSurface ? findCatalogApp(appSurface.baseUrl) : undefined;
+  const activeCatalogApp = legacyAppSurface ? findCatalogApp(legacyAppSurface.baseUrl) : undefined;
 
   const signedIn = chat.auth === "signed-in";
   const hasText = text.trim().length > 0;
+  const activeAppName = surface?.name ?? companion?.name ?? null;
 
   const voiceInput = useVoiceInputController({
     ownerKey: signedIn ? AGENT_NATIVE_DRAFT_KEY : null,
-    label: appSurface ? gt("Ask about {name}", { name: appSurface.name }) : gt("Ask anything"),
+    label: activeAppName ? gt("Ask about {name}", { name: activeAppName }) : gt("Ask anything"),
     readDraftMessage: () => getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text,
     selection,
     disabled: !signedIn || chat.running,
@@ -139,13 +192,19 @@ export function AgentNativeBottomRow() {
       reduceMotion: ReduceMotion.System,
     }),
   );
+  const drawerProgress = chatDrawerProgress(cKey);
   const barStyle = useAnimatedStyle(() => ({
     marginLeft:
-      isWide || appSurface !== null ? 0 : interpolate(expand.value, [0, 1], [newChatWidth, 0]),
+      isWideNoSplit || isLandscapeSplit || legacyAppSurface !== null || portraitDrawerActive
+        ? 0
+        : interpolate(expand.value, [0, 1], [newChatWidth, 0]),
   }));
   const newChatStyle = useAnimatedStyle(() => ({
     opacity: 1 - expand.value,
     transform: [{ translateX: -24 * expand.value }],
+  }));
+  const closedDrawerBarStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, 1 - drawerProgress.value * 4)),
   }));
 
   const controlSize = Math.min(CONTROL_SIZE, rowHeight - BORDER_TOTAL);
@@ -185,6 +244,11 @@ export function AgentNativeBottomRow() {
     if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") showChats();
   };
 
+  const openPortraitDrawer = () => {
+    setAppsPopoverOpen(false);
+    setCompanionMode(cKey, "chat");
+  };
+
   const send = () => {
     const draft = getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text.trim();
     if (draft.length === 0 || !signedIn || voiceInput.blocksSubmission) return;
@@ -196,8 +260,8 @@ export function AgentNativeBottomRow() {
 
   const placeholder = !signedIn
     ? gt("Sign in to chat")
-    : appSurface
-      ? gt("Ask about {name}…", { name: appSurface.name })
+    : activeAppName && (legacyAppSurface || portraitDrawerActive)
+      ? gt("Ask about {name}…", { name: activeAppName })
       : gt("Ask anything");
 
   const composerMenu = (
@@ -245,10 +309,10 @@ export function AgentNativeBottomRow() {
       }}
     >
       <View className="flex-row items-end">
-        {appSurface === null ? composerMenu : null}
+        {legacyAppSurface === null ? composerMenu : null}
         <View
           className="min-w-0 flex-1"
-          style={{ height: editorHeight, marginLeft: appSurface === null ? 0 : 12 }}
+          style={{ height: editorHeight, marginLeft: legacyAppSurface === null ? 0 : 12 }}
         >
           <ComposerEditor
             multiline
@@ -320,13 +384,156 @@ export function AgentNativeBottomRow() {
 
   const availableWidth =
     windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
-  const showWidePopover = isWide && wideAppsExpanded && !focused && !connectWorkspaceOpen;
+  const showAppsPopover = appsPopoverOpen && !focused && !connectWorkspaceOpen;
 
-  if (workspace.settingsOpen) return null;
+  if (workspace.settingsOpen || isLandscapeCollapsed) return null;
+
+  const appsControl = isWideNoSplit ? (
+    <WideAppsDock
+      expanded={appsPopoverOpen}
+      activeAppId={activeAppId}
+      height={rowHeight}
+      onToggleExpand={() => setAppsPopoverOpen((value) => !value)}
+      onSelectApp={(app) => {
+        selectApp(app);
+        setAppsPopoverOpen(false);
+      }}
+    />
+  ) : (
+    <AppsGridButton
+      expanded={appsPopoverOpen}
+      size={rowHeight}
+      onPress={() => setAppsPopoverOpen((value) => !value)}
+    />
+  );
+
+  const dockContent = (
+    <KeyboardStickyView
+      enabled={liftsWithKeyboard}
+      offset={{ closed: 0, opened: keyboardOffset }}
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        left: controlInsets.left,
+        right:
+          splitRight === null
+            ? controlInsets.right
+            : Math.max(controlInsets.right, windowWidth - splitRight),
+        bottom: controlInsets.bottom,
+      }}
+    >
+      <View
+        pointerEvents="box-none"
+        style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
+      >
+        <View
+          pointerEvents="box-none"
+          onLayout={(event: LayoutChangeEvent) =>
+            setBottomRowHeight(event.nativeEvent.layout.height + gap)
+          }
+        >
+          {portraitDrawerActive && !portraitDrawerOpen && surface ? (
+            <Animated.View
+              pointerEvents="box-none"
+              className="flex-row items-center gap-2"
+              style={closedDrawerBarStyle}
+            >
+              <PortraitBottomChatBar
+                companionKey={cKey}
+                appName={surface.name}
+                height={PORTRAIT_DRAWER_BAR_HEIGHT}
+                onOpenDrawer={openPortraitDrawer}
+              />
+              {appsControl}
+            </Animated.View>
+          ) : portraitDrawerActive && portraitDrawerOpen ? (
+            <View pointerEvents="box-none" className="flex-row items-end gap-2">
+              <View className="min-w-0 flex-1">{promptBar}</View>
+              {!focused ? appsControl : null}
+            </View>
+          ) : isLandscapeSplit ? (
+            <View pointerEvents="box-none" className="flex-row items-end gap-2">
+              <View className="min-w-0 flex-1">{promptBar}</View>
+              {!focused ? (
+                <AppsGridButton
+                  expanded={appsPopoverOpen}
+                  size={rowHeight}
+                  onPress={() => setAppsPopoverOpen((value) => !value)}
+                />
+              ) : null}
+            </View>
+          ) : isWideNoSplit ? (
+            <View pointerEvents="box-none" className="flex-row items-end gap-2">
+              <View className="min-w-0 flex-1">{promptBar}</View>
+              {!focused ? appsControl : null}
+            </View>
+          ) : legacyAppSurface !== null ? (
+            <View pointerEvents="box-none" className="flex-row items-end gap-2">
+              {!focused ? (
+                <AppScrubberPill
+                  appName={legacyAppSurface.name}
+                  icon={activeCatalogApp?.icon}
+                  height={rowHeight}
+                  canCycle={openIds.length > 1}
+                  onCycle={cycleOpenApp}
+                  onOpenSwitcher={() => selectTab("apps")}
+                />
+              ) : null}
+              <View className="min-w-0 flex-1">{promptBar}</View>
+            </View>
+          ) : (
+            <View pointerEvents="box-none">
+              <Animated.View
+                pointerEvents={focused ? "none" : "box-none"}
+                style={[
+                  {
+                    position: "absolute",
+                    bottom: 0,
+                    left: 0,
+                    zIndex: 1,
+                  },
+                  newChatStyle,
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("New chat")}
+                  hitSlop={4}
+                  onPress={startNewChat}
+                >
+                  <GlassSurface
+                    chrome="none"
+                    className="items-center justify-center border border-composer-border"
+                    glassEffectStyle="regular"
+                    tintColor="transparent"
+                    fallbackClassName="border border-composer-border bg-composer-surface"
+                    style={{
+                      width: rowHeight,
+                      height: rowHeight,
+                      borderRadius: rowHeight / 2,
+                      borderCurve: "continuous",
+                    }}
+                  >
+                    <SymbolView
+                      name="square.and.pencil"
+                      size={19}
+                      tintColorClassName="accent-icon"
+                      type="monochrome"
+                    />
+                  </GlassSurface>
+                </Pressable>
+              </Animated.View>
+              <Animated.View style={barStyle}>{promptBar}</Animated.View>
+            </View>
+          )}
+        </View>
+      </View>
+    </KeyboardStickyView>
+  );
 
   return (
     <>
-      {showWidePopover ? (
+      {showAppsPopover ? (
         <OverlayPortal>
           <View
             pointerEvents="box-none"
@@ -337,20 +544,22 @@ export function AgentNativeBottomRow() {
               right: 0,
               bottom: 0,
               zIndex: 100,
-              elevation: 24,
+              elevation: 26,
             }}
           >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("Dismiss apps")}
-              onPress={() => setWideAppsExpanded(false)}
+              onPress={() => setAppsPopoverOpen(false)}
               style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
             />
             <View
               pointerEvents="box-none"
               style={{
                 position: "absolute",
-                right: controlInsets.right + BOTTOM_ROW_SIDE_GAP,
+                ...(splitRight !== null
+                  ? { left: controlInsets.left + BOTTOM_ROW_SIDE_GAP }
+                  : { right: controlInsets.right + BOTTOM_ROW_SIDE_GAP }),
                 bottom: controlInsets.bottom + bottomRowHeight + 4,
               }}
             >
@@ -360,13 +569,13 @@ export function AgentNativeBottomRow() {
                 maxHeight={Math.min(440, Math.round(windowHeight * 0.56))}
                 onSelectApp={(app) => {
                   selectApp(app);
-                  setWideAppsExpanded(false);
+                  setAppsPopoverOpen(false);
                 }}
                 onConnectWorkspace={() => {
-                  setWideAppsExpanded(false);
+                  setAppsPopoverOpen(false);
                   setConnectWorkspaceOpen(true);
                 }}
-                onClose={() => setWideAppsExpanded(false)}
+                onClose={() => setAppsPopoverOpen(false)}
               />
             </View>
           </View>
@@ -387,108 +596,26 @@ export function AgentNativeBottomRow() {
           onClose={() => setConnectWorkspaceOpen(false)}
         />
       ) : null}
-      <KeyboardStickyView
-        enabled={liftsWithKeyboard}
-        offset={{ closed: 0, opened: keyboardOffset }}
-        pointerEvents="box-none"
-        style={{
-          position: "absolute",
-          left: controlInsets.left,
-          right:
-            splitRight === null
-              ? controlInsets.right
-              : Math.max(controlInsets.right, windowWidth - splitRight),
-          bottom: controlInsets.bottom,
-        }}
-      >
-        <View
-          pointerEvents="box-none"
-          style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
-        >
+      {portraitDrawerActive ? (
+        <OverlayPortal>
           <View
             pointerEvents="box-none"
-            onLayout={(event: LayoutChangeEvent) =>
-              setBottomRowHeight(event.nativeEvent.layout.height + gap)
-            }
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 20,
+              elevation: 22,
+            }}
           >
-            {isWide ? (
-              <View pointerEvents="box-none" className="flex-row items-end gap-2">
-                <View className="min-w-0 flex-1">{promptBar}</View>
-                {!focused ? (
-                  <WideAppsDock
-                    expanded={wideAppsExpanded}
-                    activeAppId={activeAppId}
-                    height={rowHeight}
-                    onToggleExpand={() => setWideAppsExpanded((value) => !value)}
-                    onSelectApp={(app) => {
-                      selectApp(app);
-                      setWideAppsExpanded(false);
-                    }}
-                  />
-                ) : null}
-              </View>
-            ) : appSurface !== null ? (
-              <View pointerEvents="box-none" className="flex-row items-end gap-2">
-                {!focused ? (
-                  <AppScrubberPill
-                    appName={appSurface.name}
-                    icon={activeCatalogApp?.icon}
-                    height={rowHeight}
-                    canCycle={openIds.length > 1}
-                    onCycle={cycleOpenApp}
-                    onOpenSwitcher={() => selectTab("apps")}
-                  />
-                ) : null}
-                <View className="min-w-0 flex-1">{promptBar}</View>
-              </View>
-            ) : (
-              <View pointerEvents="box-none">
-                <Animated.View
-                  pointerEvents={focused ? "none" : "box-none"}
-                  style={[
-                    {
-                      position: "absolute",
-                      bottom: 0,
-                      left: 0,
-                      zIndex: 1,
-                    },
-                    newChatStyle,
-                  ]}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt("New chat")}
-                    hitSlop={4}
-                    onPress={startNewChat}
-                  >
-                    <GlassSurface
-                      chrome="none"
-                      className="items-center justify-center border border-composer-border"
-                      glassEffectStyle="regular"
-                      tintColor="transparent"
-                      fallbackClassName="border border-composer-border bg-composer-surface"
-                      style={{
-                        width: rowHeight,
-                        height: rowHeight,
-                        borderRadius: rowHeight / 2,
-                        borderCurve: "continuous",
-                      }}
-                    >
-                      <SymbolView
-                        name="square.and.pencil"
-                        size={19}
-                        tintColorClassName="accent-icon"
-                        type="monochrome"
-                      />
-                    </GlassSurface>
-                  </Pressable>
-                </Animated.View>
-                <Animated.View style={barStyle}>{promptBar}</Animated.View>
-              </View>
-            )}
+            {dockContent}
           </View>
-        </View>
-      </KeyboardStickyView>
+        </OverlayPortal>
+      ) : (
+        dockContent
+      )}
     </>
   );
 }

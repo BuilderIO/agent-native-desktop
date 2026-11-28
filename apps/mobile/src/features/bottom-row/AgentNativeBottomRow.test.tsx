@@ -2,6 +2,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+let mockWindow = { width: 820, height: 1180 };
+
 vi.mock("expo-haptics", () => ({
   selectionAsync: vi.fn(async () => {}),
   impactAsync: vi.fn(async () => {}),
@@ -10,7 +12,8 @@ vi.mock("expo-haptics", () => ({
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
-  useWindowDimensions: () => ({ width: 820, height: 1180 }),
+  Keyboard: { dismiss: vi.fn() },
+  useWindowDimensions: () => mockWindow,
   View: (props: { readonly children?: ReactNode; readonly style?: unknown }) => (
     <div data-view="true">{props.children}</div>
   ),
@@ -36,6 +39,7 @@ vi.mock("react-native-reanimated", () => ({
     View: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
   },
   Easing: { out: () => () => 0, cubic: () => 0 },
+  Extrapolation: { CLAMP: "clamp" },
   FadeInDown: {
     duration: () => ({
       springify: () => ({
@@ -49,7 +53,14 @@ vi.mock("react-native-reanimated", () => ({
   },
   FadeOutDown: { duration: () => ({ reduceMotion: () => ({}) }) },
   ReduceMotion: { System: "system" },
+  cancelAnimation: () => {},
   interpolate: () => 0,
+  makeMutable: (initial: number) => ({
+    value: initial,
+    set(next: number) {
+      this.value = next;
+    },
+  }),
   runOnJS: (fn: unknown) => fn,
   useAnimatedStyle: () => ({}),
   useDerivedValue: () => ({ value: 0 }),
@@ -63,8 +74,17 @@ vi.mock("react-native-gesture-handler", () => ({
 }));
 
 vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaInsetsContext: { Provider: (props: { readonly children?: ReactNode }) => props.children },
   useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
 }));
+
+vi.mock("@react-navigation/native", async () => {
+  const React = await import("react");
+  return {
+    NavigationContext: React.createContext(undefined),
+    NavigationRouteContext: React.createContext(undefined),
+  };
+});
 
 vi.mock("../../components/ComposerToolbar", () => ({
   ComposerActionButton: () => null,
@@ -103,6 +123,14 @@ vi.mock("../../native/T3ComposerEditor", () => ({
   ComposerEditor: () => null,
 }));
 
+vi.mock("../../native/v5-workspace-context", async () => {
+  const React = await import("react");
+  return {
+    NativeWorkspaceTabActivityContext: React.createContext(null),
+    WorkspaceSlotOptionsContext: React.createContext(null),
+  };
+});
+
 vi.mock("../../state/use-composer-drafts", () => ({
   clearComposerDraftContent: () => {},
   getComposerDraftSnapshot: () => ({ text: "" }),
@@ -135,11 +163,16 @@ vi.mock("../layout/workspace/useSelectWorkspaceTab", () => ({
 }));
 
 vi.mock("../layout/workspace/WorkspaceTabsContext", () => ({
+  WorkspaceTabsContext: { Provider: (props: { readonly children?: ReactNode }) => props.children },
   useWorkspaceTabs: () => ({
     settingsOpen: false,
     state: { selectedTab: "threads" },
     dispatch: () => {},
   }),
+}));
+
+vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
+  useAppearancePreferences: () => ({ themeAppearance: "dark" }),
 }));
 
 vi.mock("../settings/appearance/useScaledTextRole", () => ({
@@ -180,25 +213,36 @@ vi.mock("expo-file-system", () => ({
 
 import { OverlayPortalHost } from "../../components/ui/OverlayPortal";
 import { publishAppSurface, setAppSurfaceVisible } from "../workspace-apps/appViewSurface";
+import {
+  closeCompanion,
+  companionKey,
+  getCompanion,
+  showCompanion,
+} from "../workspace-apps/companionStore";
 import { AgentNativeBottomRow } from "./AgentNativeBottomRow";
 
 const roots: Root[] = [];
+const KEY = companionKey("agent-native", "thread-1");
 
 afterEach(() => {
   publishAppSurface(null);
   setAppSurfaceVisible(true);
+  closeCompanion(KEY);
+  mockWindow = { width: 820, height: 1180 };
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
 });
 
 it("renders the Apps grid popover inside OverlayPortalHost above AppViewHost when an app is open", () => {
+  mockWindow = { width: 951, height: 669 };
   setAppSurfaceVisible(true);
   publishAppSurface({
-    key: "agent-native\u0000thread-1",
+    key: KEY,
     baseUrl: "https://labs.agent-native.com/mail-2",
     name: "Mail",
     interactive: true,
     split: true,
+    splitCollapsed: false,
     chatRight: 380,
     latestReply: null,
     onBack: () => {},
@@ -239,4 +283,94 @@ it("renders the Apps grid popover inside OverlayPortalHost above AppViewHost whe
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Open Chat"]')).not.toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Connect workspace"]')).not.toBeNull();
+});
+
+it("portals the portrait bottom Chat bar + Apps grid above AppViewHost and opens the Chat Drawer on tap", () => {
+  mockWindow = { width: 669, height: 951 }; // Duo unfolded portrait
+  showCompanion(KEY, {
+    app: "mail",
+    name: "Mail",
+    baseUrl: "https://labs.agent-native.com/mail-2",
+    url: "https://labs.agent-native.com/mail-2",
+  });
+  setAppSurfaceVisible(true);
+  publishAppSurface({
+    key: KEY,
+    baseUrl: "https://labs.agent-native.com/mail-2",
+    name: "Mail",
+    interactive: true,
+    split: false,
+    drawerMode: true,
+    latestReply: null,
+    onBack: () => {},
+    onReload: () => {},
+    onChat: () => {},
+  });
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => {
+    root.render(
+      <>
+        <div data-layer="navigation">
+          <AgentNativeBottomRow />
+        </div>
+        <div data-layer="app-view-host" />
+        <div data-layer="overlay-portal-host">
+          <OverlayPortalHost />
+        </div>
+      </>,
+    );
+  });
+
+  const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
+  const chatBar = overlayLayer?.querySelector('button[aria-label="Open chat about Mail"]');
+  expect(chatBar).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Show all apps"]')).not.toBeNull();
+
+  act(() => {
+    chatBar?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(getCompanion(KEY)?.mode).toBe("chat");
+});
+
+it("hides the left-column composer when landscape chat sidebar is collapsed", () => {
+  mockWindow = { width: 951, height: 669 };
+  setAppSurfaceVisible(true);
+  publishAppSurface({
+    key: KEY,
+    baseUrl: "https://labs.agent-native.com/mail-2",
+    name: "Mail",
+    interactive: true,
+    split: true,
+    splitCollapsed: true,
+    chatRight: 0,
+    latestReply: null,
+    onBack: () => {},
+    onReload: () => {},
+    onChat: () => {},
+  });
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => {
+    root.render(
+      <>
+        <div data-layer="navigation">
+          <AgentNativeBottomRow />
+        </div>
+        <div data-layer="overlay-portal-host">
+          <OverlayPortalHost />
+        </div>
+      </>,
+    );
+  });
+
+  expect(container.querySelector('button[aria-label="Show all apps"]')).toBeNull();
 });
