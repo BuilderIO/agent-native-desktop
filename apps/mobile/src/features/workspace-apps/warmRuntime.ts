@@ -3,7 +3,8 @@ import * as Network from "expo-network";
 import { AppState } from "react-native";
 
 import { readToken } from "../agent-native-chat/session";
-import { phoneApps } from "./mobileApps";
+import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
+import { getPhoneApps } from "./mobileApps";
 import { pinnedAppsStore } from "./pinnedAppsStore";
 import { createSnapshotCache } from "./snapshotCache";
 import { diskSnapshotStorage, ensureSnapshotDirectory } from "./snapshotStorage";
@@ -28,7 +29,7 @@ const rank = (id: string) => {
 };
 /** Apps in warming order (user's pinned apps first, then default warm order), as the addresses they load. */
 const warmUrls = () =>
-  [...phoneApps].sort((a, b) => rank(a.app) - rank(b.app)).map((app) => app.baseUrl);
+  [...getPhoneApps()].sort((a, b) => rank(a.app) - rank(b.app)).map((app) => app.baseUrl);
 
 // The marker lives with the pictures: if the system clears the cache folder, both are primed again.
 const markerFile = async () => {
@@ -136,7 +137,7 @@ export function onAgentNativeSignedOut() {
 
 /** Starts warming after launch, releases the pages not on screen when the app backgrounds or memory runs low. */
 export function installWorkspaceAppWarmUp(): () => void {
-  void pinnedAppsStore.hydrate();
+  void connectedWorkspacesStore.hydrate().then(() => pinnedAppsStore.hydrate());
   void workspaceAppSnapshots.hydrate();
   requestWarmUp("launch");
   const state = AppState.addEventListener("change", (next) => {

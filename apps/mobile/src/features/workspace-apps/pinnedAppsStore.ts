@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { File, Paths } from "expo-file-system";
 
-import { allApps, type CatalogApp } from "./mobileApps";
+import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
+import { findCatalogAppById, isKnownAppId, useAllApps, type CatalogApp } from "./mobileApps";
 
 export const DEFAULT_PINNED_APP_IDS = ["mail", "calendar", "tasks", "meeting-notes"] as const;
 
@@ -35,13 +36,14 @@ export const diskPinnedAppsStorage: PinnedAppsStorage = {
   },
 };
 
-const validAppIds = new Set(allApps.map((app) => app.app));
-
-function normalizePinnedIds(ids: ReadonlyArray<string>): ReadonlyArray<string> {
+function normalizeIds(
+  ids: ReadonlyArray<string>,
+  isValidId: (id: string) => boolean,
+): ReadonlyArray<string> {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const id of ids) {
-    if (validAppIds.has(id) && !seen.has(id)) {
+    if (isValidId(id) && !seen.has(id)) {
       seen.add(id);
       result.push(id);
     }
@@ -52,9 +54,12 @@ function normalizePinnedIds(ids: ReadonlyArray<string>): ReadonlyArray<string> {
 export function createPinnedAppsStore(options: {
   readonly storage: PinnedAppsStorage;
   readonly defaults?: ReadonlyArray<string>;
+  readonly isValidId?: (id: string) => boolean;
 }) {
-  let pinnedIds: ReadonlyArray<string> = normalizePinnedIds(
+  const isValidId = options.isValidId ?? isKnownAppId;
+  let pinnedIds: ReadonlyArray<string> = normalizeIds(
     options.defaults ?? DEFAULT_PINNED_APP_IDS,
+    isValidId,
   );
   let mutatedBeforeHydrate = false;
   let hydrated = false;
@@ -65,7 +70,7 @@ export function createPinnedAppsStore(options: {
   };
 
   const commit = (next: ReadonlyArray<string>, persist = true) => {
-    const normalized = normalizePinnedIds(next);
+    const normalized = normalizeIds(next, isValidId);
     if (
       normalized.length === pinnedIds.length &&
       normalized.every((id, index) => id === pinnedIds[index])
@@ -81,7 +86,7 @@ export function createPinnedAppsStore(options: {
     getPinnedIds: (): ReadonlyArray<string> => pinnedIds,
     getPinnedApps: (): ReadonlyArray<CatalogApp> =>
       pinnedIds.flatMap((id) => {
-        const app = allApps.find((candidate) => candidate.app === id);
+        const app = findCatalogAppById(id);
         return app ? [app] : [];
       }),
     isPinned: (appId: string): boolean => pinnedIds.includes(appId),
@@ -90,7 +95,7 @@ export function createPinnedAppsStore(options: {
       commit(ids);
     },
     togglePin(appId: string) {
-      if (!validAppIds.has(appId)) return;
+      if (!isValidId(appId)) return;
       mutatedBeforeHydrate = true;
       if (pinnedIds.includes(appId)) {
         // Keep at least one pinned app so the pinned bar never becomes empty.
@@ -111,12 +116,17 @@ export function createPinnedAppsStore(options: {
       next.splice(clamped, 0, appId);
       commit(next);
     },
+    pruneUnknown() {
+      const remaining = pinnedIds.filter((id) => isValidId(id));
+      if (remaining.length === pinnedIds.length) return;
+      commit(remaining.length > 0 ? remaining : (options.defaults ?? DEFAULT_PINNED_APP_IDS));
+    },
     async hydrate() {
       if (hydrated) return;
       hydrated = true;
       const saved = await options.storage.load();
       if (saved === null || mutatedBeforeHydrate) return;
-      const normalized = normalizePinnedIds(saved);
+      const normalized = normalizeIds(saved, isValidId);
       if (normalized.length > 0) commit(normalized, false);
     },
     subscribe(listener: () => void) {
@@ -136,8 +146,9 @@ export function usePinnedAppIds(): ReadonlyArray<string> {
 
 export function usePinnedApps(): ReadonlyArray<CatalogApp> {
   const ids = usePinnedAppIds();
+  const apps = useAllApps();
   return ids.flatMap((id) => {
-    const app = allApps.find((candidate) => candidate.app === id);
+    const app = apps.find((candidate) => candidate.app === id);
     return app ? [app] : [];
   });
 }
@@ -146,7 +157,8 @@ export function usePinnedApps(): ReadonlyArray<CatalogApp> {
  * Tracks apps opened in the current session so side-swipe on phones cycles between open apps
  * without reloading.
  */
-export function createOpenAppsStore() {
+export function createOpenAppsStore(options?: { readonly isValidId?: (id: string) => boolean }) {
+  const isValidId = options?.isValidId ?? isKnownAppId;
   let openIds: ReadonlyArray<string> = [];
   const listeners = new Set<() => void>();
 
@@ -157,7 +169,7 @@ export function createOpenAppsStore() {
   return {
     getOpenIds: (): ReadonlyArray<string> => openIds,
     recordOpen(appId: string) {
-      if (!validAppIds.has(appId) || openIds.includes(appId)) return;
+      if (!isValidId(appId) || openIds.includes(appId)) return;
       openIds = [...openIds, appId];
       emit();
     },
@@ -166,13 +178,19 @@ export function createOpenAppsStore() {
       openIds = openIds.filter((id) => id !== appId);
       emit();
     },
+    pruneUnknown() {
+      const remaining = openIds.filter((id) => isValidId(id));
+      if (remaining.length === openIds.length) return;
+      openIds = remaining;
+      emit();
+    },
     adjacentApp(currentAppId: string, delta: -1 | 1): CatalogApp | null {
       if (openIds.length <= 1) return null;
       const index = openIds.indexOf(currentAppId);
       if (index < 0) return null;
       const nextIndex = (index + delta + openIds.length) % openIds.length;
       const nextId = openIds[nextIndex];
-      return allApps.find((app) => app.app === nextId) ?? null;
+      return nextId ? (findCatalogAppById(nextId) ?? null) : null;
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -184,6 +202,11 @@ export function createOpenAppsStore() {
 }
 
 export const openAppsStore = createOpenAppsStore();
+
+connectedWorkspacesStore.subscribe(() => {
+  pinnedAppsStore.pruneUnknown();
+  openAppsStore.pruneUnknown();
+});
 
 export function useOpenAppIds(): ReadonlyArray<string> {
   return useSyncExternalStore(openAppsStore.subscribe, openAppsStore.getOpenIds);

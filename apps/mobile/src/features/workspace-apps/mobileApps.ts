@@ -1,8 +1,15 @@
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  LABS_WORKSPACE_ID,
   resolveWorkspaceApps,
+  workspaceRpcAppId,
+  type ShellAppEntry,
+  type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
+import { useSyncExternalStore } from "react";
+
+import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 
 /** Every workspace app opens in the phone's app panel. */
 const PHONE_APP_IDS = [
@@ -17,43 +24,156 @@ const PHONE_APP_IDS = [
   "clips",
   "slides",
   "team-chat",
+  "social",
+  "design",
+  "brain",
 ] as const;
 
-const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+const PHONE_APP_ID_SET: ReadonlySet<string> = new Set(PHONE_APP_IDS);
 
 export interface PhoneApp {
   readonly app: string;
   readonly name: string;
   readonly baseUrl: string;
   readonly icon?: string;
+  readonly workspaceId?: string;
+  readonly workspaceName?: string;
 }
-
-const toPhoneApp = (entry: (typeof catalog)[number]): PhoneApp => ({
-  app: entry.appId,
-  name: entry.displayName,
-  baseUrl: entry.url,
-  ...(entry.icon ? { icon: entry.icon } : {}),
-});
-
-export const phoneApps: ReadonlyArray<PhoneApp> = catalog
-  .filter((entry) => (PHONE_APP_IDS as ReadonlyArray<string>).includes(entry.appId))
-  .map(toPhoneApp);
-
-/** Only an app the catalog knows may be shown, whatever address a request carries. */
-export const findCatalogApp = (baseUrl: string): PhoneApp | undefined => {
-  const entry = catalog.find((candidate) => candidate.url === baseUrl);
-  return entry === undefined ? undefined : toPhoneApp(entry);
-};
 
 export interface CatalogApp extends PhoneApp {
   /** False for apps not yet verified on a phone: shown in the grid, not openable. */
   readonly ready: boolean;
 }
 
-export const allApps: ReadonlyArray<CatalogApp> = catalog.map((entry) => ({
+export interface WorkspaceAppGroup {
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly origin?: string;
+  readonly isLabs: boolean;
+  readonly apps: ReadonlyArray<CatalogApp>;
+}
+
+const toPhoneApp = (entry: ShellAppEntry): PhoneApp => ({
+  app: workspaceRpcAppId(entry),
+  name: entry.displayName,
+  baseUrl: entry.url,
+  ...(entry.icon ? { icon: entry.icon } : {}),
+  workspaceId: entry.workspaceId,
+  workspaceName: entry.workspaceName,
+});
+
+const toCatalogApp = (entry: ShellAppEntry): CatalogApp => ({
   ...toPhoneApp(entry),
-  ready: (PHONE_APP_IDS as ReadonlyArray<string>).includes(entry.appId),
-}));
+  ready: entry.workspaceId !== LABS_WORKSPACE_ID || PHONE_APP_ID_SET.has(entry.appId),
+});
+
+interface CatalogSnapshot {
+  readonly revision: number;
+  readonly allApps: ReadonlyArray<CatalogApp>;
+  readonly readyApps: ReadonlyArray<CatalogApp>;
+  readonly phoneApps: ReadonlyArray<PhoneApp>;
+  readonly groups: ReadonlyArray<WorkspaceAppGroup>;
+}
+
+function buildCatalogSnapshot(revision: number): CatalogSnapshot {
+  const connected = connectedWorkspacesStore.getConnectedWorkspaces();
+  const labs: WorkspaceDescriptor =
+    connectedWorkspacesStore.getLabsWorkspace() ?? DESKTOP_WORKSPACES[0]!;
+  const workspaces: ReadonlyArray<WorkspaceDescriptor> = [labs, ...connected];
+  const allowlist = {
+    origins: [...DESKTOP_ORIGIN_ALLOWLIST.origins, ...connected.map((ws) => ws.origin)],
+  };
+  const entries = resolveWorkspaceApps(workspaces, allowlist).entries;
+  const all = entries.map(toCatalogApp);
+  const ready = all.filter((app) => app.ready);
+
+  const byWorkspace = new Map<string, CatalogApp[]>();
+  for (const app of ready) {
+    const wsId = app.workspaceId ?? LABS_WORKSPACE_ID;
+    const list = byWorkspace.get(wsId) ?? [];
+    list.push(app);
+    byWorkspace.set(wsId, list);
+  }
+
+  const groups: WorkspaceAppGroup[] = workspaces.flatMap((ws) => {
+    const apps = byWorkspace.get(ws.workspaceId);
+    if (!apps || apps.length === 0) return [];
+    const connectedWs = connected.find((candidate) => candidate.workspaceId === ws.workspaceId);
+    return [
+      {
+        workspaceId: ws.workspaceId,
+        workspaceName: ws.displayName,
+        ...(connectedWs ? { origin: connectedWs.origin } : {}),
+        isLabs: ws.workspaceId === LABS_WORKSPACE_ID,
+        apps,
+      },
+    ];
+  });
+
+  return {
+    revision,
+    allApps: all,
+    readyApps: ready,
+    phoneApps: ready,
+    groups,
+  };
+}
+
+let cachedSnapshot = buildCatalogSnapshot(-1);
+
+function getSnapshot(): CatalogSnapshot {
+  const revision = connectedWorkspacesStore.getRevision();
+  if (cachedSnapshot.revision !== revision) {
+    cachedSnapshot = buildCatalogSnapshot(revision);
+  }
+  return cachedSnapshot;
+}
+
+const initialSnapshot = getSnapshot();
+
+/** Static Labs snapshot for backwards-compatible callers; prefer `getPhoneApps()` / `useReadyApps()`. */
+export const phoneApps: ReadonlyArray<PhoneApp> = initialSnapshot.phoneApps;
+
+/** Static Labs snapshot for backwards-compatible callers; prefer `getAllApps()` / `useAllApps()`. */
+export const allApps: ReadonlyArray<CatalogApp> = initialSnapshot.allApps;
+
+export const getAllApps = (): ReadonlyArray<CatalogApp> => getSnapshot().allApps;
+export const getReadyApps = (): ReadonlyArray<CatalogApp> => getSnapshot().readyApps;
+export const getPhoneApps = (): ReadonlyArray<PhoneApp> => getSnapshot().phoneApps;
+export const getWorkspaceAppGroups = (): ReadonlyArray<WorkspaceAppGroup> => getSnapshot().groups;
+
+export function useAllApps(): ReadonlyArray<CatalogApp> {
+  return useSyncExternalStore(connectedWorkspacesStore.subscribe, getAllApps);
+}
+
+export function useReadyApps(): ReadonlyArray<CatalogApp> {
+  return useSyncExternalStore(connectedWorkspacesStore.subscribe, getReadyApps);
+}
+
+export function usePhoneApps(): ReadonlyArray<PhoneApp> {
+  return useSyncExternalStore(connectedWorkspacesStore.subscribe, getPhoneApps);
+}
+
+export function useWorkspaceAppGroups(): ReadonlyArray<WorkspaceAppGroup> {
+  return useSyncExternalStore(connectedWorkspacesStore.subscribe, getWorkspaceAppGroups);
+}
+
+export const isKnownAppId = (appId: string): boolean =>
+  getSnapshot().allApps.some((candidate) => candidate.app === appId);
+
+const stripTrailingSlash = (url: string) => url.replace(/\/+$/, "");
+
+/** Only an app the catalog knows (Labs or a connected workspace) may be shown. */
+export const findCatalogApp = (baseUrl: string): PhoneApp | undefined => {
+  const normalized = stripTrailingSlash(baseUrl);
+  return getSnapshot().allApps.find(
+    (candidate) =>
+      candidate.baseUrl === baseUrl || stripTrailingSlash(candidate.baseUrl) === normalized,
+  );
+};
+
+export const findCatalogAppById = (appId: string): CatalogApp | undefined =>
+  getSnapshot().allApps.find((candidate) => candidate.app === appId);
 
 const PINNED_APP_IDS = ["mail", "calendar", "tasks", "meeting-notes"];
 

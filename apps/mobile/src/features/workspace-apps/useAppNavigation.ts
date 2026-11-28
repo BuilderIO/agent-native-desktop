@@ -7,6 +7,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { reduceNavigation, type NavEvent, type NavMode } from "./appNavigation";
 import { pagerProgress } from "./appPager";
+import { useCompanionSplit } from "./CompanionWorkspace";
 import { closeCompanion, companionKey, setCompanionMode, useCompanion } from "./companionStore";
 
 /**
@@ -20,9 +21,11 @@ export function useAppNavigation() {
   const threadId = useActiveAgentNativeThread();
   const key = companionKey(AGENT_NATIVE_ENVIRONMENT_ID, threadId);
   const companion = useCompanion(key);
+  const split = useCompanionSplit();
   const settingsOpen = workspace?.settingsOpen ?? false;
   const tab = workspace?.state.selectedTab;
-  const mode: NavMode = tab === "apps" ? "grid" : companion?.mode === "app" ? "app" : "chat";
+  const appShown = companion !== null && (companion.mode === "app" || split !== null);
+  const mode: NavMode = tab === "apps" ? "grid" : appShown ? "app" : "chat";
 
   const dispatch = (event: NavEvent) => {
     // From Settings a tab tap just leaves it, for the chat or the grid, never a new chat.

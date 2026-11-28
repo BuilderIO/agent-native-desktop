@@ -1,0 +1,242 @@
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+
+vi.mock("expo-haptics", () => ({
+  selectionAsync: vi.fn(async () => {}),
+  impactAsync: vi.fn(async () => {}),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
+
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  useWindowDimensions: () => ({ width: 820, height: 1180 }),
+  View: (props: { readonly children?: ReactNode; readonly style?: unknown }) => (
+    <div data-view="true">{props.children}</div>
+  ),
+  ScrollView: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+  Pressable: (props: {
+    readonly children?: ReactNode;
+    readonly accessibilityLabel?: string;
+    readonly onPress?: () => void;
+  }) => (
+    <button type="button" aria-label={props.accessibilityLabel} onClick={() => props.onPress?.()}>
+      {props.children}
+    </button>
+  ),
+}));
+
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardStickyView: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+  useKeyboardState: () => false,
+}));
+
+vi.mock("react-native-reanimated", () => ({
+  default: {
+    View: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+  },
+  Easing: { out: () => () => 0, cubic: () => 0 },
+  FadeInDown: {
+    duration: () => ({
+      springify: () => ({
+        damping: () => ({
+          stiffness: () => ({
+            reduceMotion: () => ({}),
+          }),
+        }),
+      }),
+    }),
+  },
+  FadeOutDown: { duration: () => ({ reduceMotion: () => ({}) }) },
+  ReduceMotion: { System: "system" },
+  interpolate: () => 0,
+  runOnJS: (fn: unknown) => fn,
+  useAnimatedStyle: () => ({}),
+  useDerivedValue: () => ({ value: 0 }),
+  withSpring: (v: number) => v,
+  withTiming: (v: number) => v,
+}));
+
+vi.mock("react-native-gesture-handler", () => ({
+  GestureDetector: (props: { readonly children?: ReactNode }) => <>{props.children}</>,
+  usePanGesture: () => ({}),
+}));
+
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
+}));
+
+vi.mock("../../components/ComposerToolbar", () => ({
+  ComposerActionButton: () => null,
+}));
+
+vi.mock("../../components/ui/AppSymbol", () => ({
+  SymbolView: () => null,
+}));
+
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: (props: { readonly children?: ReactNode }) => <span>{props.children}</span>,
+}));
+
+vi.mock("../../components/ui/GlassSurface", () => ({
+  GlassSurface: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+}));
+
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+}));
+
+vi.mock("../../lib/reserved-regions", () => ({
+  deriveBottomControlInsets: () => ({ left: 0, right: 0, bottom: 0 }),
+}));
+
+vi.mock("../../lib/useUniwindTheme", () => ({
+  useUniwindTheme: () => ({ "--color-foreground": "#111" }),
+}));
+
+vi.mock("../../native/native-layout-metrics", () => ({
+  useDeviceType: () => "duo-unfolded",
+  useNativeLayoutMetrics: () => null,
+}));
+
+vi.mock("../../native/T3ComposerEditor", () => ({
+  ComposerEditor: () => null,
+}));
+
+vi.mock("../../state/use-composer-drafts", () => ({
+  clearComposerDraftContent: () => {},
+  getComposerDraftSnapshot: () => ({ text: "" }),
+  setComposerDraftText: () => {},
+  useComposerDraft: () => ({ text: "" }),
+}));
+
+vi.mock("../agent-native-chat/chatBackend", () => ({
+  AGENT_NATIVE_ENVIRONMENT_ID: "agent-native",
+  setChatBackend: () => {},
+  startNewAgentNativeChat: () => {},
+  useActiveAgentNativeThread: () => "thread-1",
+}));
+
+vi.mock("../agent-native-chat/useAgentNativeChat", () => ({
+  useAgentNativeChat: () => ({
+    auth: "signed-in",
+    running: false,
+    send: async () => {},
+    stop: () => {},
+  }),
+}));
+
+vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
+  useAdaptiveWorkspaceLayout: () => ({ openWorkspaceTab: () => {} }),
+}));
+
+vi.mock("../layout/workspace/useSelectWorkspaceTab", () => ({
+  useSelectWorkspaceTab: () => () => {},
+}));
+
+vi.mock("../layout/workspace/WorkspaceTabsContext", () => ({
+  useWorkspaceTabs: () => ({
+    settingsOpen: false,
+    state: { selectedTab: "threads" },
+    dispatch: () => {},
+  }),
+}));
+
+vi.mock("../settings/appearance/useScaledTextRole", () => ({
+  useScaledTextRole: () => ({ fontSize: 16, lineHeight: 22 }),
+}));
+
+vi.mock("../voice-input/useVoiceInputController", () => ({
+  useVoiceInputController: () => ({
+    isAvailable: false,
+    isBusy: false,
+    freezesEditor: false,
+    blocksSubmission: false,
+    start: () => {},
+    stop: async () => {},
+  }),
+}));
+
+vi.mock("../workspace-apps/AppGlyph", () => ({
+  AppGlyph: () => null,
+}));
+
+vi.mock("../workspace-apps/ConnectWorkspaceSheet", () => ({
+  ConnectWorkspaceSheet: () => null,
+}));
+
+vi.mock("../workspace-apps/useAppNavigation", () => ({
+  useAppNavigation: () => ({ dispatch: () => {} }),
+}));
+
+vi.mock("../workspace-apps/warmRuntime", () => ({
+  appViewPool: { prepare: () => {} },
+}));
+
+vi.mock("expo-file-system", () => ({
+  File: vi.fn(),
+  Paths: { document: "" },
+}));
+
+import { OverlayPortalHost } from "../../components/ui/OverlayPortal";
+import { publishAppSurface, setAppSurfaceVisible } from "../workspace-apps/appViewSurface";
+import { AgentNativeBottomRow } from "./AgentNativeBottomRow";
+
+const roots: Root[] = [];
+
+afterEach(() => {
+  publishAppSurface(null);
+  setAppSurfaceVisible(true);
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+});
+
+it("renders the Apps grid popover inside OverlayPortalHost above AppViewHost when an app is open", () => {
+  setAppSurfaceVisible(true);
+  publishAppSurface({
+    key: "agent-native\u0000thread-1",
+    baseUrl: "https://labs.agent-native.com/mail-2",
+    name: "Mail",
+    interactive: true,
+    split: true,
+    chatRight: 380,
+    latestReply: null,
+    onBack: () => {},
+    onReload: () => {},
+    onChat: () => {},
+  });
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => {
+    root.render(
+      <>
+        <div data-layer="navigation">
+          <AgentNativeBottomRow />
+        </div>
+        <div data-layer="app-view-host" />
+        <div data-layer="overlay-portal-host">
+          <OverlayPortalHost />
+        </div>
+      </>,
+    );
+  });
+
+  const gridButton = container.querySelector('button[aria-label="Show all apps"]');
+  expect(gridButton).not.toBeNull();
+
+  act(() => {
+    gridButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  // The popover must render in the OverlayPortalHost layer (above AppViewHost), never trapped inside Navigation.
+  const navLayer = container.querySelector('[data-layer="navigation"]');
+  const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
+  expect(navLayer?.querySelector('button[aria-label="Close apps"]')).toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Open Chat"]')).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Connect workspace"]')).not.toBeNull();
+});
