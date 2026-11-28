@@ -193,7 +193,7 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     expect(findCatalogApp(`${VALID_ORIGIN}/fleet`)?.app).toBe(fleetId);
     expect(findCatalogApp(`${VALID_ORIGIN}/community`)?.app).toBe(communityId);
     expect(
-      getAllApps().some((app) => app.app === "team-chat" && app.name === "Chat" && app.ready),
+      getAllApps().some((app) => app.app === "team-chat" && app.name === "Team Chat" && app.ready),
     ).toBe(true);
 
     const { storage: pinStorage } = memoryPinStorage();
