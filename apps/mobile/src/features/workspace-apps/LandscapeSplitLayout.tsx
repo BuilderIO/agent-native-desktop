@@ -40,14 +40,13 @@ export const LANDSCAPE_SPLIT_SPRING = {
   reduceMotion: ReduceMotion.System,
 } as const;
 
-const TOGGLE_PILL_WIDTH = 28;
-const TOGGLE_PILL_HEIGHT = 52;
-const COLLAPSED_PILL_HEIGHT = 48;
+const COLLAPSED_PILL_HEIGHT = 44;
 
 /**
  * Landscape split workspace (`width > height`, wide enough for split — Duo unfolded landscape &
- * iPad landscape): Chat sidebar on the LEFT, live App main area on the RIGHT, with an interactive
- * resize divider and native Liquid Glass collapse/expand controls portaled above `<AppViewHost>`.
+ * iPad landscape): Chat sidebar on the LEFT, live App main area on the RIGHT, with a subtle
+ * resize divider, a native sidebar-header collapse button inside the Chat pane, and a compact
+ * Liquid Glass expand pill portaled above `<AppViewHost>` when collapsed.
  */
 export function LandscapeSplitLayout(props: {
   readonly companionKey: string;
@@ -117,14 +116,6 @@ export function LandscapeSplitLayout(props: {
 
   const availableWidth =
     windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
-  const dividerToggleLeft = Math.max(
-    6,
-    split.originX + split.chatWidth + split.dividerWidth / 2 - TOGGLE_PILL_WIDTH / 2,
-  );
-  const dividerToggleTop = Math.max(
-    insets.top + 64,
-    Math.round(windowHeight / 2 - TOGGLE_PILL_HEIGHT / 2),
-  );
   const showOverlayControls = !(workspace?.settingsOpen ?? false);
 
   return (
@@ -138,6 +129,50 @@ export function LandscapeSplitLayout(props: {
       >
         <Animated.View style={[{ flex: 1, width: expandedChatWidth }, sidebarInnerStyle]}>
           {props.children}
+          {showOverlayControls && !split.collapsed ? (
+            <View
+              pointerEvents="box-none"
+              style={{
+                position: "absolute",
+                top: insets.top + 8,
+                right: 12,
+                zIndex: 30,
+              }}
+            >
+              <GlassSurface
+                chrome="none"
+                className="border border-composer-border"
+                glassEffectStyle="regular"
+                tintColor="transparent"
+                fallbackClassName="border border-composer-border bg-composer-surface"
+                style={{
+                  height: COLLAPSED_PILL_HEIGHT,
+                  borderRadius: COLLAPSED_PILL_HEIGHT / 2,
+                  borderCurve: "continuous",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingHorizontal: 2,
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("Collapse chat sidebar")}
+                  accessibilityState={{ expanded: true }}
+                  hitSlop={4}
+                  onPress={toggleCollapsed}
+                  className="items-center justify-center rounded-full active:opacity-70"
+                  style={{ width: 40, height: 40 }}
+                >
+                  <SymbolView
+                    name="sidebar.left"
+                    size={18}
+                    tintColorClassName="accent-icon"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </GlassSurface>
+            </View>
+          ) : null}
         </Animated.View>
       </Animated.View>
 
@@ -163,12 +198,13 @@ export function LandscapeSplitLayout(props: {
             className="absolute bottom-0 top-0 z-30 items-center justify-center bg-screen"
             style={{ left: split.chatWidth, width: split.dividerWidth }}
           >
-            <View className="h-10 w-1 rounded-full bg-border" />
+            <View className="absolute bottom-0 top-0 w-px bg-border/60" />
+            <View className="h-7 w-[3px] rounded-full bg-border" />
           </View>
         </GestureDetector>
       ) : null}
 
-      {showOverlayControls ? (
+      {showOverlayControls && split.collapsed ? (
         <OverlayPortal>
           <View
             pointerEvents="box-none"
@@ -182,169 +218,122 @@ export function LandscapeSplitLayout(props: {
               elevation: 20,
             }}
           >
-            {split.collapsed ? (
-              <>
-                {appsPopoverOpen ? (
-                  <View
-                    pointerEvents="box-none"
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      zIndex: 100,
-                      elevation: 26,
-                    }}
-                  >
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt("Dismiss apps")}
-                      onPress={() => setAppsPopoverOpen(false)}
-                      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-                    />
-                    <View
-                      pointerEvents="box-none"
-                      style={{
-                        position: "absolute",
-                        left: controlInsets.left + BOTTOM_ROW_SIDE_GAP,
-                        bottom:
-                          Math.max(insets.bottom, controlInsets.bottom, 12) +
-                          COLLAPSED_PILL_HEIGHT +
-                          8,
-                      }}
-                    >
-                      <WideAppsPopover
-                        activeAppId={companion.app}
-                        maxWidth={availableWidth}
-                        maxHeight={Math.min(420, Math.round(windowHeight * 0.62))}
-                        onSelectApp={(app) => {
-                          selectApp(app);
-                          setAppsPopoverOpen(false);
-                        }}
-                        onConnectWorkspace={() => {
-                          setAppsPopoverOpen(false);
-                          setConnectWorkspaceOpen(true);
-                        }}
-                        onClose={() => setAppsPopoverOpen(false)}
-                      />
-                    </View>
-                  </View>
-                ) : null}
-
+            {appsPopoverOpen ? (
+              <View
+                pointerEvents="box-none"
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  zIndex: 100,
+                  elevation: 26,
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("Dismiss apps")}
+                  onPress={() => setAppsPopoverOpen(false)}
+                  style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                />
                 <View
                   pointerEvents="box-none"
                   style={{
                     position: "absolute",
                     left: controlInsets.left + BOTTOM_ROW_SIDE_GAP,
-                    bottom: Math.max(insets.bottom, controlInsets.bottom, 12),
+                    bottom:
+                      Math.max(insets.bottom, controlInsets.bottom, 12) + COLLAPSED_PILL_HEIGHT + 8,
                   }}
                 >
-                  <GlassSurface
-                    chrome="none"
-                    className="border border-composer-border"
-                    glassEffectStyle="regular"
-                    tintColor="transparent"
-                    fallbackClassName="border border-composer-border bg-composer-surface"
-                    style={{
-                      height: COLLAPSED_PILL_HEIGHT,
-                      borderRadius: COLLAPSED_PILL_HEIGHT / 2,
-                      borderCurve: "continuous",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      paddingHorizontal: 6,
-                      gap: 4,
+                  <WideAppsPopover
+                    activeAppId={companion.app}
+                    maxWidth={availableWidth}
+                    maxHeight={Math.min(420, Math.round(windowHeight * 0.62))}
+                    onSelectApp={(app) => {
+                      selectApp(app);
+                      setAppsPopoverOpen(false);
                     }}
-                  >
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt("Expand chat sidebar")}
-                      accessibilityState={{ expanded: false }}
-                      hitSlop={4}
-                      onPress={toggleCollapsed}
-                      className="h-9 flex-row items-center gap-2 rounded-full px-3 active:opacity-70"
-                    >
-                      <SymbolView
-                        name="sidebar.left"
-                        size={17}
-                        tintColorClassName="accent-icon"
-                        type="monochrome"
-                      />
-                      <Text className="text-xs font-t3-bold text-foreground">
-                        <T>Chat</T>
-                      </Text>
-                    </Pressable>
-                    <View className="h-5 w-px bg-border" />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        appsPopoverOpen ? gt("Hide all apps") : gt("Show all apps")
-                      }
-                      accessibilityState={{
-                        expanded: appsPopoverOpen,
-                        selected: appsPopoverOpen,
-                      }}
-                      hitSlop={4}
-                      onPress={() => {
-                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                        setAppsPopoverOpen((value) => !value);
-                      }}
-                      className={
-                        appsPopoverOpen
-                          ? "size-9 items-center justify-center rounded-full bg-primary/15 active:opacity-70"
-                          : "size-9 items-center justify-center rounded-full active:opacity-70"
-                      }
-                    >
-                      <SymbolView
-                        name="square.grid.2x2"
-                        size={17}
-                        tintColorClassName={appsPopoverOpen ? "accent-primary" : "accent-icon"}
-                        type="monochrome"
-                      />
-                    </Pressable>
-                  </GlassSurface>
+                    onConnectWorkspace={() => {
+                      setAppsPopoverOpen(false);
+                      setConnectWorkspaceOpen(true);
+                    }}
+                    onClose={() => setAppsPopoverOpen(false)}
+                  />
                 </View>
-              </>
-            ) : (
-              <View
-                pointerEvents="box-none"
+              </View>
+            ) : null}
+
+            <View
+              pointerEvents="box-none"
+              style={{
+                position: "absolute",
+                left: controlInsets.left + BOTTOM_ROW_SIDE_GAP,
+                bottom: Math.max(insets.bottom, controlInsets.bottom, 12),
+              }}
+            >
+              <GlassSurface
+                chrome="none"
+                className="border border-composer-border"
+                glassEffectStyle="regular"
+                tintColor="transparent"
+                fallbackClassName="border border-composer-border bg-composer-surface"
                 style={{
-                  position: "absolute",
-                  left: dividerToggleLeft,
-                  top: dividerToggleTop,
+                  height: COLLAPSED_PILL_HEIGHT,
+                  borderRadius: COLLAPSED_PILL_HEIGHT / 2,
+                  borderCurve: "continuous",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingHorizontal: 5,
+                  gap: 4,
                 }}
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Collapse chat sidebar")}
-                  accessibilityState={{ expanded: true }}
-                  hitSlop={8}
+                  accessibilityLabel={gt("Expand chat sidebar")}
+                  accessibilityState={{ expanded: false }}
+                  hitSlop={4}
                   onPress={toggleCollapsed}
-                  className="active:opacity-75"
+                  className="h-9 flex-row items-center gap-2 rounded-full px-3 active:opacity-70"
                 >
-                  <GlassSurface
-                    chrome="none"
-                    className="items-center justify-center border border-composer-border"
-                    glassEffectStyle="regular"
-                    tintColor="transparent"
-                    fallbackClassName="border border-composer-border bg-composer-surface"
-                    style={{
-                      width: TOGGLE_PILL_WIDTH,
-                      height: TOGGLE_PILL_HEIGHT,
-                      borderRadius: TOGGLE_PILL_WIDTH / 2,
-                      borderCurve: "continuous",
-                    }}
-                  >
-                    <SymbolView
-                      name="chevron.left"
-                      size={14}
-                      tintColorClassName="accent-icon"
-                      type="monochrome"
-                    />
-                  </GlassSurface>
+                  <SymbolView
+                    name="sidebar.left"
+                    size={17}
+                    tintColorClassName="accent-icon"
+                    type="monochrome"
+                  />
+                  <Text className="text-xs font-t3-bold text-foreground">
+                    <T>Chat</T>
+                  </Text>
                 </Pressable>
-              </View>
-            )}
+                <View className="h-5 w-px bg-border" />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={appsPopoverOpen ? gt("Hide all apps") : gt("Show all apps")}
+                  accessibilityState={{
+                    expanded: appsPopoverOpen,
+                    selected: appsPopoverOpen,
+                  }}
+                  hitSlop={4}
+                  onPress={() => {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    setAppsPopoverOpen((value) => !value);
+                  }}
+                  className={
+                    appsPopoverOpen
+                      ? "size-9 items-center justify-center rounded-full bg-primary/15 active:opacity-70"
+                      : "size-9 items-center justify-center rounded-full active:opacity-70"
+                  }
+                >
+                  <SymbolView
+                    name="square.grid.2x2"
+                    size={17}
+                    tintColorClassName={appsPopoverOpen ? "accent-primary" : "accent-icon"}
+                    type="monochrome"
+                  />
+                </Pressable>
+              </GlassSurface>
+            </View>
           </View>
         </OverlayPortal>
       ) : null}
