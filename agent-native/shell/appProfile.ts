@@ -320,7 +320,7 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["calendar-2", "calendar", "Calendar", "calendar"],
   ["content-2", "content", "Docs", "file"],
   ["tasks-2", "tasks", "Tasks", "checklist"],
-  ["slack-2", "team-chat", "Chat", "messages"],
+  ["slack-2", "team-chat", "Team Chat", "hash"],
   ["crm-2", "crm", "CRM", "users"],
   ["analytics-2", "analytics", "Analytics", "chart-bar"],
   ["meeting-notes-2", "meeting-notes", "Meetings", "notes"],
@@ -339,7 +339,7 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",
   "gtm-2": "table",
-  "slack-2": "messages",
+  "slack-2": "hash",
   "scheduling-2": "calendar-time",
   "brain-2": "brain",
   "automations-2": "bolt",
@@ -449,7 +449,11 @@ export function parseWorkspaceDispatchCatalog(
       ? (match?.[1] ?? (!reserved.has(stripped) && !taken.has(stripped) ? stripped : catalogId))
       : catalogId;
     if (taken.has(appId)) continue;
-    const name = typeof app.name === "string" ? app.name.trim().slice(0, 60) : "";
+    const rawName = typeof app.name === "string" ? app.name.trim().slice(0, 60) : "";
+    const name =
+      isLabs && catalogId === "slack-2" && rawName.toLowerCase() === "chat"
+        ? (match?.[2] ?? "Team Chat")
+        : rawName;
     const icon =
       match?.[3] ??
       (isLabs ? KNOWN_ICONS[catalogId] : undefined) ??

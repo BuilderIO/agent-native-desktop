@@ -38,17 +38,17 @@ describe("hosted app routes", () => {
     });
     expect(hostedAppTarget({ url: `${teamChatBase}/home` })).toMatchObject({
       app: "team-chat",
-      name: "Chat",
+      name: "Team Chat",
       baseUrl: teamChatBase,
       url: `${teamChatBase}/home`,
-      icon: "messages",
+      icon: "hash",
     });
     expect(phoneApps.some((app) => app.app === "team-chat")).toBe(true);
     expect(allApps.find((app) => app.app === "team-chat")).toMatchObject({
       app: "team-chat",
-      name: "Chat",
+      name: "Team Chat",
       baseUrl: teamChatBase,
-      icon: "messages",
+      icon: "hash",
       ready: true,
     });
     expect(hostedAppTarget({ url: `${socialBase}/compose` })).toMatchObject({

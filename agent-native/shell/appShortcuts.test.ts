@@ -605,14 +605,14 @@ describe("desktop workspace shortcut catalog", () => {
     expect(desktopCatalog.find((app) => app.appKey === teamChatKey)).toEqual({
       appKey: teamChatKey,
       appId: "team-chat",
-      name: "Chat",
+      name: "Team Chat",
       workspaceName: "Labs",
     });
     const { controller, registrar } = await makeController({ catalog: desktopCatalog });
     await controller.setBinding({ appKey: teamChatKey, accelerator: "Control+Alt+T" });
     expect(row(controller.getState(), teamChatKey)).toMatchObject({
       appId: "team-chat",
-      name: "Chat",
+      name: "Team Chat",
       accelerator: "Control+Alt+T",
       status: "registered",
     });
