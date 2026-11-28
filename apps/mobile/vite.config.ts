@@ -66,6 +66,7 @@ const reactTests = [
   "src/features/keyboard/keyboardControllerState.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
   "src/features/bottom-row/AgentNativeBottomRow.test.tsx",
+  "src/features/agent-native-chat/AgentNativeChatApprovals.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;

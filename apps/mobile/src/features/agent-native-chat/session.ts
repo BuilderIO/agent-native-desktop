@@ -65,7 +65,9 @@ async function transportFetch(
   const target =
     typeof input === "string" && input.startsWith("/") ? `${AGENT_NATIVE_URL}${input}` : input;
   const response = await expoFetch(target, init);
-  if (response.ok || response.status === 404) return withDecodedEventStream(response);
+  if (response.ok || response.status === 404 || response.status === 409) {
+    return withDecodedEventStream(response);
+  }
   if (response.status === 401) throw new AgentNativeAuthError("Sign in to chat");
   const body = await response
     .clone()
