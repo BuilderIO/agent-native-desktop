@@ -1,5 +1,5 @@
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
@@ -21,7 +21,7 @@ import { OverlayPortal } from "../../components/ui/OverlayPortal";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
-import { ComposerEditor } from "../../native/T3ComposerEditor";
+import { ComposerEditor, type ComposerEditorHandle } from "../../native/T3ComposerEditor";
 import {
   clearComposerDraftContent,
   getComposerDraftSnapshot,
@@ -54,7 +54,7 @@ import { findCatalogApp, getReadyApps, type CatalogApp } from "../workspace-apps
 import { openAppsStore, useOpenAppIds } from "../workspace-apps/pinnedAppsStore";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import { appViewPool } from "../workspace-apps/warmRuntime";
-import { AppScrubberPill, WideAppsDock, WideAppsPopover } from "./AppsDock";
+import { AppScrubberPill, AppsPopoverBackdrop, WideAppsDock, WideAppsPopover } from "./AppsDock";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
@@ -135,6 +135,8 @@ export function AgentNativeBottomRow() {
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
   const [appsPopoverOpen, setAppsPopoverOpen] = useState(false);
   const [connectWorkspaceOpen, setConnectWorkspaceOpen] = useState(false);
+  const editorRef = useRef<ComposerEditorHandle>(null);
+  const pendingDrawerFocusRef = useRef(false);
   const bottomRowHeight = useBottomRowHeight();
 
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -244,10 +246,23 @@ export function AgentNativeBottomRow() {
     if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") showChats();
   };
 
-  const openPortraitDrawer = () => {
+  const openPortraitDrawer = (options?: { readonly focusComposer?: boolean }) => {
     setAppsPopoverOpen(false);
+    pendingDrawerFocusRef.current = options?.focusComposer === true;
     setCompanionMode(cKey, "chat");
   };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer and opens the keyboard right when the user taps the collapsed chat bar
+  useEffect(() => {
+    if (!portraitDrawerOpen || !pendingDrawerFocusRef.current) return;
+    pendingDrawerFocusRef.current = false;
+    const frame = requestAnimationFrame(() => editorRef.current?.focus());
+    const retry = setTimeout(() => editorRef.current?.focus(), 140);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(retry);
+    };
+  }, [portraitDrawerOpen]);
 
   const send = () => {
     const draft = getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text.trim();
@@ -315,6 +330,7 @@ export function AgentNativeBottomRow() {
           style={{ height: editorHeight, marginLeft: legacyAppSurface === null ? 0 : 12 }}
         >
           <ComposerEditor
+            ref={editorRef}
             multiline
             value={text}
             readOnly={!signedIn || voiceInput.freezesEditor}
@@ -553,12 +569,7 @@ export function AgentNativeBottomRow() {
               elevation: 26,
             }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt("Dismiss apps")}
-              onPress={() => setAppsPopoverOpen(false)}
-              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-            />
+            <AppsPopoverBackdrop onDismiss={() => setAppsPopoverOpen(false)} />
             <View
               pointerEvents="box-none"
               style={{

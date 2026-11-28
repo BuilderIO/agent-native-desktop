@@ -83,7 +83,11 @@ export interface OpenRequest {
  * web views, so the cap, the eviction and the release rules can be tested without a device.
  * Opening an app that is already hosted never reloads it, so it keeps its exact state.
  */
-export function createAppViewPool(options: { readonly liveCap: number }) {
+export function createAppViewPool(options: {
+  readonly liveCap: number;
+  readonly resolveInitialUrl?: (baseUrl: string, requestedUrl: string) => string;
+}) {
+  const resolveUrl = options.resolveInitialUrl ?? ((_baseUrl: string, url: string) => url);
   let state: PoolState = idle;
   let loadCounter = 0;
   let tick = 0;
@@ -131,7 +135,7 @@ export function createAppViewPool(options: { readonly liveCap: number }) {
       if (depth === "none" || state.phase !== "idle" || urls.length === 0) return;
       const missing = urls.filter((url) => find(url) === undefined);
       const room = Math.max(0, options.liveCap - state.apps.length);
-      const warm = missing.slice(0, room).map((url) => fresh(url, url));
+      const warm = missing.slice(0, room).map((url) => fresh(url, resolveUrl(url, url)));
       // The most likely apps count as most recently used, so they are the last to be evicted.
       const apps = warm.map((app, index) => ({ ...app, usedAt: app.usedAt + warm.length - index }));
       tick += warm.length;
@@ -148,7 +152,8 @@ export function createAppViewPool(options: { readonly liveCap: number }) {
       const first = !handled.has(request.requestId);
       handled.add(request.requestId);
       let apps: ReadonlyArray<HostedApp>;
-      if (existing === undefined) apps = [...state.apps, fresh(baseUrl, request.url)];
+      if (existing === undefined)
+        apps = [...state.apps, fresh(baseUrl, resolveUrl(baseUrl, request.url))];
       else if (first && (request.reload || request.url !== baseUrl))
         apps = update(baseUrl, (app) => ({
           ...app,
@@ -176,7 +181,11 @@ export function createAppViewPool(options: { readonly liveCap: number }) {
       set(
         advance({
           ...state,
-          apps: evict([...state.apps, fresh(baseUrl, baseUrl)], baseUrl, state.active),
+          apps: evict(
+            [...state.apps, fresh(baseUrl, resolveUrl(baseUrl, baseUrl))],
+            baseUrl,
+            state.active,
+          ),
           queue: state.queue.filter((url) => url !== baseUrl),
           walking: state.walking === baseUrl ? null : state.walking,
         }),

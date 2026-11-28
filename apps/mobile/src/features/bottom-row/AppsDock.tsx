@@ -1,8 +1,11 @@
+import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
-import { Pressable, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
+  FadeIn,
   FadeInDown,
+  FadeOut,
   FadeOutDown,
   ReduceMotion,
   runOnJS,
@@ -17,6 +20,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
 import { useReadyApps, useWorkspaceAppGroups, type CatalogApp } from "../workspace-apps/mobileApps";
 import {
@@ -230,6 +234,42 @@ export function WideAppsDock(props: {
   );
 }
 
+export function AppsPopoverBackdrop(props: { readonly onDismiss: () => void }) {
+  const gt = useGT();
+  const { themeAppearance } = useAppearancePreferences();
+  const isDark = themeAppearance === "dark";
+
+  return (
+    <Animated.View
+      entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
+      exiting={FadeOut.duration(130).reduceMotion(ReduceMotion.System)}
+      style={StyleSheet.absoluteFill}
+    >
+      {Platform.OS === "ios" ? (
+        <BlurView
+          pointerEvents="none"
+          intensity={28}
+          tint={isDark ? "dark" : "light"}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: isDark ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.12)" },
+        ]}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt("Dismiss apps")}
+        onPress={props.onDismiss}
+        style={StyleSheet.absoluteFill}
+      />
+    </Animated.View>
+  );
+}
+
 /**
  * Floating Liquid Glass app launcher card anchored directly above `WideAppsDock`:
  * symmetrical 4-column squircle grid with native long-press pin/close menus.
@@ -243,6 +283,8 @@ export function WideAppsPopover(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const { themeAppearance } = useAppearancePreferences();
+  const isDark = themeAppearance === "dark";
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
@@ -265,7 +307,7 @@ export function WideAppsPopover(props: {
         chrome="none"
         className="border border-composer-border bg-sheet-solid shadow-xl shadow-adaptive-black-a10-a25"
         glassEffectStyle="regular"
-        tintColor="transparent"
+        tintColor={isDark ? "rgba(24, 24, 28, 0.56)" : "rgba(255, 255, 255, 0.66)"}
         fallbackClassName="border border-composer-border bg-sheet"
         style={{
           borderRadius: 28,

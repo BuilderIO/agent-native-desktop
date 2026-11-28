@@ -20,6 +20,8 @@ import {
   withdrawAppSurface,
 } from "./appViewSurface";
 import { useAppForeground } from "../../lib/appState";
+import { deriveContentSideInsets } from "../../lib/reserved-regions";
+import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import {
   companionKey,
@@ -97,6 +99,8 @@ function CompanionPanel(props: {
   const { baseUrl } = companion;
   const gt = useGT();
   const insets = useSafeAreaInsets();
+  const nativeMetrics = useNativeLayoutMetrics();
+  const sideInsets = deriveContentSideInsets(nativeMetrics);
   const window = useWindowDimensions();
   const split = useCompanionSplit();
   const host = useCompanionHost();
@@ -174,8 +178,8 @@ function CompanionPanel(props: {
       setSurfaceFrame({
         top: topInset,
         bottom: portraitBottomInset,
-        left: 0,
-        right: 0,
+        left: sideInsets.left,
+        right: sideInsets.right,
       });
       return;
     }
@@ -192,6 +196,8 @@ function CompanionPanel(props: {
     splitShowing,
     topInset,
     portraitBottomInset,
+    sideInsets.left,
+    sideInsets.right,
     insets.bottom,
     splitLeft,
     splitRightInset,

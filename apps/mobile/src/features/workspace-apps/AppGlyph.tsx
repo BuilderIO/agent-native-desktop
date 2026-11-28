@@ -8,6 +8,7 @@ import IconChartLine from "@tabler/icons-react-native/IconChartLine";
 import IconChecklist from "@tabler/icons-react-native/IconChecklist";
 import IconFile from "@tabler/icons-react-native/IconFile";
 import IconForms from "@tabler/icons-react-native/IconForms";
+import IconHash from "@tabler/icons-react-native/IconHash";
 import IconMail from "@tabler/icons-react-native/IconMail";
 import IconMessages from "@tabler/icons-react-native/IconMessages";
 import IconMicrophone from "@tabler/icons-react-native/IconMicrophone";
@@ -34,6 +35,7 @@ const glyphs = {
   checklist: IconChecklist,
   file: IconFile,
   forms: IconForms,
+  hash: IconHash,
   mail: IconMail,
   messages: IconMessages,
   microphone: IconMicrophone,
@@ -65,6 +67,7 @@ const APP_ACCENTS: Readonly<Record<keyof typeof glyphs, AccentPair>> = {
   "chart-bar": { darkFg: "#22d3ee", lightFg: "#0891b2", bg: "rgba(6, 182, 212, 0.16)" },
   "chart-line": { darkFg: "#22d3ee", lightFg: "#0891b2", bg: "rgba(6, 182, 212, 0.16)" },
   forms: { darkFg: "#2dd4bf", lightFg: "#0d9488", bg: "rgba(20, 184, 166, 0.16)" },
+  hash: { darkFg: "#c084fc", lightFg: "#7c3aed", bg: "rgba(168, 85, 247, 0.16)" },
   palette: { darkFg: "#f472b6", lightFg: "#db2777", bg: "rgba(236, 72, 153, 0.16)" },
   share: { darkFg: "#c084fc", lightFg: "#7c3aed", bg: "rgba(168, 85, 247, 0.16)" },
   table: { darkFg: "#34d399", lightFg: "#059669", bg: "rgba(16, 185, 129, 0.16)" },

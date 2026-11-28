@@ -21,7 +21,7 @@ import { GlassSurface } from "../../components/ui/GlassSurface";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
-import { WideAppsPopover } from "../bottom-row/AppsDock";
+import { AppsPopoverBackdrop, WideAppsPopover } from "../bottom-row/AppsDock";
 import { BOTTOM_ROW_SIDE_GAP } from "../bottom-row/bottomRow";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -233,12 +233,7 @@ export function LandscapeSplitLayout(props: {
                   elevation: 26,
                 }}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={gt("Dismiss apps")}
-                  onPress={() => setAppsPopoverOpen(false)}
-                  style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-                />
+                <AppsPopoverBackdrop onDismiss={() => setAppsPopoverOpen(false)} />
                 <View
                   pointerEvents="box-none"
                   style={{

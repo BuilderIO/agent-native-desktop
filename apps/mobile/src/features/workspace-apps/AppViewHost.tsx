@@ -29,6 +29,7 @@ import {
   type SurfaceFrame,
 } from "./appViewSurface";
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
+import { lastAppUrlStore } from "./lastAppUrlStore";
 import { logLaunch, logPageTimings } from "./launchTimings";
 import { connectedWorkspacesStore, DISPATCH_CATALOG_PATH } from "./connectedWorkspacesStore";
 import { findCatalogApp } from "./mobileApps";
@@ -57,10 +58,32 @@ const GIVE_UP_MS = 20_000;
 const PAGE_HEIGHT_FRACTION = 0.85;
 const THEME_SETTLE_MS = 450;
 const THEME_HYDRATE_MS = 1200;
+const FIRST_PAINT_POLL_MS = 80;
+const FIRST_PAINT_CAP_MS = 2400;
 const CATALOG_REFRESH_MS = 5 * 60_000;
 const SAFE_CSS_COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.,\s/]+\))$/i;
 const SIGN_IN_PATH_PATTERN = /\/(sign-in|signin|login)(\/|\?|$)/i;
 const lastCatalogSyncByOrigin = new Map<string, number>();
+
+const CHECK_FIRST_PAINT_SCRIPT = `(function () {
+  var body = document.body;
+  if (!body || body.childElementCount === 0) return false;
+  var text = (body.innerText || "").trim();
+  if (text.length > 0) return true;
+  return Boolean(
+    document.querySelector(
+      "main, [role='main'], article, nav, .ProseMirror, .mail-row-shell, [data-mail-thread-id], canvas, svg",
+    ),
+  );
+})()`;
+
+const WAIT_TWO_FRAMES_SCRIPT = `new Promise(function (resolve) {
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      resolve(true);
+    });
+  });
+})`;
 
 const READ_DISPATCH_CATALOG_SCRIPT = `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null), () => null)`;
 
@@ -274,7 +297,51 @@ function HostedPage(props: {
   const { colorScheme } = useControlTheme();
   const sampledBackground = useAppBackgroundColor(baseUrl);
   const loaded = isLoaded(app);
+  const [paintedLoadId, setPaintedLoadId] = useState(0);
+  const painted = paintedLoadId >= loadId;
   const stationary = surface?.split === true || surface?.drawerMode === true;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for meaningful DOM content + two frames before fading out the poster so WebViews never flash white
+  useEffect(() => {
+    if (!loaded || painted) return;
+    let cancelled = false;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    const markPainted = () => {
+      if (cancelled) return;
+      cancelled = true;
+      if (pollTimer !== null) clearTimeout(pollTimer);
+      setPaintedLoadId((prev) => Math.max(prev, loadId));
+    };
+    const capTimer = setTimeout(markPainted, FIRST_PAINT_CAP_MS);
+    const probe = () => {
+      if (cancelled) return;
+      void evaluator
+        .evaluate(CHECK_FIRST_PAINT_SCRIPT)
+        .then((ready) => {
+          if (cancelled) return;
+          if (ready === true) {
+            return evaluator
+              .evaluate(WAIT_TWO_FRAMES_SCRIPT)
+              .catch(() => true)
+              .then(() => {
+                sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+                markPainted();
+              });
+          }
+          pollTimer = setTimeout(probe, FIRST_PAINT_POLL_MS);
+          return undefined;
+        })
+        .catch(() => {
+          if (!cancelled) pollTimer = setTimeout(probe, FIRST_PAINT_POLL_MS);
+        });
+    };
+    probe();
+    return () => {
+      cancelled = true;
+      clearTimeout(capTimer);
+      if (pollTimer !== null) clearTimeout(pollTimer);
+    };
+  }, [loaded, painted, loadId, baseUrl, colorScheme, evaluator]);
   const style = useHostedLayerStyle(surface?.key ?? null, stationary);
   const isSplit = surface?.split === true;
   const targetLeft = props.layer.left ?? 0;
@@ -373,7 +440,13 @@ function HostedPage(props: {
         <WebView<object>
           key={loadId}
           {...nativeBridge}
+          containerStyle={{ flex: 1, backgroundColor: sampledBackground ?? "transparent" }}
           source={{ uri: app.url }}
+          onNavigationStateChange={(navState) => {
+            if (typeof navState.url === "string" && navState.url.length > 0) {
+              lastAppUrlStore.record(baseUrl, navState.url);
+            }
+          }}
           onLoadStart={(event) => {
             nativeBridge.onLoadStart(event);
             if (loggedStart.current !== loadId) {
@@ -387,6 +460,9 @@ function HostedPage(props: {
             if (isSessionPromoteUrl(app.url)) {
               pool.reload(baseUrl, baseUrl);
               return;
+            }
+            if (typeof event.nativeEvent.url === "string" && event.nativeEvent.url.length > 0) {
+              lastAppUrlStore.record(baseUrl, event.nativeEvent.url);
             }
             pool.loaded(baseUrl, loadId);
             snap.pageLoaded(event.nativeEvent.url);
@@ -454,7 +530,13 @@ function HostedPage(props: {
         />
       </View>
       {notice === null ? (
-        <AppPoster key={loadId} uri={poster?.uri ?? null} icon={icon} ready={loaded} />
+        <AppPoster
+          key={loadId}
+          uri={poster?.uri ?? null}
+          icon={icon}
+          ready={loaded && painted}
+          backgroundColor={sampledBackground}
+        />
       ) : null}
       {shown && notice !== null ? (
         <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-border bg-sheet-solid p-3">

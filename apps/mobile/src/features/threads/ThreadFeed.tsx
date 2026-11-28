@@ -132,6 +132,7 @@ import { isDuoDevice } from "../../lib/device-type";
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -218,6 +219,7 @@ import { CopyTextButton } from "./CopyTextButton";
 import { Menu } from "../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useBarInset, useContentTopInset } from "../../components/ui/useBarInset";
+import { ChatDrawerGestureContext } from "../../components/ui/ChatDrawerGestureContext";
 import { copyPromptLink } from "../prompt-links/prompt-link-actions";
 import { parseReviewCommentMessageSegments } from "../review/reviewCommentSelection";
 import {
@@ -3799,7 +3801,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
   };
   const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
+  const drawerGesture = useContext(ChatDrawerGestureContext);
+
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    drawerGesture?.scrollOffsetY.set(Math.max(0, event.nativeEvent.contentOffset.y));
     reportHeaderMaterialVisibility(
       event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
     );
@@ -3883,6 +3888,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  const drawerScrollable = groupedFeed.length > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs drawer body scrollability so empty chat swipes dismiss the drawer anywhere
+  useEffect(() => {
+    if (!drawerGesture) return;
+    drawerGesture.isScrollable.set(drawerScrollable);
+    if (!drawerScrollable) drawerGesture.scrollOffsetY.set(0);
+    return () => {
+      drawerGesture.isScrollable.set(false);
+      drawerGesture.scrollOffsetY.set(0);
+    };
+  }, [drawerGesture, drawerScrollable]);
   const { contentInsetEndAdjustment } = props;
   const attachList = (list: LegendListRef | null) => {
     listRef.current = list;
@@ -4382,6 +4398,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
             onScroll={handleScroll}
+            scrollEnabled={drawerGesture && !drawerScrollable ? false : undefined}
+            bounces={drawerGesture ? false : undefined}
             scrollEventThrottle={16}
             ListHeaderComponent={
               <>

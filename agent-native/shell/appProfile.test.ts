@@ -301,9 +301,9 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
   expect(entries[4]).toMatchObject({
     workspaceId: "beta",
     appId: "team-chat",
-    displayName: "Chat",
+    displayName: "Team Chat",
     catalogId: "slack-2",
-    icon: "messages",
+    icon: "hash",
     profileId: "anapp-4-beta-9-team-chat",
     url: "https://labs.agent-native.com/slack-2",
   });

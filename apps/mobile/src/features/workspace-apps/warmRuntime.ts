@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 
 import { readToken } from "../agent-native-chat/session";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
+import { lastAppUrlStore } from "./lastAppUrlStore";
 import { getPhoneApps } from "./mobileApps";
 import { pinnedAppsStore } from "./pinnedAppsStore";
 import { createSnapshotCache } from "./snapshotCache";
@@ -16,6 +17,8 @@ export const workspaceAppSnapshots = createSnapshotCache({ storage: diskSnapshot
 /** The live app pages the app view host keeps mounted, warmed ahead of the person asking for them. */
 export const appViewPool = createAppViewPool({
   liveCap: liveCapForMemory(Device.totalMemory),
+  resolveInitialUrl: (baseUrl, requestedUrl) =>
+    lastAppUrlStore.resolveInitialUrl(baseUrl, requestedUrl),
 });
 
 // Wait out the app's own start-up work before loading anything extra.
@@ -121,6 +124,7 @@ export function requestWarmUp(reason: string, delayMs = IDLE_DELAY_MS) {
 /** A new sign-in can mean a different account: forget the old pictures and prime again. */
 export function onAgentNativeSignedIn() {
   workspaceAppSnapshots.invalidate();
+  lastAppUrlStore.clear();
   primeRun += 1;
   appViewPool.clear();
   void writePrimedAt(null);
@@ -130,6 +134,7 @@ export function onAgentNativeSignedIn() {
 /** Signing out: another person's screens must not be shown as posters, and no page keeps the session. */
 export function onAgentNativeSignedOut() {
   workspaceAppSnapshots.invalidate();
+  lastAppUrlStore.clear();
   primeRun += 1;
   appViewPool.clear();
   void writePrimedAt(null);
@@ -139,6 +144,7 @@ export function onAgentNativeSignedOut() {
 export function installWorkspaceAppWarmUp(): () => void {
   void connectedWorkspacesStore.hydrate().then(() => pinnedAppsStore.hydrate());
   void workspaceAppSnapshots.hydrate();
+  void lastAppUrlStore.hydrate();
   requestWarmUp("launch");
   const state = AppState.addEventListener("change", (next) => {
     if (next === "background") {
