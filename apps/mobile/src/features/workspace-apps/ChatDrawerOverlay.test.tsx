@@ -133,6 +133,10 @@ vi.mock("../bottom-row/AppsDock", () => ({
   WideAppsPopover: () => null,
 }));
 
+vi.mock("../bottom-row/ShellControls", () => ({
+  FloatingIconButton: () => null,
+}));
+
 vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
   useAdaptiveWorkspaceLayout: () => ({ openWorkspaceTab: () => {} }),
 }));
