@@ -32,8 +32,10 @@ import {
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
 import { lastAppUrlStore } from "./lastAppUrlStore";
 import { logLaunch, logPageTimings } from "./launchTimings";
+import { LocalBrowserScreen } from "../browser/local/LocalBrowserScreen";
 import { connectedWorkspacesStore, DISPATCH_CATALOG_PATH } from "./connectedWorkspacesStore";
-import { findCatalogApp } from "./mobileApps";
+import { findCatalogApp, isLocalBrowserAppUrl, LOCAL_BROWSER_APP_URL } from "./mobileApps";
+import type { PaneGuest } from "./paneRequest";
 import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
 import { useNativeBridge } from "../native-bridge/useNativeBridge";
 import { isLoaded, type HostedApp } from "./warmPool";
@@ -204,9 +206,15 @@ export function AppViewHost() {
   const frame = useSurfaceFrame();
   const activeBackground = useActiveAppBackgroundColor();
   const { height } = useWindowDimensions();
+  const browserActive = isLocalBrowserAppUrl(surface?.baseUrl);
+  const [browserMounted, setBrowserMounted] = useState(false);
+  if (browserActive && !browserMounted) setBrowserMounted(true);
   // Before any screen has measured the app area, hidden pages get a typical one.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the pool which app is on screen, so it is never evicted
-  useEffect(() => pool.setActive(surface?.baseUrl ?? null), [surface?.baseUrl]);
+  useEffect(
+    () => pool.setActive(browserActive ? null : (surface?.baseUrl ?? null)),
+    [browserActive, surface?.baseUrl],
+  );
   const layer = frame ?? { top: 100, bottom: Math.round(height * (1 - PAGE_HEIGHT_FRACTION)) };
   const bleedEdges =
     activeBackground !== null &&
@@ -267,8 +275,76 @@ export function AppViewHost() {
           surface={surface?.baseUrl === app.baseUrl ? surface : null}
         />
       ))}
+      {browserMounted ? (
+        <NativeBrowserSurface layer={layer} surface={browserActive ? surface : null} />
+      ) : null}
       {state.walking !== null ? <CachePage key={state.walking} baseUrl={state.walking} /> : null}
     </View>
+  );
+}
+
+/** Keeps the native mobile browser mounted in the same companion layer as hosted workspace apps. */
+function NativeBrowserSurface(props: {
+  readonly layer: SurfaceFrame;
+  readonly surface: AppSurface | null;
+}) {
+  const { surface } = props;
+  const shown = surface !== null;
+  const interactive = shown && surface.interactive;
+  const stationary = surface?.split === true || surface?.drawerMode === true;
+  const shotRef = useRef<ViewInstance>(null);
+  const guestRef = useRef<PaneGuest>({ evaluate: async () => null });
+  const snap = useAppSnapshotCapture(LOCAL_BROWSER_APP_URL, shotRef, shown);
+  const style = useHostedLayerStyle(surface?.key ?? null, stationary);
+  const isSplit = surface?.split === true;
+  const targetLeft = props.layer.left ?? 0;
+  const animatedLeft = useDerivedValue(() =>
+    isSplit ? withSpring(targetLeft, LANDSCAPE_SPLIT_SPRING) : targetLeft,
+  );
+  const splitLeftStyle = useAnimatedStyle(() => ({
+    left: animatedLeft.value,
+  }));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the live browser guest so Agent Native chat can read page context and interact
+  useEffect(() => {
+    return registerAppViewControls(LOCAL_BROWSER_APP_URL, {
+      leave: snap.leave,
+      guest: { evaluate: (expression) => guestRef.current.evaluate(expression) },
+    });
+  }, [snap.leave]);
+
+  return (
+    <Animated.View
+      pointerEvents={interactive ? "auto" : "none"}
+      accessibilityElementsHidden={!interactive}
+      importantForAccessibility={interactive ? "auto" : "no-hide-descendants"}
+      className="absolute bg-screen"
+      style={[
+        {
+          top: props.layer.top,
+          bottom: props.layer.bottom,
+          right: props.layer.right ?? 0,
+          opacity: shown ? 1 : 0,
+          zIndex: shown ? 10 : -1,
+          elevation: shown ? 10 : 0,
+        },
+        splitLeftStyle,
+        style,
+      ]}
+    >
+      <View ref={shotRef} collapsable={false} className="flex-1">
+        <LocalBrowserScreen
+          embedded
+          onPageColorChange={(color) => setAppBackgroundColor(LOCAL_BROWSER_APP_URL, color)}
+          onRegisterGuest={(guest) => {
+            guestRef.current = guest;
+          }}
+        />
+      </View>
+      {shown && surface && !surface.drawerMode ? (
+        <PagerEdgeStrips companionKey={surface.key} baseUrl={LOCAL_BROWSER_APP_URL} top={0} />
+      ) : null}
+    </Animated.View>
   );
 }
 

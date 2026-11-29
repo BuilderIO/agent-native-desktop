@@ -1,18 +1,32 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+
 import { useEnvironments } from "../../../state/environments";
+import { mobilePreferencesAtom } from "../../../state/preferences";
 
 /**
- * The Labs flags of the connected machines. A flag counts as on until a machine reports it off,
- * and while no machine has reported anything, so the browser never disappears because the phone
- * is offline.
+ * The browser Labs flags. Connected machines govern when present; while offline or using
+ * Agent Native without a connected server, the device's own Labs preferences govern (default on).
  */
 export function useAiBrowserFlags() {
   const { environments } = useEnvironments();
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const preferences = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value
+    : undefined;
   const settings = environments.flatMap((environment) =>
-    environment.serverConfig === null ? [] : [environment.serverConfig.settings],
+    environment.connection.phase === "connected" && environment.serverConfig !== null
+      ? [environment.serverConfig.settings]
+      : [],
   );
-  const on = (values: ReadonlyArray<boolean>) => values.length === 0 || values.some(Boolean);
+  if (settings.length > 0) {
+    return {
+      enabled: settings.some((entry) => entry.aiBrowserEnabled),
+      pageContext: settings.some((entry) => entry.aiBrowserPageContext),
+    };
+  }
   return {
-    enabled: on(settings.map((entry) => entry.aiBrowserEnabled)),
-    pageContext: on(settings.map((entry) => entry.aiBrowserPageContext)),
+    enabled: preferences?.localBrowserEnabled !== false,
+    pageContext: preferences?.localBrowserPageContext !== false,
   };
 }

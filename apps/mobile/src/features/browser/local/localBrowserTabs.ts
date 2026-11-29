@@ -44,6 +44,26 @@ export function closeLocalBrowserTab(state: LocalBrowserTabs, id: string): Local
   return { tabs, activeTabId: (tabs[index] ?? tabs[index - 1])?.id ?? null };
 }
 
+/** Keeps only `keepId` open and active; unchanged if `keepId` is not open. */
+export function closeOtherLocalBrowserTabs(
+  state: LocalBrowserTabs,
+  keepId: string,
+): LocalBrowserTabs {
+  const kept = state.tabs.find((tab) => tab.id === keepId);
+  if (kept === undefined) return state;
+  if (state.tabs.length === 1 && state.activeTabId === keepId) return state;
+  return { tabs: [kept], activeTabId: keepId };
+}
+
+/** Returns the adjacent tab id (`-1` previous, `1` next) wrapping around when multiple tabs exist. */
+export function adjacentLocalBrowserTabId(state: LocalBrowserTabs, delta: -1 | 1): string | null {
+  if (state.tabs.length <= 1) return null;
+  const currentIndex = state.tabs.findIndex((tab) => tab.id === state.activeTabId);
+  if (currentIndex < 0) return state.tabs[0]?.id ?? null;
+  const nextIndex = (currentIndex + delta + state.tabs.length) % state.tabs.length;
+  return state.tabs[nextIndex]?.id ?? null;
+}
+
 export function updateLocalBrowserTab(
   state: LocalBrowserTabs,
   id: string,

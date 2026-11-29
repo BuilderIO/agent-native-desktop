@@ -78,6 +78,8 @@ export interface OpenRequest {
   readonly requestId: number;
 }
 
+const isNativeSurfaceUrl = (url: string) => url.startsWith("agent-native://");
+
 /**
  * Plans which apps stay loaded and mounted. Pure state: the host component turns it into live
  * web views, so the cap, the eviction and the release rules can be tested without a device.
@@ -133,7 +135,7 @@ export function createAppViewPool(options: {
     /** Starts warming `urls` (most likely first) into hosted pages. Ignored while running or until reset after a release. */
     start(urls: ReadonlyArray<string>, depth: WarmDepth) {
       if (depth === "none" || state.phase !== "idle" || urls.length === 0) return;
-      const missing = urls.filter((url) => find(url) === undefined);
+      const missing = urls.filter((url) => !isNativeSurfaceUrl(url) && find(url) === undefined);
       const room = Math.max(0, options.liveCap - state.apps.length);
       const warm = missing.slice(0, room).map((url) => fresh(url, resolveUrl(url, url)));
       // The most likely apps count as most recently used, so they are the last to be evicted.
@@ -148,6 +150,7 @@ export function createAppViewPool(options: {
      * a deeper address.
      */
     open(baseUrl: string, request: OpenRequest): number {
+      if (isNativeSurfaceUrl(baseUrl)) return 0;
       const existing = find(baseUrl);
       const first = !handled.has(request.requestId);
       handled.add(request.requestId);
@@ -174,6 +177,7 @@ export function createAppViewPool(options: {
     },
     /** The person chose this app: start loading it now, before the screen that shows it exists. */
     prepare(baseUrl: string) {
+      if (isNativeSurfaceUrl(baseUrl)) return;
       if (find(baseUrl) !== undefined) {
         set({ ...state, apps: update(baseUrl, (app) => ({ ...app, usedAt: ++tick })) });
         return;
@@ -201,12 +205,15 @@ export function createAppViewPool(options: {
     },
     /** The app on screen; its page is protected from eviction and counts as just used. */
     setActive(baseUrl: string | null) {
-      if (state.active === baseUrl) return;
+      const normalized = baseUrl && isNativeSurfaceUrl(baseUrl) ? null : baseUrl;
+      if (state.active === normalized) return;
       set({
         ...state,
-        active: baseUrl,
+        active: normalized,
         apps:
-          baseUrl === null ? state.apps : update(baseUrl, (app) => ({ ...app, usedAt: ++tick })),
+          normalized === null
+            ? state.apps
+            : update(normalized, (app) => ({ ...app, usedAt: ++tick })),
       });
     },
     loaded(baseUrl: string, loadId: number) {

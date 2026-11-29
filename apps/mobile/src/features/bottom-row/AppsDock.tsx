@@ -20,9 +20,15 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
-import { useReadyApps, useWorkspaceAppGroups, type CatalogApp } from "../workspace-apps/mobileApps";
+import {
+  LOCAL_BROWSER_APP_ID,
+  useReadyApps,
+  useWorkspaceAppGroups,
+  type CatalogApp,
+} from "../workspace-apps/mobileApps";
 import {
   openAppsStore,
   pinnedAppsStore,
@@ -160,7 +166,11 @@ export function WideAppsDock(props: {
   readonly onSelectApp: (app: CatalogApp) => void;
 }) {
   const gt = useGT();
-  const pinned = usePinnedApps();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const allPinned = usePinnedApps();
+  const pinned = browserEnabled
+    ? allPinned
+    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
   const openIds = useOpenAppIds();
   const buttonSize = Math.min(44, Math.max(36, props.height - 10));
 
@@ -287,8 +297,20 @@ export function WideAppsPopover(props: {
   const isDark = themeAppearance === "dark";
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
-  const readyApps = useReadyApps();
-  const groups = useWorkspaceAppGroups();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const rawReadyApps = useReadyApps();
+  const rawGroups = useWorkspaceAppGroups();
+  const readyApps = browserEnabled
+    ? rawReadyApps
+    : rawReadyApps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const groups = browserEnabled
+    ? rawGroups
+    : rawGroups
+        .map((group) => ({
+          ...group,
+          apps: group.apps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID),
+        }))
+        .filter((group) => group.apps.length > 0);
   const showGroupHeaders = groups.length > 1;
   const runningCount = openIds.filter((id) => readyApps.some((app) => app.app === id)).length;
 
@@ -447,10 +469,10 @@ export function WideAppsPopover(props: {
                           >
                             <AppGlyph icon={app.icon} size={22} variant="badge" badgeSize={38} />
                             {pinned ? (
-                              <View className="absolute -right-1 -top-1 size-4 items-center justify-center rounded-full border border-border bg-sheet-solid">
+                              <View className="absolute -right-1 -top-1 size-4.5 items-center justify-center rounded-full border border-primary/50 bg-card shadow-xs">
                                 <SymbolView
                                   name="pin"
-                                  size={8}
+                                  size={9}
                                   tintColorClassName="accent-primary"
                                   type="monochrome"
                                 />
@@ -491,7 +513,11 @@ export function PhonePinnedAppsTray(props: {
   readonly onOpenAllApps: () => void;
 }) {
   const gt = useGT();
-  const pinned = usePinnedApps();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const allPinned = usePinnedApps();
+  const pinned = browserEnabled
+    ? allPinned
+    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
   const openIds = useOpenAppIds();
 
   if (!props.visible) return null;
