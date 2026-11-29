@@ -2,7 +2,7 @@ import { uuidv4 } from "../../lib/uuid";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
@@ -34,15 +34,27 @@ import {
 } from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useThreadListActions } from "./useThreadListActions";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { WorkspaceTabsContext, useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
-import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import {
+  startOpeningDetail,
+  useSelectWorkspaceDetail,
+} from "../layout/workspace/useSelectWorkspaceDetail";
+import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 
-export function HomeRouteScreen() {
+export function ServerChatsRouteScreen() {
+  return (
+    <WorkspaceTabsContext value={null}>
+      <HomeRouteScreen standalone />
+    </WorkspaceTabsContext>
+  );
+}
+
+export function HomeRouteScreen({ standalone = false }: { readonly standalone?: boolean } = {}) {
   const gt = useGT();
   const m = useMessages();
   const nativePrimaryColumn = use(NativePrimaryColumnContext);
@@ -51,7 +63,9 @@ export function HomeRouteScreen() {
   const selectDetail = useSelectWorkspaceDetail();
   const projects = useProjects();
   // Stop rebuilding the streaming thread list while Thread covers Home.
-  const visible = useHomeRouteVisible();
+  const homeVisible = useHomeRouteVisible();
+  const focused = useIsFocused();
+  const visible = standalone ? focused : homeVisible;
   const threads = useLaunchingThreads(
     useAtomValueWhileVisible(steadyNavigationThreadShellsAtom, visible),
   );
@@ -76,7 +90,12 @@ export function HomeRouteScreen() {
   const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) => {
     if (searchQuery !== "" && clearsSearchOnOpen && workspace)
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
-    selectDetail({ name: "Thread", params });
+    if (standalone) {
+      startOpeningDetail({ name: "Thread", params });
+      navigation.dispatch(StackActions.push("Thread", params));
+    } else {
+      selectDetail({ name: "Thread", params });
+    }
   };
   const handleSelectThread = (thread: EnvironmentThreadShell) =>
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
@@ -150,7 +169,7 @@ export function HomeRouteScreen() {
   const selectedProjectKey =
     resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
 
-  if (layout.usesSplitView && !nativePrimaryColumn) {
+  if (!standalone && layout.usesSplitView && !nativePrimaryColumn) {
     return (
       <WorkspaceListEmptyDetail
         hasConnections={catalogState.hasConnections}
@@ -163,6 +182,30 @@ export function HomeRouteScreen() {
   return (
     <AndroidHomeFabLayout onStartNewTask={startNewTask}>
       <>
+        {standalone ? (
+          <NativeStackScreenOptions
+            options={{
+              headerSearchBarOptions: {
+                autoCapitalize: "none",
+                hideWhenScrolling: false,
+                placeholder: gt("Search", { $context: "search field placeholder" }),
+                onCancelButtonPress: () => setSearchQuery(""),
+                onChangeText: (event) => setSearchQuery(event.nativeEvent.text),
+              },
+              unstable_headerRightItems: () =>
+                environments.some((environment) => environment.connectionState === "connected")
+                  ? [
+                      {
+                        type: "button",
+                        label: gt("New chat"),
+                        icon: { type: "sfSymbol", name: "square.and.pencil" },
+                        onPress: startNewTask,
+                      },
+                    ]
+                  : [],
+            }}
+          />
+        ) : null}
         <WorkspaceListHeader
           accessibilityLabel={gt("T3 Code, Threads")}
           onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}

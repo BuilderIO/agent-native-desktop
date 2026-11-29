@@ -7,8 +7,9 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
-import { setChatBackend } from "../agent-native-chat/chatBackend";
+import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { AppGlyph } from "./AppGlyph";
 import { LOCAL_BROWSER_APP_ID, useReadyApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
@@ -89,6 +90,7 @@ export function AppTile(props: {
 /** Your apps above your chats: pinned apps and the launchable catalog as a grid. */
 export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) => void }) {
   const gt = useGT();
+  const selectTab = useSelectWorkspaceTab();
   const [showAll, setShowAll] = useState(false);
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
@@ -105,7 +107,8 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
         accessibilityLabel={gt("Chat with Agent Native")}
         onPress={() => {
           void Haptics.selectionAsync().catch(() => {});
-          setChatBackend("agent-native");
+          if (usesPhoneChatShell()) selectTab("threads");
+          else setChatBackend("agent-native");
         }}
         className="h-11 flex-row items-center justify-between rounded-2xl border border-border bg-card px-4 active:opacity-80"
       >

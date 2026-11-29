@@ -478,7 +478,18 @@ import {
   AlwaysOnFeedActionInput,
   AlwaysOnFeedActionResult,
   AlwaysOnHermesStatus,
+  AlwaysOnMemoryDocument,
+  AlwaysOnMemoryEditInput,
+  AlwaysOnMemoryReadInput,
+  AlwaysOnMemoryReadResult,
   AlwaysOnSetupHermesInput,
+  AlwaysOnSkillDeleteInput,
+  AlwaysOnSkillDeleteResult,
+  AlwaysOnSkillDocument,
+  AlwaysOnSkillEditInput,
+  AlwaysOnSkillListInput,
+  AlwaysOnSkillListResult,
+  AlwaysOnSkillReadInput,
   AlwaysOnState,
   AlwaysOnSubscribeInput,
   AlwaysOnUpsertBotInput,
@@ -719,6 +730,12 @@ export const WS_METHODS = {
   alwaysOnFeedAction: "alwaysOn.feedAction",
   alwaysOnSetupHermes: "alwaysOn.setupHermes",
   alwaysOnWakeNow: "alwaysOn.wakeNow",
+  alwaysOnMemoryRead: "alwaysOn.memory.read",
+  alwaysOnMemoryEdit: "alwaysOn.memory.edit",
+  alwaysOnSkillList: "alwaysOn.skill.list",
+  alwaysOnSkillRead: "alwaysOn.skill.read",
+  alwaysOnSkillEdit: "alwaysOn.skill.edit",
+  alwaysOnSkillDelete: "alwaysOn.skill.delete",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2599,6 +2616,44 @@ const WsAlwaysOnSetupHermesRpc = Rpc.make(WS_METHODS.alwaysOnSetupHermes, {
   error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
 });
 
+const alwaysOnError = Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]);
+
+const WsAlwaysOnMemoryReadRpc = Rpc.make(WS_METHODS.alwaysOnMemoryRead, {
+  payload: AlwaysOnMemoryReadInput,
+  success: AlwaysOnMemoryReadResult,
+  error: alwaysOnError,
+});
+
+const WsAlwaysOnMemoryEditRpc = Rpc.make(WS_METHODS.alwaysOnMemoryEdit, {
+  payload: AlwaysOnMemoryEditInput,
+  success: AlwaysOnMemoryDocument,
+  error: alwaysOnError,
+});
+
+const WsAlwaysOnSkillListRpc = Rpc.make(WS_METHODS.alwaysOnSkillList, {
+  payload: AlwaysOnSkillListInput,
+  success: AlwaysOnSkillListResult,
+  error: alwaysOnError,
+});
+
+const WsAlwaysOnSkillReadRpc = Rpc.make(WS_METHODS.alwaysOnSkillRead, {
+  payload: AlwaysOnSkillReadInput,
+  success: AlwaysOnSkillDocument,
+  error: alwaysOnError,
+});
+
+const WsAlwaysOnSkillEditRpc = Rpc.make(WS_METHODS.alwaysOnSkillEdit, {
+  payload: AlwaysOnSkillEditInput,
+  success: AlwaysOnSkillDocument,
+  error: alwaysOnError,
+});
+
+const WsAlwaysOnSkillDeleteRpc = Rpc.make(WS_METHODS.alwaysOnSkillDelete, {
+  payload: AlwaysOnSkillDeleteInput,
+  success: AlwaysOnSkillDeleteResult,
+  error: alwaysOnError,
+});
+
 const WsAlwaysOnWakeNowRpc = Rpc.make(WS_METHODS.alwaysOnWakeNow, {
   payload: AlwaysOnWakeNowInput,
   success: AlwaysOnWakeNowResult,
@@ -2810,6 +2865,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsAlwaysOnFeedActionRpc,
   WsAlwaysOnSetupHermesRpc,
   WsAlwaysOnWakeNowRpc,
+  WsAlwaysOnMemoryReadRpc,
+  WsAlwaysOnMemoryEditRpc,
+  WsAlwaysOnSkillListRpc,
+  WsAlwaysOnSkillReadRpc,
+  WsAlwaysOnSkillEditRpc,
+  WsAlwaysOnSkillDeleteRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

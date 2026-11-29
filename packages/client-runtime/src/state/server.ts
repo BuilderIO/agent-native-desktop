@@ -2017,6 +2017,30 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:always-on:wake-now",
       tag: WS_METHODS.alwaysOnWakeNow,
     }),
+    alwaysOnMemory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:always-on:memory",
+      tag: WS_METHODS.alwaysOnMemoryRead,
+    }),
+    editAlwaysOnMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:memory-edit",
+      tag: WS_METHODS.alwaysOnMemoryEdit,
+    }),
+    alwaysOnSkills: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:always-on:skills",
+      tag: WS_METHODS.alwaysOnSkillList,
+    }),
+    alwaysOnSkill: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:always-on:skill",
+      tag: WS_METHODS.alwaysOnSkillRead,
+    }),
+    editAlwaysOnSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:skill-edit",
+      tag: WS_METHODS.alwaysOnSkillEdit,
+    }),
+    deleteAlwaysOnSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:skill-delete",
+      tag: WS_METHODS.alwaysOnSkillDelete,
+    }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",
       tag: WS_METHODS.scheduledTasksUpsert,

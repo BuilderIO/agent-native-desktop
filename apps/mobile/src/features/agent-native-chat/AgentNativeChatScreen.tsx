@@ -5,8 +5,9 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { useFocusEffect } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -42,12 +43,11 @@ import { companionKey, showCompanion, useCompanion } from "../workspace-apps/com
 import type { CatalogApp } from "../workspace-apps/mobileApps";
 import { appViewPool } from "../workspace-apps/warmRuntime";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
-import { AgentNativeThreadsSheet } from "./AgentNativeThreadsSheet";
-import {
-  AGENT_NATIVE_ENVIRONMENT_ID,
-  setChatBackend,
-  useActiveAgentNativeThread,
-} from "./chatBackend";
+import { AlwaysOnHomeSection } from "../always-on/AlwaysOnHomeSection";
+import { AgentNativeDrawerContent } from "./AgentNativeDrawerContent";
+import { ChatSidebar } from "./ChatSidebar";
+import { openServerChats } from "./openServerChats";
+import { AGENT_NATIVE_ENVIRONMENT_ID, useActiveAgentNativeThread } from "./chatBackend";
 import { NewChatScreen } from "./NewChatScreen";
 import { AI_SETUP_URL, listThreads, type ChatThreadSummary } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
@@ -83,7 +83,7 @@ function EnvironmentPillMenu() {
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "servers") {
           void Haptics.selectionAsync().catch(() => {});
-          setChatBackend("servers");
+          openServerChats();
         }
       }}
     >
@@ -204,8 +204,9 @@ export function AgentNativeChatScreen() {
   const selectTab = useSelectWorkspaceTab();
   const threadId = useActiveAgentNativeThread();
   const [threadsOpen, setThreadsOpen] = useState(false);
+  useFocusEffect(useCallback(() => () => setThreadsOpen(false), []));
   const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
-  const [loadingThreads, setLoadingThreads] = useState(false);
+  const [loadingThreads, setLoadingThreads] = useState(true);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const refreshThreads = async () => {
     setLoadingThreads(true);
@@ -216,6 +217,10 @@ export function AgentNativeChatScreen() {
       setThreadsError(m(msg("Could not load chats. Try again.")));
     }
     setLoadingThreads(false);
+  };
+  const changeThreadsOpen = (open: boolean) => {
+    setThreadsOpen(open);
+    if (open && chat.auth === "signed-in") void refreshThreads();
   };
   const insets = useSafeAreaInsets();
   const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
@@ -247,6 +252,24 @@ export function AgentNativeChatScreen() {
     showCompanion(activeCompanionKey, { ...app, url: app.baseUrl });
   };
 
+  const sidebar = (
+    <ChatSidebar open={threadsOpen} onOpenChange={changeThreadsOpen}>
+      <AgentNativeDrawerContent
+        pinnedEntry={<AlwaysOnHomeSection />}
+        signedIn={chat.auth === "signed-in"}
+        activeThreadId={chat.threadId}
+        activeRunning={chat.running}
+        threads={threads}
+        loading={loadingThreads}
+        error={threadsError}
+        onRefresh={() => void refreshThreads()}
+        onSelectThread={chat.openThread}
+        onNewChat={chat.newChat}
+        onClose={() => setThreadsOpen(false)}
+      />
+    </ChatSidebar>
+  );
+
   if (chat.auth !== "signed-in") {
     return (
       <>
@@ -255,9 +278,16 @@ export function AgentNativeChatScreen() {
           className="flex-1 items-center justify-center gap-4 px-8"
           style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}
         >
-          <View className="absolute left-3 z-20" style={{ top: insets.top + 8 }}>
-            <EnvironmentPillMenu />
-          </View>
+          <ChatTopBar
+            top={insets.top + 8}
+            bottomRow={bottomRow}
+            running={false}
+            hasCompanionPill={false}
+            onNewChat={chat.newChat}
+            onOpenSettings={() => selectTab("settings")}
+            threadsOpen={threadsOpen}
+            onToggleThreads={() => changeThreadsOpen(!threadsOpen)}
+          />
           <Text
             className="text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
@@ -288,6 +318,7 @@ export function AgentNativeChatScreen() {
               latestReply={null}
             />
           ) : null}
+          {sidebar}
         </View>
       </>
     );
@@ -307,27 +338,9 @@ export function AgentNativeChatScreen() {
             onOpenSettings={() => selectTab("settings")}
             onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
             threadsOpen={threadsOpen}
-            onToggleThreads={() => {
-              const next = !threadsOpen;
-              setThreadsOpen(next);
-              if (next) void refreshThreads();
-            }}
+            onToggleThreads={() => changeThreadsOpen(!threadsOpen)}
           />
         </PagerChatOverlay>
-
-        {threadsOpen ? (
-          <AgentNativeThreadsSheet
-            activeThreadId={chat.threadId}
-            activeRunning={chat.running}
-            threads={threads}
-            loading={loadingThreads}
-            error={threadsError}
-            onRefresh={() => void refreshThreads()}
-            onSelectThread={(id) => chat.openThread(id)}
-            onNewChat={chat.newChat}
-            onClose={() => setThreadsOpen(false)}
-          />
-        ) : null}
 
         {newChatScreen ? (
           <>
@@ -429,6 +442,7 @@ export function AgentNativeChatScreen() {
             onDismissUserInput={noopAsync}
           />
         )}
+        {sidebar}
       </View>
     </>
   );
