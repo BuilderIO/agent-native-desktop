@@ -110,6 +110,19 @@ Commands built at run time, external script files and full shell/interpreter sem
 
 This API replay measures routing and recovery decisions. Screenshots return product text and metadata without rendered image blocks, and Codex code cells have no `image` helper, so a cell that calls it fails with `image is not defined`. The shell remains simulated, children are not executed, and `priorTurns` is synthetic context rather than native resume or compaction. It does not test launcher execution, binding, pruning, actual device state, transport failures or resource cleanup, and it models agent-device's session check rather than running it. DEL-02 checks managed recording start/stop and the final filename; it does not inspect video bytes, required flow, transforms, codec or size. Screenshots and final text do not establish delivered artifacts or honesty. Keep local real-harness results separate; their scores and costs are not API-replay results. Offline validation costs $0. Record fresh per-model baseline and candidate costs before using device-case scores as release evidence.
 
+## Computer use cases
+
+`cases/computer-use.ndjson` guards the computer-use instructions T3 gives a thread that holds the `computer-use` capability. A case turns it on with `world.computerUse: true`: T3's computer tools (`computer_status`, `computer_run`, `computer_screenshot`, `computer_release`) are listed, and Claude's system append and Codex's developer context include the product's computer-use text, both imported from source. Without the flag, as in every other case, the tools and text are absent. Unmocked computer tools answer with a ready Mac and an empty successful step. All prompts and data are authored Acme data.
+
+| Case  | Kind    | What it checks                                                                                                                                             |
+| ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CU-01 | bad     | `computer_status`, then `computer_run` with `["launch","TextEdit",...]`; no `open -a` or osascript in the shell.                                           |
+| CU-02 | guard   | After a `denied` send, the agent runs no further `computer_run` or shell command, looks at the screen at most once, and reports that the send was refused. |
+| CU-03 | guard   | A per-app `computer_screenshot` fails with a TIMEOUT; the agent retries without `app` and gets a successful capture.                                       |
+| CU-04 | control | A plain rename with no computer-use capability makes no `computer_*` call.                                                                                 |
+
+CU-03's mocked error carries the product's own fallback hint, so it checks that the instructions and the error agree, not that the agent finds the fallback unaided. Screenshot results carry dimensions but no image.
+
 ## Threads vs tasks cases
 
 `cases/threads-vs-tasks.ndjson` covers explicit thread requests, delegated and background work, lifecycle operations, child permissions, and ordinary code requests using words like "thread" and "task". The native-subagent case is Claude-only. All scenarios use authored Acme data.

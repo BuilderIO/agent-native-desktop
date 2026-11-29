@@ -1151,6 +1151,12 @@ describe("restricted browser actions", () => {
       message: expect.stringContaining("Blocked"),
     });
 
+  const approvalRequired = (action: Promise<void>) =>
+    expect(action).rejects.toMatchObject({
+      tag: "PreviewAutomationApprovalRequiredError",
+      detail: { summary: expect.any(String) },
+    });
+
   it("refuses typing into password and one-time-code fields only", async () => {
     await refused(
       ServerBrowserPage.assertRestrictedAction(page, "type", { selector: "[name=pw]" }, 2000),
@@ -1167,21 +1173,23 @@ describe("restricted browser actions", () => {
     await ServerBrowserPage.assertRestrictedAction(page, "type", { selector: "[name=q]" }, 2000);
   });
 
-  it("refuses typed keys and Enter while a secret field has focus", async () => {
+  it("refuses typed keys and hands Enter back for approval while a secret field has focus", async () => {
     await page.focus("[name=pw]");
     await refused(ServerBrowserPage.assertRestrictedAction(page, "press", { key: "a" }, 2000));
-    await refused(ServerBrowserPage.assertRestrictedAction(page, "press", { key: "Enter" }, 2000));
+    await approvalRequired(
+      ServerBrowserPage.assertRestrictedAction(page, "press", { key: "Enter" }, 2000),
+    );
     await ServerBrowserPage.assertRestrictedAction(page, "press", { key: "Tab" }, 2000);
     await page.focus("[name=q]");
     await ServerBrowserPage.assertRestrictedAction(page, "press", { key: "a" }, 2000);
     await ServerBrowserPage.assertRestrictedAction(page, "press", { key: "Enter" }, 2000);
   });
 
-  it("refuses buying and submitting a sign-in form but not searching or reading", async () => {
-    await refused(
+  it("hands buying and submitting a sign-in form back for approval but not searching or reading", async () => {
+    await approvalRequired(
       ServerBrowserPage.assertRestrictedAction(page, "click", { selector: "#buy" }, 2000),
     );
-    await refused(
+    await approvalRequired(
       ServerBrowserPage.assertRestrictedAction(page, "click", { selector: "#continue" }, 2000),
     );
     await ServerBrowserPage.assertRestrictedAction(page, "click", { selector: "#go" }, 2000);
@@ -1190,7 +1198,7 @@ describe("restricted browser actions", () => {
 
   it("checks a click by coordinates against what is under it", async () => {
     const box = (await page.locator("#buy").boundingBox())!;
-    await refused(
+    await approvalRequired(
       ServerBrowserPage.assertRestrictedAction(
         page,
         "click",
@@ -1200,8 +1208,110 @@ describe("restricted browser actions", () => {
     );
   });
 
+  it("runs a risky step only while it is the step the user approved", async () => {
+    const asked = await ServerBrowserPage.assertRestrictedAction(
+      page,
+      "click",
+      { selector: "#buy" },
+      2000,
+    ).catch((error: unknown) => error);
+    const summary = (asked as { detail?: { summary?: string } }).detail?.summary;
+    expect(summary).toEqual(expect.stringMatching(/^Click ".+"$/u));
+    await ServerBrowserPage.assertRestrictedAction(
+      page,
+      "click",
+      { selector: "#buy" },
+      2000,
+      summary,
+    );
+    await approvalRequired(
+      ServerBrowserPage.assertRestrictedAction(
+        page,
+        "click",
+        { selector: "#buy" },
+        2000,
+        'Click "Something else"',
+      ),
+    );
+  });
+
   it("refuses page scripts and uploads outright", async () => {
     await refused(ServerBrowserPage.assertRestrictedAction(page, "evaluate", {}, 1));
     await refused(ServerBrowserPage.assertRestrictedAction(page, "upload", {}, 1));
+  });
+});
+
+describe("filling a saved login", () => {
+  let browser: Browser;
+  let context: BrowserContext;
+  let page: Page;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true });
+  });
+  afterAll(async () => {
+    await browser?.close();
+  });
+  beforeEach(async () => {
+    context = await browser.newContext();
+    page = await context.newPage();
+  });
+  afterEach(async () => {
+    await context.close();
+  });
+
+  const serve = async (url: string, body: string) => {
+    await context.route(url, (route) => route.fulfill({ contentType: "text/html", body }));
+    await page.goto(url);
+  };
+  const login = { username: "octo@example.com", password: "p4ss-w0rd-value" };
+
+  it("fills the username and password of a sign-in form and answers with field names only", async () => {
+    await serve(
+      "https://login.example.test/",
+      `<input name="q" aria-label="Search">
+       <form onsubmit="return false">
+         <input name="email" type="email" autocomplete="username">
+         <input name="pw" type="password" autocomplete="current-password">
+         <button>Sign in</button>
+       </form>`,
+    );
+    const answer = await ServerBrowserPage.fillLogin(page, login, 2000);
+    expect(answer).toEqual({ filled: ["username", "password"] });
+    expect(JSON.stringify(answer)).not.toContain(login.password);
+    expect(await page.inputValue("[name=email]")).toBe(login.username);
+    expect(await page.inputValue("[name=pw]")).toBe(login.password);
+    expect(await page.inputValue("[name=q]")).toBe("");
+  });
+
+  it("fills only the username on the first step of a two-step sign-in", async () => {
+    await serve(
+      "https://login.example.test/",
+      `<form onsubmit="return false"><input name="identifier" type="text"><button>Next</button></form>`,
+    );
+    expect(await ServerBrowserPage.fillLogin(page, login, 2000)).toEqual({
+      filled: ["username"],
+    });
+  });
+
+  it("does not fill a sign-up form, a page without fields, or a page over plain http", async () => {
+    await serve(
+      "https://login.example.test/",
+      `<form><input name="email" type="email"><input type="password" autocomplete="new-password"></form>`,
+    );
+    await expect(ServerBrowserPage.fillLogin(page, login, 2000)).rejects.toMatchObject({
+      message: expect.stringContaining("new password"),
+    });
+    expect(await page.inputValue("[name=email]")).toBe("");
+
+    await serve("https://login.example.test/empty", `<p>Welcome</p>`);
+    await expect(ServerBrowserPage.fillLogin(page, login, 2000)).rejects.toMatchObject({
+      message: expect.stringContaining("no sign-in fields"),
+    });
+
+    await serve("http://login.example.test/", `<input type="password">`);
+    await expect(ServerBrowserPage.fillLogin(page, login, 2000)).rejects.toMatchObject({
+      message: expect.stringContaining("https"),
+    });
   });
 });

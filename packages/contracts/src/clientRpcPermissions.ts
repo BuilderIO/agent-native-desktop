@@ -37,6 +37,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.computerUseArm]: AuthOrchestrationOperateScope,
   [WS_METHODS.computerUseStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.computerUseRespond]: AuthOrchestrationOperateScope,
+  // Answers the browser agent's request to submit, send, buy or fill a saved login.
+  [WS_METHODS.browserApprovalRespond]: AuthOrchestrationOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,

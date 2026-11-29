@@ -48,7 +48,7 @@ const snapshot = JSON.stringify({
 });
 
 /** Records every agent-desktop call; screenshots and resizing fail, which the live view tolerates. */
-const fixture = (permissions = granted) =>
+const fixture = (permissions = granted, screenshotStdout = "") =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -69,7 +69,7 @@ const fixture = (permissions = granted) =>
             case "snapshot":
               return output(snapshot);
             case "screenshot":
-              return output("", 1);
+              return output(screenshotStdout, 1);
             default:
               return output(JSON.stringify({ ok: true, data: {} }));
           }
@@ -128,6 +128,31 @@ it.effect("holds the first step for the user and runs it once they allow", () =>
     const result = yield* Fiber.join(running);
     expect(result.status).toBe("ok");
     expect(calls.some((args) => args[0] === "snapshot")).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("says why a per-app screenshot failed and points to the whole screen", () =>
+  Effect.gen(function* () {
+    const { service } = yield* fixture(
+      granted,
+      JSON.stringify({
+        ok: false,
+        error: {
+          code: "TIMEOUT",
+          message: "Global application window inventory did not stabilize before deadline",
+        },
+      }),
+    );
+    const subscription = yield* service.subscribe;
+    const running = yield* service.screenshot(threadId, { app: "TextEdit" }).pipe(Effect.forkChild);
+    const pending = yield* untilPending(subscription);
+    yield* service.respond({ threadId, requestId: pending.requestId, decision: "allow" });
+    const result = yield* Fiber.join(running);
+    expect(result).toMatchObject({ status: "failed" });
+    const output = "output" in result ? result.output : "";
+    expect(output).toContain("TIMEOUT");
+    expect(output).toContain("TextEdit");
+    expect(output).toContain("without an app");
   }).pipe(Effect.scoped),
 );
 

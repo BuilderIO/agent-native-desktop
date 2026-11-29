@@ -50,7 +50,7 @@ export function AppsLauncher({
             <span className="min-w-0 truncate">{group.label}</span>
             <span aria-hidden="true" className="h-px flex-1 bg-border/50" />
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
             {group.entries.map((entry) => (
               <button
                 key={shellAppKey(entry)}

@@ -6,6 +6,8 @@ import {
   PreviewTabId,
   ProviderInstanceId,
   ThreadId,
+  type BrowserApprovalDecision,
+  type BrowserPendingApproval,
   type PreviewAutomationRequest,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -25,6 +27,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import * as BrowserApprovals from "../../../preview/BrowserApprovals.ts";
 import { claimPreviewRecording, layerStandard } from "./handlers.ts";
 import { PreviewStandardToolkit } from "./tools.ts";
 
@@ -96,11 +99,16 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
       issuedAt: 1,
     }),
     Effect.provide(
-      Layer.mergeAll(
-        PreviewAutomationBroker.layer,
-        liveThreadsLayer,
-        ServerSettings.layerTest(),
-      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+      BrowserApprovals.layer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            PreviewAutomationBroker.layer,
+            liveThreadsLayer,
+            ServerSettings.layerTest(),
+          ),
+        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
     ),
   ),
 );
@@ -124,6 +132,9 @@ const callAs = (
   originApp: string | undefined,
   agentControl: boolean,
   tool: "preview_status" | "preview_navigate",
+  browserSitePolicies: Readonly<Record<string, "allow" | "ask" | "block">> = {
+    "example.com": "allow",
+  },
 ) =>
   Effect.gen(function* () {
     const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -169,11 +180,16 @@ const callAs = (
   }).pipe(
     Effect.provideService(McpInvocationContext.McpInvocationContext, browserScope(originApp)),
     Effect.provide(
-      Layer.mergeAll(
-        PreviewAutomationBroker.layer,
-        liveThreadsLayer,
-        ServerSettings.layerTest({ aiBrowserAgentControl: agentControl }),
-      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+      BrowserApprovals.layer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            PreviewAutomationBroker.layer,
+            liveThreadsLayer,
+            ServerSettings.layerTest({ aiBrowserAgentControl: agentControl, browserSitePolicies }),
+          ),
+        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
     ),
   );
 
@@ -216,6 +232,197 @@ describe("browser chat agent control", () => {
         expect(outcome._tag).toBe("Success");
         expect(requests.map((request) => request.restricted)).toEqual([undefined]);
       }
+    }),
+  );
+});
+
+/**
+ * Drives one browser-chat tool call against a host that answers every request, while `answer` plays
+ * the user at the approval card. `host` may turn a request into a remote error.
+ */
+const callWithCard = (input: {
+  readonly tool: "preview_navigate" | "preview_click";
+  readonly policies: Readonly<Record<string, "allow" | "ask" | "block">>;
+  readonly host?: (
+    request: PreviewAutomationRequest,
+  ) => { readonly error: PreviewHostError } | null;
+  readonly answer: (card: BrowserPendingApproval) => BrowserApprovalDecision;
+}) =>
+  Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const approvals = yield* BrowserApprovals.BrowserApprovals;
+    const connected = yield* Deferred.make<void>();
+    const requests: PreviewAutomationRequest[] = [];
+    const status = {
+      available: true,
+      visible: false,
+      tabId: PreviewTabId.make("tab-1"),
+      url: "https://example.com/checkout",
+      title: "Checkout",
+      loading: false,
+    };
+    const events = yield* broker.connect({
+      clientId: "client-1",
+      environmentId: scope.environmentId,
+    });
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type === "connected") return Deferred.succeed(connected, undefined);
+      requests.push(event.request);
+      const refused = input.host?.(event.request) ?? null;
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: event.connectionId,
+        requestId: event.request.requestId,
+        ...(refused === null ? { ok: true, result: status } : { ok: false, error: refused.error }),
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Deferred.await(connected);
+    const cards: BrowserPendingApproval[] = [];
+    // The user: answers every card as it appears.
+    yield* Effect.gen(function* () {
+      const seen = new Set<string>();
+      for (;;) {
+        yield* Effect.yieldNow;
+        const { pending } = yield* approvals.state;
+        for (const card of pending) {
+          if (seen.has(card.approvalId)) continue;
+          seen.add(card.approvalId);
+          cards.push(card);
+          yield* approvals.respond({
+            threadId: card.threadId,
+            approvalId: card.approvalId,
+            decision: input.answer(card),
+          });
+        }
+      }
+    }).pipe(Effect.forkScoped);
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const outcome =
+      input.tool === "preview_navigate"
+        ? yield* toolkit
+            .handle("preview_navigate", { url: "https://example.com/checkout" })
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.result)
+        : yield* toolkit
+            .handle("preview_act", { action: "click", locator: "aria-ref=e7" })
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.result);
+    return { outcome, requests, cards };
+  }).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, browserScope("browser")),
+    Effect.provide(
+      BrowserApprovals.layer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            PreviewAutomationBroker.layer,
+            liveThreadsLayer,
+            ServerSettings.layerTest({
+              aiBrowserAgentControl: true,
+              browserSitePolicies: input.policies,
+            }),
+          ),
+        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  );
+
+interface PreviewHostError {
+  readonly _tag: string;
+  readonly message: string;
+  readonly detail?: unknown;
+}
+
+const placeOrderRefusal = (request: PreviewAutomationRequest) =>
+  request.operation === "click" && request.approvedStep === undefined
+    ? {
+        error: {
+          _tag: "PreviewAutomationApprovalRequiredError",
+          message: 'Click "Place order"',
+          detail: { summary: 'Click "Place order"' },
+        },
+      }
+    : null;
+
+describe("browser chat site access and approvals", () => {
+  it.effect("asks before using a site with no rule, and goes on once the user allows it", () =>
+    Effect.gen(function* () {
+      const { outcome, requests, cards } = yield* callWithCard({
+        tool: "preview_navigate",
+        policies: {},
+        answer: () => "allow",
+      });
+      expect(outcome._tag).toBe("Success");
+      expect(cards.map(({ kind, site }) => ({ kind, site }))).toEqual([
+        { kind: "site", site: "example.com" },
+      ]);
+      expect(requests.map(({ operation }) => operation)).toContain("navigate");
+    }),
+  );
+
+  it.effect("tells the agent to stop when the user denies a site, and never reaches the host", () =>
+    Effect.gen(function* () {
+      const { outcome, requests } = yield* callWithCard({
+        tool: "preview_navigate",
+        policies: {},
+        answer: () => "deny",
+      });
+      expect(outcome._tag).toBe("Failure");
+      if (outcome._tag !== "Failure") return;
+      expect(outcome.failure).toMatchObject({
+        _tag: "OrchestratorMcpFailure",
+        code: "capability_denied",
+      });
+      expect(requests).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses a blocked site without putting a card in front of the user", () =>
+    Effect.gen(function* () {
+      const { outcome, requests, cards } = yield* callWithCard({
+        tool: "preview_navigate",
+        policies: { "example.com": "block" },
+        answer: () => "allow",
+      });
+      expect(outcome._tag).toBe("Failure");
+      expect(cards).toEqual([]);
+      expect(requests).toEqual([]);
+    }),
+  );
+
+  it.effect(
+    "puts a step that submits to the user and runs it, as approved, once they allow it",
+    () =>
+      Effect.gen(function* () {
+        const { outcome, requests, cards } = yield* callWithCard({
+          tool: "preview_click",
+          policies: { "example.com": "allow" },
+          host: placeOrderRefusal,
+          answer: () => "allow",
+        });
+        expect(outcome._tag).toBe("Success");
+        expect(cards.map(({ kind, site, summary }) => ({ kind, site, summary }))).toEqual([
+          { kind: "action", site: "example.com", summary: 'Click "Place order"' },
+        ]);
+        expect(
+          requests
+            .filter(({ operation }) => operation === "click")
+            .map(({ approvedStep }) => approvedStep),
+        ).toEqual([undefined, 'Click "Place order"']);
+      }),
+  );
+
+  it.effect("does not run a step that submits when the user denies it", () =>
+    Effect.gen(function* () {
+      const { outcome, requests } = yield* callWithCard({
+        tool: "preview_click",
+        policies: { "example.com": "allow" },
+        host: placeOrderRefusal,
+        answer: () => "deny",
+      });
+      expect(outcome._tag).toBe("Failure");
+      expect(requests.filter(({ operation }) => operation === "click")).toHaveLength(1);
     }),
   );
 });

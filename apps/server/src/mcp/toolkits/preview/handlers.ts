@@ -3,6 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
+  BROWSER_ORIGIN_APP,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PREVIEW_RECORDING_STOP_TIMEOUT_MS,
   PreviewAutomationRecordingTransferError,
@@ -36,7 +37,16 @@ import * as PreviewCapture from "../../../preview/PreviewCapture.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import * as BrowserApprovals from "../../../preview/BrowserApprovals.ts";
+import * as BrowserCredentials from "../../../preview/BrowserCredentials.ts";
 import { requireBrowserAgentControl } from "./browserAccess.ts";
+import {
+  WAITING_MESSAGE,
+  approveStep,
+  declinedMessage,
+  denied,
+  requireBrowserSiteAccess,
+} from "./browserApproval.ts";
 import {
   PreviewCaptureToolkit,
   PreviewSnapshotToolkit,
@@ -69,21 +79,33 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   | McpInvocationContext.McpInvocationContext
   | PreviewAutomationBroker.PreviewAutomationBroker
   | ServerSettings.ServerSettingsService
+  | BrowserApprovals.BrowserApprovals
 > {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
   yield* requireBrowserAgentControl(scope, operation);
+  const site = yield* requireBrowserSiteAccess(scope, operation, input, tabId);
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   let targetTabId = tabId;
-  const result = yield* broker.invoke<A>({
-    onTargetTab: (resolvedTabId) => {
-      targetTabId = resolvedTabId;
-    },
-    scope,
-    operation,
-    input,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(tabId === undefined ? {} : { tabId }),
-  });
+  const run = (approvedStep?: string) =>
+    broker.invoke<A>({
+      onTargetTab: (resolvedTabId) => {
+        targetTabId = resolvedTabId;
+      },
+      scope,
+      operation,
+      input,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(tabId === undefined ? {} : { tabId }),
+      ...(approvedStep === undefined ? {} : { approvedStep }),
+    });
+  // A step that submits, sends, buys or changes an account comes back unperformed; it runs once the
+  // user approves it in the browser.
+  const result = yield* run().pipe(
+    Effect.catchTags({
+      PreviewAutomationApprovalRequiredError: (required) =>
+        approveStep(scope, site, required).pipe(Effect.flatMap((approved) => run(approved))),
+    }),
+  );
   if (["status", "open", "navigate", "snapshot"].includes(operation)) return { result };
   const statusTabId =
     (operation !== "evaluate" && typeof result === "object" && result !== null
@@ -272,6 +294,61 @@ const handlers = {
         ...(toolIcon ? { toolIcon } : {}),
       })),
     ),
+  ),
+  preview_sign_in: McpToolAccess.actsAsCaller(({ tabId, account }) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+      if (scope.thread.originApp !== BROWSER_ORIGIN_APP) {
+        return yield* denied("Saved logins are only available in the browser chat.");
+      }
+      yield* requireBrowserAgentControl(scope, "signIn");
+      const site = yield* requireBrowserSiteAccess(scope, "signIn", {}, tabId);
+      if (site === null) {
+        return yield* denied("This page is not a website, so there is no saved login for it.");
+      }
+      const credentials = yield* BrowserCredentials.BrowserCredentials;
+      const { candidates, problems } = yield* credentials.find(site);
+      const wanted = account?.toLowerCase();
+      const candidate =
+        wanted === undefined
+          ? candidates[0]
+          : candidates.find((entry) => entry.label.toLowerCase().includes(wanted));
+      if (candidate === undefined) {
+        return yield* denied(
+          problems.length > 0 && candidates.length === 0
+            ? `No saved login could be read for ${site}: ${problems.join(" ")} Ask the user to sign in themselves.`
+            : `There is no saved login${wanted === undefined ? "" : " matching that account"} for ${site}. Ask the user to sign in themselves.`,
+        );
+      }
+      const approvals = yield* BrowserApprovals.BrowserApprovals;
+      const answer = yield* approvals.ask({
+        threadId: scope.thread.threadId,
+        kind: "credential",
+        site,
+        summary: `Fill in your saved login for ${site}`,
+        detail: candidate.label,
+      });
+      if (answer !== "allowed") {
+        return yield* denied(
+          answer === "waiting"
+            ? WAITING_MESSAGE
+            : declinedMessage(`filling in a saved login for ${site}`),
+        );
+      }
+      const handle = yield* credentials
+        .stash(site, candidate)
+        .pipe(Effect.mapError((error) => denied(error.reason)));
+      const { result, toolIcon } = yield* invoke<{ readonly filled: ReadonlyArray<string> }>(
+        "signIn",
+        { handle },
+        undefined,
+        tabId,
+      );
+      return {
+        filled: result.filled,
+        ...(toolIcon ? { toolIcon } : {}),
+      };
+    }),
   ),
   preview_wait_for: McpToolAccess.readsAsCaller((input) =>
     invokeTargeted<object>("waitFor", input, input.timeoutMs),
