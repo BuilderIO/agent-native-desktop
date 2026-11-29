@@ -58,12 +58,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as BuilderGatewayService from "../builderGateway/BuilderGatewayService.ts";
-import {
-  HERMES_BUILDER_ENVIRONMENT_NAMES,
-  hermesBuilderEnvironment,
-  hermesBuilderModelSlug,
-  type BuilderHermesRoute,
-} from "../builderGateway/hermesRoute.ts";
+import { hermesBuilderModelSlug, type BuilderHermesRoute } from "../builderGateway/hermesRoute.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
@@ -73,13 +68,22 @@ import { AlwaysOnStore } from "./AlwaysOnStore.ts";
 import { WELCOME_WAKE_ID, defaultAgentBot, wakePrompt } from "./defaults.ts";
 import {
   HERMES_INSTANCE_ID,
+  hermesHomeEnvironment,
   makeHermesProbe,
   makeHermesToolsets,
   registerHermes,
   type HermesProbe,
 } from "./hermes.ts";
 import { checkHermesEngine, type HermesEngine } from "./hermesEngine.ts";
+import { makeHermesGateway } from "./hermesGateway.ts";
 import { makeHermesHome } from "./hermesHome.ts";
+import { runHermesSmoke } from "./hermesSmoke.ts";
+import { makeHermesUpdateSteps, runHermesUpdate } from "./hermesUpdate.ts";
+import {
+  HERMES_HOME_DIRECTORY,
+  hermesProcessEnvironment,
+  hermesRouteKey,
+} from "./hermesProfile.ts";
 
 const FEED_LIMIT = 60;
 const RELEASE_POLL_INTERVAL = Duration.seconds(60);
@@ -90,6 +94,11 @@ const ENGINE_RECHECK_FAILING = Duration.minutes(5);
 const ENGINE_RECHECK_REPLYING = Duration.minutes(60);
 const ENGINE_LOOP_INTERVAL = Duration.minutes(1);
 const HERMES_REGISTERED_MARKER = "always-on-hermes-registered";
+// Stable releases are infrequent, so one look a day is enough. A release that failed its smoke is
+// not retried for a week: each try restarts the Agent's gateway twice.
+const HERMES_UPDATE_INTERVAL = Duration.hours(24);
+const HERMES_UPDATE_RETRY_AFTER_ROLLBACK = Duration.days(7);
+const HERMES_UPDATE_STAMP = "always-on-hermes-update";
 
 interface HermesBlock {
   readonly reason: "notHermes" | "notReady";
@@ -101,17 +110,14 @@ const engineDetail = (engine: HermesEngine) => (engine.state === "replying" ? ""
 interface EngineCheck {
   readonly key: string;
   readonly engine: HermesEngine;
-  /** Set when Hermes only replies through the Builder.io connection, which it has no provider of its own for. */
+  /** The Builder.io route Hermes's gateway was started under, or null when it answers on its own. */
   readonly route: BuilderHermesRoute | null;
   readonly checkedAtMs: number;
 }
 
-/** A new Hermes binary or version, or a Builder.io connection coming or going, is a new engine to check. */
+/** A new Hermes binary or version, or a Builder.io connection coming, going or changing, is a new engine to check. */
 const engineKey = (probe: HermesProbe, route: BuilderHermesRoute | null) =>
-  `${probe.path ?? ""}|${probe.version ?? ""}|${route?.model ?? ""}`;
-
-const routeEnvironment = (route: BuilderHermesRoute): NodeJS.ProcessEnv =>
-  Object.fromEntries(hermesBuilderEnvironment(route).map((entry) => [entry.name, entry.value]));
+  `${probe.path ?? ""}|${probe.version ?? ""}|${hermesRouteKey(route)}`;
 
 export type ShareCardResult =
   | { readonly status: "delivered"; readonly itemId: AlwaysOnFeedItemId }
@@ -185,11 +191,27 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const detectHermes = yield* makeHermesProbe;
   const applyHermesToolsets = yield* makeHermesToolsets;
-  const hermesHome = yield* makeHermesHome;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const userHome = yield* HostProcess.HomeDirectory;
+  const environment = yield* HostProcess.Environment;
+  // The Agent's Hermes is the app's own data root, with its own gateway; see hermesProfile.ts.
+  const appHermesHome = path.join(config.stateDir, HERMES_HOME_DIRECTORY);
+  const hermesEnvironment = (route: BuilderHermesRoute | null) =>
+    hermesProcessEnvironment(environment, appHermesHome, route);
+  const hermesHome = yield* makeHermesHome.pipe(
+    Effect.provideService(HostProcess.Environment, { ...environment, HERMES_HOME: appHermesHome }),
+  );
+  const gateway = makeHermesGateway();
+  let gatewayCommand: string | null = null;
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(async () => {
+      if (gatewayCommand !== null) {
+        await gateway.stop(gatewayCommand, appHermesHome, hermesEnvironment(null));
+      }
+    }),
+  );
   const builder = yield* BuilderGatewayService.BuilderGatewayService;
   const currentRoute = Effect.map(builder.hermesRoute, Option.getOrNull);
   const engineCache = yield* Ref.make<EngineCheck | null>(null);
@@ -226,43 +248,47 @@ const make = Effect.gen(function* () {
 
   const nowMs = Effect.map(DateTime.now, DateTime.toEpochMillis);
 
-  /** Asks Hermes for a real reply and keeps the answer. One check at a time. */
+  /**
+   * Starts the gateway under the current route, then asks Hermes for a real reply and keeps the
+   * answer. One check at a time. With no Builder.io connection the app starts no gateway of its
+   * own, and Hermes answers only if its data root has a provider.
+   */
   const checkEngine = (
     probe: HermesProbe & { readonly path: string },
     route: BuilderHermesRoute | null,
   ) =>
     engineLock.withPermits(1)(
       Effect.gen(function* () {
-        const own = yield* Effect.promise(() =>
-          checkHermesEngine({ command: probe.path, cwd: userHome }),
-        );
-        let engine: HermesEngine = own;
-        let routed: BuilderHermesRoute | null = null;
-        // Only a Hermes with no provider of its own borrows the Builder.io connection; one whose own
-        // provider is failing is reported as it is, not quietly replaced.
-        if (own.state === "needsProvider" && route !== null) {
-          const attempt = yield* Effect.promise(() =>
-            checkHermesEngine({
-              command: probe.path,
-              cwd: userHome,
-              env: { ...process.env, ...routeEnvironment(route) },
-              model: hermesBuilderModelSlug(route),
-            }),
-          );
-          if (attempt.state === "replying") {
-            engine = attempt;
-            routed = route;
-          } else {
-            engine = {
-              state: "needsProvider",
-              detail: `${own.detail} Routing through Builder.io failed too: ${engineDetail(attempt)}`,
-            };
-          }
-        }
+        gatewayCommand = probe.path;
+        const started =
+          route === null
+            ? yield* Effect.promise(async () => {
+                await gateway.stop(probe.path, appHermesHome, hermesEnvironment(null));
+                return null;
+              })
+            : yield* Effect.promise(() =>
+                gateway.ensure({
+                  command: probe.path,
+                  home: appHermesHome,
+                  env: hermesEnvironment(route),
+                  key: hermesRouteKey(route),
+                }),
+              );
+        const engine: HermesEngine =
+          started?.state === "failed"
+            ? { state: "failing", detail: started.detail }
+            : yield* Effect.promise(() =>
+                checkHermesEngine({
+                  command: probe.path,
+                  cwd: userHome,
+                  env: hermesEnvironment(null),
+                  ...(route === null ? {} : { model: hermesBuilderModelSlug(route) }),
+                }),
+              );
         yield* Ref.set(engineCache, {
           key: engineKey(probe, route),
           engine,
-          route: routed,
+          route: engine.state === "replying" ? route : null,
           checkedAtMs: yield* nowMs,
         });
         yield* notify;
@@ -277,13 +303,13 @@ const make = Effect.gen(function* () {
     commandPath: string,
   ) {
     // Before Hermes can be chosen, so the Agent's first run is already an assistant, not a coder.
-    const toolsets = yield* applyHermesToolsets(commandPath).pipe(
+    const toolsets = yield* applyHermesToolsets(commandPath, hermesEnvironment(null)).pipe(
       Effect.mapError((cause) => failure("Could not set Hermes up as an assistant.", { cause })),
     );
     if (toolsets.state === "unchecked") {
       return yield* failure(`Could not set Hermes up as an assistant: ${toolsets.detail}`);
     }
-    yield* registerHermes(settings, commandPath).pipe(
+    yield* registerHermes(settings, commandPath, appHermesHome).pipe(
       Effect.mapError((cause) => failure("Could not register Hermes.", { cause })),
     );
     yield* fs
@@ -297,20 +323,16 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Hermes sessions get the Builder.io routing only while that is how Hermes answers, so a provider
-   * the person connects to Hermes later is not overridden by variables left over from before.
+   * Every Hermes session uses the app's data root. An instance registered before the app had its
+   * own Hermes is brought over here, so it never falls back to the person's `~/.hermes`.
    */
   const syncHermesEnvironment = Effect.gen(function* () {
     const instance = (yield* getSettings).providerInstances[HERMES_INSTANCE_ID];
     if (instance === undefined) return;
-    const checked = yield* Ref.get(engineCache);
-    const wanted =
-      checked?.engine.state === "replying" && checked.route !== null
-        ? hermesBuilderEnvironment(checked.route)
-        : [];
+    const wanted = hermesHomeEnvironment(appHermesHome);
     const existing = instance.environment ?? [];
     const next = [
-      ...existing.filter((entry) => !HERMES_BUILDER_ENVIRONMENT_NAMES.has(entry.name)),
+      ...existing.filter((entry) => !wanted.some((own) => own.name === entry.name)),
       ...wanted,
     ];
     const unchanged =
@@ -328,7 +350,7 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.mapError((cause) =>
-          failure("Could not route Hermes through Builder.io.", { cause }),
+          failure("Could not point Hermes at the app's own data.", { cause }),
         ),
       );
     yield* providers
@@ -856,8 +878,12 @@ const make = Effect.gen(function* () {
     const checked = yield* Ref.get(engineCache);
     const route = yield* currentRoute;
     const age = (yield* nowMs) - (checked?.checkedAtMs ?? 0);
+    // A gateway that died under a routed engine answers nothing, whatever the last check said.
+    const gatewayLost =
+      route !== null && checked?.engine.state === "replying" && gateway.runningKey() === null;
     const due =
       checked === null ||
+      gatewayLost ||
       checked.key !== engineKey(probe, route) ||
       age >=
         Duration.toMillis(
@@ -879,7 +905,84 @@ const make = Effect.gen(function* () {
     yield* notify;
   });
 
+  const updateStampPath = path.join(config.stateDir, HERMES_UPDATE_STAMP);
+
+  /**
+   * Updates Hermes to the latest stable release once a day, and puts the previous release back if
+   * the updated one cannot reply, call a tool and share a card. Only while the Agent is running on
+   * Hermes through its Builder.io route: the smoke needs that route, and a Hermes that already
+   * fails would make every update look like the cause.
+   */
+  const maintainHermesUpdate = Effect.gen(function* () {
+    if (!(yield* getSettings).alwaysOnAgentEnabled) return;
+    const probe = yield* detectHermes();
+    const route = yield* currentRoute;
+    const checked = yield* Ref.get(engineCache);
+    if (probe.path === null || route === null || checked?.engine.state !== "replying") return;
+    const command = probe.path;
+
+    const stamp = yield* fs.readFileString(updateStampPath).pipe(Effect.option);
+    if (Option.isSome(stamp)) {
+      const [at, last] = stamp.value.trim().split(" ");
+      const wait =
+        last === "rolledBack" ? HERMES_UPDATE_RETRY_AFTER_ROLLBACK : HERMES_UPDATE_INTERVAL;
+      if ((yield* nowMs) - Number(at) < Duration.toMillis(wait)) return;
+    }
+
+    const outcome = yield* engineLock.withPermits(1)(
+      Effect.promise(async () => {
+        const stopGateway = () => gateway.stop(command, appHermesHome, hermesEnvironment(null));
+        return runHermesUpdate(
+          makeHermesUpdateSteps({
+            command,
+            env: hermesEnvironment(null),
+            home: appHermesHome,
+            stopGateway,
+            smoke: async () => {
+              const started = await gateway.ensure({
+                command,
+                home: appHermesHome,
+                env: hermesEnvironment(route),
+                key: hermesRouteKey(route),
+              });
+              if (started.state === "failed") return { ok: false, detail: started.detail };
+              return runHermesSmoke({
+                command,
+                cwd: userHome,
+                env: hermesEnvironment(null),
+                model: hermesBuilderModelSlug(route),
+                timeoutMs: 180_000,
+              });
+            },
+          }),
+        );
+      }),
+    );
+    // A transient failure to check leaves no stamp, so the next pass tries again.
+    if (outcome.state !== "notAttempted") {
+      yield* fs
+        .writeFileString(updateStampPath, `${yield* nowMs} ${outcome.state}`)
+        .pipe(
+          Effect.catch((cause) => Effect.logWarning("could not record Hermes update check", cause)),
+        );
+    }
+    if (outcome.state === "upToDate") return;
+    // The release changed, or the previous one came back: what answers is worth asking again.
+    yield* Ref.set(engineCache, null);
+    if (outcome.state === "updated") {
+      yield* Effect.logInfo("hermes updated", { from: outcome.from, to: outcome.to });
+    } else {
+      yield* Effect.logWarning("hermes update did not stick", outcome);
+    }
+    yield* notify;
+  });
+
   yield* startup.pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
+  yield* maintainHermesUpdate.pipe(
+    Effect.catch((error) => Effect.logWarning("hermes update check failed", error)),
+    Effect.repeat(Schedule.spaced(Duration.hours(1))),
+    Effect.forkScoped,
+  );
   yield* maintainHermes.pipe(
     Effect.catch((error) => Effect.logWarning("hermes check failed", error)),
     Effect.repeat(Schedule.spaced(ENGINE_LOOP_INTERVAL)),

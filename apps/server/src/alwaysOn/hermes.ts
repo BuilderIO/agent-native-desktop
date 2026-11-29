@@ -63,9 +63,15 @@ export const makeHermesProbe = Effect.gen(function* () {
   });
 });
 
+/** Every Hermes session the app starts uses the app's own data root, never the person's `~/.hermes`. */
+export const hermesHomeEnvironment = (home: string) => [
+  { name: "HERMES_HOME", value: home, sensitive: false },
+];
+
 export const registerHermes = (
   settings: ServerSettings.ServerSettingsService["Service"],
   commandPath: string,
+  home: string,
 ) =>
   settings.updateProviderInstance({
     operation: "upsert",
@@ -74,6 +80,7 @@ export const registerHermes = (
       driver: ProviderDriverKind.make("acpRegistry"),
       displayName: "Hermes",
       enabled: true,
+      environment: hermesHomeEnvironment(home),
       config: {
         source: "local",
         enabled: true,
@@ -107,14 +114,25 @@ export type HermesToolsetOutcome =
 export const makeHermesToolsets = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-  const run = (commandPath: string, args: ReadonlyArray<string>) =>
-    spawnAndCollect(commandPath, ChildProcess.make(commandPath, [...args])).pipe(
+  const run = (
+    commandPath: string,
+    args: ReadonlyArray<string>,
+    env: NodeJS.ProcessEnv | undefined,
+  ) =>
+    spawnAndCollect(
+      commandPath,
+      ChildProcess.make(commandPath, [...args], env === undefined ? {} : { env, extendEnv: false }),
+    ).pipe(
       Effect.timeout(PROBE_TIMEOUT),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
 
-  return Effect.fn("hermes.applyAssistantToolsets")(function* (commandPath: string) {
-    const current = yield* run(commandPath, ["config", "get", CONFIG_KEY]);
+  /** `env` is the data root's environment: the toolsets are saved in the app's Hermes, not the person's. */
+  return Effect.fn("hermes.applyAssistantToolsets")(function* (
+    commandPath: string,
+    env?: NodeJS.ProcessEnv,
+  ) {
+    const current = yield* run(commandPath, ["config", "get", CONFIG_KEY], env);
     if (current.code === 0 && current.stdout.trim().startsWith("-")) {
       return { state: "kept" } satisfies HermesToolsetOutcome;
     }
@@ -125,7 +143,7 @@ export const makeHermesToolsets = Effect.gen(function* () {
         detail: (current.stdout + current.stderr).replace(/\s+/g, " ").trim().slice(0, 200),
       } satisfies HermesToolsetOutcome;
     }
-    const saved = yield* run(commandPath, ["config", "set", CONFIG_KEY, ASSISTANT_TOOLSETS]);
+    const saved = yield* run(commandPath, ["config", "set", CONFIG_KEY, ASSISTANT_TOOLSETS], env);
     if (saved.code !== 0) {
       return {
         state: "unchecked",

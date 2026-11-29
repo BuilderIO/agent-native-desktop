@@ -7,8 +7,8 @@
 import * as NodeChildProcess from "node:child_process";
 
 export type HermesEngine =
-  /** A prompt got a reply: Hermes can run the Agent. */
-  | { readonly state: "replying" }
+  /** A prompt got a reply: Hermes can run the Agent. `toolCalls` counts the tools it ran on the way. */
+  | { readonly state: "replying"; readonly reply: string; readonly toolCalls: number }
   /** Hermes started but has no model provider connected. */
   | { readonly state: "needsProvider"; readonly detail: string }
   /** Hermes could not be started or the exchange failed for another reason. */
@@ -38,6 +38,10 @@ export interface HermesEngineCheckOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** An ACP model id to switch the session to before the prompt, as the model picker does. */
   readonly model?: string;
+  /** Replaces the plain "reply OK" prompt, for a check that also needs Hermes to use a tool. */
+  readonly prompt?: string;
+  /** ACP MCP server descriptors the session starts with. */
+  readonly mcpServers?: ReadonlyArray<unknown>;
   readonly timeoutMs?: number;
 }
 
@@ -51,6 +55,7 @@ export function checkHermesEngine(options: HermesEngineCheckOptions): Promise<He
     let nextId = 1;
     const requests = new Map<number, string>();
     const messageText: string[] = [];
+    let toolCalls = 0;
     const stderr: string[] = [];
 
     const child = NodeChildProcess.spawn(options.command, [...(options.args ?? ["acp"])], {
@@ -80,13 +85,16 @@ export function checkHermesEngine(options: HermesEngineCheckOptions): Promise<He
 
     let sessionIdInUse: string | undefined;
     const sendProbePrompt = (sessionId: string) =>
-      request("session/prompt", { sessionId, prompt: [{ type: "text", text: PROBE_PROMPT }] });
+      request("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text: options.prompt ?? PROBE_PROMPT }],
+      });
 
     const onResponse = (message: JsonRpcMessage, method: string) => {
       if (method === "initialize") {
         if (message.error !== undefined)
           return failing(message.error.message ?? "initialize failed");
-        return request("session/new", { cwd: options.cwd, mcpServers: [] });
+        return request("session/new", { cwd: options.cwd, mcpServers: options.mcpServers ?? [] });
       }
       if (method === "session/new") {
         const sessionId = message.result?.sessionId;
@@ -112,7 +120,7 @@ export function checkHermesEngine(options: HermesEngineCheckOptions): Promise<He
       }
       return text.trim() === ""
         ? failing("Hermes ended the turn without a reply.")
-        : finish({ state: "replying" });
+        : finish({ state: "replying", reply: text.trim(), toolCalls });
     };
 
     child.stdout.on("data", (chunk: Buffer) => {
@@ -129,6 +137,7 @@ export function checkHermesEngine(options: HermesEngineCheckOptions): Promise<He
         }
         if (message.method === "session/update") {
           const update = message.params?.update;
+          if (update?.sessionUpdate === "tool_call") toolCalls += 1;
           if (
             update?.sessionUpdate === "agent_message_chunk" &&
             update.content?.text !== undefined

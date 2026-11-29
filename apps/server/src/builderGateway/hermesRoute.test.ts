@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
 import {
-  HERMES_BUILDER_ENVIRONMENT_NAMES,
   hermesBuilderEnvironment,
   hermesBuilderModelSlug,
   pickBuilderHermesModel,
@@ -33,22 +32,10 @@ it("points Hermes's Anthropic provider at the proxy with only the proxy bearer",
     bearer: "bgp_proxy",
     model: "claude-sonnet-5-5",
   };
-  const environment = hermesBuilderEnvironment(route);
-  assert.deepStrictEqual(
-    environment.map(({ name, value }) => [name, value]),
-    [
-      ["HERMES_INFERENCE_PROVIDER", "anthropic"],
-      ["ANTHROPIC_BASE_URL", "http://127.0.0.1:4010"],
-      ["ANTHROPIC_API_KEY", "bgp_proxy"],
-    ],
-  );
-  assert.deepStrictEqual(
-    environment.filter((entry) => entry.sensitive).map((entry) => entry.name),
-    ["ANTHROPIC_API_KEY"],
-  );
-  assert.deepStrictEqual(
-    [...HERMES_BUILDER_ENVIRONMENT_NAMES].sort(),
-    environment.map((entry) => entry.name).sort(),
-  );
+  assert.deepStrictEqual(hermesBuilderEnvironment(route), {
+    HERMES_INFERENCE_PROVIDER: "anthropic",
+    ANTHROPIC_BASE_URL: "http://127.0.0.1:4010",
+    ANTHROPIC_API_KEY: "bgp_proxy",
+  });
   assert.strictEqual(hermesBuilderModelSlug(route), "anthropic:claude-sonnet-5-5");
 });
