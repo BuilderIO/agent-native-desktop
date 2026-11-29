@@ -79,6 +79,10 @@
       "types": "./src/agentAwareness.ts",
       "import": "./src/agentAwareness.ts"
     },
+    "./alwaysOnPolicy": {
+      "types": "./src/alwaysOnPolicy.ts",
+      "import": "./src/alwaysOnPolicy.ts"
+    },
     "./git": {
       "types": "./src/git.ts",
       "import": "./src/git.ts"

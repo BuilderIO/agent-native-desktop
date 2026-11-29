@@ -135,6 +135,8 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as AlwaysOnService from "./alwaysOn/AlwaysOnService.ts";
+import * as AlwaysOnStore from "./alwaysOn/AlwaysOnStore.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
@@ -759,8 +761,14 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
+// The relay reads the store to gate a bot's alerts; the service publishes through the relay.
+const layerAlwaysOnAndRelay = AlwaysOnService.layer.pipe(
+  Layer.provideMerge(AgentAwarenessRelay.layer.pipe(Layer.provide(AlwaysOnStore.layer))),
+  Layer.provideMerge(AlwaysOnStore.layer),
+);
+
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-  AgentAwarenessRelay.layer,
+  layerAlwaysOnAndRelay,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,

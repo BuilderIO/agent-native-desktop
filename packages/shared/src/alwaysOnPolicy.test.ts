@@ -1,0 +1,281 @@
+import { assert, it } from "@effect/vitest";
+
+import {
+  ALWAYS_ON_DEDUPE_WINDOW_MS,
+  decideAlwaysOnDelivery,
+  gateAlwaysOnAlert,
+  isInQuietHours,
+  isSafeAlwaysOnAppPath,
+  nextQuietHoursEndMs,
+  parseTimeOfDayMinutes,
+  type AlwaysOnDeliveryInput,
+} from "./alwaysOnPolicy.ts";
+
+const QUIET = { enabled: true, start: "22:00", end: "07:30" } as const;
+const SETTINGS = {
+  quietHours: QUIET,
+  frequency: "more",
+  breakThrough: false,
+} as const;
+const HOUR = 3_600_000;
+
+const at = (iso: string) => Date.parse(iso);
+
+const decide = (overrides: Partial<AlwaysOnDeliveryInput>) =>
+  decideAlwaysOnDelivery({
+    nowMs: at("2026-11-30T15:00:00Z"),
+    timeZone: "UTC",
+    settings: SETTINGS,
+    urgency: "normal",
+    dedupeKey: null,
+    recent: [],
+    ...overrides,
+  });
+
+it("parses times of day and rejects anything else", () => {
+  assert.strictEqual(parseTimeOfDayMinutes("07:30"), 450);
+  assert.strictEqual(parseTimeOfDayMinutes("7:05"), 425);
+  assert.throws(() => parseTimeOfDayMinutes("24:00"));
+  assert.throws(() => parseTimeOfDayMinutes("noon"));
+});
+
+it("treats a window that wraps midnight as quiet on both sides of it", () => {
+  const quiet = (iso: string) => isInQuietHours(at(iso), QUIET, "UTC");
+  assert.isTrue(quiet("2026-11-30T22:00:00Z"));
+  assert.isTrue(quiet("2026-11-30T23:59:00Z"));
+  assert.isTrue(quiet("2026-12-01T03:00:00Z"));
+  assert.isTrue(quiet("2026-12-01T07:29:59Z"));
+  assert.isFalse(quiet("2026-12-01T07:30:00Z"));
+  assert.isFalse(quiet("2026-11-30T21:59:59Z"));
+});
+
+it("handles a same-day window, a disabled window and an empty window", () => {
+  const day = { enabled: true, start: "13:00", end: "14:00" } as const;
+  assert.isTrue(isInQuietHours(at("2026-11-30T13:30:00Z"), day, "UTC"));
+  assert.isFalse(isInQuietHours(at("2026-11-30T14:00:00Z"), day, "UTC"));
+  assert.isFalse(isInQuietHours(at("2026-11-30T23:00:00Z"), { ...QUIET, enabled: false }, "UTC"));
+  const empty = { enabled: true, start: "09:00", end: "09:00" } as const;
+  assert.isFalse(isInQuietHours(at("2026-11-30T09:00:00Z"), empty, "UTC"));
+});
+
+it("reads the wall clock in the given zone", () => {
+  // 15:00Z is 07:00 in Los Angeles (UTC-8): still quiet there, mid-afternoon in UTC.
+  assert.isTrue(isInQuietHours(at("2026-11-30T15:00:00Z"), QUIET, "America/Los_Angeles"));
+  assert.isFalse(isInQuietHours(at("2026-11-30T15:00:00Z"), QUIET, "UTC"));
+  assert.isFalse(isInQuietHours(at("2026-11-30T18:00:00Z"), QUIET, "America/Los_Angeles"));
+});
+
+it("finds the next quiet-hours end across midnight and across a clock change", () => {
+  assert.strictEqual(
+    nextQuietHoursEndMs(at("2026-11-30T23:10:20Z"), QUIET, "UTC"),
+    at("2026-12-01T07:30:00Z"),
+  );
+  assert.strictEqual(
+    nextQuietHoursEndMs(at("2026-12-01T03:00:00Z"), QUIET, "UTC"),
+    at("2026-12-01T07:30:00Z"),
+  );
+  // US clocks fall back on 2026-11-01: 23:00 PDT the night before ends at 07:30 PST.
+  assert.strictEqual(
+    nextQuietHoursEndMs(at("2026-11-01T06:00:00Z"), QUIET, "America/Los_Angeles"),
+    at("2026-11-01T15:30:00Z"),
+  );
+});
+
+it("delivers outside quiet hours and holds inside them until the window ends", () => {
+  assert.deepStrictEqual(decide({}), { action: "deliver" });
+  assert.deepStrictEqual(decide({ nowMs: at("2026-11-30T23:00:00Z") }), {
+    action: "hold",
+    releaseAtMs: at("2026-12-01T07:30:00Z"),
+  });
+});
+
+it("lets a time-sensitive card through quiet hours only when break-through is on", () => {
+  const night = { nowMs: at("2026-11-30T23:00:00Z"), urgency: "time_sensitive" } as const;
+  assert.strictEqual(decide(night).action, "hold");
+  assert.deepStrictEqual(decide({ ...night, settings: { ...SETTINGS, breakThrough: true } }), {
+    action: "deliver",
+  });
+  assert.strictEqual(
+    decide({
+      nowMs: at("2026-11-30T23:00:00Z"),
+      urgency: "normal",
+      settings: { ...SETTINGS, breakThrough: true },
+    }).action,
+    "hold",
+  );
+});
+
+it("drops a repeated dedupe key inside the window and reports when it can retry", () => {
+  const nowMs = at("2026-11-30T15:00:00Z");
+  const createdAtMs = nowMs - 2 * HOUR;
+  assert.deepStrictEqual(
+    decide({ dedupeKey: "busy-day", recent: [{ createdAtMs, dedupeKey: "busy-day" }] }),
+    { action: "drop", reason: "duplicate", retryAtMs: createdAtMs + ALWAYS_ON_DEDUPE_WINDOW_MS },
+  );
+  assert.strictEqual(
+    decide({ dedupeKey: "other", recent: [{ createdAtMs, dedupeKey: "busy-day" }] }).action,
+    "deliver",
+  );
+  assert.strictEqual(
+    decide({
+      dedupeKey: "busy-day",
+      recent: [{ createdAtMs: nowMs - ALWAYS_ON_DEDUPE_WINDOW_MS - 1, dedupeKey: "busy-day" }],
+    }).action,
+    "deliver",
+  );
+});
+
+it("spaces cards apart and reports when the next one may go out", () => {
+  const nowMs = at("2026-11-30T15:00:00Z");
+  const createdAtMs = nowMs - 10 * 60_000;
+  assert.deepStrictEqual(decide({ recent: [{ createdAtMs, dedupeKey: null }] }), {
+    action: "drop",
+    reason: "too_soon",
+    retryAtMs: createdAtMs + 30 * 60_000,
+  });
+  assert.strictEqual(
+    decide({ recent: [{ createdAtMs: nowMs - 31 * 60_000, dedupeKey: null }] }).action,
+    "deliver",
+  );
+  assert.strictEqual(
+    decide({
+      settings: { ...SETTINGS, frequency: "fewer" },
+      recent: [{ createdAtMs: nowMs - 45 * 60_000, dedupeKey: null }],
+    }).action,
+    "drop",
+  );
+});
+
+it("enforces the daily and weekly limits with a retry time", () => {
+  const nowMs = at("2026-11-30T15:00:00Z");
+  const spread = [3, 5, 8, 20].map((hours) => ({
+    createdAtMs: nowMs - hours * HOUR,
+    dedupeKey: null,
+  }));
+  assert.deepStrictEqual(decide({ recent: spread }), {
+    action: "drop",
+    reason: "daily_limit",
+    retryAtMs: nowMs - 20 * HOUR + 24 * HOUR,
+  });
+
+  const week = Array.from({ length: 14 }, (_, index) => ({
+    createdAtMs: nowMs - (30 + index * 10) * HOUR,
+    dedupeKey: null,
+  }));
+  assert.deepStrictEqual(decide({ recent: week.slice(0, 14) }).action, "drop");
+  assert.deepStrictEqual(decide({ recent: week.slice(0, 13) }), { action: "deliver" });
+});
+
+it("takes the limits from the frequency", () => {
+  const nowMs = at("2026-11-30T15:00:00Z");
+  const two = [3, 6].map((hours) => ({ createdAtMs: nowMs - hours * HOUR, dedupeKey: null }));
+  assert.strictEqual(decide({ recent: two }).action, "deliver");
+  assert.deepStrictEqual(
+    decide({ settings: { ...SETTINGS, frequency: "balanced" }, recent: two }),
+    {
+      action: "drop",
+      reason: "daily_limit",
+      retryAtMs: nowMs - 6 * HOUR + 24 * HOUR,
+    },
+  );
+  const one = [{ createdAtMs: nowMs - 3 * HOUR, dedupeKey: null }];
+  assert.strictEqual(
+    decide({ settings: { ...SETTINGS, frequency: "fewer" }, recent: one }).action,
+    "drop",
+  );
+});
+
+it("drops everything while paused, with nothing to retry", () => {
+  assert.deepStrictEqual(decide({ settings: { ...SETTINGS, frequency: "none" } }), {
+    action: "drop",
+    reason: "paused",
+    retryAtMs: null,
+  });
+});
+
+it("drops over-limit cards before quiet hours can hold them", () => {
+  const nowMs = at("2026-11-30T23:00:00Z");
+  const recent = [{ createdAtMs: nowMs - 5 * 60_000, dedupeKey: null }];
+  assert.strictEqual(decide({ nowMs, recent }).action, "drop");
+});
+
+const CARD = {
+  createdAtMs: at("2026-11-30T15:00:00Z"),
+  held: false,
+  releaseAtMs: null,
+  title: "Busy afternoon",
+  summary: "Five meetings between 1 and 5.",
+} as const;
+const COMPLETED = { phase: "completed", headline: "Assistant finished", other: 1 };
+
+it("alerts for a finished bot run only with a card from that run", () => {
+  const gate = (overrides: Partial<Parameters<typeof gateAlwaysOnAlert>[0]>) =>
+    gateAlwaysOnAlert({
+      state: COMPLETED,
+      runStartedAtMs: at("2026-11-30T14:59:00Z"),
+      nowMs: at("2026-11-30T15:01:00Z"),
+      cards: [CARD],
+      ...overrides,
+    });
+  assert.deepStrictEqual(gate({}), {
+    phase: "completed",
+    headline: "Busy afternoon",
+    detail: "Five meetings between 1 and 5.",
+    other: 1,
+  });
+  assert.isNull(gate({ cards: [] }));
+  assert.isNull(gate({ runStartedAtMs: at("2026-11-30T15:00:30Z") }));
+  assert.isNull(gate({ state: null }));
+});
+
+it("keeps a held card silent until its release and passes through requests for the person", () => {
+  const held = { ...CARD, held: true, releaseAtMs: at("2026-12-01T07:30:00Z") };
+  const base = { runStartedAtMs: CARD.createdAtMs - 1000, cards: [held] };
+  assert.isNull(
+    gateAlwaysOnAlert({ ...base, state: COMPLETED, nowMs: at("2026-12-01T03:00:00Z") }),
+  );
+  assert.strictEqual(
+    gateAlwaysOnAlert({ ...base, state: COMPLETED, nowMs: at("2026-12-01T07:30:00Z") })?.headline,
+    "Busy afternoon",
+  );
+  for (const phase of ["running", "starting", "stale"]) {
+    assert.isNull(
+      gateAlwaysOnAlert({
+        ...base,
+        state: { phase, headline: "Working" },
+        nowMs: CARD.createdAtMs,
+      }),
+    );
+  }
+  for (const phase of ["waiting_for_approval", "waiting_for_input", "failed"]) {
+    const state = { phase, headline: "Needs you" };
+    assert.strictEqual(
+      gateAlwaysOnAlert({ ...base, state, cards: [], nowMs: CARD.createdAtMs }),
+      state,
+    );
+  }
+});
+
+it("accepts only plain in-app paths for a card's app view", () => {
+  for (const path of [
+    "/",
+    "/inbox",
+    "/calendar?view=day&date=2026-11-30",
+    "/mail/thread/abc#top",
+  ]) {
+    assert.isTrue(isSafeAlwaysOnAppPath(path), path);
+  }
+  for (const path of [
+    "",
+    "inbox",
+    "//evil.example/inbox",
+    "/\\evil.example",
+    "https://evil.example",
+    "javascript:alert(1)",
+    "/a b",
+    "/a\nb",
+    `/${"a".repeat(512)}`,
+  ]) {
+    assert.isFalse(isSafeAlwaysOnAppPath(path), JSON.stringify(path));
+  }
+});

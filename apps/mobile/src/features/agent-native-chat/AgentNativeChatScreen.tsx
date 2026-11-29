@@ -279,6 +279,15 @@ export function AgentNativeChatScreen() {
               onPress={() => void chat.signIn()}
             />
           </View>
+          {activeCompanion ? (
+            <WorkspaceAppCompanion
+              environmentId={ENVIRONMENT_ID}
+              threadId={ThreadId.make(chat.threadId)}
+              top={insets.top}
+              bottomReserve={bottomClearance}
+              latestReply={null}
+            />
+          ) : null}
         </View>
       </>
     );

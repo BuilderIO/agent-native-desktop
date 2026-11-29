@@ -1701,6 +1701,10 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
+    alwaysOnLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:always-on:live",
+      tag: WS_METHODS.alwaysOnSubscribe,
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -1988,6 +1992,30 @@ export function createServerEnvironmentAtoms<R, E>(
     signalProcess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
+    }),
+    upsertAlwaysOnBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:upsert-bot",
+      tag: WS_METHODS.alwaysOnUpsertBot,
+    }),
+    ensureAlwaysOnBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:ensure-bot",
+      tag: WS_METHODS.alwaysOnEnsureBot,
+    }),
+    deleteAlwaysOnBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:delete-bot",
+      tag: WS_METHODS.alwaysOnDeleteBot,
+    }),
+    alwaysOnFeedAction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:feed-action",
+      tag: WS_METHODS.alwaysOnFeedAction,
+    }),
+    setupAlwaysOnHermes: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:setup-hermes",
+      tag: WS_METHODS.alwaysOnSetupHermes,
+    }),
+    wakeAlwaysOnBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:wake-now",
+      tag: WS_METHODS.alwaysOnWakeNow,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

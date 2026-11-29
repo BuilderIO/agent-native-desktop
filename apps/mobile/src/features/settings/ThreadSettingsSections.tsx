@@ -23,6 +23,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { AlwaysOnLabsSection } from "../always-on/AlwaysOnLabsSection";
 import { ComputerUsePermissionsRow } from "./components/ComputerUsePermissionsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -48,6 +49,7 @@ export function SettingsLabsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <AlwaysOnLabsSection />
         <MachineBetaSection
           title={gt("Linked environments")}
           icon="link"
@@ -350,11 +352,16 @@ const BROWSER_FLAGS = [
   },
 ] as const;
 
-/** The browser's three switches, on by default, for each connected machine that can change them. */
+/** The browser's switches, on by default. Uses connected machines when available, else on-device preferences. */
 function BrowserFlagsSection() {
   const gt = useGT();
   const resolveMessage = useMessages();
   const { environments } = useEnvironments();
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const preferences = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value
+    : undefined;
   const connected = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" && environment.serverConfig !== null,
@@ -364,7 +371,31 @@ function BrowserFlagsSection() {
     label: "browser setting update",
     reportFailure: true,
   });
-  if (connected.length === 0) return null;
+  if (connected.length === 0) {
+    return (
+      <SettingsSection
+        title={gt("Browser")}
+        footer={gt("Connect a machine to configure machine-specific Labs features.")}
+      >
+        <SettingsSwitchRow
+          icon="globe"
+          label={resolveMessage(BROWSER_FLAGS[0].label)}
+          value={preferences?.localBrowserEnabled !== false}
+          onValueChange={(value) => {
+            void savePreferences({ localBrowserEnabled: value });
+          }}
+        />
+        <SettingsSwitchRow
+          icon="text.bubble"
+          label={resolveMessage(BROWSER_FLAGS[2].label)}
+          value={preferences?.localBrowserPageContext !== false}
+          onValueChange={(value) => {
+            void savePreferences({ localBrowserPageContext: value });
+          }}
+        />
+      </SettingsSection>
+    );
+  }
   return (
     <View className="gap-3">
       {connected.map((environment) => (

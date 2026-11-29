@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 
 import {
+  proactiveCardFromToolItem,
   resolveWorkEntryToolPresentation,
   toolItemForDisplay,
   summarizeToolGroup,
@@ -309,5 +311,70 @@ describe("resolveWorkEntryToolPresentation", () => {
         toolData: { server: "another-server", tool: "preview_click" },
       }),
     ).toBeNull();
+  });
+});
+
+describe("proactiveCardFromToolItem", () => {
+  const input = {
+    kind: "calendar_glance",
+    title: "Two meetings before noon",
+    summary: "Standup, then the design review.",
+    urgency: "normal",
+    app: { appId: "calendar", path: "/day" },
+  };
+  const item = (overrides: Partial<Parameters<typeof proactiveCardFromToolItem>[0]> = {}) => ({
+    toolName: "t3_share_with_user",
+    input,
+    output: { status: "delivered", message: "Shared." },
+    status: "completed",
+    ...overrides,
+  });
+
+  it("returns the card a bot shared", () => {
+    expect(proactiveCardFromToolItem(item())?.title).toBe("Two meetings before noon");
+  });
+
+  it("shows a held card, which is in the feed and alerts later", () => {
+    expect(proactiveCardFromToolItem(item({ output: { status: "held" } }))).not.toBeNull();
+  });
+
+  it("shows nothing for a card the server dropped", () => {
+    expect(
+      proactiveCardFromToolItem(item({ output: { status: "dropped", reason: "duplicate" } })),
+    ).toBeNull();
+  });
+
+  it("shows nothing while the call is running or when its result is a failure", () => {
+    expect(proactiveCardFromToolItem(item({ status: "running", output: undefined }))).toBeNull();
+    expect(
+      proactiveCardFromToolItem(item({ output: { isError: true, content: "nope" } })),
+    ).toBeNull();
+  });
+
+  it("shows nothing for a card that does not match the contract", () => {
+    expect(proactiveCardFromToolItem(item({ input: { ...input, title: "" } }))).toBeNull();
+  });
+
+  it("ignores other tools", () => {
+    expect(proactiveCardFromToolItem(item({ toolName: "t3_thread_list" }))).toBeNull();
+  });
+
+  it("reads the output the wire carries, which keeps only the share status", () => {
+    const wire = compactDynamicToolOutput({
+      status: "delivered",
+      itemId: "abc",
+      message: "Shared.",
+    });
+    expect(wire).toEqual({ shareStatus: "delivered" });
+    expect(proactiveCardFromToolItem(item({ output: wire }))).not.toBeNull();
+    expect(proactiveCardFromToolItem(item({ output: { shareStatus: "held" } }))).not.toBeNull();
+    expect(proactiveCardFromToolItem(item({ output: {} }))).toBeNull();
+  });
+
+  it("reads the result an MCP envelope wraps", () => {
+    const wrapped = {
+      content: [{ type: "text", text: JSON.stringify({ status: "delivered", message: "ok" }) }],
+    };
+    expect(proactiveCardFromToolItem(item({ output: wrapped }))).not.toBeNull();
   });
 });

@@ -1,0 +1,588 @@
+// The always-on agent: long-running bot threads, their scheduled wakes, and the cards a bot shares
+// with the person. A bot is an ordinary thread plus a row here; wakes are ordinary scheduled
+// tasks bound to that thread, so runs, approvals and push all reuse what threads already have.
+import {
+  ALWAYS_ON_DEFAULT_BOT_ID,
+  AlwaysOnError,
+  AlwaysOnFeedItemId,
+  type AlwaysOnBot,
+  type AlwaysOnBotId,
+  type AlwaysOnFeedActionInput,
+  type AlwaysOnFeedActionResult,
+  type AlwaysOnHermesStatus,
+  type AlwaysOnState,
+  type AlwaysOnUpsertBotInput,
+  type AlwaysOnWake,
+  type AlwaysOnWakeNowInput,
+  type AlwaysOnWakeNowResult,
+  CommandId,
+  type ModelSelection,
+  type ProactiveCard,
+  type ProjectId,
+  ProviderInstanceId,
+  type ScheduledTaskUpsertInput,
+  ThreadId,
+} from "@t3tools/contracts";
+import {
+  decideAlwaysOnDelivery,
+  isSafeAlwaysOnAppPath,
+  type AlwaysOnDropReason,
+} from "@t3tools/shared/alwaysOnPolicy";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
+import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { AlwaysOnStore } from "./AlwaysOnStore.ts";
+import { WELCOME_WAKE_ID, defaultAgentBot, wakePrompt } from "./defaults.ts";
+import { HERMES_INSTANCE_ID, makeHermesProbe, registerHermes } from "./hermes.ts";
+
+const FEED_LIMIT = 60;
+const RELEASE_POLL_INTERVAL = Duration.seconds(60);
+const MAX_BOTS = 12;
+
+export type ShareCardResult =
+  | { readonly status: "delivered"; readonly itemId: AlwaysOnFeedItemId }
+  | { readonly status: "held"; readonly itemId: AlwaysOnFeedItemId; readonly releaseAt: string }
+  | {
+      readonly status: "dropped";
+      readonly reason: AlwaysOnDropReason;
+      readonly retryAt: string | null;
+    };
+
+export class AlwaysOnService extends Context.Service<
+  AlwaysOnService,
+  {
+    readonly state: Effect.Effect<AlwaysOnState, AlwaysOnError>;
+    readonly subscribe: Stream.Stream<AlwaysOnState, AlwaysOnError>;
+    readonly upsertBot: (
+      input: AlwaysOnUpsertBotInput,
+    ) => Effect.Effect<AlwaysOnBot, AlwaysOnError>;
+    /** Creates the bot's long-running thread on first use and returns the bot with it bound. */
+    readonly ensureBot: (id: AlwaysOnBotId) => Effect.Effect<AlwaysOnBot, AlwaysOnError>;
+    readonly deleteBot: (id: AlwaysOnBotId) => Effect.Effect<void, AlwaysOnError>;
+    readonly feedAction: (
+      input: AlwaysOnFeedActionInput,
+    ) => Effect.Effect<AlwaysOnFeedActionResult, AlwaysOnError>;
+    readonly setupHermes: Effect.Effect<AlwaysOnHermesStatus, AlwaysOnError>;
+    readonly wakeNow: (
+      input: AlwaysOnWakeNowInput,
+    ) => Effect.Effect<AlwaysOnWakeNowResult, AlwaysOnError>;
+    /** A bot thread's agent shares a card. Anything else is refused. */
+    readonly shareCard: (input: {
+      readonly threadId: ThreadId;
+      readonly card: ProactiveCard;
+    }) => Effect.Effect<ShareCardResult, AlwaysOnError>;
+    /** Brings stored wakes in line with the bots and the Labs switches. */
+    readonly sync: Effect.Effect<void, AlwaysOnError>;
+  }
+>()("t3/alwaysOn/AlwaysOnService") {}
+
+const failure = (message: string, extra?: { botId?: AlwaysOnBotId | undefined; cause?: unknown }) =>
+  new AlwaysOnError({
+    message,
+    ...(extra?.botId === undefined ? {} : { botId: extra.botId }),
+    ...(extra?.cause === undefined ? {} : { cause: extra.cause }),
+  });
+
+const isoAt = (epochMs: number) => DateTime.formatIso(DateTime.makeUnsafe(epochMs));
+
+const make = Effect.gen(function* () {
+  const store = yield* AlwaysOnStore;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
+  const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
+  const relay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
+  const random = yield* SecureRandom.SecureRandom;
+  const detectHermes = yield* makeHermesProbe;
+  const changes = yield* PubSub.sliding<void>(1);
+  // One writer for a bot's thread and wake tasks, so a double open never launches twice.
+  const lifecycle = yield* Semaphore.make(1);
+
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const getSettings = settings.getSettings.pipe(
+    Effect.mapError((cause) => failure("Could not read settings.", { cause })),
+  );
+  const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+  const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+
+  const hermesStatus: Effect.Effect<AlwaysOnHermesStatus, AlwaysOnError> = Effect.gen(function* () {
+    const current = yield* getSettings;
+    const registered = Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID);
+    const probe = yield* detectHermes();
+    return {
+      installed: probe.path !== null,
+      version: probe.version,
+      providerInstanceId: registered ? HERMES_INSTANCE_ID : null,
+      installing: false,
+      installError: null,
+    };
+  });
+
+  const state: AlwaysOnService["Service"]["state"] = Effect.gen(function* () {
+    const [bots, feed, unreadCount, hermes] = yield* Effect.all([
+      store.listBots,
+      store.listFeed(FEED_LIMIT),
+      store.unreadCount,
+      hermesStatus,
+    ]);
+    return { bots, feed, unreadCount, hermes, timeZone };
+  });
+
+  const ensureDefaultBot = Effect.gen(function* () {
+    const existing = yield* store.getBot(ALWAYS_ON_DEFAULT_BOT_ID);
+    if (existing !== null) return existing;
+    const bot = defaultAgentBot(yield* nowIso);
+    yield* store.saveBot(bot);
+    return bot;
+  });
+
+  /** Hermes when it is registered and ready, else the person's default, else any ready provider. */
+  const resolveModel = Effect.fn("AlwaysOnService.resolveModel")(function* (
+    bot: AlwaysOnBot,
+  ): Effect.fn.Return<ModelSelection, AlwaysOnError> {
+    if (bot.modelSelection !== null) return bot.modelSelection;
+    const available = yield* providers.getProviders;
+    const ready = available.filter((provider) => provider.enabled && provider.status === "ready");
+    const hermes = ready.find((provider) => provider.instanceId === HERMES_INSTANCE_ID);
+    const preferred = hermes ?? undefined;
+    const pick = (provider: (typeof ready)[number] | undefined) => {
+      const model = provider?.models.find((entry) => entry.isDefault) ?? provider?.models[0];
+      return provider === undefined || model === undefined
+        ? undefined
+        : ({ instanceId: provider.instanceId, model: model.slug } as ModelSelection);
+    };
+    const fromHermes = pick(preferred);
+    if (fromHermes !== undefined) return fromHermes;
+    const configured = (yield* getSettings).defaultModelSelection;
+    if (configured !== null) return configured;
+    for (const provider of ready) {
+      const selection = pick(provider);
+      if (selection !== undefined) return selection;
+    }
+    return yield* failure(
+      "No model is ready. Connect a provider in Settings → Providers, then open the Assistant again.",
+    );
+  });
+
+  const wakeTask = (
+    bot: AlwaysOnBot,
+    binding: { readonly threadId: ThreadId; readonly projectId: ProjectId },
+    wake: AlwaysOnWake,
+    enabled: boolean,
+    model: ModelSelection,
+  ): ScheduledTaskUpsertInput => ({
+    ...(wake.scheduledTaskId == null ? {} : { id: wake.scheduledTaskId }),
+    title: `${bot.name}: ${wake.title}`,
+    prompt: wakePrompt({
+      botInstructions: bot.instructions,
+      wakeTitle: wake.title,
+      wakePrompt: wake.prompt,
+    }),
+    enabled,
+    schedule: {
+      type: "fixed_time",
+      timeOfDay: wake.timeOfDay,
+      ...(wake.weekdays === undefined ? {} : { weekdays: wake.weekdays }),
+    },
+    projectId: binding.projectId,
+    threadId: binding.threadId,
+    threadMode: "continue",
+    workspaceStrategy: { type: "root" },
+    modelSelection: model,
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    createdBy: "system",
+    creationSource: "server",
+  });
+
+  /** Saves each wake's task and records the task id on the wake. Idempotent for a bound thread. */
+  const syncWakes = Effect.fn("AlwaysOnService.syncWakes")(function* (
+    bot: AlwaysOnBot,
+  ): Effect.fn.Return<AlwaysOnBot, AlwaysOnError> {
+    if (bot.threadId === null || bot.projectId === null) return bot;
+    const current = yield* getSettings;
+    const live =
+      current.alwaysOnAgentEnabled &&
+      current.alwaysOnProactiveEnabled &&
+      current.alwaysOn.frequency !== "none" &&
+      bot.proactive;
+    const model = yield* resolveModel(bot);
+    const wakes: AlwaysOnWake[] = [];
+    for (const wake of bot.wakes) {
+      const { task } = yield* scheduledTasks
+        .upsert(
+          wakeTask(
+            bot,
+            { threadId: bot.threadId, projectId: bot.projectId },
+            wake,
+            live && wake.enabled && wake.manual !== true,
+            model,
+          ),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            failure(`Could not schedule "${wake.title}".`, { botId: bot.id, cause }),
+          ),
+        );
+      wakes.push({ ...wake, scheduledTaskId: task.id });
+    }
+    const saved = { ...bot, wakes, updatedAt: yield* nowIso };
+    yield* store.saveBot(saved);
+    return saved;
+  });
+
+  const launchThread = Effect.fn("AlwaysOnService.launchThread")(function* (bot: AlwaysOnBot) {
+    const { projectId } = yield* folders.ensureScratchProject.pipe(
+      Effect.mapError((cause) => failure("Could not prepare a folder for the bot.", { cause })),
+    );
+    const model = yield* resolveModel(bot);
+    const threadId = ThreadId.make(`always-on-${bot.id}`);
+    yield* threadLaunch
+      .launch({
+        commandId: CommandId.make(`always-on-launch:${bot.id}`),
+        threadId,
+        projectId,
+        title: bot.name,
+        titleRenamed: true,
+        modelSelection: model,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        createdBy: "system",
+        creationSource: "server",
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          failure(`Could not start ${bot.name}'s chat.`, { botId: bot.id, cause }),
+        ),
+      );
+    yield* store.bindBotThread({ id: bot.id, threadId, projectId });
+    return { ...bot, threadId, projectId };
+  });
+
+  /** The agent introduces itself in a brand-new chat, so the first minute is not an empty page. */
+  const welcome = Effect.fn("AlwaysOnService.welcome")(
+    function* (bot: AlwaysOnBot) {
+      const current = yield* getSettings;
+      if (!current.alwaysOnProactiveEnabled || current.alwaysOn.frequency === "none") return;
+      const wake = bot.wakes.find((entry) => entry.id === WELCOME_WAKE_ID);
+      if (wake?.scheduledTaskId == null) return;
+      yield* scheduledTasks.runNow({ id: wake.scheduledTaskId });
+    },
+    Effect.catch((error) => Effect.logWarning("always-on welcome did not run", error)),
+  );
+
+  const ensureBot: AlwaysOnService["Service"]["ensureBot"] = (id) =>
+    lifecycle.withPermit(
+      Effect.gen(function* () {
+        const bot = yield* store.getBot(id);
+        if (bot === null) return yield* failure("That bot no longer exists.", { botId: id });
+        const firstOpen = bot.threadId === null;
+        const bound = firstOpen ? yield* launchThread(bot) : bot;
+        const synced = yield* syncWakes(bound);
+        yield* notify;
+        if (firstOpen && synced.isDefault) yield* welcome(synced);
+        return synced;
+      }),
+    );
+
+  const upsertBot: AlwaysOnService["Service"]["upsertBot"] = (input) =>
+    lifecycle.withPermit(
+      Effect.gen(function* () {
+        const now = yield* nowIso;
+        const existing = input.id === undefined ? null : yield* store.getBot(input.id);
+        if (input.id !== undefined && existing === null) {
+          return yield* failure("That bot no longer exists.", { botId: input.id });
+        }
+        if (existing === null && (yield* store.listBots).length >= MAX_BOTS) {
+          return yield* failure(`You can keep up to ${MAX_BOTS} bots.`);
+        }
+        const wakes = input.wakes.map((wake) => ({
+          ...wake,
+          scheduledTaskId:
+            existing?.wakes.find((entry) => entry.id === wake.id)?.scheduledTaskId ?? null,
+        }));
+        const removed = (existing?.wakes ?? []).filter(
+          (entry) => !wakes.some((wake) => wake.id === entry.id),
+        );
+        for (const wake of removed) {
+          if (wake.scheduledTaskId == null) continue;
+          yield* scheduledTasks
+            .delete({ id: wake.scheduledTaskId })
+            .pipe(
+              Effect.mapError((cause) =>
+                failure(`Could not remove "${wake.title}".`, { botId: existing?.id, cause }),
+              ),
+            );
+        }
+        const bot: AlwaysOnBot = {
+          id: existing?.id ?? (`bot-${(yield* random.uuidV4()).slice(0, 8)}` as AlwaysOnBotId),
+          name: input.name,
+          icon: input.icon,
+          isDefault: existing?.isDefault ?? false,
+          instructions: input.instructions,
+          proactive: input.proactive,
+          wakes,
+          threadId: existing?.threadId ?? null,
+          projectId: existing?.projectId ?? null,
+          modelSelection: existing?.modelSelection ?? null,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        };
+        yield* store.saveBot(bot);
+        const synced = yield* syncWakes(bot);
+        yield* notify;
+        return synced;
+      }),
+    );
+
+  const deleteBot: AlwaysOnService["Service"]["deleteBot"] = (id) =>
+    lifecycle.withPermit(
+      Effect.gen(function* () {
+        const bot = yield* store.getBot(id);
+        if (bot === null) return;
+        if (bot.isDefault) {
+          return yield* failure("The agent can be paused but not deleted.", { botId: id });
+        }
+        for (const wake of bot.wakes) {
+          if (wake.scheduledTaskId == null) continue;
+          yield* scheduledTasks
+            .delete({ id: wake.scheduledTaskId })
+            .pipe(
+              Effect.mapError((cause) =>
+                failure(`Could not remove "${wake.title}".`, { botId: id, cause }),
+              ),
+            );
+        }
+        yield* store.deleteBot(id);
+        yield* notify;
+      }),
+    );
+
+  const feedAction: AlwaysOnService["Service"]["feedAction"] = Effect.fn(
+    "AlwaysOnService.feedAction",
+  )(function* (input) {
+    const scope = { itemId: input.itemId, botId: input.botId };
+    const at = yield* nowIso;
+    const changed =
+      input.action === "read" ? yield* store.markRead(scope, at) : yield* store.dismiss(scope, at);
+    if (changed > 0) yield* notify;
+    return { changed };
+  });
+
+  const setupHermes: AlwaysOnService["Service"]["setupHermes"] = Effect.gen(function* () {
+    const probe = yield* detectHermes();
+    if (probe.path === null) {
+      return yield* failure(
+        "Hermes isn't installed on this machine. Install it, then check again.",
+      );
+    }
+    yield* registerHermes(settings, probe.path).pipe(
+      Effect.mapError((cause) => failure("Could not register Hermes.", { cause })),
+    );
+    yield* providers
+      .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
+      .pipe(Effect.ignoreCause({ log: true }));
+    yield* notify;
+    return yield* hermesStatus;
+  });
+
+  const wakeNow: AlwaysOnService["Service"]["wakeNow"] = Effect.fn("AlwaysOnService.wakeNow")(
+    function* (input) {
+      const bot = yield* ensureBot(input.botId);
+      const wake =
+        bot.wakes.find((entry) => entry.id === input.wakeId) ??
+        (input.wakeId === undefined ? bot.wakes[0] : undefined);
+      if (wake?.scheduledTaskId == null || bot.threadId === null) {
+        return yield* failure("This bot has no wake to run.", { botId: bot.id });
+      }
+      const ran = yield* scheduledTasks
+        .runNow({ id: wake.scheduledTaskId })
+        .pipe(
+          Effect.mapError((cause) =>
+            failure(`Could not run "${wake.title}".`, { botId: bot.id, cause }),
+          ),
+        );
+      return { threadId: ran.threadId ?? bot.threadId };
+    },
+  );
+
+  const shareCard: AlwaysOnService["Service"]["shareCard"] = Effect.fn("AlwaysOnService.shareCard")(
+    function* (input) {
+      const current = yield* getSettings;
+      if (!current.alwaysOnAgentEnabled || !current.alwaysOnProactiveEnabled) {
+        return yield* failure("Proactive sharing is turned off in Settings → Labs.");
+      }
+      const bot = yield* store.botForThread(input.threadId);
+      if (bot === null) {
+        return yield* failure("Only an always-on bot can share cards with the person.");
+      }
+      if (!bot.proactive) {
+        return yield* failure(`${bot.name} is paused, so it can't share cards.`, { botId: bot.id });
+      }
+      const { card } = input;
+      if (card.app !== undefined) {
+        if (!current.alwaysOnAppCardsEnabled) {
+          return yield* failure("App views in cards are turned off in Settings → Labs.", {
+            botId: bot.id,
+          });
+        }
+        if (!isSafeAlwaysOnAppPath(card.app.path)) {
+          return yield* failure("An app view's path must be a plain path inside the app.", {
+            botId: bot.id,
+          });
+        }
+      }
+      const nowMs = (yield* DateTime.now).epochMilliseconds;
+      const decision = decideAlwaysOnDelivery({
+        nowMs,
+        timeZone,
+        settings: current.alwaysOn,
+        urgency: card.urgency,
+        dedupeKey: card.dedupeKey ?? null,
+        recent: yield* store.recentCards(nowMs),
+      });
+      if (decision.action === "drop") {
+        return {
+          status: "dropped",
+          reason: decision.reason,
+          retryAt: decision.retryAtMs === null ? null : isoAt(decision.retryAtMs),
+        } as const;
+      }
+      const itemId = AlwaysOnFeedItemId.make(`card-${yield* random.uuidV4()}`);
+      const held = decision.action === "hold";
+      yield* store.insertCard({
+        id: itemId,
+        botId: bot.id,
+        threadId: input.threadId,
+        card,
+        status: held ? "held" : "delivered",
+        createdAtMs: nowMs,
+        releaseAtMs: held ? decision.releaseAtMs : null,
+      });
+      yield* notify;
+      return held
+        ? ({
+            status: "held",
+            itemId,
+            releaseAt: isoAt(decision.releaseAtMs),
+          } as const)
+        : ({ status: "delivered", itemId } as const);
+    },
+  );
+
+  const releaseDue = Effect.gen(function* () {
+    const due = yield* store.heldDue((yield* DateTime.now).epochMilliseconds);
+    if (due.length === 0) return;
+    yield* store.releaseHeld(due.map((item) => item.id));
+    for (const threadId of new Set(due.map((item) => item.threadId))) {
+      yield* relay.publishThread(threadId);
+    }
+    yield* notify;
+  });
+
+  const sync: AlwaysOnService["Service"]["sync"] = lifecycle.withPermit(
+    Effect.gen(function* () {
+      const bots = yield* store.listBots;
+      for (const bot of bots) yield* syncWakes(bot);
+    }),
+  );
+
+  const subscribe: AlwaysOnService["Service"]["subscribe"] = Stream.unwrap(
+    Effect.gen(function* () {
+      // Subscribe before reading so a change during the first read is not lost.
+      const subscription = yield* PubSub.subscribe(changes);
+      return Stream.concat(
+        Stream.fromEffect(state),
+        Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => state)),
+      );
+    }),
+  );
+
+  // Seeds the Assistant, opens its thread and schedules its wakes without waiting for a visit to
+  // the tab, then follows Labs changes. A failure is logged and retried at the next change.
+  const startup = Effect.gen(function* () {
+    const current = yield* getSettings;
+    if (current.alwaysOnAgentEnabled) {
+      yield* ensureDefaultBot;
+      yield* ensureBot(ALWAYS_ON_DEFAULT_BOT_ID).pipe(
+        Effect.catch((error) => Effect.logWarning("always-on startup deferred", error)),
+      );
+    }
+  });
+
+  yield* startup.pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
+  yield* releaseDue.pipe(
+    Effect.catch((error) => Effect.logWarning("always-on release failed", error)),
+    Effect.repeat(Schedule.spaced(RELEASE_POLL_INTERVAL)),
+    Effect.forkScoped,
+  );
+  yield* settings.streamChanges.pipe(
+    Stream.map(
+      (next) =>
+        `${next.alwaysOnAgentEnabled}|${next.alwaysOnProactiveEnabled}|${next.alwaysOnAppCardsEnabled}|${next.alwaysOn.frequency}`,
+    ),
+    Stream.changes,
+    Stream.drop(1),
+    Stream.runForEach(() =>
+      startup.pipe(
+        Effect.andThen(sync),
+        Effect.andThen(notify),
+        Effect.catch((error) => Effect.logWarning("always-on settings sync failed", error)),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+  // Providers finish probing after boot, so the first startup often finds none ready. Starting
+  // again as each one becomes ready is what opens the agent's chat, and so its welcome, without a
+  // visit to the tab, and moves wakes onto Hermes once it is ready.
+  yield* providers.streamChanges.pipe(
+    Stream.map((all) =>
+      all
+        .filter((provider) => provider.enabled && provider.status === "ready")
+        .map((provider) => provider.instanceId)
+        .toSorted()
+        .join("|"),
+    ),
+    Stream.changes,
+    Stream.filter((ready) => ready !== ""),
+    Stream.runForEach(() =>
+      startup.pipe(
+        Effect.andThen(notify),
+        Effect.catch((error) => Effect.logWarning("always-on provider sync failed", error)),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+  return AlwaysOnService.of({
+    state,
+    subscribe,
+    upsertBot,
+    ensureBot,
+    deleteBot,
+    feedAction,
+    setupHermes,
+    wakeNow,
+    shareCard,
+    sync,
+  });
+});
+
+export const layer = Layer.effect(AlwaysOnService, make);

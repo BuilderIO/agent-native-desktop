@@ -3,9 +3,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { useNavigation } from "@react-navigation/native";
+import { NavigationContext } from "@react-navigation/native";
 import { pipe } from "effect/Function";
 import { useGT } from "gt-react-native";
+import { use } from "react";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { m } from "../../../i18n/messages";
@@ -25,7 +26,7 @@ import { pageQuestionDraft, pageQuestionTitle } from "./pageQuestion";
  * the page's title and address already typed so the user sees what the agent will be told.
  */
 export function useAskAboutPage() {
-  const navigation = useNavigation();
+  const navigation = use(NavigationContext);
   const gt = useGT();
   const selectDetail = useSelectWorkspaceDetail();
   const { environments } = useEnvironments();
@@ -39,9 +40,10 @@ export function useAskAboutPage() {
   );
 
   return {
-    available: target !== undefined,
+    available: navigation !== undefined && target !== undefined,
     ask: async (page: { readonly url: string; readonly title: string }) => {
-      if (target === undefined) return fail(gt("Connect a machine, then try again."));
+      if (target === undefined || navigation === undefined)
+        return fail(gt("Connect a machine, then try again."));
       const text = pageQuestionDraft(page, gt("About this page:"));
       if (text === null) return fail(gt("Only web pages can be asked about."));
       const startRoute = navigation.getState()?.routes.at(-1);

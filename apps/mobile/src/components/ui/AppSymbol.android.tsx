@@ -25,9 +25,12 @@ import IconArrowsMinimize from "@tabler/icons-react-native/IconArrowsMinimize";
 import IconBan from "@tabler/icons-react-native/IconBan";
 import IconBellRinging from "@tabler/icons-react-native/IconBellRinging";
 import IconBolt from "@tabler/icons-react-native/IconBolt";
+import IconBook from "@tabler/icons-react-native/IconBook";
 import IconBox from "@tabler/icons-react-native/IconBox";
 import IconBrain from "@tabler/icons-react-native/IconBrain";
 import IconCamera from "@tabler/icons-react-native/IconCamera";
+import IconCompass from "@tabler/icons-react-native/IconCompass";
+import IconHeart from "@tabler/icons-react-native/IconHeart";
 import IconCar from "@tabler/icons-react-native/IconCar";
 import IconChartBar from "@tabler/icons-react-native/IconChartBar";
 import IconCheck from "@tabler/icons-react-native/IconCheck";
@@ -177,6 +180,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "bell.badge": IconBellRinging,
   "bolt.circle": IconBolt,
   "bolt.horizontal.circle": IconBolt,
+  book: IconBook,
   brain: IconBrain,
   "cable.connector": IconPlug,
   camera: IconCamera,
@@ -199,6 +203,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   ticket: IconTicket,
   cloud: IconCloud,
   cube: IconBox,
+  "compass.drawing": IconCompass,
   "chevron.down": IconChevronDown,
   "chevron.left": IconChevronLeft,
   "chevron.left.forwardslash.chevron.right": IconCode,
@@ -225,6 +230,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   globe: IconWorld,
   hammer: IconHammer,
   headphones: IconHeadphones,
+  heart: IconHeart,
   house: IconHome,
   "info.circle": IconInfoCircle,
   internaldrive: IconDatabase,

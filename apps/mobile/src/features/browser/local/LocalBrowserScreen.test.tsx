@@ -1,62 +1,100 @@
-import { act, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 const { Children, probe } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
   probe: {
-    bar: null as null | {
+    chrome: null as null | {
       onSubmit: (value: string) => void;
+      onOpenTabGrid: () => void;
+      onCycleTab: (delta: -1 | 1) => void;
+      onMenuAction: (id: string) => void;
       url: string;
+      tabCount: number;
     },
-    mounted: [] as string[],
-    loaded: [] as string[],
-    reportPage: null as null | ((page: Record<string, unknown>) => void),
+    mountedUrls: [] as string[],
+    navCallback: null as null | ((nav: Record<string, unknown>) => void),
     suggestions: [] as string[],
+    tabGridVisible: false,
+    librarySection: null as string | null,
+    findVisible: false,
   },
 }));
 
-vi.mock("react-native", () => ({ View: Children }));
-vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: Children }));
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ goBack: vi.fn() }) }));
-vi.mock("../../../components/ui/Dialog", () => ({ alert: vi.fn() }));
-vi.mock("../../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
-vi.mock("../../../components/ui/Menu", () => ({ Menu: Children }));
-vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
-  useAppearancePreferences: () => ({ themeVariables: {} }),
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => {}) }));
+vi.mock("expo-haptics", () => ({
+  selectionAsync: vi.fn(async () => {}),
+  impactAsync: vi.fn(async () => {}),
+  ImpactFeedbackStyle: { Light: "light" },
 }));
-vi.mock("../BrowserBar", () => ({
-  RoundButton: () => null,
-  BrowserChrome: (props: {
-    bar: { onSubmit: (value: string) => void; url: string };
-    children: (page: { topInset: number; onScrollDirection: () => void }) => ReactNode;
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  Share: { share: vi.fn(async () => ({ action: "sharedAction" })) },
+  View: Children,
+}));
+vi.mock("react-native-view-shot", () => ({
+  captureRef: vi.fn(async () => "file:///tmp/tab-thumb.jpg"),
+}));
+vi.mock("react-native-webview", () => ({
+  WebView: (props: {
+    readonly source: { readonly uri: string };
+    readonly onNavigationStateChange?: (nav: Record<string, unknown>) => void;
   }) => {
-    probe.bar = props.bar;
-    return <>{props.children({ topInset: 0, onScrollDirection: () => {} })}</>;
+    probe.navCallback = props.onNavigationStateChange ?? null;
+    if (!probe.mountedUrls.includes(props.source.uri)) probe.mountedUrls.push(props.source.uri);
+    return null;
   },
 }));
-vi.mock("../TunnelWebView", () => ({
-  TunnelWebView: (props: {
-    ref?: Ref<{ loadUrl: (url: string) => Promise<void> }>;
-    url: string;
-    onNavigationChange: (page: Record<string, unknown>) => void;
+vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ goBack: vi.fn() }) }));
+vi.mock("../../../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
+vi.mock("./SiteBadge", () => ({ SiteBadge: () => null }));
+vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
+  useAppearancePreferences: () => ({ themeAppearance: "dark", themeVariables: {} }),
+}));
+vi.mock("./LocalBrowserChrome", () => ({
+  LocalBrowserChrome: (props: {
+    readonly url: string;
+    readonly tabCount: number;
+    readonly onSubmit: (value: string) => void;
+    readonly onOpenTabGrid: () => void;
+    readonly onCycleTab: (delta: -1 | 1) => void;
+    readonly onMenuAction: (id: string) => void;
   }) => {
-    useImperativeHandle(props.ref, () => ({
-      loadUrl: async (url: string) => void probe.loaded.push(url),
-    }));
-    probe.reportPage = props.onNavigationChange;
-    if (!probe.mounted.includes(props.url)) probe.mounted.push(props.url);
+    probe.chrome = props;
     return null;
   },
 }));
 vi.mock("./LocalBrowserNewTab", () => ({ LocalBrowserNewTab: () => null }));
 vi.mock("./LocalBrowserSuggestions", () => ({
-  LocalBrowserSuggestions: (props: { suggestions: ReadonlyArray<{ url: string }> }) => {
+  LocalBrowserSuggestions: (props: { readonly suggestions: ReadonlyArray<{ url: string }> }) => {
     probe.suggestions = props.suggestions.map((suggestion) => suggestion.url);
     return null;
   },
 }));
-vi.mock("./useAiBrowserFlags", () => ({ useAiBrowserFlags: () => ({ pageContext: true }) }));
+vi.mock("./LocalBrowserTabGrid", () => ({
+  LocalBrowserTabGrid: () => {
+    probe.tabGridVisible = true;
+    return null;
+  },
+}));
+vi.mock("./LocalBrowserLibrarySheet", () => ({
+  LocalBrowserLibrarySheet: (props: { readonly initialSection: string }) => {
+    probe.librarySection = props.initialSection;
+    return null;
+  },
+}));
+vi.mock("./LocalBrowserFindBar", () => ({
+  LocalBrowserFindBar: () => {
+    probe.findVisible = true;
+    return null;
+  },
+}));
+vi.mock("./useAiBrowserFlags", () => ({
+  useAiBrowserFlags: () => ({ enabled: true, pageContext: true }),
+}));
 vi.mock("./useAskAboutPage", () => ({
   useAskAboutPage: () => ({ available: false, ask: vi.fn() }),
 }));
@@ -76,62 +114,79 @@ vi.mock("./localBrowser", async () => {
   };
 });
 
+import type { PaneGuest } from "../../workspace-apps/paneRequest";
 import { LocalBrowserScreen } from "./LocalBrowserScreen";
 import { localBrowserStore } from "./localBrowser";
 
-it("opens a first tab empty, mounts the webview on the first address, then navigates the same webview", async () => {
+it("opens tabs, navigates WebView, exposes Tab Grid / Library / Find, and reports live page context to Agent Native chat", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const guestHolder: { current: PaneGuest | null } = { current: null };
   const root = createRoot(document.createElement("div"));
   try {
-    await act(async () => root.render(<LocalBrowserScreen onClose={() => {}} />));
+    await act(async () =>
+      root.render(
+        <LocalBrowserScreen
+          embedded
+          onRegisterGuest={(guest) => {
+            guestHolder.current = guest;
+          }}
+        />,
+      ),
+    );
     expect(localBrowserStore.getSnapshot().tabs.tabs).toHaveLength(1);
-    expect(probe.mounted).toEqual([]);
+    expect(probe.mountedUrls).toEqual([]);
 
-    act(() => probe.bar?.onSubmit("example.com/docs"));
-    expect(probe.mounted).toEqual(["https://example.com/docs"]);
-    expect(localBrowserStore.getSnapshot().tabs.tabs[0]?.url).toBe("https://example.com/docs");
+    // Navigate to a URL
+    act(() => probe.chrome?.onSubmit("example.com/docs"));
+    expect(probe.mountedUrls).toEqual(["https://example.com/docs"]);
 
-    act(() => probe.bar?.onSubmit("https://rust-lang.org/"));
-    expect(probe.mounted).toEqual(["https://example.com/docs"]);
-    expect(probe.loaded).toEqual(["https://rust-lang.org/"]);
-
-    act(() => probe.bar?.onSubmit("mailto:someone@example.com"));
-    expect(probe.loaded).toEqual(["https://rust-lang.org/"]);
-  } finally {
-    act(() => root.unmount());
-  }
-});
-
-it("records a page in history once it has finished loading, with its own title", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const root = createRoot(document.createElement("div"));
-  try {
-    await act(async () => root.render(<LocalBrowserScreen onClose={() => {}} />));
-    const before = localBrowserStore.getSnapshot().history.length;
-
+    // Page finishes loading → records history + title
     act(() =>
-      probe.reportPage?.({
-        url: "https://news.example.org/story",
-        title: "The previous page",
-        loading: true,
-        canGoBack: true,
-        canGoForward: false,
-      }),
-    );
-    expect(localBrowserStore.getSnapshot().history).toHaveLength(before);
-
-    act(() =>
-      probe.reportPage?.({
-        url: "https://news.example.org/story",
-        title: "The story",
+      probe.navCallback?.({
+        url: "https://example.com/docs",
+        title: "Example Docs",
         loading: false,
-        canGoBack: true,
+        canGoBack: false,
         canGoForward: false,
       }),
     );
-    const [latest] = localBrowserStore.getSnapshot().history;
-    expect(latest?.url).toBe("https://news.example.org/story");
-    expect(latest?.title).toBe("The story");
+    expect(localBrowserStore.getSnapshot().history[0]).toMatchObject({
+      url: "https://example.com/docs",
+      title: "Example Docs",
+    });
+
+    // Agent Native chat can read live browser context via registered guest
+    const context = (await guestHolder.current?.evaluate("window.__anWorkspace.screen()")) as {
+      readonly app: string;
+      readonly url: string;
+      readonly title: string;
+      readonly tabs: ReadonlyArray<{ readonly url: string }>;
+    };
+    expect(context.app).toBe("browser");
+    expect(context.url).toBe("https://example.com/docs");
+    expect(context.title).toBe("Example Docs");
+    expect(context.tabs).toHaveLength(1);
+
+    // Open a second tab + cycle between tabs + open Tab Grid
+    act(() => probe.chrome?.onMenuAction("new-tab"));
+    expect(localBrowserStore.getSnapshot().tabs.tabs).toHaveLength(2);
+    expect(probe.chrome?.tabCount).toBe(2);
+
+    act(() => probe.chrome?.onCycleTab(1));
+    expect(localBrowserStore.getSnapshot().tabs.activeTabId).toBe("id-1");
+
+    probe.tabGridVisible = false;
+    act(() => probe.chrome?.onOpenTabGrid());
+    expect(probe.tabGridVisible).toBe(true);
+
+    // Open Bookmarks library & Find in Page
+    probe.librarySection = null;
+    act(() => probe.chrome?.onMenuAction("bookmarks"));
+    expect(probe.librarySection).toBe("bookmarks");
+
+    probe.findVisible = false;
+    act(() => probe.chrome?.onMenuAction("find"));
+    expect(probe.findVisible).toBe(true);
   } finally {
     act(() => root.unmount());
   }

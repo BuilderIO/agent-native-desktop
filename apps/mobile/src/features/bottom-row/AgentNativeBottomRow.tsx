@@ -35,12 +35,13 @@ import {
   useActiveAgentNativeThread,
 } from "../agent-native-chat/chatBackend";
 import { useAgentNativeChat } from "../agent-native-chat/useAgentNativeChat";
+import { useEmptyChat } from "../agent-native-chat/useEmptyChat";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
-import { useAppSurface } from "../workspace-apps/appViewSurface";
+import { useAppSurface, useAppSurfaceOverlayOpen } from "../workspace-apps/appViewSurface";
 import { chatDrawerProgress, PortraitBottomChatBar } from "../workspace-apps/ChatDrawerOverlay";
 import {
   closeCompanion,
@@ -143,6 +144,7 @@ export function AgentNativeBottomRow() {
   const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
 
   const surface = useAppSurface();
+  const surfaceOverlayOpen = useAppSurfaceOverlayOpen();
   const onChatTab = !workspace.settingsOpen && workspace.state.selectedTab === "threads";
   const isLandscapeSplit = onChatTab && surface?.split === true;
   const isLandscapeCollapsed = isLandscapeSplit && surface?.splitCollapsed === true;
@@ -175,6 +177,18 @@ export function AgentNativeBottomRow() {
   const signedIn = chat.auth === "signed-in";
   const hasText = text.trim().length > 0;
   const activeAppName = surface?.name ?? companion?.name ?? null;
+  const emptyChat = useEmptyChat({
+    threadId,
+    feed: chat.feed ?? [],
+    pendingApprovals: chat.pendingApprovals,
+  });
+  // Hide the portrait New chat button when already viewing an empty new chat.
+  const showPortraitNewChat =
+    !isWideNoSplit &&
+    !isLandscapeSplit &&
+    legacyAppSurface === null &&
+    !portraitDrawerActive &&
+    !(onChatTab && emptyChat);
 
   const voiceInput = useVoiceInputController({
     ownerKey: signedIn ? AGENT_NATIVE_DRAFT_KEY : null,
@@ -196,10 +210,7 @@ export function AgentNativeBottomRow() {
   );
   const drawerProgress = chatDrawerProgress(cKey);
   const barStyle = useAnimatedStyle(() => ({
-    marginLeft:
-      isWideNoSplit || isLandscapeSplit || legacyAppSurface !== null || portraitDrawerActive
-        ? 0
-        : interpolate(expand.value, [0, 1], [newChatWidth, 0]),
+    marginLeft: !showPortraitNewChat ? 0 : interpolate(expand.value, [0, 1], [newChatWidth, 0]),
   }));
   const newChatStyle = useAnimatedStyle(() => ({
     opacity: 1 - expand.value,
@@ -402,10 +413,11 @@ export function AgentNativeBottomRow() {
     windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
   const showAppsPopover = appsPopoverOpen && !focused && !connectWorkspaceOpen;
 
-  const appsPopoverBlocked = focused || workspace.settingsOpen || isLandscapeCollapsed;
+  const appsPopoverBlocked =
+    focused || workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen;
   if (appsPopoverOpen && appsPopoverBlocked) setAppsPopoverOpen(false);
 
-  if (workspace.settingsOpen || isLandscapeCollapsed) return null;
+  if (workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen) return null;
 
   const appsControl = isWideNoSplit ? (
     <WideAppsDock
@@ -503,46 +515,48 @@ export function AgentNativeBottomRow() {
           ) : (
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
               <View pointerEvents="box-none" className="min-w-0 flex-1">
-                <Animated.View
-                  pointerEvents={focused ? "none" : "box-none"}
-                  style={[
-                    {
-                      position: "absolute",
-                      bottom: 0,
-                      left: 0,
-                      zIndex: 1,
-                    },
-                    newChatStyle,
-                  ]}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt("New chat")}
-                    hitSlop={4}
-                    onPress={startNewChat}
+                {showPortraitNewChat ? (
+                  <Animated.View
+                    pointerEvents={focused ? "none" : "box-none"}
+                    style={[
+                      {
+                        position: "absolute",
+                        bottom: 0,
+                        left: 0,
+                        zIndex: 1,
+                      },
+                      newChatStyle,
+                    ]}
                   >
-                    <GlassSurface
-                      chrome="none"
-                      className="items-center justify-center border border-composer-border"
-                      glassEffectStyle="regular"
-                      tintColor="transparent"
-                      fallbackClassName="border border-composer-border bg-composer-surface"
-                      style={{
-                        width: rowHeight,
-                        height: rowHeight,
-                        borderRadius: rowHeight / 2,
-                        borderCurve: "continuous",
-                      }}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={gt("New chat")}
+                      hitSlop={4}
+                      onPress={startNewChat}
                     >
-                      <SymbolView
-                        name="square.and.pencil"
-                        size={19}
-                        tintColorClassName="accent-icon"
-                        type="monochrome"
-                      />
-                    </GlassSurface>
-                  </Pressable>
-                </Animated.View>
+                      <GlassSurface
+                        chrome="none"
+                        className="items-center justify-center border border-composer-border"
+                        glassEffectStyle="regular"
+                        tintColor="transparent"
+                        fallbackClassName="border border-composer-border bg-composer-surface"
+                        style={{
+                          width: rowHeight,
+                          height: rowHeight,
+                          borderRadius: rowHeight / 2,
+                          borderCurve: "continuous",
+                        }}
+                      >
+                        <SymbolView
+                          name="square.and.pencil"
+                          size={19}
+                          tintColorClassName="accent-icon"
+                          type="monochrome"
+                        />
+                      </GlassSurface>
+                    </Pressable>
+                  </Animated.View>
+                ) : null}
                 <Animated.View style={barStyle}>{promptBar}</Animated.View>
               </View>
               {!focused ? appsControl : null}
