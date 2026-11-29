@@ -23,4 +23,19 @@ Turn any of this off in **Settings → Labs**:
 - **Agent can use tabs** limits the agent to reading pages; it can no longer click, type or open
   tabs.
 
+## On your phone
+
+The mobile app has its own browser, separate from the desktop one. Open **Browser** from the apps on
+the home screen or the Apps tab. It keeps its own tabs, bookmarks and history on the phone; the
+star in the tabs menu bookmarks a page, and the new tab page shows the sites you visit most. Typing
+in the address bar suggests open tabs, bookmarks and history.
+
+The speech-bubble button starts a chat about the page you are on. It opens a draft on one of your
+connected machines with the page's title and address already typed in, so you see what the agent is
+told before you send it.
+
+With **Browser** off in **Settings → Labs** the entry disappears, and with **Chat sees my pages**
+off the speech-bubble button is hidden. The agent does not drive the phone's tabs: **Agent can use
+tabs** only changes what it may do in the desktop browser.
+
 To use your signed-in sessions from another browser, see [Import browser sessions](./browser-import.md).

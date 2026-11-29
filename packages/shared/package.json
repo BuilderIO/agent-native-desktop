@@ -351,6 +351,10 @@
       "types": "./src/relayTracing.ts",
       "import": "./src/relayTracing.ts"
     },
+    "./browserLibrary": {
+      "types": "./src/browserLibrary.ts",
+      "import": "./src/browserLibrary.ts"
+    },
     "./preview": {
       "types": "./src/preview.ts",
       "import": "./src/preview.ts"

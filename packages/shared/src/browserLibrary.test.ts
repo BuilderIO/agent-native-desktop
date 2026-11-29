@@ -15,7 +15,7 @@ import {
   suggestOmnibox,
   toggleBookmark,
   topSites,
-} from "./browserLibraryLogic";
+} from "./browserLibrary.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 29);

@@ -25,6 +25,7 @@ import {
 } from "../agent-native-chat/chatBackend";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { LocalBrowserTile } from "../browser/local/LocalBrowserTile";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
 import { AppTile } from "./AppsHomeSection";
@@ -203,6 +204,12 @@ export function AppsTabScreen() {
                   />
                 ))}
               </ScrollView>
+            </View>
+          ) : null}
+
+          {trimmed.length === 0 ? (
+            <View className="flex-row">
+              <LocalBrowserTile />
             </View>
           ) : null}
 
