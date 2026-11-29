@@ -261,6 +261,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     tabIds: readonly string[],
     hiddenTabIds?: ReadonlySet<string>,
+    keepNewTab?: boolean,
   ) => void;
   /** Drops an app surface whose preview session is gone; a session-less one stays. */
   reconcileWorkspaceAppSurfaces: (ref: ScopedThreadRef, tabIds: readonly string[]) => void;
@@ -1288,14 +1289,14 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return { ...current, surfaces };
           }),
         ),
-      reconcileBrowserSurfaces: (ref, tabIds, hiddenTabIds) =>
+      reconcileBrowserSurfaces: (ref, tabIds, hiddenTabIds, keepNewTab) =>
         set((state) =>
           automaticUpdate(state, scopedThreadKey(ref), (current) => {
             const validIds = new Set(tabIds.map((tabId) => `browser:${tabId}`));
             const kept = current.surfaces.filter(
               (surface) =>
                 surface.kind !== "preview" ||
-                (surface.id !== "browser:new" && validIds.has(surface.id)),
+                (surface.id === "browser:new" ? keepNewTab : validIds.has(surface.id)),
             );
             const knownIds = new Set(kept.map((surface) => surface.id));
             const added = tabIds
