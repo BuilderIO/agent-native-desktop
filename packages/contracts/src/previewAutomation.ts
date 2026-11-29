@@ -625,6 +625,9 @@ export const PreviewAutomationHostFocus = Schema.Struct({
 });
 export type PreviewAutomationHostFocus = typeof PreviewAutomationHostFocus.Type;
 
+/** The `originApp` of the built-in browser's chat: its tabs are the user's own browsing. */
+export const BROWSER_ORIGIN_APP = "browser";
+
 export const PreviewAutomationRequest = Schema.Struct({
   requestId: TrimmedNonEmptyString,
   threadId: ThreadId,
@@ -632,6 +635,11 @@ export const PreviewAutomationRequest = Schema.Struct({
   tabIdExplicit: Schema.optional(Schema.Boolean),
   /** Supplied by the broker from authenticated scope, never from tool input. */
   agentSessionId: Schema.optional(Schema.String),
+  /**
+   * Supplied by the broker when the thread is the built-in browser's chat. The tab is the user's own
+   * browsing, so a page action that would type a secret, submit, send, buy or run page script is refused.
+   */
+  restricted: Schema.optional(Schema.Boolean),
   operation: PreviewAutomationOperation,
   input: Schema.Unknown,
   timeoutMs: Schema.Int.check(Schema.isGreaterThan(0)),

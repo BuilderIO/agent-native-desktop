@@ -18,6 +18,8 @@ export interface AppCatalogProps {
   readonly isPinned?: (entry: ShellAppEntry) => boolean;
   readonly pinnedLabel?: ReactNode;
   readonly renderWorkspaceAction?: (workspaceId: string) => ReactNode;
+  /** A built-in entry shown above the workspace groups, such as the browser. */
+  readonly leadingRow?: ReactNode;
 }
 
 export function AppCatalog({
@@ -33,6 +35,7 @@ export function AppCatalog({
   isPinned,
   pinnedLabel,
   renderWorkspaceAction,
+  leadingRow,
 }: AppCatalogProps) {
   const listId = useId();
   if (entries.length === 0 && !headerAction) return null;
@@ -88,6 +91,7 @@ export function AppCatalog({
           collapsed ? "hidden" : "flex",
         ].join(" ")}
       >
+        {leadingRow}
         {groups.map((group) => (
           <section key={group.id} data-workspace-group={group.id}>
             <div className="flex min-h-6 items-center gap-1 px-(--sidebar-row-content-inset) pt-1 text-2xs font-medium text-sidebar-muted-foreground/80">
