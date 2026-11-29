@@ -181,6 +181,10 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  /** On-device Labs override when no desktop server is connected (unset means on). */
+  readonly localBrowserEnabled?: boolean;
+  /** On-device Labs override for sending active browser page context to chat (unset means on). */
+  readonly localBrowserPageContext?: boolean;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -266,6 +270,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    localBrowserEnabled?: boolean;
+    localBrowserPageContext?: boolean;
   } = {};
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
@@ -409,6 +415,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
     preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;
+  }
+  if (typeof parsed.localBrowserEnabled === "boolean") {
+    preferences.localBrowserEnabled = parsed.localBrowserEnabled;
+  }
+  if (typeof parsed.localBrowserPageContext === "boolean") {
+    preferences.localBrowserPageContext = parsed.localBrowserPageContext;
   }
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;

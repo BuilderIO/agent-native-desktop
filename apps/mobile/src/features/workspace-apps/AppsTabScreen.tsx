@@ -25,7 +25,7 @@ import {
 } from "../agent-native-chat/chatBackend";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
-import { LocalBrowserTile } from "../browser/local/LocalBrowserTile";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
 import { AppTile } from "./AppsHomeSection";
@@ -33,7 +33,13 @@ import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
 import { setPendingApp } from "./companionStore";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 import { beginLaunch } from "./launchTimings";
-import { getReadyApps, useReadyApps, useWorkspaceAppGroups, type CatalogApp } from "./mobileApps";
+import {
+  getReadyApps,
+  LOCAL_BROWSER_APP_ID,
+  useReadyApps,
+  useWorkspaceAppGroups,
+  type CatalogApp,
+} from "./mobileApps";
 import { openAppsStore, pinnedAppsStore, useOpenAppIds, usePinnedAppIds } from "./pinnedAppsStore";
 import { appViewPool } from "./warmRuntime";
 
@@ -103,6 +109,10 @@ export function AppsTabScreen() {
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
   const groups = useWorkspaceAppGroups();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const visibleReadyApps = browserEnabled
+    ? readyApps
+    : readyApps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
   const { width: windowWidth } = useWindowDimensions();
   const wideGrid = windowWidth >= 600;
   const tileWidth = wideGrid ? "20%" : "25%";
@@ -124,22 +134,27 @@ export function AppsTabScreen() {
   };
 
   const runningApps = openIds.flatMap((id) => {
-    const match = readyApps.find((app) => app.app === id);
+    const match = visibleReadyApps.find((app) => app.app === id);
     return match ? [match] : [];
   });
   const trimmed = query.trim().toLowerCase();
   const visibleGroups = groups
-    .map((group) => ({
-      ...group,
-      apps:
-        trimmed.length === 0
-          ? group.apps
-          : group.apps.filter(
-              (app) =>
-                app.name.toLowerCase().includes(trimmed) ||
-                group.workspaceName.toLowerCase().includes(trimmed),
-            ),
-    }))
+    .map((group) => {
+      const enabledApps = browserEnabled
+        ? group.apps
+        : group.apps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+      return {
+        ...group,
+        apps:
+          trimmed.length === 0
+            ? enabledApps
+            : enabledApps.filter(
+                (app) =>
+                  app.name.toLowerCase().includes(trimmed) ||
+                  group.workspaceName.toLowerCase().includes(trimmed),
+              ),
+      };
+    })
     .filter((group) => group.apps.length > 0);
   const hasMultipleWorkspaces = groups.length > 1;
 
@@ -204,12 +219,6 @@ export function AppsTabScreen() {
                   />
                 ))}
               </ScrollView>
-            </View>
-          ) : null}
-
-          {trimmed.length === 0 ? (
-            <View className="flex-row">
-              <LocalBrowserTile />
             </View>
           ) : null}
 

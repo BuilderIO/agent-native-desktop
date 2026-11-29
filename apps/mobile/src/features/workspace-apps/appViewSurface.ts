@@ -32,8 +32,11 @@ export interface SurfaceFrame {
 
 let surface: AppSurface | null = null;
 // The layer sits above every screen, and a screen that is not showing is frozen and cannot take
-// its surface away: the live workspace tab host says whether the chat's tab shows.
+// its surface away: the live workspace tab host says whether the chat's tab shows, and the root
+// navigator says whether Home (rather than a pushed full-screen route) is on top.
 let visible = true;
+let routeActive = true;
+let surfaceOverlayOpen = false;
 let frame: SurfaceFrame | null = null;
 const backgrounds = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -77,7 +80,20 @@ export const setAppSurfaceVisible = (next: boolean) => {
   visible = next;
   emit();
 };
-export const getAppSurface = () => (visible ? surface : null);
+export const setAppSurfaceRouteActive = (next: boolean) => {
+  if (routeActive === next) return;
+  routeActive = next;
+  emit();
+};
+/** True while an embedded app shows its own full-surface overlay (e.g. browser Tab Grid or Library). */
+export const setAppSurfaceOverlayOpen = (next: boolean) => {
+  if (surfaceOverlayOpen === next) return;
+  surfaceOverlayOpen = next;
+  emit();
+};
+export const useAppSurfaceOverlayOpen = () =>
+  useSyncExternalStore(subscribe, () => surfaceOverlayOpen);
+export const getAppSurface = () => (visible && routeActive ? surface : null);
 export const useAppSurface = () => useSyncExternalStore(subscribe, getAppSurface);
 export const useSurfaceFrame = () => useSyncExternalStore(subscribe, () => frame);
 
@@ -95,7 +111,7 @@ export const useAppBackgroundColor = (baseUrl: string | null) =>
 /** Sampled background of the currently showing full-screen app, for Safari-style chrome blending. */
 export const useActiveAppBackgroundColor = () =>
   useSyncExternalStore(subscribe, () => {
-    if (!visible || !surface || surface.split) return null;
+    if (!visible || !routeActive || !surface || surface.split) return null;
     if (!surface.interactive && !surface.drawerMode) return null;
     return backgrounds.get(surface.baseUrl) ?? null;
   });

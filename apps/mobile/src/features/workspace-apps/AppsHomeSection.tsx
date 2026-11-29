@@ -8,9 +8,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend } from "../agent-native-chat/chatBackend";
-import { LocalBrowserTile } from "../browser/local/LocalBrowserTile";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "./AppGlyph";
-import { useReadyApps, type CatalogApp } from "./mobileApps";
+import { LOCAL_BROWSER_APP_ID, useReadyApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
 
 export function AppTile(props: {
@@ -93,6 +93,10 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
   const readyApps = useReadyApps();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const filterBrowser = (list: ReadonlyArray<CatalogApp>) =>
+    browserEnabled ? list : list.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const visibleApps = filterBrowser(showAll ? readyApps : pinned);
 
   return (
     <View className="gap-3 px-4 pb-3 pt-1">
@@ -131,8 +135,7 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
         </Pressable>
       </View>
       <View className="flex-row flex-wrap gap-x-3 gap-y-4">
-        <LocalBrowserTile />
-        {(showAll ? readyApps : pinned).map((app) => (
+        {visibleApps.map((app) => (
           <AppTile
             key={app.app}
             app={app}

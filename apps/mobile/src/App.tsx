@@ -112,6 +112,7 @@ import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { AppViewHost } from "./features/workspace-apps/AppViewHost";
+import { setAppSurfaceRouteActive } from "./features/workspace-apps/appViewSurface";
 import { installWorkspaceAppWarmUp } from "./features/workspace-apps/warmRuntime";
 
 import "../global.css";
@@ -185,9 +186,14 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
   presentPendingIncomingShare();
   resolvePendingNewTaskPromptLink(state);
   resolvePendingThreadPromptLink(state);
-  if (!state) return;
+  if (!state) {
+    setAppSurfaceRouteActive(true);
+    return;
+  }
+  const activeRouteName = state.routes[state.index]?.name;
+  setAppSurfaceRouteActive(activeRouteName === "Home");
   // A launch that opens another route has no Home rows for the splash to wait for.
-  if (state.routes[state.index]?.name !== "Home") settleLaunchSplashHomeRows();
+  if (activeRouteName !== "Home") settleLaunchSplashHomeRows();
   setAgentNotificationPathname(workspaceLocationFromState(state).pathname);
   recordAppShortcutNavigationState(state);
   pruneNewTaskFlowStates(state);

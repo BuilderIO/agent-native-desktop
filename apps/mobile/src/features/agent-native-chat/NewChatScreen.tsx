@@ -10,8 +10,9 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { setComposerDraftText } from "../../state/use-composer-drafts";
 import { AGENT_NATIVE_DRAFT_KEY } from "../bottom-row/bottomRow";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
-import type { CatalogApp } from "../workspace-apps/mobileApps";
+import { LOCAL_BROWSER_APP_ID, type CatalogApp } from "../workspace-apps/mobileApps";
 import { useOpenAppIds, usePinnedApps } from "../workspace-apps/pinnedAppsStore";
 
 const STARTERS = [
@@ -51,7 +52,11 @@ export function NewChatScreen(props: {
   const { width: windowWidth } = useWindowDimensions();
   const deviceType = useDeviceType();
   const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
-  const pinned = usePinnedApps();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const allPinned = usePinnedApps();
+  const pinned = browserEnabled
+    ? allPinned
+    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
   const openIds = useOpenAppIds();
 
   return (

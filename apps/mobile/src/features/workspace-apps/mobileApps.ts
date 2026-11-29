@@ -11,6 +11,23 @@ import { useSyncExternalStore } from "react";
 
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 
+/** Built-in native Browser app: opens inside the same companion surface and dock as workspace apps. */
+export const LOCAL_BROWSER_APP_ID = "browser";
+export const LOCAL_BROWSER_APP_URL = "agent-native://browser";
+
+export const isLocalBrowserAppUrl = (url: string | null | undefined): boolean =>
+  url === LOCAL_BROWSER_APP_URL;
+
+export const LOCAL_BROWSER_APP: CatalogApp = {
+  app: LOCAL_BROWSER_APP_ID,
+  name: "Browser",
+  baseUrl: LOCAL_BROWSER_APP_URL,
+  icon: "compass",
+  workspaceId: LABS_WORKSPACE_ID,
+  workspaceName: "Labs",
+  ready: true,
+};
+
 /** Every workspace app opens in the phone's app panel. */
 const PHONE_APP_IDS = [
   "mail",
@@ -84,7 +101,11 @@ function buildCatalogSnapshot(revision: number): CatalogSnapshot {
     origins: [...DESKTOP_ORIGIN_ALLOWLIST.origins, ...connected.map((ws) => ws.origin)],
   };
   const entries = resolveWorkspaceApps(workspaces, allowlist).entries;
-  const all = entries.map(toCatalogApp);
+  const localBrowserEntry: CatalogApp = {
+    ...LOCAL_BROWSER_APP,
+    workspaceName: labs.displayName,
+  };
+  const all = [localBrowserEntry, ...entries.map(toCatalogApp)];
   const ready = all.filter((app) => app.ready);
 
   const byWorkspace = new Map<string, CatalogApp[]>();

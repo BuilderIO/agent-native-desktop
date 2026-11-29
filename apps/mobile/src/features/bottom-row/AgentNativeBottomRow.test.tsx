@@ -154,13 +154,22 @@ vi.mock("../agent-native-chat/chatBackend", () => ({
   useActiveAgentNativeThread: () => "thread-1",
 }));
 
+let mockChatFeed: ReadonlyArray<unknown> = [];
+
 vi.mock("../agent-native-chat/useAgentNativeChat", () => ({
   useAgentNativeChat: () => ({
     auth: "signed-in",
+    threadId: "thread-1",
+    feed: mockChatFeed,
+    pendingApprovals: [],
     running: false,
     send: async () => {},
     stop: () => {},
   }),
+}));
+
+vi.mock("../browser/local/useAiBrowserFlags", () => ({
+  useAiBrowserFlags: () => ({ enabled: true, pageContext: true }),
 }));
 
 vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
@@ -413,4 +422,48 @@ it("shows the Apps grid bubble beside the blank-chat composer and opens the shee
   });
   const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).not.toBeNull();
+});
+
+it("hides the redundant portrait New chat button when already on a blank new chat and shows it for an active thread", () => {
+  mockWindow = { width: 390, height: 844 };
+  setAppSurfaceVisible(false);
+  mockChatFeed = [];
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => {
+    root.render(
+      <>
+        <div data-layer="navigation">
+          <AgentNativeBottomRow />
+        </div>
+        <div data-layer="overlay-portal-host">
+          <OverlayPortalHost />
+        </div>
+      </>,
+    );
+  });
+
+  expect(container.querySelector('button[aria-label="New chat"]')).toBeNull();
+
+  mockChatFeed = [{ id: "m1" }];
+  act(() => {
+    root.render(
+      <>
+        <div data-layer="navigation">
+          <AgentNativeBottomRow />
+        </div>
+        <div data-layer="overlay-portal-host">
+          <OverlayPortalHost />
+        </div>
+      </>,
+    );
+  });
+
+  expect(container.querySelector('button[aria-label="New chat"]')).not.toBeNull();
+  mockChatFeed = [];
 });

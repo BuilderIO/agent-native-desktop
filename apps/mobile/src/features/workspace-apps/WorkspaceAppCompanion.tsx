@@ -17,6 +17,7 @@ import {
   publishAppSurface,
   setSurfaceFrame,
   useAppBackgroundColor,
+  useAppSurfaceOverlayOpen,
   withdrawAppSurface,
 } from "./appViewSurface";
 import { useAppForeground } from "../../lib/appState";
@@ -32,7 +33,7 @@ import {
   type Companion,
 } from "./companionStore";
 import { launchStartedAt, logLaunch } from "./launchTimings";
-import { findCatalogApp, usePhoneApps } from "./mobileApps";
+import { findCatalogApp, isLocalBrowserAppUrl, usePhoneApps } from "./mobileApps";
 import { openAppsStore } from "./pinnedAppsStore";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
@@ -137,6 +138,12 @@ function CompanionPanel(props: {
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the app view host for this thread's app page: an already hosted page is reused as it is, and the pane host hears when it is loaded
   useLayoutEffect(() => {
+    openAppsStore.recordOpen(companion.app);
+    workspaceAppSnapshots.touch(baseUrl);
+    if (isLocalBrowserAppUrl(baseUrl)) {
+      reportLoaded(key, companion.loadId);
+      return;
+    }
     const ask = () =>
       appViewPool.open(baseUrl, {
         url: companion.url,
@@ -144,8 +151,6 @@ function CompanionPanel(props: {
         requestId: companion.loadId,
       });
     let hostLoadId = ask();
-    openAppsStore.recordOpen(companion.app);
-    workspaceAppSnapshots.touch(baseUrl);
     const report = () => {
       const app = appViewPool.getState().apps.find((candidate) => candidate.baseUrl === baseUrl);
       // A new sign-in clears every page, this one included: bring it back.
@@ -166,7 +171,10 @@ function CompanionPanel(props: {
   const splitCollapsed = split?.collapsed === true;
   const chatShowing = !split && companion.mode === "chat";
   const chatRight = split ? (split.collapsed ? 0 : split.originX + split.chatWidth) : undefined;
-  const portraitBottomInset = Math.max(insets.bottom, props.bottomReserve);
+  const surfaceOverlayOpen = useAppSurfaceOverlayOpen();
+  const portraitBottomInset = surfaceOverlayOpen
+    ? insets.bottom
+    : Math.max(insets.bottom, props.bottomReserve);
   const splitLeft = split ? split.originX + split.appLeft : 0;
   const splitRightInset = split
     ? Math.max(0, window.width - (split.originX + split.appLeft + split.appWidth))
