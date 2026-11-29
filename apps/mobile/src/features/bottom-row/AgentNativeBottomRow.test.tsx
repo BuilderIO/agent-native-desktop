@@ -158,6 +158,8 @@ vi.mock("../agent-native-chat/chatBackend", () => ({
 
 let mockChatFeed: ReadonlyArray<unknown> = [];
 
+vi.mock("../agent-native-chat/openServerChats", () => ({ openServerChats: () => {} }));
+
 vi.mock("../agent-native-chat/useAgentNativeChat", () => ({
   useAgentNativeChat: () => ({
     auth: "signed-in",

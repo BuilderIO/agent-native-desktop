@@ -1,5 +1,5 @@
 import * as Haptics from "expo-haptics";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ScrollView, View, type TextInputInstance } from "react-native";
 import { T, useGT } from "gt-react-native";
 
@@ -11,12 +11,13 @@ import { Button } from "../../components/ui/Button";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { SearchField } from "../../components/ui/SearchField";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { Sheet } from "../../components/ui/Sheet";
 import { cn } from "../../lib/cn";
-import { setChatBackend } from "./chatBackend";
+import { openServerChats } from "./openServerChats";
 import type { ChatThreadSummary } from "./session";
 
-export function AgentNativeThreadsSheet(props: {
+export function AgentNativeDrawerContent(props: {
+  readonly pinnedEntry?: ReactNode;
+  readonly signedIn: boolean;
   readonly activeThreadId: string;
   readonly activeRunning: boolean;
   readonly threads: ReadonlyArray<ChatThreadSummary>;
@@ -38,9 +39,11 @@ export function AgentNativeThreadsSheet(props: {
       : props.threads.filter((thread) => thread.title.toLowerCase().includes(trimmed));
 
   return (
-    <Sheet title={gt("Chats")} onClose={props.onClose}>
+    <>
+      {props.pinnedEntry}
       <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
+        className="flex-1"
+        contentInsetAdjustmentBehavior="never"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="gap-3 px-4 pb-10 pt-3"
@@ -56,35 +59,37 @@ export function AgentNativeThreadsSheet(props: {
             if (value === "servers") {
               void Haptics.selectionAsync().catch(() => {});
               props.onClose();
-              setChatBackend("servers");
+              openServerChats();
             }
           }}
         />
 
-        <View className="flex-row items-center gap-2">
-          <SearchField
-            autoFocus={false}
-            inputRef={searchRef}
-            accessibilityLabel={gt("Search chats")}
-            clearAccessibilityLabel={gt("Clear search")}
-            placeholder={gt("Search chats")}
-            value={query}
-            onChangeText={setQuery}
-          />
-          <Button
-            label={gt("New")}
-            icon="square.and.pencil"
-            size="compact"
-            tone="secondary"
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              props.onNewChat();
-              props.onClose();
-            }}
-          />
-        </View>
+        {props.signedIn ? (
+          <View className="flex-row items-center gap-2">
+            <SearchField
+              autoFocus={false}
+              inputRef={searchRef}
+              accessibilityLabel={gt("Search chats")}
+              clearAccessibilityLabel={gt("Clear search")}
+              placeholder={gt("Search chats")}
+              value={query}
+              onChangeText={setQuery}
+            />
+            <Button
+              label={gt("New")}
+              icon="square.and.pencil"
+              size="compact"
+              tone="secondary"
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                props.onNewChat();
+                props.onClose();
+              }}
+            />
+          </View>
+        ) : null}
 
-        {props.loading && props.threads.length === 0 ? (
+        {props.signedIn && props.loading && props.threads.length === 0 ? (
           <View className="items-center justify-center py-10">
             <AppActivityIndicator />
           </View>
@@ -97,7 +102,7 @@ export function AgentNativeThreadsSheet(props: {
           </View>
         ) : null}
 
-        {!props.loading && props.error === null && filtered.length === 0 ? (
+        {props.signedIn && !props.loading && props.error === null && filtered.length === 0 ? (
           <View className="items-center py-10">
             <Text className="text-sm text-foreground-muted">
               {trimmed.length > 0 ? <T>No matching chats</T> : <T>No chats yet</T>}
@@ -169,6 +174,6 @@ export function AgentNativeThreadsSheet(props: {
           </View>
         ) : null}
       </ScrollView>
-    </Sheet>
+    </>
   );
 }

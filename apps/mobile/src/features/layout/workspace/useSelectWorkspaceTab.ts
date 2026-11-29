@@ -13,7 +13,10 @@ export function useSelectWorkspaceTab() {
   const hostedChat = useChatBackend() === "agent-native";
   return (tab: WorkspaceTab | "settings") => {
     Keyboard.dismiss();
-    openWorkspaceTab(tab, hostedChat && tab === "settings" ? { columns: false } : undefined);
+    openWorkspaceTab(
+      tab,
+      hostedChat && (tab === "threads" || tab === "settings") ? { columns: false } : undefined,
+    );
     if (tab !== "settings") dispatch?.({ type: "select", tab });
   };
 }

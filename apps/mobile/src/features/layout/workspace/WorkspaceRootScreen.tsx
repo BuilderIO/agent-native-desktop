@@ -136,7 +136,7 @@ function WorkspaceRootContent() {
   const bottomRowSubView = bottomRow && (settingsOpen || state.selectedTab === "apps");
   const returnToChats = () => {
     workspace.dispatch({ type: "select", tab: "threads" });
-    openWorkspaceTab("threads");
+    openWorkspaceTab("threads", { columns: false });
   };
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const renderHeaderTitle = () => (
