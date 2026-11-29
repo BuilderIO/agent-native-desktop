@@ -20,6 +20,7 @@ import {
   parseThreadSegmentFromAttachmentId,
 } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
@@ -95,12 +96,129 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
       issuedAt: 1,
     }),
     Effect.provide(
-      Layer.mergeAll(PreviewAutomationBroker.layer, liveThreadsLayer).pipe(
-        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-      ),
+      Layer.mergeAll(
+        PreviewAutomationBroker.layer,
+        liveThreadsLayer,
+        ServerSettings.layerTest(),
+      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   ),
 );
+
+const browserScope = (originApp: string | undefined): McpInvocationContext.McpInvocationScope => ({
+  environmentId: EnvironmentId.make("environment-1"),
+  requestNamespace: "provider-session-1",
+  thread: {
+    threadId: ThreadId.make("thread-1"),
+    providerSessionId: "provider-session-1",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    ...(originApp === undefined ? {} : { originApp }),
+  },
+  client: undefined,
+  capabilities: new Set(["preview"] as const),
+  issuedAt: 1,
+});
+
+/** Calls one preview tool as a thread, answering every request the host receives. */
+const callAs = (
+  originApp: string | undefined,
+  agentControl: boolean,
+  tool: "preview_status" | "preview_navigate",
+) =>
+  Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const connected = yield* Deferred.make<void>();
+    const requests: PreviewAutomationRequest[] = [];
+    const status = {
+      available: true,
+      visible: false,
+      tabId: PreviewTabId.make("tab-1"),
+      url: "https://example.com/",
+      title: "Example",
+      loading: false,
+    };
+    const events = yield* broker.connect({
+      clientId: "client-1",
+      environmentId: scope.environmentId,
+    });
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type === "connected") return Deferred.succeed(connected, undefined);
+      requests.push(event.request);
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: event.connectionId,
+        requestId: event.request.requestId,
+        ok: true,
+        result: status,
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Deferred.await(connected);
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const outcome =
+      tool === "preview_status"
+        ? yield* toolkit
+            .handle("preview_status", {})
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.result)
+        : yield* toolkit
+            .handle("preview_navigate", { url: "https://example.com" })
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.result);
+    return { outcome, requests };
+  }).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, browserScope(originApp)),
+    Effect.provide(
+      Layer.mergeAll(
+        PreviewAutomationBroker.layer,
+        liveThreadsLayer,
+        ServerSettings.layerTest({ aiBrowserAgentControl: agentControl }),
+      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ),
+  );
+
+describe("browser chat agent control", () => {
+  it.effect("refuses to drive the browser when agent control is off, before any host sees it", () =>
+    Effect.gen(function* () {
+      const { outcome, requests } = yield* callAs("browser", false, "preview_navigate");
+      expect(outcome._tag).toBe("Failure");
+      if (outcome._tag !== "Failure") return;
+      expect(outcome.failure).toMatchObject({
+        _tag: "OrchestratorMcpFailure",
+        code: "capability_denied",
+      });
+      expect(requests).toEqual([]);
+    }),
+  );
+
+  it.effect("still lets the agent look when agent control is off", () =>
+    Effect.gen(function* () {
+      const { outcome, requests } = yield* callAs("browser", false, "preview_status");
+      expect(outcome._tag).toBe("Success");
+      expect(requests.map(({ operation }) => operation)).toEqual(["status"]);
+    }),
+  );
+
+  it.effect("marks the browser chat's requests restricted when agent control is on", () =>
+    Effect.gen(function* () {
+      const { outcome, requests } = yield* callAs("browser", true, "preview_navigate");
+      expect(outcome._tag).toBe("Success");
+      expect(requests.map(({ operation, restricted }) => ({ operation, restricted }))).toEqual([
+        { operation: "navigate", restricted: true },
+      ]);
+    }),
+  );
+
+  it.effect("leaves every other chat's previews alone, whatever the setting says", () =>
+    Effect.gen(function* () {
+      for (const originApp of [undefined, "mail"]) {
+        const { outcome, requests } = yield* callAs(originApp, false, "preview_navigate");
+        expect(outcome._tag).toBe("Success");
+        expect(requests.map((request) => request.restricted)).toEqual([undefined]);
+      }
+    }),
+  );
+});
 
 describe("claimPreviewRecording", () => {
   it.effect("overlapping and repeated claims return the same retained recording", () =>

@@ -1,6 +1,18 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Playwright callbacks run outside the Effect runtime.
 
 import {
+  DESCRIBE_CLICK_SOURCE,
+  DESCRIBE_FIELD_SOURCE,
+  type ClickTargetDescription,
+  type FieldDescription,
+  SCRIPT_AND_UPLOAD_MESSAGE,
+  SENSITIVE_FIELD_MESSAGE,
+  classifySensitiveField,
+  isRiskyClick,
+  isTypingKey,
+  riskyClickMessage,
+} from "./BrowserSafety.ts";
+import {
   type BrowserRecordingFrameRate,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type PreviewAutomationClickInput,
@@ -1429,3 +1441,90 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
     },
   };
 })()`;
+
+type RestrictedOperation = "click" | "type" | "press" | "upload" | "evaluate";
+
+const refusal = (message: string) =>
+  new ServerBrowserOperationError({ tag: "PreviewAutomationExecutionError", message });
+
+// Playwright evaluates a string given to a locator as an expression, never calling it with the element.
+const onElement = (source: string) =>
+  new Function("element", `return (${source})(element)`) as (element: unknown) => unknown;
+
+/** What the page said about a control: an answer that is not a description must fail the action. */
+const described = <A extends object>(answer: unknown): A | null => {
+  if (answer === null) return null;
+  if (typeof answer === "object") return answer as A;
+  throw new ServerBrowserOperationError({
+    tag: "PreviewAutomationExecutionError",
+    message: "The browser could not inspect this control, so the action was not performed.",
+  });
+};
+
+/**
+ * The built-in browser's own checks on what the agent may do on the user's pages. A page that cannot
+ * be inspected fails the action rather than passing it.
+ */
+export const assertRestrictedAction = async (
+  page: Page,
+  operation: RestrictedOperation,
+  input: {
+    readonly locator?: string | undefined;
+    readonly selector?: string | undefined;
+    readonly x?: number | undefined;
+    readonly y?: number | undefined;
+    readonly key?: string | undefined;
+    readonly modifiers?: ReadonlyArray<string> | undefined;
+  },
+  timeoutMs: number,
+): Promise<void> => {
+  if (operation === "evaluate" || operation === "upload") {
+    throw refusal(SCRIPT_AND_UPLOAD_MESSAGE);
+  }
+  const locator = targetLocator(page, input);
+  const describeField = async (): Promise<FieldDescription | null> =>
+    described<FieldDescription>(
+      await pageAnswer(
+        locator === null
+          ? page.evaluate(`(${DESCRIBE_FIELD_SOURCE})(null)`)
+          : locator.evaluate(onElement(DESCRIBE_FIELD_SOURCE), undefined, { timeout: timeoutMs }),
+        timeoutMs,
+      ),
+    );
+  if (operation === "type") {
+    const field = await describeField();
+    if (field !== null && classifySensitiveField(field) !== null)
+      throw refusal(SENSITIVE_FIELD_MESSAGE);
+    return;
+  }
+  if (operation === "press") {
+    const key = input.key ?? "";
+    if (key === "Enter") {
+      const target = described<ClickTargetDescription>(
+        await pageAnswer(page.evaluate(`(${DESCRIBE_CLICK_SOURCE})(null)`), timeoutMs),
+      );
+      if (target !== null && isRiskyClick({ ...target, submits: true })) {
+        throw refusal(riskyClickMessage(target.label));
+      }
+      return;
+    }
+    if (isTypingKey(key, input.modifiers)) {
+      const field = await describeField();
+      if (field !== null && classifySensitiveField(field) !== null) {
+        throw refusal(SENSITIVE_FIELD_MESSAGE);
+      }
+    }
+    return;
+  }
+  const target = described<ClickTargetDescription>(
+    await pageAnswer(
+      locator === null
+        ? page.evaluate(
+            `(${DESCRIBE_CLICK_SOURCE})(document.elementFromPoint(${Number(input.x ?? 0)}, ${Number(input.y ?? 0)}))`,
+          )
+        : locator.evaluate(onElement(DESCRIBE_CLICK_SOURCE), undefined, { timeout: timeoutMs }),
+      timeoutMs,
+    ),
+  );
+  if (target !== null && isRiskyClick(target)) throw refusal(riskyClickMessage(target.label));
+};

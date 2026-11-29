@@ -1111,3 +1111,97 @@ describe("server browser net errors", () => {
     expect(ServerBrowserPage.parseNetError(errorText)).toEqual({ description, code });
   });
 });
+
+describe("restricted browser actions", () => {
+  let browser: Browser;
+  let context: BrowserContext;
+  let page: Page;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true });
+  });
+  afterAll(async () => {
+    await browser?.close();
+  });
+  beforeEach(async () => {
+    context = await browser.newContext();
+    page = await context.newPage();
+    await page.setContent(`
+      <form id="login" onsubmit="return false">
+        <label>Email <input name="email" type="email"></label>
+        <label>Password <input name="pw" type="password"></label>
+        <button id="continue">Continue</button>
+      </form>
+      <form id="search" onsubmit="return false">
+        <input name="q" aria-label="Search">
+        <button id="go">Go</button>
+      </form>
+      <input id="otp" autocomplete="one-time-code" aria-label="Code">
+      <button id="buy">Buy now</button>
+      <button id="more">Read more</button>
+    `);
+  });
+  afterEach(async () => {
+    await context.close();
+  });
+
+  const refused = (promise: Promise<void>) =>
+    expect(promise).rejects.toMatchObject({
+      tag: "PreviewAutomationExecutionError",
+      message: expect.stringContaining("Blocked"),
+    });
+
+  it("refuses typing into password and one-time-code fields only", async () => {
+    await refused(
+      ServerBrowserPage.assertRestrictedAction(page, "type", { selector: "[name=pw]" }, 2000),
+    );
+    await refused(
+      ServerBrowserPage.assertRestrictedAction(page, "type", { selector: "#otp" }, 2000),
+    );
+    await ServerBrowserPage.assertRestrictedAction(
+      page,
+      "type",
+      { selector: "[name=email]" },
+      2000,
+    );
+    await ServerBrowserPage.assertRestrictedAction(page, "type", { selector: "[name=q]" }, 2000);
+  });
+
+  it("refuses typed keys and Enter while a secret field has focus", async () => {
+    await page.focus("[name=pw]");
+    await refused(ServerBrowserPage.assertRestrictedAction(page, "press", { key: "a" }, 2000));
+    await refused(ServerBrowserPage.assertRestrictedAction(page, "press", { key: "Enter" }, 2000));
+    await ServerBrowserPage.assertRestrictedAction(page, "press", { key: "Tab" }, 2000);
+    await page.focus("[name=q]");
+    await ServerBrowserPage.assertRestrictedAction(page, "press", { key: "a" }, 2000);
+    await ServerBrowserPage.assertRestrictedAction(page, "press", { key: "Enter" }, 2000);
+  });
+
+  it("refuses buying and submitting a sign-in form but not searching or reading", async () => {
+    await refused(
+      ServerBrowserPage.assertRestrictedAction(page, "click", { selector: "#buy" }, 2000),
+    );
+    await refused(
+      ServerBrowserPage.assertRestrictedAction(page, "click", { selector: "#continue" }, 2000),
+    );
+    await ServerBrowserPage.assertRestrictedAction(page, "click", { selector: "#go" }, 2000);
+    await ServerBrowserPage.assertRestrictedAction(page, "click", { selector: "#more" }, 2000);
+  });
+
+  it("checks a click by coordinates against what is under it", async () => {
+    const box = (await page.locator("#buy").boundingBox())!;
+    await refused(
+      ServerBrowserPage.assertRestrictedAction(
+        page,
+        "click",
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+        2000,
+      ),
+    );
+  });
+
+  it("refuses page scripts and uploads outright", async () => {
+    await refused(ServerBrowserPage.assertRestrictedAction(page, "evaluate", {}, 1));
+    await refused(ServerBrowserPage.assertRestrictedAction(page, "upload", {}, 1));
+  });
+});

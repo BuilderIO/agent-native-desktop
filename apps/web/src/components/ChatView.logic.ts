@@ -495,6 +495,7 @@ export function buildLocalDraftThread(
     forkedFrom: null,
     createdBy: "user",
     creationSource: "web",
+    ...(draftThread.originApp == null ? {} : { originApp: draftThread.originApp }),
     latestRunId: null,
     activeRunId: null,
     status: "idle",

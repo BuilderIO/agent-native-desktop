@@ -1,4 +1,5 @@
 import {
+  BROWSER_ORIGIN_APP,
   PREVIEW_AUTOMATION_V1_OPERATIONS,
   PreviewAutomationClientDisconnectedError,
   PreviewAutomationControlInterruptedError,
@@ -648,6 +649,7 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
             tabId: requestContext.tabId,
             tabIdExplicit: input.tabId !== undefined,
             agentSessionId: hostAssignmentKey(input.scope),
+            ...(input.scope.thread.originApp === BROWSER_ORIGIN_APP ? { restricted: true } : {}),
             operation: input.operation,
             input: input.input,
             timeoutMs,

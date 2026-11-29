@@ -31,6 +31,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         {isElectron ? <ShowLabsAppsRow /> : null}
+        {isElectron ? <AiBrowserRow /> : null}
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -65,6 +66,88 @@ function ShowLabsAppsRow() {
           checked={settings.showLabsApps}
           onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
           aria-label={gt("Show Labs apps")}
+        />
+      }
+    />
+  );
+}
+
+function AiBrowserRow() {
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("ai-browser")}
+      settingKeys={["aiBrowserEnabled"]}
+      description={gt(
+        "A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.",
+      )}
+      control={
+        <ScopedSwitch
+          settingKeys={["aiBrowserEnabled"]}
+          checked={settings.aiBrowserEnabled}
+          onCheckedChange={(checked) => updateSettings({ aiBrowserEnabled: Boolean(checked) })}
+          aria-label={gt("Browser")}
+        />
+      }
+    >
+      {settings.aiBrowserEnabled ? (
+        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+          <AiBrowserOptionRow
+            searchKey="ai-browser-page-context"
+            settingKey="aiBrowserPageContext"
+            checked={settings.aiBrowserPageContext}
+            description={gt(
+              "Send the open page and your tab titles with each message, so you can ask about what you are looking at.",
+            )}
+            label={gt("Chat sees my pages")}
+          />
+          <AiBrowserOptionRow
+            searchKey="ai-browser-agent-control"
+            settingKey="aiBrowserAgentControl"
+            checked={settings.aiBrowserAgentControl}
+            description={gt(
+              "Let the agent open tabs and click, type and scroll in them. It stops before it sends, buys or changes an account, and never types passwords or payment details.",
+            )}
+            label={gt("Agent can use tabs")}
+          />
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function AiBrowserOptionRow({
+  searchKey,
+  settingKey,
+  checked,
+  description,
+  label,
+}: {
+  searchKey: "ai-browser-page-context" | "ai-browser-agent-control";
+  settingKey: "aiBrowserPageContext" | "aiBrowserAgentControl";
+  checked: boolean;
+  description: string;
+  label: string;
+}) {
+  const updateSettings = useUpdateScopedSettings();
+  const searchableSetting = useSearchableSetting();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting(searchKey)}
+      settingKeys={[settingKey]}
+      className="px-0 py-2 sm:px-0"
+      description={description}
+      control={
+        <ScopedSwitch
+          settingKeys={[settingKey]}
+          checked={checked}
+          onCheckedChange={(next) => updateSettings({ [settingKey]: Boolean(next) })}
+          aria-label={label}
         />
       }
     />

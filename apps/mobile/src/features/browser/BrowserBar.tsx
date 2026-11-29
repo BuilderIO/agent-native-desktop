@@ -34,7 +34,10 @@ type BrowserBarProps = {
   readonly onSubmit: (value: string) => void;
   /** In the inspector pane, opens the page full screen. */
   readonly onMaximize?: () => void;
-  readonly trailing?: ReactNode;
+  /** Extra controls after the address field; a function receives the bar's ink color. */
+  readonly trailing?: ReactNode | ((ink: Ink) => ReactNode);
+  /** The text being typed in the address field, or null when it is not being edited. */
+  readonly onDraftChange?: (draft: string | null) => void;
   /** The page's theme or background color; the app's sheet color until the page reports one. */
   readonly pageColor?: string | null;
 };
@@ -115,7 +118,11 @@ function BrowserBar(
   },
 ) {
   const gt = useGT();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraftState] = useState<string | null>(null);
+  const setDraft = (next: string | null) => {
+    setDraftState(next);
+    props.onDraftChange?.(next);
+  };
   const layout = useBrowserBarLayout(props.inPane);
   const reduceMotion = useReducedMotion();
   const { themeVariables } = useAppearancePreferences();
@@ -234,7 +241,7 @@ function BrowserBar(
               </Pressable>
             </Glass>
           </View>
-          {props.trailing}
+          {typeof props.trailing === "function" ? props.trailing(ink) : props.trailing}
           {props.onMaximize ? (
             <RoundButton
               icon="arrow.up.left.and.arrow.down.right"
@@ -335,24 +342,32 @@ function useBrowserBarLayout(inPane: boolean) {
   };
 }
 
-type Ink = "light" | "dark";
+export type Ink = "light" | "dark";
 
 const StyledGlassView = withUniwind(GlassView, { style: { fromClassName: "className" } });
 
-function RoundButton(props: {
+export function RoundButton(props: {
   readonly icon: AppSymbolName;
   readonly label: string;
   readonly ink: Ink;
   readonly onPress: () => void;
+  /** Drawn over the icon, such as how many tabs are open. */
+  readonly badge?: string;
 }) {
+  const color = props.ink === "light" ? "#ffffff" : "#000000";
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={props.label} onPress={props.onPress}>
       <Glass ink={props.ink} className="size-10 items-center justify-center rounded-full">
-        <SymbolView
-          name={props.icon}
-          size={17}
-          tintColor={props.ink === "light" ? "#ffffff" : "#000000"}
-        />
+        <SymbolView name={props.icon} size={17} tintColor={color} />
+        {props.badge === undefined ? null : (
+          <AppText
+            className="absolute text-2xs font-t3-bold"
+            style={{ color, marginTop: -1 }}
+            numberOfLines={1}
+          >
+            {props.badge}
+          </AppText>
+        )}
       </Glass>
     </Pressable>
   );

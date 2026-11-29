@@ -32,11 +32,13 @@ import * as PreviewCapture from "../../../preview/PreviewCapture.ts";
 import { PreviewCaptureError } from "../../../preview/PreviewCaptureBrowser.ts";
 import { PreviewScreenshotSaveError } from "../../../preview/PreviewScreenshotStore.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
   PreviewAutomationBroker.PreviewAutomationBroker,
+  ServerSettings.ServerSettingsService,
 ];
 
 const PreviewToolFailure = Schema.Union([PreviewAutomationError, OrchestratorMcpFailure]);
