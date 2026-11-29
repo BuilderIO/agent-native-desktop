@@ -6,6 +6,7 @@ import "vite-plus/test/config";
 const reactTests = [
   "src/features/workspace-apps/AppPoster.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
+  "src/features/browser/local/LocalBrowserChrome.test.tsx",
   "src/features/browser/local/LocalBrowserScreen.test.tsx",
   "src/features/threads/LinkedThreadSheet.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
