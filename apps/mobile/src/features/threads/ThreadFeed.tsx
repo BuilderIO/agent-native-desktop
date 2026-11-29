@@ -11,6 +11,7 @@ import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitation
 import { Button } from "../../components/ui/Button";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import * as Dialog from "../../components/ui/Dialog";
+import { TimelineProactiveCard } from "../always-on/TimelineProactiveCard";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
@@ -381,6 +382,8 @@ export interface ThreadFeedHistoryControls {
 }
 
 export interface ThreadFeedProps {
+  readonly proactiveAppCardsEnabled?: boolean;
+  readonly onSendProactiveCardPrompt?: ((prompt: string) => void) | undefined;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly preparingWorktree?: boolean;
@@ -1976,6 +1979,8 @@ function renderFeedEntry(
     | "threadId"
     | "workspaceRoot"
     | "worktreeSetup"
+    | "proactiveAppCardsEnabled"
+    | "onSendProactiveCardPrompt"
   > & {
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
@@ -2115,6 +2120,19 @@ function renderFeedEntry(
         frameWidth={props.contentWidth}
         iconColor={iconSubtleColor}
       />
+    );
+  }
+
+  if (entry.type === "proactive-card") {
+    return (
+      <View className="mb-2 px-1">
+        <TimelineProactiveCard
+          card={entry.card}
+          threadRef={scopeThreadRef(props.environmentId, props.threadId)}
+          appCardsEnabled={props.proactiveAppCardsEnabled === true}
+          onSendPrompt={props.onSendProactiveCardPrompt}
+        />
+      </View>
     );
   }
 
@@ -4243,6 +4261,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             />
           ) : null}
           {renderFeedEntry(info, {
+            proactiveAppCardsEnabled: props.proactiveAppCardsEnabled === true,
+            onSendProactiveCardPrompt: props.onSendProactiveCardPrompt,
             m,
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,

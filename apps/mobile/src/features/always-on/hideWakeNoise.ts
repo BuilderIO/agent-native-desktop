@@ -21,6 +21,7 @@ const showsSomething = (entry: ThreadFeedEntry): boolean => {
     case "message":
       return entry.message.role !== "assistant" || !isSilentText(entry.message.text);
     case "html-render":
+    case "proactive-card":
     case "sent-message":
     case "mcp-app":
       return true;
@@ -34,7 +35,7 @@ const showsSomething = (entry: ThreadFeedEntry): boolean => {
 /**
  * A scheduled wake is not something the person wrote, so its prompt never shows. A run that found
  * nothing to share leaves no trace in the chat; a run that said something or failed keeps
- * everything but the prompt. Its card, if any, is in Updates.
+ * everything but the prompt.
  */
 export function hideAlwaysOnWakeNoise(
   feed: ReadonlyArray<ThreadFeedEntry>,

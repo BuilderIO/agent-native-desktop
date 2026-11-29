@@ -1,5 +1,9 @@
 import { IconStarFilled } from "@tabler/icons-react";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import {
+  ALWAYS_ON_AGENT_DISPLAY_NAME,
+  alwaysOnBotDisplayName,
+} from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 
@@ -45,23 +49,32 @@ export function AlwaysOnRailButton({
   readonly renderTooltip: (label: string, control: ReactElement) => ReactNode;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
   const alwaysOn = useAlwaysOn();
   const params = useParams({ strict: false });
   const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
   const state = alwaysOn.state;
-  const bot = state?.bots.find((candidate) => candidate.isDefault);
-  if (!alwaysOn.enabled || state === null || bot === undefined) return null;
-
-  const unread = unreadCountForBot(state, bot.id);
-  const active = bot.threadId !== null && params.threadId === bot.threadId;
+  const bot = alwaysOn.enabled ? state?.bots.find((candidate) => candidate.isDefault) : undefined;
+  const name = bot ? alwaysOnBotDisplayName(bot) : ALWAYS_ON_AGENT_DISPLAY_NAME;
+  const unread = state === null || bot === undefined ? 0 : unreadCountForBot(state, bot.id);
+  const active =
+    bot?.threadId != null &&
+    params.threadId === bot.threadId &&
+    params.environmentId === alwaysOn.environmentId;
   return renderTooltip(
-    bot.name,
+    name,
     <button
       type="button"
-      aria-label={unread > 0 ? `${bot.name} (${gt("{count} new", { count: unread })})` : bot.name}
+      aria-label={unread > 0 ? `${name} (${gt("{count} new", { count: unread })})` : name}
       aria-current={active ? "page" : undefined}
       data-testid="always-on-rail-button"
-      onClick={() => void openBot(bot)}
+      onClick={() => {
+        if (bot !== undefined) void openBot(bot);
+        else
+          void navigate({
+            to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/labs",
+          });
+      }}
       className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]"
     >
       <IconStarFilled aria-hidden="true" className="size-[17px] text-warning" />

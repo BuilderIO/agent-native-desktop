@@ -4,6 +4,8 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useActiveNewTask } from "../../state/active-new-task";
+import { defaultAlwaysOnBot, useAlwaysOn } from "../../state/alwaysOn";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { AlwaysOnHomeSection } from "../always-on/AlwaysOnHomeSection";
 import { AppsHomeSection } from "../workspace-apps/AppsHomeSection";
 import { setPendingApp } from "../workspace-apps/companionStore";
@@ -337,6 +339,22 @@ export function HomeScreen(props: HomeScreenProps) {
     [projects, selectedEnvironmentId, projectGroupingMode, m],
   );
   const hasSearchQuery = props.searchQuery.trim().length > 0;
+  const alwaysOn = useAlwaysOn();
+  const { environmentId: agentEnvironmentId, state: agentState } = alwaysOn;
+  const defaultAgentThreadId =
+    agentState === null ? null : defaultAlwaysOnBot(agentState)?.threadId;
+  const agentSelected =
+    agentEnvironmentId !== null &&
+    defaultAgentThreadId != null &&
+    scopedThreadKey(agentEnvironmentId, defaultAgentThreadId) === selectedThreadKey;
+  const recentThreads = useMemo(() => {
+    const agentThreadIds = new Set(agentState?.bots.map((bot) => bot.threadId));
+    return props.threads.filter(
+      (thread) =>
+        thread.id !== ALWAYS_ON_DEFAULT_THREAD_ID &&
+        (thread.environmentId !== agentEnvironmentId || !agentThreadIds.has(thread.id)),
+    );
+  }, [agentEnvironmentId, agentState, props.threads]);
   const projectByKey = (() => {
     const map = new Map<string, EnvironmentProject>();
     for (const project of props.projects) {
@@ -418,7 +436,7 @@ export function HomeScreen(props: HomeScreenProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    threads: props.threads,
+    threads: recentThreads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
@@ -616,7 +634,8 @@ export function HomeScreen(props: HomeScreenProps) {
         "this environment");
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
 
-  if (!hasAnyThreads) {
+  const showAgentSection = alwaysOn.status.kind !== "none";
+  if (!hasAnyThreads && !showAgentSection) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -634,9 +653,6 @@ export function HomeScreen(props: HomeScreenProps) {
             }}
           >
             <View className="w-full max-w-[430px]">
-              <View className="-mx-4 mb-6">
-                <AlwaysOnHomeSection />
-              </View>
               <EmptyState
                 title={emptyState.title}
                 detail={emptyState.detail}
@@ -672,7 +688,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
-      <AlwaysOnHomeSection />
+      <AlwaysOnHomeSection alwaysOn={alwaysOn} selected={agentSelected} />
       <AppsHomeSection
         onOpenApp={(app) => {
           setPendingApp(app);
@@ -744,7 +760,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  if (Platform.OS === "android" && threadListV2Items.length === 0 && !showAgentSection) {
     return (
       <ScreenContent surface="screen">
         <View

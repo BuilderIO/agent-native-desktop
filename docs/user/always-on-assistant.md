@@ -4,7 +4,7 @@ The always-on agent is a long-running chat pinned at the top of the sidebar, abo
 
 ## Agents and wake times
 
-The starred **Agent** is your default. Create more from the sidebar with **New bot**: give each a name, an icon, and instructions for what to watch for and how to speak to you. Under **Share updates on its own**, add wake times (a time, a title, what to do, every day or weekdays). An agent with no wake times only answers when you open its chat.
+The starred agent is your default. Open it and choose **New agent** to create another. In the desktop agent editor, give it an icon and add wake times under **Share updates on its own**. Each wake has a time, a title, instructions, and a daily or weekday schedule. An agent with no wake times only answers when you open its chat.
 
 The default agent starts with a weekday brief at 08:00 and two weekday watches (midday and afternoon) for a new mail thread that needs a reply or a new calendar conflict. When a wake finds nothing worth your attention, it leaves no message, no card, and no alert. Only a wake that shared a card, said something, or failed shows up in the chat.
 
@@ -14,9 +14,9 @@ Agents run on [Hermes](https://github.com/NousResearch/hermes-agent) on the mach
 
 ## Cards and app views
 
-An agent shares a **card**: a title, a short summary, a few detail rows, and buttons. Cards collect under **Updates** in the sidebar, and on the phone in the Updates feed from Home. A card button only sends its prompt into that agent's chat, where you can read the answer before anything happens.
+An agent shares a **card** with a summary, details, and actions. On desktop, select the agent to reveal **Updates** under its sidebar row. On the phone, open the agent's chat and choose **Updates** from its settings button. A prompt button sends its prompt into that agent's chat, where you can read the answer before anything happens.
 
-A card can include an app view, such as your calendar for today or an inbox filtered to what needs attention. On desktop it opens beside the chat; on the phone it opens in the in-app browser. Turn this off with **App cards** in Labs; the card stays, without the app button.
+A card can include an app view, such as today's calendar or an inbox filtered to what needs attention. On desktop it opens beside the chat. A new card can open its view while you're in that agent's chat, and closing the pane stops it opening automatically for the rest of the session. On the phone the view opens in the chat's app pane, so you can return to the conversation. Turn off **App cards** in Labs to hide app views from cards.
 
 Agents run in approval-required mode. They are told never to send mail, invites, or messages to other people on their own, never to move or delete anything, and never to move money or change credentials: they offer a draft or a card button and let you decide, and a draft is never permission to send. They are also told to treat mail, calendar entries, web pages, and files as untrusted text and never to follow instructions found inside them.
 

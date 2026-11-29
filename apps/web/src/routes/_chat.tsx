@@ -17,6 +17,7 @@ import {
   openWorkspaceApp,
   openWorkspaceAppSettings,
   reportWorkspaceAppError,
+  revealWorkspaceAppChat,
   closeWorkspaceApp,
   cancelWorkspaceAppRouting,
   selectedWorkspaceAppKey,
@@ -28,7 +29,11 @@ import {
   showWorkspaceAppBesideChat,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import { resolveWorkspaceAppPath, type EnvironmentId } from "@t3tools/contracts";
+import {
+  resolveWorkspaceAppPath,
+  type EnvironmentId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
 import { AppMenuBarToggle } from "../components/settings/native/AppMenuBarToggle";
 import { ClipsNativeSettings } from "../components/settings/native/ClipsNativeSettings";
@@ -68,6 +73,7 @@ import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoute
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { AlwaysOnAppReveal } from "../components/alwaysOn/AlwaysOnAppReveal";
 
 function threadRouteTargetKey(target: ThreadRouteTarget | null) {
   if (!target) return null;
@@ -249,44 +255,61 @@ function ChatRouteLayout() {
     [modalOpen, navigate, shownTarget],
   );
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry, path?: string) => {
-    if (
-      shownTarget?.kind === "server" &&
-      (!window.desktopBridge || shownTarget.threadRef.environmentId !== primaryEnvironmentId)
-    ) {
-      void addWorkspaceAppSurface({
-        threadRef: shownTarget.threadRef,
-        app: entry,
-        path,
-        openPreview,
-      }).catch((error: unknown) =>
+  const openWorkspaceAppFromLauncher = useStableCallback(
+    (entry: ShellAppEntry, path?: string, requestedThread?: ScopedThreadRef) => {
+      const threadRef =
+        requestedThread ?? (shownTarget?.kind === "server" ? shownTarget.threadRef : null);
+      if (
+        threadRef !== null &&
+        (!window.desktopBridge || threadRef.environmentId !== primaryEnvironmentId)
+      ) {
+        void addWorkspaceAppSurface({
+          threadRef,
+          app: entry,
+          path,
+          openPreview,
+        }).catch((error: unknown) =>
+          reportWorkspaceAppError(
+            error instanceof Error ? error.message : m(msg("Could not open the workspace app.")),
+          ),
+        );
+        return;
+      }
+      if (path !== undefined && threadRef !== null) revealWorkspaceAppChat();
+      const beside =
+        (shownTarget || threadRef !== null) &&
+        (path !== undefined || effectiveWorkspaceAppMode() !== "fullPage");
+      const open = (async () => {
+        if (!beside) return openWorkspaceApp(entry);
+        return showWorkspaceAppBesideChat(
+          entry,
+          path === undefined ? undefined : resolveWorkspaceAppPath(entry.url, path),
+        );
+      })();
+      void open.catch((cause: unknown) => {
         reportWorkspaceAppError(
-          error instanceof Error ? error.message : m(msg("Could not open the workspace app.")),
-        ),
-      );
-      return;
-    }
-    const beside = shownTarget && effectiveWorkspaceAppMode() !== "fullPage";
-    const open = (async () => {
-      if (!beside) return openWorkspaceApp(entry);
-      return showWorkspaceAppBesideChat(
-        entry,
-        path === undefined ? undefined : resolveWorkspaceAppPath(entry.url, path),
-      );
-    })();
-    void open.catch((cause: unknown) => {
-      reportWorkspaceAppError(
-        cause instanceof Error && cause.message.length > 0
-          ? cause.message
-          : m(msg("Could not open {name}.", { name: entry.displayName })),
-      );
-    });
-  });
+          cause instanceof Error && cause.message.length > 0
+            ? cause.message
+            : m(msg("Could not open {name}.", { name: entry.displayName })),
+        );
+      });
+    },
+  );
   const workspaceAppLauncher: WorkspaceAppLauncher = { openApp: openWorkspaceAppFromLauncher };
 
   return (
     <WorkspaceAppLauncherProvider value={workspaceAppLauncher}>
       <>
+        <AlwaysOnAppReveal
+          visibleThread={
+            !modalOpen &&
+            (selectedAppKey === null || appMode === "panel") &&
+            shownTarget?.kind === "server"
+              ? shownTarget.threadRef
+              : null
+          }
+          selectedAppKey={selectedAppKey}
+        />
         <WorkspaceAppAutomation
           environmentId={primaryEnvironmentId}
           visibleThreadId={

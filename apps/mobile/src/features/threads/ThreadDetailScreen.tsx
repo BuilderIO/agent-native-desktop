@@ -1,3 +1,4 @@
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { CommandId, MessageId } from "@t3tools/contracts";
 import { makeQueuedMessageMetadata } from "../../lib/commandMetadata";
@@ -1330,6 +1331,7 @@ function ThreadDetailBody(
       : [];
   })();
 
+  const appMessageTarget = props.selectedThreadDetailRef;
   const handleSendAppMessage = async (text: string, target: ScopedThreadRef) => {
     const metadata = makeQueuedMessageMetadata();
     await enqueueThreadOutboxMessage({
@@ -1608,6 +1610,21 @@ function ThreadDetailBody(
                     detailRef={props.selectedThreadDetailRef}
                     workspaceRoot={props.threadCwd}
                     feed={props.selectedThreadFeed}
+                    proactiveAppCardsEnabled={
+                      props.serverConfig?.settings.alwaysOnAppCardsEnabled === true
+                    }
+                    onSendProactiveCardPrompt={
+                      props.canOperateThread && !isProviderSubagent && appMessageTarget !== null
+                        ? (prompt) =>
+                            void handleSendAppMessage(prompt, appMessageTarget).catch(
+                              (cause: unknown) =>
+                                Dialog.alert(
+                                  gt("Could not send queued message"),
+                                  cause instanceof Error ? cause.message : undefined,
+                                ),
+                            )
+                        : undefined
+                    }
                     pendingHandoff={props.pendingHandoff}
                     statusLines={statusLines}
                     worktreeSetup={props.worktreeSetup}
@@ -1682,6 +1699,7 @@ function ThreadDetailBody(
           environmentId={props.environmentId}
           threadId={props.selectedThread.id}
           top={navigationHeaderHeight}
+          hidePicker={props.selectedThread.id === ALWAYS_ON_DEFAULT_THREAD_ID}
           bottomReserve={estimatedOverlayHeight}
           latestReply={latestAssistantReply(props.selectedThreadFeed)}
         />
