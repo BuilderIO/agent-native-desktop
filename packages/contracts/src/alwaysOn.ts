@@ -149,6 +149,13 @@ export const AlwaysOnFeedItem = Schema.Struct({
 });
 export type AlwaysOnFeedItem = typeof AlwaysOnFeedItem.Type;
 
+/**
+ * What a real prompt to Hermes did. `replying`: it answered. `needsProvider`: it started but has
+ * no model provider connected, so every turn fails. `failing`: it did not start or the exchange broke.
+ */
+export const AlwaysOnHermesEngine = Schema.Literals(["replying", "needsProvider", "failing"]);
+export type AlwaysOnHermesEngine = typeof AlwaysOnHermesEngine.Type;
+
 export const AlwaysOnHermesStatus = Schema.Struct({
   installed: Schema.Boolean,
   version: Schema.NullOr(Schema.String),
@@ -158,6 +165,10 @@ export const AlwaysOnHermesStatus = Schema.Struct({
   installing: Schema.Boolean,
   /** The last install failure, if any, in one line. */
   installError: Schema.NullOr(Schema.String),
+  /** Absent until the first check finishes, and from servers before engine checks. */
+  engine: Schema.optionalKey(AlwaysOnHermesEngine),
+  /** One line from Hermes explaining a non-replying engine. */
+  engineDetail: Schema.optionalKey(Schema.String),
 });
 export type AlwaysOnHermesStatus = typeof AlwaysOnHermesStatus.Type;
 
@@ -220,8 +231,122 @@ export type AlwaysOnWakeNowInput = typeof AlwaysOnWakeNowInput.Type;
 export const AlwaysOnWakeNowResult = Schema.Struct({ threadId: ThreadId });
 export type AlwaysOnWakeNowResult = typeof AlwaysOnWakeNowResult.Type;
 
+/**
+ * Hermes keeps the Agent's memory and skills in its own home. These are read and edited in place
+ * for the default Agent: there is no app-side copy. `unreadable` is never reported as empty.
+ */
+export const AlwaysOnHermesUnavailableReason = Schema.Literals([
+  "notHermes",
+  "notReady",
+  "unreadable",
+]);
+export type AlwaysOnHermesUnavailableReason = typeof AlwaysOnHermesUnavailableReason.Type;
+
+const unavailable = Schema.Struct({
+  state: Schema.Literal("unavailable"),
+  reason: AlwaysOnHermesUnavailableReason,
+  detail: Schema.optionalKey(Schema.String),
+});
+
+/** `memory` is MEMORY.md, what the Agent learned. `user` is USER.md, what it knows about the person. */
+export const AlwaysOnMemoryTarget = Schema.Literals(["memory", "user"]);
+export type AlwaysOnMemoryTarget = typeof AlwaysOnMemoryTarget.Type;
+
+export const AlwaysOnMemoryDocument = Schema.Struct({
+  target: AlwaysOnMemoryTarget,
+  text: Schema.String,
+  /** Opaque. Send it back on edit; a stale one is refused with code `conflict`. */
+  revision: Schema.String,
+  /** Hermes truncates beyond this many characters. */
+  charLimit: Schema.Int,
+});
+export type AlwaysOnMemoryDocument = typeof AlwaysOnMemoryDocument.Type;
+
+export const AlwaysOnMemoryReadInput = Schema.Struct({});
+export type AlwaysOnMemoryReadInput = typeof AlwaysOnMemoryReadInput.Type;
+
+export const AlwaysOnMemoryReadResult = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("available"),
+    documents: Schema.Array(AlwaysOnMemoryDocument),
+  }),
+  unavailable,
+]);
+export type AlwaysOnMemoryReadResult = typeof AlwaysOnMemoryReadResult.Type;
+
+export const AlwaysOnMemoryEditInput = Schema.Struct({
+  target: AlwaysOnMemoryTarget,
+  text: Schema.String,
+  revision: Schema.String,
+});
+export type AlwaysOnMemoryEditInput = typeof AlwaysOnMemoryEditInput.Type;
+
+export const AlwaysOnSkillId = TrimmedNonEmptyString.pipe(Schema.brand("AlwaysOnSkillId"));
+export type AlwaysOnSkillId = typeof AlwaysOnSkillId.Type;
+
+/** `bundled` ships with Hermes: readable, never editable or deletable. */
+export const AlwaysOnSkillSource = Schema.Literals(["bundled", "learned", "imported"]);
+export type AlwaysOnSkillSource = typeof AlwaysOnSkillSource.Type;
+
+export const AlwaysOnSkillSummary = Schema.Struct({
+  id: AlwaysOnSkillId,
+  name: TrimmedNonEmptyString,
+  description: Schema.NullOr(Schema.String),
+  source: AlwaysOnSkillSource,
+});
+export type AlwaysOnSkillSummary = typeof AlwaysOnSkillSummary.Type;
+
+export const AlwaysOnSkillListInput = Schema.Struct({});
+export type AlwaysOnSkillListInput = typeof AlwaysOnSkillListInput.Type;
+
+export const AlwaysOnSkillListResult = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("available"),
+    skills: Schema.Array(AlwaysOnSkillSummary),
+  }),
+  unavailable,
+]);
+export type AlwaysOnSkillListResult = typeof AlwaysOnSkillListResult.Type;
+
+export const AlwaysOnSkillReadInput = Schema.Struct({ id: AlwaysOnSkillId });
+export type AlwaysOnSkillReadInput = typeof AlwaysOnSkillReadInput.Type;
+
+export const AlwaysOnSkillDocument = Schema.Struct({
+  id: AlwaysOnSkillId,
+  text: Schema.String,
+  revision: Schema.String,
+});
+export type AlwaysOnSkillDocument = typeof AlwaysOnSkillDocument.Type;
+
+export const AlwaysOnSkillEditInput = Schema.Struct({
+  id: AlwaysOnSkillId,
+  text: Schema.String,
+  revision: Schema.String,
+});
+export type AlwaysOnSkillEditInput = typeof AlwaysOnSkillEditInput.Type;
+
+export const AlwaysOnSkillDeleteInput = Schema.Struct({ id: AlwaysOnSkillId });
+export type AlwaysOnSkillDeleteInput = typeof AlwaysOnSkillDeleteInput.Type;
+
+export const AlwaysOnSkillDeleteResult = Schema.Struct({ id: AlwaysOnSkillId });
+export type AlwaysOnSkillDeleteResult = typeof AlwaysOnSkillDeleteResult.Type;
+
+/**
+ * Why a memory or skill call did not apply, for clients that act on it. `conflict`: the revision is
+ * stale and nothing was written. `refused`: the target cannot be changed, such as a bundled skill.
+ * `notFound`: no such skill. `unavailable`: the Agent is not on Hermes or its files cannot be read.
+ */
+export const AlwaysOnErrorCode = Schema.Literals([
+  "conflict",
+  "refused",
+  "notFound",
+  "unavailable",
+]);
+export type AlwaysOnErrorCode = typeof AlwaysOnErrorCode.Type;
+
 export class AlwaysOnError extends Schema.TaggedError<AlwaysOnError>()("AlwaysOnError", {
   message: Schema.String,
+  code: Schema.optional(AlwaysOnErrorCode),
   botId: Schema.optional(AlwaysOnBotId),
   cause: Schema.optional(Schema.Defect()),
 }) {}

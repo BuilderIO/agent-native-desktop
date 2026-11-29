@@ -247,6 +247,11 @@ export const ScheduledTask = Schema.Struct({
   projectId: ProjectId,
   threadId: Schema.NullOr(ThreadId),
   threadMode: Schema.optional(ScheduledTaskThreadMode),
+  /**
+   * The thread whose agent created the task, which differs from `threadId` for new-thread tasks.
+   * Null for tasks made from the UI, and absent from servers before this field.
+   */
+  originThreadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
