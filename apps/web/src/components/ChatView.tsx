@@ -77,6 +77,7 @@ import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
+import { useComputerUseBanners } from "./chat/useComputerUseBanners";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
@@ -2040,6 +2041,9 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const onInterruptStable = useStableCallback(onInterrupt);
+  const interruptForComputerUseStop = useStableCallback(() => {
+    if (canInterruptRunningThread) void onInterrupt();
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
     () => (embedded ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
@@ -2815,6 +2819,15 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const computerUseBanners = useComputerUseBanners({
+    environmentId,
+    threadId,
+    threadKey: routeThreadKey,
+    draftTarget: composerDraftTarget,
+    lastUserMessageText:
+      serverProjection?.messages.findLast((message) => message.role === "user")?.text ?? null,
+    enabled: isServerThread,
+  });
   const composerBannerItems = (() => {
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -2895,6 +2908,7 @@ export default function ChatView(props: ChatViewProps) {
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
+        ...computerUseBanners.items,
       ];
     }
     return [
@@ -2907,6 +2921,7 @@ export default function ChatView(props: ChatViewProps) {
       ...freshSessionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
+      ...computerUseBanners.items,
       branchMismatchBannerItem(
         {
           mismatchKey: activeBranchMismatchKey,
@@ -3733,6 +3748,7 @@ export default function ChatView(props: ChatViewProps) {
             onDrop={workspaceFileDropHandlers.onDrop}
           >
             <ThreadFind onClose={focusComposerStable} />
+            {computerUseBanners.dialog}
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
             <ChatBannerLane
               environmentId={activeThread.environmentId}
@@ -3750,6 +3766,7 @@ export default function ChatView(props: ChatViewProps) {
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
+              onInterruptForComputerUse={interruptForComputerUseStop}
             />
             <div
               {...conversationArea}

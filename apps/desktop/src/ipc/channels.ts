@@ -88,6 +88,8 @@ export const PREVIEW_SNAP_SHOT_CONFIG_CHANNEL = "desktop:preview-snap-shot-confi
 export const APPLY_SNAP_SHOT_CONFIG_CHANNEL = "desktop:apply-snap-shot-config";
 export const REQUEST_SNAP_SHOT_PERMISSIONS_CHANNEL = "desktop:request-snap-shot-permissions";
 export const GET_SNAP_SHOT_STATE_CHANNEL = "desktop:get-snap-shot-state";
+export const GET_COMPUTER_USE_PERMISSIONS_CHANNEL = "desktop:get-computer-use-permissions";
+export const REQUEST_COMPUTER_USE_PERMISSION_CHANNEL = "desktop:request-computer-use-permission";
 export const CHECK_SNAP_SHOT_SHORTCUT_CHANNEL = "desktop:check-snap-shot-shortcut";
 export const SET_SNAP_SHOT_SHORTCUT_SUPPRESSED_CHANNEL =
   "desktop:set-snap-shot-shortcut-suppressed";

@@ -43,6 +43,8 @@ import {
 } from "../../onboarding/simpleOnboarding.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentHttpBaseUrl } from "../../state/environments";
+import { useServerConfigs } from "../../state/entities";
+import { isMacPlatform } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import {
   EMPTY_SERVER_PROVIDERS,
@@ -58,6 +60,7 @@ import {
   settleAuthorizationPage,
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";
+import { ComputerUseOnboardingStep } from "./ComputerUseOnboardingStep";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
@@ -165,6 +168,17 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   );
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [computerUseStep, setComputerUseStep] = useState<{
+    readonly plan: OnboardingPlanId;
+  } | null>(null);
+  const computerUseServed =
+    useServerConfigs().get(environmentId)?.environment.capabilities.computerUse === true;
+  const computerUseUnasked = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.enableComputerUse && !settings.computerUseOnboardingCompleted,
+  );
+  const offerComputerUse =
+    isElectron && isMacPlatform(navigator.platform) && computerUseServed && computerUseUnasked;
 
   const chatgpt = deriveOnboardingPlanSummary("chatgpt", providers, providerInstances);
   const claude = deriveOnboardingPlanSummary("claude", providers, providerInstances);
@@ -174,6 +188,10 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
 
   const finish = async (plan?: OnboardingPlanId) => {
     if (finishing) return;
+    if (plan !== undefined && offerComputerUse && computerUseStep === null) {
+      setComputerUseStep({ plan });
+      return;
+    }
     setFinishing(true);
     await onDone(plan);
   };
@@ -209,7 +227,16 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
               <div className="flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
                 <AgentNativeMark className="h-5 w-auto" />
               </div>
-              {activePlan === null ? (
+              {computerUseStep !== null ? (
+                <>
+                  <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
+                    <T>Let agents use your Mac</T>
+                  </h1>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    <T>Optional. Agents ask before they start, and you can stop them anytime.</T>
+                  </p>
+                </>
+              ) : activePlan === null ? (
                 <>
                   <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
                     <T>Connect your AI plan</T>
@@ -221,7 +248,13 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
               ) : null}
             </div>
 
-            {activePlan === null || activeSummary === null ? (
+            {computerUseStep !== null ? (
+              <ComputerUseOnboardingStep
+                environmentId={environmentId}
+                busy={finishing}
+                onDone={() => void finish(computerUseStep.plan)}
+              />
+            ) : activePlan === null || activeSummary === null ? (
               <div className="mt-7 flex flex-col gap-3">
                 {summaries.map((summary) => (
                   <PlanChoiceButton

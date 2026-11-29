@@ -10,6 +10,7 @@ import {
   dismissProviderStatusBannerForSession,
   ProviderStatusBanner,
 } from "./ProviderStatusBanner";
+import { ComputerUseStrip } from "../computerUse/ComputerUseStrip";
 import { dismissThreadErrorBannerForSession, ThreadErrorBanner } from "./ThreadErrorBanner";
 
 /**
@@ -28,6 +29,7 @@ export function ChatBannerLane(props: {
   threadErrorBannerKey: string | null;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   setThreadErrorBannerDismissTick: Dispatch<SetStateAction<number>>;
+  onInterruptForComputerUse: () => void;
 }) {
   const {
     providerStatus,
@@ -43,6 +45,11 @@ export function ChatBannerLane(props: {
   } = props;
   return (
     <div className="chat-banner-lane pointer-events-none flex shrink-0 flex-col">
+      <ComputerUseStrip
+        environmentId={props.environmentId}
+        threadId={threadId}
+        onInterruptTurn={props.onInterruptForComputerUse}
+      />
       <ProviderStatusBanner
         environmentId={props.environmentId}
         status={providerStatus}

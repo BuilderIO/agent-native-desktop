@@ -188,6 +188,18 @@ export const DesktopCaptureConfigApplied = Schema.Struct({
 });
 export type DesktopCaptureConfigApplied = typeof DesktopCaptureConfigApplied.Type;
 
+export const DesktopMacPermissions = Schema.Struct({
+  screenRecording: Schema.Boolean,
+  accessibility: Schema.Boolean,
+});
+export type DesktopMacPermissions = typeof DesktopMacPermissions.Type;
+
+export const DesktopComputerUsePermissionKind = Schema.Literals([
+  "accessibility",
+  "screen-recording",
+]);
+export type DesktopComputerUsePermissionKind = typeof DesktopComputerUsePermissionKind.Type;
+
 export const DesktopSnapShotState = Schema.Struct({
   mode: DesktopSnapShotMode,
   windows: Schema.optional(Schema.Boolean),
@@ -208,9 +220,7 @@ export const DesktopSnapShotState = Schema.Struct({
   gnomeExtension: Schema.optional(DesktopCaptureExtensionState),
   kdeHelper: Schema.optional(DesktopCaptureHelperState),
   hyprlandHelper: Schema.optional(DesktopCaptureHelperState),
-  macPermissions: Schema.optional(
-    Schema.Struct({ screenRecording: Schema.Boolean, accessibility: Schema.Boolean }),
-  ),
+  macPermissions: Schema.optional(DesktopMacPermissions),
   shortcutVerified: Schema.optional(Schema.Boolean),
   message: Schema.NullOr(Schema.String),
 });
@@ -1499,6 +1509,9 @@ export interface DesktopBridge {
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
   getSnapShotState: () => Promise<DesktopSnapShotState>;
+  /** macOS only; rejects elsewhere. */
+  getComputerUsePermissions: () => Promise<DesktopMacPermissions>;
+  requestComputerUsePermission: (kind: DesktopComputerUsePermissionKind) => Promise<void>;
   setupSnapShot: (action: DesktopSnapShotSetupAction) => Promise<void>;
   previewSnapShotConfig: (
     request: DesktopCaptureConfigRequest,

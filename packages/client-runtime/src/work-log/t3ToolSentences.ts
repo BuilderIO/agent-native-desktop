@@ -522,6 +522,38 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Check\nChecking\nChecked\ncomputer control",
+    {
+      detail: msg(
+        "{status, select, inProgress {Checking computer control} completed {Checked computer control} failed {Failed to check computer control} declined {Declined to check computer control} stopped {Stopped checking computer control} other {Checking computer control}}",
+      ),
+    },
+  ],
+  [
+    "Look at\nLooking at\nLooked at\nyour screen",
+    {
+      detail: msg(
+        "{status, select, inProgress {Looking at your screen} completed {Looked at your screen} failed {Failed to look at your screen} declined {Declined to look at your screen} stopped {Stopped looking at your screen} other {Looking at your screen}}",
+      ),
+    },
+  ],
+  [
+    "Control\nControlling\nControlled\nyour computer",
+    {
+      detail: msg(
+        "{status, select, inProgress {Controlling your computer} completed {Controlled your computer} failed {Failed to control your computer} declined {Declined to control your computer} stopped {Stopped controlling your computer} other {Controlling your computer}}",
+      ),
+    },
+  ],
+  [
+    "Release\nReleasing\nReleased\nyour computer",
+    {
+      detail: msg(
+        "{status, select, inProgress {Releasing your computer} completed {Released your computer} failed {Failed to release your computer} declined {Declined to release your computer} stopped {Stopped releasing your computer} other {Releasing your computer}}",
+      ),
+    },
+  ],
+  [
     "Run\nRunning\nRequested a run of\na scheduled task",
     {
       detail: msg(

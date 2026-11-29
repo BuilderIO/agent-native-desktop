@@ -1469,7 +1469,13 @@ export function ThreadWorkGroupToggle(props: {
   readonly iconSubtleColor: import("react-native").ColorValue;
   readonly summary: string;
   readonly summaryKind: ToolGroupSummaryKind;
-  readonly summaryToolIcon?: "browser" | "device" | "t3-code" | "pull-request" | "brain";
+  readonly summaryToolIcon?:
+    | "browser"
+    | "computer"
+    | "device"
+    | "t3-code"
+    | "pull-request"
+    | "brain";
   readonly themeAppearance: "light" | "dark";
   readonly toolSurface?: import("@t3tools/contracts").ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
@@ -1734,6 +1740,8 @@ function toolGroupSummarySymbolName(kind: ToolGroupSummaryKind): AppSymbolName {
       return { ios: "terminal", android: "terminal" };
     case "device":
       return { ios: "iphone", android: "smartphone" };
+    case "computer":
+      return "desktopcomputer";
     case "browser":
     case "search":
       return { ios: "globe", android: "public" };
