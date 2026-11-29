@@ -146,7 +146,7 @@ function AlwaysOnBotForm({
     >
       <DialogHeader>
         <DialogTitle>
-          {bot === null ? gt("New bot") : gt("Edit {name}", { name: bot.name })}
+          {bot === null ? gt("New agent") : gt("Edit {name}", { name: bot.name })}
         </DialogTitle>
       </DialogHeader>
       <DialogPanel>

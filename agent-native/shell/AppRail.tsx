@@ -15,10 +15,13 @@ export function WorkspaceAppRail({
   onOpen,
   renderTooltip,
   connectAction,
+  leadingAction,
 }: {
   onExpand: () => void;
   onOpen: (entry: ShellAppEntry, mode: WorkspaceAppMode) => void;
   connectAction?: ReactNode;
+  /** Sits under the expand button, above the apps. */
+  leadingAction?: ReactNode;
   renderTooltip: (label: string, control: ReactElement) => ReactNode;
 }) {
   const entries = useWorkspaceAppEntries();
@@ -46,6 +49,7 @@ export function WorkspaceAppRail({
           <IconLayoutSidebarLeftExpand size={18} stroke={1.7} aria-hidden="true" />
         </button>,
       )}
+      {leadingAction}
       {/* Steve 11/4: the icons stay at the bottom, where the expanded sidebar shows them. The
           anchoring and its footer reserve live in index.css (this file's utilities are not part of
           the app's Tailwind content set, so a class here would silently do nothing). */}

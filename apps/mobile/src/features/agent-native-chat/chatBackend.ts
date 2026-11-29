@@ -9,12 +9,23 @@ export const AGENT_NATIVE_ENVIRONMENT_ID = "agent-native";
 export type ChatBackend = "agent-native" | "servers";
 
 let current: ChatBackend = "agent-native";
+let chosenByUser = false;
 const listeners = new Set<() => void>();
 
-export function setChatBackend(next: ChatBackend) {
+function switchBackend(next: ChatBackend) {
   if (next === current) return;
   current = next;
   for (const listener of listeners) listener();
+}
+
+export function setChatBackend(next: ChatBackend) {
+  chosenByUser = true;
+  switchBackend(next);
+}
+
+/** Lands on your servers for a launch where the Agent is waiting there, unless the person already picked a backend. */
+export function landOnServers() {
+  if (!chosenByUser) switchBackend("servers");
 }
 
 export function useChatBackend(): ChatBackend {
