@@ -16,6 +16,8 @@ import * as Stream from "effect/Stream";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { createBrowserController, readAiBrowserSettings } from "../../browser/browserController";
+import { linkGoesToBrowser } from "../../browser/browserLinks";
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -177,11 +179,20 @@ export function DesktopWebLinkCoordinator() {
       reportFailure(url);
       return;
     }
-    const threadRef =
-      threadShowingBrowser(
-        routeParams,
-        isFile ? (primaryEnvironment?.environmentId ?? null) : null,
-      ) ?? (await startThread(url));
+    const threadRef = linkGoesToBrowser(url, readAiBrowserSettings().enabled)
+      ? await createBrowserController({
+          router,
+          scratch: {
+            scratchEnvironmentId: () =>
+              scratchEnvironmentId(primaryEnvironment?.environmentId ?? null),
+            openScratchProject,
+          },
+          handleNewThread: openThread,
+        }).open()
+      : (threadShowingBrowser(
+          routeParams,
+          isFile ? (primaryEnvironment?.environmentId ?? null) : null,
+        ) ?? (await startThread(url)));
     if (threadRef === null) return;
     const result = isFile
       ? httpBaseUrl === null

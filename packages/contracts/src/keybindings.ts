@@ -73,6 +73,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "rightPanel.close",
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
+  "browser.open",
   "view.reopenClosed",
   "pullRequest.copyNumber",
   "diff.toggle",

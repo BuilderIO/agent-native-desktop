@@ -2924,6 +2924,14 @@ const make = Effect.gen(function* () {
           ...(input as PreviewAutomationClickInput),
           timeoutMs: Math.max(1, Math.floor(deadlineMs - performance.now())),
         };
+        if (request.restricted) {
+          await ServerBrowserPage.assertRestrictedAction(
+            tab.page,
+            "click",
+            clickInput,
+            clickInput.timeoutMs,
+          );
+        }
         await recordAction(tab, "click", () =>
           ServerBrowserPage.click(tab.page, clickInput, pointerFor(tab)),
         );
@@ -2942,6 +2950,9 @@ const make = Effect.gen(function* () {
           ServerBrowserPage.drag(tab.page, input as PreviewAutomationDragInput, pointerFor(tab)),
         );
       case "upload":
+        if (request.restricted) {
+          await ServerBrowserPage.assertRestrictedAction(tab.page, "upload", {}, 1);
+        }
         return recordAction(tab, "upload", () =>
           uploadFiles(tab, input as PreviewAutomationUploadInput),
         );
@@ -2951,17 +2962,37 @@ const make = Effect.gen(function* () {
           ...(input as PreviewAutomationTypeInput),
           timeoutMs: Math.max(1, Math.floor(deadlineMs - performance.now())),
         };
+        if (request.restricted) {
+          await ServerBrowserPage.assertRestrictedAction(
+            tab.page,
+            "type",
+            typeInput,
+            typeInput.timeoutMs,
+          );
+        }
         return recordAction(tab, "type", () => ServerBrowserPage.type(tab.page, typeInput));
       }
-      case "press":
+      case "press": {
+        if (request.restricted) {
+          await ServerBrowserPage.assertRestrictedAction(
+            tab.page,
+            "press",
+            input as PreviewAutomationPressInput,
+            Math.max(1, Math.floor(deadlineMs - performance.now())),
+          );
+        }
         return recordAction(tab, "press", () =>
           ServerBrowserPage.press(tab.page, input as PreviewAutomationPressInput),
         );
+      }
       case "scroll":
         return recordAction(tab, "scroll", () =>
           ServerBrowserPage.scroll(tab.page, input as PreviewAutomationScrollInput),
         );
       case "evaluate":
+        if (request.restricted) {
+          await ServerBrowserPage.assertRestrictedAction(tab.page, "evaluate", {}, 1);
+        }
         return ServerBrowserPage.evaluate(
           tab.cdp,
           input as PreviewAutomationEvaluateInput,

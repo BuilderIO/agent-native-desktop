@@ -292,3 +292,31 @@ describe("device tab rename", () => {
     expect(onRenameDevice).toHaveBeenCalledExactlyOnceWith(DEVICE_SURFACE.id, "日本語");
   });
 });
+
+describe("add tab", () => {
+  it("opens the developer surface menu in an ordinary thread", async () => {
+    const onAddBrowser = vi.fn();
+    const props = panel(BROWSER_SURFACE).props as RightPanelTabsProps;
+    await using screen = await render(
+      <RightPanelTabs {...props} onAddBrowser={onAddBrowser}>
+        {null}
+      </RightPanelTabs>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
+    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+    expect(onAddBrowser).not.toHaveBeenCalled();
+  });
+
+  it("opens a new page straight away in the browser chat", async () => {
+    const onAddBrowser = vi.fn();
+    const props = panel(BROWSER_SURFACE).props as RightPanelTabsProps;
+    await using screen = await render(
+      <RightPanelTabs {...props} newTabOnly onAddBrowser={onAddBrowser}>
+        {null}
+      </RightPanelTabs>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "New tab" }));
+    expect(onAddBrowser).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+});

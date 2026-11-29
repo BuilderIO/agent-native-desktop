@@ -104,6 +104,8 @@ import {
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
 import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
+import { readAiBrowserSettings } from "../../browser/browserController";
+import { browserViewContextForSend } from "../../browser/browserViewContext";
 import {
   buildMessageContext,
   previewAnnotationContextReference,
@@ -1045,7 +1047,17 @@ export function useComposerSend(input: ComposerSendInput) {
           .map((record) => record.contextId),
       ),
     );
-    const promptWithAppView = appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend;
+    const browserSettings = readAiBrowserSettings();
+    const browserView = browserViewContextForSend({
+      threadRef: scopeThreadRef(environmentId, threadIdForSend),
+      originApp: activeThread.originApp ?? draftThread?.originApp,
+      enabled: browserSettings.enabled,
+      pageContext: browserSettings.pageContext,
+    });
+    const promptWithAppView = [appView?.reference, browserView?.reference].reduce<string>(
+      (prompt, reference) => (reference ? `${prompt}\n\n${reference}` : prompt),
+      promptForSend,
+    );
     const sendSnapshot = snapshotComposerSend({
       prompt: promptWithAppView,
       images: composerImages,
@@ -1058,9 +1070,11 @@ export function useComposerSend(input: ComposerSendInput) {
       environmentContexts: composerEnvironmentContexts,
       // The live pane record travels with its reference, so a failed send restores both; an item
       // whose chip the user deleted is neither sent nor restored.
-      appViewContexts: [...composerAppViewContexts, ...(appView ? [appView.record] : [])].filter(
-        (record) => promptWithAppView.includes(record.contextId),
-      ),
+      appViewContexts: [
+        ...composerAppViewContexts,
+        ...(appView ? [appView.record] : []),
+        ...(browserView ? [browserView.record] : []),
+      ].filter((record) => promptWithAppView.includes(record.contextId)),
       replyTo,
     });
     const {

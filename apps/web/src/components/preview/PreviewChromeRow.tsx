@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useRef,
   useState,
 } from "react";
 import { T, useGT } from "gt-react";
@@ -20,6 +21,8 @@ import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
+import type { OmniboxSuggestion } from "../../browser/library/browserLibraryLogic";
+import { PreviewOmniboxSuggestions } from "./PreviewOmnibox";
 
 interface Props {
   url: string;
@@ -48,6 +51,10 @@ interface Props {
   pickDisabledReason?: string | undefined;
   trailingActions?: ReactNode;
   leadingActions?: ReactNode;
+  /** Ranked suggestions for what is typed; absent when the browser library is off. */
+  suggest?: ((query: string) => ReadonlyArray<OmniboxSuggestion>) | undefined;
+  onPickSuggestion?: ((suggestion: OmniboxSuggestion) => void) | undefined;
+  renderSuggestionIcon?: ((url: string) => ReactNode) | undefined;
 }
 
 const NOOP = () => {};
@@ -78,13 +85,31 @@ export function PreviewChromeRow({
   pickDisabledReason,
   trailingActions,
   leadingActions,
+  suggest,
+  onPickSuggestion,
+  renderSuggestionIcon,
 }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState(url);
   const [inputFocused, setInputFocused] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const addressRef = useRef<HTMLDivElement | null>(null);
+  // Nothing is suggested until the user types: the field opens holding the current URL.
+  const suggestions =
+    suggest && inputFocused && draft !== url && !inputDisabled ? suggest(draft) : [];
+  const pick = (suggestion: OmniboxSuggestion) => {
+    onPickSuggestion?.(suggestion);
+    setActiveSuggestion(-1);
+    inputRef.current?.blur();
+  };
 
   const submit = (event?: FormEvent | KeyboardEvent) => {
     event?.preventDefault();
+    const chosen = suggestions[activeSuggestion];
+    if (chosen) {
+      pick(chosen);
+      return;
+    }
     const next = draft.trim();
     if (next.length === 0) return;
     onSubmit(next);
@@ -162,14 +187,17 @@ export function PreviewChromeRow({
 
         {leadingActions}
 
-        <InputGroup variant="ghost" className="group/address h-7 flex-1">
+        <InputGroup ref={addressRef} variant="ghost" className="group/address h-7 flex-1">
           <Tooltip>
             <TooltipTrigger
               render={
                 <InputGroupInput
                   ref={inputRef}
                   value={inputFocused ? draft : url}
-                  onChange={(event) => setDraft(event.target.value)}
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    setActiveSuggestion(-1);
+                  }}
                   onFocus={() => {
                     setDraft(url);
                     setInputFocused(true);
@@ -182,6 +210,18 @@ export function PreviewChromeRow({
                     if (event.nativeEvent.isComposing || event.keyCode === 229) {
                       // A trusted Enter would still submit the form implicitly.
                       if (event.key === "Enter") event.preventDefault();
+                      return;
+                    }
+                    if (event.key === "ArrowDown" && suggestions.length > 0) {
+                      event.preventDefault();
+                      setActiveSuggestion((index) => (index + 1) % suggestions.length);
+                      return;
+                    }
+                    if (event.key === "ArrowUp" && suggestions.length > 0) {
+                      event.preventDefault();
+                      setActiveSuggestion((index) =>
+                        index <= 0 ? suggestions.length - 1 : index - 1,
+                      );
                       return;
                     }
                     if (event.key === "Enter") submit(event);
@@ -306,6 +346,15 @@ export function PreviewChromeRow({
         ) : null}
         {trailingActions}
       </form>
+      {suggestions.length > 0 && renderSuggestionIcon ? (
+        <PreviewOmniboxSuggestions
+          anchorRef={addressRef}
+          suggestions={suggestions}
+          activeIndex={activeSuggestion}
+          onPick={pick}
+          renderIcon={renderSuggestionIcon}
+        />
+      ) : null}
       <div
         aria-hidden
         data-loading={loading}
