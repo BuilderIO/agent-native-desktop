@@ -46,9 +46,11 @@ import { ensureLocalApi } from "~/localApi";
 import { getClientSettings } from "~/hooks/useSettings";
 import {
   rememberPreviewUrl,
+  setActivePreviewTab,
   updatePreviewServerSnapshot,
   useThreadPreviewState,
 } from "~/previewStateStore";
+import { useBrowserLibraryChrome } from "~/browser/useBrowserLibraryChrome";
 import {
   resolveDiscoveredServerUrl,
   resolveExternalServerUrl,
@@ -1010,6 +1012,35 @@ export function PreviewView({
     };
   }, [visible]);
 
+  const handleOpenInNewTab = async (next: string) => {
+    const result = await openPreviewSession({ openPreview: open, threadRef, url: next });
+    if (result._tag === "Success") {
+      useRightPanelStore.getState().openBrowser(threadRef, result.value.tabId);
+    } else if (!isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title: gt("Unable to open browser"),
+        description:
+          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt("An error occurred."),
+      });
+    }
+  };
+  const library = useBrowserLibraryChrome({
+    threadRef,
+    profileId: activeProfileId,
+    url,
+    title: navStatus._tag === "Idle" ? null : navStatus.title,
+    loaded: navStatus._tag === "Success",
+    sessions: previewState.sessions,
+    desktopByTabId: previewState.desktopByTabId,
+    onNavigate: (next) => void handleSubmitUrl(next),
+    onOpenInNewTab: (next) => void handleOpenInNewTab(next),
+    onSwitchTab: (switchTabId) => {
+      setActivePreviewTab(threadRef, switchTabId);
+      useRightPanelStore.getState().openBrowser(threadRef, switchTabId);
+    },
+  });
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col bg-background"
@@ -1049,6 +1080,9 @@ export function PreviewView({
         pictureInPictureDisabled={
           isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
         }
+        suggest={library.omnibox.suggest}
+        onPickSuggestion={library.omnibox.onPickSuggestion}
+        renderSuggestionIcon={library.omnibox.renderSuggestionIcon}
         onPickElement={previewBridge && tabId && !isServerTab ? handlePickElement : undefined}
         pickActive={pickActive}
         pickDisabled={!tabId || isUnreachable}
@@ -1069,6 +1103,7 @@ export function PreviewView({
         }
         trailingActions={
           <>
+            {library.bookmarkButton}
             <CustomAppPreviewMenu
               environmentId={threadRef.environmentId}
               profileId={activeProfileId}
@@ -1111,6 +1146,7 @@ export function PreviewView({
           </>
         }
       />
+      {library.bookmarksBar}
 
       <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
         {runtimeTabId && snapshot && isServerTab ? (
@@ -1186,6 +1222,7 @@ export function PreviewView({
             recentEntries={recentHistoryEntries}
             onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
             onOpenUrl={(next) => void handleOpenServerUrl(next)}
+            library={library.newTabLibrary}
           />
         ) : null}
         {snapshot && desktopOverlay ? (

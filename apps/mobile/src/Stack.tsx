@@ -64,6 +64,7 @@ import { ComputerUseRouteScreen } from "./features/computer-use/ComputerUseRoute
 import { DevicePreviewRouteScreen } from "./features/devices/DevicePreviewRouteScreen";
 import { BrowserPreviewRouteScreen } from "./features/browser/BrowserPreviewRouteScreen";
 import { LocalPreviewRouteScreen } from "./features/browser/LocalPreviewRouteScreen";
+import { LocalBrowserRouteScreen } from "./features/browser/local/LocalBrowserScreen";
 import { GitBranchesSheet } from "./features/threads/git/GitBranchesSheet";
 import { GitCommitSheet } from "./features/threads/git/GitCommitSheet";
 import { GitConfirmSheet } from "./features/threads/git/GitConfirmSheet";
@@ -747,6 +748,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadBrowserPreview: createNativeStackScreen({
       screen: BrowserPreviewRouteScreen,
       linking: `${THREAD_LINKING_PREFIX}/browser`,
+      options: immersiveRoute({ fullWidth: true }),
+    }),
+    LocalBrowser: createNativeStackScreen({
+      screen: LocalBrowserRouteScreen,
+      linking: "browser",
       options: immersiveRoute({ fullWidth: true }),
     }),
     ThreadLocalPreview: createNativeStackScreen({

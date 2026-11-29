@@ -1523,6 +1523,12 @@ export const ServerSettings = Schema.Struct({
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showLabsApps: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The built-in browser app: a full-window browser with the agent beside it. Off hides every entry point. */
+  aiBrowserEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Lets the browser thread's agent open, read and drive tabs. Off leaves the browser to the user. */
+  aiBrowserAgentControl: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Sends the open page and tab titles with each message from the browser thread. */
+  aiBrowserPageContext: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1965,6 +1971,9 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   showLabsApps: Schema.optionalKey(Schema.Boolean),
+  aiBrowserEnabled: Schema.optionalKey(Schema.Boolean),
+  aiBrowserAgentControl: Schema.optionalKey(Schema.Boolean),
+  aiBrowserPageContext: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),

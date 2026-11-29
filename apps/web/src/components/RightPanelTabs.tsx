@@ -154,6 +154,8 @@ export interface RightPanelTabsProps {
   onCopyFilePath: (relativePath: string) => void;
   onDuplicateBrowser?: (surface: RightPanelSurface) => void;
   onAddBrowser: () => void;
+  /** The browser chat: adding a tab opens a page, not the menu of developer surfaces. */
+  newTabOnly?: boolean | undefined;
   /** Keep separate from the DOM click handler so a MouseEvent cannot become a profile id. */
   onAddBrowserInProfile: (profileId: string) => void;
   onAddTerminal: () => void;
@@ -1216,6 +1218,10 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     if (addSurfaceMenuBlocked()) return;
     event.preventDefault();
     event.stopPropagation();
+    if (props.newTabOnly) {
+      if (!event.repeat) props.onAddBrowser();
+      return;
+    }
     if (!event.repeat) {
       addSurfaceTriggerRef.current?.focus();
       setAddSurfaceMenuOpen(true);
@@ -1224,7 +1230,9 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   // Forwarded from a focused browser page. Focusing the trigger here would let ChatView's
   // window-focus handler see a plain button and refocus the composer, closing the menu.
   const onMenuAction = useEffectEvent((action: string) => {
-    if (action === "rightPanel.new" && !addSurfaceMenuBlocked()) setAddSurfaceMenuOpen(true);
+    if (action !== "rightPanel.new" || addSurfaceMenuBlocked()) return;
+    if (props.newTabOnly) props.onAddBrowser();
+    else setAddSurfaceMenuOpen(true);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes document keydown and the desktop menu action (forwarded from a focused browser page) for the new surface shortcut while the panel is open
   useEffect(() => {
@@ -1619,7 +1627,17 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                 );
               })}
             </SortableTabList>
-            {props.open !== false ? (
+            {props.open !== false && props.newTabOnly ? (
+              <Button
+                aria-label={gt("New tab")}
+                className="shrink-0"
+                size="icon-xs"
+                variant="ghost-muted"
+                onClick={props.onAddBrowser}
+              >
+                <Plus className="size-3.5" />
+              </Button>
+            ) : props.open !== false ? (
               <Menu open={addSurfaceMenuOpen} onOpenChange={setAddSurfaceMenuOpen}>
                 <MenuTrigger
                   ref={addSurfaceTriggerRef}

@@ -11,6 +11,7 @@ import { dispatchCommandPalette } from "../commandPaletteStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+import { createBrowserController, readAiBrowserSettings } from "../browser/browserController";
 import { isBrowserSurfaceFocused } from "../lib/previewFocus";
 import {
   createNewThreadHandler,
@@ -58,6 +59,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     handleNewThread,
   });
 
+  const browser = createBrowserController({ router, scratch, handleNewThread });
   const readRouteTarget = () => resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
   const readRouteThreadRef = () => {
     const target = readRouteTarget();
@@ -158,6 +160,12 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   const reloadAppPane = () => chatRouteShowing() && reloadWorkspaceApp();
   const unregisterAppReloadMenuAction = registerMenuAction("workspaceApp.reload", reloadAppPane);
 
+  // The browser guest forwards its chord as a menu action, since keys in a page never reach this window.
+  const browserAvailable = () => chatRouteShowing() && readAiBrowserSettings().enabled;
+  const unregisterBrowserMenuAction = registerMenuAction("browser.open", () => {
+    if (browserAvailable()) void browser.toggle();
+  });
+
   const unregisterNewChatMenuAction = registerMenuAction("chat.new", () => startNewChat(false));
   const unregisterNewAppChatMenuAction = registerMenuAction(NEW_CHAT_BESIDE_APP_ACTION, () =>
     startNewChat(true),
@@ -184,6 +192,11 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "workspaceApp.reload": (event) => {
         if (!reloadAppPane()) return false;
         claim(event);
+      },
+      "browser.open": (event) => {
+        if (!browserAvailable()) return false;
+        claim(event);
+        if (!event.repeat) void browser.toggle();
       },
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
@@ -258,5 +271,6 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     unregisterNewAppChatMenuAction();
     unregisterAppChatMenuAction();
     unregisterAppReloadMenuAction();
+    unregisterBrowserMenuAction();
   };
 }

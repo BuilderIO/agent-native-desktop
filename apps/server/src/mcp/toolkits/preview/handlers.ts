@@ -31,10 +31,12 @@ import {
 } from "../../../attachmentStore.ts";
 import { resolveAttachmentRelativePath } from "../../../attachmentPaths.ts";
 import * as ServerConfig from "../../../config.ts";
+import type * as ServerSettings from "../../../serverSettings.ts";
 import * as PreviewCapture from "../../../preview/PreviewCapture.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { requireBrowserAgentControl } from "./browserAccess.ts";
 import {
   PreviewCaptureToolkit,
   PreviewSnapshotToolkit,
@@ -63,10 +65,13 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   tabId?: PreviewTabId,
 ): Effect.fn.Return<
   { result: A; toolIcon?: ToolActivityIcon },
-  import("@t3tools/contracts").PreviewAutomationError,
-  McpInvocationContext.McpInvocationContext | PreviewAutomationBroker.PreviewAutomationBroker
+  import("@t3tools/contracts").PreviewAutomationError | OrchestratorMcpFailure,
+  | McpInvocationContext.McpInvocationContext
+  | PreviewAutomationBroker.PreviewAutomationBroker
+  | ServerSettings.ServerSettingsService
 > {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+  yield* requireBrowserAgentControl(scope, operation);
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   let targetTabId = tabId;
   const result = yield* broker.invoke<A>({
