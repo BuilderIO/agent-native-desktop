@@ -317,6 +317,8 @@ const make = Effect.gen(function* () {
     const configured = (yield* getSettings).defaultModelSelection;
     if (configured !== null) return configured;
     for (const provider of ready) {
+      // Hermes is only ever chosen above, once it has answered.
+      if (provider.instanceId === HERMES_INSTANCE_ID) continue;
       const selection = pick(provider);
       if (selection !== undefined) return selection;
     }
@@ -375,6 +377,11 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
+    yield* Effect.logInfo("always-on chat followed the engine", {
+      botId: bot.id,
+      from: shell.modelSelection,
+      to: target,
+    });
   });
 
   const followEngineAll = Effect.gen(function* () {
