@@ -1,4 +1,4 @@
-import { useChatBackend } from "../agent-native-chat/chatBackend";
+import { useChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
 import { useGT } from "gt-react-native";
 import {
   createNavigatorFactory,
@@ -560,11 +560,12 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
       <WorkspaceNativeTabs
         tabsInSidebarColumn={props.nativeColumns && !workspacePage && deviceType === "pad"}
         hidden={
-          (!workspacePage || workspace.state.selectedTab === "apps") &&
-          projection.detail.length > 0 &&
-          !primaryVisible &&
-          !layout.usesSplitView &&
-          (metrics?.verticalBarEdge ?? "none") === "none"
+          (usesPhoneChatShell() && topDetailKey !== undefined) ||
+          ((!workspacePage || workspace.state.selectedTab === "apps") &&
+            projection.detail.length > 0 &&
+            !primaryVisible &&
+            !layout.usesSplitView &&
+            (metrics?.verticalBarEdge ?? "none") === "none")
         }
       >
         {(slotWorkspace, headerOnly) => {

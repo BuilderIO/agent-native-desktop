@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 
 import { newThreadId } from "./session";
 
@@ -12,7 +13,10 @@ let current: ChatBackend = "agent-native";
 let chosenByUser = false;
 const listeners = new Set<() => void>();
 
+export const usesPhoneChatShell = () => Platform.OS === "ios" && !Platform.isPad;
+
 function switchBackend(next: ChatBackend) {
+  if (usesPhoneChatShell()) return;
   if (next === current) return;
   current = next;
   for (const listener of listeners) listener();

@@ -26,6 +26,10 @@ function setHostedThread(next: AgentThreadState | null) {
 
 type Children = { readonly children?: ReactNode };
 
+vi.mock("@react-navigation/native", () => ({ useFocusEffect: () => {} }));
+vi.mock("./openServerChats", () => ({ openServerChats: () => {} }));
+vi.mock("../always-on/AlwaysOnHomeSection", () => ({ AlwaysOnHomeSection: () => null }));
+
 vi.mock("expo-haptics", () => ({
   selectionAsync: vi.fn(async () => {}),
 }));
@@ -125,8 +129,11 @@ vi.mock("../workspace-apps/warmRuntime", () => ({
 vi.mock("../workspace-apps/WorkspaceAppCompanion", () => ({
   WorkspaceAppCompanion: () => null,
 }));
-vi.mock("./AgentNativeThreadsSheet", () => ({
-  AgentNativeThreadsSheet: () => null,
+vi.mock("./AgentNativeDrawerContent", () => ({
+  AgentNativeDrawerContent: () => null,
+}));
+vi.mock("./ChatSidebar", () => ({
+  ChatSidebar: () => null,
 }));
 vi.mock("./NewChatScreen", () => ({
   NewChatScreen: () => <div data-testid="new-chat" />,

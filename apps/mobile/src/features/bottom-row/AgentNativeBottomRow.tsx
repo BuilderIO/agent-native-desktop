@@ -30,10 +30,10 @@ import {
 } from "../../state/use-composer-drafts";
 import {
   AGENT_NATIVE_ENVIRONMENT_ID,
-  setChatBackend,
   startNewAgentNativeChat,
   useActiveAgentNativeThread,
 } from "../agent-native-chat/chatBackend";
+import { openServerChats } from "../agent-native-chat/openServerChats";
 import { useAgentNativeChat } from "../agent-native-chat/useAgentNativeChat";
 import { useEmptyChat } from "../agent-native-chat/useEmptyChat";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
@@ -247,7 +247,7 @@ export function AgentNativeBottomRow() {
 
   const showChats = () => {
     workspace.dispatch({ type: "select", tab: "threads" });
-    openWorkspaceTab("threads");
+    openWorkspaceTab("threads", { columns: false });
   };
 
   const selectApp = (app: CatalogApp) => {
@@ -320,7 +320,7 @@ export function AgentNativeBottomRow() {
         void Haptics.selectionAsync().catch(() => {});
         if (nativeEvent.event === "new-chat") startNewChat();
         else if (nativeEvent.event === "apps") selectTab("apps");
-        else if (nativeEvent.event === "servers") setChatBackend("servers");
+        else if (nativeEvent.event === "servers") openServerChats();
         else if (nativeEvent.event === "settings") selectTab("settings");
       }}
     >
