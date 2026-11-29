@@ -199,6 +199,8 @@ type RawThreadFeedEntry =
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly card: ProactiveCard;
+      readonly welcomeCard?: boolean;
+      readonly hasInlineApp?: boolean;
     }
   | {
       readonly type: "sent-message";

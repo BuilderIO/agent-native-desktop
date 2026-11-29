@@ -51,7 +51,7 @@ const commandFailure = (result: {
   });
 };
 
-const fullscreenSupported =
+export const mcpAppFullscreenSupported =
   typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
 
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
@@ -111,7 +111,7 @@ export function McpAppFrame(props: {
     const stopResize = observeResize(box, ([entry]) => {
       if (entry) setWidth(Math.round(entry.contentRect.width));
       // Full screen reports the viewport, which can change height alone.
-      if (fullscreenSupported && box.matches(":popover-open")) {
+      if (mcpAppFullscreenSupported && box.matches(":popover-open")) {
         hostRef.current?.updateHostContext();
       }
     });
@@ -239,7 +239,7 @@ export function McpAppFrame(props: {
         theme: current.theme.appearance,
         styles: { variables: mcpAppStyleVariables(current.theme.variables) },
         displayMode: current.displayMode,
-        availableDisplayModes: fullscreenSupported ? ["inline", "fullscreen"] : ["inline"],
+        availableDisplayModes: mcpAppFullscreenSupported ? ["inline", "fullscreen"] : ["inline"],
         containerDimensions:
           current.displayMode === "fullscreen"
             ? {
@@ -340,7 +340,7 @@ export function McpAppFrame(props: {
         const otherFullscreen = document.querySelector("[data-mcp-app-fullscreen]");
         if (
           mode === "fullscreen" &&
-          (!fullscreenSupported ||
+          (!mcpAppFullscreenSupported ||
             document.activeElement !== frameRef.current ||
             !navigator.userActivation?.isActive ||
             performance.now() - lastPageInputAt < PAGE_ACTIVATION_MS ||
@@ -449,7 +449,7 @@ export function McpAppFrame(props: {
   return (
     // Preserve inline row height during fullscreen to prevent timeline jumps.
     <div style={{ height: fullscreen ? height + 40 : undefined }}>
-      {fullscreenSupported && !fullscreen ? (
+      {mcpAppFullscreenSupported && !fullscreen ? (
         <div className="flex h-10 items-center justify-between rounded-t-lg border border-border px-3 text-sm">
           <span className="truncate font-medium">{app.server}</span>
           <Button
@@ -474,15 +474,17 @@ export function McpAppFrame(props: {
         <div
           ref={attachBox}
           // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
-          {...(fullscreenSupported
+          {...(mcpAppFullscreenSupported
             ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
             : {})}
           data-mcp-app-fullscreen={fullscreen ? "" : undefined}
           className={cn(
             "relative size-full overflow-hidden",
-            !fullscreen && fullscreenSupported && "rounded-b-lg ring-1 ring-inset ring-border",
             !fullscreen &&
-              !fullscreenSupported &&
+              mcpAppFullscreenSupported &&
+              "rounded-b-lg ring-1 ring-inset ring-border",
+            !fullscreen &&
+              !mcpAppFullscreenSupported &&
               app.prefersBorder === true &&
               "rounded-lg ring-1 ring-inset ring-border",
             fullscreen

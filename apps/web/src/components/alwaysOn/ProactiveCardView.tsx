@@ -30,6 +30,7 @@ export function ProactiveCardView({
   appName,
   onOpenApp,
   onAction,
+  connectionAction,
   className,
   metadata,
 }: {
@@ -38,6 +39,7 @@ export function ProactiveCardView({
   readonly appName: string | null;
   readonly onOpenApp?: (() => void) | undefined;
   readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
+  readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
   readonly className?: string;
   readonly metadata?: ReactNode;
 }) {
@@ -70,12 +72,27 @@ export function ProactiveCardView({
       ) : null}
       {card.details !== undefined && card.details.length > 0 ? (
         <dl className="mt-3 grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-sm leading-5">
-          {card.details.map((detail) => (
-            <div key={`${detail.label}:${detail.value}`} className="contents">
-              <dt className="font-medium wrap-anywhere">{detail.label}</dt>
-              <dd className="text-muted-foreground wrap-anywhere">{detail.value}</dd>
-            </div>
-          ))}
+          {card.details.map((detail) => {
+            const connect = connectionAction?.(detail.label);
+            return (
+              <div key={`${detail.label}:${detail.value}`} className="contents">
+                <dt className="font-medium wrap-anywhere">{detail.label}</dt>
+                <dd className="flex min-w-0 items-center justify-between gap-2 text-muted-foreground">
+                  <span className="wrap-anywhere">{detail.value}</span>
+                  {connect === undefined ? null : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={connect}
+                      aria-label={gt("Connect {app}", { app: detail.label })}
+                    >
+                      {gt("Connect")}
+                    </Button>
+                  )}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       ) : null}
       {showOpen || actions.length > 0 ? (

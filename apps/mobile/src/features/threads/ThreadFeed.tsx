@@ -2128,6 +2128,8 @@ function renderFeedEntry(
       <View className="mb-2 px-1">
         <TimelineProactiveCard
           card={entry.card}
+          welcomeCard={entry.welcomeCard}
+          hasInlineApp={entry.hasInlineApp}
           threadRef={scopeThreadRef(props.environmentId, props.threadId)}
           appCardsEnabled={props.proactiveAppCardsEnabled === true}
           onSendPrompt={props.onSendProactiveCardPrompt}
