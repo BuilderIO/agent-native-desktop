@@ -72,6 +72,37 @@ it("shows a captured MCP app for a failed deferred write", () => {
   ]);
 });
 
+it("keeps a shared card visible with tool work hidden", () => {
+  const card = {
+    kind: "note",
+    title: "What I can do",
+    summary: "Review your calendar.",
+    urgency: "normal",
+  };
+  const item: OrchestrationV2TurnItem = {
+    ...base("shared-card", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "t3_share_with_user",
+    input: card,
+    output: { status: "delivered" },
+  };
+  const feed = buildThreadFeed([projected(item, 0)]);
+  const visible = deriveThreadFeedPresentation(
+    feed,
+    null,
+    new Set(),
+    new Set(),
+    null,
+    false,
+    undefined,
+    {
+      toolCallVisibility: "zen",
+      revealedMessageId: null,
+    },
+  );
+  expect(visible).toMatchObject([{ type: "proactive-card", card }]);
+});
+
 it("keeps an MCP app call's tool activity beside its app card", () => {
   const mcpApp = {
     attachmentId: "repro-app-html",

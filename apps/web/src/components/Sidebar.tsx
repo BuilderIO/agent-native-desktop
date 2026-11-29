@@ -258,6 +258,7 @@ import {
 } from "./ui/combobox";
 import { AlwaysOnSidebarSection } from "./alwaysOn/AlwaysOnSidebarSection";
 import { useAlwaysOn } from "../state/alwaysOn";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
@@ -1078,13 +1079,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const botThreadIds = new Set(
     alwaysOnState?.bots.flatMap((bot) => (bot.threadId === null ? [] : [bot.threadId])) ?? [],
   );
-  const threads =
-    botThreadIds.size === 0
-      ? allThreads
-      : allThreads.filter(
-          (thread) =>
-            thread.environmentId !== alwaysOnEnvironmentId || !botThreadIds.has(thread.id),
-        );
+  const threads = allThreads.filter(
+    (thread) =>
+      thread.id !== ALWAYS_ON_DEFAULT_THREAD_ID &&
+      (thread.environmentId !== alwaysOnEnvironmentId || !botThreadIds.has(thread.id)),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0

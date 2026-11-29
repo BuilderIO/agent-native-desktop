@@ -59,6 +59,7 @@ import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -790,6 +791,8 @@ function ScheduledTaskRow({
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
   const isWebhook = task.schedule.type === "webhook";
+  const isAgentWake = task.createdBy === "system" && task.prompt.startsWith(ALWAYS_ON_WAKE_MARKER);
+  const sourceThreadId = task.createdBy === "agent" ? (task.originThreadId ?? null) : null;
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     label: "scheduled task enabled",
   });
@@ -829,7 +832,7 @@ function ScheduledTaskRow({
   return (
     <SettingsRow
       title={task.title}
-      description={<span className="line-clamp-2">{task.prompt}</span>}
+      description={isAgentWake ? undefined : <span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
           <span>
@@ -861,7 +864,19 @@ function ScheduledTaskRow({
               {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
             </Badge>
           ) : null}
-          {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
+          {task.createdBy === "agent" ? (
+            <Badge variant="secondary">{gt("Created by agent")}</Badge>
+          ) : null}
+          {sourceThreadId === null ? null : (
+            <ScheduledTaskThreadLink
+              environmentId={environmentId}
+              threadId={sourceThreadId}
+              source
+            />
+          )}
+          {task.threadId !== null &&
+          task.threadId !== sourceThreadId &&
+          scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
           {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
@@ -927,9 +942,11 @@ function ScheduledTaskRow({
 function ScheduledTaskThreadLink({
   environmentId,
   threadId,
+  source,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly source?: boolean;
 }) {
   const gt = useGT();
   const ref = scopeThreadRef(environmentId, threadId);
@@ -940,7 +957,7 @@ function ScheduledTaskThreadLink({
       params={buildThreadRouteParams(ref)}
       className="max-w-64 truncate underline underline-offset-2 hover:text-foreground"
     >
-      {title || gt("Open thread")}
+      {source ? gt("Open source chat") : title || gt("Open thread")}
     </Link>
   );
 }

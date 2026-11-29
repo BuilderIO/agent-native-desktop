@@ -15,7 +15,7 @@ export const ALWAYS_ON_BOT_SYMBOLS: Readonly<Record<AlwaysOnBotIcon, AppSymbolNa
 
 export const PROACTIVE_CARD_SYMBOLS: Readonly<Record<ProactiveCardKind, AppSymbolName>> = {
   note: "doc.text",
-  calendar_glance: "calendar.badge.clock",
-  mail_digest: "envelope.badge",
+  calendar_glance: "calendar",
+  mail_digest: "envelope",
   app_view: "square.grid.2x2",
 };

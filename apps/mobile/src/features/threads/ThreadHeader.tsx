@@ -1,8 +1,11 @@
 import { closeCompanion, companionKey, useCompanion } from "../workspace-apps/companionStore";
 import { useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
+import { EnvironmentId } from "@t3tools/contracts";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import { AlwaysOnControlsSheet } from "../always-on/AlwaysOnControlsSheet";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -21,12 +24,14 @@ export function ThreadHeader(props: {
   readonly gitControls: ThreadGitControlsProps;
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
+  readonly isAlwaysOnAgent?: boolean;
   readonly hasThreadCwd: boolean;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const [agentOptionsOpen, setAgentOptionsOpen] = useState(false);
   const goBack = useWorkspaceBackNavigation();
   const { toggleAuxiliaryPane, startNewTask } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
@@ -58,29 +63,47 @@ export function ThreadHeader(props: {
           onPress: () => closeCompanion(appKey),
         },
       ]
-    : actions;
+    : props.isAlwaysOnAgent
+      ? [
+          {
+            accessibilityLabel: gt("{name} options", { name: props.title }),
+            icon: "gearshape",
+            separateBackground: false,
+            onPress: () => setAgentOptionsOpen(true),
+          },
+        ]
+      : actions;
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   if (appCompanion?.mode === "app") return null;
 
   return (
-    <AppBar
-      title={appCompanion?.name ?? props.title}
-      subtitle={props.subtitle}
-      onBackToList={goBack}
-      onCompose={props.draft ? undefined : startNewTask}
-      backInSplitView={
-        props.onReturnToThread
-          ? {
-              accessibilityLabel: gt("Return to chat"),
-              icon: "chevron.left",
-              onPress: props.onReturnToThread,
-            }
-          : undefined
-      }
-      actions={barActions}
-      menus={appCompanion ? [] : menus}
-      hideBottomBorder
-    />
+    <>
+      <AppBar
+        title={appCompanion?.name ?? props.title}
+        subtitle={props.subtitle}
+        onBackToList={goBack}
+        onCompose={props.draft ? undefined : startNewTask}
+        backInSplitView={
+          props.onReturnToThread
+            ? {
+                accessibilityLabel: gt("Return to chat"),
+                icon: "chevron.left",
+                onPress: props.onReturnToThread,
+              }
+            : undefined
+        }
+        actions={barActions}
+        menus={appCompanion || props.isAlwaysOnAgent ? [] : menus}
+        hideBottomBorder
+      />
+      {props.isAlwaysOnAgent && agentOptionsOpen ? (
+        <AlwaysOnControlsSheet
+          key={props.gitControls.environmentId}
+          environmentId={EnvironmentId.make(props.gitControls.environmentId)}
+          onClose={() => setAgentOptionsOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }

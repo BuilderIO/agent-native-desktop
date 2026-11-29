@@ -791,7 +791,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadMcpApp: createNativeStackScreen({
       screen: McpAppFullscreenScreen,
       linking: `${THREAD_LINKING_PREFIX}/apps/:itemId`,
-      options: { ...modalRoute({ header: "solid" }), gestureEnabled: false },
+      options: { ...immersiveRoute({ fullWidth: true }), ...modalRoute({ header: "solid" }) },
     }),
     ThreadAttachment: createNativeStackScreen({
       screen: AttachmentFileScreen,
@@ -809,7 +809,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     AlwaysOnFeed: createNativeStackScreen({
       screen: AlwaysOnFeedScreen,
       linking: "always-on",
-      options: pageRoute(),
+      options: { ...immersiveRoute({ fullWidth: true }), ...modalRoute({ header: "solid" }) },
     }),
     WorkflowRun: createNativeStackScreen({
       screen: WorkflowRunRouteScreen,

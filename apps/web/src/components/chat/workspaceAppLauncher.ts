@@ -1,4 +1,5 @@
 import type { ShellAppEntry } from "@agent-native/shell";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { createContext, useContext } from "react";
 
 /**
@@ -8,7 +9,7 @@ import { createContext, useContext } from "react";
  */
 export interface WorkspaceAppLauncher {
   /** `path` names a page inside the app; omitted, the app opens where it was. */
-  readonly openApp: (entry: ShellAppEntry, path?: string) => void;
+  readonly openApp: (entry: ShellAppEntry, path?: string, targetThread?: ScopedThreadRef) => void;
 }
 
 const WorkspaceAppLauncherContext = createContext<WorkspaceAppLauncher | null>(null);

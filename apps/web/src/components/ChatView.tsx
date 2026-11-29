@@ -14,6 +14,10 @@ import { draftSupportedRuntimeModes } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { assistantTextLength, markTurnAssistantText } from "../lib/appRouteTrace";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  ALWAYS_ON_DEFAULT_THREAD_ID,
+  alwaysOnBotDisplayName,
+} from "@t3tools/shared/alwaysOnPolicy";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
@@ -3735,7 +3739,10 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
+              activeThreadTitle={alwaysOnBotDisplayName({
+                isDefault: activeThread.id === ALWAYS_ON_DEFAULT_THREAD_ID,
+                name: activeThread.title,
+              })}
               activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
               activeProject={activeProject ?? null}
               parentThreadLink={headerParentThreadLink}

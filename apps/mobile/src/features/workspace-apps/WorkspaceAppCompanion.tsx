@@ -55,6 +55,7 @@ export function WorkspaceAppCompanion(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly top: number;
+  readonly hidePicker?: boolean;
   /** Height the composer takes at the bottom; the app stops above it. */
   readonly bottomReserve: number;
   /** The agent's newest reply, shown as a bubble over the app. */
@@ -80,7 +81,9 @@ export function WorkspaceAppCompanion(props: {
   );
 
   if (!focused) return null;
-  if (!companion) return <AppPicker companionKey={key} top={top + HEADER_CLEARANCE} />;
+  if (!companion) {
+    return props.hidePicker ? null : <AppPicker companionKey={key} top={top + HEADER_CLEARANCE} />;
+  }
   return (
     <CompanionPanel
       companionKey={key}

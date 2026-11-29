@@ -1,7 +1,10 @@
-import { resolveWorkspaceAppPath, type ProactiveCard } from "@t3tools/contracts";
+import {
+  resolveWorkspaceAppPath,
+  type ProactiveCard,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
-import * as WebBrowser from "expo-web-browser";
-
+import { companionKey, showCompanion } from "../workspace-apps/companionStore";
 import { findCatalogAppById } from "../workspace-apps/mobileApps";
 
 /** The address a card's app opens at, or null when the app is not in this build's catalog or the path is unsafe. */
@@ -16,8 +19,9 @@ export function resolveCardAppUrl(card: ProactiveCard): string | null {
   }
 }
 
-export async function openCardApp(card: ProactiveCard): Promise<void> {
+export function openCardApp(card: ProactiveCard, threadRef: ScopedThreadRef): void {
   const url = resolveCardAppUrl(card);
-  if (url === null) return;
-  await WebBrowser.openBrowserAsync(url);
+  const app = card.app === undefined ? undefined : findCatalogAppById(card.app.appId);
+  if (url === null || app === undefined) return;
+  showCompanion(companionKey(threadRef.environmentId, threadRef.threadId), { ...app, url });
 }

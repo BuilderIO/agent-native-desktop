@@ -1695,6 +1695,11 @@ function EnvironmentTasks({
               <Text textRole="body" className="text-foreground" numberOfLines={1}>
                 {task.title}
               </Text>
+              {task.createdBy === "agent" ? (
+                <Text className="text-xs font-t3-medium text-foreground-secondary">
+                  {gt("Created by agent")}
+                </Text>
+              ) : null}
               <Text className="text-sm text-foreground-muted" numberOfLines={2}>
                 {!task.enabled
                   ? gt("{schedule} · Paused", {
@@ -1723,7 +1728,12 @@ function EnvironmentTasks({
             <Menu
               actions={[
                 { id: "edit", title: gt("Edit") },
-                ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
+                ...(task.createdBy === "agent" && task.originThreadId != null
+                  ? [{ id: "source", title: gt("Open source chat") }]
+                  : []),
+                ...(task.threadId !== null &&
+                task.threadId !== task.originThreadId &&
+                scheduledTaskThreadMode(task) !== "new_thread"
                   ? [{ id: "thread", title: gt("Open thread") }]
                   : []),
                 {
@@ -1744,6 +1754,14 @@ function EnvironmentTasks({
                 const action = nativeEvent.event;
                 if (action === "edit") {
                   onEdit(task);
+                } else if (action === "source" && task.originThreadId != null) {
+                  selectDetail({
+                    name: "Thread",
+                    params: {
+                      environmentId: String(environmentId),
+                      threadId: String(task.originThreadId),
+                    },
+                  });
                 } else if (action === "thread" && task.threadId !== null) {
                   selectDetail({
                     name: "Thread",

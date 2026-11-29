@@ -1,6 +1,14 @@
 import type { ProactiveCard, ProactiveCardAction, ProactiveCardKind } from "@t3tools/contracts";
-import { IconAppWindow, IconCalendar, IconMail, IconNote, type Icon } from "@tabler/icons-react";
+import {
+  IconAppWindow,
+  IconArrowUpRight,
+  IconCalendar,
+  IconMail,
+  IconNote,
+  type Icon,
+} from "@tabler/icons-react";
 import { useGT } from "gt-react";
+import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
@@ -23,6 +31,7 @@ export function ProactiveCardView({
   onOpenApp,
   onAction,
   className,
+  metadata,
 }: {
   readonly card: ProactiveCard;
   /** The app's name when it is in this build's catalog; null hides the open button. */
@@ -30,6 +39,7 @@ export function ProactiveCardView({
   readonly onOpenApp?: (() => void) | undefined;
   readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
   readonly className?: string;
+  readonly metadata?: ReactNode;
 }) {
   const gt = useGT();
   const Glyph = KIND_ICONS[card.kind];
@@ -40,46 +50,56 @@ export function ProactiveCardView({
       aria-label={card.title}
       data-testid="proactive-card"
       className={cn(
-        "min-w-0 rounded-xl border border-border bg-card p-3.5 text-card-foreground shadow-xs/5",
+        "min-w-0 max-w-xl rounded-xl border border-border bg-card p-3.5 text-card-foreground",
         className,
       )}
     >
-      <div className="flex items-start gap-2.5">
-        <Glyph aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="min-w-0 text-sm leading-5 font-medium text-pretty">{card.title}</h3>
-            {card.urgency === "time_sensitive" ? (
-              <Badge variant="warning" size="sm" className="shrink-0">
-                {gt("Time-sensitive")}
-              </Badge>
-            ) : null}
-          </div>
-          {card.summary.length > 0 ? (
-            <p className="text-sm leading-5 text-pretty text-muted-foreground">{card.summary}</p>
-          ) : null}
-          {card.details !== undefined && card.details.length > 0 ? (
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pt-1 text-sm">
-              {card.details.map((detail) => (
-                <div key={`${detail.label}:${detail.value}`} className="contents">
-                  <dt className="text-muted-foreground">{detail.label}</dt>
-                  <dd className="min-w-0 truncate">{detail.value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
-        </div>
+      {metadata}
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="min-w-0 text-sm leading-5 font-semibold text-pretty">{card.title}</h3>
+        {card.urgency === "time_sensitive" ? (
+          <Badge variant="warning" size="sm" className="shrink-0">
+            {gt("Time-sensitive")}
+          </Badge>
+        ) : card.kind !== "note" ? (
+          <Glyph aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        ) : null}
       </div>
+      {card.summary.length > 0 ? (
+        <p className="mt-1 text-sm leading-5 text-pretty text-muted-foreground">{card.summary}</p>
+      ) : null}
+      {card.details !== undefined && card.details.length > 0 ? (
+        <dl className="mt-3 grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-sm leading-5">
+          {card.details.map((detail) => (
+            <div key={`${detail.label}:${detail.value}`} className="contents">
+              <dt className="font-medium wrap-anywhere">{detail.label}</dt>
+              <dd className="text-muted-foreground wrap-anywhere">{detail.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {showOpen || actions.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-1.5 ps-6.5">
+        <div className="mt-3 flex flex-wrap gap-1.5">
           {showOpen ? (
-            <Button size="sm" variant="outline" onClick={onOpenApp}>
+            <Button
+              size="sm-multiline"
+              variant="secondary"
+              onClick={onOpenApp}
+              className="max-w-full"
+            >
               {gt("Open {app}", { app: appName })}
+              <IconArrowUpRight aria-hidden="true" />
             </Button>
           ) : null}
           {actions.map((action) => (
-            <Button key={action.label} size="sm" variant="ghost" onClick={() => onAction?.(action)}>
-              {action.label}
+            <Button
+              key={action.label}
+              size="sm-multiline"
+              variant="outline"
+              onClick={() => onAction?.(action)}
+              className="max-w-full"
+            >
+              <span className="wrap-anywhere">{action.label}</span>
             </Button>
           ))}
         </div>

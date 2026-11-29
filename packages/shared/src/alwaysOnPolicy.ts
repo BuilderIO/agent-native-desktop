@@ -1,6 +1,21 @@
-import type { AlwaysOnFrequency, AlwaysOnSettings, ProactiveUrgency } from "@t3tools/contracts";
+import {
+  ALWAYS_ON_DEFAULT_BOT_ID,
+  type AlwaysOnFrequency,
+  type AlwaysOnSettings,
+  type ProactiveUrgency,
+} from "@t3tools/contracts";
 
 export const ALWAYS_ON_DEDUPE_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+export const ALWAYS_ON_AGENT_DISPLAY_NAME = "Juno";
+export const ALWAYS_ON_DEFAULT_THREAD_ID = `always-on-${ALWAYS_ON_DEFAULT_BOT_ID}`;
+
+export function alwaysOnBotDisplayName(bot: {
+  readonly isDefault: boolean;
+  readonly name: string;
+}) {
+  return bot.isDefault && bot.name === "Agent" ? ALWAYS_ON_AGENT_DISPLAY_NAME : bot.name;
+}
 
 /** First line of every wake prompt, so clients can tell a scheduled prompt from something the person wrote. */
 export const ALWAYS_ON_WAKE_MARKER = "[always-on wake]";

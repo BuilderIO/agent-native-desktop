@@ -1,5 +1,6 @@
 import type { ProactiveCard, ProactiveCardAction } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -15,6 +16,7 @@ export function ProactiveCardView(props: {
   readonly card: ProactiveCard;
   /** The app's name when it is in this build's catalog; null hides the open button. */
   readonly appName: string | null;
+  readonly metadata?: ReactNode;
   readonly onOpenApp?: (() => void) | undefined;
   readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
 }) {
@@ -28,50 +30,45 @@ export function ProactiveCardView(props: {
       accessibilityLabel={card.title}
       className="gap-3 rounded-2xl border border-border bg-card p-4"
     >
-      <View className="flex-row items-start gap-3">
-        <View className="pt-0.5">
+      {props.metadata}
+      <View className="flex-row items-start justify-between gap-2">
+        <Text className="min-w-0 flex-1 font-t3-semibold text-base text-foreground">
+          {card.title}
+        </Text>
+        {card.urgency === "time_sensitive" ? (
+          <View className="rounded-md bg-warning px-2 py-0.5">
+            <Text className="font-t3-medium text-2xs text-warning-foreground">
+              {gt("Time-sensitive")}
+            </Text>
+          </View>
+        ) : card.kind !== "note" ? (
           <SymbolView
             name={PROACTIVE_CARD_SYMBOLS[card.kind]}
             size={16}
             tintColorClassName="accent-icon-muted"
             type="monochrome"
           />
-        </View>
-        <View className="min-w-0 flex-1 gap-1">
-          <View className="flex-row items-start justify-between gap-2">
-            <Text className="min-w-0 flex-1 font-t3-medium text-base text-foreground">
-              {card.title}
-            </Text>
-            {card.urgency === "time_sensitive" ? (
-              <View className="rounded-md bg-warning px-2 py-0.5">
-                <Text className="font-t3-medium text-2xs text-warning-foreground">
-                  {gt("Time-sensitive")}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          {card.summary.length > 0 ? (
-            <Text className="text-sm text-foreground-secondary">{card.summary}</Text>
-          ) : null}
-          {card.details !== undefined && card.details.length > 0 ? (
-            <View className="gap-1 pt-1">
-              {card.details.map((detail) => (
-                <View key={`${detail.label}:${detail.value}`} className="flex-row gap-3">
-                  <Text className="text-sm text-foreground-muted">{detail.label}</Text>
-                  <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
-                    {detail.value}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
-        </View>
+        ) : null}
       </View>
+      {card.summary.length > 0 ? (
+        <Text className="text-sm text-foreground-secondary">{card.summary}</Text>
+      ) : null}
+      {card.details !== undefined && card.details.length > 0 ? (
+        <View className="gap-2.5 border-t border-border-subtle pt-3">
+          {card.details.map((detail) => (
+            <View key={`${detail.label}:${detail.value}`} className="gap-0.5">
+              <Text className="font-t3-medium text-sm text-foreground">{detail.label}</Text>
+              <Text className="text-sm text-foreground-secondary">{detail.value}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {showOpen || actions.length > 0 ? (
-        <View className="flex-row flex-wrap gap-2 pl-7">
+        <View className="flex-row flex-wrap gap-2">
           {showOpen ? (
             <Button
               tone="secondary"
+              size="compact"
               label={gt("Open {app}", { app: props.appName })}
               onPress={props.onOpenApp}
             />
@@ -79,7 +76,8 @@ export function ProactiveCardView(props: {
           {actions.map((action) => (
             <Button
               key={action.label}
-              tone="text"
+              tone="secondary"
+              size="compact"
               label={action.label}
               onPress={() => props.onAction?.(action)}
             />

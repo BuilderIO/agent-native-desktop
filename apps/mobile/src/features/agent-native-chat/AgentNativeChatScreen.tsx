@@ -5,7 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useCallback, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
@@ -34,6 +34,8 @@ import {
 import { FloatingIconButton, WorkspaceRail } from "../bottom-row/ShellControls";
 import { connectionTone } from "../connection/connectionTone";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { openSettings } from "../settings/settings-navigation";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { draftThreadShell } from "../threads/draft-thread-shell";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
@@ -43,7 +45,7 @@ import { companionKey, showCompanion, useCompanion } from "../workspace-apps/com
 import type { CatalogApp } from "../workspace-apps/mobileApps";
 import { appViewPool } from "../workspace-apps/warmRuntime";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
-import { AlwaysOnHomeSection } from "../always-on/AlwaysOnHomeSection";
+import { AlwaysOnDrawerEntry } from "../always-on/AlwaysOnDrawerEntry";
 import { AgentNativeDrawerContent } from "./AgentNativeDrawerContent";
 import { ChatSidebar } from "./ChatSidebar";
 import { openServerChats } from "./openServerChats";
@@ -200,6 +202,8 @@ function ChatTopBar(props: {
 /** The native chat on Agent Native's hosted backend: the same thread screen, no server needed. */
 export function AgentNativeChatScreen() {
   const gt = useGT();
+  const navigation = useNavigation();
+  const selectDetail = useSelectWorkspaceDetail();
   const chat = useAgentNativeChat();
   const selectTab = useSelectWorkspaceTab();
   const threadId = useActiveAgentNativeThread();
@@ -255,7 +259,25 @@ export function AgentNativeChatScreen() {
   const sidebar = (
     <ChatSidebar open={threadsOpen} onOpenChange={changeThreadsOpen}>
       <AgentNativeDrawerContent
-        pinnedEntry={<AlwaysOnHomeSection />}
+        pinnedEntry={
+          <AlwaysOnDrawerEntry
+            onDismissDrawer={() => setThreadsOpen(false)}
+            onOpenThread={(thread) => {
+              setThreadsOpen(false);
+              selectDetail({
+                name: "Thread",
+                params: {
+                  environmentId: String(thread.environmentId),
+                  threadId: String(thread.threadId),
+                },
+              });
+            }}
+            onConnect={() => {
+              setThreadsOpen(false);
+              openSettings(navigation, "SettingsEnvironments");
+            }}
+          />
+        }
         signedIn={chat.auth === "signed-in"}
         activeThreadId={chat.threadId}
         activeRunning={chat.running}

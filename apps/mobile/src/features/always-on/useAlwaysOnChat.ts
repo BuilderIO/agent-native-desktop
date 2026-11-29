@@ -1,4 +1,10 @@
-import { ThreadId, type AlwaysOnBot, type EnvironmentId } from "@t3tools/contracts";
+import {
+  ThreadId,
+  type AlwaysOnBot,
+  type EnvironmentId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react-native";
 import { Alert } from "react-native";
 
@@ -6,12 +12,19 @@ import { useAlwaysOnCommands } from "../../state/alwaysOn";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
 /** Opens a bot's long-running chat, starting it first when nothing has opened it yet. */
-export function useOpenAlwaysOnChat(environmentId: EnvironmentId | null) {
+export function useOpenAlwaysOnChat(
+  environmentId: EnvironmentId | null,
+  onOpenThread?: (threadRef: ScopedThreadRef) => void,
+) {
   const gt = useGT();
   const commands = useAlwaysOnCommands();
   const selectDetail = useSelectWorkspaceDetail();
   const openThread = (threadId: ThreadId) => {
     if (environmentId === null) return;
+    if (onOpenThread !== undefined) {
+      onOpenThread(scopeThreadRef(environmentId, threadId));
+      return;
+    }
     selectDetail({
       name: "Thread",
       params: { environmentId: String(environmentId), threadId: String(threadId) },
