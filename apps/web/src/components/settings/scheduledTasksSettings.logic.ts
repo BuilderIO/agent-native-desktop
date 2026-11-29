@@ -1,5 +1,6 @@
 import { isListedThreadLineage, isWebhookDedupeTemplate } from "@t3tools/contracts";
 import {
+  BROWSER_ORIGIN_APP,
   EnvironmentId,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   type ProjectId,
@@ -100,6 +101,16 @@ export function matchesScheduledTaskScope(
   return true;
 }
 
+/** The most of a prompt that rides in a link; the editor lets the user finish it. */
+const ROUTINE_LINK_PROMPT_CHARS = 1_500;
+
+/** A browser chat's task, carried to the editor to be saved as a routine. */
+export interface BrowserRoutineSeed {
+  readonly projectId: string;
+  readonly title: string;
+  readonly prompt: string;
+}
+
 export function validateScheduledTasksSearch(raw: Record<string, unknown>) {
   return {
     ...(typeof raw.environmentId === "string" && raw.environmentId.trim()
@@ -107,6 +118,19 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>) {
       : {}),
     ...(typeof raw.taskId === "string" && raw.taskId.trim()
       ? { taskId: ScheduledTaskId.make(raw.taskId) }
+      : {}),
+    ...(raw.routine === "browser" &&
+    typeof raw.routineProjectId === "string" &&
+    raw.routineProjectId.trim()
+      ? {
+          routine: "browser" as const,
+          routineProjectId: raw.routineProjectId,
+          routineTitle: typeof raw.routineTitle === "string" ? raw.routineTitle.slice(0, 120) : "",
+          routinePrompt:
+            typeof raw.routinePrompt === "string"
+              ? raw.routinePrompt.slice(0, ROUTINE_LINK_PROMPT_CHARS)
+              : "",
+        }
       : {}),
   };
 }
@@ -131,6 +155,8 @@ export interface DraftState {
   readonly threadId: string;
   /** The thread the form opened with, so a save can tell a cleared destination from an unbound one. */
   readonly savedThreadId: string;
+  /** Each run drives the browser, and asks before a step that submits, sends, buys or signs in. */
+  readonly browser: boolean;
   readonly threadMode: ScheduledTaskThreadMode;
   readonly workspaceMode: WorkspaceMode;
   readonly baseRef: string;
@@ -331,6 +357,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     projectId: task.projectId,
     threadId: task.threadId ?? "",
     savedThreadId: task.threadId ?? "",
+    browser: task.originApp === BROWSER_ORIGIN_APP,
     threadMode: scheduledTaskThreadMode(task),
     workspaceMode: task.workspaceStrategy.type,
     baseRef: task.workspaceStrategy.type === "worktree" ? task.workspaceStrategy.baseRef : "",

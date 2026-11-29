@@ -15,7 +15,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   createPendingAttachmentId,
@@ -28,6 +31,8 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as BrowserApprovals from "../../../preview/BrowserApprovals.ts";
+import * as BrowserCredentials from "../../../preview/BrowserCredentials.ts";
+import * as BrowserMemory from "../../../preview/BrowserMemory.ts";
 import { claimPreviewRecording, layerStandard } from "./handlers.ts";
 import { PreviewStandardToolkit } from "./tools.ts";
 
@@ -112,6 +117,17 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
     ),
   ),
 );
+
+const stashed: string[] = [];
+const credentialsLayer = Layer.succeed(BrowserCredentials.BrowserCredentials, {
+  find: () =>
+    Effect.succeed({
+      candidates: [{ provider: "1password", ref: "item-1", label: "Work account" }],
+      problems: [],
+    }),
+  stash: (site) => Effect.sync(() => (stashed.push(site), "handle-1")),
+  take: () => Effect.die("a login is only taken by the browser after a stash"),
+} as const);
 
 const browserScope = (originApp: string | undefined): McpInvocationContext.McpInvocationScope => ({
   environmentId: EnvironmentId.make("environment-1"),
@@ -423,6 +439,151 @@ describe("browser chat site access and approvals", () => {
       });
       expect(outcome._tag).toBe("Failure");
       expect(requests.filter(({ operation }) => operation === "click")).toHaveLength(1);
+    }),
+  );
+});
+
+describe("browser chat saved logins", () => {
+  // A routine has nobody at the card, so this is the case that must stay closed.
+  it.effect("fills no saved login while nobody has answered the card", () =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+      const approvals = yield* BrowserApprovals.BrowserApprovals;
+      const connected = yield* Deferred.make<void>();
+      const operations: string[] = [];
+      const events = yield* broker.connect({
+        clientId: "client-1",
+        environmentId: scope.environmentId,
+      });
+      yield* Stream.runForEach(events, (event) => {
+        if (event.type === "connected") return Deferred.succeed(connected, undefined);
+        operations.push(event.request.operation);
+        return broker.respond({
+          clientId: "client-1",
+          connectionId: event.connectionId,
+          requestId: event.request.requestId,
+          ok: true,
+          result: {
+            available: true,
+            visible: false,
+            tabId: PreviewTabId.make("tab-1"),
+            url: "https://example.com/login",
+            title: "Sign in",
+            loading: false,
+          },
+        });
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(connected);
+      const toolkit = yield* PreviewStandardToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+      );
+      const call = yield* toolkit
+        .handle("preview_sign_in", {})
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.result, Effect.forkScoped);
+      const asked = yield* BrowserApprovals.stateStream(approvals).pipe(
+        Stream.filter((state) => state.pending.length > 0),
+        Stream.runHead,
+      );
+      const [card] = Option.isSome(asked) ? asked.value.pending : [];
+      expect(card).toMatchObject({ kind: "credential", site: "example.com" });
+      yield* TestClock.adjust("41 seconds");
+      const outcome = yield* Fiber.join(call);
+      expect(outcome._tag).toBe("Failure");
+      expect(operations).not.toContain("signIn");
+      expect(stashed).toEqual([]);
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, browserScope("browser")),
+      Effect.provide(
+        BrowserApprovals.layer.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              PreviewAutomationBroker.layer,
+              liveThreadsLayer,
+              credentialsLayer,
+              ServerSettings.layerTest({
+                aiBrowserAgentControl: true,
+                browserSitePolicies: { "example.com": "allow" },
+              }),
+            ),
+          ),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+  );
+});
+
+describe("browser chat recall", () => {
+  const recall = (originApp: string | undefined, enabled: boolean) =>
+    Effect.gen(function* () {
+      const toolkit = yield* PreviewStandardToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+      );
+      return yield* toolkit
+        .handle("browser_recall", { query: "pasta" })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.result);
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, browserScope(originApp)),
+      Effect.provide(
+        BrowserApprovals.layer.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              PreviewAutomationBroker.layer,
+              liveThreadsLayer,
+              ServerSettings.layerTest(),
+              Layer.succeed(BrowserMemory.BrowserMemory, {
+                record: () => Effect.die("the agent never records a visit"),
+                remove: () => Effect.die("the agent never forgets a visit"),
+                clear: Effect.die("the agent never clears memory"),
+                list: () =>
+                  Effect.succeed({
+                    enabled,
+                    total: 1,
+                    entries: [
+                      {
+                        id: "bm_1",
+                        url: "https://example.com/pasta",
+                        site: "example.com",
+                        title: "Best pasta",
+                        firstVisitedAt: "2026-11-01T00:00:00.000Z",
+                        lastVisitedAt: "2026-11-02T00:00:00.000Z",
+                        visitCount: 3,
+                      },
+                    ] as never,
+                  }),
+              }),
+            ),
+          ),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+
+  it.effect("tells the agent what the user kept when memory is on", () =>
+    Effect.gen(function* () {
+      const outcome = yield* recall("browser", true);
+      expect(outcome._tag).toBe("Success");
+      if (outcome._tag !== "Success") return;
+      expect(JSON.stringify(outcome.success)).toContain("https://example.com/pasta");
+    }),
+  );
+
+  it.effect("says memory is off rather than that nothing was found", () =>
+    Effect.gen(function* () {
+      const outcome = yield* recall("browser", false);
+      expect(outcome._tag).toBe("Failure");
+      if (outcome._tag !== "Failure") return;
+      expect(outcome.failure).toMatchObject({ code: "capability_denied" });
+    }),
+  );
+
+  it.effect("is the browser chat's alone", () =>
+    Effect.gen(function* () {
+      for (const originApp of [undefined, "mail"]) {
+        const outcome = yield* recall(originApp, true);
+        expect(outcome._tag).toBe("Failure");
+      }
     }),
   );
 });

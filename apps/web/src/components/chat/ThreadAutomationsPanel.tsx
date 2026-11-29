@@ -23,6 +23,9 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { ScheduledRelativeLabel } from "../settings/ScheduledTasksSettings";
 import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
+import { isBrowserOrigin } from "../../browser/browserOrigin";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useThreadShell, useThreadVisibleTurnItems } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -99,8 +102,28 @@ export function ThreadAutomationsPanel(props: {
   const boundTasks = (tasksQuery.data?.tasks ?? []).filter(
     (task) => task.threadId === props.threadId,
   );
+  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const shell = useThreadShell(threadRef);
+  const inBrowser = isBrowserOrigin(shell?.originApp);
+  const turnItems = useThreadVisibleTurnItems(inBrowser ? threadRef : null);
 
-  if (tasksQuery.error === null && boundTasks.length === 0) return null;
+  if (tasksQuery.error === null && boundTasks.length === 0 && !inBrowser) return null;
+
+  // The latest thing the user asked for, so the routine starts as that task.
+  const latestAsk = turnItems.findLast(({ item }) => item.type === "user_message");
+  const saveAsRoutine = () => {
+    if (shell === null) return;
+    void navigate({
+      to: "/settings/scheduled-tasks",
+      search: {
+        environmentId: props.environmentId,
+        routine: "browser",
+        routineProjectId: shell.projectId,
+        routineTitle: shell.title,
+        routinePrompt: latestAsk?.item.type === "user_message" ? latestAsk.item.text.trim() : "",
+      },
+    });
+  };
 
   const reportFailure = (title: string, error: unknown) => {
     toastManager.add(
@@ -272,6 +295,19 @@ export function ThreadAutomationsPanel(props: {
           </li>
         ))}
       </ul>
+      {inBrowser ? (
+        <ThreadDetailsControl
+          part="row"
+          size="sm"
+          variant="ghost"
+          tone="muted"
+          disabled={shell === null}
+          onClick={saveAsRoutine}
+        >
+          <CalendarClockIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <T>Save as routine</T>
+        </ThreadDetailsControl>
+      ) : null}
       {/* Kept last: the details card treats a section whose last child is empty as empty. */}
       {tasksQuery.error !== null ? (
         <p className="px-2.5 py-1.5 text-2xs text-destructive">

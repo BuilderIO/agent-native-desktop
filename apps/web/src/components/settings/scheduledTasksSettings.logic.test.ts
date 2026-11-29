@@ -25,6 +25,7 @@ import {
   scheduleLabel,
   taskToDraft,
   unbindDraftFromThread,
+  validateScheduledTasksSearch,
 } from "./scheduledTasksSettings.logic";
 
 const laptopId = EnvironmentId.make("laptop");
@@ -210,6 +211,43 @@ describe("scheduled task destination", () => {
       workspaceMode: "worktree",
       startFromOrigin: true,
     });
+  });
+});
+
+describe("browser routines", () => {
+  it("opens a browser-origin task as a browser routine and a plain task as not one", () => {
+    expect(taskToDraft({ ...legacyTask, originApp: "browser" }).browser).toBe(true);
+    expect(taskToDraft(legacyTask).browser).toBe(false);
+    expect(taskToDraft({ ...legacyTask, originApp: null }).browser).toBe(false);
+  });
+
+  it("carries a browser task into the editor only with a project to run it in", () => {
+    expect(
+      validateScheduledTasksSearch({
+        routine: "browser",
+        routineProjectId: "project:one",
+        routineTitle: "Check prices",
+        routinePrompt: "Look up the price",
+      }),
+    ).toEqual({
+      routine: "browser",
+      routineProjectId: "project:one",
+      routineTitle: "Check prices",
+      routinePrompt: "Look up the price",
+    });
+    expect(validateScheduledTasksSearch({ routine: "browser" })).toEqual({});
+    expect(
+      validateScheduledTasksSearch({ routine: "other", routineProjectId: "project:one" }),
+    ).toEqual({});
+  });
+
+  it("bounds a prompt that rides in a link", () => {
+    const seeded = validateScheduledTasksSearch({
+      routine: "browser",
+      routineProjectId: "project:one",
+      routinePrompt: "x".repeat(5_000),
+    });
+    expect(seeded.routinePrompt?.length).toBeLessThan(5_000);
   });
 });
 

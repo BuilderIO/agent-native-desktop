@@ -34,6 +34,7 @@ import { PreviewScreenshotSaveError } from "../../../preview/PreviewScreenshotSt
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as BrowserApprovals from "../../../preview/BrowserApprovals.ts";
 import * as BrowserCredentials from "../../../preview/BrowserCredentials.ts";
+import * as BrowserMemory from "../../../preview/BrowserMemory.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 
 const dependencies = [
@@ -247,6 +248,29 @@ const PreviewSignInTool = browserTool(
   }).annotate(Tool.Title, "Fill in saved login"),
 );
 
+const BrowserRecallTool = Tool.make("browser_recall", {
+  description:
+    "Browser chat only. Search pages the user visited, kept only if they turned on browsing memory: title, address and time, never content. Open one with preview_navigate. If memory is off, say so; do not work around it.",
+  parameters: Schema.Struct({
+    query: Schema.optional(Schema.String.check(Schema.isMaxLength(200))).annotate({
+      description: "Words from the title or address. Omit for the latest pages.",
+    }),
+  }),
+  success: Schema.Struct({
+    pages: Schema.Array(
+      Schema.Struct({ title: Schema.String, url: Schema.String, lastVisitedAt: Schema.String }),
+    ),
+    ...presentationFields,
+  }),
+  failure: PreviewToolFailure,
+  dependencies: [McpInvocationContext.McpInvocationContext, BrowserMemory.BrowserMemory],
+})
+  .annotate(Tool.Title, "Recall visited pages")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const PreviewWaitForTool = readonlyBrowserTool(
   Tool.make("preview_wait_for", {
     description:
@@ -291,6 +315,7 @@ export const PreviewToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewSignInTool,
+  BrowserRecallTool,
   PreviewWaitForTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
@@ -306,6 +331,7 @@ export const PreviewStandardToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewSignInTool,
+  BrowserRecallTool,
   PreviewWaitForTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,

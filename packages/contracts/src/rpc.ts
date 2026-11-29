@@ -399,6 +399,16 @@ import {
   BrowserApprovalState,
 } from "./browserApproval.ts";
 import {
+  BrowserMemoryChangeResult,
+  BrowserMemoryClearInput,
+  BrowserMemoryDeleteInput,
+  BrowserMemoryError,
+  BrowserMemoryListInput,
+  BrowserMemoryListResult,
+  BrowserMemoryRecordInput,
+  BrowserMemoryRecordResult,
+} from "./browserMemory.ts";
+import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
   OtlpEndpointCheckInput,
@@ -649,6 +659,10 @@ export const WS_METHODS = {
   computerUseStop: "computerUse.stop",
   computerUseRespond: "computerUse.respond",
   browserApprovalRespond: "browserApproval.respond",
+  browserMemoryRecord: "browserMemory.record",
+  browserMemoryList: "browserMemory.list",
+  browserMemoryDelete: "browserMemory.delete",
+  browserMemoryClear: "browserMemory.clear",
   computerUseStatus: "computerUse.status",
 
   serverProbe: "server.probe",
@@ -2291,6 +2305,30 @@ const WsBrowserApprovalRespondRpc = Rpc.make(WS_METHODS.browserApprovalRespond, 
   error: Schema.Union([BrowserApprovalError, EnvironmentAuthorizationError]),
 });
 
+const WsBrowserMemoryRecordRpc = Rpc.make(WS_METHODS.browserMemoryRecord, {
+  payload: BrowserMemoryRecordInput,
+  success: BrowserMemoryRecordResult,
+  error: Schema.Union([BrowserMemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsBrowserMemoryListRpc = Rpc.make(WS_METHODS.browserMemoryList, {
+  payload: BrowserMemoryListInput,
+  success: BrowserMemoryListResult,
+  error: Schema.Union([BrowserMemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsBrowserMemoryDeleteRpc = Rpc.make(WS_METHODS.browserMemoryDelete, {
+  payload: BrowserMemoryDeleteInput,
+  success: BrowserMemoryChangeResult,
+  error: Schema.Union([BrowserMemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsBrowserMemoryClearRpc = Rpc.make(WS_METHODS.browserMemoryClear, {
+  payload: BrowserMemoryClearInput,
+  success: BrowserMemoryChangeResult,
+  error: Schema.Union([BrowserMemoryError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeBrowserApprovalsRpc = Rpc.make(WS_METHODS.subscribeBrowserApprovals, {
   payload: Schema.Struct({}),
   success: BrowserApprovalState,
@@ -3017,6 +3055,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsComputerUseRespondRpc,
   WsSubscribeComputerUseRpc,
   WsBrowserApprovalRespondRpc,
+  WsBrowserMemoryRecordRpc,
+  WsBrowserMemoryListRpc,
+  WsBrowserMemoryDeleteRpc,
+  WsBrowserMemoryClearRpc,
   WsSubscribeBrowserApprovalsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,

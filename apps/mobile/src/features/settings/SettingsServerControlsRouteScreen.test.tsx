@@ -45,6 +45,7 @@ vi.mock("../../state/preferences", () => ({
   saveMobilePreferences: {},
 }));
 vi.mock("../always-on/AlwaysOnLabsSection", () => ({ AlwaysOnLabsSection: () => null }));
+vi.mock("./components/BrowserMemoryRows", () => ({ BrowserMemoryRows: () => null }));
 vi.mock("./components/AutoSettleDaysField", () => ({ AutoSettleDaysField: () => null }));
 vi.mock("./components/ComputerUsePermissionsRow", () => ({
   ComputerUsePermissionsRow: () => null,

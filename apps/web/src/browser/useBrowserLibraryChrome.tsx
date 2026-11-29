@@ -6,7 +6,9 @@ import {
 import type { ReactNode } from "react";
 
 import { PreviewFaviconIcon } from "~/components/preview/PreviewFaviconIcon";
-import { usePrimarySettings } from "~/hooks/useSettings";
+import { useEnvironmentSettings, usePrimarySettings } from "~/hooks/useSettings";
+import { browserMemoryEnvironment } from "~/state/browserMemory";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { type DesktopPreviewOverlay } from "~/previewStateStore";
 
 import { BrowserBookmarkButton, BrowserBookmarksBar } from "./BrowserLibraryChrome";
@@ -43,10 +45,23 @@ export function useBrowserLibraryChrome(input: Input) {
   const history = useBrowserLibraryStore((state) => state.history);
   const incognito = input.profileId === INCOGNITO_BROWSER_PROFILE_ID;
 
+  const memoryOn = useEnvironmentSettings(
+    input.threadRef.environmentId,
+    (settings) => settings.aiBrowserMemoryEnabled,
+  );
+  const recordMemory = useAtomCommand(browserMemoryEnvironment.record, {
+    label: "browser memory record",
+  });
   useRecordBrowserVisit({
     enabled: enabled && !incognito,
     url: input.loaded ? input.url : null,
     title: input.title,
+    // Only the browser app's own tabs: a dev server's preview is not the user's browsing.
+    remember:
+      memoryOn && isBrowserThread
+        ? (visit) =>
+            void recordMemory({ environmentId: input.threadRef.environmentId, input: visit })
+        : null,
   });
 
   const openTabs = (): ReadonlyArray<OmniboxTab> =>

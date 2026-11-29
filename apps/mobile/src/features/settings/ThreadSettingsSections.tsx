@@ -26,6 +26,7 @@ import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoi
 import { AlwaysOnLabsSection } from "../always-on/AlwaysOnLabsSection";
 import { ComputerUsePermissionsRow } from "./components/ComputerUsePermissionsRow";
 import { SettingsSection } from "./components/SettingsSection";
+import { BrowserMemoryRows } from "./components/BrowserMemoryRows";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
@@ -422,6 +423,11 @@ function BrowserFlagsSection() {
               }
             />
           ))}
+          <BrowserMemoryRows
+            environmentId={environment.environmentId}
+            enabled={environment.serverConfig?.settings.aiBrowserMemoryEnabled === true}
+            writable={writable.has(environment.environmentId)}
+          />
         </SettingsSection>
       ))}
     </View>

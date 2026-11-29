@@ -1279,3 +1279,81 @@ it.effect("remembers the thread whose agent created a task, and keeps it through
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect(
+  "a browser routine launches each run as a browser thread and keeps that through edits",
+  () =>
+    Effect.gen(function* () {
+      const launched = yield* Ref.make<ReadonlyArray<string | null>>([]);
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              launch: (input: { readonly originApp?: string | null }) =>
+                Ref.update(launched, (all) => [...all, input.originApp ?? null]).pipe(
+                  Effect.as({
+                    threadId: ThreadId.make("thread:launched"),
+                    resumed: false,
+                  } as never),
+                ),
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: "/projects",
+              isScratchProject: () => Effect.succeed(false),
+            }),
+            NodeCrypto.layer,
+            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const base = {
+          title: "Check the dashboard",
+          prompt: "Open the dashboard and tell me what changed",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: ProjectId.make("project:test"),
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        } as const;
+        const id = ScheduledTaskId.make("task:browser-routine");
+        const { task } = yield* service.upsert({ ...base, id, originApp: "browser" });
+        assert.strictEqual(task.originApp, "browser");
+        assert.strictEqual(task.threadId, null);
+
+        // A save from a client that predates the field must not turn it into a plain task.
+        const edited = yield* service.upsert({ ...base, id, title: "Check it daily" });
+        assert.strictEqual(edited.task.originApp, "browser");
+
+        yield* service.runNow({ id });
+        assert.deepStrictEqual(yield* Ref.get(launched), ["browser"]);
+
+        const refused = yield* Effect.exit(
+          service.upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:other-app"),
+            originApp: "mail",
+          }),
+        );
+        assert.isTrue(Exit.isFailure(refused));
+        const bound = yield* Effect.exit(
+          service.upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:bound-browser"),
+            originApp: "browser",
+            threadId: ThreadId.make("thread:chat"),
+          }),
+        );
+        assert.isTrue(Exit.isFailure(bound));
+
+        const plain = yield* service.upsert({ ...base, id, originApp: null });
+        assert.strictEqual(plain.task.originApp, null);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
