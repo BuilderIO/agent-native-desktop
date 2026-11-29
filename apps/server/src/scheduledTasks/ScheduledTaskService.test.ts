@@ -1226,3 +1226,56 @@ it.effect("a run interrupted right after it reserves the task does not block the
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect("remembers the thread whose agent created a task, and keeps it through edits", () =>
+  Effect.gen(function* () {
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const base = {
+        title: "Brief",
+        prompt: "Check progress",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId: ProjectId.make("project:test"),
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      } as const;
+      const origin = ThreadId.make("thread:chat");
+      const made = ScheduledTaskId.make("task:from-chat");
+      yield* service.upsert({ ...base, id: made, originThreadId: origin });
+      // A save from the settings screen names no origin and must not erase it.
+      yield* service.upsert({ ...base, id: made, title: "Brief, renamed" });
+      // Another agent editing it later does not become its origin either.
+      yield* service.upsert({
+        ...base,
+        id: made,
+        originThreadId: ThreadId.make("thread:other"),
+      });
+      const fromUi = ScheduledTaskId.make("task:from-ui");
+      yield* service.upsert({ ...base, id: fromUi });
+      const { tasks } = yield* service.list();
+      assert.strictEqual(tasks.find((task) => task.id === made)?.originThreadId, origin);
+      assert.strictEqual(tasks.find((task) => task.id === fromUi)?.originThreadId, null);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

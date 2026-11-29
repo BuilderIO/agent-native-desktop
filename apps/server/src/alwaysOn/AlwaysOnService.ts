@@ -10,6 +10,15 @@ import {
   type AlwaysOnFeedActionInput,
   type AlwaysOnFeedActionResult,
   type AlwaysOnHermesStatus,
+  type AlwaysOnMemoryDocument,
+  type AlwaysOnMemoryEditInput,
+  type AlwaysOnMemoryReadResult,
+  type AlwaysOnSkillDeleteInput,
+  type AlwaysOnSkillDeleteResult,
+  type AlwaysOnSkillDocument,
+  type AlwaysOnSkillEditInput,
+  type AlwaysOnSkillListResult,
+  type AlwaysOnSkillReadInput,
   type AlwaysOnState,
   type AlwaysOnUpsertBotInput,
   type AlwaysOnWake,
@@ -28,17 +37,22 @@ import {
   isSafeAlwaysOnAppPath,
   type AlwaysOnDropReason,
 } from "@t3tools/shared/alwaysOnPolicy";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../config.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -47,11 +61,35 @@ import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { AlwaysOnStore } from "./AlwaysOnStore.ts";
 import { WELCOME_WAKE_ID, defaultAgentBot, wakePrompt } from "./defaults.ts";
-import { HERMES_INSTANCE_ID, makeHermesProbe, registerHermes } from "./hermes.ts";
+import { HERMES_INSTANCE_ID, makeHermesProbe, registerHermes, type HermesProbe } from "./hermes.ts";
+import { checkHermesEngine, type HermesEngine } from "./hermesEngine.ts";
+import { makeHermesHome } from "./hermesHome.ts";
 
 const FEED_LIMIT = 60;
 const RELEASE_POLL_INTERVAL = Duration.seconds(60);
 const MAX_BOTS = 12;
+// A Hermes that cannot answer is checked again soon, because connecting a provider happens outside
+// the app. One that answers is checked rarely: each check is a real prompt.
+const ENGINE_RECHECK_FAILING = Duration.minutes(5);
+const ENGINE_RECHECK_REPLYING = Duration.minutes(60);
+const ENGINE_LOOP_INTERVAL = Duration.minutes(1);
+const HERMES_REGISTERED_MARKER = "always-on-hermes-registered";
+
+interface HermesBlock {
+  readonly reason: "notHermes" | "notReady";
+  readonly detail?: string;
+}
+
+const engineDetail = (engine: HermesEngine) => (engine.state === "replying" ? "" : engine.detail);
+
+interface EngineCheck {
+  readonly key: string;
+  readonly engine: HermesEngine;
+  readonly checkedAtMs: number;
+}
+
+/** A new Hermes binary or version is a new engine to check. */
+const engineKey = (probe: HermesProbe) => `${probe.path ?? ""}|${probe.version ?? ""}`;
 
 export type ShareCardResult =
   | { readonly status: "delivered"; readonly itemId: AlwaysOnFeedItemId }
@@ -77,6 +115,20 @@ export class AlwaysOnService extends Context.Service<
       input: AlwaysOnFeedActionInput,
     ) => Effect.Effect<AlwaysOnFeedActionResult, AlwaysOnError>;
     readonly setupHermes: Effect.Effect<AlwaysOnHermesStatus, AlwaysOnError>;
+    readonly memoryRead: Effect.Effect<AlwaysOnMemoryReadResult, AlwaysOnError>;
+    readonly memoryEdit: (
+      input: AlwaysOnMemoryEditInput,
+    ) => Effect.Effect<AlwaysOnMemoryDocument, AlwaysOnError>;
+    readonly skillList: Effect.Effect<AlwaysOnSkillListResult, AlwaysOnError>;
+    readonly skillRead: (
+      input: AlwaysOnSkillReadInput,
+    ) => Effect.Effect<AlwaysOnSkillDocument, AlwaysOnError>;
+    readonly skillEdit: (
+      input: AlwaysOnSkillEditInput,
+    ) => Effect.Effect<AlwaysOnSkillDocument, AlwaysOnError>;
+    readonly skillDelete: (
+      input: AlwaysOnSkillDeleteInput,
+    ) => Effect.Effect<AlwaysOnSkillDeleteResult, AlwaysOnError>;
     readonly wakeNow: (
       input: AlwaysOnWakeNowInput,
     ) => Effect.Effect<AlwaysOnWakeNowResult, AlwaysOnError>;
@@ -109,6 +161,13 @@ const make = Effect.gen(function* () {
   const relay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const random = yield* SecureRandom.SecureRandom;
   const detectHermes = yield* makeHermesProbe;
+  const hermesHome = yield* makeHermesHome;
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const userHome = yield* HostProcess.HomeDirectory;
+  const engineCache = yield* Ref.make<EngineCheck | null>(null);
+  const engineLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.sliding<void>(1);
   // One writer for a bot's thread and wake tasks, so a double open never launches twice.
   const lifecycle = yield* Semaphore.make(1);
@@ -124,14 +183,105 @@ const make = Effect.gen(function* () {
     const current = yield* getSettings;
     const registered = Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID);
     const probe = yield* detectHermes();
+    const checked = yield* Ref.get(engineCache);
+    const engine = probe.path !== null && checked?.key === engineKey(probe) ? checked.engine : null;
     return {
       installed: probe.path !== null,
       version: probe.version,
       providerInstanceId: registered ? HERMES_INSTANCE_ID : null,
       installing: false,
       installError: null,
+      ...(engine === null ? {} : { engine: engine.state }),
+      ...(engine === null || engine.state === "replying" ? {} : { engineDetail: engine.detail }),
     };
   });
+
+  const nowMs = Effect.map(DateTime.now, DateTime.toEpochMillis);
+
+  /** Asks Hermes for a real reply and keeps the answer. One check at a time. */
+  const checkEngine = (probe: HermesProbe & { readonly path: string }) =>
+    engineLock.withPermits(1)(
+      Effect.gen(function* () {
+        const engine = yield* Effect.promise(() =>
+          checkHermesEngine({ command: probe.path, cwd: userHome }),
+        );
+        yield* Ref.set(engineCache, {
+          key: engineKey(probe),
+          engine,
+          checkedAtMs: yield* nowMs,
+        });
+        yield* notify;
+        return engine;
+      }),
+    );
+
+  const markerPath = path.join(config.stateDir, HERMES_REGISTERED_MARKER);
+
+  /** Registers Hermes as a provider and remembers that, so removing it in Settings sticks. */
+  const registerHermesOnce = Effect.fn("AlwaysOnService.registerHermesOnce")(function* (
+    commandPath: string,
+  ) {
+    yield* registerHermes(settings, commandPath).pipe(
+      Effect.mapError((cause) => failure("Could not register Hermes.", { cause })),
+    );
+    yield* fs
+      .writeFileString(markerPath, commandPath)
+      .pipe(
+        Effect.catch((cause) => Effect.logWarning("could not record Hermes registration", cause)),
+      );
+    yield* providers
+      .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
+      .pipe(Effect.ignoreCause({ log: true }));
+  });
+
+  /** Hermes is only the Agent's engine when it can answer, so it is registered once it does. */
+  const maintainHermes = Effect.gen(function* () {
+    const probe = yield* detectHermes();
+    if (probe.path === null) return;
+    const withPath = { ...probe, path: probe.path };
+    const checked = yield* Ref.get(engineCache);
+    const age = (yield* nowMs) - (checked?.checkedAtMs ?? 0);
+    const due =
+      checked === null ||
+      checked.key !== engineKey(probe) ||
+      age >=
+        Duration.toMillis(
+          checked.engine.state === "replying" ? ENGINE_RECHECK_REPLYING : ENGINE_RECHECK_FAILING,
+        );
+    const engine = due ? yield* checkEngine(withPath) : checked.engine;
+    if (engine.state !== "replying") return;
+    const current = yield* getSettings;
+    if (Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID)) return;
+    if (yield* fs.exists(markerPath).pipe(Effect.orElseSucceed(() => false))) return;
+    yield* registerHermesOnce(probe.path);
+    yield* notify;
+  });
+
+  /** Memory and skills are Hermes's own, so they are only offered while the Agent can run on it. */
+  const hermesGate = Effect.fn("AlwaysOnService.hermesGate")(function* () {
+    const checked = yield* Ref.get(engineCache);
+    if (checked?.engine.state === "replying") return null;
+    const probe = yield* detectHermes();
+    if (probe.path === null) return { reason: "notHermes" } satisfies HermesBlock;
+    return {
+      reason: "notReady",
+      ...(checked === null ? {} : { detail: engineDetail(checked.engine) }),
+    } satisfies HermesBlock;
+  });
+  const requireHermes = Effect.gen(function* () {
+    if ((yield* hermesGate()) !== null) {
+      return yield* new AlwaysOnError({
+        message: "The Agent isn't running on Hermes yet, so it has no memory or skills to show.",
+        code: "unavailable",
+      });
+    }
+  });
+  const unavailableResult = (blocked: HermesBlock) =>
+    ({
+      state: "unavailable",
+      reason: blocked.reason,
+      ...(blocked.detail === undefined ? {} : { detail: blocked.detail }),
+    }) as const;
 
   const state: AlwaysOnService["Service"]["state"] = Effect.gen(function* () {
     const [bots, feed, unreadCount, hermes] = yield* Effect.all([
@@ -158,8 +308,11 @@ const make = Effect.gen(function* () {
     if (bot.modelSelection !== null) return bot.modelSelection;
     const available = yield* providers.getProviders;
     const ready = available.filter((provider) => provider.enabled && provider.status === "ready");
-    const hermes = ready.find((provider) => provider.instanceId === HERMES_INSTANCE_ID);
-    const preferred = hermes ?? undefined;
+    // Hermes starts without a model provider and then fails every turn, so ready is not enough.
+    const hermesReplies = (yield* Ref.get(engineCache))?.engine.state === "replying";
+    const preferred = hermesReplies
+      ? ready.find((provider) => provider.instanceId === HERMES_INSTANCE_ID)
+      : undefined;
     const pick = (provider: (typeof ready)[number] | undefined) => {
       const model = provider?.models.find((entry) => entry.isDefault) ?? provider?.models[0];
       return provider === undefined || model === undefined
@@ -392,15 +545,30 @@ const make = Effect.gen(function* () {
         "Hermes isn't installed on this machine. Install it, then check again.",
       );
     }
-    yield* registerHermes(settings, probe.path).pipe(
-      Effect.mapError((cause) => failure("Could not register Hermes.", { cause })),
-    );
-    yield* providers
-      .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
-      .pipe(Effect.ignoreCause({ log: true }));
+    yield* registerHermesOnce(probe.path);
+    yield* checkEngine({ ...probe, path: probe.path });
     yield* notify;
     return yield* hermesStatus;
   });
+
+  const memoryRead: AlwaysOnService["Service"]["memoryRead"] = Effect.flatMap(
+    hermesGate(),
+    (blocked) =>
+      blocked === null ? hermesHome.memoryRead : Effect.succeed(unavailableResult(blocked)),
+  );
+  const memoryEdit: AlwaysOnService["Service"]["memoryEdit"] = (input) =>
+    requireHermes.pipe(Effect.andThen(hermesHome.memoryEdit(input)));
+  const skillList: AlwaysOnService["Service"]["skillList"] = Effect.flatMap(
+    hermesGate(),
+    (blocked) =>
+      blocked === null ? hermesHome.skillList : Effect.succeed(unavailableResult(blocked)),
+  );
+  const skillRead: AlwaysOnService["Service"]["skillRead"] = (input) =>
+    requireHermes.pipe(Effect.andThen(hermesHome.skillRead(input)));
+  const skillEdit: AlwaysOnService["Service"]["skillEdit"] = (input) =>
+    requireHermes.pipe(Effect.andThen(hermesHome.skillEdit(input)));
+  const skillDelete: AlwaysOnService["Service"]["skillDelete"] = (input) =>
+    requireHermes.pipe(Effect.andThen(hermesHome.skillDelete(input)));
 
   const wakeNow: AlwaysOnService["Service"]["wakeNow"] = Effect.fn("AlwaysOnService.wakeNow")(
     function* (input) {
@@ -527,6 +695,11 @@ const make = Effect.gen(function* () {
   });
 
   yield* startup.pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
+  yield* maintainHermes.pipe(
+    Effect.catch((error) => Effect.logWarning("hermes check failed", error)),
+    Effect.repeat(Schedule.spaced(ENGINE_LOOP_INTERVAL)),
+    Effect.forkScoped,
+  );
   yield* releaseDue.pipe(
     Effect.catch((error) => Effect.logWarning("always-on release failed", error)),
     Effect.repeat(Schedule.spaced(RELEASE_POLL_INTERVAL)),
@@ -579,6 +752,12 @@ const make = Effect.gen(function* () {
     deleteBot,
     feedAction,
     setupHermes,
+    memoryRead,
+    memoryEdit,
+    skillList,
+    skillRead,
+    skillEdit,
+    skillDelete,
     wakeNow,
     shareCard,
     sync,

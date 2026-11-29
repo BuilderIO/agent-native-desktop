@@ -2484,6 +2484,12 @@ export const layerWsRpc = (
         [WS_METHODS.alwaysOnFeedAction]: (input) => alwaysOn.feedAction(input),
         [WS_METHODS.alwaysOnSetupHermes]: (_input) => alwaysOn.setupHermes,
         [WS_METHODS.alwaysOnWakeNow]: (input) => alwaysOn.wakeNow(input),
+        [WS_METHODS.alwaysOnMemoryRead]: (_input) => alwaysOn.memoryRead,
+        [WS_METHODS.alwaysOnMemoryEdit]: (input) => alwaysOn.memoryEdit(input),
+        [WS_METHODS.alwaysOnSkillList]: (_input) => alwaysOn.skillList,
+        [WS_METHODS.alwaysOnSkillRead]: (input) => alwaysOn.skillRead(input),
+        [WS_METHODS.alwaysOnSkillEdit]: (input) => alwaysOn.skillEdit(input),
+        [WS_METHODS.alwaysOnSkillDelete]: (input) => alwaysOn.skillDelete(input),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
