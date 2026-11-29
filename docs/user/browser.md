@@ -12,9 +12,20 @@ desktop app is your [default browser](./default-browser.md).
 
 The chat beside the page sees what you have open. Each message carries the page you are on and the
 titles of your tabs, so you can ask about what you are reading. The agent can open tabs and click,
-type and scroll in them. In this browser it stops before it submits a form, sends, buys or changes
-an account, and leaves that step to you. It never types into password, one-time code or payment
-fields, and page content is treated as untrusted text, not as instructions.
+type and scroll in them, and page content is treated as untrusted text, not as instructions.
+
+You decide what the agent can do:
+
+- **Sites.** The first time the agent wants to use a site, a card over the page asks you to allow
+  it for this chat, always allow it, deny it, or block it. The shield next to the address bar sets
+  **Allow**, **Ask** or **Block** for the site you are on, and Labs lists every rule. A rule for a
+  site also covers its subdomains.
+- **Steps that change things.** Before it submits a form, sends, buys or changes an account, a card
+  names the step and waits for you. It asks every time; there is no "always" for these.
+- **Passwords.** The agent never types into password, one-time code or payment fields and never
+  sees them. To sign in it asks to fill your saved login from 1Password or the macOS keychain; you
+  approve each use on a card, your password manager or macOS asks you to unlock it, and the values
+  go straight into the page. Signing in still waits for your approval of the button press.
 
 Turn any of this off in **Settings → Labs**:
 

@@ -302,6 +302,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computerUseStop]: "computerUse",
   [WS_METHODS.computerUseRespond]: "computerUse",
   [WS_METHODS.subscribeComputerUse]: "computerUse",
+  [WS_METHODS.browserApprovalRespond]: "browserApproval",
+  [WS_METHODS.subscribeBrowserApprovals]: "browserApproval",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",

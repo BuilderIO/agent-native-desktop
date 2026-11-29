@@ -260,6 +260,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.computerUseArm]: AuthOrchestrationOperateScope,
   [WS_METHODS.computerUseStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.computerUseRespond]: AuthOrchestrationOperateScope,
+  [WS_METHODS.subscribeBrowserApprovals]: AuthOrchestrationReadScope,
+  [WS_METHODS.browserApprovalRespond]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,

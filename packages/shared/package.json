@@ -187,6 +187,10 @@
       "types": "./src/Struct.ts",
       "import": "./src/Struct.ts"
     },
+    "./browserSitePolicy": {
+      "types": "./src/browserSitePolicy.ts",
+      "import": "./src/browserSitePolicy.ts"
+    },
     "./serverSettings": {
       "types": "./src/serverSettings.ts",
       "import": "./src/serverSettings.ts"

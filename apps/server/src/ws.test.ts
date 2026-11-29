@@ -94,6 +94,7 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as ClaudeInstallation from "./provider/ClaudeInstallation.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ComputerUse from "./computerUse/ComputerUseService.ts";
+import * as BrowserApprovals from "./preview/BrowserApprovals.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
@@ -898,6 +899,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CodexInstallation.CodexInstallation)({ managedDirectory: "/unused" }),
   Layer.mock(DeviceService.DeviceService)({}),
   Layer.mock(ComputerUse.ComputerUse)({}),
+  Layer.mock(BrowserApprovals.BrowserApprovals)({}),
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(HostResources.HostResources)({}),

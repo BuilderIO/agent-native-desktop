@@ -3,9 +3,15 @@ import { useState } from "react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
-import { AgentFeedbackMode } from "@t3tools/contracts";
+import { AgentFeedbackMode, type BrowserSitePolicy } from "@t3tools/contracts";
+import { withoutSitePolicy } from "@t3tools/shared/browserSitePolicy";
 import { T, useGT, useMessages } from "gt-react";
 
+import {
+  BROWSER_SITE_POLICIES,
+  BROWSER_SITE_POLICY_LABELS,
+  browserSitePolicyFrom,
+} from "~/browser/siteAccess";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { AlwaysOnLabsRows } from "../alwaysOn/AlwaysOnLabsRows";
@@ -13,7 +19,12 @@ import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingResetButton,
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+} from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import {
   useScopedSettings,
@@ -116,10 +127,71 @@ function AiBrowserRow() {
             )}
             label={gt("Agent can use tabs")}
           />
+          <BrowserSiteRules />
         </div>
       ) : null}
     </SettingsRow>
   );
+}
+
+function BrowserSiteRules() {
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  // Every machine in scope would receive the one list shown, replacing the rules it has.
+  const mixed = useScopedSettingsMixed(["browserSitePolicies"]);
+  const gt = useGT();
+  const m = useMessages();
+  const policies = settings.browserSitePolicies;
+  if (mixed) return null;
+  return Object.keys(policies)
+    .toSorted()
+    .map((site) => (
+      <SettingsRow
+        key={site}
+        serverScoped
+        settingKeys={["browserSitePolicies"]}
+        className="px-0 py-2 sm:px-0"
+        title={site}
+        resetAction={
+          <SettingResetButton
+            ariaLabel={gt("Remove rule for {site}", { site })}
+            tooltip={gt("Remove rule")}
+            onClick={() =>
+              updateSettings({ browserSitePolicies: withoutSitePolicy(policies, site) })
+            }
+          />
+        }
+        control={
+          <Select
+            value={policies[site]}
+            onValueChange={(next) => {
+              const policy = browserSitePolicyFrom(next);
+              if (policy !== null)
+                updateSettings({ browserSitePolicies: { ...policies, [site]: policy } });
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full sm:w-40"
+              aria-label={gt("Site access for {site}", { site })}
+            >
+              <SelectValue>
+                {(policy: BrowserSitePolicy | null) =>
+                  policy === null ? null : m(BROWSER_SITE_POLICY_LABELS[policy])
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {BROWSER_SITE_POLICIES.map((policy) => (
+                <SelectItem key={policy} hideIndicator value={policy}>
+                  {m(BROWSER_SITE_POLICY_LABELS[policy])}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+    ));
 }
 
 function AiBrowserOptionRow({

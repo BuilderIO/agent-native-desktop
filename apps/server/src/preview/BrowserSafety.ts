@@ -74,8 +74,13 @@ export function isTypingKey(key: string, modifiers: ReadonlyArray<string> = []):
 export const SENSITIVE_FIELD_MESSAGE =
   "Blocked: this field takes a password, one-time code or payment detail, and the browser never lets the agent type into one. Ask the user to fill it in themselves, then continue.";
 
-export const riskyClickMessage = (label: string) =>
-  `Blocked: this would submit, send, buy or change an account${label === "" ? "" : ` ("${label}")`}, so the user has to do it. Tell the user which control to press, then continue once they have.`;
+/** One line naming a risky step for the user to approve. The label is the page's own text. */
+export const riskyStepSummary = (action: "click" | "enter", label: string) => {
+  if (action === "click") {
+    return label === "" ? "Click a control that submits or changes an account" : `Click "${label}"`;
+  }
+  return label === "" ? "Press Enter to submit the form" : `Press Enter on "${label}"`;
+};
 
 export const SCRIPT_AND_UPLOAD_MESSAGE =
   "Blocked: page scripts and file uploads are not available in the browser chat. Use the snapshot and the page actions instead.";

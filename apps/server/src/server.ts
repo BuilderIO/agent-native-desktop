@@ -116,6 +116,8 @@ import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as DesktopNativeHost from "./agent-native/DesktopNativeHost.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ComputerUse from "./computerUse/ComputerUseService.ts";
+import * as BrowserApprovals from "./preview/BrowserApprovals.ts";
+import * as BrowserCredentials from "./preview/BrowserCredentials.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
@@ -579,6 +581,10 @@ const layerComputerUse = ComputerUse.layer.pipe(
   Layer.provide(ProcessRunner.layer),
 );
 
+const layerBrowserApprovals = BrowserApprovals.layer.pipe(Layer.provide(layerServerSettings));
+
+const layerBrowserCredentials = BrowserCredentials.layer.pipe(Layer.provide(ProcessRunner.layer));
+
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
 
 const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
@@ -827,7 +833,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(layerSourceControlProviderRegistry),
     Layer.provideMerge(layerGit),
     Layer.provideMerge(layerVcs),
-    Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice, layerComputerUse)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        layerTerminal,
+        layerPreview,
+        layerDevice,
+        layerComputerUse,
+        layerBrowserApprovals,
+        layerBrowserCredentials,
+      ),
+    ),
     Layer.provideMerge(layerPersistence),
     Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
     Layer.provideMerge(ProviderRegistry.layer),
@@ -1006,7 +1021,13 @@ const layerMakeRoutes = Layer.mergeAll(
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(
-      Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
+      Layer.provide(
+        Layer.mergeAll(
+          DesktopBrowserChannel.layer,
+          PreviewAgentActivity.layer,
+          layerBrowserCredentials,
+        ),
+      ),
     ),
   ),
   Layer.provide(PreviewBrowser.layer),

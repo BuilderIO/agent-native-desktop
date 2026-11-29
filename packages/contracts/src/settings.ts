@@ -28,6 +28,7 @@ import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
+import { BrowserSitePolicy } from "./browserApproval.ts";
 import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -1556,6 +1557,10 @@ export const ServerSettings = Schema.Struct({
   aiBrowserAgentControl: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Sends the open page and tab titles with each message from the browser thread. */
   aiBrowserPageContext: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** What the browser's agent may do on each site, keyed by host. A host that is not listed asks first. */
+  browserSitePolicies: Schema.Record(Schema.String, BrowserSitePolicy).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -2005,6 +2010,7 @@ export const ServerSettingsPatch = Schema.Struct({
   aiBrowserEnabled: Schema.optionalKey(Schema.Boolean),
   aiBrowserAgentControl: Schema.optionalKey(Schema.Boolean),
   aiBrowserPageContext: Schema.optionalKey(Schema.Boolean),
+  browserSitePolicies: Schema.optionalKey(Schema.Record(Schema.String, BrowserSitePolicy)),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),

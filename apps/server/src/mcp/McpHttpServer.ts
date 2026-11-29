@@ -120,6 +120,7 @@ import {
   ComputerUseStandardToolkit,
 } from "./toolkits/computerUse/tools.ts";
 import * as ComputerUse from "../computerUse/ComputerUseService.ts";
+import * as BrowserApprovals from "../preview/BrowserApprovals.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
   DeviceScreenshotTool,
@@ -694,6 +695,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const approvals = yield* BrowserApprovals.BrowserApprovals;
   const screenshots = yield* PreviewScreenshotStore.PreviewScreenshotStore;
   const built = yield* decodeAsAdvertised(PreviewSnapshotToolkit);
   const tool = PreviewSnapshotTool;
@@ -727,6 +729,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
           Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
           Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
           Effect.provideService(ServerSettings.ServerSettingsService, settings),
+          Effect.provideService(BrowserApprovals.BrowserApprovals, approvals),
           Effect.flatMap(({ encodedResult }) =>
             Effect.gen(function* () {
               const snapshot = encodedResult as SnapshotMetadata & {

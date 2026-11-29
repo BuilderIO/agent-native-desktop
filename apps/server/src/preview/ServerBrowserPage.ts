@@ -10,7 +10,7 @@ import {
   classifySensitiveField,
   isRiskyClick,
   isTypingKey,
-  riskyClickMessage,
+  riskyStepSummary,
 } from "./BrowserSafety.ts";
 import {
   type BrowserRecordingFrameRate,
@@ -1447,6 +1447,14 @@ type RestrictedOperation = "click" | "type" | "press" | "upload" | "evaluate";
 const refusal = (message: string) =>
   new ServerBrowserOperationError({ tag: "PreviewAutomationExecutionError", message });
 
+/** The step submits, sends, buys or changes an account: nothing ran, and the user decides first. */
+const needsApproval = (summary: string) =>
+  new ServerBrowserOperationError({
+    tag: "PreviewAutomationApprovalRequiredError",
+    message: summary,
+    detail: { summary },
+  });
+
 // Playwright evaluates a string given to a locator as an expression, never calling it with the element.
 const onElement = (source: string) =>
   new Function("element", `return (${source})(element)`) as (element: unknown) => unknown;
@@ -1463,7 +1471,9 @@ const described = <A extends object>(answer: unknown): A | null => {
 
 /**
  * The built-in browser's own checks on what the agent may do on the user's pages. A page that cannot
- * be inspected fails the action rather than passing it.
+ * be inspected fails the action rather than passing it. A step that submits, sends, buys or changes
+ * an account is handed back for the user's approval, and runs only once `approvedStep` is the
+ * summary of that step as the page describes it now.
  */
 export const assertRestrictedAction = async (
   page: Page,
@@ -1477,6 +1487,7 @@ export const assertRestrictedAction = async (
     readonly modifiers?: ReadonlyArray<string> | undefined;
   },
   timeoutMs: number,
+  approvedStep?: string | undefined,
 ): Promise<void> => {
   if (operation === "evaluate" || operation === "upload") {
     throw refusal(SCRIPT_AND_UPLOAD_MESSAGE);
@@ -1504,7 +1515,8 @@ export const assertRestrictedAction = async (
         await pageAnswer(page.evaluate(`(${DESCRIBE_CLICK_SOURCE})(null)`), timeoutMs),
       );
       if (target !== null && isRiskyClick({ ...target, submits: true })) {
-        throw refusal(riskyClickMessage(target.label));
+        const summary = riskyStepSummary("enter", target.label);
+        if (summary !== approvedStep) throw needsApproval(summary);
       }
       return;
     }
@@ -1526,5 +1538,76 @@ export const assertRestrictedAction = async (
       timeoutMs,
     ),
   );
-  if (target !== null && isRiskyClick(target)) throw refusal(riskyClickMessage(target.label));
+  if (target !== null && isRiskyClick(target)) {
+    const summary = riskyStepSummary("click", target.label);
+    if (summary !== approvedStep) throw needsApproval(summary);
+  }
+};
+
+/**
+ * Source of a function from the page to the positions of its sign-in fields among `input` elements:
+ * the password field and the username field before it, or alone for the first step of a sign-in that
+ * asks for the username first. A field that makes a new password belongs to a sign-up form, not a
+ * sign-in, so it is never reported.
+ */
+const FIND_LOGIN_FIELDS_SOURCE = `() => {
+  const inputs = Array.from(document.querySelectorAll("input"));
+  const visible = (element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none" && !element.disabled && !element.readOnly;
+  };
+  const kind = (element) => (element.getAttribute("type") || "text").toLowerCase();
+  const wordsOf = (element) => [element.name, element.id, element.getAttribute("aria-label"), element.placeholder, element.autocomplete].join(" ");
+  const password = inputs.findIndex((element) => kind(element) === "password" && visible(element) && !/new-password/.test(element.autocomplete));
+  if (password === -1 && inputs.some((element) => kind(element) === "password" && visible(element))) return { signUp: true, username: null, password: null };
+  const textLike = (element) => ["text", "email", "tel"].includes(kind(element)) && visible(element);
+  const likelyName = (element) => /user|e-?mail|login|account|identifier/i.test(wordsOf(element));
+  const before = inputs.map((element, index) => ({ element, index })).filter((entry) => textLike(entry.element) && (password === -1 || entry.index < password));
+  const named = before.filter((entry) => likelyName(entry.element));
+  const pick = named.length ? named[named.length - 1] : password === -1 ? null : before[before.length - 1];
+  return { signUp: false, username: pick ? pick.index : null, password: password === -1 ? null : password };
+}`;
+
+export type FilledField = "username" | "password";
+
+/**
+ * Fills a saved login into the page's sign-in fields without submitting it. The values go from this
+ * process into the page and nowhere else: the answer names the fields that were filled, never what
+ * was typed. Pressing the sign-in button is a separate step the user approves.
+ */
+export const fillLogin = async (
+  page: Page,
+  login: { readonly username: string; readonly password: string },
+  timeoutMs: number,
+): Promise<{ readonly filled: ReadonlyArray<FilledField> }> => {
+  const url = new URL(page.url());
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !local) {
+    throw refusal("Blocked: a saved login is only filled into a page served over https.");
+  }
+  const found = described<{
+    readonly signUp: boolean;
+    readonly username: number | null;
+    readonly password: number | null;
+  }>(await pageAnswer(page.evaluate(`(${FIND_LOGIN_FIELDS_SOURCE})()`), timeoutMs));
+  if (found === null || found.signUp) {
+    throw refusal(
+      "This page asks for a new password, not a sign-in, so no saved login was filled in.",
+    );
+  }
+  if (found.username === null && found.password === null) {
+    throw refusal("This page has no sign-in fields to fill. Open the sign-in form first.");
+  }
+  const filled: FilledField[] = [];
+  const inputs = page.locator("input");
+  if (found.username !== null) {
+    await inputs.nth(found.username).fill(login.username, { timeout: timeoutMs });
+    filled.push("username");
+  }
+  if (found.password !== null) {
+    await inputs.nth(found.password).fill(login.password, { timeout: timeoutMs });
+    filled.push("password");
+  }
+  return { filled };
 };
