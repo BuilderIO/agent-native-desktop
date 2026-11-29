@@ -1,6 +1,6 @@
 import { Globe } from "lucide-react";
 
-import { displayHost } from "~/browser/library/browserLibraryLogic";
+import { displayHost } from "@t3tools/shared/browserLibrary";
 import { cn } from "~/lib/utils";
 
 const ADDRESS_ONLY_HOST = /^[\d.:[\]]+$/;

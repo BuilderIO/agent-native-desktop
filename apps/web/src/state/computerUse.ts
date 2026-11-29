@@ -1,17 +1,26 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createComputerUseEnvironmentAtoms } from "@t3tools/client-runtime/state/computerUse";
-import type {
-  ComputerUseSession,
-  ComputerUseState,
-  EnvironmentId,
-  ThreadId,
+import {
+  type DeviceHubAccess,
+  resolveDeviceHubAccess,
+  withDeviceHubQuery,
+} from "@t3tools/client-runtime/state/deviceHubAccess";
+import {
+  COMPUTER_USE_FRAME_ROUTE,
+  type ComputerUseSession,
+  type ComputerUseState,
+  type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useServerConfigs } from "./entities";
 import { useEnvironmentQuery } from "./query";
+import { environmentSession } from "./session";
 
 export const computerUseEnvironment = createComputerUseEnvironmentAtoms(connectionAtomRuntime);
 
@@ -128,5 +137,33 @@ export function useComputerUsePhase(
   const supported = useComputerUseSupported(environmentId);
   return useAtomValue(
     supported ? phaseAtom(JSON.stringify([environmentId, threadId])) : NO_PHASE_ATOM,
+  );
+}
+
+// An <img> cannot send bearer or DPoP headers, so a remote environment needs a media ticket.
+const frameAccessAtom = Atom.family((environmentId: EnvironmentId) =>
+  connectionAtomRuntime
+    .atom((get) => {
+      const prepared = Option.getOrNull(
+        get(environmentSession.preparedConnectionValueAtom(environmentId)),
+      );
+      if (prepared === null) return Effect.never;
+      return resolveDeviceHubAccess({ prepared, hubBasePath: COMPUTER_USE_FRAME_ROUTE });
+    })
+    .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`computer-use:frame-access:${environmentId}`)),
+);
+
+/** The live-view URL for one frame, or null until the environment's media access resolves. */
+export function useComputerUseFrameUrl(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  frameSeq: number,
+): string | null {
+  const result = useAtomValue(frameAccessAtom(environmentId));
+  if (!AsyncResult.isSuccess(result)) return null;
+  const access: DeviceHubAccess = result.value;
+  return withDeviceHubQuery(
+    `${access.httpBase}?threadId=${encodeURIComponent(threadId)}&seq=${frameSeq}`,
+    access,
   );
 }

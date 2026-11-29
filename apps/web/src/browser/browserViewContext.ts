@@ -15,7 +15,7 @@ import { APP_VIEW_CONTEXT_KIND } from "../lib/composerContextRecords";
 import { randomUUID } from "../lib/utils";
 import { readThreadPreviewState, type ThreadPreviewState } from "../previewStateStore";
 import { isBrowserOrigin } from "./browserOrigin";
-import { libraryUrl } from "./library/browserLibraryLogic";
+import { libraryUrl } from "@t3tools/shared/browserLibrary";
 
 const MAX_TABS = 12;
 const MAX_TITLE_LENGTH = 160;

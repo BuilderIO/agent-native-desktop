@@ -16,7 +16,7 @@ import {
   libraryUrl,
   suggestOmnibox,
   topSites,
-} from "./library/browserLibraryLogic";
+} from "@t3tools/shared/browserLibrary";
 import { useBrowserLibraryStore } from "./library/browserLibraryStore";
 import { useIsBrowserThread } from "./useBrowserThread";
 import { useRecordBrowserVisit } from "./useRecordBrowserVisit";

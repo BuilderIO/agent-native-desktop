@@ -7,7 +7,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { PreviewFaviconIcon } from "~/components/preview/PreviewFaviconIcon";
 import { cn } from "~/lib/utils";
 
-import { displayHost, isBookmarked, libraryUrl } from "./library/browserLibraryLogic";
+import { displayHost, isBookmarked, libraryUrl } from "@t3tools/shared/browserLibrary";
 import { useBrowserLibraryStore } from "./library/browserLibraryStore";
 
 /** Bookmarks or removes the page the tab shows. */

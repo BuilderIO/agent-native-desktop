@@ -21,7 +21,7 @@ import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
-import type { OmniboxSuggestion } from "../../browser/library/browserLibraryLogic";
+import type { OmniboxSuggestion } from "@t3tools/shared/browserLibrary";
 import { PreviewOmniboxSuggestions } from "./PreviewOmnibox";
 
 interface Props {
