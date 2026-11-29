@@ -2734,7 +2734,11 @@ export function makeClaudeQueryOptions(input: {
             ...(deviceInstructions || computerUseInstructions
               ? {
                   SubagentStart: [
-                    { hooks: [subagentToolInstructions({ deviceInstructions, computerUseInstructions })] },
+                    {
+                      hooks: [
+                        subagentToolInstructions({ deviceInstructions, computerUseInstructions }),
+                      ],
+                    },
                   ],
                 }
               : {}),

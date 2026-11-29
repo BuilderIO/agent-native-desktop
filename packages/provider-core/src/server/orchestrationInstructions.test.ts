@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  T3_CODE_COMPUTER_USE_INSTRUCTIONS,
+  T3_CODE_COMPUTER_USE_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
@@ -99,5 +101,56 @@ describe("T3 device instructions", () => {
       t3AcpPromptWithInstructions({ prompt: "Hi.", state }),
       "## Agent-Native devices",
     );
+  });
+});
+
+describe("T3 computer-use instructions", () => {
+  it("send launches through the tool, tell the agent to stop on a refusal, and give Claude the load line", () => {
+    for (const intent of ["`computer_status`", "`launch`", "`open -a`", "`denied`", "`app`"]) {
+      assert.include(T3_CODE_COMPUTER_USE_INSTRUCTIONS, intent);
+    }
+    assert.notInclude(T3_CODE_COMPUTER_USE_INSTRUCTIONS, "ToolSearch");
+    const loadLine =
+      " Load them with ToolSearch `select:mcp__t3-code__computer_status,mcp__t3-code__computer_run,mcp__t3-code__computer_screenshot,mcp__t3-code__computer_release`.";
+    assert.equal(
+      T3_CODE_COMPUTER_USE_INSTRUCTIONS_WITH_TOOL_SEARCH.replace(loadLine, ""),
+      T3_CODE_COMPUTER_USE_INSTRUCTIONS,
+    );
+  });
+
+  it("stay under Codex's per-entry cap", () => {
+    assert.isBelow(Buffer.byteLength(T3_CODE_COMPUTER_USE_INSTRUCTIONS, "utf8"), 4_000);
+  });
+
+  it("reach the system prompt and the first ACP prompt only for sessions that hold the capability", () => {
+    assert.notInclude(t3OrchestrationSystemPrompt(true, false) ?? "", "computer_status");
+    assert.include(
+      t3OrchestrationSystemPrompt(true, false, true) ?? "",
+      T3_CODE_COMPUTER_USE_INSTRUCTIONS,
+    );
+    const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;
+    const without = t3AcpPromptWithInstructions({ prompt: "hi", state });
+    const withTools = t3AcpPromptWithInstructions({
+      prompt: "hi",
+      state: { ...state, hasComputerUse: true },
+      previousState: state,
+    });
+    assert.notInclude(without, "computer_status");
+    assert.include(withTools, "computer_status");
+  });
+
+  it("send mid-conversation once, after orchestration was already delivered", () => {
+    const run = (delivered: boolean) =>
+      t3OrchestrationPrompt({
+        prompt: "go",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasComputerUse: true,
+        orchestrationDelivered: true,
+        deviceInstructionsDelivered: false,
+        computerUseInstructionsDelivered: delivered,
+      });
+    assert.include(run(false), "computer_status");
+    assert.notInclude(run(true), "computer_status");
   });
 });
