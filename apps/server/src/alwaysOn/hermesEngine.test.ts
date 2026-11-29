@@ -13,16 +13,36 @@ const say = (text) =>
     method: "session/update",
     params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } },
   });
+let switched = null;
+let servers = [];
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
+  if (message.method === "session/set_model") {
+    switched = message.params.modelId;
+    if (mode === "rejectModel") return send({ id: message.id, error: { code: -32602, message: "no provider serves that model" } });
+    return send({ id: message.id, result: {} });
+  }
   if (message.method === "initialize") return send({ id: message.id, result: { protocolVersion: 1 } });
+  if (message.method === "session/new") servers = message.params.mcpServers;
   if (message.method === "session/new") return send({ id: message.id, result: { sessionId: "s1" } });
   if (message.method !== "session/prompt" || mode === "hang") return;
   if (mode === "reply") {
     say("OK");
     return send({ id: message.id, result: { stopReason: "end_turn" } });
   }
-  if (mode === "needsProvider") {
+  if (mode === "tool") {
+    send({
+      method: "session/update",
+      params: { sessionId: "s1", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "share_card" } },
+    });
+    say("DONE " + JSON.stringify({ prompt: message.params.prompt[0].text, servers: servers.length }));
+    return send({ id: message.id, result: { stopReason: "end_turn" } });
+  }
+  if (mode === "replyIfSwitched" && switched === "anthropic:claude-sonnet-5-5") {
+    say("OK");
+    return send({ id: message.id, result: { stopReason: "end_turn" } });
+  }
+  if (mode === "needsProvider" || mode === "replyIfSwitched" || mode === "rejectModel") {
     say("⚠ Hermes is not connected to any AI provider. Run hermes setup.");
     return send({ id: message.id, error: { code: -32000, message: "admitted_turn_failed" } });
   }
@@ -34,8 +54,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 });
 `;
 
-const check = (mode: string, timeoutMs = 15_000) =>
+const check = (mode: string, model?: string, timeoutMs = 15_000) =>
   checkHermesEngine({
+    ...(model === undefined ? {} : { model }),
     command: process.execPath,
     args: ["-e", FAKE_ACP_AGENT],
     cwd: process.cwd(),
@@ -44,7 +65,7 @@ const check = (mode: string, timeoutMs = 15_000) =>
   });
 
 it("counts Hermes as replying only when a prompt gets text back", async () => {
-  assert.deepStrictEqual(await check("reply"), { state: "replying" });
+  assert.deepStrictEqual(await check("reply"), { state: "replying", reply: "OK", toolCalls: 0 });
 });
 
 it("tells a Hermes with no model provider apart from a broken one", async () => {
@@ -61,7 +82,7 @@ it("does not call a turn that ended without text a reply", async () => {
 
 it("reports a Hermes that exits or never answers as failing, not as absent", async () => {
   assert.strictEqual((await check("exit")).state, "failing");
-  const hung = await check("hang", 400);
+  const hung = await check("hang", undefined, 400);
   assert.deepStrictEqual(hung, { state: "failing", detail: "Hermes did not answer in time." });
 });
 
@@ -72,4 +93,36 @@ it("reports a command that cannot start as failing", async () => {
     timeoutMs: 5_000,
   });
   assert.strictEqual(result.state, "failing");
+});
+
+it("switches to the requested model before it asks for a reply", async () => {
+  assert.strictEqual((await check("replyIfSwitched")).state, "needsProvider");
+  assert.deepStrictEqual(await check("replyIfSwitched", "anthropic:claude-sonnet-5-5"), {
+    state: "replying",
+    reply: "OK",
+    toolCalls: 0,
+  });
+});
+
+it("reports a model Hermes refuses instead of asking anyway", async () => {
+  const result = await check("rejectModel", "anthropic:nope");
+  assert.strictEqual(result.state, "failing");
+  assert.include(result.state === "failing" ? result.detail : "", "no provider serves that model");
+});
+
+it("sends a custom prompt and MCP servers, and counts the tools Hermes ran", async () => {
+  const result = await checkHermesEngine({
+    command: process.execPath,
+    args: ["-e", FAKE_ACP_AGENT],
+    cwd: process.cwd(),
+    env: { ...process.env, MODE: "tool" },
+    prompt: "use the tool",
+    mcpServers: [{ type: "http", name: "smoke", url: "http://127.0.0.1:1/mcp", headers: [] }],
+    timeoutMs: 15_000,
+  });
+  assert.deepStrictEqual(result, {
+    state: "replying",
+    reply: 'DONE {"prompt":"use the tool","servers":1}',
+    toolCalls: 1,
+  });
 });

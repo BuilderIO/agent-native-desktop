@@ -764,8 +764,15 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
+// One instance: the connection owns a loopback proxy, and the always-on agent reads where Hermes
+// can reach it.
+const layerBuilderGateway = BuilderGatewayService.layer.pipe(
+  Layer.provide(Layer.mergeAll(layerServerSettings, ServerSecretStore.layer)),
+);
+
 // The relay reads the store to gate a bot's alerts; the service publishes through the relay.
 const layerAlwaysOnAndRelay = AlwaysOnService.layer.pipe(
+  Layer.provide(layerBuilderGateway),
   Layer.provideMerge(AgentAwarenessRelay.layer.pipe(Layer.provide(AlwaysOnStore.layer))),
   Layer.provideMerge(AlwaysOnStore.layer),
 );
@@ -922,11 +929,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
-  Layer.provideMerge(
-    BuilderGatewayService.layer.pipe(
-      Layer.provide(Layer.mergeAll(layerServerSettings, ServerSecretStore.layer)),
-    ),
-  ),
+  Layer.provideMerge(layerBuilderGateway),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
