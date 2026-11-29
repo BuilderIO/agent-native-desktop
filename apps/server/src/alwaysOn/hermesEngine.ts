@@ -36,6 +36,8 @@ export interface HermesEngineCheckOptions {
   readonly args?: ReadonlyArray<string>;
   readonly cwd: string;
   readonly env?: NodeJS.ProcessEnv;
+  /** An ACP model id to switch the session to before the prompt, as the model picker does. */
+  readonly model?: string;
   readonly timeoutMs?: number;
 }
 
@@ -76,6 +78,10 @@ export function checkHermesEngine(options: HermesEngineCheckOptions): Promise<He
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     };
 
+    let sessionIdInUse: string | undefined;
+    const sendProbePrompt = (sessionId: string) =>
+      request("session/prompt", { sessionId, prompt: [{ type: "text", text: PROBE_PROMPT }] });
+
     const onResponse = (message: JsonRpcMessage, method: string) => {
       if (method === "initialize") {
         if (message.error !== undefined)
@@ -87,10 +93,16 @@ export function checkHermesEngine(options: HermesEngineCheckOptions): Promise<He
         if (message.error !== undefined || sessionId === undefined) {
           return failing(message.error?.message ?? "Hermes did not start a session.");
         }
-        return request("session/prompt", {
-          sessionId,
-          prompt: [{ type: "text", text: PROBE_PROMPT }],
-        });
+        sessionIdInUse = sessionId;
+        return options.model === undefined
+          ? sendProbePrompt(sessionId)
+          : request("session/set_model", { sessionId, modelId: options.model });
+      }
+      if (method === "session/set_model") {
+        if (message.error !== undefined || sessionIdInUse === undefined) {
+          return failing(message.error?.message ?? "Hermes did not switch models.");
+        }
+        return sendProbePrompt(sessionIdInUse);
       }
       const text = messageText.join("");
       if (NO_PROVIDER_PATTERN.test(text))

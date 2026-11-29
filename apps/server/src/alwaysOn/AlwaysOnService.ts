@@ -57,6 +57,13 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as BuilderGatewayService from "../builderGateway/BuilderGatewayService.ts";
+import {
+  HERMES_BUILDER_ENVIRONMENT_NAMES,
+  hermesBuilderEnvironment,
+  hermesBuilderModelSlug,
+  type BuilderHermesRoute,
+} from "../builderGateway/hermesRoute.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
@@ -94,11 +101,17 @@ const engineDetail = (engine: HermesEngine) => (engine.state === "replying" ? ""
 interface EngineCheck {
   readonly key: string;
   readonly engine: HermesEngine;
+  /** Set when Hermes only replies through the Builder.io connection, which it has no provider of its own for. */
+  readonly route: BuilderHermesRoute | null;
   readonly checkedAtMs: number;
 }
 
-/** A new Hermes binary or version is a new engine to check. */
-const engineKey = (probe: HermesProbe) => `${probe.path ?? ""}|${probe.version ?? ""}`;
+/** A new Hermes binary or version, or a Builder.io connection coming or going, is a new engine to check. */
+const engineKey = (probe: HermesProbe, route: BuilderHermesRoute | null) =>
+  `${probe.path ?? ""}|${probe.version ?? ""}|${route?.model ?? ""}`;
+
+const routeEnvironment = (route: BuilderHermesRoute): NodeJS.ProcessEnv =>
+  Object.fromEntries(hermesBuilderEnvironment(route).map((entry) => [entry.name, entry.value]));
 
 export type ShareCardResult =
   | { readonly status: "delivered"; readonly itemId: AlwaysOnFeedItemId }
@@ -177,6 +190,8 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const userHome = yield* HostProcess.HomeDirectory;
+  const builder = yield* BuilderGatewayService.BuilderGatewayService;
+  const currentRoute = Effect.map(builder.hermesRoute, Option.getOrNull);
   const engineCache = yield* Ref.make<EngineCheck | null>(null);
   const engineLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.sliding<void>(1);
@@ -195,7 +210,9 @@ const make = Effect.gen(function* () {
     const registered = Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID);
     const probe = yield* detectHermes();
     const checked = yield* Ref.get(engineCache);
-    const engine = probe.path !== null && checked?.key === engineKey(probe) ? checked.engine : null;
+    const route = yield* currentRoute;
+    const engine =
+      probe.path !== null && checked?.key === engineKey(probe, route) ? checked.engine : null;
     return {
       installed: probe.path !== null,
       version: probe.version,
@@ -210,15 +227,42 @@ const make = Effect.gen(function* () {
   const nowMs = Effect.map(DateTime.now, DateTime.toEpochMillis);
 
   /** Asks Hermes for a real reply and keeps the answer. One check at a time. */
-  const checkEngine = (probe: HermesProbe & { readonly path: string }) =>
+  const checkEngine = (
+    probe: HermesProbe & { readonly path: string },
+    route: BuilderHermesRoute | null,
+  ) =>
     engineLock.withPermits(1)(
       Effect.gen(function* () {
-        const engine = yield* Effect.promise(() =>
+        const own = yield* Effect.promise(() =>
           checkHermesEngine({ command: probe.path, cwd: userHome }),
         );
+        let engine: HermesEngine = own;
+        let routed: BuilderHermesRoute | null = null;
+        // Only a Hermes with no provider of its own borrows the Builder.io connection; one whose own
+        // provider is failing is reported as it is, not quietly replaced.
+        if (own.state === "needsProvider" && route !== null) {
+          const attempt = yield* Effect.promise(() =>
+            checkHermesEngine({
+              command: probe.path,
+              cwd: userHome,
+              env: { ...process.env, ...routeEnvironment(route) },
+              model: hermesBuilderModelSlug(route),
+            }),
+          );
+          if (attempt.state === "replying") {
+            engine = attempt;
+            routed = route;
+          } else {
+            engine = {
+              state: "needsProvider",
+              detail: `${own.detail} Routing through Builder.io failed too: ${engineDetail(attempt)}`,
+            };
+          }
+        }
         yield* Ref.set(engineCache, {
-          key: engineKey(probe),
+          key: engineKey(probe, route),
           engine,
+          route: routed,
           checkedAtMs: yield* nowMs,
         });
         yield* notify;
@@ -246,6 +290,46 @@ const make = Effect.gen(function* () {
       .writeFileString(markerPath, commandPath)
       .pipe(
         Effect.catch((cause) => Effect.logWarning("could not record Hermes registration", cause)),
+      );
+    yield* providers
+      .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
+      .pipe(Effect.ignoreCause({ log: true }));
+  });
+
+  /**
+   * Hermes sessions get the Builder.io routing only while that is how Hermes answers, so a provider
+   * the person connects to Hermes later is not overridden by variables left over from before.
+   */
+  const syncHermesEnvironment = Effect.gen(function* () {
+    const instance = (yield* getSettings).providerInstances[HERMES_INSTANCE_ID];
+    if (instance === undefined) return;
+    const checked = yield* Ref.get(engineCache);
+    const wanted =
+      checked?.engine.state === "replying" && checked.route !== null
+        ? hermesBuilderEnvironment(checked.route)
+        : [];
+    const existing = instance.environment ?? [];
+    const next = [
+      ...existing.filter((entry) => !HERMES_BUILDER_ENVIRONMENT_NAMES.has(entry.name)),
+      ...wanted,
+    ];
+    const unchanged =
+      next.length === existing.length &&
+      next.every((entry, index) => {
+        const before = existing[index];
+        return before?.name === entry.name && before.value === entry.value;
+      });
+    if (unchanged) return;
+    yield* settings
+      .updateProviderInstance({
+        operation: "upsert",
+        instanceId: HERMES_INSTANCE_ID,
+        instance: { ...instance, environment: next },
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          failure("Could not route Hermes through Builder.io.", { cause }),
+        ),
       );
     yield* providers
       .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
@@ -306,9 +390,18 @@ const make = Effect.gen(function* () {
     const preferred = hermesReplies
       ? ready.find((provider) => provider.instanceId === HERMES_INSTANCE_ID)
       : undefined;
+    // Through Builder.io, Hermes's own default model is one the gateway does not serve.
+    const routed = hermesReplies ? ((yield* Ref.get(engineCache))?.route ?? null) : null;
     const pick = (provider: (typeof ready)[number] | undefined) => {
-      const model = provider?.models.find((entry) => entry.isDefault) ?? provider?.models[0];
-      return provider === undefined || model === undefined
+      if (provider === undefined) return undefined;
+      if (routed !== null && provider.instanceId === HERMES_INSTANCE_ID) {
+        return {
+          instanceId: provider.instanceId,
+          model: hermesBuilderModelSlug(routed),
+        } as ModelSelection;
+      }
+      const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
+      return model === undefined
         ? undefined
         : ({ instanceId: provider.instanceId, model: model.slug } as ModelSelection);
     };
@@ -606,7 +699,8 @@ const make = Effect.gen(function* () {
       );
     }
     yield* registerHermesOnce(probe.path);
-    yield* checkEngine({ ...probe, path: probe.path });
+    yield* checkEngine({ ...probe, path: probe.path }, yield* currentRoute);
+    yield* syncHermesEnvironment;
     yield* notify;
     return yield* hermesStatus;
   });
@@ -760,15 +854,17 @@ const make = Effect.gen(function* () {
     if (probe.path === null) return;
     const withPath = { ...probe, path: probe.path };
     const checked = yield* Ref.get(engineCache);
+    const route = yield* currentRoute;
     const age = (yield* nowMs) - (checked?.checkedAtMs ?? 0);
     const due =
       checked === null ||
-      checked.key !== engineKey(probe) ||
+      checked.key !== engineKey(probe, route) ||
       age >=
         Duration.toMillis(
           checked.engine.state === "replying" ? ENGINE_RECHECK_REPLYING : ENGINE_RECHECK_FAILING,
         );
-    const engine = due ? yield* checkEngine(withPath) : checked.engine;
+    const engine = due ? yield* checkEngine(withPath, route) : checked.engine;
+    yield* syncHermesEnvironment;
     // The Agent's wakes pick their model when synced, so a changed verdict has to resync them.
     if (engine.state !== checked?.engine.state) yield* sync;
     yield* followEngineAll;
@@ -777,6 +873,7 @@ const make = Effect.gen(function* () {
     if (Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID)) return;
     if (yield* fs.exists(markerPath).pipe(Effect.orElseSucceed(() => false))) return;
     yield* registerHermesOnce(probe.path);
+    yield* syncHermesEnvironment;
     yield* sync;
     yield* followEngineAll;
     yield* notify;
