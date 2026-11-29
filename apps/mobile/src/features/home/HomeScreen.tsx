@@ -4,6 +4,7 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useActiveNewTask } from "../../state/active-new-task";
+import { AlwaysOnHomeSection } from "../always-on/AlwaysOnHomeSection";
 import { AppsHomeSection } from "../workspace-apps/AppsHomeSection";
 import { setPendingApp } from "../workspace-apps/companionStore";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -668,6 +669,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      <AlwaysOnHomeSection />
       <AppsHomeSection
         onOpenApp={(app) => {
           setPendingApp(app);

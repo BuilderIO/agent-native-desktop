@@ -7,7 +7,8 @@ import { createContext, useContext } from "react";
  * without ChatView having to carry another prop through.
  */
 export interface WorkspaceAppLauncher {
-  readonly openApp: (entry: ShellAppEntry) => void;
+  /** `path` names a page inside the app; omitted, the app opens where it was. */
+  readonly openApp: (entry: ShellAppEntry, path?: string) => void;
 }
 
 const WorkspaceAppLauncherContext = createContext<WorkspaceAppLauncher | null>(null);

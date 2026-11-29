@@ -1,0 +1,62 @@
+import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
+
+import type { ThreadFeedEntry } from "../../lib/threadActivity";
+
+const filtered = new WeakMap<ReadonlyArray<ThreadFeedEntry>, ReadonlyArray<ThreadFeedEntry>>();
+
+const isWakePrompt = (entry: ThreadFeedEntry): boolean =>
+  entry.type === "message" &&
+  entry.message.role === "user" &&
+  entry.message.text.startsWith(ALWAYS_ON_WAKE_MARKER);
+
+const isRealUserMessage = (entry: ThreadFeedEntry): boolean =>
+  entry.type === "message" && entry.message.role === "user" && !isWakePrompt(entry);
+
+// A partial reply still streaming toward the silent token must not flash into view.
+const isSilentText = (text: string): boolean =>
+  ALWAYS_ON_SILENT_REPLY.startsWith(text.trim().toUpperCase());
+
+const showsSomething = (entry: ThreadFeedEntry): boolean => {
+  switch (entry.type) {
+    case "message":
+      return entry.message.role !== "assistant" || !isSilentText(entry.message.text);
+    case "html-render":
+    case "sent-message":
+    case "mcp-app":
+      return true;
+    case "work-toggle":
+      return entry.hasFailure;
+    default:
+      return false;
+  }
+};
+
+/**
+ * A scheduled wake is not something the person wrote, so its prompt never shows. A run that found
+ * nothing to share leaves no trace in the chat; a run that said something or failed keeps
+ * everything but the prompt. Its card, if any, is in Updates.
+ */
+export function hideAlwaysOnWakeNoise(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+): ReadonlyArray<ThreadFeedEntry> {
+  if (!feed.some(isWakePrompt)) return feed;
+  const cached = filtered.get(feed);
+  if (cached !== undefined) return cached;
+
+  const hidden = new Set<ThreadFeedEntry>();
+  for (let index = 0; index < feed.length; index += 1) {
+    const prompt = feed[index];
+    if (prompt === undefined || !isWakePrompt(prompt)) continue;
+    hidden.add(prompt);
+    let end = index + 1;
+    while (end < feed.length && !isRealUserMessage(feed[end]!) && !isWakePrompt(feed[end]!)) {
+      end += 1;
+    }
+    const run = feed.slice(index + 1, end);
+    if (!run.some(showsSomething)) for (const entry of run) hidden.add(entry);
+    index = end - 1;
+  }
+  const result = feed.filter((entry) => !hidden.has(entry));
+  filtered.set(feed, result);
+  return result;
+}

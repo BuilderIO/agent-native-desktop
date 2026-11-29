@@ -249,7 +249,7 @@ function ChatRouteLayout() {
     [modalOpen, navigate, shownTarget],
   );
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry) => {
+  const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry, path?: string) => {
     if (
       shownTarget?.kind === "server" &&
       (!window.desktopBridge || shownTarget.threadRef.environmentId !== primaryEnvironmentId)
@@ -257,6 +257,7 @@ function ChatRouteLayout() {
       void addWorkspaceAppSurface({
         threadRef: shownTarget.threadRef,
         app: entry,
+        path,
         openPreview,
       }).catch((error: unknown) =>
         reportWorkspaceAppError(
@@ -265,10 +266,14 @@ function ChatRouteLayout() {
       );
       return;
     }
-    const open =
-      shownTarget && effectiveWorkspaceAppMode() !== "fullPage"
-        ? showWorkspaceAppBesideChat(entry)
-        : openWorkspaceApp(entry);
+    const beside = shownTarget && effectiveWorkspaceAppMode() !== "fullPage";
+    const open = (async () => {
+      if (!beside) return openWorkspaceApp(entry);
+      return showWorkspaceAppBesideChat(
+        entry,
+        path === undefined ? undefined : resolveWorkspaceAppPath(entry.url, path),
+      );
+    })();
     void open.catch((cause: unknown) => {
       reportWorkspaceAppError(
         cause instanceof Error && cause.message.length > 0
