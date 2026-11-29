@@ -43,6 +43,7 @@ export function ComputerUseStrip({
     onInterruptTurn();
   });
   // Capture phase: the composer or terminal has focus while the agent works.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the Stop shortcut's command-registry entry while the strip is visible
   useEffect(() => {
     if (!visible) return;
     return registerCommands(
