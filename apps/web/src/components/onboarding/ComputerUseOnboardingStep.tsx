@@ -1,0 +1,46 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import { T } from "gt-react";
+
+import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { ComputerUsePermissionList } from "../computerUse/ComputerUsePermissionList";
+import { useComputerUsePermissions } from "../computerUse/useComputerUsePermissions";
+import { Button } from "../ui/button";
+
+/**
+ * Optional last step of first run. Either button ends it for good, so a skip is never asked
+ * again; the same permissions stay reachable from Settings and the chat suggestion.
+ */
+export function ComputerUseOnboardingStep({
+  environmentId,
+  busy,
+  onDone,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly busy: boolean;
+  readonly onDone: () => void;
+}) {
+  const permissions = useComputerUsePermissions(environmentId, true);
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const leave = () => {
+    updateSettings({ computerUseOnboardingCompleted: true });
+    onDone();
+  };
+  return (
+    <div className="mt-7 flex flex-col gap-3">
+      <section className="rounded-2xl border border-border/80 bg-card p-4 shadow-xs">
+        <ComputerUsePermissionList permissions={permissions} />
+      </section>
+      <div className="mt-4 flex flex-col items-center gap-2">
+        {permissions.ready ? (
+          <Button size="lg" className="w-full" disabled={busy} onClick={leave}>
+            <T>Start chatting</T>
+          </Button>
+        ) : (
+          <Button size="sm" variant="ghost-muted" disabled={busy} onClick={leave}>
+            <T>Skip for now</T>
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

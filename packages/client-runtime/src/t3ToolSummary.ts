@@ -1207,6 +1207,23 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "computer": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Used your computer {count} time} other {Used your computer {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to use your computer {count} time} other {Tried to use your computer {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "capabilities": {
       const count = selected.length;
       label = done

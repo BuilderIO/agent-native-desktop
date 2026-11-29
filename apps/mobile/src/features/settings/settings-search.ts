@@ -160,6 +160,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg("fast worktree checkout", { $context: "settings search keyword" }),
     msg("clone cache", { $context: "settings search keyword" }),
     msg("agent feedback", { $context: "settings search keyword" }),
+    msg("computer use", { $context: "settings search keyword" }),
+    msg("control my computer", { $context: "settings search keyword" }),
+    msg("desktop control", { $context: "settings search keyword" }),
+    msg("screen control", { $context: "settings search keyword" }),
+    msg("accessibility", { $context: "settings search keyword" }),
+    msg("screen recording", { $context: "settings search keyword" }),
   ],
   SettingsEnvironmentMaintenance: [
     msg("updates", { $context: "settings search keyword" }),

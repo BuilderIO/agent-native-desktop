@@ -70,5 +70,21 @@ Native modules never load on the Electron main process startup path. Native capa
 crash or stall (such as accessibility or window-capture helpers) run in isolated child processes or
 workers with deadlines, never as top-level imports in main.
 
+## Bundled computer-use CLI
+
+The macOS app ships the pinned `agent-desktop` CLI in `Resources/agent-desktop/`, signed with the app
+and kept out of `app.asar`, so the Accessibility and Screen Recording grants belong to T3 Code rather
+than to a download under another path or a terminal. Do not move it to a download-at-runtime, a
+wrapper, or the user's `PATH`: the CLI refuses a helper that is not its own regular, single-link,
+correctly named sibling (`agent-desktop-macos-helper`) in a non-writable folder, so symlinks and
+hard links break it. `npm pack --ignore-scripts` is deliberate; the package's install script
+downloads binaries.
+
+The version lives in `apps/server/src/computerUse/agentDesktopVersion.json`, read by both the server
+and `scripts/build-desktop-artifact.ts`. Bump it together with the `agent-desktop` entry in
+`third-party-licenses.config.json` (a test enforces the match). Desktop passes the staged path to
+the server as `agentDesktopPath` in the backend bootstrap, only for a packaged macOS app that has the
+file. Everywhere else the server leaves it unset and falls back to `PATH`.
+
 See the [glossary](./00_glossary.md) for shared terms and the
 [development runbook](../operations/00_development.md) for setup and checks.

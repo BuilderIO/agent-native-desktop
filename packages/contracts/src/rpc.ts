@@ -387,6 +387,13 @@ import {
   DeviceShutdownInput,
 } from "./device.ts";
 import {
+  ComputerUseError,
+  ComputerUseRespondInput,
+  ComputerUseSession,
+  ComputerUseState,
+  ComputerUseThreadInput,
+} from "./computerUse.ts";
+import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
   OtlpEndpointCheckInput,
@@ -606,6 +613,11 @@ export const WS_METHODS = {
   deviceDetail: "device.detail",
   deviceAction: "device.action",
 
+  computerUseArm: "computerUse.arm",
+  computerUseStop: "computerUse.stop",
+  computerUseRespond: "computerUse.respond",
+  computerUseStatus: "computerUse.status",
+
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
@@ -768,6 +780,7 @@ export const WS_METHODS = {
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
+  subscribeComputerUse: "subscribeComputerUse",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2201,6 +2214,37 @@ const WsDeviceActionRpc = Rpc.make(WS_METHODS.deviceAction, {
   error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
 });
 
+const WsComputerUseStatusRpc = Rpc.make(WS_METHODS.computerUseStatus, {
+  payload: Schema.Struct({}),
+  success: ComputerUseState,
+  error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
+});
+
+const WsComputerUseArmRpc = Rpc.make(WS_METHODS.computerUseArm, {
+  payload: ComputerUseThreadInput,
+  success: ComputerUseSession,
+  error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
+});
+
+const WsComputerUseStopRpc = Rpc.make(WS_METHODS.computerUseStop, {
+  payload: ComputerUseThreadInput,
+  success: ComputerUseSession,
+  error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
+});
+
+const WsComputerUseRespondRpc = Rpc.make(WS_METHODS.computerUseRespond, {
+  payload: ComputerUseRespondInput,
+  success: ComputerUseSession,
+  error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribeComputerUseRpc = Rpc.make(WS_METHODS.subscribeComputerUse, {
+  payload: Schema.Struct({}),
+  success: ComputerUseState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   payload: Schema.Struct({}),
   success: DeviceServiceState,
@@ -2813,6 +2857,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceDetailRpc,
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
+  WsComputerUseStatusRpc,
+  WsComputerUseArmRpc,
+  WsComputerUseStopRpc,
+  WsComputerUseRespondRpc,
+  WsSubscribeComputerUseRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
