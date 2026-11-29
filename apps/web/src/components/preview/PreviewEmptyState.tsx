@@ -10,8 +10,8 @@ import { DiscoveryList } from "../ui/discovery-list";
 import type {
   BrowserBookmark,
   BrowserHistoryEntry as LibraryHistoryEntry,
-} from "../../browser/library/browserLibraryLogic";
-import { displayHost } from "../../browser/library/browserLibraryLogic";
+} from "@t3tools/shared/browserLibrary";
+import { displayHost } from "@t3tools/shared/browserLibrary";
 import { PreviewFaviconIcon } from "./PreviewFaviconIcon";
 
 import { PreviewLocalServerCard } from "./PreviewLocalServerCard";

@@ -13,7 +13,7 @@ import {
   recordVisit,
   retitleVisit,
   toggleBookmark,
-} from "./browserLibraryLogic";
+} from "@t3tools/shared/browserLibrary";
 
 interface BrowserLibraryState {
   bookmarks: ReadonlyArray<BrowserBookmark>;

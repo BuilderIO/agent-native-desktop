@@ -5,7 +5,7 @@ import { useGT } from "gt-react";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 
-import { displayHost, type OmniboxSuggestion } from "../../browser/library/browserLibraryLogic";
+import { displayHost, type OmniboxSuggestion } from "@t3tools/shared/browserLibrary";
 
 const kindIcon = {
   tab: PanelTop,

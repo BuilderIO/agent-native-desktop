@@ -75,6 +75,7 @@ export function SettingsLabsRouteScreen() {
             "On by default. Lets agents on a Mac see and control its screen, asking you first in each thread and before risky actions. Grant the Mac’s Accessibility and Screen Recording permissions on the Mac itself, in the desktop app’s setup.",
           )}
         />
+        <BrowserFlagsSection />
         <AgentFeedbackSection />
       </ScrollView>
     </SettingsScreen>
@@ -327,6 +328,71 @@ function AgentFeedbackSection() {
           turns the report is about.
         </T>
       </Text>
+    </View>
+  );
+}
+
+const BROWSER_FLAGS = [
+  {
+    setting: "aiBrowserEnabled",
+    icon: "globe",
+    label: msg("Browser", { $context: "Labs switch, the built-in browser app" }),
+  },
+  {
+    setting: "aiBrowserAgentControl",
+    icon: "bolt.circle",
+    label: msg("Agent can use tabs", { $context: "Labs switch, matches the desktop app" }),
+  },
+  {
+    setting: "aiBrowserPageContext",
+    icon: "text.bubble",
+    label: msg("Chat sees my pages", { $context: "Labs switch, matches the desktop app" }),
+  },
+] as const;
+
+/** The browser's three switches, on by default, for each connected machine that can change them. */
+function BrowserFlagsSection() {
+  const gt = useGT();
+  const resolveMessage = useMessages();
+  const { environments } = useEnvironments();
+  const connected = environments.filter(
+    (environment) =>
+      environment.connection.phase === "connected" && environment.serverConfig !== null,
+  );
+  const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "browser setting update",
+    reportFailure: true,
+  });
+  if (connected.length === 0) return null;
+  return (
+    <View className="gap-3">
+      {connected.map((environment) => (
+        <SettingsSection
+          key={environment.environmentId}
+          title={
+            connected.length > 1
+              ? gt("Browser on {machine}", { machine: environment.label })
+              : gt("Browser")
+          }
+        >
+          {BROWSER_FLAGS.map((flag) => (
+            <SettingsSwitchRow
+              key={flag.setting}
+              icon={flag.icon}
+              label={resolveMessage(flag.label)}
+              value={environment.serverConfig?.settings[flag.setting] !== false}
+              disabled={!writable.has(environment.environmentId)}
+              onValueChange={(value) =>
+                void updateSettings({
+                  environmentId: environment.environmentId,
+                  input: { patch: { [flag.setting]: value } },
+                })
+              }
+            />
+          ))}
+        </SettingsSection>
+      ))}
     </View>
   );
 }

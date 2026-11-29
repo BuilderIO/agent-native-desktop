@@ -8,6 +8,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend } from "../agent-native-chat/chatBackend";
+import { LocalBrowserTile } from "../browser/local/LocalBrowserTile";
 import { AppGlyph } from "./AppGlyph";
 import { useReadyApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
@@ -130,6 +131,7 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
         </Pressable>
       </View>
       <View className="flex-row flex-wrap gap-x-3 gap-y-4">
+        <LocalBrowserTile />
         {(showAll ? readyApps : pinned).map((app) => (
           <AppTile
             key={app.app}

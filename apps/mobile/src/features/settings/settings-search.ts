@@ -166,6 +166,9 @@ const SETTINGS_SEARCH_TERMS = {
     msg("screen control", { $context: "settings search keyword" }),
     msg("accessibility", { $context: "settings search keyword" }),
     msg("screen recording", { $context: "settings search keyword" }),
+    msg("browser", { $context: "settings search keyword" }),
+    msg("agent browser control", { $context: "settings search keyword" }),
+    msg("page context", { $context: "settings search keyword" }),
   ],
   SettingsEnvironmentMaintenance: [
     msg("updates", { $context: "settings search keyword" }),
