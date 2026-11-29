@@ -50,6 +50,7 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
+import { AlwaysOnIntro, AlwaysOnRailButton } from "./alwaysOn/AlwaysOnShell";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
@@ -366,10 +367,14 @@ function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
         })
       }
       connectAction={<ConnectWorkspaceDialog onOpen={openWorkspaceApp} />}
-      renderTooltip={(label, control) => renderWorkspaceAppTooltip(label, control, "right")}
+      leadingAction={<AlwaysOnRailButton renderTooltip={renderRailTooltip} />}
+      renderTooltip={renderRailTooltip}
     />
   );
 }
+
+const renderRailTooltip = (label: string, control: ReactElement) =>
+  renderWorkspaceAppTooltip(label, control, "right");
 
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
@@ -555,6 +560,7 @@ export function AppSidebarLayout({
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
             <CollapsedAppRail />
+            <AlwaysOnIntro />
           </>
         ) : null}
         <WorkspaceAppTooltipProvider render={renderWorkspaceAppTooltip}>

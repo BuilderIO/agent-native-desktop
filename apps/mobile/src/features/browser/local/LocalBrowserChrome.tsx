@@ -40,6 +40,43 @@ const BAR_PAD_BOTTOM = 7;
 const COMPACT_PILL_HEIGHT = 28;
 const COMPACT_PAD_BOTTOM = 6;
 
+export interface BrowserChromePalette {
+  readonly ink: string;
+  readonly icon: string;
+  readonly mutedInk: string;
+  readonly hairline: string;
+  readonly omniboxTint: string;
+  readonly omniboxBorder: string;
+  readonly omniboxShadow: string;
+  readonly accent: string;
+}
+
+// Light pages get iOS system fills and hairlines instead of black outlines, so a white site reads
+// as frosted glass rather than a stark black-and-white frame.
+export function browserChromePalette(darkSurface: boolean): BrowserChromePalette {
+  return darkSurface
+    ? {
+        ink: "#ffffff",
+        icon: "rgba(235, 235, 245, 0.86)",
+        mutedInk: "rgba(235, 235, 245, 0.6)",
+        hairline: "rgba(255, 255, 255, 0.08)",
+        omniboxTint: "rgba(118, 118, 128, 0.24)",
+        omniboxBorder: "rgba(255, 255, 255, 0.08)",
+        omniboxShadow: "rgba(0, 0, 0, 0.32)",
+        accent: "#0a84ff",
+      }
+    : {
+        ink: "#1c1c1e",
+        icon: "#3c3c43",
+        mutedInk: "rgba(60, 60, 67, 0.6)",
+        hairline: "rgba(0, 0, 0, 0.06)",
+        omniboxTint: "rgba(118, 118, 128, 0.12)",
+        omniboxBorder: "rgba(0, 0, 0, 0.06)",
+        omniboxShadow: "rgba(0, 0, 0, 0.08)",
+        accent: "#007aff",
+      };
+}
+
 export interface LocalBrowserChromeProps {
   readonly url: string;
   readonly loading: boolean;
@@ -126,8 +163,10 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
   const darkSurface = props.pageColor
     ? isDarkThemeColor(props.pageColor)
     : themeAppearance === "dark";
-  const inkColor = darkSurface ? "#ffffff" : "#111827";
-  const mutedInkColor = themeColorWithAlpha(inkColor, 0.54);
+  const palette = browserChromePalette(darkSurface);
+  const inkColor = palette.ink;
+  const iconColor = palette.icon;
+  const mutedInkColor = palette.mutedInk;
 
   const topSafe = props.embedded ? 0 : Math.max(insets.top, sharedTop);
   const expandedHeight = topSafe + BAR_PAD_TOP + BAR_ROW_HEIGHT + BAR_PAD_BOTTOM;
@@ -229,7 +268,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
             <ChromeIconButton
               icon="xmark"
               label={gt("Close browser")}
-              inkColor={inkColor}
+              inkColor={iconColor}
               onPress={props.onClose}
             />
           ) : null}
@@ -241,7 +280,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                   icon="chevron.left"
                   label={gt("Back", { $context: "browser history" })}
                   disabled={!props.canGoBack}
-                  inkColor={inkColor}
+                  inkColor={iconColor}
                   onPress={props.onBack}
                 />
               ) : null}
@@ -250,7 +289,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                   icon="chevron.right"
                   label={gt("Forward", { $context: "browser history" })}
                   disabled={!props.canGoForward}
-                  inkColor={inkColor}
+                  inkColor={iconColor}
                   onPress={props.onForward}
                 />
               ) : null}
@@ -263,14 +302,16 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
               <View className="w-full max-w-2xl">
                 <GlassSurface
                   chrome="none"
-                  className="border border-composer-border"
                   glassEffectStyle="regular"
-                  tintColor={darkSurface ? "rgba(255, 255, 255, 0.08)" : "rgba(17, 24, 39, 0.06)"}
-                  fallbackClassName="border border-composer-border bg-composer-surface"
+                  tintColor={palette.omniboxTint}
+                  fallbackColor={palette.omniboxTint}
                   style={{
                     height: 40,
                     borderRadius: 20,
                     borderCurve: "continuous",
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: palette.omniboxBorder,
+                    boxShadow: `0 2px 10px ${palette.omniboxShadow}`,
                     flexDirection: "row",
                     alignItems: "center",
                     paddingLeft: 12,
@@ -304,7 +345,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                     }}
                     placeholder={gt("Search or enter website")}
                     placeholderTextColor={mutedInkColor}
-                    selectionColor={themeVariables["--color-primary"]}
+                    selectionColor={palette.accent}
                     autoCapitalize="none"
                     autoCorrect={false}
                     keyboardType="url"
@@ -393,14 +434,14 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                     paddingHorizontal: 4,
                     borderRadius: 6,
                     borderCurve: "continuous",
-                    borderWidth: 1.75,
-                    borderColor: inkColor,
+                    borderWidth: 1.5,
+                    borderColor: iconColor,
                   }}
                 >
                   <AppText
                     className="font-t3-bold"
                     style={{
-                      color: inkColor,
+                      color: iconColor,
                       fontSize: tabBadgeText.length > 2 ? 9 : 11,
                       lineHeight: 13,
                     }}
@@ -425,7 +466,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                   onPress={() => {}}
                   className="size-10 items-center justify-center rounded-full active:opacity-65"
                 >
-                  <SymbolView name="ellipsis" size={17} tintColor={inkColor} type="monochrome" />
+                  <SymbolView name="ellipsis" size={17} tintColor={iconColor} type="monochrome" />
                 </Pressable>
               </Menu>
             </View>
@@ -459,12 +500,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
           className="flex-row items-center gap-1 rounded-full px-3 py-1 active:opacity-70"
         >
           {secure ? (
-            <SymbolView
-              name="globe"
-              size={10}
-              tintColor={themeVariables["--color-primary"]}
-              type="monochrome"
-            />
+            <SymbolView name="globe" size={10} tintColor={palette.accent} type="monochrome" />
           ) : null}
           <AppText
             className="max-w-52 text-xs font-t3-medium"
@@ -485,7 +521,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
           right: 0,
           bottom: 0,
           height: StyleSheet.hairlineWidth,
-          backgroundColor: themeColorWithAlpha(inkColor, 0.1),
+          backgroundColor: palette.hairline,
         }}
       />
 
@@ -498,7 +534,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
             left: 0,
             bottom: 0,
             height: 2.5,
-            backgroundColor: themeVariables["--color-primary"],
+            backgroundColor: palette.accent,
           },
           progressBarStyle,
         ]}

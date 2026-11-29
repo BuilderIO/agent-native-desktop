@@ -634,6 +634,9 @@ export function HomeScreen(props: HomeScreenProps) {
             }}
           >
             <View className="w-full max-w-[430px]">
+              <View className="-mx-4 mb-6">
+                <AlwaysOnHomeSection />
+              </View>
               <EmptyState
                 title={emptyState.title}
                 detail={emptyState.detail}

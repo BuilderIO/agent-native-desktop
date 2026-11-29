@@ -26,7 +26,11 @@ import { AppText } from "../../../components/ui/AppText";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { m } from "../../../i18n/messages";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
-import { setAppSurfaceOverlayOpen } from "../../workspace-apps/appViewSurface";
+import {
+  setAppSurfaceChromeCollapsed,
+  setAppSurfaceOverlayOpen,
+  useAppSurfaceChromeCollapsed,
+} from "../../workspace-apps/appViewSurface";
 import type { PaneGuest } from "../../workspace-apps/paneRequest";
 import { createWebViewEvaluator } from "../../workspace-apps/webViewEvaluator";
 import { LocalBrowserChrome } from "./LocalBrowserChrome";
@@ -41,6 +45,7 @@ import { localBrowserStore, useLocalBrowser } from "./localBrowser";
 import { activeLocalBrowserTab, type LocalBrowserTab } from "./localBrowserTabs";
 import { useAiBrowserFlags } from "./useAiBrowserFlags";
 import { useAskAboutPage } from "./useAskAboutPage";
+import { initialScrollChromeTracker, nextScrollChrome } from "./scrollChrome";
 
 const DESKTOP_SAFARI_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15";
@@ -214,6 +219,7 @@ function LocalBrowserWorkspace(props: {
   const webViewRef = useRef<WebView<object>>(null);
   const captureViewRef = useRef<ViewInstance>(null);
   const [evaluator] = useState(() => createWebViewEvaluator());
+  const scrollTracker = useRef(initialScrollChromeTracker);
   const lastScrollY = useRef(0);
 
   // Keeps the active tab's WebView mounted while user navigates within the tab; empty URL = Start Page.
@@ -234,7 +240,10 @@ function LocalBrowserWorkspace(props: {
   const [progress, setProgress] = useState(0);
   const [pageColor, setPageColor] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const [scrolledDown, setScrolledDown] = useState(false);
+  const [localScrolledDown, setLocalScrolledDown] = useState(false);
+  // Embedded, the shared surface owns the flag so the bottom chat bar and dock hide in step.
+  const surfaceScrolledDown = useAppSurfaceChromeCollapsed();
+  const scrolledDown = embedded ? surfaceScrolledDown : localScrolledDown;
   const [draft, setDraft] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [tabGridOpen, setTabGridOpen] = useState(false);
@@ -252,6 +261,25 @@ function LocalBrowserWorkspace(props: {
       ? null
       : pageColor;
   const bookmarked = isBookmarked(browser.bookmarks, currentUrl);
+  const canHideChrome =
+    hasPage && !failed && !findOpen && !tabGridOpen && librarySection === null && draft === null;
+
+  const applyScrolledDown = (next: boolean) => {
+    if (embedded) setAppSurfaceChromeCollapsed(next);
+    else setLocalScrolledDown(next);
+  };
+  // Re-anchors at the current offset so the next downward run must cover the full distance again.
+  const expandChrome = () => {
+    scrollTracker.current = { anchorY: lastScrollY.current };
+    applyScrolledDown(false);
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shared collapsed flag outlives this tab, so it is restored when hiding is no longer allowed or the tab goes
+  useEffect(() => {
+    if (!embedded) return;
+    if (!canHideChrome) setAppSurfaceChromeCollapsed(false);
+    return () => setAppSurfaceChromeCollapsed(false);
+  }, [embedded, canHideChrome]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- propagates sampled page color to AppViewHost for edge-to-edge Safari chrome blending
   useEffect(() => {
@@ -301,7 +329,8 @@ function LocalBrowserWorkspace(props: {
     }
     setFailed(false);
     setDraft(null);
-    setScrolledDown(false);
+    lastScrollY.current = 0;
+    expandChrome();
     setFindOpen(false);
     setPageColor(null);
     localBrowserStore.navigate(tab.id, url);
@@ -464,7 +493,7 @@ function LocalBrowserWorkspace(props: {
     } else if (id === "copy-link" && currentUrl) {
       void Clipboard.setStringAsync(currentUrl).catch(() => {});
     } else if (id === "find") {
-      setScrolledDown(false);
+      expandChrome();
       setFindOpen(true);
     } else if (id === "desktop-mode") {
       localBrowserStore.toggleDesktopMode(tab.id);
@@ -497,15 +526,16 @@ function LocalBrowserWorkspace(props: {
   };
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = event.nativeEvent.contentOffset.y;
-    const delta = y - lastScrollY.current;
-    lastScrollY.current = y;
-    if (y <= 12) {
-      if (scrolledDown) setScrolledDown(false);
-      return;
-    }
-    if (delta > 18 && !scrolledDown) setScrolledDown(true);
-    else if (delta < -14 && scrolledDown) setScrolledDown(false);
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    lastScrollY.current = contentOffset.y;
+    const next = nextScrollChrome(scrolledDown, scrollTracker.current, {
+      y: contentOffset.y,
+      viewportHeight: layoutMeasurement.height,
+      contentHeight: contentSize.height,
+    });
+    scrollTracker.current = next.tracker;
+    const collapsed = next.collapsed && canHideChrome;
+    if (collapsed !== scrolledDown) applyScrolledDown(collapsed);
   };
 
   const pickSuggestion = (suggestion: OmniboxSuggestion) => {
@@ -532,12 +562,12 @@ function LocalBrowserWorkspace(props: {
         canGoBack={navState.canGoBack}
         canGoForward={navState.canGoForward}
         tabCount={browser.tabs.tabs.length}
-        compact={scrolledDown && hasPage && !failed && !findOpen}
+        compact={scrolledDown && canHideChrome}
         embedded={embedded}
         pageColor={effectivePageColor}
         menuActions={menuActions}
         focusTrigger={focusTrigger}
-        onExpand={() => setScrolledDown(false)}
+        onExpand={expandChrome}
         onClose={props.onClose}
         onBack={() => webViewRef.current?.goBack()}
         onForward={() => webViewRef.current?.goForward()}

@@ -17,6 +17,7 @@ import {
   publishAppSurface,
   setSurfaceFrame,
   useAppBackgroundColor,
+  useAppSurfaceChromeCollapsed,
   useAppSurfaceOverlayOpen,
   withdrawAppSurface,
 } from "./appViewSurface";
@@ -172,9 +173,11 @@ function CompanionPanel(props: {
   const chatShowing = !split && companion.mode === "chat";
   const chatRight = split ? (split.collapsed ? 0 : split.originX + split.chatWidth) : undefined;
   const surfaceOverlayOpen = useAppSurfaceOverlayOpen();
-  const portraitBottomInset = surfaceOverlayOpen
-    ? insets.bottom
-    : Math.max(insets.bottom, props.bottomReserve);
+  const surfaceChromeCollapsed = useAppSurfaceChromeCollapsed();
+  const portraitBottomInset =
+    surfaceOverlayOpen || surfaceChromeCollapsed
+      ? insets.bottom
+      : Math.max(insets.bottom, props.bottomReserve);
   const splitLeft = split ? split.originX + split.appLeft : 0;
   const splitRightInset = split
     ? Math.max(0, window.width - (split.originX + split.appLeft + split.appWidth))

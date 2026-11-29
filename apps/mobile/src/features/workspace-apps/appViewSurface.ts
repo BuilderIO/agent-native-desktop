@@ -37,6 +37,7 @@ let surface: AppSurface | null = null;
 let visible = true;
 let routeActive = true;
 let surfaceOverlayOpen = false;
+let surfaceChromeCollapsed = false;
 let frame: SurfaceFrame | null = null;
 const backgrounds = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -51,6 +52,10 @@ const subscribe = (listener: () => void) => {
 };
 
 export const publishAppSurface = (next: AppSurface | null) => {
+  // Collapsed chrome belongs to one showing, interactive app; any other surface starts expanded.
+  if (!next || next.baseUrl !== surface?.baseUrl || !next.interactive) {
+    surfaceChromeCollapsed = false;
+  }
   surface = next;
   emit();
 };
@@ -89,10 +94,20 @@ export const setAppSurfaceRouteActive = (next: boolean) => {
 export const setAppSurfaceOverlayOpen = (next: boolean) => {
   if (surfaceOverlayOpen === next) return;
   surfaceOverlayOpen = next;
+  if (next) surfaceChromeCollapsed = false;
   emit();
 };
 export const useAppSurfaceOverlayOpen = () =>
   useSyncExternalStore(subscribe, () => surfaceOverlayOpen);
+/** True while an embedded app scrolled down and the bottom chat bar and dock tuck away. */
+export const setAppSurfaceChromeCollapsed = (next: boolean) => {
+  if (surfaceChromeCollapsed === next) return;
+  surfaceChromeCollapsed = next;
+  emit();
+};
+export const getAppSurfaceChromeCollapsed = () => surfaceChromeCollapsed;
+export const useAppSurfaceChromeCollapsed = () =>
+  useSyncExternalStore(subscribe, getAppSurfaceChromeCollapsed);
 export const getAppSurface = () => (visible && routeActive ? surface : null);
 export const useAppSurface = () => useSyncExternalStore(subscribe, getAppSurface);
 export const useSurfaceFrame = () => useSyncExternalStore(subscribe, () => frame);
