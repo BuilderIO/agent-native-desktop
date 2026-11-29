@@ -31,6 +31,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import { classifyComputerUseCommand, collectRefs, type RefInfo } from "./computerUsePolicy.ts";
 
 const COMMAND_TIMEOUT = "60 seconds";
+const SCREEN_CAPTURE_TIMEOUT = "30 seconds";
+/** Per-app capture waits on a window inventory that can churn; fail fast so the agent can fall back. */
+const APP_CAPTURE_TIMEOUT = "12 seconds";
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 /** Under typical MCP client timeouts, so a blocked call returns and can be repeated. */
 const APPROVAL_WAIT = "40 seconds";
@@ -512,12 +515,22 @@ export const make = Effect.gen(function* () {
     );
     const args =
       app === undefined ? ["screenshot", "--screen", "0", png] : ["screenshot", "--app", app, png];
-    const result = yield* execute(binary, args, threadId, "30 seconds");
-    const envelope = parseJson(result.stdout) as { ok?: boolean } | undefined;
+    const result = yield* execute(
+      binary,
+      args,
+      threadId,
+      app === undefined ? SCREEN_CAPTURE_TIMEOUT : APP_CAPTURE_TIMEOUT,
+    );
+    const envelope = parseJson(result.stdout) as
+      | { ok?: boolean; error?: { code?: string; message?: string } }
+      | undefined;
     if (result.code !== 0 || envelope?.ok !== true) {
       yield* fileSystem.remove(png, { force: true });
+      const reason = [envelope?.error?.code, envelope?.error?.message].filter(Boolean).join(": ");
       return yield* fail(
-        "Could not capture the screen. Screen Recording permission may be missing; call computer_status.",
+        app === undefined
+          ? `Could not capture the screen${reason ? ` (${reason})` : ""}. Screen Recording permission may be missing; call computer_status.`
+          : `Could not capture ${app}${reason ? ` (${reason})` : ""}. Call computer_screenshot without an app for the whole screen.`,
       );
     }
     const shot = yield* downscale(png, longEdge, quality).pipe(
