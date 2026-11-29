@@ -167,17 +167,10 @@ describe("makeHermesUpdateSteps against a real git checkout", () => {
     NodeFS.mkdirSync(home, { recursive: true });
     NodeFS.writeFileSync(NodePath.join(home, "state"), "before");
     const git = (...args: string[]) =>
-      NodeChildProcess.execFileSync("git", ["-C", checkout, ...args], {
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: "t",
-          GIT_AUTHOR_EMAIL: "t@example.com",
-          GIT_COMMITTER_NAME: "t",
-          GIT_COMMITTER_EMAIL: "t@example.com",
-        },
-        encoding: "utf8",
-      }).trim();
+      NodeChildProcess.execFileSync("git", ["-C", checkout, ...args], { encoding: "utf8" }).trim();
     git("init", "-q");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@example.com");
     NodeFS.writeFileSync(NodePath.join(checkout, "VERSION"), "1.0.0");
     git("add", "VERSION");
     git("commit", "-q", "-m", "release 1.0.0");
