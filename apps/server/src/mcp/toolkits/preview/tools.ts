@@ -32,6 +32,8 @@ import * as PreviewCapture from "../../../preview/PreviewCapture.ts";
 import { PreviewCaptureError } from "../../../preview/PreviewCaptureBrowser.ts";
 import { PreviewScreenshotSaveError } from "../../../preview/PreviewScreenshotStore.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as BrowserApprovals from "../../../preview/BrowserApprovals.ts";
+import * as BrowserCredentials from "../../../preview/BrowserCredentials.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 
 const dependencies = [
@@ -39,6 +41,7 @@ const dependencies = [
   ThreadManagementService.ThreadManagementService,
   PreviewAutomationBroker.PreviewAutomationBroker,
   ServerSettings.ServerSettingsService,
+  BrowserApprovals.BrowserApprovals,
 ];
 
 const PreviewToolFailure = Schema.Union([PreviewAutomationError, OrchestratorMcpFailure]);
@@ -223,6 +226,27 @@ const PreviewEvaluateTool = browserTool(
   }).annotate(Tool.Title, "Evaluate JavaScript in preview"),
 );
 
+const PreviewSignInTool = browserTool(
+  Tool.make("preview_sign_in", {
+    description:
+      "Browser chat only. Fill the user's saved login (1Password or the macOS keychain) into the sign-in form on the chosen tab, after the user approves it on a card. You never see the username or password, and the form is not submitted: click its sign-in button yourself, which the user approves again. `account` picks one login when the user has several. If it fails, ask the user to sign in themselves.",
+    parameters: Schema.Struct({
+      ...PreviewAutomationTabTargetInput.fields,
+      account: Schema.optional(Schema.String.check(Schema.isMaxLength(200))).annotate({
+        description: "Part of the saved login's name, when the user has several for this site.",
+      }),
+    }),
+    success: Schema.Struct({
+      filled: Schema.Array(Schema.String).annotate({
+        description: "The fields that were filled: username, password, or both.",
+      }),
+      ...presentationFields,
+    }),
+    failure: PreviewToolFailure,
+    dependencies: [...dependencies, BrowserCredentials.BrowserCredentials],
+  }).annotate(Tool.Title, "Fill in saved login"),
+);
+
 const PreviewWaitForTool = readonlyBrowserTool(
   Tool.make("preview_wait_for", {
     description:
@@ -266,6 +290,7 @@ export const PreviewToolkit = Toolkit.make(
   PreviewSnapshotTool,
   PreviewActTool,
   PreviewEvaluateTool,
+  PreviewSignInTool,
   PreviewWaitForTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
@@ -280,6 +305,7 @@ export const PreviewStandardToolkit = Toolkit.make(
   PreviewSetAppearanceTool,
   PreviewActTool,
   PreviewEvaluateTool,
+  PreviewSignInTool,
   PreviewWaitForTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,

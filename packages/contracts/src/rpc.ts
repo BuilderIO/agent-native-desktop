@@ -394,6 +394,11 @@ import {
   ComputerUseThreadInput,
 } from "./computerUse.ts";
 import {
+  BrowserApprovalError,
+  BrowserApprovalRespondInput,
+  BrowserApprovalState,
+} from "./browserApproval.ts";
+import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
   OtlpEndpointCheckInput,
@@ -616,6 +621,7 @@ export const WS_METHODS = {
   computerUseArm: "computerUse.arm",
   computerUseStop: "computerUse.stop",
   computerUseRespond: "computerUse.respond",
+  browserApprovalRespond: "browserApproval.respond",
   computerUseStatus: "computerUse.status",
 
   serverProbe: "server.probe",
@@ -781,6 +787,7 @@ export const WS_METHODS = {
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
   subscribeComputerUse: "subscribeComputerUse",
+  subscribeBrowserApprovals: "subscribeBrowserApprovals",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2238,6 +2245,19 @@ const WsComputerUseRespondRpc = Rpc.make(WS_METHODS.computerUseRespond, {
   error: Schema.Union([ComputerUseError, EnvironmentAuthorizationError]),
 });
 
+const WsBrowserApprovalRespondRpc = Rpc.make(WS_METHODS.browserApprovalRespond, {
+  payload: BrowserApprovalRespondInput,
+  success: BrowserApprovalState,
+  error: Schema.Union([BrowserApprovalError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribeBrowserApprovalsRpc = Rpc.make(WS_METHODS.subscribeBrowserApprovals, {
+  payload: Schema.Struct({}),
+  success: BrowserApprovalState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsSubscribeComputerUseRpc = Rpc.make(WS_METHODS.subscribeComputerUse, {
   payload: Schema.Struct({}),
   success: ComputerUseState,
@@ -2862,6 +2882,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsComputerUseStopRpc,
   WsComputerUseRespondRpc,
   WsSubscribeComputerUseRpc,
+  WsBrowserApprovalRespondRpc,
+  WsSubscribeBrowserApprovalsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

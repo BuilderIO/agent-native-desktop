@@ -120,6 +120,18 @@ describe("serverSettings helpers", () => {
       logsAfterDays: 30,
     });
   });
+  it("replaces the browser's site rules whole so a removed rule does not survive", () => {
+    const ruled = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      browserSitePolicies: { "a.com": "allow", "b.com": "block" },
+    });
+    expect(
+      applyServerSettingsPatch(ruled, { browserSitePolicies: { "b.com": "block" } })
+        .browserSitePolicies,
+    ).toEqual({ "b.com": "block" });
+    expect(
+      applyServerSettingsPatch(ruled, { aiBrowserAgentControl: false }).browserSitePolicies,
+    ).toEqual({ "a.com": "allow", "b.com": "block" });
+  });
   it("replaces a source control host's patched field so a cleared account pin does not survive", () => {
     const pinned = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       sourceControlHosts: {

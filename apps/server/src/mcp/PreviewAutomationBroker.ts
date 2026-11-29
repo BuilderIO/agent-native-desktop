@@ -4,6 +4,7 @@ import {
   PreviewAutomationClientDisconnectedError,
   PreviewAutomationControlInterruptedError,
   PreviewAutomationControlReason,
+  PreviewAutomationApprovalRequiredError,
   PreviewAutomationExecutionError,
   SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   PreviewAutomationInvalidSelectorError,
@@ -53,6 +54,8 @@ export interface PreviewAutomationInvokeInput {
   readonly timeoutMs?: number;
   /** Background metadata reads must not change the agent's current tab. */
   readonly updateCurrentTab?: boolean;
+  /** The step the user approved, as the browser described it when it handed the step back. */
+  readonly approvedStep?: string;
   readonly onTargetTab?: (tabId: PreviewTabId | undefined) => void;
 }
 
@@ -298,6 +301,20 @@ const classifyResponseError = (
         ...context,
         ...remoteDiagnostics,
         ...(staleRef ? { staleRef } : {}),
+      });
+    }
+    case "PreviewAutomationApprovalRequiredError": {
+      const summary =
+        typeof error.detail === "object" &&
+        error.detail !== null &&
+        "summary" in error.detail &&
+        typeof error.detail.summary === "string"
+          ? error.detail.summary.slice(0, MAX_REASON_CHARS)
+          : "A step that submits, sends, buys or changes an account.";
+      return new PreviewAutomationApprovalRequiredError({
+        ...context,
+        ...remoteDiagnostics,
+        summary,
       });
     }
     case "PreviewAutomationTargetNotEditableError": {
@@ -650,6 +667,7 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
             tabIdExplicit: input.tabId !== undefined,
             agentSessionId: hostAssignmentKey(input.scope),
             ...(input.scope.thread.originApp === BROWSER_ORIGIN_APP ? { restricted: true } : {}),
+            ...(input.approvedStep === undefined ? {} : { approvedStep: input.approvedStep }),
             operation: input.operation,
             input: input.input,
             timeoutMs,

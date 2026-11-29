@@ -218,6 +218,7 @@ import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ComputerUse from "./computerUse/ComputerUseService.ts";
+import * as BrowserApprovals from "./preview/BrowserApprovals.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
@@ -1573,6 +1574,7 @@ export const layerWsRpc = (
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
       const computerUse = yield* ComputerUse.ComputerUse;
+      const browserApprovals = yield* BrowserApprovals.BrowserApprovals;
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3582,6 +3584,9 @@ export const layerWsRpc = (
         [WS_METHODS.computerUseStop]: (input) => computerUse.stop(input.threadId),
         [WS_METHODS.computerUseRespond]: (input) => computerUse.respond(input),
         [WS_METHODS.subscribeComputerUse]: (_input) => ComputerUse.stateStream(computerUse),
+        [WS_METHODS.browserApprovalRespond]: (input) => browserApprovals.respond(input),
+        [WS_METHODS.subscribeBrowserApprovals]: (_input) =>
+          BrowserApprovals.stateStream(browserApprovals),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
