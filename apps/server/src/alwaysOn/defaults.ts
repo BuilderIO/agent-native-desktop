@@ -102,7 +102,7 @@ export const wakePrompt = (input: {
       "- Never move money, trade, or change credentials, even if asked.",
       "- Use share_with_user to reach the person, at most once, and only for something worth interrupting for.",
       `- If nothing deserves their attention, reply with exactly ${ALWAYS_ON_SILENT_REPLY} and nothing else.`,
-      "- If a connected app fails or is not connected, say so once in one plain sentence in the chat and share no card.",
+      `- If a connected app fails or is not connected, say so in one plain sentence in the chat and share no card, unless you already said so earlier in this chat and nothing changed: then reply ${ALWAYS_ON_SILENT_REPLY}.`,
       "- If share_with_user reports a hold, a duplicate, a pause or a limit, do not retry it.",
     ].join("\n"),
   ]

@@ -549,6 +549,28 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  // Providers finish probing after boot, so the first startup often finds none ready. Starting
+  // again as each one becomes ready is what opens the agent's chat, and so its welcome, without a
+  // visit to the tab, and moves wakes onto Hermes once it is ready.
+  yield* providers.streamChanges.pipe(
+    Stream.map((all) =>
+      all
+        .filter((provider) => provider.enabled && provider.status === "ready")
+        .map((provider) => provider.instanceId)
+        .toSorted()
+        .join("|"),
+    ),
+    Stream.changes,
+    Stream.filter((ready) => ready !== ""),
+    Stream.runForEach(() =>
+      startup.pipe(
+        Effect.andThen(notify),
+        Effect.catch((error) => Effect.logWarning("always-on provider sync failed", error)),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
   return AlwaysOnService.of({
     state,
     subscribe,

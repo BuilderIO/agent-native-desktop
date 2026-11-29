@@ -68,6 +68,7 @@ import {
 } from "../lib/composerImages";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 import { scopedThreadKey } from "../lib/scopedEntities";
+import { hideAlwaysOnWakeNoise } from "../features/always-on/hideWakeNoise";
 import { buildThreadFeed, createThreadFeedCache } from "../lib/threadActivity";
 import {
   acknowledgedThreadMessagesAtom,
@@ -318,10 +319,12 @@ export function useThreadComposerState(input: {
       sequence: selectedThreadSequence,
       projectedMessages: selectedThreadMessages,
     });
-    return appendAcceptedThreadMessages(
-      feed,
-      pendingAcknowledgments,
-      pendingCreation.length > 0 ? pendingCreationMessage : null,
+    return hideAlwaysOnWakeNoise(
+      appendAcceptedThreadMessages(
+        feed,
+        pendingAcknowledgments,
+        pendingCreation.length > 0 ? pendingCreationMessage : null,
+      ),
     );
   })();
 
