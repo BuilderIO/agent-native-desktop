@@ -86,3 +86,52 @@ export const registerHermes = (
       },
     },
   });
+
+/**
+ * Hermes's editor mode (`hermes acp`) defaults to its coding tools: terminal, file writes, code
+ * execution. The Agent is a personal assistant, so it gets web, memory and skills instead. Hermes
+ * reads `platform_toolsets.acp` from its own config and `hermes config set` is its supported way to
+ * write it. A list the person already saved is theirs and is never replaced.
+ */
+const ASSISTANT_TOOLSETS = "[web, memory, skills, session_search, todo]";
+const CONFIG_KEY = "platform_toolsets.acp";
+
+export type HermesToolsetOutcome =
+  /** The assistant toolsets were saved. */
+  | { readonly state: "applied" }
+  /** The person had already chosen toolsets for editor mode. */
+  | { readonly state: "kept" }
+  /** Hermes did not answer the way its config commands do, so nothing was changed. */
+  | { readonly state: "unchecked"; readonly detail: string };
+
+export const makeHermesToolsets = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const run = (commandPath: string, args: ReadonlyArray<string>) =>
+    spawnAndCollect(commandPath, ChildProcess.make(commandPath, [...args])).pipe(
+      Effect.timeout(PROBE_TIMEOUT),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+
+  return Effect.fn("hermes.applyAssistantToolsets")(function* (commandPath: string) {
+    const current = yield* run(commandPath, ["config", "get", CONFIG_KEY]);
+    if (current.code === 0 && current.stdout.trim().startsWith("-")) {
+      return { state: "kept" } satisfies HermesToolsetOutcome;
+    }
+    // Exit 1 with "not set" is Hermes saying the key is absent; anything else is not an answer.
+    if (!(current.code === 1 && /not set/i.test(current.stdout + current.stderr))) {
+      return {
+        state: "unchecked",
+        detail: (current.stdout + current.stderr).replace(/\s+/g, " ").trim().slice(0, 200),
+      } satisfies HermesToolsetOutcome;
+    }
+    const saved = yield* run(commandPath, ["config", "set", CONFIG_KEY, ASSISTANT_TOOLSETS]);
+    if (saved.code !== 0) {
+      return {
+        state: "unchecked",
+        detail: (saved.stdout + saved.stderr).replace(/\s+/g, " ").trim().slice(0, 200),
+      } satisfies HermesToolsetOutcome;
+    }
+    return { state: "applied" } satisfies HermesToolsetOutcome;
+  });
+});

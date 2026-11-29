@@ -19,7 +19,7 @@ import {
   isCopilotLostSessionError,
   makeCopilotSubagentRouting,
 } from "./copilotAcp.ts";
-import { prefersHttpMcpTransport } from "./mcpTransport.ts";
+import { acceptsHttpMcpWithoutAdvertising, prefersHttpMcpTransport } from "./mcpTransport.ts";
 import { defaultInstanceIdForDriver, ProviderDriverKind } from "@t3tools/contracts";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import { AcpRegistrySettings } from "../settings.ts";
@@ -163,6 +163,7 @@ function makeAcpRegistryRuntime(
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
+          httpMcpUnadvertised: acceptsHttpMcpWithoutAdvertising(options.settings),
           spawn:
             processEnvironment === undefined
               ? resolved.spawn

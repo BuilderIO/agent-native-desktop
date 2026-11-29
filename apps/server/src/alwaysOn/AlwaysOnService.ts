@@ -38,12 +38,14 @@ import {
   type AlwaysOnDropReason,
 } from "@t3tools/shared/alwaysOnPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { modelSelectionCommandType } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -54,6 +56,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
@@ -61,7 +64,13 @@ import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { AlwaysOnStore } from "./AlwaysOnStore.ts";
 import { WELCOME_WAKE_ID, defaultAgentBot, wakePrompt } from "./defaults.ts";
-import { HERMES_INSTANCE_ID, makeHermesProbe, registerHermes, type HermesProbe } from "./hermes.ts";
+import {
+  HERMES_INSTANCE_ID,
+  makeHermesProbe,
+  makeHermesToolsets,
+  registerHermes,
+  type HermesProbe,
+} from "./hermes.ts";
 import { checkHermesEngine, type HermesEngine } from "./hermesEngine.ts";
 import { makeHermesHome } from "./hermesHome.ts";
 
@@ -155,12 +164,14 @@ const make = Effect.gen(function* () {
   const store = yield* AlwaysOnStore;
   const settings = yield* ServerSettings.ServerSettingsService;
   const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
+  const threads = yield* ThreadManagement.ThreadManagementService;
   const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const relay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const random = yield* SecureRandom.SecureRandom;
   const detectHermes = yield* makeHermesProbe;
+  const applyHermesToolsets = yield* makeHermesToolsets;
   const hermesHome = yield* makeHermesHome;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -221,6 +232,13 @@ const make = Effect.gen(function* () {
   const registerHermesOnce = Effect.fn("AlwaysOnService.registerHermesOnce")(function* (
     commandPath: string,
   ) {
+    // Before Hermes can be chosen, so the Agent's first run is already an assistant, not a coder.
+    const toolsets = yield* applyHermesToolsets(commandPath).pipe(
+      Effect.mapError((cause) => failure("Could not set Hermes up as an assistant.", { cause })),
+    );
+    if (toolsets.state === "unchecked") {
+      return yield* failure(`Could not set Hermes up as an assistant: ${toolsets.detail}`);
+    }
     yield* registerHermes(settings, commandPath).pipe(
       Effect.mapError((cause) => failure("Could not register Hermes.", { cause })),
     );
@@ -232,29 +250,6 @@ const make = Effect.gen(function* () {
     yield* providers
       .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
       .pipe(Effect.ignoreCause({ log: true }));
-  });
-
-  /** Hermes is only the Agent's engine when it can answer, so it is registered once it does. */
-  const maintainHermes = Effect.gen(function* () {
-    const probe = yield* detectHermes();
-    if (probe.path === null) return;
-    const withPath = { ...probe, path: probe.path };
-    const checked = yield* Ref.get(engineCache);
-    const age = (yield* nowMs) - (checked?.checkedAtMs ?? 0);
-    const due =
-      checked === null ||
-      checked.key !== engineKey(probe) ||
-      age >=
-        Duration.toMillis(
-          checked.engine.state === "replying" ? ENGINE_RECHECK_REPLYING : ENGINE_RECHECK_FAILING,
-        );
-    const engine = due ? yield* checkEngine(withPath) : checked.engine;
-    if (engine.state !== "replying") return;
-    const current = yield* getSettings;
-    if (Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID)) return;
-    if (yield* fs.exists(markerPath).pipe(Effect.orElseSucceed(() => false))) return;
-    yield* registerHermesOnce(probe.path);
-    yield* notify;
   });
 
   /** Memory and skills are Hermes's own, so they are only offered while the Agent can run on it. */
@@ -302,14 +297,12 @@ const make = Effect.gen(function* () {
   });
 
   /** Hermes when it is registered and ready, else the person's default, else any ready provider. */
-  const resolveModel = Effect.fn("AlwaysOnService.resolveModel")(function* (
-    bot: AlwaysOnBot,
+  const defaultModel = Effect.fn("AlwaysOnService.defaultModel")(function* (
+    hermesReplies: boolean,
   ): Effect.fn.Return<ModelSelection, AlwaysOnError> {
-    if (bot.modelSelection !== null) return bot.modelSelection;
     const available = yield* providers.getProviders;
     const ready = available.filter((provider) => provider.enabled && provider.status === "ready");
     // Hermes starts without a model provider and then fails every turn, so ready is not enough.
-    const hermesReplies = (yield* Ref.get(engineCache))?.engine.state === "replying";
     const preferred = hermesReplies
       ? ready.find((provider) => provider.instanceId === HERMES_INSTANCE_ID)
       : undefined;
@@ -324,12 +317,79 @@ const make = Effect.gen(function* () {
     const configured = (yield* getSettings).defaultModelSelection;
     if (configured !== null) return configured;
     for (const provider of ready) {
+      // Hermes is only ever chosen above, once it has answered.
+      if (provider.instanceId === HERMES_INSTANCE_ID) continue;
       const selection = pick(provider);
       if (selection !== undefined) return selection;
     }
     return yield* failure(
       "No model is ready. Connect a provider in Settings → Providers, then open the Assistant again.",
     );
+  });
+
+  const hermesReplying = Effect.map(
+    Ref.get(engineCache),
+    (checked) => checked?.engine.state === "replying",
+  );
+
+  const resolveModel = Effect.fn("AlwaysOnService.resolveModel")(function* (
+    bot: AlwaysOnBot,
+  ): Effect.fn.Return<ModelSelection, AlwaysOnError> {
+    if (bot.modelSelection !== null) return bot.modelSelection;
+    return yield* defaultModel(yield* hermesReplying);
+  });
+
+  const sameModel = (left: ModelSelection, right: ModelSelection) =>
+    left.instanceId === right.instanceId && left.model === right.model;
+
+  /**
+   * An unpinned bot's chat sits on the default it started with, so it moves when Hermes starts or
+   * stops answering. A model picked in the chat is not the default under either verdict and stays.
+   */
+  const followEngine = Effect.fn("AlwaysOnService.followEngine")(function* (bot: AlwaysOnBot) {
+    if (bot.modelSelection !== null || bot.threadId === null) return;
+    const replying = yield* hermesReplying;
+    const target = yield* defaultModel(replying);
+    const previous = yield* Effect.option(defaultModel(!replying));
+    if (Option.isNone(previous) || sameModel(previous.value, target)) return;
+    const shell = yield* threads
+      .getThreadShell(bot.threadId)
+      .pipe(
+        Effect.mapError((cause) =>
+          failure(`Could not read ${bot.name}'s chat.`, { botId: bot.id, cause }),
+        ),
+      );
+    // A run in flight keeps its model; the next pass of the loop moves the chat once it ends.
+    if (shell === null || shell.deletedAt !== null || shell.activeRunId !== null) return;
+    if (!sameModel(shell.modelSelection, previous.value)) return;
+    yield* threads
+      .dispatch({
+        type: modelSelectionCommandType(shell.providerInstanceId, target),
+        threadId: bot.threadId,
+        commandId: CommandId.make(`always-on-follow:${yield* random.uuidV4()}`),
+        modelSelection: target,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          failure(`Could not move ${bot.name}'s chat to ${target.model}.`, {
+            botId: bot.id,
+            cause,
+          }),
+        ),
+      );
+    yield* Effect.logInfo("always-on chat followed the engine", {
+      botId: bot.id,
+      from: shell.modelSelection,
+      to: target,
+    });
+  });
+
+  const followEngineAll = Effect.gen(function* () {
+    for (const bot of yield* store.listBots) {
+      yield* followEngine(bot).pipe(
+        Effect.catch((error) => Effect.logWarning("always-on engine follow failed", error)),
+      );
+    }
   });
 
   const wakeTask = (
@@ -692,6 +752,34 @@ const make = Effect.gen(function* () {
         Effect.catch((error) => Effect.logWarning("always-on startup deferred", error)),
       );
     }
+  });
+
+  /** Hermes is only the Agent's engine when it can answer, so it is registered once it does. */
+  const maintainHermes = Effect.gen(function* () {
+    const probe = yield* detectHermes();
+    if (probe.path === null) return;
+    const withPath = { ...probe, path: probe.path };
+    const checked = yield* Ref.get(engineCache);
+    const age = (yield* nowMs) - (checked?.checkedAtMs ?? 0);
+    const due =
+      checked === null ||
+      checked.key !== engineKey(probe) ||
+      age >=
+        Duration.toMillis(
+          checked.engine.state === "replying" ? ENGINE_RECHECK_REPLYING : ENGINE_RECHECK_FAILING,
+        );
+    const engine = due ? yield* checkEngine(withPath) : checked.engine;
+    // The Agent's wakes pick their model when synced, so a changed verdict has to resync them.
+    if (engine.state !== checked?.engine.state) yield* sync;
+    yield* followEngineAll;
+    if (engine.state !== "replying") return;
+    const current = yield* getSettings;
+    if (Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID)) return;
+    if (yield* fs.exists(markerPath).pipe(Effect.orElseSucceed(() => false))) return;
+    yield* registerHermesOnce(probe.path);
+    yield* sync;
+    yield* followEngineAll;
+    yield* notify;
   });
 
   yield* startup.pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
