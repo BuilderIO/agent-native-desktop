@@ -93,6 +93,8 @@ describe("V2 preview upgrade", () => {
         [111, "SupersededRunAttemptIndex"],
         [112, "AlwaysOn"],
         [113, "ScheduledTaskOrigin"],
+        [114, "ScheduledTaskOriginApp"],
+        [115, "BrowserMemory"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -229,6 +231,8 @@ describe("V2 preview upgrade", () => {
         [111, "SupersededRunAttemptIndex"],
         [112, "AlwaysOn"],
         [113, "ScheduledTaskOrigin"],
+        [114, "ScheduledTaskOriginApp"],
+        [115, "BrowserMemory"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

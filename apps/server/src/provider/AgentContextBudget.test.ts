@@ -24,6 +24,7 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import { BrowserApprovals } from "../preview/BrowserApprovals.ts";
 import { BrowserCredentials } from "../preview/BrowserCredentials.ts";
+import { BrowserMemory } from "../preview/BrowserMemory.ts";
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
@@ -85,6 +86,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PreviewAutomationBroker)({}),
   Layer.mock(BrowserApprovals)({}),
   Layer.mock(BrowserCredentials)({}),
+  Layer.mock(BrowserMemory)({}),
   Layer.mock(PreviewBrowser)({}),
   Layer.mock(PreviewManager)({}),
   Layer.mock(Workflows)({}),

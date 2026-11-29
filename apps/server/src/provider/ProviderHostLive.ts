@@ -10,6 +10,7 @@ import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
+import { snapshotMcpApp } from "../mcpApps/McpAppSnapshot.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -66,6 +67,13 @@ export const layer = Layer.effect(
       }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),
+      // McpAppSnapshot owns the span.
+      snapshotMcpApp: Effect.fnUntraced(
+        function* (input) {
+          return yield* snapshotMcpApp({ attachmentsDir: config.attachmentsDir, ...input });
+        },
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
       // DocumentText owns the path-resolution span.
       resolveExtractedTextPath: Effect.fnUntraced(
         function* (path) {

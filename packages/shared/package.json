@@ -187,6 +187,10 @@
       "types": "./src/Struct.ts",
       "import": "./src/Struct.ts"
     },
+    "./browserMemory": {
+      "types": "./src/browserMemory.ts",
+      "import": "./src/browserMemory.ts"
+    },
     "./browserSitePolicy": {
       "types": "./src/browserSitePolicy.ts",
       "import": "./src/browserSitePolicy.ts"

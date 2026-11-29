@@ -37,6 +37,7 @@ import {
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
+import { MCP_APP_OUTPUT_KEY, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { type SelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
@@ -75,6 +76,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import { acpMcpAppFromToolData, type AcpMcpAppResult } from "./acpMcpApp.ts";
 import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -1729,6 +1731,11 @@ interface ActiveAcpTurn {
   readonly tools: Map<string, AcpToolCallState & { readonly backgroundCommandTaskId?: string }>;
   /** Confirmed T3 MCP tool outputs keyed by `${toolCallId}\0${tool}\0${inputHash}`. */
   readonly claimedToolResults: Map<string, unknown>;
+  /** App views captured per tool call, kept for repeated completions that no longer carry the document. */
+  readonly mcpApps: Map<
+    string,
+    { readonly reference: McpAppReference; readonly result: AcpMcpAppResult["result"] }
+  >;
   /** `${toolCallId}\0${tool}\0${inputHash}` keys that already drained a recorded MCP result. */
   readonly drainedToolResultKeys: Set<string>;
   /** `${toolCallId}\0${tool}\0${inputHash}` keys that reached terminal failure and must never do input-only recovery. */
@@ -4504,6 +4511,40 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             return next ?? current;
           });
 
+        // The agent reports the app tool's result with its `ui://` document embedded; without a
+        // snapshot or a document the call stays a plain tool row.
+        const captureMcpApp = Effect.fn("AcpAdapterV2.captureMcpApp")(
+          function* (
+            context: ActiveAcpTurn,
+            toolCall: AcpToolCallState,
+            identity: { readonly server: string; readonly tool: string },
+          ) {
+            const captured = context.mcpApps.get(toolCall.toolCallId);
+            const embedded = acpMcpAppFromToolData(toolCall.data);
+            if (embedded === undefined || host.snapshotMcpApp === undefined) return captured;
+            if (captured?.reference.resourceUri === embedded.resourceUri) return captured;
+            const reference = yield* host.snapshotMcpApp({
+              threadId: context.input.threadId,
+              server: identity.server,
+              tool: identity.tool,
+              resourceUri: embedded.resourceUri,
+              contents: embedded.contents,
+            });
+            if (reference === undefined) return captured;
+            const app = { reference, result: embedded.result };
+            context.mcpApps.set(toolCall.toolCallId, app);
+            return app;
+          },
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            (cause) =>
+              Effect.logWarning("Failed to capture an MCP app; showing a plain tool row.", {
+                cause,
+              }).pipe(Effect.as(undefined)),
+          ),
+          Effect.orDie,
+        );
+
         emitTool = Effect.fnUntraced(function* (
           context: ActiveAcpTurn,
           incoming: AcpToolCallState,
@@ -4957,6 +4998,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   output = recoveredOutput;
                 }
               }
+            }
+            const app =
+              status === "completed" && !isError
+                ? yield* captureMcpApp(context, toolCall, mcpIdentity)
+                : undefined;
+            if (app !== undefined) {
+              output = { [MCP_APP_OUTPUT_KEY]: app.reference, result: app.result };
+            } else if (compactDynamicToolOutput(output)?.[MCP_APP_OUTPUT_KEY] !== undefined) {
+              // Only this adapter writes app references; one in the agent's own output is forged.
+              output = { result: output };
             }
             turnItem = {
               ...base,
@@ -9845,6 +9896,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               nativeMetadata: initialNativeMetadata,
               tools: new Map(),
               claimedToolResults: new Map(),
+              mcpApps: new Map(),
               drainedToolResultKeys: new Set(),
               blockedInputRecoveryKeys: new Set(),
               attemptedInputRecoveryKeys: new Set(),

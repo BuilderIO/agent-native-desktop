@@ -39,6 +39,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as BrowserApprovals from "../../../preview/BrowserApprovals.ts";
 import * as BrowserCredentials from "../../../preview/BrowserCredentials.ts";
+import * as BrowserMemory from "../../../preview/BrowserMemory.ts";
 import { requireBrowserAgentControl } from "./browserAccess.ts";
 import {
   WAITING_MESSAGE,
@@ -347,6 +348,32 @@ const handlers = {
       return {
         filled: result.filled,
         ...(toolIcon ? { toolIcon } : {}),
+      };
+    }),
+  ),
+  browser_recall: McpToolAccess.readsAsCaller(({ query }) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+      if (scope.thread.originApp !== BROWSER_ORIGIN_APP) {
+        return yield* denied("Browsing memory is only available in the browser chat.");
+      }
+      const memory = yield* BrowserMemory.BrowserMemory;
+      const found = yield* memory
+        .list({ ...(query === undefined ? {} : { query }), limit: 10 })
+        .pipe(Effect.mapError((error) => denied(error.reason)));
+      // Off and empty are different answers: an agent that reads "nothing found" as a fact about
+      // the user's history, when the user never turned memory on, would say so with confidence.
+      if (!found.enabled) {
+        return yield* denied(
+          "The user has not turned on browsing memory, so no pages were kept. They can turn it on in Settings.",
+        );
+      }
+      return {
+        pages: found.entries.map((entry) => ({
+          title: entry.title,
+          url: entry.url,
+          lastVisitedAt: entry.lastVisitedAt,
+        })),
       };
     }),
   ),

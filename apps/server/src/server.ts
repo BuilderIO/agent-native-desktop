@@ -117,6 +117,7 @@ import * as DesktopNativeHost from "./agent-native/DesktopNativeHost.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ComputerUse from "./computerUse/ComputerUseService.ts";
 import * as BrowserApprovals from "./preview/BrowserApprovals.ts";
+import * as BrowserMemory from "./preview/BrowserMemory.ts";
 import * as BrowserCredentials from "./preview/BrowserCredentials.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
@@ -583,6 +584,8 @@ const layerComputerUse = ComputerUse.layer.pipe(
 
 const layerBrowserApprovals = BrowserApprovals.layer.pipe(Layer.provide(layerServerSettings));
 
+const layerBrowserMemory = BrowserMemory.layer.pipe(Layer.provide(layerServerSettings));
+
 const layerBrowserCredentials = BrowserCredentials.layer.pipe(Layer.provide(ProcessRunner.layer));
 
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
@@ -840,6 +843,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         layerDevice,
         layerComputerUse,
         layerBrowserApprovals,
+        layerBrowserMemory,
         layerBrowserCredentials,
       ),
     ),

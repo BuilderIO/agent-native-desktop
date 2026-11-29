@@ -11,6 +11,7 @@ import {
   mergeToolActivityData,
 } from "@t3tools/shared/toolActivity";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
+import { acpMcpAppResult } from "./acpMcpApp.ts";
 import type {
   OrchestrationV2ProviderThreadNativeMetadata,
   ThreadTokenUsageSnapshot,
@@ -892,6 +893,10 @@ function makeToolCallState(
   }
   if (input.content != null) {
     data.content = sanitizeAcpToolCallContent(extractedContent.content ?? input.content);
+  }
+  const mcpApp = acpMcpAppResult(input);
+  if (mcpApp !== undefined) {
+    data.mcpApp = mcpApp;
   }
   const locations = locationsFromToolCallInput(input);
   if (locations !== undefined) {
