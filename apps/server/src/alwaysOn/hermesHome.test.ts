@@ -13,7 +13,10 @@ const skill = (name: string, description: string) =>
 
 /** A Hermes home with memory, one bundled skill and one the Agent learned. */
 const withHermesHome = <A, E>(
-  run: (home: Effect.Success<typeof makeHermesHome>, dir: string) => Effect.Effect<A, E>,
+  run: (
+    home: Effect.Success<typeof makeHermesHome>,
+    dir: string,
+  ) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
