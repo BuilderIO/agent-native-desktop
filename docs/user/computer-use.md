@@ -25,7 +25,7 @@ watching.
 
 ## Staying in control
 
-Press **Stop** in the thread to take your Mac back right away. Leave the mouse and keyboard alone
+Press **Stop** in the thread, or ⌘⌥⇧S, to take your Mac back right away. Leave the mouse and keyboard alone
 while the agent works, or its clicks can land in the wrong place.
 
 ## From your phone

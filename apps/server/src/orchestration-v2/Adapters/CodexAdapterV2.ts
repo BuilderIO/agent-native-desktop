@@ -926,6 +926,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
+    readonly computerUseToolsAvailable?: boolean;
     /** ChatGPT token sharing does not accept service tiers. */
     readonly omitServiceTier?: boolean;
     readonly workspaceApps?: string | undefined;
@@ -990,6 +991,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             {
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
+              computerUse: input.computerUseToolsAvailable ?? false,
             },
           )
         : undefined;
@@ -8164,6 +8166,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
+              computerUseToolsAvailable: mcpSession?.capabilities?.has("computer-use") ?? false,
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               workspaceApps: turnInput.workspaceApps,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
