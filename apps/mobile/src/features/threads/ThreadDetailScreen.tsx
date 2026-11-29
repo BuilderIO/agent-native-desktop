@@ -193,6 +193,7 @@ import type {
   ThreadFeedLatestRun,
 } from "../../lib/threadActivity";
 import { PendingAppApprovals } from "./PendingAppApprovals";
+import { BrowserApprovalCard } from "../browser/BrowserApprovalCard";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
@@ -1926,6 +1927,12 @@ function ThreadDetailBody(
                         updatedAt={props.selectedThread.updatedAt}
                         maxHeight={pendingUserInputMaxHeight}
                         onSendAppMessage={handleSendAppMessage}
+                      />
+                    ) : null}
+                    {props.selectedThreadDetailRef !== null ? (
+                      <BrowserApprovalCard
+                        threadRef={props.selectedThreadDetailRef}
+                        canOperate={props.canOperateThread}
                       />
                     ) : null}
                     {props.activePendingApproval || props.activePendingUserInput ? (
