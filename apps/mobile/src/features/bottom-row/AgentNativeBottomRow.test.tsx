@@ -43,7 +43,9 @@ vi.mock("react-native-keyboard-controller", () => ({
 
 vi.mock("react-native-reanimated", () => ({
   default: {
-    View: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+    View: (props: { readonly children?: ReactNode; readonly pointerEvents?: string }) => (
+      <div data-pointer-events={props.pointerEvents}>{props.children}</div>
+    ),
   },
   Easing: { out: () => () => 0, cubic: () => 0 },
   Extrapolation: { CLAMP: "clamp" },
@@ -230,7 +232,12 @@ vi.mock("expo-file-system", () => ({
 }));
 
 import { OverlayPortalHost } from "../../components/ui/OverlayPortal";
-import { publishAppSurface, setAppSurfaceVisible } from "../workspace-apps/appViewSurface";
+import {
+  getAppSurfaceChromeCollapsed,
+  publishAppSurface,
+  setAppSurfaceChromeCollapsed,
+  setAppSurfaceVisible,
+} from "../workspace-apps/appViewSurface";
 import {
   closeCompanion,
   companionKey,
@@ -243,6 +250,7 @@ const roots: Root[] = [];
 const KEY = companionKey("agent-native", "thread-1");
 
 afterEach(() => {
+  setAppSurfaceChromeCollapsed(false);
   publishAppSurface(null);
   setAppSurfaceVisible(true);
   closeCompanion(KEY);
@@ -466,4 +474,64 @@ it("hides the redundant portrait New chat button when already on a blank new cha
 
   expect(container.querySelector('button[aria-label="New chat"]')).not.toBeNull();
   mockChatFeed = [];
+});
+
+it("tucks the chat bar and Apps button away while the browser scrolls down and restores them on app switch", () => {
+  mockWindow = { width: 390, height: 844 };
+  showCompanion(KEY, {
+    app: "browser",
+    name: "Browser",
+    baseUrl: "agent-native://browser",
+    url: "agent-native://browser",
+  });
+  setAppSurfaceVisible(true);
+  const browserSurface = {
+    key: KEY,
+    baseUrl: "agent-native://browser",
+    name: "Browser",
+    interactive: true,
+    split: false,
+    drawerMode: true,
+    latestReply: null,
+    onBack: () => {},
+    onReload: () => {},
+    onChat: () => {},
+  };
+  publishAppSurface(browserSurface);
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => {
+    root.render(
+      <>
+        <AgentNativeBottomRow />
+        <OverlayPortalHost />
+      </>,
+    );
+  });
+
+  // The tucked dock is the only ancestor that stops taking touches.
+  const dock = () =>
+    container
+      .querySelector('button[aria-label="Show all apps"]')
+      ?.closest('[data-pointer-events="none"]');
+  const chatBar = () => container.querySelector('button[aria-label="Open chat about Browser"]');
+  expect(chatBar()).not.toBeNull();
+  expect(dock()).toBeFalsy();
+
+  act(() => setAppSurfaceChromeCollapsed(true));
+  expect(chatBar()).not.toBeNull();
+  expect(dock()?.getAttribute("data-pointer-events")).toBe("none");
+
+  act(() => setAppSurfaceChromeCollapsed(false));
+  expect(dock()).toBeFalsy();
+
+  act(() => setAppSurfaceChromeCollapsed(true));
+  act(() =>
+    publishAppSurface({ ...browserSurface, baseUrl: "https://labs.agent-native.com/mail-2" }),
+  );
+  expect(getAppSurfaceChromeCollapsed()).toBe(false);
+  expect(dock()).toBeFalsy();
 });

@@ -41,7 +41,11 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
-import { useAppSurface, useAppSurfaceOverlayOpen } from "../workspace-apps/appViewSurface";
+import {
+  useAppSurface,
+  useAppSurfaceChromeCollapsed,
+  useAppSurfaceOverlayOpen,
+} from "../workspace-apps/appViewSurface";
 import { chatDrawerProgress, PortraitBottomChatBar } from "../workspace-apps/ChatDrawerOverlay";
 import {
   closeCompanion,
@@ -145,6 +149,7 @@ export function AgentNativeBottomRow() {
 
   const surface = useAppSurface();
   const surfaceOverlayOpen = useAppSurfaceOverlayOpen();
+  const tucked = useAppSurfaceChromeCollapsed() && !focused;
   const onChatTab = !workspace.settingsOpen && workspace.state.selectedTab === "threads";
   const isLandscapeSplit = onChatTab && surface?.split === true;
   const isLandscapeCollapsed = isLandscapeSplit && surface?.splitCollapsed === true;
@@ -215,6 +220,18 @@ export function AgentNativeBottomRow() {
   const newChatStyle = useAnimatedStyle(() => ({
     opacity: 1 - expand.value,
     transform: [{ translateX: -24 * expand.value }],
+  }));
+  const tuck = useDerivedValue(() =>
+    withTiming(tucked ? 1 : 0, {
+      duration: tucked ? 220 : 280,
+      easing: Easing.out(Easing.cubic),
+      reduceMotion: ReduceMotion.System,
+    }),
+  );
+  const tuckDistance = bottomRowHeight + controlInsets.bottom + 16;
+  const tuckStyle = useAnimatedStyle(() => ({
+    opacity: 1 - tuck.value,
+    transform: [{ translateY: tuck.value * tuckDistance }],
   }));
   const closedDrawerBarStyle = useAnimatedStyle(() => ({
     opacity: Math.max(0, Math.min(1, 1 - drawerProgress.value * 4)),
@@ -414,7 +431,7 @@ export function AgentNativeBottomRow() {
   const showAppsPopover = appsPopoverOpen && !focused && !connectWorkspaceOpen;
 
   const appsPopoverBlocked =
-    focused || workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen;
+    focused || workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen || tucked;
   if (appsPopoverOpen && appsPopoverBlocked) setAppsPopoverOpen(false);
 
   if (workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen) return null;
@@ -453,9 +470,9 @@ export function AgentNativeBottomRow() {
         bottom: controlInsets.bottom,
       }}
     >
-      <View
-        pointerEvents="box-none"
-        style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
+      <Animated.View
+        pointerEvents={tucked ? "none" : "box-none"}
+        style={[{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }, tuckStyle]}
       >
         <View
           pointerEvents="box-none"
@@ -563,7 +580,7 @@ export function AgentNativeBottomRow() {
             </View>
           )}
         </View>
-      </View>
+      </Animated.View>
     </KeyboardStickyView>
   );
 
