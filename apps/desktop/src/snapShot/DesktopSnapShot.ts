@@ -9,6 +9,7 @@ import {
   snapShotShortcutModifierPair,
   type DesktopSnapShot as DesktopSnapShotValue,
   type DesktopSnapShotShortcutAvailability,
+  type DesktopMacPermissions,
   type DesktopSnapShotState,
   DesktopSnapShotSetupAction,
   type DesktopCaptureConfigRequest,
@@ -195,6 +196,8 @@ export class DesktopSnapShot extends Context.Service<
       includeAccessibility: boolean,
     ) => Effect.Effect<void, MacPermissions.MacPermissionHelperError>;
     readonly state: Effect.Effect<DesktopSnapShotState>;
+    /** Undefined off macOS, where there is no Accessibility or Screen Recording grant to read. */
+    readonly macPermissions: Effect.Effect<DesktopMacPermissions | undefined>;
     readonly setup: (
       action: DesktopSnapShotSetupAction,
     ) => Effect.Effect<void, DesktopSnapShotSetupError>;
@@ -391,7 +394,7 @@ async function requestMacScreenCapturePermission(): Promise<string | null> {
   return MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE;
 }
 
-function currentMacPermissions(): NonNullable<DesktopSnapShotState["macPermissions"]> {
+function currentMacPermissions(): DesktopMacPermissions {
   return {
     screenRecording: Electron.systemPreferences.getMediaAccessStatus("screen") === "granted",
     accessibility: Electron.systemPreferences.isTrustedAccessibilityClient(false),
@@ -1620,6 +1623,9 @@ export const make = Effect.gen(function* () {
     setup,
     previewConfig,
     applyConfig,
+    macPermissions: Effect.sync(() =>
+      environment.platform === "darwin" ? currentMacPermissions() : undefined,
+    ),
     state: Ref.get(stateRef).pipe(
       Effect.flatMap((state) =>
         state.mode === "portal"

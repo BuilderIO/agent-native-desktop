@@ -112,6 +112,7 @@ export class ServerConfig extends Context.Service<
     readonly desktopNativeFd?: number | undefined;
     readonly desktopNativeControlFd?: number | undefined;
     readonly resourceMonitorPath?: string | undefined;
+    readonly agentDesktopPath?: string | undefined;
     readonly autoBootstrapProjectFromCwd: boolean;
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
@@ -274,6 +275,7 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
     desktopNativeFd: undefined,
     desktopNativeControlFd: undefined,
     resourceMonitorPath: undefined,
+    agentDesktopPath: undefined,
     staticDir: undefined,
     devUrl,
     devAllowedOrigins: [],

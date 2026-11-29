@@ -244,6 +244,17 @@ describe("resolveWorkEntryToolPresentation", () => {
     });
   });
 
+  it.each([
+    ["mcp__t3-code__computer_screenshot", "Looking at your screen", "Looked at your screen"],
+    ["mcp__t3-code__computer_run", "Controlling your computer", "Controlled your computer"],
+  ])("presents %s on the computer surface", (label, running, completed) => {
+    expect(resolveWorkEntryToolPresentation({ label }, "inProgress")).toEqual({
+      displayName: running,
+      icon: "computer",
+    });
+    expect(resolveWorkEntryToolPresentation({ label }, "completed")?.displayName).toBe(completed);
+  });
+
   it("uses structured MCP identity when the provider supplies a custom title", () => {
     expect(
       resolveWorkEntryToolPresentation({

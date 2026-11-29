@@ -1481,6 +1481,12 @@ export const ServerSettings = Schema.Struct({
   projectSettingsFolded: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 
   enableAgentDeviceAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Gives agent sessions the computer-use tools. Each thread still asks before its first action. */
+  enableComputerUse: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Set once the onboarding or Settings walkthrough has been finished or skipped. */
+  computerUseOnboardingCompleted: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   /** Enabling the Device panel must not grant providers device control. */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1547,6 +1553,12 @@ export const ServerSettings = Schema.Struct({
       }),
     ),
   ),
+  /** The built-in browser app: a full-window browser with the agent beside it. Off hides every entry point. */
+  aiBrowserEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Lets the browser thread's agent open, read and drive tabs. Off leaves the browser to the user. */
+  aiBrowserAgentControl: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Sends the open page and tab titles with each message from the browser thread. */
+  aiBrowserPageContext: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1966,6 +1978,8 @@ export const ServerSettingsPatch = Schema.Struct({
     ),
   ),
   enableAgentDeviceAccess: Schema.optionalKey(Schema.Boolean),
+  enableComputerUse: Schema.optionalKey(Schema.Boolean),
+  computerUseOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
   enableDeviceSupport: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(SshDeviceHostConfigs),
@@ -1991,6 +2005,9 @@ export const ServerSettingsPatch = Schema.Struct({
   alwaysOnProactiveEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOnAppCardsEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOn: Schema.optionalKey(AlwaysOnSettingsPatch),
+  aiBrowserEnabled: Schema.optionalKey(Schema.Boolean),
+  aiBrowserAgentControl: Schema.optionalKey(Schema.Boolean),
+  aiBrowserPageContext: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),

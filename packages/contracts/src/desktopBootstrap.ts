@@ -38,6 +38,7 @@ export const DesktopBackendBootstrap = Schema.Struct({
   desktopNativeFd: Schema.optionalKey(PositiveInt),
   desktopNativeControlFd: Schema.optionalKey(PositiveInt),
   resourceMonitorPath: Schema.optionalKey(TrimmedNonEmptyString),
+  agentDesktopPath: Schema.optionalKey(TrimmedNonEmptyString),
 });
 
 export type DesktopBackendBootstrap = typeof DesktopBackendBootstrap.Type;

@@ -12,6 +12,7 @@ import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { CustomAppBadge } from "./customApps/CustomAppBadge";
 import { CustomAppMenu } from "./customApps/CustomAppMenu";
+import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { WorkspaceAppsCatalog } from "./WorkspaceAppsCatalog";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -3740,6 +3741,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
       <WorkspaceAppsCatalog
         className="shrink-0"
+        leadingRow={
+          isElectron && isPreviewSupportedInRuntime() ? (
+            <BrowserSidebarRow
+              shortcutLabel={shortcutLabelForCommand(keybindings, "browser.open")}
+            />
+          ) : null
+        }
         entries={shellAppEntries}
         onOpen={openAppWithItsChat}
         selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}

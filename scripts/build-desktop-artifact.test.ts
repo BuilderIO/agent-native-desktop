@@ -24,6 +24,13 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
+  AGENT_DESKTOP_EXTRA_RESOURCE,
+  AGENT_DESKTOP_PROD_RESOURCE_PATH,
+  installAgentDesktopFromPackage,
+} from "./lib/agent-desktop.ts";
+import agentDesktopVersion from "../apps/server/src/computerUse/agentDesktopVersion.json" with { type: "json" };
+import thirdPartyLicenseConfig from "../third-party-licenses.config.json" with { type: "json" };
+import {
   runCommand,
   buildDesktopBundles,
   copyDesktopBuildArtifacts,
@@ -1012,6 +1019,112 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         }
       }),
     ),
+  );
+
+  it.effect("ships agent-desktop in Resources on macOS only, outside app.asar", () =>
+    Effect.gen(function* () {
+      const bundles = (platform: "mac" | "linux" | "win") =>
+        createBuildConfig(platform, "dir", "0.1.0", false, false, undefined, undefined).pipe(
+          Effect.map((config) =>
+            (config.extraResources as ReadonlyArray<unknown>).some(
+              (resource) =>
+                JSON.stringify(resource) === JSON.stringify(AGENT_DESKTOP_EXTRA_RESOURCE),
+            ),
+          ),
+        );
+      assert.isTrue(yield* bundles("mac"));
+      assert.isFalse(yield* bundles("linux"));
+      assert.isFalse(yield* bundles("win"));
+      for (const file of [
+        AGENT_DESKTOP_PROD_RESOURCE_PATH,
+        `${AGENT_DESKTOP_PROD_RESOURCE_PATH}/agent-desktop`,
+      ]) {
+        assert.isTrue(
+          DESKTOP_FILE_EXCLUSIONS.some((glob) => NodePath.matchesGlob(file, glob.slice(1))),
+          file,
+        );
+      }
+    }),
+  );
+
+  it("keeps the third-party notice on the pinned agent-desktop version", () => {
+    const notice = thirdPartyLicenseConfig.customNotices.find(
+      (entry) => entry.name === "agent-desktop",
+    );
+    assert.equal(
+      (notice as { version?: string } | undefined)?.version,
+      agentDesktopVersion.version,
+    );
+  });
+
+  it.effect(
+    "stages only the target architecture's agent-desktop binaries after checking digests",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "agent-desktop-stage-test-" });
+          const packageDir = path.join(root, "package");
+          const bin = path.join(packageDir, "bin");
+          yield* fs.makeDirectory(bin, { recursive: true });
+          yield* fs.writeFileString(
+            path.join(packageDir, "package.json"),
+            JSON.stringify({ name: "agent-desktop", version: "9.9.9", license: "Apache-2.0" }),
+          );
+          const names = [
+            "agent-desktop-darwin-arm64",
+            "agent-desktop-darwin-x64",
+            "agent-desktop-macos-helper-darwin-arm64",
+            "agent-desktop-macos-helper-darwin-x64",
+            "agent-desktop-linux-x64",
+          ];
+          for (const name of names) {
+            const contents = `fixture ${name}`;
+            yield* fs.writeFileString(path.join(bin, name), contents);
+            yield* fs.writeFileString(
+              path.join(bin, `${name}.sha256`),
+              `${NodeCrypto.createHash("sha256").update(contents).digest("hex")}\n`,
+            );
+          }
+          const licensePath = path.join(root, "LICENSE");
+          yield* fs.writeFileString(licensePath, "license text");
+          const destination = path.join(root, "resources", "agent-desktop");
+          const install = (version: string) =>
+            Effect.promise(() =>
+              installAgentDesktopFromPackage({
+                packageDir,
+                version,
+                arch: "arm64",
+                destination,
+                licensePath,
+              }),
+            );
+
+          yield* install("9.9.9");
+          assert.deepStrictEqual((yield* fs.readDirectory(destination)).toSorted(), [
+            "LICENSE",
+            "agent-desktop",
+            "agent-desktop-macos-helper",
+          ]);
+          assert.equal(
+            yield* fs.readFileString(path.join(destination, "agent-desktop")),
+            "fixture agent-desktop-darwin-arm64",
+          );
+          assert.equal(
+            yield* fs.readFileString(path.join(destination, "agent-desktop-macos-helper")),
+            "fixture agent-desktop-macos-helper-darwin-arm64",
+          );
+          assert.equal(
+            (yield* fs.stat(path.join(destination, "agent-desktop-macos-helper"))).mode & 0o777,
+            0o755,
+          );
+
+          assert.isTrue(Exit.isFailure(yield* Effect.exit(install("1.0.0"))));
+          yield* fs.writeFileString(path.join(bin, "agent-desktop-darwin-arm64"), "tampered");
+          assert.isTrue(Exit.isFailure(yield* Effect.exit(install("9.9.9"))));
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it("drops the other architecture's Darwin prebuilds from single-architecture Mac builds", () => {

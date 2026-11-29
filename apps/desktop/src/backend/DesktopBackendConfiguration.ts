@@ -210,6 +210,25 @@ const resolveResourceMonitorPath = Effect.fn(
   return Option.none<string>();
 });
 
+// Only the packaged macOS app bundles the CLI; dev and other platforms leave the server to find it on PATH.
+const resolveAgentDesktopPath = Effect.fn("desktop.backendConfiguration.resolveAgentDesktopPath")(
+  function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const fileSystem = yield* FileSystem.FileSystem;
+    if (!environment.isPackaged || environment.platform !== "darwin") {
+      return Option.none<string>();
+    }
+    const candidate = environment.path.join(
+      environment.resourcesPath,
+      "agent-desktop",
+      "agent-desktop",
+    );
+    return (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
+      ? Option.some(candidate)
+      : Option.none<string>();
+  },
+);
+
 const readPersistedBackendObservabilitySettings = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -529,6 +548,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
   function* (
     input: SharedBootstrapInput & {
       readonly resourceMonitorPath: Option.Option<string>;
+      readonly agentDesktopPath: Option.Option<string>;
       readonly cliPath: Option.Option<string>;
       readonly shellEnvironmentPrepared: boolean;
       readonly desktopAppUpdate: boolean;
@@ -565,6 +585,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...Option.match(input.resourceMonitorPath, {
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
+      }),
+      ...Option.match(input.agentDesktopPath, {
+        onNone: () => ({}),
+        onSome: (agentDesktopPath) => ({ agentDesktopPath }),
       }),
       ...buildObservabilityFragment(input.observabilitySettings),
     };
@@ -876,6 +900,10 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
+    const agentDesktopPath = yield* resolveAgentDesktopPath().pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+    );
     const cliPath = yield* DesktopCliShim.install.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
@@ -884,6 +912,7 @@ export const make = Effect.gen(function* () {
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
+      agentDesktopPath,
       cliPath,
       shellEnvironmentPrepared,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),

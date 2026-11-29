@@ -74,6 +74,7 @@ export interface SettingsSearchItem {
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
+  readonly computerUseOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -91,6 +92,7 @@ export interface SettingsSearchAvailability {
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
+  readonly hasComputerUseEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -637,6 +639,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["apps automations crm gtm forms product analytics scheduling"],
   },
   {
+    id: "ai-browser",
+    title: msg("Browser"),
+    to: "/settings/labs",
+    scope: "environment",
+    desktopOnly: true,
+    searchTerms: [msg("ai browser tabs bookmarks history web daily driver agent chrome safari")],
+  },
+  {
+    id: "ai-browser-page-context",
+    title: msg("Chat sees my pages"),
+    to: "/settings/labs",
+    scope: "environment",
+    desktopOnly: true,
+    searchTerms: [msg("browser page context tabs share ask about this page")],
+  },
+  {
+    id: "ai-browser-agent-control",
+    title: msg("Agent can use tabs"),
+    to: "/settings/labs",
+    scope: "environment",
+    desktopOnly: true,
+    searchTerms: [msg("browser agent control click type navigate tabs automation")],
+  },
+  {
     id: "simlock-hosts",
     title: msg("Simlock device hosts (alpha)"),
     to: "/settings/labs",
@@ -652,6 +678,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "environment",
     fastWorktreeCheckoutOnly: true,
     searchTerms: [msg("beta fast worktree checkout clone apfs copy-on-write cache macos speed")],
+  },
+  {
+    id: "computer-use",
+    title: msg("Computer use"),
+    to: "/settings/labs",
+    scope: "environment",
+    computerUseOnly: true,
+    searchTerms: [
+      msg(
+        "labs agents control computer apps screen mac accessibility screen recording permissions setup stop",
+      ),
+    ],
   },
   {
     id: "voice-transcription-destination",
@@ -1760,6 +1798,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
+      (!item.computerUseOnly || availability.hasComputerUseEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),

@@ -11,7 +11,7 @@ import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import type { ComponentProps } from "react";
+import { Fragment, type ComponentProps } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -24,6 +24,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { AlwaysOnLabsSection } from "../always-on/AlwaysOnLabsSection";
+import { ComputerUsePermissionsRow } from "./components/ComputerUsePermissionsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -67,6 +68,16 @@ export function SettingsLabsRouteScreen() {
             "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
           )}
         />
+        <MachineBetaSection
+          title={gt("Computer use")}
+          icon="desktopcomputer"
+          capability="computerUse"
+          setting="enableComputerUse"
+          description={gt(
+            "On by default. Lets agents on a Mac see and control its screen, asking you first in each thread and before risky actions. Grant the Mac’s Accessibility and Screen Recording permissions on the Mac itself, in the desktop app’s setup.",
+          )}
+        />
+        <BrowserFlagsSection />
         <AgentFeedbackSection />
       </ScrollView>
     </SettingsScreen>
@@ -236,7 +247,10 @@ export function NewThreadSettingsSection() {
   );
 }
 
-type MachineBetaSetting = "linkedEnvironmentsEnabled" | "fastWorktreeCheckout";
+type MachineBetaSetting =
+  | "linkedEnvironmentsEnabled"
+  | "fastWorktreeCheckout"
+  | "enableComputerUse";
 
 const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   readonly mode: AgentFeedbackMode;
@@ -320,6 +334,71 @@ function AgentFeedbackSection() {
   );
 }
 
+const BROWSER_FLAGS = [
+  {
+    setting: "aiBrowserEnabled",
+    icon: "globe",
+    label: msg("Browser", { $context: "Labs switch, the built-in browser app" }),
+  },
+  {
+    setting: "aiBrowserAgentControl",
+    icon: "bolt.circle",
+    label: msg("Agent can use tabs", { $context: "Labs switch, matches the desktop app" }),
+  },
+  {
+    setting: "aiBrowserPageContext",
+    icon: "text.bubble",
+    label: msg("Chat sees my pages", { $context: "Labs switch, matches the desktop app" }),
+  },
+] as const;
+
+/** The browser's three switches, on by default, for each connected machine that can change them. */
+function BrowserFlagsSection() {
+  const gt = useGT();
+  const resolveMessage = useMessages();
+  const { environments } = useEnvironments();
+  const connected = environments.filter(
+    (environment) =>
+      environment.connection.phase === "connected" && environment.serverConfig !== null,
+  );
+  const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "browser setting update",
+    reportFailure: true,
+  });
+  if (connected.length === 0) return null;
+  return (
+    <View className="gap-3">
+      {connected.map((environment) => (
+        <SettingsSection
+          key={environment.environmentId}
+          title={
+            connected.length > 1
+              ? gt("Browser on {machine}", { machine: environment.label })
+              : gt("Browser")
+          }
+        >
+          {BROWSER_FLAGS.map((flag) => (
+            <SettingsSwitchRow
+              key={flag.setting}
+              icon={flag.icon}
+              label={resolveMessage(flag.label)}
+              value={environment.serverConfig?.settings[flag.setting] !== false}
+              disabled={!writable.has(environment.environmentId)}
+              onValueChange={(value) =>
+                void updateSettings({
+                  environmentId: environment.environmentId,
+                  input: { patch: { [flag.setting]: value } },
+                })
+              }
+            />
+          ))}
+        </SettingsSection>
+      ))}
+    </View>
+  );
+}
+
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({
   title,
@@ -330,7 +409,7 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability: "peerLinks" | "fastWorktreeCheckout";
+  readonly capability: "peerLinks" | "fastWorktreeCheckout" | "computerUse";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
@@ -354,31 +433,38 @@ function MachineBetaSection({
           const policy = environment.serverConfig?.managedPolicy;
           const managed = isManagedSettingPath(policy, setting);
           return (
-            <SettingsSwitchRow
-              key={environment.environmentId}
-              icon={icon}
-              label={environment.label}
-              {...(managed
-                ? {
-                    subtitle: gt("Managed by {organization}.", {
-                      organization: policy?.organization,
-                    }),
-                  }
-                : {})}
-              value={environment.serverConfig?.settings[setting] === true}
-              disabled={managed || !writable.has(environment.environmentId)}
-              onValueChange={(value) =>
-                void updateSettings({
-                  environmentId: environment.environmentId,
-                  input: {
-                    patch:
-                      setting === "linkedEnvironmentsEnabled"
-                        ? { linkedEnvironmentsEnabled: value }
-                        : { fastWorktreeCheckout: value },
-                  },
-                })
-              }
-            />
+            <Fragment key={environment.environmentId}>
+              <SettingsSwitchRow
+                icon={icon}
+                label={environment.label}
+                {...(managed
+                  ? {
+                      subtitle: gt("Managed by {organization}.", {
+                        organization: policy?.organization,
+                      }),
+                    }
+                  : {})}
+                value={environment.serverConfig?.settings[setting] === true}
+                disabled={managed || !writable.has(environment.environmentId)}
+                onValueChange={(value) =>
+                  void updateSettings({
+                    environmentId: environment.environmentId,
+                    input: {
+                      patch:
+                        setting === "linkedEnvironmentsEnabled"
+                          ? { linkedEnvironmentsEnabled: value }
+                          : setting === "enableComputerUse"
+                            ? { enableComputerUse: value }
+                            : { fastWorktreeCheckout: value },
+                    },
+                  })
+                }
+              />
+              {capability === "computerUse" &&
+              environment.serverConfig?.settings.enableComputerUse === true ? (
+                <ComputerUsePermissionsRow environmentId={environment.environmentId} />
+              ) : null}
+            </Fragment>
           );
         })}
       </SettingsSection>

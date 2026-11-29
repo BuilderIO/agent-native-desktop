@@ -1,4 +1,5 @@
 import { msg } from "gt-react";
+import { useState } from "react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
@@ -22,6 +23,7 @@ import {
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { isElectron } from "~/env";
+import { ComputerUseSetupDialog } from "../computerUse/ComputerUseSetupDialog";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -30,6 +32,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         {isElectron ? <ShowLabsAppsRow /> : null}
+        {isElectron ? <AiBrowserRow /> : null}
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -39,6 +42,7 @@ export function LabsSettingsPanel() {
         <PromptSuggestionsRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <ComputerUseRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
@@ -64,6 +68,88 @@ function ShowLabsAppsRow() {
           checked={settings.showLabsApps}
           onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
           aria-label={gt("Show Labs apps")}
+        />
+      }
+    />
+  );
+}
+
+function AiBrowserRow() {
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("ai-browser")}
+      settingKeys={["aiBrowserEnabled"]}
+      description={gt(
+        "A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.",
+      )}
+      control={
+        <ScopedSwitch
+          settingKeys={["aiBrowserEnabled"]}
+          checked={settings.aiBrowserEnabled}
+          onCheckedChange={(checked) => updateSettings({ aiBrowserEnabled: Boolean(checked) })}
+          aria-label={gt("Browser")}
+        />
+      }
+    >
+      {settings.aiBrowserEnabled ? (
+        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+          <AiBrowserOptionRow
+            searchKey="ai-browser-page-context"
+            settingKey="aiBrowserPageContext"
+            checked={settings.aiBrowserPageContext}
+            description={gt(
+              "Send the open page and your tab titles with each message, so you can ask about what you are looking at.",
+            )}
+            label={gt("Chat sees my pages")}
+          />
+          <AiBrowserOptionRow
+            searchKey="ai-browser-agent-control"
+            settingKey="aiBrowserAgentControl"
+            checked={settings.aiBrowserAgentControl}
+            description={gt(
+              "Let the agent open tabs and click, type and scroll in them. It stops before it sends, buys or changes an account, and never types passwords or payment details.",
+            )}
+            label={gt("Agent can use tabs")}
+          />
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function AiBrowserOptionRow({
+  searchKey,
+  settingKey,
+  checked,
+  description,
+  label,
+}: {
+  searchKey: "ai-browser-page-context" | "ai-browser-agent-control";
+  settingKey: "aiBrowserPageContext" | "aiBrowserAgentControl";
+  checked: boolean;
+  description: string;
+  label: string;
+}) {
+  const updateSettings = useUpdateScopedSettings();
+  const searchableSetting = useSearchableSetting();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting(searchKey)}
+      settingKeys={[settingKey]}
+      className="px-0 py-2 sm:px-0"
+      description={description}
+      control={
+        <ScopedSwitch
+          settingKeys={[settingKey]}
+          checked={checked}
+          onCheckedChange={(next) => updateSettings({ [settingKey]: Boolean(next) })}
+          aria-label={label}
         />
       }
     />
@@ -350,6 +436,58 @@ function FastWorktreeCheckoutRow() {
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
           aria-label={gt("Fast worktree checkout")}
         />
+      }
+    />
+  );
+}
+
+/** Shows only when every machine in scope serves computer use, which only macOS servers do. */
+function ComputerUseRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupEnvironment = connectedEnvironments[0];
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    setupEnvironment === undefined ||
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.computerUse !== true,
+    )
+  )
+    return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("computer-use")}
+      settingKeys={["enableComputerUse"]}
+      description={gt(
+        "Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.",
+      )}
+      control={
+        <div className="flex items-center gap-3">
+          {settings.enableComputerUse && connectedEnvironments.length === 1 ? (
+            <Button size="sm" variant="outline" onClick={() => setSetupOpen(true)}>
+              <T>Set up</T>
+            </Button>
+          ) : null}
+          <ScopedSwitch
+            settingKeys={["enableComputerUse"]}
+            checked={settings.enableComputerUse}
+            onCheckedChange={(checked) => updateSettings({ enableComputerUse: Boolean(checked) })}
+            aria-label={gt("Computer use")}
+          />
+          {connectedEnvironments.length === 1 ? (
+            <ComputerUseSetupDialog
+              environmentId={setupEnvironment.environmentId}
+              open={setupOpen}
+              onOpenChange={setSetupOpen}
+            />
+          ) : null}
+        </div>
       }
     />
   );

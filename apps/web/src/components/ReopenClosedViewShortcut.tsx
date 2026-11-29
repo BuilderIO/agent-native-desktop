@@ -73,6 +73,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "preview.zoomOut",
   "preview.resetZoom",
   "preview.find",
+  "browser.open",
 ] as const;
 
 const isGlobalPullRequests = (ref: ScopedThreadRef) =>

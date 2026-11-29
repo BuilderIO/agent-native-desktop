@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn(async (_message: string) => true),
   connectPairing: vi.fn(async (_input: { pairingUrl: string }) => ({ _tag: "Success" })),
   localEnvironmentDisabled: false,
+  browserEnabled: false,
+  openBrowser: vi.fn(async () => null),
 }));
 
 // One connected primary environment that can read pull requests. Its project list and
@@ -75,6 +77,15 @@ vi.mock(import("../../hooks/useScratchProject"), async (original) => ({
   })) as never,
 }));
 
+vi.mock(import("../../browser/browserController"), async (original) => ({
+  ...(await original()),
+  readAiBrowserSettings: () => ({
+    enabled: state.browserEnabled,
+    agentControl: true,
+    pageContext: true,
+  }),
+  createBrowserController: (() => ({ open: state.openBrowser })) as never,
+}));
 vi.mock("../../state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => state.preview,
 }));
@@ -149,6 +160,8 @@ function setup() {
   state.localEnvironmentDisabled = false;
   state.projects = [];
   state.routeParams = {};
+  state.browserEnabled = false;
+  state.openBrowser.mockClear();
   state.preview
     .mockReset()
     .mockResolvedValue(AsyncResult.success({ sources: [{ kind: "commit", headRef: sha }] }));
@@ -275,6 +288,15 @@ it("opens a plain commit the workspace lacks like any other delivered link", asy
   expect(state.openLink).not.toHaveBeenCalled();
   expect(useDiffPanelStore.getState().byThreadKey).toEqual({});
   expect(useRightPanelStore.getState().byThreadKey).toEqual({});
+});
+
+it("opens a delivered web link in the browser when it is on, never through the OS", async () => {
+  setup();
+  state.browserEnabled = true;
+  await using _coordinator = await mount("https://example.com/article");
+  await vi.waitFor(() => expect(state.openBrowser).toHaveBeenCalledOnce());
+  expect(state.openScratchProject).not.toHaveBeenCalled();
+  expect(state.openLink).not.toHaveBeenCalled();
 });
 
 it("adds the backend from a pairing link after the user confirms its host", async () => {
