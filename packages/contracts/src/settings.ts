@@ -1557,6 +1557,8 @@ export const ServerSettings = Schema.Struct({
   aiBrowserAgentControl: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Sends the open page and tab titles with each message from the browser thread. */
   aiBrowserPageContext: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Keeps the title and address of pages the user visits so the browser's agent can recall them. Off keeps nothing and recalls nothing. */
+  aiBrowserMemoryEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** What the browser's agent may do on each site, keyed by host. A host that is not listed asks first. */
   browserSitePolicies: Schema.Record(Schema.String, BrowserSitePolicy).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2009,6 +2011,7 @@ export const ServerSettingsPatch = Schema.Struct({
   alwaysOn: Schema.optionalKey(AlwaysOnSettingsPatch),
   aiBrowserEnabled: Schema.optionalKey(Schema.Boolean),
   aiBrowserAgentControl: Schema.optionalKey(Schema.Boolean),
+  aiBrowserMemoryEnabled: Schema.optionalKey(Schema.Boolean),
   aiBrowserPageContext: Schema.optionalKey(Schema.Boolean),
   browserSitePolicies: Schema.optionalKey(Schema.Record(Schema.String, BrowserSitePolicy)),
   backgroundActivity: Schema.optionalKey(

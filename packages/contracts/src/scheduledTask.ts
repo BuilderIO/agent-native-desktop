@@ -252,6 +252,11 @@ export const ScheduledTask = Schema.Struct({
    * Null for tasks made from the UI, and absent from servers before this field.
    */
   originThreadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
+  /**
+   * The app each run's thread starts in. `browser` makes it a browser routine: its runs drive the
+   * browser and stop to ask the user before a step that submits, sends, buys or fills a login.
+   */
+  originApp: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
@@ -307,6 +312,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   /** The thread whose agent is creating the task. Kept from the first save; ignored on edits. */
   originThreadId: Schema.optional(ThreadId),
+  /** Omitted: keep the stored app. Null: run as a plain task. */
+  originApp: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
 export type ScheduledTaskUpsertInput = typeof ScheduledTaskUpsertInput.Type;
 

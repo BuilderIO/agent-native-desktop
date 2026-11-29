@@ -670,6 +670,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("browser agent control click type navigate tabs automation")],
   },
   {
+    id: "ai-browser-memory",
+    title: msg("Remember pages I visit"),
+    to: "/settings/labs",
+    scope: "environment",
+    desktopOnly: true,
+    searchTerms: [msg("browser memory history recall forget pages visited privacy")],
+  },
+  {
     id: "simlock-hosts",
     title: msg("Simlock device hosts (alpha)"),
     to: "/settings/labs",

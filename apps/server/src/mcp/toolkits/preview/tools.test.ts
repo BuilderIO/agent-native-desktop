@@ -37,7 +37,7 @@ it("exports provider-compatible object schemas", () => {
         schema.properties?.tabId,
         "capture uses a fresh profile, never a collaborative tab",
       ).toBeUndefined();
-    } else {
+    } else if (tool.name !== "browser_recall") {
       expect(
         schema.properties?.tabId,
         `${tool.name} must allow an explicit collaborative browser tab target`,

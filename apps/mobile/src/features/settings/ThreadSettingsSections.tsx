@@ -3,6 +3,7 @@ import { Button } from "../../components/ui/Button";
 import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
+  type EnvironmentId,
   isManagedSettingPath,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
@@ -12,7 +13,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { Fragment, type ComponentProps } from "react";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
@@ -20,12 +21,16 @@ import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { createBrowserMemoryEnvironmentAtoms } from "@t3tools/client-runtime/state/browserMemory";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { AlwaysOnLabsSection } from "../always-on/AlwaysOnLabsSection";
 import { ComputerUsePermissionsRow } from "./components/ComputerUsePermissionsRow";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
@@ -334,6 +339,8 @@ function AgentFeedbackSection() {
   );
 }
 
+const browserMemory = createBrowserMemoryEnvironmentAtoms(connectionAtomRuntime);
+
 const BROWSER_FLAGS = [
   {
     setting: "aiBrowserEnabled",
@@ -422,9 +429,71 @@ function BrowserFlagsSection() {
               }
             />
           ))}
+          <BrowserMemoryRows
+            environmentId={environment.environmentId}
+            enabled={environment.serverConfig?.settings.aiBrowserMemoryEnabled === true}
+            writable={writable.has(environment.environmentId)}
+          />
         </SettingsSection>
       ))}
     </View>
+  );
+}
+
+/** Off by default: the machine keeps the title and address of pages visited only while this is on. */
+function BrowserMemoryRows({
+  environmentId,
+  enabled,
+  writable,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly enabled: boolean;
+  readonly writable: boolean;
+}) {
+  const gt = useGT();
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "browser memory setting update",
+    reportFailure: true,
+  });
+  const memory = useEnvironmentQuery(browserMemory.list({ environmentId, input: { limit: 1 } }));
+  const clearMemory = useAtomCommand(browserMemory.clear, { label: "browser memory clear" });
+  const total = memory.data?.total ?? 0;
+  return (
+    <>
+      <SettingsSwitchRow
+        icon="clock"
+        label={gt("Remember pages I visit")}
+        subtitle={gt("Lets the agent find pages you have seen. Never the page itself.")}
+        value={enabled}
+        disabled={!writable}
+        onValueChange={(value) =>
+          void updateSettings({
+            environmentId,
+            input: { patch: { aiBrowserMemoryEnabled: value } },
+          })
+        }
+      />
+      {total > 0 ? (
+        <SettingsRow
+          icon="trash"
+          label={gt("Forget browsing memory")}
+          value={gt("{count} pages", { count: total })}
+          disabled={!writable}
+          onPress={() =>
+            Alert.alert(gt("Forget every page the browser kept?"), undefined, [
+              { text: gt("Cancel"), style: "cancel" },
+              {
+                text: gt("Forget all"),
+                style: "destructive",
+                onPress: () => {
+                  void clearMemory({ environmentId, input: {} }).then(() => memory.refresh());
+                },
+              },
+            ])
+          }
+        />
+      ) : null}
+    </>
   );
 }
 

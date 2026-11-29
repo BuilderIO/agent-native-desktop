@@ -307,6 +307,10 @@
       "types": "./src/state/browserApprovals.ts",
       "default": "./src/state/browserApprovals.ts"
     },
+    "./state/browserMemory": {
+      "types": "./src/state/browserMemory.ts",
+      "default": "./src/state/browserMemory.ts"
+    },
     "./state/device": {
       "types": "./src/state/device.ts",
       "default": "./src/state/device.ts"

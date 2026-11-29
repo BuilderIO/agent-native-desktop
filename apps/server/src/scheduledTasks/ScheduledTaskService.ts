@@ -1,4 +1,5 @@
 import {
+  BROWSER_ORIGIN_APP,
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -238,6 +239,7 @@ interface ScheduledTaskRow {
   readonly created_by: string;
   readonly creation_source: string;
   readonly origin_thread_id: string | null;
+  readonly origin_app: string | null;
   readonly created_at: string;
   readonly updated_at: string;
   readonly next_run_at: string | null;
@@ -430,6 +432,7 @@ const decodeRow = Effect.fnUntraced(
       createdBy: row.created_by,
       creationSource: row.creation_source,
       originThreadId: row.origin_thread_id,
+      originApp: row.origin_app,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       nextRunAt: row.next_run_at,
@@ -555,6 +558,7 @@ export const layer = Layer.effect(
         created_by,
         creation_source,
         origin_thread_id,
+        origin_app,
         created_at,
         updated_at,
         next_run_at,
@@ -598,6 +602,7 @@ export const layer = Layer.effect(
         created_by,
         creation_source,
         origin_thread_id,
+        origin_app,
         created_at,
         updated_at,
         next_run_at,
@@ -679,6 +684,7 @@ export const layer = Layer.effect(
           created_by,
           creation_source,
           origin_thread_id,
+          origin_app,
           created_at,
           updated_at,
           next_run_at,
@@ -705,6 +711,7 @@ export const layer = Layer.effect(
           ${task.createdBy},
           ${task.creationSource},
           ${task.originThreadId ?? null},
+          ${task.originApp ?? null},
           ${task.createdAt},
           ${task.updatedAt},
           ${task.nextRunAt},
@@ -738,6 +745,7 @@ export const layer = Layer.effect(
           creation_source = excluded.creation_source,
           -- The thread whose agent first created the task stays its origin through later edits.
           origin_thread_id = COALESCE(scheduled_tasks.origin_thread_id, excluded.origin_thread_id),
+          origin_app = excluded.origin_app,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
           -- another edit changed the schedule or enabled state meanwhile.
@@ -1135,6 +1143,7 @@ export const layer = Layer.effect(
                   .launch({
                     commandId,
                     projectId: active.projectId,
+                    ...(active.originApp == null ? {} : { originApp: active.originApp }),
                     title: active.title,
                     modelSelection: active.modelSelection,
                     runtimeMode: active.runtimeMode,
@@ -1499,7 +1508,19 @@ export const layer = Layer.effect(
       // keep their run history, and so real load failures propagate instead
       // of silently resetting an existing row.
       const existingTask = yield* findTask(id);
-      const threadMode = resolveThreadMode(input, existingTask);
+      // Omitted keeps the stored app, so a client that predates the field cannot turn a browser
+      // routine into a plain task and drop the approvals its browser thread asks for.
+      const originApp =
+        input.originApp === undefined ? (existingTask?.originApp ?? null) : input.originApp;
+      if (originApp !== null && originApp !== BROWSER_ORIGIN_APP) {
+        return yield* taskError("Only the browser can run a task as its own app.", { taskId: id });
+      }
+      // Each browser run starts its own thread, so its approvals belong to that run alone.
+      if (originApp !== null && input.threadId != null) {
+        return yield* taskError("A browser routine starts a new thread each run.", { taskId: id });
+      }
+      const threadMode =
+        originApp === null ? resolveThreadMode(input, existingTask) : ("new_thread" as const);
       const keptThreadId =
         input.threadId ?? (input.unbindThread === true ? null : (existingTask?.threadId ?? null));
       // A bound thread belongs to its project, so moving the task leaves it for a new one.
@@ -1620,6 +1641,7 @@ export const layer = Layer.effect(
         createdBy: existingTask?.createdBy ?? input.createdBy ?? "user",
         creationSource: input.creationSource ?? "web",
         originThreadId: existingTask?.originThreadId ?? input.originThreadId ?? null,
+        originApp,
         createdAt: existingTask?.createdAt ?? iso(now),
         updatedAt: iso(now),
         nextRunAt: scheduleUnchanged

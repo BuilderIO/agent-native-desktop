@@ -35,6 +35,7 @@ import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeConte
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { isElectron } from "~/env";
 import { ComputerUseSetupDialog } from "../computerUse/ComputerUseSetupDialog";
+import { BrowserMemoryEntries } from "./BrowserMemoryEntries";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -127,11 +128,29 @@ function AiBrowserRow() {
             )}
             label={gt("Agent can use tabs")}
           />
+          <AiBrowserOptionRow
+            searchKey="ai-browser-memory"
+            settingKey="aiBrowserMemoryEnabled"
+            checked={settings.aiBrowserMemoryEnabled}
+            description={gt(
+              "Keep the title and address of pages you visit so the agent can find them later. Never the page itself, and never in a private tab. Turning it off stops new pages; the ones kept stay below until you forget them.",
+            )}
+            label={gt("Remember pages I visit")}
+          />
+          <BrowserMemoryList />
           <BrowserSiteRules />
         </div>
       ) : null}
     </SettingsRow>
   );
+}
+
+function BrowserMemoryList() {
+  const { environment } = useSettingsScope();
+  // Pages are kept on one machine, so a mixed selection has no single list to show.
+  const mixed = useScopedSettingsMixed(["aiBrowserMemoryEnabled"]);
+  if (mixed || environment === null || environment === undefined) return null;
+  return <BrowserMemoryEntries environmentId={environment.environmentId} />;
 }
 
 function BrowserSiteRules() {
@@ -201,8 +220,8 @@ function AiBrowserOptionRow({
   description,
   label,
 }: {
-  searchKey: "ai-browser-page-context" | "ai-browser-agent-control";
-  settingKey: "aiBrowserPageContext" | "aiBrowserAgentControl";
+  searchKey: "ai-browser-page-context" | "ai-browser-agent-control" | "ai-browser-memory";
+  settingKey: "aiBrowserPageContext" | "aiBrowserAgentControl" | "aiBrowserMemoryEnabled";
   checked: boolean;
   description: string;
   label: string;

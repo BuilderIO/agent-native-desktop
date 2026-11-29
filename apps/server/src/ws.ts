@@ -220,6 +220,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ComputerUse from "./computerUse/ComputerUseService.ts";
 import * as BrowserApprovals from "./preview/BrowserApprovals.ts";
+import * as BrowserMemory from "./preview/BrowserMemory.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
@@ -1577,6 +1578,7 @@ export const layerWsRpc = (
       const deviceService = yield* DeviceService.DeviceService;
       const computerUse = yield* ComputerUse.ComputerUse;
       const browserApprovals = yield* BrowserApprovals.BrowserApprovals;
+      const browserMemory = yield* BrowserMemory.BrowserMemory;
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3603,6 +3605,10 @@ export const layerWsRpc = (
         [WS_METHODS.computerUseRespond]: (input) => computerUse.respond(input),
         [WS_METHODS.subscribeComputerUse]: (_input) => ComputerUse.stateStream(computerUse),
         [WS_METHODS.browserApprovalRespond]: (input) => browserApprovals.respond(input),
+        [WS_METHODS.browserMemoryRecord]: (input) => browserMemory.record(input),
+        [WS_METHODS.browserMemoryList]: (input) => browserMemory.list(input),
+        [WS_METHODS.browserMemoryDelete]: (input) => browserMemory.remove(input.id),
+        [WS_METHODS.browserMemoryClear]: (_input) => browserMemory.clear,
         [WS_METHODS.subscribeBrowserApprovals]: (_input) =>
           BrowserApprovals.stateStream(browserApprovals),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
