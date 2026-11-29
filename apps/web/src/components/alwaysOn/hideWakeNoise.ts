@@ -1,4 +1,9 @@
-import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  ALWAYS_ON_SILENT_REPLY,
+  ALWAYS_ON_WAKE_MARKER,
+  isAlwaysOnWelcomePrompt,
+  alwaysOnInlineAppMatches,
+} from "@t3tools/shared/alwaysOnPolicy";
 
 import type { TimelineEntry } from "../../session-logic";
 
@@ -33,11 +38,20 @@ const showsSomething = (entry: TimelineEntry): boolean => {
  * chat; a run that shared a card, said something, or failed keeps everything but the prompt.
  */
 export function hideAlwaysOnWakeNoise(entries: TimelineEntry[]): TimelineEntry[] {
-  if (!entries.some(isWakePrompt)) return entries;
+  if (!entries.some((entry) => entry.kind === "proactive-card" || isWakePrompt(entry)))
+    return entries;
   const cached = filtered.get(entries);
   if (cached !== undefined) return cached;
 
   const hidden = new Set<TimelineEntry>();
+  const welcomeCards = new Set<TimelineEntry>();
+  const inlineServersByRun = new Map<string, string[]>();
+  for (const entry of entries) {
+    if (entry.kind !== "mcp-app" || entry.runId === null) continue;
+    const servers = inlineServersByRun.get(entry.runId) ?? [];
+    servers.push(entry.mcpApp.server);
+    inlineServersByRun.set(entry.runId, servers);
+  }
   for (let index = 0; index < entries.length; index += 1) {
     const prompt = entries[index];
     if (prompt === undefined || !isWakePrompt(prompt)) continue;
@@ -52,9 +66,27 @@ export function hideAlwaysOnWakeNoise(entries: TimelineEntry[]): TimelineEntry[]
     }
     const run = entries.slice(index + 1, end);
     if (!run.some(showsSomething)) for (const entry of run) hidden.add(entry);
+    if (prompt.kind === "message" && isAlwaysOnWelcomePrompt(prompt.message.text)) {
+      for (const entry of run) {
+        if (entry.kind === "proactive-card" && entry.card.kind === "note") welcomeCards.add(entry);
+      }
+    }
     index = end - 1;
   }
-  const result = entries.filter((entry) => !hidden.has(entry));
+  const result = entries
+    .filter((entry) => !hidden.has(entry))
+    .map((entry) => {
+      if (entry.kind !== "proactive-card") return entry;
+      const welcomeCard = welcomeCards.has(entry);
+      const appId = entry.card.app?.appId;
+      const hasInlineApp =
+        appId !== undefined &&
+        entry.runId !== null &&
+        inlineServersByRun
+          .get(entry.runId)
+          ?.some((server) => alwaysOnInlineAppMatches(appId, server)) === true;
+      return welcomeCard || hasInlineApp ? { ...entry, welcomeCard, hasInlineApp } : entry;
+    });
   filtered.set(entries, result);
   return result;
 }

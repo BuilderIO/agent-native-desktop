@@ -698,6 +698,8 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       card: ProactiveCard;
+      welcomeCard?: boolean | undefined;
+      hasInlineApp?: boolean | undefined;
     }
   | {
       kind: "mcp-app";
@@ -2267,6 +2269,8 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         card: timelineEntry.card,
+        welcomeCard: timelineEntry.welcomeCard,
+        hasInlineApp: timelineEntry.hasInlineApp,
       });
       continue;
     }
@@ -2885,7 +2889,12 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "proactive-card": {
       const bp = b as typeof a;
-      return a.createdAt === bp.createdAt && JSON.stringify(a.card) === JSON.stringify(bp.card);
+      return (
+        a.createdAt === bp.createdAt &&
+        a.welcomeCard === bp.welcomeCard &&
+        a.hasInlineApp === bp.hasInlineApp &&
+        JSON.stringify(a.card) === JSON.stringify(bp.card)
+      );
     }
 
     case "mcp-app": {

@@ -16,6 +16,7 @@ export function ProactiveCardView(props: {
   readonly card: ProactiveCard;
   /** The app's name when it is in this build's catalog; null hides the open button. */
   readonly appName: string | null;
+  readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
   readonly metadata?: ReactNode;
   readonly onOpenApp?: (() => void) | undefined;
   readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
@@ -55,12 +56,26 @@ export function ProactiveCardView(props: {
       ) : null}
       {card.details !== undefined && card.details.length > 0 ? (
         <View className="gap-2.5 border-t border-border-subtle pt-3">
-          {card.details.map((detail) => (
-            <View key={`${detail.label}:${detail.value}`} className="gap-0.5">
-              <Text className="font-t3-medium text-sm text-foreground">{detail.label}</Text>
-              <Text className="text-sm text-foreground-secondary">{detail.value}</Text>
-            </View>
-          ))}
+          {card.details.map((detail) => {
+            const connect = props.connectionAction?.(detail.label);
+            return (
+              <View key={`${detail.label}:${detail.value}`} className="flex-row items-center gap-2">
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="font-t3-medium text-sm text-foreground">{detail.label}</Text>
+                  <Text className="text-sm text-foreground-secondary">{detail.value}</Text>
+                </View>
+                {connect === undefined ? null : (
+                  <Button
+                    tone="secondary"
+                    size="compact"
+                    label={gt("Connect")}
+                    accessibilityLabel={gt("Connect {app}", { app: detail.label })}
+                    onPress={connect}
+                  />
+                )}
+              </View>
+            );
+          })}
         </View>
       ) : null}
       {showOpen || actions.length > 0 ? (

@@ -1,3 +1,4 @@
+import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -58,6 +59,69 @@ describe("hideAlwaysOnWakeNoise", () => {
     expect(result.some((entry) => entry.kind === "message" && entry.message.role === "user")).toBe(
       false,
     );
+  });
+
+  it("marks the welcome note for connection controls", () => {
+    const welcome = message(
+      "user",
+      `${ALWAYS_ON_WAKE_MARKER} Welcome. The person did not write this message.`,
+    );
+    const note = {
+      kind: "proactive-card",
+      id: "welcome",
+      createdAt: "2026-11-30T08:00:00.000Z",
+      runId: null,
+      card: { kind: "note", title: "Hello", summary: "", urgency: "normal" },
+    } as const;
+    expect(hideAlwaysOnWakeNoise([welcome, note])).toEqual([
+      { ...note, welcomeCard: true, hasInlineApp: false },
+    ]);
+    expect(hideAlwaysOnWakeNoise([wake(), note])).toEqual([note]);
+  });
+
+  it("recognizes the same app embedded in the same run", () => {
+    const runId = RunId.make("run");
+    const createdAt = "2026-11-30T08:00:00.000Z";
+    const inlineApp = {
+      kind: "mcp-app",
+      id: "inline",
+      createdAt,
+      runId,
+      sourceThreadId: ThreadId.make("thread"),
+      itemId: TurnItemId.make("tool"),
+      revision: "1",
+      mcpApp: {
+        server: "Calendar",
+        tool: "show",
+        attachmentId: "calendar",
+        resourceUri: "ui://calendar/day",
+      },
+    } as const;
+    const summary = {
+      kind: "proactive-card",
+      id: "summary",
+      createdAt,
+      runId,
+      card: {
+        kind: "calendar_glance",
+        title: "Today",
+        summary: "",
+        urgency: "normal",
+        app: { appId: "calendar", path: "/day" },
+      },
+    } as const;
+    const otherRun = { ...summary, id: "other-run", runId: RunId.make("other") };
+    const otherApp = {
+      ...summary,
+      id: "other-app",
+      card: { ...summary.card, app: { appId: "mail", path: "/" } },
+    };
+    expect(hideAlwaysOnWakeNoise([summary, inlineApp, otherRun, otherApp])).toEqual([
+      { ...summary, welcomeCard: false, hasInlineApp: true },
+      inlineApp,
+      otherRun,
+      otherApp,
+    ]);
   });
 
   it("keeps a run that said something or failed", () => {

@@ -1,22 +1,38 @@
 import type { ProactiveCard, ScopedThreadRef } from "@t3tools/contracts";
+import { alwaysOnConnectionDestination } from "@t3tools/shared/alwaysOnPolicy";
 
 import { useReadyApps } from "../workspace-apps/mobileApps";
-import { openCardApp, resolveCardAppUrl } from "./openCardApp";
+import { openAlwaysOnApp, openCardApp, resolveCardAppUrl } from "./openCardApp";
 import { ProactiveCardView } from "./ProactiveCardView";
 
 export function TimelineProactiveCard(props: {
   readonly card: ProactiveCard;
   readonly threadRef: ScopedThreadRef;
+  readonly welcomeCard?: boolean | undefined;
+  readonly hasInlineApp?: boolean | undefined;
   readonly appCardsEnabled: boolean;
   readonly onSendPrompt?: ((prompt: string) => void) | undefined;
 }) {
   const { card, onSendPrompt } = props;
   const apps = useReadyApps();
   const app = apps.find((entry) => entry.app === card.app?.appId);
-  const appName = props.appCardsEnabled && resolveCardAppUrl(card) !== null ? app?.name : undefined;
+  const appName =
+    props.appCardsEnabled && !props.hasInlineApp && resolveCardAppUrl(card) !== null
+      ? app?.name
+      : undefined;
   return (
     <ProactiveCardView
       card={card}
+      connectionAction={
+        props.welcomeCard
+          ? (label) => {
+              const destination = alwaysOnConnectionDestination(label);
+              return destination !== null && apps.some((app) => app.app === destination.appId)
+                ? () => openAlwaysOnApp(destination, props.threadRef)
+                : undefined;
+            }
+          : undefined
+      }
       appName={appName ?? null}
       onOpenApp={appName === undefined ? undefined : () => openCardApp(card, props.threadRef)}
       onAction={onSendPrompt === undefined ? undefined : (action) => onSendPrompt(action.prompt)}

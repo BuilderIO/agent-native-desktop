@@ -19,6 +19,29 @@ export function alwaysOnBotDisplayName(bot: {
 
 /** First line of every wake prompt, so clients can tell a scheduled prompt from something the person wrote. */
 export const ALWAYS_ON_WAKE_MARKER = "[always-on wake]";
+export const ALWAYS_ON_WELCOME_TITLE = "Welcome";
+
+export function isAlwaysOnWelcomePrompt(text: string): boolean {
+  return text.startsWith(
+    `${ALWAYS_ON_WAKE_MARKER} ${ALWAYS_ON_WELCOME_TITLE}. The person did not write this message.`,
+  );
+}
+
+export function alwaysOnConnectionDestination(label: string) {
+  switch (label.trim().toLowerCase()) {
+    case "gmail":
+      return { appId: "mail", path: "/" };
+    case "calendar":
+    case "google calendar":
+      return { appId: "calendar", path: "/settings/app/calendars#google-calendar" };
+    default:
+      return null;
+  }
+}
+
+export function alwaysOnInlineAppMatches(appId: string, server: string): boolean {
+  return appId === server.trim().toLowerCase();
+}
 /** What a wake replies with when nothing deserves the person's attention. */
 export const ALWAYS_ON_SILENT_REPLY = "[SILENT]";
 

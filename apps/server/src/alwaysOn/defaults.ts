@@ -1,5 +1,9 @@
 import { ALWAYS_ON_DEFAULT_BOT_ID, type AlwaysOnBot, type AlwaysOnWake } from "@t3tools/contracts";
-import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  ALWAYS_ON_SILENT_REPLY,
+  ALWAYS_ON_WAKE_MARKER,
+  ALWAYS_ON_WELCOME_TITLE,
+} from "@t3tools/shared/alwaysOnPolicy";
 
 const AGENT_INSTRUCTIONS =
   "You are the person's always-on agent. Their mail, calendar and other connected apps are your tools. Be brief and concrete, and mention only what changes their day.";
@@ -47,11 +51,11 @@ const DEFAULT_WAKES: ReadonlyArray<AlwaysOnWake> = [
   {
     id: WELCOME_WAKE_ID,
     kind: "custom",
-    title: "Welcome",
+    title: ALWAYS_ON_WELCOME_TITLE,
     timeOfDay: "08:00",
     manual: true,
     prompt:
-      "This is your first conversation with the person. Say hello in two short sentences. Then share one note card titled for what you can do, with up to three actions that each start something useful, such as a first look at their inbox and calendar, a morning brief, or watching for calendar conflicts. List what they could connect (Gmail, Calendar) as detail rows when it is not connected yet. Do not read their mail or calendar in this run.",
+      "This is your first conversation with the person. Say hello in two short sentences. Then share one note card titled for what you can do, with up to three actions that each start something useful, such as a first look at their inbox and calendar, a morning brief, or watching for calendar conflicts. For each service they still need to connect, add a detail row with the exact label Gmail or Calendar, and explain what connecting it enables. Do not read their mail or calendar in this run.",
     enabled: true,
   },
   {
