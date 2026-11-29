@@ -25,6 +25,7 @@ import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
+import agentDesktopVersion from "../apps/server/src/computerUse/agentDesktopVersion.json" with { type: "json" };
 
 import {
   ReleasePackageManifestError,
@@ -46,6 +47,13 @@ import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
+import {
+  AGENT_DESKTOP_EXTRA_RESOURCE,
+  AGENT_DESKTOP_LICENSE_SOURCE,
+  AGENT_DESKTOP_PROD_RESOURCE_PATH,
+  AGENT_DESKTOP_RESOURCE_DIR,
+  stageAgentDesktop,
+} from "./lib/agent-desktop.ts";
 import {
   BUILDER_RUNTIME_EXTRA_RESOURCE,
   BUILDER_RUNTIME_PROD_RESOURCE_PATH,
@@ -1027,6 +1035,9 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   // The bundled agent runtime ships as its own external resource; it never belongs in app.asar.
   `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}`,
   `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}/**/*`,
+  // agent-desktop's binaries must sit in Resources, signed with the app, so macOS attributes permissions to it.
+  `!${AGENT_DESKTOP_PROD_RESOURCE_PATH}`,
+  `!${AGENT_DESKTOP_PROD_RESOURCE_PATH}/**/*`,
   "!apps/desktop/gnome-extension",
   "!apps/desktop/gnome-extension/**/*",
 ] as const;
@@ -2899,6 +2910,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             { from: "apps/desktop/prod-resources/native", to: "native" },
             { from: "apps/desktop/prod-resources/chrome-extension", to: "chrome-extension" },
             BUILDER_RUNTIME_EXTRA_RESOURCE,
+            AGENT_DESKTOP_EXTRA_RESOURCE,
           ]
         : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
@@ -2940,7 +2952,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         NSCalendarsWriteOnlyAccessUsageDescription:
           "Commands you run in Agent-Native may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "Agent-Native captures the active window when you use the window capture shortcut.",
+          "Agent-Native captures the active window with the window capture shortcut, and lets agents see your screen when you turn on computer use.",
         NSAudioCaptureUsageDescription:
           "Agent-Native records system audio when you enable Record system audio for a screen recording.",
         NSCameraUsageDescription:
@@ -3983,6 +3995,25 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       catch: (cause) =>
         new BuildCommandFailedError({
           command: "stage the bundled Builder.io runtime",
+          exitCode: 1,
+          stdoutTail: "",
+          stderrTail: cause instanceof Error ? cause.message : String(cause),
+        }),
+    });
+  }
+  if (options.platform === "mac") {
+    yield* Effect.tryPromise({
+      try: () =>
+        stageAgentDesktop({
+          version: agentDesktopVersion.version,
+          arch: options.arch,
+          destination: path.join(stageResourcesDir, AGENT_DESKTOP_RESOURCE_DIR),
+          licensePath: path.join(repoRoot, AGENT_DESKTOP_LICENSE_SOURCE),
+          verbose: options.verbose,
+        }),
+      catch: (cause) =>
+        new BuildCommandFailedError({
+          command: "stage the bundled agent-desktop CLI",
           exitCode: 1,
           stdoutTail: "",
           stderrTail: cause instanceof Error ? cause.message : String(cause),

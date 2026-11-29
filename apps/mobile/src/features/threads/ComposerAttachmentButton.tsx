@@ -10,11 +10,18 @@ const ATTACHMENT_MENU_ACTIONS: MenuAction[] = [
   { id: "photos", title: msg("Photo Library"), image: "photo" },
   { id: "files", title: msg("Choose Files"), image: "folder" },
 ];
+const COMPUTER_MENU_ACTION: MenuAction = {
+  id: "computer",
+  title: msg("Use my computer"),
+  image: "desktopcomputer",
+};
 
 export function ComposerAttachmentButton(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly supportsFiles: boolean;
+  /** Set where the host offers computer use; starts a task that drives it. */
+  readonly onUseComputer?: () => void;
   readonly onPickMedia: () => Promise<void>;
   readonly onPickFiles: () => Promise<void>;
 }) {
@@ -49,12 +56,17 @@ export function ComposerAttachmentButton(props: {
       accessible
       accessibilityLabel={gt("Add attachment")}
       accessibilityRole="button"
-      actions={ATTACHMENT_MENU_ACTIONS.map((action) => ({ ...action, title: m(action.title) }))}
+      actions={(props.onUseComputer
+        ? [...ATTACHMENT_MENU_ACTIONS, COMPUTER_MENU_ACTION]
+        : ATTACHMENT_MENU_ACTIONS
+      ).map((action) => ({ ...action, title: m(action.title) }))}
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "photos") {
           void props.onPickMedia();
         } else if (nativeEvent.event === "files") {
           void props.onPickFiles();
+        } else if (nativeEvent.event === "computer") {
+          props.onUseComputer?.();
         }
       }}
     >

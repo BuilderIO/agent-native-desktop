@@ -1,52 +1,134 @@
 import {
-  IconUsers,
+  IconActivity,
+  IconAlertTriangle,
+  IconApps,
+  IconArrowsExchange,
+  IconArticle,
+  IconBolt,
+  IconBook,
+  IconBrain,
+  IconBriefcase,
+  IconBulb,
+  IconCalendar,
+  IconCalendarTime,
+  IconChartBar,
+  IconChartLine,
+  IconChecklist,
+  IconCompass,
+  IconCube,
+  IconDiamond,
+  IconFile,
+  IconFilter,
+  IconFlag,
+  IconFlame,
+  IconForms,
+  IconGauge,
+  IconGitMerge,
+  IconGitPullRequest,
+  IconHash,
+  IconHeartbeat,
+  IconHexagon,
+  IconHistory,
+  IconLayoutGrid,
+  IconLeaf,
+  IconLifebuoy,
+  IconMail,
+  IconMap,
+  IconMessages,
   IconMicrophone,
   IconNotes,
-  IconChecklist,
-  IconChartBar,
-  IconMail,
-  IconCalendar,
-  IconFile,
-  IconApps,
   IconPalette,
+  IconPhoneCall,
+  IconPlanet,
   IconPresentation,
+  IconPuzzle,
+  IconQrcode,
+  IconRadar,
+  IconReceipt,
+  IconRefresh,
+  IconRocket,
+  IconSchool,
+  IconSend,
   IconShare,
-  IconVideo,
-  IconForms,
-  IconHash,
+  IconSignature,
+  IconSitemap,
   IconTable,
-  IconMessages,
-  IconCalendarTime,
-  IconBrain,
-  IconBolt,
-  IconChartLine,
+  IconTargetArrow,
+  IconTrendingUp,
+  IconTrophy,
+  IconUsers,
+  IconVideo,
+  IconWand,
+  IconWorld,
 } from "@tabler/icons-react";
+import { APP_ICON_TONES, resolveAppIconKey } from "./appIconKeys";
 import type { ShellAppEntry } from "./appProfile";
 
 const icons = {
-  users: IconUsers,
-  microphone: IconMicrophone,
-  notes: IconNotes,
-  checklist: IconChecklist,
-  "chart-bar": IconChartBar,
+  apps: IconApps,
   mail: IconMail,
   calendar: IconCalendar,
+  "calendar-time": IconCalendarTime,
+  notes: IconNotes,
   file: IconFile,
-  palette: IconPalette,
+  checklist: IconChecklist,
+  table: IconTable,
   presentation: IconPresentation,
-  share: IconShare,
+  brain: IconBrain,
+  "chart-bar": IconChartBar,
+  "chart-line": IconChartLine,
+  palette: IconPalette,
   video: IconVideo,
+  microphone: IconMicrophone,
   forms: IconForms,
   hash: IconHash,
-  table: IconTable,
   messages: IconMessages,
-  "calendar-time": IconCalendarTime,
-  brain: IconBrain,
+  users: IconUsers,
+  share: IconShare,
   bolt: IconBolt,
-  "chart-line": IconChartLine,
+  article: IconArticle,
+  "trending-up": IconTrendingUp,
+  filter: IconFilter,
+  rocket: IconRocket,
+  world: IconWorld,
+  book: IconBook,
+  activity: IconActivity,
+  map: IconMap,
+  history: IconHistory,
+  school: IconSchool,
+  "git-pull-request": IconGitPullRequest,
+  receipt: IconReceipt,
+  heartbeat: IconHeartbeat,
+  lifebuoy: IconLifebuoy,
+  signature: IconSignature,
+  "alert-triangle": IconAlertTriangle,
+  trophy: IconTrophy,
+  radar: IconRadar,
+  "layout-grid": IconLayoutGrid,
+  flame: IconFlame,
+  "phone-call": IconPhoneCall,
+  "target-arrow": IconTargetArrow,
+  compass: IconCompass,
+  "git-merge": IconGitMerge,
+  qrcode: IconQrcode,
+  refresh: IconRefresh,
+  briefcase: IconBriefcase,
+  wand: IconWand,
+  gauge: IconGauge,
+  send: IconSend,
+  sitemap: IconSitemap,
+  "arrows-exchange": IconArrowsExchange,
+  cube: IconCube,
+  hexagon: IconHexagon,
+  diamond: IconDiamond,
+  planet: IconPlanet,
+  puzzle: IconPuzzle,
+  bulb: IconBulb,
+  leaf: IconLeaf,
+  flag: IconFlag,
 };
 
-interface AppIconTone {
+interface AppIconToneClasses {
   readonly badge: string;
   readonly icon: string;
 }
@@ -102,37 +184,39 @@ const tones = {
       "bg-teal-500/12 text-teal-600 ring-teal-500/20 dark:bg-teal-400/14 dark:text-teal-400 dark:ring-teal-400/20",
     icon: "text-teal-600 dark:text-teal-400",
   },
+  red: {
+    badge:
+      "bg-red-500/12 text-red-600 ring-red-500/20 dark:bg-red-400/14 dark:text-red-400 dark:ring-red-400/20",
+    icon: "text-red-600 dark:text-red-400",
+  },
+  lime: {
+    badge:
+      "bg-lime-500/12 text-lime-600 ring-lime-500/20 dark:bg-lime-400/14 dark:text-lime-400 dark:ring-lime-400/20",
+    icon: "text-lime-600 dark:text-lime-400",
+  },
+  sky: {
+    badge:
+      "bg-sky-500/12 text-sky-600 ring-sky-500/20 dark:bg-sky-400/14 dark:text-sky-400 dark:ring-sky-400/20",
+    icon: "text-sky-600 dark:text-sky-400",
+  },
+  fuchsia: {
+    badge:
+      "bg-fuchsia-500/12 text-fuchsia-600 ring-fuchsia-500/20 dark:bg-fuchsia-400/14 dark:text-fuchsia-400 dark:ring-fuchsia-400/20",
+    icon: "text-fuchsia-600 dark:text-fuchsia-400",
+  },
+  slate: {
+    badge:
+      "bg-slate-500/12 text-slate-600 ring-slate-500/20 dark:bg-slate-400/14 dark:text-slate-400 dark:ring-slate-400/20",
+    icon: "text-slate-600 dark:text-slate-400",
+  },
   neutral: {
     badge: "bg-sidebar-row-hover text-sidebar-muted-foreground ring-border/50",
     icon: "text-sidebar-muted-foreground",
   },
-} satisfies Record<string, AppIconTone>;
+} satisfies Record<string, AppIconToneClasses>;
 
-const iconToneByKey: Readonly<Record<string, keyof typeof tones>> = {
-  mail: "blue",
-  calendar: "rose",
-  "calendar-time": "rose",
-  notes: "amber",
-  file: "amber",
-  checklist: "emerald",
-  table: "emerald",
-  presentation: "violet",
-  brain: "indigo",
-  "chart-bar": "cyan",
-  "chart-line": "cyan",
-  palette: "pink",
-  video: "orange",
-  microphone: "orange",
-  forms: "teal",
-  hash: "violet",
-  messages: "indigo",
-  users: "teal",
-  share: "violet",
-  bolt: "amber",
-};
-
-export function appIconTone(entry: ShellAppEntry): AppIconTone {
-  const key = entry.icon ? iconToneByKey[entry.icon] : undefined;
+export function appIconTone(entry: ShellAppEntry): AppIconToneClasses {
+  const key = APP_ICON_TONES[resolveAppIconKey(entry.icon, entry.appId)];
   return key ? tones[key] : tones.neutral;
 }
 
@@ -147,14 +231,15 @@ export function AppIcon({
   stroke?: number | undefined;
   className?: string | undefined;
 }) {
-  const Icon = icons[entry.icon as keyof typeof icons] ?? IconApps;
+  const key = resolveAppIconKey(entry.icon, entry.appId);
+  const Icon = icons[key as keyof typeof icons] ?? IconApps;
   return (
     <Icon
       aria-hidden="true"
       size={size}
       stroke={stroke}
       className={className}
-      data-app-icon={entry.icon ?? "apps"}
+      data-app-icon={key}
     />
   );
 }

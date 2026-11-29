@@ -41,6 +41,24 @@ describe("resolveT3McpToolPresentation", () => {
   });
 });
 
+describe("computer use tools", () => {
+  it("present as the computer surface with plain titles", () => {
+    expect(
+      ["computer_status", "computer_screenshot", "computer_run", "computer_release"].map((tool) => {
+        const definition = resolveT3McpToolDefinition(`mcp__t3-code__${tool}`);
+        return [definition?.icon, definition?.summaryAction, definition?.displayName];
+      }),
+    ).toEqual([
+      ["computer", "computer", "Check computer control"],
+      ["computer", "computer", "Look at your screen"],
+      ["computer", "computer", "Control your computer"],
+      ["computer", "computer", "Release your computer"],
+    ]);
+    expect(resolveT3McpToolDefinition("computer_screenshot")?.labels[2]).toBe("Looked at");
+    expect(resolveT3McpToolDefinition("computer_run")?.labels[2]).toBe("Controlled");
+  });
+});
+
 describe("resolveT3McpToolDefinition", () => {
   it("labels an action tool call as the action it ran", () => {
     expect(

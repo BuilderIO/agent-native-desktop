@@ -1035,6 +1035,40 @@ describe("DesktopBackendConfiguration", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("passes the bundled agent-desktop binary only when the packaged app ships it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-backend-config-test-",
+      });
+      const resourcesPath = path.join(baseDir, "resources");
+      const binaryPath = path.join(resourcesPath, "agent-desktop/agent-desktop");
+      yield* fileSystem.makeDirectory(path.dirname(binaryPath), { recursive: true });
+
+      const resolveWith = (options: { readonly isPackaged: boolean }) =>
+        Effect.gen(function* () {
+          const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+          return (yield* configuration.resolvePrimary).bootstrap.agentDesktopPath;
+        }).pipe(
+          Effect.provide(
+            layerBackendConfiguration().pipe(
+              Layer.provideMerge(layerServerExposure),
+              Layer.provideMerge(DesktopAppSettings.layerTest()),
+              Layer.provideMerge(DesktopWslServerTree.layerTest()),
+              Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+              Layer.provideMerge(layerEnvironment(baseDir, { ...options, resourcesPath })),
+            ),
+          ),
+        );
+
+      assert.isUndefined(yield* resolveWith({ isPackaged: true }));
+      yield* fileSystem.writeFileString(binaryPath, "binary");
+      assert.equal(yield* resolveWith({ isPackaged: true }), binaryPath);
+      assert.isUndefined(yield* resolveWith({ isPackaged: false }));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it("resolvePrimaryLabel is runSync-safe against the real WSL availability probe", async () => {
     // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- This test intentionally replicates the sync IPC handler's runSync path to catch a regression to async-only resolution; it.effect would mask it.
     const runtime = ManagedRuntime.make(

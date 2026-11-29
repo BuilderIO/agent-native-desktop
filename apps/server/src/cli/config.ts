@@ -385,6 +385,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const desktopNativeFd = bootstrap?.desktopNativeFd;
   const desktopNativeControlFd = bootstrap?.desktopNativeControlFd;
   const resourceMonitorPath = bootstrap?.resourceMonitorPath;
+  const agentDesktopPath = bootstrap?.agentDesktopPath;
   const autoBootstrapProjectFromCwd = Option.getOrElse(
     resolveOptionPrecedence(
       Option.fromUndefinedOr(options?.forceAutoBootstrapProjectFromCwd),
@@ -544,6 +545,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     desktopNativeFd,
     desktopNativeControlFd,
     resourceMonitorPath,
+    agentDesktopPath,
     autoBootstrapProjectFromCwd,
     logWebSocketEvents,
     tailscaleServeEnabled,

@@ -1,4 +1,5 @@
 import type { PreviewOpenInput } from "@t3tools/contracts";
+import { fallbackAppIconKey } from "./appIconKeys.ts";
 
 const PROFILE_PREFIX = "anapp";
 const SAFE_ID = /^[A-Za-z0-9._-]{1,20}$/;
@@ -457,7 +458,8 @@ export function parseWorkspaceDispatchCatalog(
     const icon =
       match?.[3] ??
       (isLabs ? KNOWN_ICONS[catalogId] : undefined) ??
-      (typeof app.icon === "string" ? app.icon : undefined);
+      (typeof app.icon === "string" && app.icon.trim() ? app.icon.trim() : undefined) ??
+      fallbackAppIconKey(catalogId);
     taken.add(appId);
     apps.push({
       appId,

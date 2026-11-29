@@ -42,8 +42,11 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { withComputerUsePrompt } from "../computer-use/computerUsePresentation";
+import { requestComputerUsePrearm } from "../../state/computerUse";
 import {
   getComposerDraftSnapshot,
+  rememberComposerDraftSelection,
   setComposerDraftText,
   composerContextImportsAtom,
   countComposerDraftAttachmentsAfterSelection,
@@ -154,6 +157,8 @@ export interface ThreadComposerProps {
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
+  /** The host offers computer use, so the + menu can start a task that drives it. */
+  readonly offersComputerUse?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
@@ -369,6 +374,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     });
   };
   const { onSendMessage, onChangeDraftMessage, onShowUsageLimits } = props;
+  // The user chose this in the menu, so the thread is armed once it exists and the agent does not ask again.
+  const startComputerUseTask = () => {
+    const text = withComputerUsePrompt(getComposerDraftSnapshot(composerDraftKey).text);
+    setComposerDraftText(composerDraftKey, text);
+    rememberComposerDraftSelection(composerDraftKey, text, {
+      start: text.length,
+      end: text.length,
+    });
+    requestComputerUsePrearm(composerDraftKey);
+    inputRef.current?.focus();
+  };
   const usageLimitsOffered =
     selectedProviderStatus !== null &&
     hasProviderUsageLimits(
@@ -845,6 +861,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 size={usesLargeControls ? "large" : "regular"}
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}
+                {...(props.offersComputerUse ? { onUseComputer: startComputerUseTask } : {})}
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
               />

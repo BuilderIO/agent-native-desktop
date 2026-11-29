@@ -1,4 +1,5 @@
-import { DESKTOP_UPDATE_IDLE_PATH } from "@t3tools/contracts";
+import { COMPUTER_USE_FRAME_ROUTE, DESKTOP_UPDATE_IDLE_PATH, ThreadId } from "@t3tools/contracts";
+import * as ComputerUse from "./computerUse/ComputerUseService.ts";
 import * as DesktopUpdateSafety from "./desktopUpdate/DesktopUpdateSafety.ts";
 import * as Mime from "effect/http/Mime";
 import {
@@ -59,6 +60,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
 import {
   annotateEnvironmentRequest,
+  authenticateMediaRequest,
   failEnvironmentScopeRequired,
   failEnvironmentAuthInvalid,
   failEnvironmentInternal,
@@ -541,6 +543,37 @@ const layerUntracedRequests = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((
 
 // Signed URLs carry their bearer token in the path; spans and request logs record it as REDACTED.
 const SIGNED_URL_ROUTE_OPTIONS = { redactedParams: ["*"] };
+
+// The newest live-view frame for one thread; 404 until the agent has acted and after Stop.
+export const layerComputerUseFrameRoute = HttpRouter.add(
+  "GET",
+  COMPUTER_USE_FRAME_ROUTE,
+  Effect.gen(function* () {
+    // A cookie for browsers, a `wsTicket` for bearer clients whose image loads cannot set headers.
+    yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const url = requestUrl(request);
+    const threadId = Option.isSome(url) ? url.value.searchParams.get("threadId") : null;
+    if (threadId === null || threadId.trim() === "") {
+      return HttpServerResponse.text("Bad Request", { status: 400 });
+    }
+    const computerUse = yield* ComputerUse.ComputerUse;
+    const frame = yield* computerUse.frame(ThreadId.make(threadId));
+    if (Option.isNone(frame)) {
+      return HttpServerResponse.text("Not Found", { status: 404 });
+    }
+    return HttpServerResponse.uint8Array(frame.value, {
+      contentType: "image/jpeg",
+      headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+    });
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
 
 export const withUntracedRequests = Layer.provide(layerUntracedRequests);
 

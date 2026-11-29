@@ -1,4 +1,5 @@
 import { msg } from "gt-react";
+import { useState } from "react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
@@ -21,6 +22,7 @@ import {
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { isElectron } from "~/env";
+import { ComputerUseSetupDialog } from "../computerUse/ComputerUseSetupDialog";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -37,6 +39,7 @@ export function LabsSettingsPanel() {
         <PromptSuggestionsRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <ComputerUseRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
@@ -348,6 +351,58 @@ function FastWorktreeCheckoutRow() {
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
           aria-label={gt("Fast worktree checkout")}
         />
+      }
+    />
+  );
+}
+
+/** Shows only when every machine in scope serves computer use, which only macOS servers do. */
+function ComputerUseRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupEnvironment = connectedEnvironments[0];
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    setupEnvironment === undefined ||
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.computerUse !== true,
+    )
+  )
+    return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("computer-use")}
+      settingKeys={["enableComputerUse"]}
+      description={gt(
+        "Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.",
+      )}
+      control={
+        <div className="flex items-center gap-3">
+          {settings.enableComputerUse && connectedEnvironments.length === 1 ? (
+            <Button size="sm" variant="outline" onClick={() => setSetupOpen(true)}>
+              <T>Set up</T>
+            </Button>
+          ) : null}
+          <ScopedSwitch
+            settingKeys={["enableComputerUse"]}
+            checked={settings.enableComputerUse}
+            onCheckedChange={(checked) => updateSettings({ enableComputerUse: Boolean(checked) })}
+            aria-label={gt("Computer use")}
+          />
+          {connectedEnvironments.length === 1 ? (
+            <ComputerUseSetupDialog
+              environmentId={setupEnvironment.environmentId}
+              open={setupOpen}
+              onOpenChange={setSetupOpen}
+            />
+          ) : null}
+        </div>
       }
     />
   );

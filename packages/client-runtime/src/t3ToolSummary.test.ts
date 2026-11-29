@@ -7,6 +7,12 @@ function completed(input: unknown, output?: unknown): T3ToolSummaryCall {
 }
 
 describe("summarizeT3ToolCalls", () => {
+  it("counts computer use calls", () => {
+    expect(summarizeT3ToolCalls("computer", [completed({}), completed({})]).label).toBe(
+      "Used your computer 2 times",
+    );
+  });
+
   it("reads provider result envelopes without treating JSON in the message as result data", () => {
     const result = { messageId: "message-1", threadId: "actual-thread" };
     const json = JSON.stringify(result);

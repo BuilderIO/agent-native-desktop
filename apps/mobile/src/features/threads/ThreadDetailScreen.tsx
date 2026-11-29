@@ -149,10 +149,14 @@ import {
 } from "../../lib/layout";
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
+import { useThreadComputerUse } from "../../state/computerUse";
 import { deviceEnvironment } from "../../state/device";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadDevicePreviews } from "../devices/threadDevicePreviews";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { ComputerUseBanner } from "../computer-use/ComputerUseBanner";
+import { computerUseOffered, supportsComputerUse } from "../computer-use/computerUsePresentation";
+import { useArmComputerUseAfterSend } from "../computer-use/useArmComputerUseAfterSend";
 import { useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
 import { PagerChatPage } from "../workspace-apps/appPager";
 import { companionKey } from "../workspace-apps/companionStore";
@@ -462,6 +466,21 @@ function ThreadDetailBody(
       threadId: props.selectedThread.id,
     });
   };
+  const computerUseAvailable = computerUseOffered(props.serverConfig);
+  const showComputerUse = !props.draftMode && supportsComputerUse(props.serverConfig);
+  const computerUse = useThreadComputerUse(
+    props.environmentId,
+    props.selectedThread.id,
+    showComputerUse,
+  );
+  const openComputerUse = () => {
+    Keyboard.dismiss();
+    navigation.navigate("ThreadComputerUse", {
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+    });
+  };
+  const prepareComputerUseArm = useArmComputerUseAfterSend();
   const browserTabs = useThreadServerBrowserTabs({
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,
@@ -1376,6 +1395,7 @@ function ThreadDetailBody(
           }
         : undefined;
     let dismissingKeyboard = false;
+    const armComputerUse = prepareComputerUseArm(props.composerDraftKey);
     const messageId = await props.onSendMessage(followUp, declineBeforeDispatch, () => {
       if (
         scope.aborted ||
@@ -1392,6 +1412,10 @@ function ThreadDetailBody(
     }
 
     clearUsageLimitsFor(targetThreadKey);
+    void armComputerUse({
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+    });
 
     const nextAnchorMessageId = resolveThreadFeedSubmissionAnchor({
       currentAnchorMessageId: anchorMessageId,
@@ -1795,6 +1819,17 @@ function ThreadDetailBody(
                       threadRef={props.selectedThreadDetailRef}
                       canOperateThread={props.canOperateThread}
                     />
+                    {showComputerUse ? (
+                      <ComputerUseBanner
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                        hostLabel={props.environmentLabel ?? gt("your computer")}
+                        session={computerUse.session}
+                        canOperate={props.canOperateThread}
+                        onInterruptThread={props.canStopThread ? props.onStopThread : undefined}
+                        onOpen={openComputerUse}
+                      />
+                    ) : null}
                     {props.draftMode ? null : (
                       <ThreadSideChatsRow
                         environmentId={props.environmentId}
@@ -2008,6 +2043,7 @@ function ThreadDetailBody(
                               onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),
                             }
                           : {})}
+                        offersComputerUse={computerUseAvailable && props.canOperateThread}
                         offersSideChat={
                           props.offersSideChat &&
                           !props.draftMode &&
