@@ -46,7 +46,7 @@ import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { AlwaysOnStore } from "./AlwaysOnStore.ts";
-import { defaultAssistantBot, wakePrompt } from "./defaults.ts";
+import { WELCOME_WAKE_ID, defaultAgentBot, wakePrompt } from "./defaults.ts";
 import { HERMES_INSTANCE_ID, makeHermesProbe, registerHermes } from "./hermes.ts";
 
 const FEED_LIMIT = 60;
@@ -59,7 +59,7 @@ export type ShareCardResult =
   | {
       readonly status: "dropped";
       readonly reason: AlwaysOnDropReason;
-      readonly retryAt: string;
+      readonly retryAt: string | null;
     };
 
 export class AlwaysOnService extends Context.Service<
@@ -146,7 +146,7 @@ const make = Effect.gen(function* () {
   const ensureDefaultBot = Effect.gen(function* () {
     const existing = yield* store.getBot(ALWAYS_ON_DEFAULT_BOT_ID);
     if (existing !== null) return existing;
-    const bot = defaultAssistantBot(yield* nowIso);
+    const bot = defaultAgentBot(yield* nowIso);
     yield* store.saveBot(bot);
     return bot;
   });
@@ -216,7 +216,11 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<AlwaysOnBot, AlwaysOnError> {
     if (bot.threadId === null || bot.projectId === null) return bot;
     const current = yield* getSettings;
-    const live = current.alwaysOnAgentEnabled && current.alwaysOnProactiveEnabled && bot.proactive;
+    const live =
+      current.alwaysOnAgentEnabled &&
+      current.alwaysOnProactiveEnabled &&
+      current.alwaysOn.frequency !== "none" &&
+      bot.proactive;
     const model = yield* resolveModel(bot);
     const wakes: AlwaysOnWake[] = [];
     for (const wake of bot.wakes) {
@@ -226,7 +230,7 @@ const make = Effect.gen(function* () {
             bot,
             { threadId: bot.threadId, projectId: bot.projectId },
             wake,
-            live && wake.enabled,
+            live && wake.enabled && wake.manual !== true,
             model,
           ),
         )
@@ -271,14 +275,28 @@ const make = Effect.gen(function* () {
     return { ...bot, threadId, projectId };
   });
 
+  /** The agent introduces itself in a brand-new chat, so the first minute is not an empty page. */
+  const welcome = Effect.fn("AlwaysOnService.welcome")(
+    function* (bot: AlwaysOnBot) {
+      const current = yield* getSettings;
+      if (!current.alwaysOnProactiveEnabled || current.alwaysOn.frequency === "none") return;
+      const wake = bot.wakes.find((entry) => entry.id === WELCOME_WAKE_ID);
+      if (wake?.scheduledTaskId == null) return;
+      yield* scheduledTasks.runNow({ id: wake.scheduledTaskId });
+    },
+    Effect.catch((error) => Effect.logWarning("always-on welcome did not run", error)),
+  );
+
   const ensureBot: AlwaysOnService["Service"]["ensureBot"] = (id) =>
     lifecycle.withPermit(
       Effect.gen(function* () {
         const bot = yield* store.getBot(id);
         if (bot === null) return yield* failure("That bot no longer exists.", { botId: id });
-        const bound = bot.threadId === null ? yield* launchThread(bot) : bot;
+        const firstOpen = bot.threadId === null;
+        const bound = firstOpen ? yield* launchThread(bot) : bot;
         const synced = yield* syncWakes(bound);
         yield* notify;
+        if (firstOpen && synced.isDefault) yield* welcome(synced);
         return synced;
       }),
     );
@@ -339,7 +357,7 @@ const make = Effect.gen(function* () {
         const bot = yield* store.getBot(id);
         if (bot === null) return;
         if (bot.isDefault) {
-          return yield* failure("The Assistant can be paused but not deleted.", { botId: id });
+          return yield* failure("The agent can be paused but not deleted.", { botId: id });
         }
         for (const wake of bot.wakes) {
           if (wake.scheduledTaskId == null) continue;
@@ -443,7 +461,7 @@ const make = Effect.gen(function* () {
         return {
           status: "dropped",
           reason: decision.reason,
-          retryAt: isoAt(decision.retryAtMs),
+          retryAt: decision.retryAtMs === null ? null : isoAt(decision.retryAtMs),
         } as const;
       }
       const itemId = AlwaysOnFeedItemId.make(`card-${yield* random.uuidV4()}`);
@@ -517,7 +535,7 @@ const make = Effect.gen(function* () {
   yield* settings.streamChanges.pipe(
     Stream.map(
       (next) =>
-        `${next.alwaysOnAgentEnabled}|${next.alwaysOnProactiveEnabled}|${next.alwaysOnAppCardsEnabled}`,
+        `${next.alwaysOnAgentEnabled}|${next.alwaysOnProactiveEnabled}|${next.alwaysOnAppCardsEnabled}|${next.alwaysOn.frequency}`,
     ),
     Stream.changes,
     Stream.drop(1),

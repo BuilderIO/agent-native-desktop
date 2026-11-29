@@ -5,6 +5,7 @@ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "../settings/ScopedSwitch";
 import { SettingsRow } from "../settings/settingsLayout";
@@ -24,14 +25,14 @@ export function AlwaysOnLabsRows() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const { quietHours, limits, breakThrough } = settings.alwaysOn;
+  const { quietHours, frequency, breakThrough } = settings.alwaysOn;
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("always-on-agent")}
       settingKeys={["alwaysOnAgentEnabled"]}
       description={gt(
-        "Keep a long-running Assistant chat, plus your own bots, that check in on their own and share cards in the sidebar and on your phone.",
+        "Keep a long-running Agent chat, plus your own bots, that check in on their own and share cards in the sidebar and on your phone.",
       )}
       control={
         <ScopedSwitch
@@ -133,42 +134,30 @@ export function AlwaysOnLabsRows() {
             />
           ) : null}
           <SettingsRow
-            {...searchableSetting("always-on-limits")}
+            {...searchableSetting("always-on-frequency")}
             className="px-0 py-2 sm:px-0"
-            description={gt("Most cards a bot may share per hour and per day.")}
+            description={gt("How often the agent may reach you. Pause it to stop every check-in.")}
             control={
-              <div className="flex items-center gap-2">
-                <Input
-                  type="number"
-                  size="sm"
-                  className="w-20"
-                  min={1}
-                  max={30}
-                  aria-label={gt("Cards per hour")}
-                  value={limits.perHour}
-                  onChange={(event) => {
-                    const value = Number(event.target.value);
-                    if (Number.isInteger(value) && value >= 1 && value <= 30) {
-                      updateSettings({ alwaysOn: { limits: { perHour: value } } });
-                    }
-                  }}
-                />
-                <Input
-                  type="number"
-                  size="sm"
-                  className="w-20"
-                  min={1}
-                  max={100}
-                  aria-label={gt("Cards per day")}
-                  value={limits.perDay}
-                  onChange={(event) => {
-                    const value = Number(event.target.value);
-                    if (Number.isInteger(value) && value >= 1 && value <= 100) {
-                      updateSettings({ alwaysOn: { limits: { perDay: value } } });
-                    }
-                  }}
-                />
-              </div>
+              <ToggleGroup
+                aria-label={gt("Check-in frequency")}
+                value={[frequency]}
+                onValueChange={(next) => {
+                  const value = next[0];
+                  if (
+                    value === "more" ||
+                    value === "balanced" ||
+                    value === "fewer" ||
+                    value === "none"
+                  ) {
+                    updateSettings({ alwaysOn: { frequency: value } });
+                  }
+                }}
+              >
+                <Toggle value="more">{gt("More")}</Toggle>
+                <Toggle value="balanced">{gt("Normal")}</Toggle>
+                <Toggle value="fewer">{gt("Fewer")}</Toggle>
+                <Toggle value="none">{gt("None")}</Toggle>
+              </ToggleGroup>
             }
           />
           <HermesRow />

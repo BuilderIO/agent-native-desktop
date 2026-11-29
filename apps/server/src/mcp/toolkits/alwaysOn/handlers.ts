@@ -43,11 +43,13 @@ const handlers = {
           return {
             status: "dropped" as const,
             reason: result.reason,
-            retryAt: result.retryAt,
+            ...(result.retryAt === null ? {} : { retryAt: result.retryAt }),
             message:
               result.reason === "duplicate"
                 ? "Not shared: the same card went out recently. Do not retry."
-                : "Not shared: the person's limit on cards was reached. Do not retry.",
+                : result.reason === "paused"
+                  ? "Not shared: the person paused proactive cards. Do not retry."
+                  : "Not shared: the person's limit on cards was reached. Do not retry.",
           };
       }
     }),

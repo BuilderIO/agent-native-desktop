@@ -3206,7 +3206,7 @@
     },
     "."
   ],
-  "25c27dd5b3da6b22": "Une conversation d’assistant toujours active, plus tes propres bots, qui vérifient les choses d’eux-mêmes et partagent des cartes dans la barre latérale et sur ton téléphone.",
+  "792d9a2e4ca84496": "Gardez un chat Agent toujours actif, ainsi que vos propres bots, qui se manifestent d’eux-mêmes et partagent des cartes dans la barre latérale et sur votre téléphone.",
   "279a089eb1cdff41": "Assistant toujours actif",
   "93567ed0b4ab8e42": "Laisse les bots démarrer d’eux-mêmes aux heures que tu définis.",
   "3d399ad5fd9947d9": "Mises à jour proactives",
@@ -3218,9 +3218,12 @@
   "ed2a7edf70be6763": "Heures calmes",
   "876f24657154e524": "Les cartes urgentes peuvent alerter pendant les heures calmes.",
   "2bce517776eebf40": "Autoriser les cartes urgentes",
-  "c63f01cc3476bbdc": "Nombre maximal de cartes qu’un bot peut partager par heure et par jour.",
-  "59d46b96d1246a2e": "Cartes par heure",
-  "38449a333439640f": "Cartes par jour",
+  "2e546c62f0f6a08d": "À quelle fréquence l’agent peut vous solliciter de lui-même. Mettez-le en pause pour arrêter tous les suivis.",
+  "74863df4076c8759": "Fréquence des suivis",
+  "bda5af471ef547e0": "Plus",
+  "cb4ef19f8bc901df": "Normal",
+  "9d82bf369bd661a4": "Moins",
+  "f86d1b3defd75cea": "Aucun",
   "cc35e607d9510158": "Hermes est installé et fait tourner les bots toujours actifs.",
   "f83ad1377e807743": "Hermes {version} est installé et fait tourner les bots toujours actifs.",
   "fa7503a6fb868bda": "Les bots tournent sur Hermes, qui n’est pas installé sur cette machine. Installe-le, puis vérifie à nouveau.",
@@ -3323,10 +3326,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3338,10 +3338,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -5637,7 +5634,6 @@
   "1e3375e17e0b0704": "Requise",
   "a7f7db481296601d": "Installées",
   "010a240f0d18e933": "Les versions n’ont pas été vérifiées.",
-  "f86d1b3defd75cea": "Aucun",
   "a1c433ed68afa03e": "Niveaux de gris",
   "29ae38749c912213": "Rouge / vert (protanopie)",
   "ab6d391ce2ab64c1": "Vert / rouge (deutéranopie)",
@@ -8464,7 +8460,6 @@
   "35c439dfea3196e7": "{host} : vérifications de connexion réussies",
   "2f9bff43b16ad241": "échec",
   "62a3728a64068dc5": "Connecté ou déjà disponible localement dans chaque environnement sélectionné.",
-  "bda5af471ef547e0": "Plus",
   "508c193ea3216e9d": "Supprimer",
   "f2c1e25766b87a49": "Simulateurs locaux",
   "8fc0b0851ab84ff9": "Simulateurs et émulateurs installés sur la machine de chaque environnement.",
@@ -11977,8 +11972,7 @@
   "ce8e7ebe78a43043": "assistant calendrier mail ouvrir à côté conversation carte",
   "20d567304fb8a84e": "assistant nuit ne pas déranger alertes téléphone retenir",
   "a71a58f63fda47e0": "assistant heures calmes urgent passer outre",
-  "6bfd58418ba5cce8": "Limites de cartes",
-  "9882d2d7abb8bc3b": "assistant cartes par heure par jour limite",
+  "06cef0ffe3f45df5": "agent plus moins aucun pause fréquence cartes suivis",
   "d14cc08b414c1915": "Hermes",
   "a016ebfe3ab66fa4": "assistant moteur hermes installer vérifier nous research",
   "8f71bc7c325e23e3": "masquer appels d’outils commandes modifications recherches journal de travail activité discussion silencieuse zen réponses finales uniquement",

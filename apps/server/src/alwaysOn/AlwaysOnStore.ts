@@ -23,7 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { decodeBotRow, decodeFeedRow, type BotRow, type FeedRow } from "./rows.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const isoAt = (epochMs: number) => DateTime.formatIso(DateTime.makeUnsafe(epochMs));
 
@@ -176,7 +176,7 @@ const make = Effect.gen(function* () {
 
   const recentCards: AlwaysOnStore["Service"]["recentCards"] = (nowMs) =>
     sql<{ readonly created_at_ms: number; readonly dedupe_key: string | null }>`
-      SELECT created_at_ms, dedupe_key FROM always_on_feed WHERE created_at_ms > ${nowMs - DAY_MS}`.pipe(
+      SELECT created_at_ms, dedupe_key FROM always_on_feed WHERE created_at_ms > ${nowMs - WEEK_MS}`.pipe(
       Effect.map((rows) =>
         rows.map((row) => ({ createdAtMs: row.created_at_ms, dedupeKey: row.dedupe_key })),
       ),

@@ -59,6 +59,8 @@ export const AlwaysOnWake = Schema.Struct({
   ),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_BOT_INSTRUCTIONS_MAX)),
   enabled: Schema.Boolean,
+  /** Runs only when started, by the app or a finished connection, never at `timeOfDay`. */
+  manual: Schema.optionalKey(Schema.Boolean),
   /** Set by the server once the wake exists as a scheduled task. */
   scheduledTaskId: Schema.optionalKey(Schema.NullOr(ScheduledTaskId)),
 });
@@ -224,10 +226,13 @@ export class AlwaysOnError extends Schema.TaggedError<AlwaysOnError>()("AlwaysOn
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
-export const ALWAYS_ON_DEFAULT_QUIET_START = "22:00";
-export const ALWAYS_ON_DEFAULT_QUIET_END = "07:30";
-export const ALWAYS_ON_DEFAULT_LIMIT_PER_HOUR = 2;
-export const ALWAYS_ON_DEFAULT_LIMIT_PER_DAY = 8;
+export const ALWAYS_ON_DEFAULT_QUIET_START = "21:00";
+export const ALWAYS_ON_DEFAULT_QUIET_END = "08:00";
+
+/** How often the agent may reach the person. `none` pauses every card; chatting still works. */
+export const AlwaysOnFrequency = Schema.Literals(["more", "balanced", "fewer", "none"]);
+export type AlwaysOnFrequency = typeof AlwaysOnFrequency.Type;
+export const ALWAYS_ON_DEFAULT_FREQUENCY: AlwaysOnFrequency = "balanced";
 
 /** Server-wide pacing for proactive cards. Times are local to the server. */
 export const AlwaysOnSettings = Schema.Struct({
@@ -246,22 +251,10 @@ export const AlwaysOnSettings = Schema.Struct({
       }),
     ),
   ),
-  limits: Schema.Struct({
-    perHour: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })).pipe(
-      Schema.withDecodingDefaultKey(Effect.succeed(ALWAYS_ON_DEFAULT_LIMIT_PER_HOUR)),
-    ),
-    perDay: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).pipe(
-      Schema.withDecodingDefaultKey(Effect.succeed(ALWAYS_ON_DEFAULT_LIMIT_PER_DAY)),
-    ),
-  }).pipe(
-    Schema.withDecodingDefaultKey(
-      Effect.succeed({
-        perHour: ALWAYS_ON_DEFAULT_LIMIT_PER_HOUR,
-        perDay: ALWAYS_ON_DEFAULT_LIMIT_PER_DAY,
-      }),
-    ),
+  frequency: AlwaysOnFrequency.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(ALWAYS_ON_DEFAULT_FREQUENCY)),
   ),
-  /** Let a time-sensitive card alert through quiet hours. Rate limits still apply. */
+  /** Let a time-sensitive card alert through quiet hours. Frequency limits still apply. */
   breakThrough: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type AlwaysOnSettings = typeof AlwaysOnSettings.Type;
@@ -274,12 +267,7 @@ export const AlwaysOnSettingsPatch = Schema.Struct({
       end: Schema.optionalKey(TimeOfDay),
     }),
   ),
-  limits: Schema.optionalKey(
-    Schema.Struct({
-      perHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 }))),
-      perDay: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
-    }),
-  ),
+  frequency: Schema.optionalKey(AlwaysOnFrequency),
   breakThrough: Schema.optionalKey(Schema.Boolean),
 });
 export type AlwaysOnSettingsPatch = typeof AlwaysOnSettingsPatch.Type;

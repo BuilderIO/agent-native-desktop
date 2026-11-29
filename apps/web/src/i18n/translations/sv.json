@@ -3206,7 +3206,7 @@
     },
     "."
   ],
-  "25c27dd5b3da6b22": "En ständigt pågående Assistent-chatt, plus dina egna botar, som kollar läget på egen hand och delar kort i sidofältet och på din telefon.",
+  "792d9a2e4ca84496": "Ha en ständigt aktiv Agent-chatt, plus egna botar, som checkar in på egen hand och delar kort i sidofältet och på telefonen.",
   "279a089eb1cdff41": "Alltid-på-assistent",
   "93567ed0b4ab8e42": "Låt botar starta på egen hand vid de tider du anger.",
   "3d399ad5fd9947d9": "Proaktiva uppdateringar",
@@ -3218,9 +3218,12 @@
   "ed2a7edf70be6763": "Tyst tid",
   "876f24657154e524": "Tidskritiska kort får avisera under tyst tid.",
   "2bce517776eebf40": "Tillåt tidskritiska kort",
-  "c63f01cc3476bbdc": "Flest kort en bot får dela per timme och per dag.",
-  "59d46b96d1246a2e": "Kort per timme",
-  "38449a333439640f": "Kort per dag",
+  "2e546c62f0f6a08d": "Hur ofta agenten får höra av sig på egen hand. Pausa för att stoppa alla incheckningar.",
+  "74863df4076c8759": "Incheckningsfrekvens",
+  "bda5af471ef547e0": "Mer",
+  "cb4ef19f8bc901df": "Normal",
+  "9d82bf369bd661a4": "Färre",
+  "f86d1b3defd75cea": "Ingen",
   "cc35e607d9510158": "Hermes är installerat och kör alltid-på-botarna.",
   "f83ad1377e807743": "Hermes {version} är installerat och kör alltid-på-botarna.",
   "fa7503a6fb868bda": "Botarna körs på Hermes, som inte är installerat på den här datorn. Installera det och kontrollera sedan igen.",
@@ -3323,10 +3326,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3338,10 +3338,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -5637,7 +5634,6 @@
   "1e3375e17e0b0704": "Krävs",
   "a7f7db481296601d": "Installerade",
   "010a240f0d18e933": "Versionerna har inte kontrollerats.",
-  "f86d1b3defd75cea": "Ingen",
   "a1c433ed68afa03e": "Gråskala",
   "29ae38749c912213": "Röd/grön (protanopi)",
   "ab6d391ce2ab64c1": "Grön/röd (deuteranopi)",
@@ -8468,7 +8464,6 @@
   "35c439dfea3196e7": "{host}: anslutningskontrollerna lyckades",
   "2f9bff43b16ad241": "misslyckades",
   "62a3728a64068dc5": "Ansluten eller redan tillgänglig lokalt i varje vald miljö.",
-  "bda5af471ef547e0": "Mer",
   "508c193ea3216e9d": "Ta bort",
   "f2c1e25766b87a49": "Lokala simulatorer",
   "8fc0b0851ab84ff9": "Simulatorer och emulatorer installerade på varje miljös egen dator.",
@@ -11985,8 +11980,7 @@
   "ce8e7ebe78a43043": "assistent kalender mail öppna bredvid chatten kort",
   "20d567304fb8a84e": "assistent natt stör ej telefonaviseringar hålla tillbaka",
   "a71a58f63fda47e0": "assistent tyst tid brådskande bryta igenom",
-  "6bfd58418ba5cce8": "Kortgränser",
-  "9882d2d7abb8bc3b": "assistent kort per timme per dag gräns",
+  "06cef0ffe3f45df5": "agent fler färre inga paus hur ofta kort incheckningar",
   "d14cc08b414c1915": "Hermes",
   "a016ebfe3ab66fa4": "assistent motor hermes installera kontrollera nous research",
   "8f71bc7c325e23e3": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",

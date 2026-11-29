@@ -1,5 +1,6 @@
 import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";
+import { hideAlwaysOnWakeNoise } from "../components/alwaysOn/hideWakeNoise";
 import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   type TimelineEntriesInput,
@@ -33,12 +34,12 @@ export function useIncrementalTimelineEntries(
   }));
   const reusable = state.threadKey === threadKey && state.locale === locale;
   if (reusable && sameInput(state.projection.input, input)) {
-    return state.projection.entries;
+    return hideAlwaysOnWakeNoise(state.projection.entries);
   }
   const projection = deriveTimelineEntriesFromVisibleTurnItemsWithState(
     input,
     reusable ? state.projection : null,
   );
   setState({ threadKey, locale, projection });
-  return projection.entries;
+  return hideAlwaysOnWakeNoise(projection.entries);
 }

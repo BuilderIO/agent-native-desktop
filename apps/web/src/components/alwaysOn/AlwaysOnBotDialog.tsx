@@ -199,75 +199,79 @@ function AlwaysOnBotForm({
           </div>
           {draft.proactive ? (
             <div className="space-y-2">
-              {draft.wakes.map((wake) => (
-                <div
-                  key={wake.id}
-                  className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 p-2"
-                >
-                  <Input
-                    type="time"
-                    size="sm"
-                    className="w-28"
-                    aria-label={gt("Time")}
-                    value={wake.timeOfDay}
-                    onChange={(event) =>
-                      event.target.value !== "" &&
-                      patchWake(wake.id, { timeOfDay: event.target.value })
-                    }
-                  />
-                  <Input
-                    size="sm"
-                    className="min-w-32 flex-1"
-                    maxLength={ALWAYS_ON_BOT_NAME_MAX}
-                    aria-label={gt("Title")}
-                    value={wake.title}
-                    onChange={(event) => patchWake(wake.id, { title: event.target.value })}
-                  />
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    aria-pressed={isWeekdaysOnly(wake)}
-                    onClick={() =>
-                      setDraft((current) => ({
-                        ...current,
-                        wakes: current.wakes.map((entry) =>
-                          entry.id !== wake.id
-                            ? entry
-                            : isWeekdaysOnly(entry)
-                              ? removeWeekdays(entry)
-                              : { ...entry, weekdays: WEEKDAYS_ONLY },
-                        ),
-                      }))
-                    }
+              {draft.wakes
+                .filter((wake) => wake.manual !== true)
+                .map((wake) => (
+                  <div
+                    key={wake.id}
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 p-2"
                   >
-                    {isWeekdaysOnly(wake) ? gt("Weekdays") : gt("Every day")}
-                  </Button>
-                  <Switch
-                    checked={wake.enabled}
-                    aria-label={gt("Enabled")}
-                    onCheckedChange={(checked) => patchWake(wake.id, { enabled: Boolean(checked) })}
-                  />
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={gt("Remove wake")}
-                    onClick={() =>
-                      patch({ wakes: draft.wakes.filter((entry) => entry.id !== wake.id) })
-                    }
-                  >
-                    <IconTrash aria-hidden="true" />
-                  </Button>
-                  <Textarea
-                    className="w-full"
-                    maxLength={ALWAYS_ON_BOT_INSTRUCTIONS_MAX}
-                    aria-label={gt("What to do")}
-                    value={wake.prompt}
-                    onChange={(event) => patchWake(wake.id, { prompt: event.target.value })}
-                  />
-                </div>
-              ))}
+                    <Input
+                      type="time"
+                      size="sm"
+                      className="w-28"
+                      aria-label={gt("Time")}
+                      value={wake.timeOfDay}
+                      onChange={(event) =>
+                        event.target.value !== "" &&
+                        patchWake(wake.id, { timeOfDay: event.target.value })
+                      }
+                    />
+                    <Input
+                      size="sm"
+                      className="min-w-32 flex-1"
+                      maxLength={ALWAYS_ON_BOT_NAME_MAX}
+                      aria-label={gt("Title")}
+                      value={wake.title}
+                      onChange={(event) => patchWake(wake.id, { title: event.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      aria-pressed={isWeekdaysOnly(wake)}
+                      onClick={() =>
+                        setDraft((current) => ({
+                          ...current,
+                          wakes: current.wakes.map((entry) =>
+                            entry.id !== wake.id
+                              ? entry
+                              : isWeekdaysOnly(entry)
+                                ? removeWeekdays(entry)
+                                : { ...entry, weekdays: WEEKDAYS_ONLY },
+                          ),
+                        }))
+                      }
+                    >
+                      {isWeekdaysOnly(wake) ? gt("Weekdays") : gt("Every day")}
+                    </Button>
+                    <Switch
+                      checked={wake.enabled}
+                      aria-label={gt("Enabled")}
+                      onCheckedChange={(checked) =>
+                        patchWake(wake.id, { enabled: Boolean(checked) })
+                      }
+                    />
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={gt("Remove wake")}
+                      onClick={() =>
+                        patch({ wakes: draft.wakes.filter((entry) => entry.id !== wake.id) })
+                      }
+                    >
+                      <IconTrash aria-hidden="true" />
+                    </Button>
+                    <Textarea
+                      className="w-full"
+                      maxLength={ALWAYS_ON_BOT_INSTRUCTIONS_MAX}
+                      aria-label={gt("What to do")}
+                      value={wake.prompt}
+                      onChange={(event) => patchWake(wake.id, { prompt: event.target.value })}
+                    />
+                  </div>
+                ))}
               {draft.wakes.length < MAX_WAKES ? (
                 <Button type="button" size="sm" variant="ghost" onClick={addWake}>
                   <IconPlus aria-hidden="true" />

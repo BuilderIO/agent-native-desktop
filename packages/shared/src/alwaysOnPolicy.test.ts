@@ -14,7 +14,7 @@ import {
 const QUIET = { enabled: true, start: "22:00", end: "07:30" } as const;
 const SETTINGS = {
   quietHours: QUIET,
-  limits: { perHour: 2, perDay: 4 },
+  frequency: "more",
   breakThrough: false,
 } as const;
 const HOUR = 3_600_000;
@@ -125,18 +125,29 @@ it("drops a repeated dedupe key inside the window and reports when it can retry"
   );
 });
 
-it("enforces the hourly and daily limits with a retry time", () => {
+it("spaces cards apart and reports when the next one may go out", () => {
   const nowMs = at("2026-11-30T15:00:00Z");
-  const recentHour = [
-    { createdAtMs: nowMs - 50 * 60_000, dedupeKey: null },
-    { createdAtMs: nowMs - 10 * 60_000, dedupeKey: null },
-  ];
-  assert.deepStrictEqual(decide({ recent: recentHour }), {
+  const createdAtMs = nowMs - 10 * 60_000;
+  assert.deepStrictEqual(decide({ recent: [{ createdAtMs, dedupeKey: null }] }), {
     action: "drop",
-    reason: "hourly_limit",
-    retryAtMs: nowMs + 10 * 60_000,
+    reason: "too_soon",
+    retryAtMs: createdAtMs + 30 * 60_000,
   });
+  assert.strictEqual(
+    decide({ recent: [{ createdAtMs: nowMs - 31 * 60_000, dedupeKey: null }] }).action,
+    "deliver",
+  );
+  assert.strictEqual(
+    decide({
+      settings: { ...SETTINGS, frequency: "fewer" },
+      recent: [{ createdAtMs: nowMs - 45 * 60_000, dedupeKey: null }],
+    }).action,
+    "drop",
+  );
+});
 
+it("enforces the daily and weekly limits with a retry time", () => {
+  const nowMs = at("2026-11-30T15:00:00Z");
   const spread = [3, 5, 8, 20].map((hours) => ({
     createdAtMs: nowMs - hours * HOUR,
     dedupeKey: null,
@@ -146,14 +157,45 @@ it("enforces the hourly and daily limits with a retry time", () => {
     reason: "daily_limit",
     retryAtMs: nowMs - 20 * HOUR + 24 * HOUR,
   });
+
+  const week = Array.from({ length: 14 }, (_, index) => ({
+    createdAtMs: nowMs - (30 + index * 10) * HOUR,
+    dedupeKey: null,
+  }));
+  assert.deepStrictEqual(decide({ recent: week.slice(0, 14) }).action, "drop");
+  assert.deepStrictEqual(decide({ recent: week.slice(0, 13) }), { action: "deliver" });
+});
+
+it("takes the limits from the frequency", () => {
+  const nowMs = at("2026-11-30T15:00:00Z");
+  const two = [3, 6].map((hours) => ({ createdAtMs: nowMs - hours * HOUR, dedupeKey: null }));
+  assert.strictEqual(decide({ recent: two }).action, "deliver");
+  assert.deepStrictEqual(
+    decide({ settings: { ...SETTINGS, frequency: "balanced" }, recent: two }),
+    {
+      action: "drop",
+      reason: "daily_limit",
+      retryAtMs: nowMs - 6 * HOUR + 24 * HOUR,
+    },
+  );
+  const one = [{ createdAtMs: nowMs - 3 * HOUR, dedupeKey: null }];
+  assert.strictEqual(
+    decide({ settings: { ...SETTINGS, frequency: "fewer" }, recent: one }).action,
+    "drop",
+  );
+});
+
+it("drops everything while paused, with nothing to retry", () => {
+  assert.deepStrictEqual(decide({ settings: { ...SETTINGS, frequency: "none" } }), {
+    action: "drop",
+    reason: "paused",
+    retryAtMs: null,
+  });
 });
 
 it("drops over-limit cards before quiet hours can hold them", () => {
   const nowMs = at("2026-11-30T23:00:00Z");
-  const recent = [
-    { createdAtMs: nowMs - 5 * 60_000, dedupeKey: null },
-    { createdAtMs: nowMs - 6 * 60_000, dedupeKey: null },
-  ];
+  const recent = [{ createdAtMs: nowMs - 5 * 60_000, dedupeKey: null }];
   assert.strictEqual(decide({ nowMs, recent }).action, "drop");
 });
 

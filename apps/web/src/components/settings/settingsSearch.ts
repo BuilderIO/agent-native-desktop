@@ -558,11 +558,11 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("assistant quiet hours urgent break through")],
   },
   {
-    id: "always-on-limits",
-    title: msg("Card limits"),
+    id: "always-on-frequency",
+    title: msg("Check-in frequency"),
     to: "/settings/labs",
     targetId: "always-on-agent",
-    searchTerms: [msg("assistant cards per hour per day rate limit")],
+    searchTerms: [msg("agent more fewer none pause how often cards check-ins")],
   },
   {
     id: "always-on-hermes",

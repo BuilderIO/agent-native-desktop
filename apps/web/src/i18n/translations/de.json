@@ -3207,7 +3207,7 @@
     },
     "."
   ],
-  "25c27dd5b3da6b22": "Ein dauerhaft laufender Assistent-Chat plus eigene Bots, die von sich aus nachsehen und Karten in der Seitenleiste und auf deinem Handy teilen.",
+  "792d9a2e4ca84496": "Behalte einen dauerhaft laufenden Agent-Chat sowie eigene Bots, die sich von selbst melden und Karten in der Seitenleiste und auf deinem Telefon teilen.",
   "279a089eb1cdff41": "Always-on-Assistent",
   "93567ed0b4ab8e42": "Bots zu den von dir festgelegten Zeiten von selbst starten lassen.",
   "3d399ad5fd9947d9": "Proaktive Updates",
@@ -3219,9 +3219,12 @@
   "ed2a7edf70be6763": "Ruhezeiten",
   "876f24657154e524": "Zeitkritische Karten dürfen in den Ruhezeiten benachrichtigen.",
   "2bce517776eebf40": "Zeitkritische Karten erlauben",
-  "c63f01cc3476bbdc": "Höchstzahl an Karten, die ein Bot pro Stunde und pro Tag teilen darf.",
-  "59d46b96d1246a2e": "Karten pro Stunde",
-  "38449a333439640f": "Karten pro Tag",
+  "2e546c62f0f6a08d": "Wie oft der Agent von sich aus Kontakt aufnehmen darf. Pausiere ihn, um alle Check-ins zu stoppen.",
+  "74863df4076c8759": "Check-in-Häufigkeit",
+  "bda5af471ef547e0": "Mehr",
+  "cb4ef19f8bc901df": "Normal",
+  "9d82bf369bd661a4": "Weniger",
+  "f86d1b3defd75cea": "Keine",
   "cc35e607d9510158": "Hermes ist installiert und betreibt die Always-on-Bots.",
   "f83ad1377e807743": "Hermes {version} ist installiert und betreibt die Always-on-Bots.",
   "fa7503a6fb868bda": "Die Bots laufen auf Hermes, das auf diesem Rechner nicht installiert ist. Installiere es und prüfe dann erneut.",
@@ -3324,10 +3327,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "auf dem Computer, der diese Seite geöffnet hat"
-      ]
+      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3339,10 +3339,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· wer es ausführt, erhält diesen Zugriff"
-      ]
+      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -5637,7 +5634,6 @@
   "1e3375e17e0b0704": "Erforderlich",
   "a7f7db481296601d": "Installiert",
   "010a240f0d18e933": "Die Versionen wurden nicht geprüft.",
-  "f86d1b3defd75cea": "Keine",
   "a1c433ed68afa03e": "Graustufen",
   "29ae38749c912213": "Rot / Grün (Protanopie)",
   "ab6d391ce2ab64c1": "Grün / Rot (Deuteranopie)",
@@ -8464,7 +8460,6 @@
   "35c439dfea3196e7": "{host}: Verbindungsprüfungen erfolgreich",
   "2f9bff43b16ad241": "fehlgeschlagen",
   "62a3728a64068dc5": "In jeder ausgewählten Umgebung verbunden oder lokal bereits verfügbar.",
-  "bda5af471ef547e0": "Mehr",
   "508c193ea3216e9d": "Entfernen",
   "f2c1e25766b87a49": "Lokale Simulatoren",
   "8fc0b0851ab84ff9": "Simulatoren und Emulatoren, die auf dem jeweiligen Rechner der Umgebung installiert sind.",
@@ -11981,8 +11976,7 @@
   "ce8e7ebe78a43043": "assistent kalender mail neben chat öffnen karte",
   "20d567304fb8a84e": "assistent über nacht nicht stören handy benachrichtigungen zurückhalten",
   "a71a58f63fda47e0": "assistent ruhezeiten dringend durchbrechen",
-  "6bfd58418ba5cce8": "Kartenlimits",
-  "9882d2d7abb8bc3b": "assistent karten pro stunde pro tag limit",
+  "06cef0ffe3f45df5": "agent mehr weniger keine pause wie oft karten check-ins",
   "d14cc08b414c1915": "Hermes",
   "a016ebfe3ab66fa4": "assistent engine hermes installieren prüfen nous research",
   "8f71bc7c325e23e3": "tool-aufrufe ausblenden befehle bearbeitungen suchen arbeitsprotokoll aktivität ruhiger chat zen nur endgültige antworten",

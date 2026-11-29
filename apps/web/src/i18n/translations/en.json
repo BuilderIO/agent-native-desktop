@@ -3206,7 +3206,7 @@
     },
     "."
   ],
-  "25c27dd5b3da6b22": "Keep a long-running Assistant chat, plus your own bots, that check in on their own and share cards in the sidebar and on your phone.",
+  "792d9a2e4ca84496": "Keep a long-running Agent chat, plus your own bots, that check in on their own and share cards in the sidebar and on your phone.",
   "279a089eb1cdff41": "Always-on assistant",
   "93567ed0b4ab8e42": "Let bots start on their own at the times you set.",
   "3d399ad5fd9947d9": "Proactive updates",
@@ -3218,9 +3218,12 @@
   "ed2a7edf70be6763": "Quiet hours",
   "876f24657154e524": "Time-sensitive cards may alert during quiet hours.",
   "2bce517776eebf40": "Allow time-sensitive cards",
-  "c63f01cc3476bbdc": "Most cards a bot may share per hour and per day.",
-  "59d46b96d1246a2e": "Cards per hour",
-  "38449a333439640f": "Cards per day",
+  "2e546c62f0f6a08d": "How often the agent may reach you. Pause it to stop every check-in.",
+  "74863df4076c8759": "Check-in frequency",
+  "bda5af471ef547e0": "More",
+  "cb4ef19f8bc901df": "Normal",
+  "9d82bf369bd661a4": "Fewer",
+  "f86d1b3defd75cea": "None",
   "cc35e607d9510158": "Hermes is installed and runs the always-on bots.",
   "f83ad1377e807743": "Hermes {version} is installed and runs the always-on bots.",
   "fa7503a6fb868bda": "Bots run on Hermes, which is not installed on this machine. Install it, then check again.",
@@ -3323,10 +3326,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3338,10 +3338,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -5638,7 +5635,6 @@
   "1e3375e17e0b0704": "Required",
   "a7f7db481296601d": "Installed",
   "010a240f0d18e933": "Versions have not been checked.",
-  "f86d1b3defd75cea": "None",
   "a1c433ed68afa03e": "Grayscale",
   "29ae38749c912213": "Red / green (protanopia)",
   "ab6d391ce2ab64c1": "Green / red (deuteranopia)",
@@ -8469,7 +8465,6 @@
   "35c439dfea3196e7": "{host}: connection checks passed",
   "2f9bff43b16ad241": "failed",
   "62a3728a64068dc5": "Connected or already available locally on each selected environment.",
-  "bda5af471ef547e0": "More",
   "508c193ea3216e9d": "Remove",
   "f2c1e25766b87a49": "Local simulators",
   "8fc0b0851ab84ff9": "Simulators and emulators installed on each environment's own machine.",
@@ -11986,8 +11981,7 @@
   "ce8e7ebe78a43043": "assistant calendar mail open beside chat card",
   "20d567304fb8a84e": "assistant overnight do not disturb phone alerts hold",
   "a71a58f63fda47e0": "assistant quiet hours urgent break through",
-  "6bfd58418ba5cce8": "Card limits",
-  "9882d2d7abb8bc3b": "assistant cards per hour per day rate limit",
+  "06cef0ffe3f45df5": "agent more fewer none pause how often cards check-ins",
   "d14cc08b414c1915": "Hermes",
   "a016ebfe3ab66fa4": "assistant engine hermes install check nous research",
   "8f71bc7c325e23e3": "hide tool calls commands edits searches work log activity quiet chat zen final answers only",

@@ -3206,7 +3206,7 @@
     },
     "."
   ],
-  "25c27dd5b3da6b22": "Um chat de Assistente sempre ativo, mais seus próprios bots, que verificam as coisas por conta própria e compartilham cartões na barra lateral e no seu celular.",
+  "792d9a2e4ca84496": "Mantenha um chat de Agente sempre ativo, além de bots criados por você, que verificam por conta própria e compartilham cartões na barra lateral e no seu telefone.",
   "279a089eb1cdff41": "Assistente sempre ativo",
   "93567ed0b4ab8e42": "Deixe os bots começarem sozinhos nos horários que você definir.",
   "3d399ad5fd9947d9": "Novidades proativas",
@@ -3218,9 +3218,12 @@
   "ed2a7edf70be6763": "Horário silencioso",
   "876f24657154e524": "Cartões urgentes podem alertar durante o horário silencioso.",
   "2bce517776eebf40": "Permitir cartões urgentes",
-  "c63f01cc3476bbdc": "O máximo de cartões que um bot pode compartilhar por hora e por dia.",
-  "59d46b96d1246a2e": "Cartões por hora",
-  "38449a333439640f": "Cartões por dia",
+  "2e546c62f0f6a08d": "Com que frequência o agente pode entrar em contato por conta própria. Pause para interromper todas as verificações.",
+  "74863df4076c8759": "Frequência das verificações",
+  "bda5af471ef547e0": "Mais",
+  "cb4ef19f8bc901df": "Normal",
+  "9d82bf369bd661a4": "Menos",
+  "f86d1b3defd75cea": "Nenhum",
   "cc35e607d9510158": "O Hermes está instalado e executa os bots sempre ativos.",
   "f83ad1377e807743": "O Hermes {version} está instalado e executa os bots sempre ativos.",
   "fa7503a6fb868bda": "Os bots rodam no Hermes, que não está instalado neste computador. Instale-o e verifique novamente.",
@@ -3323,10 +3326,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ]
+      "c": [" ", "no computador que abriu esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3338,10 +3338,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ]
+      "c": [" ", "· quem executar recebe este acesso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -5636,7 +5633,6 @@
   "1e3375e17e0b0704": "Exigida",
   "a7f7db481296601d": "Instaladas",
   "010a240f0d18e933": "As versões não foram verificadas.",
-  "f86d1b3defd75cea": "Nenhum",
   "a1c433ed68afa03e": "Escala de cinza",
   "29ae38749c912213": "Vermelho / verde (protanopia)",
   "ab6d391ce2ab64c1": "Verde / vermelho (deuteranopia)",
@@ -8463,7 +8459,6 @@
   "35c439dfea3196e7": "{host}: verificações de conexão aprovadas",
   "2f9bff43b16ad241": "falhou",
   "62a3728a64068dc5": "Conectado ou já disponível localmente em cada ambiente selecionado.",
-  "bda5af471ef547e0": "Mais",
   "508c193ea3216e9d": "Remover",
   "f2c1e25766b87a49": "Simuladores locais",
   "8fc0b0851ab84ff9": "Simuladores e emuladores instalados na máquina de cada ambiente.",
@@ -11977,8 +11972,7 @@
   "ce8e7ebe78a43043": "assistente calendário email abrir ao lado do chat cartão",
   "20d567304fb8a84e": "assistente noite não perturbe alertas celular reter",
   "a71a58f63fda47e0": "assistente horário silencioso urgente furar",
-  "6bfd58418ba5cce8": "Limites de cartões",
-  "9882d2d7abb8bc3b": "assistente cartões por hora por dia limite",
+  "06cef0ffe3f45df5": "agente mais menos nenhuma pausa frequência cartões verificações",
   "d14cc08b414c1915": "Hermes",
   "a016ebfe3ab66fa4": "assistente motor hermes instalar verificar nous research",
   "8f71bc7c325e23e3": "ocultar chamadas de ferramentas comandos edições pesquisas registro de trabalho atividade chat silencioso zen só respostas finais",

@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { AlwaysOnStore, layer, type NewFeedItem } from "./AlwaysOnStore.ts";
-import { defaultAssistantBot } from "./defaults.ts";
+import { defaultAgentBot } from "./defaults.ts";
 
 const NOW = Date.parse("2026-11-30T15:00:00Z");
 const THREAD = ThreadId.make("always-on-assistant");
@@ -43,7 +43,7 @@ const withBot = (overrides: Partial<AlwaysOnBot> = {}) =>
   Effect.gen(function* () {
     const store = yield* AlwaysOnStore;
     yield* store.saveBot({
-      ...defaultAssistantBot("2026-11-30T00:00:00.000Z"),
+      ...defaultAgentBot("2026-11-30T00:00:00.000Z"),
       threadId: THREAD,
       projectId: ProjectId.make("project:scratch"),
       ...overrides,
@@ -59,7 +59,7 @@ it.effect("round-trips a bot with its wakes and finds it by thread", () =>
     assert.strictEqual(bot?.isDefault, true);
     assert.deepStrictEqual(
       bot?.wakes.map((wake) => wake.id),
-      ["morning-brief", "midday-check", "afternoon-check"],
+      ["weekday-brief", "inbox-watch-midday", "inbox-watch-afternoon", "welcome", "first-findings"],
     );
     assert.strictEqual((yield* store.botForThread(THREAD))?.id, ALWAYS_ON_DEFAULT_BOT_ID);
     assert.isNull(yield* store.botForThread(ThreadId.make("other")));
@@ -70,7 +70,7 @@ it.effect("saving a bot again updates it without touching its creation time", ()
   Effect.gen(function* () {
     const store = yield* withBot();
     yield* store.saveBot({
-      ...defaultAssistantBot("2027-01-01T00:00:00.000Z"),
+      ...defaultAgentBot("2027-01-01T00:00:00.000Z"),
       name: "Renamed",
       threadId: THREAD,
     });
@@ -109,15 +109,21 @@ it.effect("lists the feed newest first and counts unread until read or dismissed
   }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("counts dismissed cards toward pacing and keeps only the last day", () =>
+it.effect("counts dismissed cards toward pacing and keeps only the last week", () =>
   Effect.gen(function* () {
     const store = yield* withBot();
     yield* store.insertCard(item("recent", { card: card({ dedupeKey: "busy" }) }));
-    yield* store.insertCard(item("old", { createdAtMs: NOW - 25 * 3_600_000 }));
+    yield* store.insertCard(item("older", { createdAtMs: NOW - 25 * 3_600_000 }));
+    yield* store.insertCard(item("old", { createdAtMs: NOW - 8 * 24 * 3_600_000 }));
     yield* store.dismiss({ itemId: AlwaysOnFeedItemId.make("recent") }, "2026-11-30T15:01:00.000Z");
-    assert.deepStrictEqual(yield* store.recentCards(NOW + 1000), [
-      { createdAtMs: NOW, dedupeKey: "busy" },
-    ]);
+    const recent = yield* store.recentCards(NOW + 1000);
+    assert.deepStrictEqual(
+      recent.toSorted((x, y) => y.createdAtMs - x.createdAtMs),
+      [
+        { createdAtMs: NOW, dedupeKey: "busy" },
+        { createdAtMs: NOW - 25 * 3_600_000, dedupeKey: null },
+      ],
+    );
   }).pipe(Effect.provide(testLayer)),
 );
 

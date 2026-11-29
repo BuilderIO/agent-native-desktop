@@ -36,8 +36,7 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
-  ALWAYS_ON_DEFAULT_LIMIT_PER_DAY,
-  ALWAYS_ON_DEFAULT_LIMIT_PER_HOUR,
+  ALWAYS_ON_DEFAULT_FREQUENCY,
   ALWAYS_ON_DEFAULT_QUIET_END,
   ALWAYS_ON_DEFAULT_QUIET_START,
   AlwaysOnSettings,
@@ -1545,10 +1544,7 @@ export const ServerSettings = Schema.Struct({
           start: ALWAYS_ON_DEFAULT_QUIET_START,
           end: ALWAYS_ON_DEFAULT_QUIET_END,
         },
-        limits: {
-          perHour: ALWAYS_ON_DEFAULT_LIMIT_PER_HOUR,
-          perDay: ALWAYS_ON_DEFAULT_LIMIT_PER_DAY,
-        },
+        frequency: ALWAYS_ON_DEFAULT_FREQUENCY,
         breakThrough: false,
       }),
     ),

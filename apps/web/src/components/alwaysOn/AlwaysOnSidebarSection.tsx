@@ -5,6 +5,7 @@ import {
   IconInbox,
   IconPencil,
   IconPlus,
+  IconStarFilled,
   IconTrash,
 } from "@tabler/icons-react";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
@@ -93,7 +94,11 @@ export function AlwaysOnSidebarSection() {
                 aria-current={bot.id === activeBotId ? "page" : undefined}
                 onClick={() => void openBot(bot)}
               >
-                <AlwaysOnBotGlyph icon={bot.icon} className="size-4 shrink-0" />
+                {bot.isDefault ? (
+                  <IconStarFilled aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                ) : (
+                  <AlwaysOnBotGlyph icon={bot.icon} className="size-4 shrink-0" />
+                )}
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                 {unread > 0 ? (
                   <Badge

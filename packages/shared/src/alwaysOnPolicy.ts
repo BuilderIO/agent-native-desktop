@@ -1,10 +1,30 @@
-import type { AlwaysOnSettings, ProactiveUrgency } from "@t3tools/contracts";
+import type { AlwaysOnFrequency, AlwaysOnSettings, ProactiveUrgency } from "@t3tools/contracts";
 
 export const ALWAYS_ON_DEDUPE_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+/** First line of every wake prompt, so clients can tell a scheduled prompt from something the person wrote. */
+export const ALWAYS_ON_WAKE_MARKER = "[always-on wake]";
+/** What a wake replies with when nothing deserves the person's attention. */
+export const ALWAYS_ON_SILENT_REPLY = "[SILENT]";
+
+export interface AlwaysOnPacing {
+  readonly perDay: number;
+  readonly perWeek: number;
+  readonly minGapMs: number;
+}
+
+/** `none` is a pause, not a zero limit, so the agent is told it is paused rather than rate-limited. */
+const ALWAYS_ON_PACING: Readonly<Record<AlwaysOnFrequency, AlwaysOnPacing | null>> = {
+  more: { perDay: 4, perWeek: 14, minGapMs: 30 * 60_000 },
+  balanced: { perDay: 2, perWeek: 6, minGapMs: 30 * 60_000 },
+  fewer: { perDay: 1, perWeek: 3, minGapMs: 60 * 60_000 },
+  none: null,
+};
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
 const MINUTES_PER_DAY = 24 * 60;
 
 export interface AlwaysOnRecentCard {
@@ -15,20 +35,30 @@ export interface AlwaysOnRecentCard {
 export interface AlwaysOnDeliveryInput {
   readonly nowMs: number;
   readonly timeZone: string;
-  readonly settings: Pick<AlwaysOnSettings, "quietHours" | "limits" | "breakThrough">;
+  readonly settings: Pick<AlwaysOnSettings, "quietHours" | "frequency" | "breakThrough">;
   readonly urgency: ProactiveUrgency;
   readonly dedupeKey: string | null;
-  /** Cards already accepted in the last day, whether delivered or held. */
+  /** Cards already accepted in the last week, whether delivered or held. */
   readonly recent: ReadonlyArray<AlwaysOnRecentCard>;
 }
 
-export type AlwaysOnDropReason = "duplicate" | "hourly_limit" | "daily_limit";
+export type AlwaysOnDropReason =
+  | "duplicate"
+  | "paused"
+  | "too_soon"
+  | "daily_limit"
+  | "weekly_limit";
 
 export type AlwaysOnDeliveryDecision =
   | { readonly action: "deliver" }
   /** Shown in the feed now; the phone is not alerted until `releaseAtMs`. */
   | { readonly action: "hold"; readonly releaseAtMs: number }
-  | { readonly action: "drop"; readonly reason: AlwaysOnDropReason; readonly retryAtMs: number };
+  /** `retryAtMs` is null for a pause: nothing is coming back until the person changes it. */
+  | {
+      readonly action: "drop";
+      readonly reason: AlwaysOnDropReason;
+      readonly retryAtMs: number | null;
+    };
 
 export function parseTimeOfDayMinutes(value: string): number {
   const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value);
@@ -106,21 +136,23 @@ function oldestWithin(
   recent: ReadonlyArray<AlwaysOnRecentCard>,
   nowMs: number,
   windowMs: number,
-): { readonly count: number; readonly oldestMs: number } {
+): { readonly count: number; readonly oldestMs: number; readonly newestMs: number } {
   let count = 0;
   let oldestMs = nowMs;
+  let newestMs = 0;
   for (const card of recent) {
     if (card.createdAtMs > nowMs - windowMs) {
       count += 1;
       if (card.createdAtMs < oldestMs) oldestMs = card.createdAtMs;
+      if (card.createdAtMs > newestMs) newestMs = card.createdAtMs;
     }
   }
-  return { count, oldestMs };
+  return { count, oldestMs, newestMs };
 }
 
 /**
- * Order matters: duplicates and limits drop a card before quiet hours can hold it, so a held card
- * is always one that will alert later.
+ * Order matters: duplicates, pauses and limits drop a card before quiet hours can hold it, so a
+ * held card is always one that will alert later.
  */
 export function decideAlwaysOnDelivery(input: AlwaysOnDeliveryInput): AlwaysOnDeliveryDecision {
   const { nowMs, recent, settings } = input;
@@ -139,13 +171,20 @@ export function decideAlwaysOnDelivery(input: AlwaysOnDeliveryInput): AlwaysOnDe
     }
   }
 
-  const hour = oldestWithin(recent, nowMs, HOUR_MS);
-  if (hour.count >= settings.limits.perHour) {
-    return { action: "drop", reason: "hourly_limit", retryAtMs: hour.oldestMs + HOUR_MS };
+  const pacing = ALWAYS_ON_PACING[settings.frequency];
+  if (pacing === null) return { action: "drop", reason: "paused", retryAtMs: null };
+
+  const gap = oldestWithin(recent, nowMs, pacing.minGapMs);
+  if (gap.count > 0) {
+    return { action: "drop", reason: "too_soon", retryAtMs: gap.newestMs + pacing.minGapMs };
   }
   const day = oldestWithin(recent, nowMs, DAY_MS);
-  if (day.count >= settings.limits.perDay) {
+  if (day.count >= pacing.perDay) {
     return { action: "drop", reason: "daily_limit", retryAtMs: day.oldestMs + DAY_MS };
+  }
+  const week = oldestWithin(recent, nowMs, WEEK_MS);
+  if (week.count >= pacing.perWeek) {
+    return { action: "drop", reason: "weekly_limit", retryAtMs: week.oldestMs + WEEK_MS };
   }
 
   if (isInQuietHours(nowMs, settings.quietHours, input.timeZone)) {
