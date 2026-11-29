@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
 import { AcpRegistrySettings } from "../settings.ts";
-import { prefersHttpMcpTransport } from "./mcpTransport.ts";
+import { acceptsHttpMcpWithoutAdvertising, prefersHttpMcpTransport } from "./mcpTransport.ts";
 
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 
@@ -31,6 +31,12 @@ describe("prefersHttpMcpTransport", () => {
     expect(prefersHttpMcpTransport(local("/usr/local/bin/cmdc"))).toBe(true);
   });
 
+  it("uses HTTP for Hermes, which gives a stdio bridge only five seconds to connect", () => {
+    expect(prefersHttpMcpTransport(local("/Users/me/.local/bin/hermes", ["acp"]))).toBe(true);
+    expect(prefersHttpMcpTransport(local("C:\\tools\\hermes.exe", ["acp"]))).toBe(true);
+    expect(prefersHttpMcpTransport(local("/Users/me/.local/bin/hermes", ["chat"]))).toBe(false);
+  });
+
   it("keeps the stdio bridge for a batch shim T3 refuses to launch", () => {
     expect(prefersHttpMcpTransport(local("C:\\tools\\cmdc.cmd", ["acp"]))).toBe(false);
   });
@@ -48,6 +54,19 @@ describe("prefersHttpMcpTransport", () => {
   it("keeps the stdio bridge for registry agents", () => {
     expect(
       prefersHttpMcpTransport(decodeSettings({ source: "registry", agentId: "claude-acp" })),
+    ).toBe(false);
+  });
+});
+
+describe("acceptsHttpMcpWithoutAdvertising", () => {
+  it("is true only for a local Hermes in ACP mode", () => {
+    expect(acceptsHttpMcpWithoutAdvertising(local("/Users/me/.local/bin/hermes", ["acp"]))).toBe(
+      true,
+    );
+    expect(acceptsHttpMcpWithoutAdvertising(local("/Users/me/.local/bin/hermes"))).toBe(false);
+    expect(acceptsHttpMcpWithoutAdvertising(local("/usr/local/bin/cmdc", ["acp"]))).toBe(false);
+    expect(
+      acceptsHttpMcpWithoutAdvertising(decodeSettings({ source: "registry", agentId: "hermes" })),
     ).toBe(false);
   });
 });

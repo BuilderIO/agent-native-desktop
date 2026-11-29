@@ -28,7 +28,8 @@ import {
   startAgentOpenedPreviews,
 } from "./agentOpenedPreviews";
 
-vi.mock("../../env", () => ({ isElectron: false }));
+const environment = vi.hoisted(() => ({ isElectron: false }));
+vi.mock("../../env", () => environment);
 
 vi.mock("../../state/entities", () => ({
   readEnvironmentSupportsServerBrowser: () => true,
@@ -290,6 +291,28 @@ describe("followPreviewSessions", () => {
     useRightPanelStore.getState().openBrowser(ref, "tab_gone");
     followPreviewSessions(ref, previewState([snapshot("tab_a"), snapshot("tab_hidden", false)]));
     expect(browserTabs()).toEqual(["browser:tab_a"]);
+  });
+
+  it("adds a desktop agent's background tab without revealing or selecting it", () => {
+    setup();
+    environment.isElectron = true;
+    try {
+      useRightPanelStore.getState().openBrowser(ref, null);
+      followPreviewSessions(
+        ref,
+        previewState([
+          { ...snapshot("tab_background", false), backgroundAgentTab: true },
+          snapshot("tab_hidden", false),
+        ]),
+      );
+      expect(browserTabs()).toEqual(["browser:new", "browser:tab_background"]);
+      expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
+        "browser:new",
+      );
+      expect(miniPlayerSource()).toBeUndefined();
+    } finally {
+      environment.isElectron = false;
+    }
   });
 
   it("waits for the first server list before treating missing sessions as closed", () => {

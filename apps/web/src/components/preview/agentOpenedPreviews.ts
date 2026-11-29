@@ -34,6 +34,7 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
+import { primaryServerSettingsAtom } from "../../state/server";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
 
@@ -107,6 +108,7 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
   const sessionUrl = (session: (typeof sessions)[number]): string | undefined =>
     session.navStatus._tag === "Idle" ? undefined : session.navStatus.url;
   const appSessions = sessions.flatMap((session) => {
+    if (session.backgroundAgentTab && session.reveal === false) return [];
     const entry = workspaceAppEntryForSession(
       { profileId: session.profileId, url: sessionUrl(session) },
       entries,
@@ -122,15 +124,24 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
       title: entry.displayName,
     });
   }
+  const showBackgroundTabs =
+    isElectron && appAtomRegistry.get(primaryServerSettingsAtom)?.aiBrowserEnabled !== false;
   const browserSessions = sessions.filter((session) => !appTabIds.has(session.tabId));
   useRightPanelStore.getState().reconcileBrowserSurfaces(
     threadRef,
     browserSessions.map((session) => session.tabId),
     new Set(
       browserSessions
-        .filter((session) => session.runtime === "server" && session.reveal === false)
+        .filter(
+          (session) =>
+            session.runtime === "server" &&
+            session.reveal === false &&
+            !(showBackgroundTabs && session.backgroundAgentTab),
+        )
         .map((session) => session.tabId),
     ),
+    showBackgroundTabs &&
+      browserSessions.some((session) => session.reveal === false && session.backgroundAgentTab),
   );
   useRightPanelStore.getState().reconcileWorkspaceAppSurfaces(threadRef, [...appTabIds]);
   const miniPlayer = usePreviewMiniPlayerStore.getState();

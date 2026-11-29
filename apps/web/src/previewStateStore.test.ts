@@ -58,6 +58,24 @@ beforeEach(() => {
 });
 
 describe("previewStateStore (single-tab)", () => {
+  it("records a background agent tab without switching the active preview", () => {
+    const active = makeSnapshot();
+    const background = makeSnapshot({ tabId: "tab_b", backgroundAgentTab: true });
+    applyPreviewServerSnapshot(ref, active);
+
+    applyPreviewServerEvent(ref, {
+      type: "opened",
+      threadId: background.threadId,
+      tabId: background.tabId,
+      createdAt: background.updatedAt,
+      snapshot: background,
+    });
+
+    const state = readThreadPreviewState(ref);
+    expect(state.activeTabId).toBe(active.tabId);
+    expect(state.sessions[background.tabId]).toEqual(background);
+  });
+
   it("resized event updates tab viewport without changing the active tab", () => {
     const active = makeSnapshot({ tabId: "tab_a" });
     const background = makeSnapshot({ tabId: "tab_b" });

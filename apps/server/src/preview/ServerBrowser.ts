@@ -357,6 +357,7 @@ interface ServerTab {
   readonly networkEntries: Array<PreviewAutomationNetworkEntry>;
   readonly actionTimeline: Array<PreviewAutomationActionEvent>;
   readonly control: SessionControl;
+  readonly backgroundAgentTab: boolean;
   agentOperating: boolean;
   fileChooserIntercepted: boolean;
   readonly onFileChooser: (chooser: FileChooser) => void;
@@ -1173,6 +1174,7 @@ const make = Effect.gen(function* () {
       networkEntries: [],
       actionTimeline: [],
       control,
+      backgroundAgentTab: snapshot.backgroundAgentTab === true,
       agentOperating: false,
       fileChooserIntercepted: false,
       onFileChooser: (chooser) => {
@@ -2624,6 +2626,7 @@ const make = Effect.gen(function* () {
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const reveal = open.open ?? open.show;
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
@@ -2636,6 +2639,7 @@ const make = Effect.gen(function* () {
                 runtime: "server",
                 reveal: false,
                 automationOwner: request.agentSessionId,
+                backgroundAgentTab: reveal === false,
               },
               { reclaimIdleSlot: true },
             ),
@@ -2648,62 +2652,62 @@ const make = Effect.gen(function* () {
           });
         return tab.control.agent(
           request.agentSessionId,
-          async () => {
-            if (tab.dialog)
-              throw new BrowserControlInterrupted({
-                message:
-                  "A browser dialog is pending. Read preview_status and use preview_dialog first.",
-                reason: "dialogPending",
-              });
-            if (existing) {
-              if (url) await navigate(tab, url, "load", navigationTimeout);
-            } else {
-              // A failed open returns no tabId; a leftover hidden tab would block later reuse.
-              await Promise.resolve(tab.initialNavigation)
-                .then(async () => {
-                  if (url) {
-                    await tab.page
-                      .waitForLoadState("load", { timeout: navigationTimeout })
-                      .catch(constVoid);
-                  }
-                  assertNavigationSucceeded(tab);
-                })
-                .catch(async (cause: unknown) => {
-                  // Playwright rejects downloads too; their tab must survive to save the file.
-                  if (cause instanceof Error && cause.message.includes("Download is starting")) {
-                    throw cause;
-                  }
-                  await runPromise(manager.close({ threadId: tab.threadId, tabId: tab.tabId }));
-                  dropTab(tab, false);
-                  throw cause;
+          () =>
+            withAgentActivity(tab, async () => {
+              if (tab.dialog)
+                throw new BrowserControlInterrupted({
+                  message:
+                    "A browser dialog is pending. Read preview_status and use preview_dialog first.",
+                  reason: "dialogPending",
                 });
-            }
-            const reveal = open.open ?? open.show;
-            let shown: Promise<void> | undefined;
-            if (reveal !== false) {
-              await runPromise(
-                manager.requestReveal({
-                  threadId: tab.threadId,
-                  tabId: tab.tabId,
-                  force: reveal === true,
-                }),
-              );
-              // Only an explicit show is sure to reach a client; desktop tabs are visible without a viewer.
-              const remainingMs = deadlineMs - performance.now();
-              if (reveal === true && tab.viewers.size === 0 && tab.desktop === null)
-                shown = awaitViewer(tab, Math.min(REVEAL_VIEWER_WAIT_MS, remainingMs));
-              // A desktop panel reports the revealed tab shown a few hops after the reveal.
-              else if (reveal === true && !isVisible(tab))
-                shown = runPromise(
-                  desktopChannel.awaitShown(
-                    tab,
-                    Math.max(0, Math.min(REVEAL_DESKTOP_SHOWN_WAIT_MS, remainingMs)),
-                  ),
-                ).then(constVoid);
-            }
-            await shown;
-            return statusWithTitle(tab, request.agentSessionId);
-          },
+              if (existing) {
+                if (url) await navigate(tab, url, "load", navigationTimeout);
+              } else {
+                // A failed open returns no tabId; a leftover hidden tab would block later reuse.
+                await Promise.resolve(tab.initialNavigation)
+                  .then(async () => {
+                    if (url) {
+                      await tab.page
+                        .waitForLoadState("load", { timeout: navigationTimeout })
+                        .catch(constVoid);
+                    }
+                    assertNavigationSucceeded(tab);
+                  })
+                  .catch(async (cause: unknown) => {
+                    // Playwright rejects downloads too; their tab must survive to save the file.
+                    if (cause instanceof Error && cause.message.includes("Download is starting")) {
+                      throw cause;
+                    }
+                    await runPromise(manager.close({ threadId: tab.threadId, tabId: tab.tabId }));
+                    dropTab(tab, false);
+                    throw cause;
+                  });
+              }
+              let shown: Promise<void> | undefined;
+              if (reveal !== false) {
+                await runPromise(
+                  manager.requestReveal({
+                    threadId: tab.threadId,
+                    tabId: tab.tabId,
+                    force: reveal === true,
+                  }),
+                );
+                // Only an explicit show is sure to reach a client; desktop tabs are visible without a viewer.
+                const remainingMs = deadlineMs - performance.now();
+                if (reveal === true && tab.viewers.size === 0 && tab.desktop === null)
+                  shown = awaitViewer(tab, Math.min(REVEAL_VIEWER_WAIT_MS, remainingMs));
+                // A desktop panel reports the revealed tab shown a few hops after the reveal.
+                else if (reveal === true && !isVisible(tab))
+                  shown = runPromise(
+                    desktopChannel.awaitShown(
+                      tab,
+                      Math.max(0, Math.min(REVEAL_DESKTOP_SHOWN_WAIT_MS, remainingMs)),
+                    ),
+                  ).then(constVoid);
+              }
+              await shown;
+              return statusWithTitle(tab, request.agentSessionId);
+            }),
           deadlineMs,
         );
       }
@@ -2799,7 +2803,7 @@ const make = Effect.gen(function* () {
         tab.agentOperating = !READ_OPERATIONS.has(request.operation);
         updateFileChooserInterception(tab);
         try {
-          return await executeTabOperation(tab, request, deadlineMs);
+          return await withAgentActivity(tab, () => executeTabOperation(tab, request, deadlineMs));
         } finally {
           tab.agentOperating = false;
           updateFileChooserInterception(tab);
@@ -2808,6 +2812,23 @@ const make = Effect.gen(function* () {
       },
       deadlineMs,
     );
+  };
+
+  const withAgentActivity = async <A>(tab: ServerTab, run: () => Promise<A>): Promise<A> => {
+    if (!tab.backgroundAgentTab) return run();
+    const setWorking = (working: boolean) =>
+      runPromise(
+        manager
+          .setAgentWorking({ threadId: tab.threadId, tabId: tab.tabId, working })
+          .pipe(Effect.catchTags({ PreviewSessionLookupError: () => Effect.void })),
+      );
+    const started = setWorking(true);
+    try {
+      return await run();
+    } finally {
+      await started;
+      await setWorking(false);
+    }
   };
 
   const executeTabOperation = async (
