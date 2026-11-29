@@ -21,6 +21,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Skeleton } from "../ui/skeleton";
 import { AlwaysOnBotDialog } from "./AlwaysOnBotDialog";
 import { AlwaysOnBotGlyph } from "./alwaysOnIcons";
+import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 const ROW_CLASS =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 pointer-coarse:pe-10 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-row-hover aria-[current=page]:text-sidebar-foreground";
@@ -35,6 +36,7 @@ export function AlwaysOnSidebarSection() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const [editor, setEditor] = useState<{ readonly bot: AlwaysOnBot | null } | null>(null);
   const { environmentId, state } = alwaysOn;
+  const openBot = useOpenAlwaysOnBot(environmentId);
 
   const activeThreadId = typeof params.threadId === "string" ? params.threadId : null;
   const activeBot =
@@ -50,17 +52,6 @@ export function AlwaysOnSidebarSection() {
   }, [commands, environmentId, activeBotId, activeUnread]);
 
   if (!alwaysOn.enabled || environmentId === null) return null;
-
-  const openBot = async (bot: AlwaysOnBot) => {
-    let threadId = bot.threadId;
-    if (threadId === null) {
-      const result = await commands.ensureBot({ environmentId, input: { id: bot.id } });
-      if (result._tag !== "Success") return;
-      threadId = result.value.bot.threadId;
-    }
-    if (threadId === null) return;
-    await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
-  };
 
   const saveBot = async (input: AlwaysOnUpsertBotInput) => {
     const result = await commands.upsertBot({ environmentId, input });
@@ -161,7 +152,7 @@ export function AlwaysOnSidebarSection() {
       </button>
       <button type="button" className={ROW_CLASS} onClick={() => setEditor({ bot: null })}>
         <IconPlus aria-hidden="true" className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{gt("New bot")}</span>
+        <span className="min-w-0 flex-1 truncate">{gt("New agent")}</span>
       </button>
       <AlwaysOnBotDialog
         open={editor !== null}
