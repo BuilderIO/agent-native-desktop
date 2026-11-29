@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react";
 import { useFaviconForThreadUrl } from "~/browserFaviconStore";
 import { cn } from "~/lib/utils";
 
-import { BrowserMockup } from "./BrowserMockup";
+import { SiteGlyph } from "./SiteGlyph";
 
 export function FaviconImage(props: {
   sources: ReadonlyArray<string | null | undefined>;
@@ -48,7 +48,7 @@ export function PreviewFaviconIcon(props: {
   className?: string | undefined;
 }) {
   const source = useFaviconForThreadUrl(props.threadRef, props.url);
-  const fallback = <BrowserMockup className={cn("size-7 shrink-0", props.className)} />;
+  const fallback = <SiteGlyph url={props.url} className={cn("size-7", props.className)} />;
   return (
     <FaviconImage
       sources={[source]}

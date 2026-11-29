@@ -1,4 +1,5 @@
 import {
+  MessageSquareIcon,
   PanelBottomIcon,
   PanelRightIcon,
   SquareMenuIcon,
@@ -195,25 +196,36 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
 export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl({
   maximized,
   onToggle,
+  chatToggle = false,
 }: {
   maximized: boolean;
   onToggle: () => void;
+  /** The panel is the whole app, so the control shows or hides the chat beside it. */
+  chatToggle?: boolean;
 }) {
   const gt = useGT();
-  const label = maximized ? gt("Restore panel size") : gt("Maximize panel");
+  const label = chatToggle
+    ? maximized
+      ? gt("Show chat")
+      : gt("Hide chat")
+    : maximized
+      ? gt("Restore panel size")
+      : gt("Maximize panel");
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Toggle
             className="shrink-0 [-webkit-app-region:no-drag]"
-            pressed={maximized}
+            pressed={chatToggle ? !maximized : maximized}
             onPressedChange={onToggle}
             aria-label={label}
             variant="ghost"
             size="sm"
           >
-            {maximized ? (
+            {chatToggle ? (
+              <MessageSquareIcon className="size-4" />
+            ) : maximized ? (
               <Minimize2Icon className="size-4" />
             ) : (
               <Maximize2Icon className="size-4" />
@@ -249,6 +261,7 @@ export function WorkspaceTitlebarControls(props: {
   readonly animationsActive: boolean;
   readonly maximized: boolean;
   readonly onToggleMaximized: () => void;
+  readonly chatToggle?: boolean;
   readonly children: ReactNode;
 }) {
   const { rightPanelOpen, maximized } = props;
@@ -301,6 +314,7 @@ export function WorkspaceTitlebarControls(props: {
           <RightPanelMaximizeControl
             maximized={props.maximized}
             onToggle={props.onToggleMaximized}
+            chatToggle={props.chatToggle ?? false}
           />
         </span>
       ) : null}

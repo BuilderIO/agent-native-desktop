@@ -81,6 +81,8 @@ import { subscribePreviewAction } from "./previewActionBus";
 import { closePreviewSession } from "./closePreviewSession";
 import { openPreviewSession } from "./openPreviewSession";
 import { showPreviewPopup } from "./showPreviewPopup";
+import { BrowserApprovalCard } from "./BrowserApprovalCard";
+import { BrowserSiteAccess } from "./BrowserSiteAccess";
 import { PreviewChromeRow } from "./PreviewChromeRow";
 import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
@@ -1103,6 +1105,7 @@ export function PreviewView({
         }
         trailingActions={
           <>
+            {library.enabled ? <BrowserSiteAccess threadRef={threadRef} url={url} /> : null}
             {library.bookmarkButton}
             <CustomAppPreviewMenu
               environmentId={threadRef.environmentId}
@@ -1239,6 +1242,10 @@ export function PreviewView({
             controller={controller}
           />
         ) : null}
+        <BrowserApprovalCard
+          environmentId={threadRef.environmentId}
+          threadId={threadRef.threadId}
+        />
         {find && canFindInPage && find.tabId === runtimeTabId ? (
           <PreviewFindBar
             key={find.tabId}

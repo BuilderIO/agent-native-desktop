@@ -22,6 +22,8 @@ import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
+import { BrowserApprovals } from "../preview/BrowserApprovals.ts";
+import { BrowserCredentials } from "../preview/BrowserCredentials.ts";
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
@@ -80,6 +82,8 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PeerLinkRequests)({}),
   Layer.mock(PeerLinks)({}),
   Layer.mock(PreviewAutomationBroker)({}),
+  Layer.mock(BrowserApprovals)({}),
+  Layer.mock(BrowserCredentials)({}),
   Layer.mock(PreviewBrowser)({}),
   Layer.mock(PreviewManager)({}),
   Layer.mock(Workflows)({}),

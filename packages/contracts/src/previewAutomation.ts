@@ -51,6 +51,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "hover",
   "select",
   "drag",
+  "signIn",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals([
   ...PREVIEW_AUTOMATION_SERVER_OPERATIONS,
@@ -640,6 +641,12 @@ export const PreviewAutomationRequest = Schema.Struct({
    * browsing, so a page action that would type a secret, submit, send, buy or run page script is refused.
    */
   restricted: Schema.optional(Schema.Boolean),
+  /**
+   * Supplied by the broker, never from tool input, once the user approved a step in the UI: the
+   * summary the browser handed back for it. The browser performs the step only while it still
+   * describes itself the same way, so a page that changes its button in the meantime asks again.
+   */
+  approvedStep: Schema.optional(Schema.String),
   operation: PreviewAutomationOperation,
   input: Schema.Unknown,
   timeoutMs: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -873,6 +880,24 @@ export class PreviewAutomationExecutionError extends Schema.TaggedError<PreviewA
   }
 }
 
+/**
+ * A restricted page action that submits, sends, buys or changes an account: the browser performed
+ * nothing and the user has to approve this step before it runs.
+ */
+export class PreviewAutomationApprovalRequiredError extends Schema.TaggedError<PreviewAutomationApprovalRequiredError>()(
+  "PreviewAutomationApprovalRequiredError",
+  {
+    ...PreviewAutomationRequestErrorFields,
+    ...PreviewAutomationRemoteDiagnosticFields,
+    /** One line naming the step, such as `Click "Place order"`. Page text, so untrusted. */
+    summary: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Preview automation ${this.operation} needs the user's approval: ${this.summary}`;
+  }
+}
+
 export class PreviewAutomationInvalidSelectorError extends Schema.TaggedError<PreviewAutomationInvalidSelectorError>()(
   "PreviewAutomationInvalidSelectorError",
   {
@@ -1024,6 +1049,7 @@ export const PreviewAutomationError = Schema.Union([
   PreviewAutomationTimeoutError,
   PreviewAutomationControlInterruptedError,
   PreviewAutomationExecutionError,
+  PreviewAutomationApprovalRequiredError,
   PreviewAutomationInvalidSelectorError,
   PreviewAutomationTargetNotEditableError,
   PreviewAutomationResultTooLargeError,

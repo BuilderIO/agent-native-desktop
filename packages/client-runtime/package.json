@@ -303,6 +303,10 @@
       "types": "./src/state/computerUse.ts",
       "default": "./src/state/computerUse.ts"
     },
+    "./state/browserApprovals": {
+      "types": "./src/state/browserApprovals.ts",
+      "default": "./src/state/browserApprovals.ts"
+    },
     "./state/device": {
       "types": "./src/state/device.ts",
       "default": "./src/state/device.ts"

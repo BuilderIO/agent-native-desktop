@@ -1,3 +1,4 @@
+import { hideWorkspaceApp, selectedWorkspaceAppKey } from "@agent-native/shell";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -99,6 +100,8 @@ export function createBrowserController(deps: BrowserControllerDeps) {
 
   /** Opens the browser chat, creating it on first use. Resolves to its thread, or null after reporting why. */
   const open = async (): Promise<ScopedThreadRef | null> => {
+    // An app pane left open would cover the browser and push its chat into the app's compact layout.
+    hideWorkspaceApp();
     const environmentId = scratch.scratchEnvironmentId(null);
     if (environmentId === null || !isPreviewAvailableFor(environmentId)) {
       reportFailure();
@@ -131,7 +134,7 @@ export function createBrowserController(deps: BrowserControllerDeps) {
   const toggle = async (): Promise<void> => {
     if (!readAiBrowserSettings().enabled) return;
     const shown = readShownThread();
-    if (shown === null || !isBrowserOrigin(shown.originApp)) {
+    if (shown === null || !isBrowserOrigin(shown.originApp) || selectedWorkspaceAppKey() !== null) {
       await open();
       return;
     }

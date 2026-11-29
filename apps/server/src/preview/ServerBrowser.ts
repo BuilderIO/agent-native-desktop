@@ -60,6 +60,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import * as FileSystem from "effect/FileSystem";
 import { constVoid } from "effect/Function";
 import * as Layer from "effect/Layer";
@@ -88,6 +89,8 @@ import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as BrowserCredentials from "./BrowserCredentials.ts";
+import { siteOf } from "@t3tools/shared/browserSitePolicy";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -583,6 +586,7 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+  const credentials = yield* BrowserCredentials.BrowserCredentials;
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -2930,6 +2934,7 @@ const make = Effect.gen(function* () {
             "click",
             clickInput,
             clickInput.timeoutMs,
+            request.approvedStep,
           );
         }
         await recordAction(tab, "click", () =>
@@ -2979,6 +2984,7 @@ const make = Effect.gen(function* () {
             "press",
             input as PreviewAutomationPressInput,
             Math.max(1, Math.floor(deadlineMs - performance.now())),
+            request.approvedStep,
           );
         }
         return recordAction(tab, "press", () =>
@@ -2998,6 +3004,34 @@ const make = Effect.gen(function* () {
           input as PreviewAutomationEvaluateInput,
           request.timeoutMs,
         );
+      case "signIn": {
+        const site = siteOf(tab.page.url());
+        if (site === null) {
+          throw new ServerBrowserPage.ServerBrowserOperationError({
+            tag: "PreviewAutomationExecutionError",
+            message: "This page is not a website, so there is no saved login to fill in.",
+          });
+        }
+        const login = await runPromise(
+          credentials.take((input as { readonly handle: string }).handle, site).pipe(
+            Effect.mapError(
+              (error) =>
+                new ServerBrowserPage.ServerBrowserOperationError({
+                  tag: "PreviewAutomationExecutionError",
+                  message: error.reason,
+                }),
+            ),
+          ),
+        );
+        const timeoutMs = Math.max(1, Math.floor(deadlineMs - performance.now()));
+        return recordAction(tab, "signIn", () =>
+          ServerBrowserPage.fillLogin(
+            tab.page,
+            { username: login.username, password: Redacted.value(login.password) },
+            timeoutMs,
+          ),
+        );
+      }
       case "waitFor":
         return ServerBrowserPage.waitFor(tab.page, input as PreviewAutomationWaitForInput);
       case "recordingStart": {
