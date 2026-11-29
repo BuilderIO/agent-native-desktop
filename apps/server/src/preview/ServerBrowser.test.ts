@@ -1644,11 +1644,24 @@ it.effect(
 );
 
 it.effect(
-  "takeover waits for the running agent and revokes snapshot refs before returning control",
+  "a background tab reports work and takeover drains the running agent before returning control",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { browser, broker, tabId } = yield* ready;
+        const { browser, broker } = yield* ready;
+        const manager = yield* Manager.PreviewManager;
+        const opened = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { reuseExistingTab: false, open: false },
+        });
+        const tabId = PreviewTabId.make(opened.tabId!);
+        const readTab = manager
+          .list({ threadId: scope.thread.threadId })
+          .pipe(
+            Effect.map(({ sessions }) => sessions.find((candidate) => candidate.tabId === tabId)),
+          );
+        expect(yield* readTab).toMatchObject({ backgroundAgentTab: true, reveal: false });
         const snapshot = yield* broker.invoke<PreviewAutomationSnapshot>({
           scope,
           tabId,
@@ -1659,7 +1672,8 @@ it.effect(
         const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
         const started = Promise.withResolvers<void>();
         const finish = Promise.withResolvers<Record<string, unknown>>();
-        const session = contexts[0]!.sessions[0]!;
+        const context = contexts.at(-1)!;
+        const session = context.sessions[0]!;
         session.send.mockImplementationOnce(async () => {
           started.resolve();
           return finish.promise;
@@ -1671,6 +1685,7 @@ it.effect(
           Effect.sync(() => finish.resolve({ result: { value: "finished" } })),
         );
         yield* Effect.promise(() => started.promise);
+        expect(yield* readTab).toMatchObject({ agentWorking: true });
         const takeover = yield* viewer.input({ type: "takeControl" }).pipe(Effect.forkScoped);
         let control = yield* Queue.take(viewer.output);
         while (control._tag !== "control" || control.controller !== "you") {
@@ -1686,12 +1701,13 @@ it.effect(
         finish.resolve({ result: { value: "finished" } });
         expect(yield* Fiber.join(running)).toBe("finished");
         yield* Fiber.join(takeover);
+        expect(yield* readTab).toMatchObject({ agentWorking: false });
         yield* viewer.input({ type: "releaseControl" });
         const stale = yield* broker
           .invoke<void>({ scope, tabId, operation: "click", input: { locator: `aria-ref=${ref}` } })
           .pipe(Effect.flip);
         expect(stale._tag).toBe("PreviewAutomationInvalidSelectorError");
-        expect(contexts[0]!.page.locator).not.toHaveBeenCalled();
+        expect(context.page.locator).not.toHaveBeenCalled();
         expect(
           yield* broker.invoke({
             scope,

@@ -35,12 +35,16 @@ export class PreviewManager extends Context.Service<
     readonly open: (
       input: PreviewOpenInput & {
         readonly automationOwner?: string;
+        readonly backgroundAgentTab?: boolean;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
     readonly reportStatus: (
       input: PreviewReportStatusInput & { readonly serverControlled?: boolean },
+    ) => Effect.Effect<void, PreviewError>;
+    readonly setAgentWorking: (
+      input: PreviewCloseInput & { readonly tabId: string; readonly working: boolean },
     ) => Effect.Effect<void, PreviewError>;
     /** Records that a server tab runs headless. It stays headless until it closes. */
     readonly markHeadless: (
@@ -210,6 +214,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         ...(runtime === "server" && input.automationOwner !== undefined
           ? { automationOwner: input.automationOwner }
           : {}),
+        ...(input.backgroundAgentTab ? { backgroundAgentTab: true } : {}),
         ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
         updatedAt,
       };
@@ -283,6 +288,36 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           next: { ...session, snapshot },
           emit,
           result: undefined as void,
+        };
+      }),
+    );
+  });
+
+  const setAgentWorking: PreviewManager["Service"]["setAgentWorking"] = Effect.fn(
+    "PreviewManager.setAgentWorking",
+  )(function* (input) {
+    yield* mutateExistingSession(
+      input.threadId,
+      input.tabId,
+      Effect.fn("PreviewManager.updateAgentActivity")(function* (session) {
+        if (Boolean(session.snapshot.agentWorking) === input.working) {
+          return { next: session, emit: null, result: undefined };
+        }
+        const snapshot: PreviewSessionSnapshot = {
+          ...session.snapshot,
+          agentWorking: input.working,
+          updatedAt: yield* currentIsoTimestamp,
+        };
+        return {
+          next: { ...session, snapshot },
+          emit: {
+            type: "navigated",
+            threadId: session.threadId,
+            tabId: session.tabId,
+            createdAt: snapshot.updatedAt,
+            snapshot,
+          },
+          result: undefined,
         };
       }),
     );
@@ -499,6 +534,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     requestReveal,
     reportStatus,
     markHeadless,
+    setAgentWorking,
     announce,
     resize,
     adjust,

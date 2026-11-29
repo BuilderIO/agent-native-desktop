@@ -1013,6 +1013,7 @@ function RightPanelTab(
     dragDisabled: boolean;
     active: boolean;
     pending: boolean;
+    agentWorking: boolean;
     title: string;
     audio: TabAudioState;
     audioRuntimeTabId: string | null;
@@ -1134,16 +1135,21 @@ function RightPanelTab(
                 }}
                 className="cursor-pointer flex min-w-0 items-center"
                 aria-label={
-                  sideChatState === null
-                    ? undefined
-                    : gt("{title}, {state}", {
-                        title,
-                        state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]),
-                      })
+                  props.agentWorking
+                    ? gt("{title}, {state}", { title, state: gt("Working") })
+                    : sideChatState === null
+                      ? undefined
+                      : gt("{title}, {state}", {
+                          title,
+                          state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]),
+                        })
                 }
                 onClick={() => onActivate(surface)}
               >
                 <span className="truncate">{title}</span>
+                {props.agentWorking ? (
+                  <span className="ml-1.5 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
+                ) : null}
               </button>
             }
           />
@@ -1154,6 +1160,8 @@ function RightPanelTab(
                 environmentId={props.environmentId}
                 title={title}
               />
+            ) : props.agentWorking ? (
+              `${title} · ${gt("Working")}`
             ) : (
               title
             )}
@@ -1597,6 +1605,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                     dragDisabled={!props.onMoveSurface || renamingDevice === surface.id}
                     active={surface.id === props.activeSurfaceId}
                     pending={props.pendingSurfaceIds.has(surface.id)}
+                    agentWorking={
+                      isElectron &&
+                      previewTabId !== null &&
+                      props.previewSessions[previewTabId]?.agentWorking === true
+                    }
                     title={surfaceTitle(
                       surface,
                       props.previewSessions,
