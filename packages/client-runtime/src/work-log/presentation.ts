@@ -7,6 +7,7 @@ import {
   type ToolActivitySurface,
   type ToolActivityIcon,
   type OrchestrationV2TurnItem,
+  ProactiveCard,
   type ThreadId,
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
@@ -22,11 +23,13 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { classifyToolActivity } from "@t3tools/shared/toolActivity";
-import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
+import { compactDynamicToolOutput, toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
+import * as Schema from "effect/Schema";
 import { describeAppTool } from "../appActionApproval.ts";
 
 import {
   summarizeT3ToolCalls,
+  t3ToolResultData,
   t3ToolResultIndicatesFailure,
   type T3ToolSummaryCall,
 } from "@t3tools/client-runtime/t3ToolSummary";
@@ -170,6 +173,26 @@ function workEntryToolOutput(
   return item?.type === "dynamic_tool"
     ? item.output
     : (data?.output ?? data?.result ?? data?.rawOutput ?? data?.content);
+}
+
+const decodeProactiveCard = Schema.decodeUnknownOption(ProactiveCard);
+
+/**
+ * The card an always-on bot shared, for the timeline to show as a card. Null for any other call,
+ * one that did not complete, and one the server dropped: a dropped card reached nobody.
+ */
+export function proactiveCardFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly input?: unknown;
+  readonly output?: unknown;
+  readonly status: string;
+}): ProactiveCard | null {
+  const definition = resolveT3McpToolDefinition(item.toolName, item.input);
+  if (definition?.summaryAction !== "share-with-user" || item.status !== "completed") return null;
+  const output = compactDynamicToolOutput(item.output);
+  if (output === undefined || output.isError || output.shareStatus === undefined) return null;
+  const card = decodeProactiveCard(t3ToolResultData(item.input) ?? item.input);
+  return card._tag === "Some" ? card.value : null;
 }
 
 export function workEntryAppTool(entry: WorkLogPresentationEntry) {
@@ -709,6 +732,7 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
     case "project-clone":
     case "environment-update":
     case "theme-set":
+    case "share-with-user":
     case "attachment-prepare":
     case "attachment-discard":
     case "attachment-send":

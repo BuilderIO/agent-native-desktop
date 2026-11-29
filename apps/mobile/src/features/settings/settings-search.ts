@@ -160,6 +160,10 @@ const SETTINGS_SEARCH_TERMS = {
     msg("fast worktree checkout", { $context: "settings search keyword" }),
     msg("clone cache", { $context: "settings search keyword" }),
     msg("agent feedback", { $context: "settings search keyword" }),
+    msg("always-on assistant", { $context: "settings search keyword" }),
+    msg("proactive", { $context: "settings search keyword" }),
+    msg("quiet hours", { $context: "settings search keyword" }),
+    msg("bots", { $context: "settings search keyword" }),
   ],
   SettingsEnvironmentMaintenance: [
     msg("updates", { $context: "settings search keyword" }),

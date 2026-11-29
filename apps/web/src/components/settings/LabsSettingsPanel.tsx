@@ -7,6 +7,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { AlwaysOnLabsRows } from "../alwaysOn/AlwaysOnLabsRows";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -32,6 +33,7 @@ export function LabsSettingsPanel() {
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
+        <AlwaysOnLabsRows />
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <PromptSuggestionsRow />

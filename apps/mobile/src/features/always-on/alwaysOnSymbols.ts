@@ -1,0 +1,21 @@
+import type { AlwaysOnBotIcon, ProactiveCardKind } from "@t3tools/contracts";
+
+import type { AppSymbolName } from "../../components/ui/AppSymbol";
+
+export const ALWAYS_ON_BOT_SYMBOLS: Readonly<Record<AlwaysOnBotIcon, AppSymbolName>> = {
+  bot: "robot",
+  inbox: "tray.and.arrow.down",
+  calendar: "calendar.badge.clock",
+  bolt: "bolt.circle",
+  book: "book",
+  heart: "heart",
+  compass: "compass.drawing",
+  terminal: "terminal",
+};
+
+export const PROACTIVE_CARD_SYMBOLS: Readonly<Record<ProactiveCardKind, AppSymbolName>> = {
+  note: "doc.text",
+  calendar_glance: "calendar.badge.clock",
+  mail_digest: "envelope.badge",
+  app_view: "square.grid.2x2",
+};

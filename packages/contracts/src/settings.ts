@@ -35,6 +35,14 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import {
+  ALWAYS_ON_DEFAULT_LIMIT_PER_DAY,
+  ALWAYS_ON_DEFAULT_LIMIT_PER_HOUR,
+  ALWAYS_ON_DEFAULT_QUIET_END,
+  ALWAYS_ON_DEFAULT_QUIET_START,
+  AlwaysOnSettings,
+  AlwaysOnSettingsPatch,
+} from "./alwaysOn.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
@@ -1517,6 +1525,28 @@ export const ServerSettings = Schema.Struct({
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showLabsApps: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Labs: the Assistant chat and your own bots in the sidebar. Off hides them; their threads stay. */
+  alwaysOnAgentEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Labs: bots wake on their schedule and share cards. Off keeps them reply-only. */
+  alwaysOnProactiveEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Labs: cards open the real Mail or Calendar view beside the chat. Off shows text cards only. */
+  alwaysOnAppCardsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  alwaysOn: AlwaysOnSettings.pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed({
+        quietHours: {
+          enabled: true,
+          start: ALWAYS_ON_DEFAULT_QUIET_START,
+          end: ALWAYS_ON_DEFAULT_QUIET_END,
+        },
+        limits: {
+          perHour: ALWAYS_ON_DEFAULT_LIMIT_PER_HOUR,
+          perDay: ALWAYS_ON_DEFAULT_LIMIT_PER_DAY,
+        },
+        breakThrough: false,
+      }),
+    ),
+  ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1957,6 +1987,10 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   showLabsApps: Schema.optionalKey(Schema.Boolean),
+  alwaysOnAgentEnabled: Schema.optionalKey(Schema.Boolean),
+  alwaysOnProactiveEnabled: Schema.optionalKey(Schema.Boolean),
+  alwaysOnAppCardsEnabled: Schema.optionalKey(Schema.Boolean),
+  alwaysOn: Schema.optionalKey(AlwaysOnSettingsPatch),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),

@@ -65,6 +65,11 @@ function readInput(value: unknown): Record<string, unknown> | undefined {
   return input && typeof input.toolName === "string" ? asRecord(input.args) : input;
 }
 
+/** The structured result an MCP tool returned, unwrapped from its content envelope. */
+export function t3ToolResultData(output: unknown): Record<string, unknown> | undefined {
+  return readResult(output).data;
+}
+
 /** MCP errors can be returned as data even when the provider completed the tool call. */
 export function t3ToolResultIndicatesFailure(output: unknown): boolean {
   return readResult(output).failed;
@@ -1151,6 +1156,23 @@ export function summarizeT3ToolCalls(
         : resolve(
             msg(
               "{count, plural, one {Tried to set the theme {count} time} other {Tried to set the theme {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "share-with-user": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Shared a card {count} time} other {Shared a card {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to share a card {count} time} other {Tried to share a card {count} times}}",
               { count },
             ),
           );

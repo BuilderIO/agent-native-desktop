@@ -10,6 +10,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2TurnItem,
+  type ProactiveCard,
   type RunId,
   type ToolActivitySurface,
   type ToolActivityIcon,
@@ -30,6 +31,7 @@ import {
 } from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
+  proactiveCardFromToolItem,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -132,6 +134,13 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "proactive-card";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly card: ProactiveCard;
     }
   | {
       readonly id: string;
@@ -704,6 +713,19 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         runId: item.runId,
         htmlRender,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const proactiveCard = item.type === "dynamic_tool" ? proactiveCardFromToolItem(item) : null;
+    if (proactiveCard !== null) {
+      entries.push({
+        id: item.id,
+        kind: "proactive-card",
+        createdAt,
+        runId: item.runId,
+        card: proactiveCard,
         ...attemptMetadata,
       });
       continue;

@@ -20,6 +20,7 @@ import {
   turnItemCanChangeUserWait,
 } from "@t3tools/shared/agentAwareness";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { gateAlwaysOnAlert, type AlwaysOnAlertCard } from "@t3tools/shared/alwaysOnPolicy";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import { normalizeRelayIssuer, RELAY_ACTIVITY_PUBLISH_TYP } from "@t3tools/shared/relayJwt";
@@ -40,6 +41,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
+import { AlwaysOnStore } from "../alwaysOn/AlwaysOnStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   isAgentActivityPublishingEnabledValue,
@@ -328,6 +330,8 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly thread: Option.Option<AgentAwarenessThread>;
   readonly project: Option.Option<Project>;
   readonly pendingSubagentRequest: SubagentRequestAwareness | null;
+  /** Set for an always-on bot's thread: its alerts follow the cards it shared. */
+  readonly alwaysOn?: { readonly cards: ReadonlyArray<AlwaysOnAlertCard>; readonly nowMs: number };
 }): {
   readonly projectId: string | null;
   readonly state: RelayAgentActivityState | null;
@@ -363,11 +367,21 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
+  const projected = snoozedCompletion(input.thread.value, state)
+    ? null
+    : sanitizeRelayAgentActivityState(state);
+  const runStartedAt = input.thread.value.latestRunStartedAt;
   return {
     projectId: input.thread.value.projectId,
-    state: snoozedCompletion(input.thread.value, state)
-      ? null
-      : sanitizeRelayAgentActivityState(state),
+    state:
+      input.alwaysOn === undefined
+        ? projected
+        : gateAlwaysOnAlert({
+            state: projected,
+            runStartedAtMs: runStartedAt == null ? null : DateTime.toEpochMillis(runStartedAt),
+            nowMs: input.alwaysOn.nowMs,
+            cards: input.alwaysOn.cards,
+          }),
     subagentWait: childDrivesWait ? input.pendingSubagentRequest : null,
     reason: "snapshot",
   };
@@ -430,6 +444,8 @@ export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
+  // Absent in tests that build the relay alone; every thread then alerts as an ordinary one.
+  const alwaysOnStore = yield* Effect.serviceOption(AlwaysOnStore);
   const signingKey = yield* EnvironmentSigningKey;
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
@@ -597,11 +613,28 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
+    // A store failure alerts as an ordinary thread: a bot may be noisy for a moment, never silent.
+    const alertCards = Option.isNone(alwaysOnStore)
+      ? null
+      : yield* alwaysOnStore.value
+          .alertCardsForThread(threadId)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("always-on alert gate unavailable", { threadId, error }).pipe(
+                Effect.as(null),
+              ),
+            ),
+          );
+    const alwaysOn =
+      alertCards === null
+        ? undefined
+        : { cards: alertCards, nowMs: (yield* DateTime.now).epochMilliseconds };
     const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
+      ...(alwaysOn === undefined ? {} : { alwaysOn }),
     });
     const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
@@ -669,6 +702,7 @@ export const make = Effect.gen(function* () {
               thread: Option.some({ ...thread.value, settledOverride: null }),
               project,
               pendingSubagentRequest: null,
+              ...(alwaysOn === undefined ? {} : { alwaysOn }),
             })
           : null;
       if (unsettled?.state?.phase === "completed") {

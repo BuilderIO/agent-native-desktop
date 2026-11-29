@@ -458,6 +458,22 @@ import {
   WorkflowRunsSubscribeInput,
 } from "./workflow.ts";
 import {
+  AlwaysOnBotResult,
+  AlwaysOnDeleteBotInput,
+  AlwaysOnDeleteBotResult,
+  AlwaysOnEnsureBotInput,
+  AlwaysOnError,
+  AlwaysOnFeedActionInput,
+  AlwaysOnFeedActionResult,
+  AlwaysOnHermesStatus,
+  AlwaysOnSetupHermesInput,
+  AlwaysOnState,
+  AlwaysOnSubscribeInput,
+  AlwaysOnUpsertBotInput,
+  AlwaysOnWakeNowInput,
+  AlwaysOnWakeNowResult,
+} from "./alwaysOn.ts";
+import {
   ScheduledTaskDeleteInput,
   ScheduledTaskDeleteResult,
   ScheduledTaskError,
@@ -678,6 +694,13 @@ export const WS_METHODS = {
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
+  alwaysOnSubscribe: "alwaysOn.subscribe",
+  alwaysOnUpsertBot: "alwaysOn.upsertBot",
+  alwaysOnEnsureBot: "alwaysOn.ensureBot",
+  alwaysOnDeleteBot: "alwaysOn.deleteBot",
+  alwaysOnFeedAction: "alwaysOn.feedAction",
+  alwaysOnSetupHermes: "alwaysOn.setupHermes",
+  alwaysOnWakeNow: "alwaysOn.wakeNow",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2475,6 +2498,49 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const WsAlwaysOnSubscribeRpc = Rpc.make(WS_METHODS.alwaysOnSubscribe, {
+  payload: AlwaysOnSubscribeInput,
+  success: AlwaysOnState,
+  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsAlwaysOnUpsertBotRpc = Rpc.make(WS_METHODS.alwaysOnUpsertBot, {
+  payload: AlwaysOnUpsertBotInput,
+  success: AlwaysOnBotResult,
+  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
+});
+
+const WsAlwaysOnEnsureBotRpc = Rpc.make(WS_METHODS.alwaysOnEnsureBot, {
+  payload: AlwaysOnEnsureBotInput,
+  success: AlwaysOnBotResult,
+  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
+});
+
+const WsAlwaysOnDeleteBotRpc = Rpc.make(WS_METHODS.alwaysOnDeleteBot, {
+  payload: AlwaysOnDeleteBotInput,
+  success: AlwaysOnDeleteBotResult,
+  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
+});
+
+const WsAlwaysOnFeedActionRpc = Rpc.make(WS_METHODS.alwaysOnFeedAction, {
+  payload: AlwaysOnFeedActionInput,
+  success: AlwaysOnFeedActionResult,
+  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
+});
+
+const WsAlwaysOnSetupHermesRpc = Rpc.make(WS_METHODS.alwaysOnSetupHermes, {
+  payload: AlwaysOnSetupHermesInput,
+  success: AlwaysOnHermesStatus,
+  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
+});
+
+const WsAlwaysOnWakeNowRpc = Rpc.make(WS_METHODS.alwaysOnWakeNow, {
+  payload: AlwaysOnWakeNowInput,
+  success: AlwaysOnWakeNowResult,
+  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2673,6 +2739,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsAlwaysOnSubscribeRpc,
+  WsAlwaysOnUpsertBotRpc,
+  WsAlwaysOnEnsureBotRpc,
+  WsAlwaysOnDeleteBotRpc,
+  WsAlwaysOnFeedActionRpc,
+  WsAlwaysOnSetupHermesRpc,
+  WsAlwaysOnWakeNowRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

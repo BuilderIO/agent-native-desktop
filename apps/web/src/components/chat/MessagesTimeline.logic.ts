@@ -61,6 +61,7 @@ import {
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
+  type ProactiveCard,
   type RunAttemptId,
   type RuntimeRequestId,
   RunId,
@@ -91,7 +92,12 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (
+    entry.kind === "html-render" ||
+    entry.kind === "mcp-app" ||
+    entry.kind === "sent-message" ||
+    entry.kind === "proactive-card"
+  ) {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -688,6 +694,12 @@ type MessagesTimelineRowContent =
       text: string;
     }
   | {
+      kind: "proactive-card";
+      id: string;
+      createdAt: string;
+      card: ProactiveCard;
+    }
+  | {
       kind: "mcp-app";
       id: string;
       createdAt: string;
@@ -871,6 +883,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "proactive-card" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -2248,6 +2261,16 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "proactive-card") {
+      nextRows.push({
+        kind: "proactive-card",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        card: timelineEntry.card,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -2858,6 +2881,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
+    }
+
+    case "proactive-card": {
+      const bp = b as typeof a;
+      return a.createdAt === bp.createdAt && JSON.stringify(a.card) === JSON.stringify(bp.card);
     }
 
     case "mcp-app": {
