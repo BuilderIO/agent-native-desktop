@@ -1,4 +1,6 @@
 import { CommandId, MessageId, type AlwaysOnFeedItem } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
@@ -31,6 +33,7 @@ export function AlwaysOnFeedScreen() {
     <View className="flex-1 bg-screen">
       <AppBar
         title={gt("Updates")}
+        guardBack
         onBack={() => {
           if (navigation.canGoBack()) navigation.goBack();
         }}
@@ -96,89 +99,90 @@ function FeedEntry(props: { readonly item: AlwaysOnFeedItem }) {
     void commands.feedAction({ environmentId, input: { itemId: item.id, action: "read" } });
   };
   return (
-    <View className="gap-2">
-      <View className="flex-row items-center gap-2 px-1">
-        {bot === null ? null : (
-          <SymbolView
-            name={ALWAYS_ON_BOT_SYMBOLS[bot.icon]}
-            size={14}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-        )}
-        <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
-          {bot?.name ?? gt("Deleted bot")}
-        </Text>
-        <Text className="text-xs text-foreground-muted">·</Text>
-        <Text className="text-xs text-foreground-muted">
-          <RelativeTime timestamp={item.createdAt} />
-        </Text>
-        {item.readAt === null ? (
-          <View accessibilityLabel={gt("Unread")} className="size-1.5 rounded-full bg-primary" />
-        ) : null}
-        <View className="ml-auto flex-row items-center gap-3">
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => {
-              markRead();
-              openThread(item.threadId);
-            }}
-            className="active:opacity-70"
-          >
-            <Text className="font-t3-medium text-xs text-primary-text">
-              <T>Open chat</T>
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt("Dismiss")}
-            hitSlop={10}
-            onPress={() => {
-              if (environmentId === null) return;
-              void commands.feedAction({
-                environmentId,
-                input: { itemId: item.id, action: "dismiss" },
-              });
-            }}
-            className="active:opacity-70"
-          >
+    <ProactiveCardView
+      card={item.card}
+      metadata={
+        <View className="min-h-6 flex-row items-center gap-2">
+          {bot === null ? null : (
             <SymbolView
-              name="xmark"
-              size={12}
-              tintColorClassName="accent-icon-muted"
+              name={bot.isDefault ? "star.fill" : ALWAYS_ON_BOT_SYMBOLS[bot.icon]}
+              size={14}
+              tintColorClassName={bot.isDefault ? "accent-warning-foreground" : "accent-icon-muted"}
               type="monochrome"
             />
-          </Pressable>
-        </View>
-      </View>
-      <ProactiveCardView
-        card={item.card}
-        appName={canOpenApp ? (app?.name ?? null) : null}
-        onOpenApp={
-          canOpenApp
-            ? () => {
+          )}
+          <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
+            {bot === null ? gt("Deleted bot") : alwaysOnBotDisplayName(bot)}
+          </Text>
+          <Text className="text-xs text-foreground-muted">·</Text>
+          <Text className="text-xs text-foreground-muted">
+            <RelativeTime timestamp={item.createdAt} />
+          </Text>
+          {item.readAt === null ? (
+            <View accessibilityLabel={gt("Unread")} className="size-1.5 rounded-full bg-primary" />
+          ) : null}
+          <View className="ml-auto flex-row items-center gap-3">
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => {
                 markRead();
-                void openCardApp(item.card);
-              }
-            : undefined
-        }
-        onAction={(action) => {
-          if (environmentId === null) return;
-          markRead();
-          const metadata = makeQueuedMessageMetadata();
-          void enqueueThreadOutboxMessage({
-            environmentId,
-            threadId: item.threadId,
-            messageId: MessageId.make(metadata.messageId),
-            commandId: CommandId.make(metadata.commandId),
-            text: action.prompt,
-            attachments: [],
-            dispatchMode: "queue",
-            createdAt: metadata.createdAt,
-          }).then(() => openThread(item.threadId));
-        }}
-      />
-    </View>
+                openThread(item.threadId);
+              }}
+              className="active:opacity-70"
+            >
+              <Text className="font-t3-medium text-xs text-foreground">
+                <T>Open chat</T>
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Dismiss")}
+              hitSlop={10}
+              onPress={() => {
+                if (environmentId === null) return;
+                void commands.feedAction({
+                  environmentId,
+                  input: { itemId: item.id, action: "dismiss" },
+                });
+              }}
+              className="active:opacity-70"
+            >
+              <SymbolView
+                name="xmark"
+                size={12}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </Pressable>
+          </View>
+        </View>
+      }
+      appName={canOpenApp ? (app?.name ?? null) : null}
+      onOpenApp={
+        canOpenApp && environmentId !== null
+          ? () => {
+              markRead();
+              openCardApp(item.card, scopeThreadRef(environmentId, item.threadId));
+              openThread(item.threadId);
+            }
+          : undefined
+      }
+      onAction={(action) => {
+        if (environmentId === null) return;
+        markRead();
+        const metadata = makeQueuedMessageMetadata();
+        void enqueueThreadOutboxMessage({
+          environmentId,
+          threadId: item.threadId,
+          messageId: MessageId.make(metadata.messageId),
+          commandId: CommandId.make(metadata.commandId),
+          text: action.prompt,
+          attachments: [],
+          dispatchMode: "queue",
+          createdAt: metadata.createdAt,
+        }).then(() => openThread(item.threadId));
+      }}
+    />
   );
 }

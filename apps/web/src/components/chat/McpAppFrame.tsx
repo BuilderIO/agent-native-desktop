@@ -20,7 +20,7 @@ import {
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
 import { msg, T, useGT, Var } from "gt-react";
-import { Minimize2Icon } from "lucide-react";
+import { Maximize2Icon, Minimize2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type ToggleEvent } from "react";
 import { flushSync } from "react-dom";
 
@@ -51,7 +51,7 @@ const commandFailure = (result: {
   });
 };
 
-const fullscreenSupported =
+export const mcpAppFullscreenSupported =
   typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
 
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
@@ -111,7 +111,7 @@ export function McpAppFrame(props: {
     const stopResize = observeResize(box, ([entry]) => {
       if (entry) setWidth(Math.round(entry.contentRect.width));
       // Full screen reports the viewport, which can change height alone.
-      if (fullscreenSupported && box.matches(":popover-open")) {
+      if (mcpAppFullscreenSupported && box.matches(":popover-open")) {
         hostRef.current?.updateHostContext();
       }
     });
@@ -239,7 +239,7 @@ export function McpAppFrame(props: {
         theme: current.theme.appearance,
         styles: { variables: mcpAppStyleVariables(current.theme.variables) },
         displayMode: current.displayMode,
-        availableDisplayModes: fullscreenSupported ? ["inline", "fullscreen"] : ["inline"],
+        availableDisplayModes: mcpAppFullscreenSupported ? ["inline", "fullscreen"] : ["inline"],
         containerDimensions:
           current.displayMode === "fullscreen"
             ? {
@@ -340,7 +340,7 @@ export function McpAppFrame(props: {
         const otherFullscreen = document.querySelector("[data-mcp-app-fullscreen]");
         if (
           mode === "fullscreen" &&
-          (!fullscreenSupported ||
+          (!mcpAppFullscreenSupported ||
             document.activeElement !== frameRef.current ||
             !navigator.userActivation?.isActive ||
             performance.now() - lastPageInputAt < PAGE_ACTIVATION_MS ||
@@ -448,65 +448,94 @@ export function McpAppFrame(props: {
   const fullscreen = displayMode === "fullscreen";
   return (
     // Preserve inline row height during fullscreen to prevent timeline jumps.
-    <div style={{ height }}>
-      <div
-        ref={attachBox}
-        // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
-        {...(fullscreenSupported
-          ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
-          : {})}
-        data-mcp-app-fullscreen={fullscreen ? "" : undefined}
-        className={cn(
-          "relative size-full overflow-hidden",
-          app.prefersBorder === true && !fullscreen && "rounded-lg border border-border",
-          fullscreen
-            ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
-            : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",
-        )}
-        // Keep the header clear of the native window controls.
-        style={fullscreen ? { paddingTop: nativeTitlebarHeight } : undefined}
-      >
-        {fullscreen ? (
-          <div
-            ref={attachFullscreenChrome}
-            className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
+    <div style={{ height: fullscreen ? height + 40 : undefined }}>
+      {mcpAppFullscreenSupported && !fullscreen ? (
+        <div className="flex h-10 items-center justify-between rounded-t-lg border border-border px-3 text-sm">
+          <span className="truncate font-medium">{app.server}</span>
+          <Button
+            aria-label={gt("Open full screen")}
+            size="icon-sm"
+            variant="ghost"
+            disabled={props.awaitingUser === true || src === null || navigatedAway}
+            onClick={() => {
+              if (
+                !isConfirmDialogActive() &&
+                !document.querySelector("[data-mcp-app-fullscreen]")
+              ) {
+                setDisplayMode("fullscreen");
+              }
+            }}
           >
-            <span className="truncate">{app.server}</span>
-            <Button
-              aria-label={gt("Exit full screen")}
-              size="icon-sm"
-              variant="ghost"
-              onClick={() => setDisplayMode("inline")}
+            <Maximize2Icon className="size-4" />
+          </Button>
+        </div>
+      ) : null}
+      <div style={{ height }}>
+        <div
+          ref={attachBox}
+          // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
+          {...(mcpAppFullscreenSupported
+            ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
+            : {})}
+          data-mcp-app-fullscreen={fullscreen ? "" : undefined}
+          className={cn(
+            "relative size-full overflow-hidden",
+            !fullscreen &&
+              mcpAppFullscreenSupported &&
+              "rounded-b-lg ring-1 ring-inset ring-border",
+            !fullscreen &&
+              !mcpAppFullscreenSupported &&
+              app.prefersBorder === true &&
+              "rounded-lg ring-1 ring-inset ring-border",
+            fullscreen
+              ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
+              : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",
+          )}
+          // Keep the header clear of the native window controls.
+          style={fullscreen ? { paddingTop: nativeTitlebarHeight } : undefined}
+        >
+          {fullscreen ? (
+            <div
+              ref={attachFullscreenChrome}
+              className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
             >
-              <Minimize2Icon className="size-4" />
-            </Button>
-          </div>
-        ) : null}
-        {navigatedAway ? (
-          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-            <T>
-              The <Var>{app.server}</Var> app left its page and was stopped
-            </T>
-          </p>
-        ) : src !== null ? (
-          <iframe
-            ref={attachFrame}
-            src={src}
-            title={gt("{server} app", { server: app.server })}
-            // Omitting allow-same-origin isolates the app from the session.
-            sandbox="allow-scripts allow-forms"
-            allow={mcpAppAllowAttribute(app.permissions)}
-            onLoad={onFrameLoad}
-            className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
-            style={{ colorScheme: theme.appearance }}
-          />
-        ) : asset._tag === "Failure" ? (
-          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-            <T>
-              Unable to load the <Var>{app.server}</Var> app
-            </T>
-          </p>
-        ) : null}
+              <span className="truncate">{app.server}</span>
+              <Button
+                aria-label={gt("Exit full screen")}
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setDisplayMode("inline")}
+              >
+                <Minimize2Icon className="size-4" />
+              </Button>
+            </div>
+          ) : null}
+          {navigatedAway ? (
+            <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+              <T>
+                The <Var>{app.server}</Var> app left its page and was stopped
+              </T>
+            </p>
+          ) : src !== null ? (
+            <iframe
+              ref={attachFrame}
+              src={src}
+              title={gt("{server} app", { server: app.server })}
+              // Omitting allow-same-origin isolates the app from the session.
+              sandbox="allow-scripts allow-forms"
+              allow={mcpAppAllowAttribute(app.permissions)}
+              onLoad={onFrameLoad}
+              className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
+              style={{ colorScheme: theme.appearance }}
+            />
+          ) : asset._tag === "Failure" ? (
+            <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+              <T>
+                Unable to load the <Var>{app.server}</Var> app
+              </T>
+            </p>
+          ) : null}
+        </div>
       </div>
     </div>
   );

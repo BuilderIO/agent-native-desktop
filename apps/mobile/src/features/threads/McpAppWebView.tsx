@@ -1,5 +1,6 @@
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import {
@@ -26,8 +27,8 @@ import { AsyncResult } from "effect/reactivity";
 import Constants from "expo-constants";
 import { msg, T, useGT, Var } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
@@ -185,15 +186,15 @@ export function ThreadMcpApp(props: {
     setGeneration(1);
   };
   const [secret] = useState(uuidv4);
-  const reopenDocument = () => {
+  const reopenDocument = useCallback((currentAsset: typeof asset) => {
     setLoaded(false);
     setHeight(MCP_APP_INLINE_MAX_HEIGHT);
     setNavigatedAway(false);
-    if (asset._tag === "Success") setUri(asset.url);
+    if (currentAsset._tag === "Success") setUri(currentAsset.url);
     setDocumentKeyState((value) => value + 1);
-  };
+  }, []);
   const returnedFromFullscreen = useEffectEvent(() => {
-    reopenDocument();
+    reopenDocument(asset);
     setPresentedFullscreen(false);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Navigation focus is outside React; listen only while the app is presented full screen, and stop on unmount.
@@ -277,248 +278,262 @@ export function ThreadMcpApp(props: {
   const userActive = useRef(false);
   // Teardown completions check this so a replaced document's late callback is ignored.
   const currentHost = useRef<McpAppHost | null>(null);
+  const pendingFullscreenHost = useRef<McpAppHost | null>(null);
+  const showFullscreen = useCallback(
+    async (documentHost: McpAppHost) => {
+      if (
+        pendingFullscreenHost.current === documentHost ||
+        latest.current.awaitingUser ||
+        !latest.current.navigation.isFocused()
+      )
+        return "inline";
+      pendingFullscreenHost.current = documentHost;
+      const toreDown = await documentHost.teardown().then(
+        () => true,
+        (error: unknown) => {
+          console.warn("Could not finish the inline MCP app session", error);
+          return false;
+        },
+      );
+      if (pendingFullscreenHost.current === documentHost) pendingFullscreenHost.current = null;
+      if (currentHost.current !== documentHost) return "inline";
+      const current = latest.current;
+      if (!toreDown || current.awaitingUser || !current.navigation.isFocused()) {
+        reopenDocument(current.asset);
+        return "inline";
+      }
+      setPresentedFullscreen(true);
+      current.navigation.navigate("ThreadMcpApp", {
+        environmentId: String(current.props.environmentId),
+        threadId: String(current.props.threadId),
+        conversationThreadId: String(current.props.conversationThreadId),
+        itemId: String(current.props.itemId),
+        revision: current.props.revision,
+      });
+      return "fullscreen";
+    },
+    [reopenDocument],
+  );
 
   // Each WebView document gets its own host: the view is keyed by document,
   // restart generation and URL, and a changed app re-attaches this callback.
   // Any other identity change would tear the host down, so per-render values
   // are read through `latest`, never captured.
-  const attachWebView = (view: WebView<object> | null) => {
-    if (view === null) return;
-    const reloadInline = () => {
-      setLoaded(false);
-      setHeight(MCP_APP_INLINE_MAX_HEIGHT);
-      setNavigatedAway(false);
-      const current = latest.current.asset;
-      if (current._tag === "Success") setUri(current.url);
-      setDocumentKeyState((value) => value + 1);
-    };
-    const scope = () => {
-      const { environmentId, threadId, itemId } = latest.current.props;
-      return { environmentId, input: { threadId, itemId } };
-    };
-    const hostContext = (): McpAppHostContext => {
-      const current = latest.current;
-      const isFullscreen = current.props.displayMode === "fullscreen";
-      return {
-        theme: current.theme.appearance,
-        styles: { variables: mcpAppStyleVariables(current.theme.variables) },
-        displayMode: isFullscreen ? "fullscreen" : "inline",
-        availableDisplayModes: ["inline", "fullscreen"],
-        containerDimensions: isFullscreen
-          ? {
-              width: current.props.width,
-              height: current.props.height ?? MCP_APP_INLINE_MAX_HEIGHT,
-            }
-          : { width: current.props.width, maxHeight: MCP_APP_INLINE_MAX_HEIGHT },
-        platform: "mobile",
-        locale: Intl.DateTimeFormat().resolvedOptions().locale,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        userAgent: `t3-code/${Constants.expoConfig?.version ?? "0.0.0"}`,
-        deviceCapabilities: { touch: true, hover: false },
-        safeAreaInsets: isFullscreen
-          ? { top: 0, right: current.insets.right, bottom: 0, left: current.insets.left }
-          : { top: 0, right: 0, bottom: 0, left: 0 },
-        ...(current.toolDefinition === undefined
-          ? {}
-          : { toolInfo: { tool: current.toolDefinition } }),
+  const attachWebView = useCallback(
+    (view: WebView<object> | null) => {
+      if (view === null) return;
+      const scope = () => {
+        const { environmentId, threadId, itemId } = latest.current.props;
+        return { environmentId, input: { threadId, itemId } };
       };
-    };
-    const documentHost: McpAppHost = makeMcpAppHost({
-      app,
-      hostVersion: Constants.expoConfig?.version ?? "0.0.0",
-      post: (message) =>
-        view.injectJavaScript(
-          `window.__t3McpAppReceive&&window.__t3McpAppReceive(${JSON.stringify(message)});true;`,
-        ),
-      hostContext,
-      callTool: async ({ name, arguments: args }) => {
-        const { environmentId, input } = scope();
-        const info = await latest.current.toolInfo({ environmentId, input: { ...input, name } });
-        if (info._tag !== "Success") throw commandFailure(info);
-        if (!info.value.callable)
-          throw new McpAppHostRefusal({ message: "This app cannot call that tool." });
-        if (
-          !info.value.readOnly &&
-          !(await confirm(
-            m(
-              msg("Allow {server} to run {tool}?", {
-                server: app.server,
-                tool: info.value.title ?? name,
-              }),
-            ),
-            JSON.stringify(args, null, 2),
-            m(msg("Allow", { $context: "verb, confirm button" })),
-          ))
-        ) {
-          throw new McpAppHostRefusal({ message: "Declined by the user." });
-        }
-        const result = await latest.current.callTool({
-          environmentId,
-          input: { ...input, name, arguments: args },
-        });
-        if (result._tag !== "Success") throw commandFailure(result);
-        return result.value;
-      },
-      readResource: async ({ uri: resourceUri }) => {
-        const { environmentId, input } = scope();
-        const result = await latest.current.readResource({
-          environmentId,
-          input: { ...input, uri: resourceUri },
-        });
-        if (result._tag !== "Success") throw commandFailure(result);
-        return result.value;
-      },
-      openLink: async (url) => {
-        // WebViews cannot prove user activation; confirm links to prevent timer-driven navigation out of T3.
-        if (
-          !(await confirm(
-            m(msg("Open a link from {server}?", { server: app.server })),
-            url,
-            m(msg("Open", { $context: "verb, opens a link" })),
-          ))
-        ) {
-          throw new McpAppHostRefusal({ message: "Declined by the user." });
-        }
-        if (!(await tryOpenExternalUrl(url, "mcp-app"))) {
-          throw new McpAppHostRefusal({ message: "The link could not be opened." });
-        }
-      },
-      sendMessage: async (text) => {
-        if (
-          !(await confirm(
-            m(msg("Send this message from {server}?", { server: app.server })),
+      const hostContext = (): McpAppHostContext => {
+        const current = latest.current;
+        const isFullscreen = current.props.displayMode === "fullscreen";
+        return {
+          theme: current.theme.appearance,
+          styles: { variables: mcpAppStyleVariables(current.theme.variables) },
+          displayMode: isFullscreen ? "fullscreen" : "inline",
+          availableDisplayModes: ["inline", "fullscreen"],
+          containerDimensions: isFullscreen
+            ? {
+                width: current.props.width,
+                height: current.props.height ?? MCP_APP_INLINE_MAX_HEIGHT,
+              }
+            : { width: current.props.width, maxHeight: MCP_APP_INLINE_MAX_HEIGHT },
+          platform: "mobile",
+          locale: Intl.DateTimeFormat().resolvedOptions().locale,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          userAgent: `t3-code/${Constants.expoConfig?.version ?? "0.0.0"}`,
+          deviceCapabilities: { touch: true, hover: false },
+          safeAreaInsets: isFullscreen
+            ? { top: 0, right: current.insets.right, bottom: 0, left: current.insets.left }
+            : { top: 0, right: 0, bottom: 0, left: 0 },
+          ...(current.toolDefinition === undefined
+            ? {}
+            : { toolInfo: { tool: current.toolDefinition } }),
+        };
+      };
+      const documentHost: McpAppHost = makeMcpAppHost({
+        app,
+        hostVersion: Constants.expoConfig?.version ?? "0.0.0",
+        post: (message) =>
+          view.injectJavaScript(
+            `window.__t3McpAppReceive&&window.__t3McpAppReceive(${JSON.stringify(message)});true;`,
+          ),
+        hostContext,
+        callTool: async ({ name, arguments: args }) => {
+          const { environmentId, input } = scope();
+          const info = await latest.current.toolInfo({ environmentId, input: { ...input, name } });
+          if (info._tag !== "Success") throw commandFailure(info);
+          if (!info.value.callable)
+            throw new McpAppHostRefusal({ message: "This app cannot call that tool." });
+          if (
+            !info.value.readOnly &&
+            !(await confirm(
+              m(
+                msg("Allow {server} to run {tool}?", {
+                  server: app.server,
+                  tool: info.value.title ?? name,
+                }),
+              ),
+              JSON.stringify(args, null, 2),
+              m(msg("Allow", { $context: "verb, confirm button" })),
+            ))
+          ) {
+            throw new McpAppHostRefusal({ message: "Declined by the user." });
+          }
+          const result = await latest.current.callTool({
+            environmentId,
+            input: { ...input, name, arguments: args },
+          });
+          if (result._tag !== "Success") throw commandFailure(result);
+          return result.value;
+        },
+        readResource: async ({ uri: resourceUri }) => {
+          const { environmentId, input } = scope();
+          const result = await latest.current.readResource({
+            environmentId,
+            input: { ...input, uri: resourceUri },
+          });
+          if (result._tag !== "Success") throw commandFailure(result);
+          return result.value;
+        },
+        openLink: async (url) => {
+          // WebViews cannot prove user activation; confirm links to prevent timer-driven navigation out of T3.
+          if (
+            !(await confirm(
+              m(msg("Open a link from {server}?", { server: app.server })),
+              url,
+              m(msg("Open", { $context: "verb, opens a link" })),
+            ))
+          ) {
+            throw new McpAppHostRefusal({ message: "Declined by the user." });
+          }
+          if (!(await tryOpenExternalUrl(url, "mcp-app"))) {
+            throw new McpAppHostRefusal({ message: "The link could not be opened." });
+          }
+        },
+        sendMessage: async (text) => {
+          if (
+            !(await confirm(
+              m(msg("Send this message from {server}?", { server: app.server })),
+              text,
+              m(msg("Send", { $context: "verb, sends the message" })),
+            ))
+          ) {
+            throw new McpAppHostRefusal({ message: "Declined by the user." });
+          }
+          await enqueueThreadOutboxMessage({
+            environmentId: latest.current.props.environmentId,
+            threadId: latest.current.props.conversationThreadId,
+            messageId: MessageId.make(uuidv4()),
+            commandId: CommandId.make(uuidv4()),
             text,
-            m(msg("Send", { $context: "verb, sends the message" })),
-          ))
-        ) {
-          throw new McpAppHostRefusal({ message: "Declined by the user." });
-        }
-        await enqueueThreadOutboxMessage({
-          environmentId: latest.current.props.environmentId,
-          threadId: latest.current.props.conversationThreadId,
-          messageId: MessageId.make(uuidv4()),
-          commandId: CommandId.make(uuidv4()),
-          text,
-          attachments: [],
-          dispatchMode: "queue",
-          createdAt: new Date().toISOString(),
-        });
-      },
-      updateModelContext: async (context) => {
-        const { environmentId, input } = scope();
-        const result = await latest.current.updateModelContext({
-          environmentId,
-          input: {
-            ...input,
-            ...context,
-            conversationThreadId: latest.current.props.conversationThreadId,
-          },
-        });
-        if (result._tag !== "Success") throw commandFailure(result);
-      },
-      requestDisplayMode: async (mode) => {
-        const current = latest.current.props;
-        // receive dispatches synchronously; read activation before awaiting teardown.
-        if (
-          mode === "fullscreen" &&
-          (!userActive.current ||
-            latest.current.awaitingUser ||
-            !latest.current.navigation.isFocused())
-        ) {
-          return current.displayMode ?? "inline";
-        }
-        if (mode === "fullscreen" && current.displayMode !== "fullscreen") {
-          await documentHost.teardown();
-          // A crash restart or reload during the wait already replaced this document.
-          if (currentHost.current !== documentHost) return "inline";
-          // Approval arrival or navigation during the wait requires reloading inline.
-          const navigation = latest.current.navigation;
-          if (latest.current.awaitingUser || !navigation.isFocused()) {
-            reloadInline();
+            attachments: [],
+            dispatchMode: "queue",
+            createdAt: new Date().toISOString(),
+          });
+        },
+        updateModelContext: async (context) => {
+          const { environmentId, input } = scope();
+          const result = await latest.current.updateModelContext({
+            environmentId,
+            input: {
+              ...input,
+              ...context,
+              conversationThreadId: latest.current.props.conversationThreadId,
+            },
+          });
+          if (result._tag !== "Success") throw commandFailure(result);
+        },
+        requestDisplayMode: async (mode) => {
+          const current = latest.current.props;
+          // receive dispatches synchronously; read activation before awaiting teardown.
+          if (
+            mode === "fullscreen" &&
+            (!userActive.current ||
+              latest.current.awaitingUser ||
+              !latest.current.navigation.isFocused())
+          ) {
+            return current.displayMode ?? "inline";
+          }
+          if (mode === "fullscreen" && current.displayMode !== "fullscreen") {
+            return showFullscreen(documentHost);
+          }
+          if (mode === "inline" && current.displayMode === "fullscreen") {
+            await documentHost.teardown();
+            if (currentHost.current === documentHost) current.onExitFullscreen?.();
             return "inline";
           }
-          setPresentedFullscreen(true);
-          navigation.navigate("ThreadMcpApp", {
-            environmentId: String(current.environmentId),
-            threadId: String(current.threadId),
-            conversationThreadId: String(current.conversationThreadId),
-            itemId: String(current.itemId),
-            revision: current.revision,
-          });
-          return "fullscreen";
-        }
-        if (mode === "inline" && current.displayMode === "fullscreen") {
-          await documentHost.teardown();
-          if (currentHost.current === documentHost) current.onExitFullscreen?.();
-          return "inline";
-        }
-        return current.displayMode ?? "inline";
-      },
-      downloadFile: async (files) => {
-        const names = files.map((file) => file.name).join(", ");
-        if (
-          !(await confirm(
-            m(msg("Save a file from {server}?", { server: app.server })),
-            names,
-            m(msg("Save", { $context: "verb, confirm button" })),
-          ))
-        ) {
-          throw new McpAppHostRefusal({ message: "Declined by the user." });
-        }
-        for (const file of files) {
-          let bytes: Uint8Array | undefined;
-          let mimeType = file.mimeType ?? "application/octet-stream";
-          if (file._tag === "embedded") {
-            bytes = file.bytes;
-          } else {
-            const { environmentId, input } = scope();
-            const read = await latest.current.readResource({
-              environmentId,
-              input: { ...input, uri: file.uri },
+          return current.displayMode ?? "inline";
+        },
+        downloadFile: async (files) => {
+          const names = files.map((file) => file.name).join(", ");
+          if (
+            !(await confirm(
+              m(msg("Save a file from {server}?", { server: app.server })),
+              names,
+              m(msg("Save", { $context: "verb, confirm button" })),
+            ))
+          ) {
+            throw new McpAppHostRefusal({ message: "Declined by the user." });
+          }
+          for (const file of files) {
+            let bytes: Uint8Array | undefined;
+            let mimeType = file.mimeType ?? "application/octet-stream";
+            if (file._tag === "embedded") {
+              bytes = file.bytes;
+            } else {
+              const { environmentId, input } = scope();
+              const read = await latest.current.readResource({
+                environmentId,
+                input: { ...input, uri: file.uri },
+              });
+              if (read._tag !== "Success") throw commandFailure(read);
+              const content = read.value.contents[0];
+              bytes = mcpResourceBytes(content);
+              const declared = (content as { readonly mimeType?: unknown } | undefined)?.mimeType;
+              if (typeof declared === "string") mimeType = declared;
+            }
+            if (bytes === undefined)
+              throw new McpAppHostRefusal({ message: `${file.name} has no contents.` });
+            if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {
+              throw new McpAppHostRefusal({ message: `${file.name} is too large to save.` });
+            }
+            const shared = await shareGeneratedAttachment({
+              bytes,
+              attachment: { name: file.name, mimeType },
+              signal: new AbortController().signal,
             });
-            if (read._tag !== "Success") throw commandFailure(read);
-            const content = read.value.contents[0];
-            bytes = mcpResourceBytes(content);
-            const declared = (content as { readonly mimeType?: unknown } | undefined)?.mimeType;
-            if (typeof declared === "string") mimeType = declared;
+            if (!shared)
+              throw new McpAppHostRefusal({ message: "Sharing is not available on this device." });
           }
-          if (bytes === undefined)
-            throw new McpAppHostRefusal({ message: `${file.name} has no contents.` });
-          if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {
-            throw new McpAppHostRefusal({ message: `${file.name} is too large to save.` });
-          }
-          const shared = await shareGeneratedAttachment({
-            bytes,
-            attachment: { name: file.name, mimeType },
-            signal: new AbortController().signal,
+        },
+        onRequestTeardown: () => {
+          const current = latest.current.props;
+          void documentHost.teardown().then(() => {
+            if (currentHost.current !== documentHost) return;
+            if (current.displayMode === "fullscreen") current.onExitFullscreen?.();
+            else setClosed(true);
           });
-          if (!shared)
-            throw new McpAppHostRefusal({ message: "Sharing is not available on this device." });
-        }
-      },
-      onRequestTeardown: () => {
-        const current = latest.current.props;
-        void documentHost.teardown().then(() => {
-          if (currentHost.current !== documentHost) return;
-          if (current.displayMode === "fullscreen") current.onExitFullscreen?.();
-          else setClosed(true);
-        });
-      },
-      onSizeChanged: (size) => {
-        if (latest.current.props.displayMode === "fullscreen") return;
-        const nextHeight = mcpAppInlineHeight(size.height);
-        if (nextHeight !== undefined) setHeight(nextHeight);
-      },
-    });
-    setHost(documentHost);
-    currentHost.current = documentHost;
-    return () => {
-      if (currentHost.current === documentHost) currentHost.current = null;
-      // An unmount cannot wait: the request goes out before the view does.
-      void documentHost.teardown();
-      setHost((current) => (current === documentHost ? null : current));
-    };
-  };
+        },
+        onSizeChanged: (size) => {
+          if (latest.current.props.displayMode === "fullscreen") return;
+          const nextHeight = mcpAppInlineHeight(size.height);
+          if (nextHeight !== undefined) setHeight(nextHeight);
+        },
+      });
+      setHost(documentHost);
+      currentHost.current = documentHost;
+      return () => {
+        if (currentHost.current === documentHost) currentHost.current = null;
+        // An unmount cannot wait: the request goes out before the view does.
+        void documentHost.teardown();
+        setHost((current) => (current === documentHost ? null : current));
+      };
+    },
+    [app, showFullscreen],
+  );
 
   const source =
     uri === null
@@ -556,7 +571,7 @@ export function ThreadMcpApp(props: {
             label={gt("Show app")}
             tone="secondary"
             onPress={() => {
-              reopenDocument();
+              reopenDocument(asset);
               setClosed(false);
             }}
           />
@@ -566,65 +581,93 @@ export function ThreadMcpApp(props: {
   }
 
   return (
-    <View style={fullscreen ? { flex: 1 } : { height, marginBottom: ROW_BOTTOM_MARGIN }}>
-      {navigatedAway ? (
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              The <Var>{app.server}</Var> app left its page and was stopped
-            </T>
+    <View
+      className={fullscreen ? undefined : "overflow-hidden rounded-xl border border-border"}
+      style={fullscreen ? { flex: 1 } : { marginBottom: ROW_BOTTOM_MARGIN }}
+    >
+      {fullscreen ? null : (
+        <View className="min-h-11 flex-row items-center justify-between border-b border-border-subtle bg-card pl-3">
+          <Text className="min-w-0 flex-1 font-t3-medium text-sm text-foreground" numberOfLines={1}>
+            {app.server}
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Open full screen")}
+            disabled={host === null || awaitingUser || !loaded || navigatedAway || crashed}
+            className="min-h-11 min-w-11 items-center justify-center active:bg-subtle disabled:opacity-40"
+            onPress={() => {
+              if (host !== null) void showFullscreen(host);
+            }}
+          >
+            <SymbolView
+              name="arrow.up.left.and.arrow.down.right"
+              size={16}
+              type="monochrome"
+              tintColorClassName="accent-icon"
+            />
+          </Pressable>
         </View>
-      ) : uri !== null && !crashed ? (
-        <WebView<object>
-          key={`${documentKey}:${generation}:${uri}`}
-          ref={attachWebView}
-          onContentProcessDidTerminate={restart}
-          onRenderProcessGone={restart}
-          source={source!}
-          accessibilityLabel={gt("{server} app", { server: app.server })}
-          style={{ flex: 1, backgroundColor: "transparent" }}
-          nestedScrollEnabled
-          decelerationRate={webViewDecelerationRate}
-          originWhitelist={["*"]}
-          // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
-          onShouldStartLoadWithRequest={(request) =>
-            Platform.OS === "android" ||
-            request.isTopFrame === false ||
-            request.url === "about:blank"
-          }
-          setSupportMultipleWindows={false}
-          onLoadEnd={() => setLoaded(true)}
-          onError={() => setCrashed(true)}
-          onHttpError={() => setCrashed(true)}
-          onMessage={(event: WebViewMessageEvent) => {
-            let envelope: unknown;
-            try {
-              envelope = JSON.parse(event.nativeEvent.data);
-            } catch {
-              return;
+      )}
+      <View style={fullscreen ? { flex: 1 } : { height }}>
+        {navigatedAway ? (
+          <View className="flex-1 items-center justify-center">
+            <Text className="text-sm text-foreground-muted">
+              <T>
+                The <Var>{app.server}</Var> app left its page and was stopped
+              </T>
+            </Text>
+          </View>
+        ) : uri !== null && !crashed ? (
+          <WebView<object>
+            key={`${documentKey}:${generation}:${uri}`}
+            ref={attachWebView}
+            onContentProcessDidTerminate={restart}
+            onRenderProcessGone={restart}
+            source={source!}
+            accessibilityLabel={gt("{server} app", { server: app.server })}
+            style={{ flex: 1, backgroundColor: "transparent" }}
+            nestedScrollEnabled
+            decelerationRate={webViewDecelerationRate}
+            originWhitelist={["*"]}
+            // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
+            onShouldStartLoadWithRequest={(request) =>
+              Platform.OS === "android" ||
+              request.isTopFrame === false ||
+              request.url === "about:blank"
             }
-            if (!Predicate.isObject(envelope) || envelope.secret !== secret) return;
-            const message = envelope.message;
-            if (Predicate.isObject(message) && message.t3 === "navigated") {
-              host?.dispose();
-              setNavigatedAway(true);
-              return;
-            }
-            userActive.current = envelope.active === true;
-            host?.receive(message);
-            userActive.current = false;
-          }}
-        />
-      ) : asset._tag === "Failure" || crashed ? (
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              Unable to load the <Var>{app.server}</Var> app
-            </T>
-          </Text>
-        </View>
-      ) : null}
+            setSupportMultipleWindows={false}
+            onLoadEnd={() => setLoaded(true)}
+            onError={() => setCrashed(true)}
+            onHttpError={() => setCrashed(true)}
+            onMessage={(event: WebViewMessageEvent) => {
+              let envelope: unknown;
+              try {
+                envelope = JSON.parse(event.nativeEvent.data);
+              } catch {
+                return;
+              }
+              if (!Predicate.isObject(envelope) || envelope.secret !== secret) return;
+              const message = envelope.message;
+              if (Predicate.isObject(message) && message.t3 === "navigated") {
+                host?.dispose();
+                setNavigatedAway(true);
+                return;
+              }
+              userActive.current = envelope.active === true;
+              host?.receive(message);
+              userActive.current = false;
+            }}
+          />
+        ) : asset._tag === "Failure" || crashed ? (
+          <View className="flex-1 items-center justify-center">
+            <Text className="text-sm text-foreground-muted">
+              <T>
+                Unable to load the <Var>{app.server}</Var> app
+              </T>
+            </Text>
+          </View>
+        ) : null}
+      </View>
       {uri !== null && !loaded && !crashed && !navigatedAway ? (
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
           <AppActivityIndicator />

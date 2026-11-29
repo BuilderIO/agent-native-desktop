@@ -1741,7 +1741,13 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
-      {row.kind === "proactive-card" ? <TimelineProactiveCard card={row.card} /> : null}
+      {row.kind === "proactive-card" ? (
+        <TimelineProactiveCard
+          card={row.card}
+          welcomeCard={row.welcomeCard}
+          hasInlineApp={row.hasInlineApp}
+        />
+      ) : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}

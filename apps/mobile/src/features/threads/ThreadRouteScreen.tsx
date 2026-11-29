@@ -6,6 +6,10 @@ import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  ALWAYS_ON_DEFAULT_THREAD_ID,
+  alwaysOnBotDisplayName,
+} from "@t3tools/shared/alwaysOnPolicy";
 import { AppBar } from "../../components/ui/AppBar";
 import {
   StackActions,
@@ -43,6 +47,7 @@ import {
 } from "@t3tools/shared/projectScripts";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useConnectionsReady } from "../../state/workspace";
+import { useAlwaysOn } from "../../state/alwaysOn";
 import { useEnvironmentShellReadiness } from "../../state/shell";
 import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
 import { clearPendingThreadCreationOutcome } from "../../state/pending-thread-creation";
@@ -376,6 +381,12 @@ function ThreadRouteContent(
     selectedThreadProject,
     selectedEnvironmentConnection,
   } = useThreadSelection();
+  const alwaysOn = useAlwaysOn();
+  const isDefaultAlwaysOn = selectedThread?.id === ALWAYS_ON_DEFAULT_THREAD_ID;
+  const alwaysOnBot =
+    selectedThread?.environmentId === alwaysOn.environmentId
+      ? alwaysOn.state?.bots.find((bot) => bot.threadId === selectedThread?.id)
+      : undefined;
   useRememberThreadProject(selectedThreadProject);
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
@@ -547,7 +558,7 @@ function ThreadRouteContent(
   // The title it had at delegation, until this client sees the parent itself.
   const delegatedFromThread = useThreadShell(delegatedFromRef);
   const headerSubtitle = [
-    selectedThreadProject?.title ?? null,
+    alwaysOnBot === undefined ? (selectedThreadProject?.title ?? null) : null,
     selectedEnvironmentConnection?.environmentLabel ?? null,
     // A linked environment's delegated task names its parent; other linked work its origin.
     delegatedFrom !== null
@@ -1041,8 +1052,16 @@ function ThreadRouteContent(
           header={
             props.inspectorPresentation ? null : (
               <ThreadHeader
-                title={selectedThread.title}
-                subtitle={threadStatusLabel ?? headerSubtitle}
+                title={
+                  alwaysOnBot === undefined
+                    ? alwaysOnBotDisplayName({
+                        isDefault: isDefaultAlwaysOn,
+                        name: selectedThread.title,
+                      })
+                    : alwaysOnBotDisplayName(alwaysOnBot)
+                }
+                isAlwaysOnAgent={isDefaultAlwaysOn}
+                subtitle={threadStatusLabel ?? (isDefaultAlwaysOn ? "" : headerSubtitle)}
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}
                 inspectorMode={inspectorMode}

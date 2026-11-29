@@ -1,4 +1,7 @@
 import { useGT, useMessages } from "gt-react-native";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
+import { AlwaysOnDrawerEntry } from "../always-on/AlwaysOnDrawerEntry";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -129,7 +132,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const projects = useProjects();
-  const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const threadShells = useAtomValue(steadyNavigationThreadShellsAtom);
+  const threads = useMemo(
+    () => threadShells.filter((thread) => thread.id !== ALWAYS_ON_DEFAULT_THREAD_ID),
+    [threadShells],
+  );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
@@ -590,10 +597,26 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     </View>
   );
 
+  const pinnedAgent = (
+    <AlwaysOnDrawerEntry
+      onOpenThread={(thread) =>
+        selectDetail({
+          name: "Thread",
+          params: {
+            environmentId: String(thread.environmentId),
+            threadId: String(thread.threadId),
+          },
+        })
+      }
+      onConnect={props.onOpenEnvironmentSettings}
+      selectedThread={selectedThreadKey === null ? null : parseScopedThreadKey(selectedThreadKey)}
+    />
+  );
   if (Platform.OS === "ios") {
     return (
       <>
         {header}
+        {pinnedAgent}
         <View className="flex-1">
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -649,6 +672,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
+        {pinnedAgent}
         {listItems.length === 0 ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (

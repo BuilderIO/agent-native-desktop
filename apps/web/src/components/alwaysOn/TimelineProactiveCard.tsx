@@ -1,18 +1,30 @@
-import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
-import type { ProactiveCard } from "@t3tools/contracts";
-import { useWorkspaceAppEntries } from "@agent-native/shell";
+import {
+  alwaysOnConnectionDestination,
+  isSafeAlwaysOnAppPath,
+} from "@t3tools/shared/alwaysOnPolicy";
+import { resolveWorkspaceAppPath, type ProactiveCard } from "@t3tools/contracts";
+import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useGT } from "gt-react";
 import { use } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { toastManager } from "../ui/toast";
+import { mcpAppFullscreenSupported } from "../chat/McpAppFrame";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
 
 /** A card a bot shared, in the chat that shared it. Actions and the app open from here. */
-export function TimelineProactiveCard({ card }: { readonly card: ProactiveCard }) {
+export function TimelineProactiveCard({
+  card,
+  welcomeCard,
+  hasInlineApp,
+}: {
+  readonly card: ProactiveCard;
+  readonly welcomeCard?: boolean | undefined;
+  readonly hasInlineApp?: boolean | undefined;
+}) {
   const gt = useGT();
   const timeline = use(TimelineRowCtx);
   const entries = useWorkspaceAppEntries();
@@ -21,6 +33,7 @@ export function TimelineProactiveCard({ card }: { readonly card: ProactiveCard }
   const entry = card.app === undefined ? null : resolveOriginAppLabel(entries, card.app.appId);
   const canOpen =
     appCardsEnabled &&
+    !(hasInlineApp && mcpAppFullscreenSupported) &&
     entry !== null &&
     launcher !== null &&
     card.app !== undefined &&
@@ -30,6 +43,31 @@ export function TimelineProactiveCard({ card }: { readonly card: ProactiveCard }
     <div className="px-1 py-0.5">
       <ProactiveCardView
         card={card}
+        connectionAction={
+          welcomeCard
+            ? (label) => {
+                const destination = alwaysOnConnectionDestination(label);
+                if (destination === null) return undefined;
+                const app = resolveOriginAppLabel(entries, destination.appId);
+                if (app === null || (!window.desktopBridge && launcher === null)) return undefined;
+                return () => {
+                  if (window.desktopBridge) {
+                    const reportFailure = () => {
+                      toastManager.add({ type: "error", title: gt("Could not open the link") });
+                    };
+                    void showWorkspaceAppBesideChat(
+                      app,
+                      resolveWorkspaceAppPath(app.url, destination.path),
+                    ).then((opened) => {
+                      if (!opened) reportFailure();
+                    }, reportFailure);
+                  } else {
+                    launcher?.openApp(app, destination.path);
+                  }
+                };
+              }
+            : undefined
+        }
         appName={canOpen ? entry.displayName : null}
         onOpenApp={canOpen ? () => launcher.openApp(entry, card.app?.path) : undefined}
         onAction={

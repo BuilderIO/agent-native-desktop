@@ -26,9 +26,16 @@ function setHostedThread(next: AgentThreadState | null) {
 
 type Children = { readonly children?: ReactNode };
 
-vi.mock("@react-navigation/native", () => ({ useFocusEffect: () => {} }));
+vi.mock("@react-navigation/native", () => ({
+  useFocusEffect: () => {},
+  useNavigation: () => ({}),
+}));
 vi.mock("./openServerChats", () => ({ openServerChats: () => {} }));
-vi.mock("../always-on/AlwaysOnHomeSection", () => ({ AlwaysOnHomeSection: () => null }));
+vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
+  useSelectWorkspaceDetail: () => () => {},
+}));
+vi.mock("../settings/settings-navigation", () => ({ openSettings: () => {} }));
+vi.mock("../always-on/AlwaysOnDrawerEntry", () => ({ AlwaysOnDrawerEntry: () => null }));
 
 vi.mock("expo-haptics", () => ({
   selectionAsync: vi.fn(async () => {}),
