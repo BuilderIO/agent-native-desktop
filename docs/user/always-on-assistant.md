@@ -42,6 +42,6 @@ Always-on agents run where T3 Code runs, so they need that machine on and awake.
 t3 service install
 ```
 
-Wake times only fire while the computer is awake. **Keep awake while agents work** in **Settings → Background activity** holds the machine awake during a run, then lets it sleep again, so it does not cover an agent that is waiting for its next wake time. To have agents wake overnight, change the machine's own energy settings so it does not sleep on power, for example **System Settings → Battery → Options → Prevent automatic sleeping on power adapter when the display is off** on a Mac laptop. Closing a laptop lid still sleeps it.
+Wake times only fire while the computer is awake. **Stay awake on power** in **Settings → Labs** keeps the machine awake while it is plugged in and an agent has wake times, so overnight wakes fire; on battery it lets the machine sleep. **Keep awake while agents work** in **Settings → Background activity** separately holds the machine awake during a run, then lets it sleep again. Closing a laptop lid still sleeps it.
 
 Phone alerts arrive without the app open; the app does not need a connection to the machine. Without T3 Connect, cards still appear in the feed whenever you open the app.

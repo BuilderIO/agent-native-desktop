@@ -136,7 +136,7 @@ export function AlwaysOnLabsSection() {
         const policy = environment.serverConfig?.managedPolicy;
         const managed = isManagedSettingPath(policy, "alwaysOnAgentEnabled");
         const disabled = managed || !writable.has(environment.environmentId);
-        const { quietHours, frequency, breakThrough } = settings.alwaysOn;
+        const { quietHours, frequency, stayAwake, breakThrough } = settings.alwaysOn;
         const write = (patch: Parameters<typeof updateSettings>[0]["input"]["patch"]) =>
           void updateSettings({ environmentId: environment.environmentId, input: { patch } });
         const frequencies: ReadonlyArray<readonly [AlwaysOnFrequency, string]> = [
@@ -183,6 +183,13 @@ export function AlwaysOnLabsSection() {
                     value={settings.alwaysOnAppCardsEnabled}
                     disabled={disabled}
                     onValueChange={(value) => write({ alwaysOnAppCardsEnabled: value })}
+                  />
+                  <SettingsSwitchRow
+                    icon="sun.max"
+                    label={gt("Stay awake on power")}
+                    value={stayAwake}
+                    disabled={disabled}
+                    onValueChange={(value) => write({ alwaysOn: { stayAwake: value } })}
                   />
                   <SettingsSwitchRow
                     icon="moon"

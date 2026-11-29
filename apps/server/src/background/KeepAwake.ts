@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { ServerSettings } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -33,6 +34,8 @@ export function inhibitorCommand(
   serverPid: number,
   isWsl: boolean,
   env: NodeJS.ProcessEnv,
+  // macOS only: `-s` holds the machine awake while it is on power, so a laptop on battery still sleeps.
+  powerOnly = false,
 ):
   | {
       readonly command: string;
@@ -58,7 +61,11 @@ export function inhibitorCommand(
     case "darwin":
       return {
         command: "sh",
-        args: ["-c", 'echo && exec caffeinate -i -w "$0"', String(serverPid)],
+        args: [
+          "-c",
+          `echo && exec caffeinate ${powerOnly ? "-s" : "-i"} -w "$0"`,
+          String(serverPid),
+        ],
         stdin: "ignore",
       };
     case "linux":
@@ -204,12 +211,14 @@ export const layer = Layer.effectDiscard(
       }),
     );
 
-    const holdOnce = Effect.gen(function* () {
+    const holdOnce = Effect.fn("KeepAwake.holdOnce")(function* (
+      inhibitor: NonNullable<typeof command>,
+    ) {
       const child = yield* spawner.spawn(
-        ChildProcess.make(command.command, command.args, {
+        ChildProcess.make(inhibitor.command, inhibitor.args, {
           detached: false,
           shell: false,
-          stdin: command.stdin,
+          stdin: inhibitor.stdin,
           stdout: "pipe",
           stderr: "pipe",
         }),
@@ -239,17 +248,49 @@ export const layer = Layer.effectDiscard(
         exitCode: Number(exitCode),
         stderr: (yield* Fiber.join(stderr)).trim(),
       });
-    }).pipe(Effect.scoped);
-    const hold = holdOnce.pipe(
-      retryWithBackoff("keep-awake sleep inhibitor stopped"),
-      Effect.ignore,
-    );
+    }, Effect.scoped);
+    const makeHold = (inhibitor: NonNullable<typeof command>) =>
+      holdOnce(inhibitor).pipe(
+        retryWithBackoff("keep-awake sleep inhibitor stopped"),
+        Effect.ignore,
+      );
 
     yield* forkParked(
       holdWhileWanted(
         Stream.zipLatestWith(enabled, active, (on, busy) => on && busy),
-        hold,
+        makeHold(command),
       ).pipe(Effect.catchCause((cause) => Effect.logWarning("keep-awake stopped", { cause }))),
+    );
+
+    // Wake times only fire while the machine is awake, so a live always-on agent holds it awake on
+    // power for as long as the server runs.
+    const alwaysOnAwake = (value: ServerSettings) =>
+      value.alwaysOnAgentEnabled &&
+      value.alwaysOnProactiveEnabled &&
+      value.alwaysOn.stayAwake &&
+      value.alwaysOn.frequency !== "none";
+    const powerCommand = inhibitorCommand(
+      platform,
+      process.pid,
+      isWsl,
+      yield* HostProcess.Environment,
+      true,
+    );
+    if (powerCommand === undefined) return;
+    const alwaysOnWanted = Stream.unwrap(
+      Effect.gen(function* () {
+        const changes = yield* settings.subscribeChanges;
+        const current = yield* settings.getSettings.pipe(
+          Effect.map(alwaysOnAwake),
+          Effect.orElseSucceed(() => false),
+        );
+        return Stream.concat(Stream.succeed(current), Stream.map(changes, alwaysOnAwake));
+      }),
+    );
+    yield* forkParked(
+      holdWhileWanted(alwaysOnWanted, makeHold(powerCommand)).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("always-on keep-awake stopped", { cause })),
+      ),
     );
   }),
 );

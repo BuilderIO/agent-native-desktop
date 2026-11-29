@@ -565,6 +565,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("agent more fewer none pause how often cards check-ins")],
   },
   {
+    id: "always-on-stay-awake",
+    title: msg("Stay awake on power"),
+    to: "/settings/labs",
+    targetId: "always-on-agent",
+    searchTerms: [msg("agent overnight sleep caffeinate wake times keep awake")],
+  },
+  {
     id: "always-on-hermes",
     title: msg("Hermes"),
     to: "/settings/labs",

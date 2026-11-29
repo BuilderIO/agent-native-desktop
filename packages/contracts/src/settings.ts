@@ -1545,6 +1545,7 @@ export const ServerSettings = Schema.Struct({
           end: ALWAYS_ON_DEFAULT_QUIET_END,
         },
         frequency: ALWAYS_ON_DEFAULT_FREQUENCY,
+        stayAwake: true,
         breakThrough: false,
       }),
     ),

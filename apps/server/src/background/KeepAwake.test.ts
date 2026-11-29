@@ -42,4 +42,12 @@ describe("KeepAwake.inhibitorCommand", () => {
         ?.command,
     ).toBe(String.raw`D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`);
   });
+
+  it("holds a Mac awake only while on power for the always-on agent", () => {
+    const script = (powerOnly?: boolean) =>
+      KeepAwake.inhibitorCommand("darwin", 42, false, {}, powerOnly)?.args.join(" ");
+    expect(script()).toContain("caffeinate -i -w");
+    expect(script(true)).toContain("caffeinate -s -w");
+    expect(script(true)).toContain("42");
+  });
 });

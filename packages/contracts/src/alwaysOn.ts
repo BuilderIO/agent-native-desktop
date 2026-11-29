@@ -254,6 +254,8 @@ export const AlwaysOnSettings = Schema.Struct({
   frequency: AlwaysOnFrequency.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(ALWAYS_ON_DEFAULT_FREQUENCY)),
   ),
+  /** Hold the machine awake while on power so wake times fire overnight. */
+  stayAwake: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   /** Let a time-sensitive card alert through quiet hours. Frequency limits still apply. */
   breakThrough: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
@@ -268,6 +270,7 @@ export const AlwaysOnSettingsPatch = Schema.Struct({
     }),
   ),
   frequency: Schema.optionalKey(AlwaysOnFrequency),
+  stayAwake: Schema.optionalKey(Schema.Boolean),
   breakThrough: Schema.optionalKey(Schema.Boolean),
 });
 export type AlwaysOnSettingsPatch = typeof AlwaysOnSettingsPatch.Type;

@@ -25,7 +25,7 @@ export function AlwaysOnLabsRows() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const { quietHours, frequency, breakThrough } = settings.alwaysOn;
+  const { quietHours, frequency, stayAwake, breakThrough } = settings.alwaysOn;
   return (
     <SettingsRow
       serverScoped
@@ -158,6 +158,22 @@ export function AlwaysOnLabsRows() {
                 <Toggle value="fewer">{gt("Fewer")}</Toggle>
                 <Toggle value="none">{gt("None")}</Toggle>
               </ToggleGroup>
+            }
+          />
+          <SettingsRow
+            {...searchableSetting("always-on-stay-awake")}
+            className="px-0 py-2 sm:px-0"
+            description={gt(
+              "Keep this machine awake while it is on power so wake times fire overnight. A closed laptop lid still sleeps.",
+            )}
+            control={
+              <Switch
+                checked={stayAwake}
+                onCheckedChange={(checked) =>
+                  updateSettings({ alwaysOn: { stayAwake: Boolean(checked) } })
+                }
+                aria-label={gt("Stay awake on power")}
+              />
             }
           />
           <HermesRow />
