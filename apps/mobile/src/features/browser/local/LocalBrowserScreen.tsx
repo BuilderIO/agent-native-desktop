@@ -82,6 +82,21 @@ function buildPageScreenScript(limit: number): string {
   })()`;
 }
 
+// Kept outside the component: React Compiler cannot compile conditionals inside try/catch.
+async function readPageScreen(
+  evaluate: (expression: string) => Promise<unknown>,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const screenData = await evaluate(buildPageScreenScript(12_000));
+    return screenData && typeof screenData === "object"
+      ? (screenData as Record<string, unknown>)
+      : null;
+  } catch {
+    // Pages that cannot execute script fall back to a metadata-only snapshot.
+    return null;
+  }
+}
+
 function buildFindScript(query: string, targetIndex: number): string {
   // oxlint-disable-next-line t3code/no-untranslated-copy -- script injected into the page, not UI copy
   return `(function () {
@@ -323,14 +338,8 @@ function LocalBrowserWorkspace(props: {
               signIn: false,
             };
           }
-          try {
-            const screenData = await evaluator.evaluate(buildPageScreenScript(12_000));
-            if (screenData && typeof screenData === "object") {
-              return { ...(screenData as Record<string, unknown>), tabs: openTabs };
-            }
-          } catch {
-            // Fall through to metadata-only snapshot when the page cannot execute script.
-          }
+          const screenData = await readPageScreen((expression) => evaluator.evaluate(expression));
+          if (screenData) return { ...screenData, tabs: openTabs };
           return {
             app: "browser",
             url: state.url,
