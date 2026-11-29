@@ -65,11 +65,7 @@ function BrowserApprovalPrompt({
   const respond = async (decision: "allow" | "deny") => {
     if (!canOperate || responding) return;
     setResponding(true);
-    try {
-      await onRespond(decision);
-    } finally {
-      setResponding(false);
-    }
+    await onRespond(decision).finally(() => setResponding(false));
   };
   return (
     <ApprovalCard.Root>
