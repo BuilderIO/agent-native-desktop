@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { AppIconBadge } from "./AppIcon";
 
@@ -38,6 +38,13 @@ export function AppCatalog({
   leadingRow,
 }: AppCatalogProps) {
   const listId = useId();
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!selectedKey || collapsed) return;
+    scrollContainerRef.current
+      ?.querySelector<HTMLElement>('[data-selected="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [collapsed, selectedKey]);
   if (entries.length === 0 && !headerAction) return null;
   const pinned = entries.filter((entry) => isPinned?.(entry));
   const workspaces = new Map<string, { name: string; entries: ShellAppEntry[] }>();
@@ -85,6 +92,7 @@ export function AppCatalog({
         {headerAction}
       </div>
       <div
+        ref={scrollContainerRef}
         id={listId}
         className={[
           "max-h-[35vh] min-h-0 flex-col gap-px overflow-y-auto overscroll-contain",

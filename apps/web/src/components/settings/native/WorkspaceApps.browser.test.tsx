@@ -326,6 +326,72 @@ it("shows the app row action only on hover, inside the highlighted row", async (
   expect(row.className).toContain("bg-sidebar-row-active");
 });
 
+it("clears Browser selection and highlights the selected workspace app", async () => {
+  const browserRow = (selected: boolean) => (
+    <ul role="list">
+      <li data-slot="app-row" data-selected={selected ? "true" : undefined}>
+        <button type="button" aria-current={selected ? "page" : undefined}>
+          Browser
+        </button>
+      </li>
+    </ul>
+  );
+  const mail = entries.find((entry) => entry.displayName === "Mail")!;
+  await using screen = await render(
+    <AppCatalog
+      entries={entries}
+      onOpen={() => undefined}
+      selectedKey="__browser__"
+      leadingRow={browserRow(true)}
+    />,
+    { router: false },
+  );
+  expect(screen.getByRole("button", { name: "Browser" }).element().closest("li")).toHaveAttribute(
+    "data-selected",
+    "true",
+  );
+  await screen.rerender(
+    <AppCatalog
+      entries={entries}
+      onOpen={() => undefined}
+      selectedKey={shellAppKey(mail)}
+      leadingRow={browserRow(false)}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Browser" }).element().closest("li"),
+  ).not.toHaveAttribute("data-selected", "true");
+  expect(
+    screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li"),
+  ).toHaveAttribute("data-selected", "true");
+});
+
+it("scrolls the selected app into view when selection changes", async () => {
+  const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: scrollIntoView,
+  });
+  using restore = new DisposableStack();
+  restore.defer(() => {
+    if (previous) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+  await using screen = await render(
+    <AppCatalog entries={entries} onOpen={() => undefined} selectedKey={null} />,
+    { router: false },
+  );
+  const mail = entries.find((entry) => entry.displayName === "Mail")!;
+  await screen.rerender(
+    <AppCatalog entries={entries} onOpen={() => undefined} selectedKey={shellAppKey(mail)} />,
+  );
+  await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" }));
+  expect(
+    screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li"),
+  ).toHaveAttribute("data-selected", "true");
+});
+
 it("keeps the workspace URL focused and lets a failed host connection retry", async () => {
   const origin = "https://catalog-dialog.example";
   let hostAvailable = false;
