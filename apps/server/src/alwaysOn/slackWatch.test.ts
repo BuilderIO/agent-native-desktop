@@ -42,7 +42,7 @@ it.effect("persists a per-channel cursor", () =>
     yield* ensureTable;
     const store = yield* AlwaysOnSlackWatchStore;
     assert.isNull(yield* store.getCursor("C_TRUST_FIXTURE"));
-    const last = SLACK_WATCH_FIXTURE.channels.C_TRUST_FIXTURE.messages.at(-1)?.ts;
+    const last = SLACK_WATCH_FIXTURE.channels.C_TRUST_FIXTURE?.messages.at(-1)?.ts;
     assert.isNotNull(last);
     yield* store.setCursor({
       channelId: "C_TRUST_FIXTURE",

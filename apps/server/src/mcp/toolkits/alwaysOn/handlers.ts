@@ -56,7 +56,7 @@ const handlers = {
       }
     }),
   ),
-  [SLACK_WATCH_READ_TOOL_NAME]: McpToolAccess.actsAsCaller(() =>
+  [SLACK_WATCH_READ_TOOL_NAME]: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       if (scope.thread === undefined) {
@@ -66,7 +66,15 @@ const handlers = {
         });
       }
       const settings = yield* ServerSettings.ServerSettingsService;
-      const current = yield* settings.getSettings;
+      const current = yield* settings.getSettings.pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: error.message,
+            }),
+        ),
+      );
       const channels = current.alwaysOn.slackWatch.channels;
       if (channels.length === 0) {
         return {

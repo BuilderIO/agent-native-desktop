@@ -5,7 +5,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { AlwaysOnSlackWatchStore } from "./AlwaysOnSlackWatchStore.ts";
+import {
+  AlwaysOnSlackWatchStore,
+  layer as slackWatchStoreLayer,
+} from "./AlwaysOnSlackWatchStore.ts";
 import { SLACK_WATCH_FIXTURE, type SlackWatchFixtureMessage } from "./slackWatchFixtures.ts";
 
 const MAX_MESSAGES_PER_CHANNEL = 20;
@@ -56,7 +59,7 @@ export class AlwaysOnSlackWatch extends Context.Service<
       readonly channels: ReadonlyArray<AlwaysOnSlackWatchChannel>;
     }) => Effect.Effect<ReadonlyArray<SlackWatchChannelBatch>, AlwaysOnError>;
   }
->()("t3/alwaysOn/AlwaysOnSlackWatch") {}
+>()("t3/alwaysOn/slackWatch/AlwaysOnSlackWatch") {}
 
 const make = Effect.gen(function* () {
   const store = yield* AlwaysOnSlackWatchStore;
@@ -96,5 +99,5 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(AlwaysOnSlackWatch, make).pipe(
-  Layer.provide(AlwaysOnSlackWatchStore.layer),
+  Layer.provide(slackWatchStoreLayer),
 );
