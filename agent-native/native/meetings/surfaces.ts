@@ -262,7 +262,7 @@ export interface MeetingSurfaces {
 }
 type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
-  dock: [42, 70],
+  dock: [42, 54],
   // 338x350 is the original's own transcript window, measured from its capture: the CGWindow image is
   // exactly 676x700 px at DPR 2 and the panel card inside it is 330x342, i.e. the window is the card
   // plus a 4 pt edge gap. It was 300 wide here, 38 pt narrower than the app it replicates.
@@ -1761,7 +1761,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function writeMeter(w: SurfaceWindow, version: number, offsets: number[], color?: string) {
     if (!w.webContents.executeJavaScript) return;
-    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const bars = document.querySelectorAll('.recording-pill [data-meter-bar]'); const offsets = ${JSON.stringify(offsets)}; bars.forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)';${color ? ` bar.style.backgroundColor = ${JSON.stringify(color)};` : ""} }); })()`;
+    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const dots = document.querySelectorAll('.recording-pill [data-meter-dot]'); const offsets = ${JSON.stringify(offsets)}; dots.forEach((dot, i) => { dot.style.transform = 'translateY(' + ((offsets[i] - 5) / 1.4) + 'px)';${color ? ` dot.style.backgroundColor = ${JSON.stringify(color)};` : ""} }); })()`;
     try {
       void w.webContents.executeJavaScript(script).catch(() => {});
     } catch {
