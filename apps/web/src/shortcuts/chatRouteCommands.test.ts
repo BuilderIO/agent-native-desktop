@@ -2,6 +2,7 @@ import {
   currentWorkspaceAppMode,
   hideWorkspaceApp,
   selectedWorkspaceAppKey,
+  setWorkspaceAppMode,
   shellAppKey,
   workspaceAppEntries,
 } from "@agent-native/shell";
@@ -130,6 +131,8 @@ it.each(["panel", "fullPage"] as const)(
       .mockResolvedValue(new Response(null, { status: 404 }));
     const mail = workspaceAppEntries().find((entry) => entry.appId === "mail")!;
     const calendar = workspaceAppEntries().find((entry) => entry.appId === "calendar")!;
+    const previousMode = currentWorkspaceAppMode();
+    setWorkspaceAppMode("panel");
     const drafts = useComposerDraftStore.getState();
     const openedDrafts = new Set<DraftId>();
     const state = { location: { href: "/" }, matches: [{ params: {} as { draftId?: DraftId } }] };
@@ -146,11 +149,12 @@ it.each(["panel", "fullPage"] as const)(
     using cleanup = new DisposableStack();
     cleanup.defer(() => {
       hideWorkspaceApp();
+      setWorkspaceAppMode(previousMode);
       for (const draftId of openedDrafts) drafts.clearDraftThread(draftId);
     });
     cleanup.defer(installChatRouteCommands(router));
-    const openApp = (entry: typeof mail, mode: "panel" | "fullPage" = "panel") =>
-      openAppWithChat({ entry, mode, router, projectRef, handleNewThread });
+    const openApp = (entry: typeof mail) =>
+      openAppWithChat({ entry, router, projectRef, handleNewThread });
 
     await openApp(mail);
     const mailDraft = currentDraftId();
@@ -162,7 +166,8 @@ it.each(["panel", "fullPage"] as const)(
     expect(drafts.getComposerDraft(mailDraft)?.prompt).toBe("Unsent Mail draft");
     const previousCalendarDraft = currentDraftId();
     drafts.setPrompt(previousCalendarDraft, "Earlier Calendar draft");
-    await openApp(calendar, mode);
+    setWorkspaceAppMode(mode);
+    await openApp(calendar);
 
     dispatcher.dispatchMenuAction(NEW_CHAT_BESIDE_APP_ACTION);
     await vi.waitFor(() => {
@@ -200,6 +205,8 @@ describe.each(["panel", "fullPage"] as const)("chat.new with an app open (%s)", 
         .spyOn(globalThis, "fetch")
         .mockResolvedValue(new Response(null, { status: 404 }));
       const mail = workspaceAppEntries().find((entry) => entry.appId === "mail")!;
+      const previousMode = currentWorkspaceAppMode();
+      setWorkspaceAppMode(mode);
       const drafts = useComposerDraftStore.getState();
       const openedDrafts = new Set<DraftId>();
       const state = {
@@ -219,11 +226,12 @@ describe.each(["panel", "fullPage"] as const)("chat.new with an app open (%s)", 
       using cleanup = new DisposableStack();
       cleanup.defer(() => {
         hideWorkspaceApp();
+        setWorkspaceAppMode(previousMode);
         for (const draftId of openedDrafts) drafts.clearDraftThread(draftId);
       });
       using register = vi.spyOn(dispatcher, "registerCommands");
       cleanup.defer(installChatRouteCommands(router));
-      await openAppWithChat({ entry: mail, mode, router, projectRef, handleNewThread });
+      await openAppWithChat({ entry: mail, router, projectRef, handleNewThread });
       const mailDraft = currentDraftId();
       expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
 

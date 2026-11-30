@@ -1,8 +1,64 @@
 import { expect, it, vi } from "vite-plus/test";
-import { messageAppFromTurn } from "./appChatStore";
+import { EnvironmentId } from "@t3tools/contracts";
+
+const shell = vi.hoisted(() => ({
+  mode: "panel" as "panel" | "fullPage",
+  selectedApp: null as string | null,
+  open: vi.fn(async (..._args: unknown[]) => null),
+}));
+
+vi.mock("@agent-native/shell", () => ({
+  effectiveWorkspaceAppMode: () => shell.mode,
+  openWorkspaceApp: shell.open,
+  reportWorkspaceAppError: vi.fn(),
+  selectedWorkspaceAppKey: () => shell.selectedApp,
+  shellAppKey: (entry: { appId: string }) => entry.appId,
+}));
+
+import {
+  messageAppFromTurn,
+  openAppWithChat,
+  readThreadApp,
+  rememberThreadApp,
+} from "./appChatStore";
 
 vi.mock("./state/entities", () => ({ readThreadShell: vi.fn() }));
 vi.mock("./composerDraftStore", () => ({ useComposerDraftStore: { getState: vi.fn() } }));
+
+it("keeps a dismissed chat pane closed while switching apps", async () => {
+  shell.mode = "fullPage";
+  shell.selectedApp = null;
+  shell.open.mockClear();
+  const navigate = vi.fn();
+  const handleNewThread = vi.fn();
+  const entry = { appId: "calendar" } as never;
+  const input = {
+    entry,
+    router: { navigate } as never,
+    projectRef: { environmentId: EnvironmentId.make("local"), projectId: "project" } as never,
+    handleNewThread,
+  };
+
+  await openAppWithChat(input);
+  shell.selectedApp = "calendar";
+  await openAppWithChat({ ...input, entry: { appId: "mail" } as never });
+
+  expect(shell.open).toHaveBeenNthCalledWith(1, entry, "fullPage", { persist: false });
+  expect(shell.open).toHaveBeenNthCalledWith(2, { appId: "mail" }, "fullPage", {
+    persist: false,
+  });
+  expect(navigate).not.toHaveBeenCalled();
+  expect(handleNewThread).not.toHaveBeenCalled();
+});
+
+it("remembers whether a thread last showed an app or chat only", () => {
+  const threadKey = "environment-test:thread-layout-memory";
+  expect(readThreadApp(threadKey)).toBeUndefined();
+  rememberThreadApp(threadKey, "calendar");
+  expect(readThreadApp(threadKey)).toBe("calendar");
+  rememberThreadApp(threadKey, null);
+  expect(readThreadApp(threadKey)).toBeNull();
+});
 
 it("uses the app opened or acted on by this message's turn, never an earlier turn", () => {
   const runs = [

@@ -3010,7 +3010,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const openAppWithItsChat = (entry: ShellAppEntry) => {
     void openAppWithChat({
       entry,
-      mode: "panel",
       router,
       projectRef: resolveThreadActionProjectRef({
         ...newThreadContext,
