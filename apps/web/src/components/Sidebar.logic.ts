@@ -57,7 +57,11 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 
 export function shouldDismissWorkspaceAppForSidebarClick(target: Element | null): boolean {
-  return target === null || target.closest('[data-slot="app-catalog"]') === null;
+  return (
+    target !== null &&
+    target.closest('[data-slot="app-catalog"]') === null &&
+    target.closest('[data-thread-item], [data-slot="sidebar-menu-button"]') !== null
+  );
 }
 
 export function shouldNavigateAfterThreadPark(input: {

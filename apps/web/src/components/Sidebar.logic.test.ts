@@ -67,13 +67,19 @@ import {
 const localEnvironmentId = EnvironmentId.make("environment-local");
 
 describe("shouldDismissWorkspaceAppForSidebarClick", () => {
-  it("dismisses the app for normal navigation and keeps it for app selection", () => {
-    const threadTarget = { closest: () => null } as unknown as Element;
+  it("dismisses the app only for explicit navigation, not empty space", () => {
+    const threadTarget = {
+      closest: (selector: string) => (selector.includes("data-thread-item") ? {} : null),
+    } as unknown as Element;
     const appTarget = {
       closest: (selector: string) => (selector === '[data-slot="app-catalog"]' ? {} : null),
     } as unknown as Element;
     expect(shouldDismissWorkspaceAppForSidebarClick(threadTarget)).toBe(true);
     expect(shouldDismissWorkspaceAppForSidebarClick(appTarget)).toBe(false);
+    expect(
+      shouldDismissWorkspaceAppForSidebarClick({ closest: () => null } as unknown as Element),
+    ).toBe(false);
+    expect(shouldDismissWorkspaceAppForSidebarClick(null)).toBe(false);
   });
 });
 
