@@ -3802,6 +3802,7 @@
   "8c32e9085e525c19": "Zoom in",
   "18daf3df927c7251": "Open full screen",
   "b45bd7726f36df8f": "Page unavailable",
+  "12f0890f800baa7a": "Page unavailable",
   "f66c9318201502e0": "Open full screen",
   "dc0b188b0761f98a": [
     "Unable to load ",
@@ -6585,6 +6586,7 @@
   "a8d6c75f6bd33579": "Open preview in right panel",
   "f2e0c3c599b75efd": "Reconnecting preview…",
   "7c9698b0f83b15af": "Open in right panel",
+  "b0d063477cdc7e40": "Open in right panel",
   "2f293c801d4dea02": "Close floating preview",
   "fc1a8b09e091cca9": "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
   "6a1a387d0ffd8d84": "The pane request was invalid.",

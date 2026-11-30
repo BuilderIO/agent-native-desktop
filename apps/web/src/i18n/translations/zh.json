@@ -3807,6 +3807,7 @@
   "8c32e9085e525c19": "放大",
   "18daf3df927c7251": "全屏打开",
   "b45bd7726f36df8f": "页面不可用",
+  "12f0890f800baa7a": "页面不可用",
   "f66c9318201502e0": "全屏打开",
   "dc0b188b0761f98a": [
     "无法加载 ",
@@ -6590,6 +6591,7 @@
   "a8d6c75f6bd33579": "在右侧面板中打开预览",
   "f2e0c3c599b75efd": "正在重新连接预览…",
   "7c9698b0f83b15af": "在右侧面板中打开",
+  "b0d063477cdc7e40": "在右侧面板中打开",
   "2f293c801d4dea02": "关闭悬浮预览",
   "fc1a8b09e091cca9": "This thread is not visible on the connected desktop. Open it there or use the app's tools.",
   "6a1a387d0ffd8d84": "The pane request was invalid.",
