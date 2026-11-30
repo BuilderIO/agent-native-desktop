@@ -124,19 +124,27 @@ function refreshWorkspaceCatalogFromWebView(
 function sampleAppBackground(
   baseUrl: string,
   evaluate: (expression: string) => Promise<unknown>,
-  _appearance?: string,
+  appearance = "light",
 ) {
   void evaluate(SAMPLE_BACKGROUND_SCRIPT)
     .then((value) => {
       if (typeof value === "string") {
         const trimmed = value.trim();
-        if (SAFE_CSS_COLOR.test(trimmed)) setAppBackgroundColor(baseUrl, trimmed);
+        if (SAFE_CSS_COLOR.test(trimmed)) setAppBackgroundColor(baseUrl, trimmed, appearance);
       }
     })
     .catch(() => {});
 }
 
-const SAMPLE_BACKGROUND_SCRIPT = `(function () {
+const SAMPLE_BACKGROUND_SCRIPT = `(async function () {
+  // onLoadEnd and the app's first DOM paint may precede linked CSS/theme hydration.
+  var stylesheets = Array.from(document.querySelectorAll('link[rel~="stylesheet"]'));
+  var deadline = Date.now() + 4000;
+  while (stylesheets.some(function (link) { return !link.disabled && !link.sheet; }) && Date.now() < deadline) {
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
+  await new Promise(function (resolve) { setTimeout(resolve, 350); });
   var canvas = document.createElement("canvas");
   canvas.width = 1;
   canvas.height = 1;
@@ -204,7 +212,8 @@ export function AppViewHost() {
   const state = useSyncExternalStore(pool.subscribe, pool.getState);
   const surface = useAppSurface();
   const frame = useSurfaceFrame();
-  const activeBackground = useActiveAppBackgroundColor();
+  const { colorScheme } = useControlTheme();
+  const activeBackground = useActiveAppBackgroundColor(colorScheme);
   const { height } = useWindowDimensions();
   const browserActive = isLocalBrowserAppUrl(surface?.baseUrl);
   const [browserMounted, setBrowserMounted] = useState(false);
@@ -375,7 +384,7 @@ function HostedPage(props: {
   const snap = useAppSnapshotCapture(baseUrl, shotRef, shown);
   const poster = useAppSnapshot(baseUrl);
   const { colorScheme } = useControlTheme();
-  const sampledBackground = useAppBackgroundColor(baseUrl);
+  const sampledBackground = useAppBackgroundColor(baseUrl, colorScheme);
   const loaded = isLoaded(app);
   const [paintedLoadId, setPaintedLoadId] = useState(0);
   const painted = paintedLoadId >= loadId;
