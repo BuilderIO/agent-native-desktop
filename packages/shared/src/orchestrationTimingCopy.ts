@@ -1,3 +1,4 @@
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -23,4 +24,20 @@ export function formatDuration(durationMs: number, resolve: MFunctionType = mFal
   return seconds > 0
     ? resolve(msg("{hours}h {seconds}s", { hours, seconds }))
     : resolve(msg("{hours}h", { hours }));
+}
+
+export function formatSettledRunWork(
+  elapsedMs: number | null,
+  status: OrchestrationV2RunStatus | undefined,
+  resolve: MFunctionType,
+): string {
+  const duration = elapsedMs === null ? null : formatDuration(elapsedMs, resolve);
+  if (status === "interrupted") {
+    return duration === null
+      ? resolve(msg("You stopped this response"))
+      : resolve(msg("You stopped after {duration}", { duration }));
+  }
+  return duration === null
+    ? resolve(msg("Worked"))
+    : resolve(msg("Worked for {duration}", { duration }));
 }

@@ -935,6 +935,13 @@ describe("buildThreadFeed", () => {
       label: "Worked for 2s",
     });
 
+    const cancelled = deriveThreadFeedPresentation(
+      feed,
+      { ...latestRun, status: "cancelled" },
+      new Set(),
+    );
+    expect(cancelled[1]).toMatchObject({ type: "run-fold", label: "Worked for 2s" });
+
     const expanded = deriveThreadFeedPresentation(feed, latestRun, new Set([runId]));
     expect(expanded.map((entry) => entry.type)).toEqual([
       "message",

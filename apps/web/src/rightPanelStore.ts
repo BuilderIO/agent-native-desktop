@@ -4,7 +4,14 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { readHtmlRenderReference, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -33,6 +40,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "app",
+  "thread-visual",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -109,6 +117,7 @@ export type RightPanelSurface =
    * the thread's own lineage, so the surface only names it.
    */
   | ThreadSurface
+  | ThreadVisualSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
   | LinkedThreadSurface
   | {
@@ -123,6 +132,32 @@ export type RightPanelSurface =
       tabId: string | null;
       title?: string;
     };
+
+export type ThreadVisualTarget =
+  | { type: "html-render"; render: HtmlRenderReference; conversationThreadId: ThreadId }
+  | {
+      type: "mcp-app";
+      threadId: ThreadId;
+      conversationThreadId: ThreadId;
+      itemId: TurnItemId;
+      revision: string;
+      title: string;
+    };
+
+type ThreadVisualSurface = {
+  id: `thread-visual:${string}`;
+  kind: "thread-visual";
+  target: ThreadVisualTarget;
+};
+
+const threadVisualSurface = (target: ThreadVisualTarget): ThreadVisualSurface => ({
+  kind: "thread-visual",
+  id:
+    target.type === "html-render"
+      ? `thread-visual:html:${target.render.attachmentId}`
+      : `thread-visual:mcp:${target.threadId}:${target.itemId}`,
+  target,
+});
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -193,7 +228,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "app"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "app"
+      | "thread-visual"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -208,6 +250,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     target: { appId: string; url: string; tabId: string | null; title?: string },
   ) => void;
+  openThreadVisual: (ref: ScopedThreadRef, target: ThreadVisualTarget) => void;
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
@@ -274,7 +317,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "app"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "app"
+      | "thread-visual"
     >,
   ) => void;
   setThreadPanelOpen: (
@@ -300,7 +350,15 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
 const singletonSurface = (
   kind: Exclude<
     RightPanelKind,
-    "file" | "preview" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "app"
+    | "file"
+    | "preview"
+    | "terminal"
+    | "pull-request"
+    | "issue"
+    | "thread"
+    | "linked-thread"
+    | "app"
+    | "thread-visual"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -659,6 +717,24 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     }
                     // Also drops kinds this build does not know, such as one a newer build saved.
                     if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
+                    if (surface.kind === "thread-visual") {
+                      const target = surface.target;
+                      if (!target || typeof target.conversationThreadId !== "string") return [];
+                      if (target.type === "html-render") {
+                        const render = readHtmlRenderReference(target.render);
+                        return render ? [threadVisualSurface({ ...target, render })] : [];
+                      }
+                      if (
+                        target.type === "mcp-app" &&
+                        typeof target.threadId === "string" &&
+                        typeof target.itemId === "string" &&
+                        typeof target.revision === "string" &&
+                        typeof target.title === "string"
+                      ) {
+                        return [threadVisualSurface(target)];
+                      }
+                      return [];
+                    }
                     if (surface.kind === "linked-thread") {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
@@ -981,6 +1057,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               ? current.surfaces.filter((entry) => entry.id !== "browser:new")
               : current.surfaces;
             return upsertSurface({ ...current, surfaces: withoutPlaceholder }, surface);
+          }),
+        ),
+      openThreadVisual: (ref, target) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface = threadVisualSurface(target);
+            const next = upsertSurface(current, surface);
+            return {
+              ...next,
+              surfaces: next.surfaces.map((entry) => (entry.id === surface.id ? surface : entry)),
+            };
           }),
         ),
       openWorkspaceApp: (ref, target) =>

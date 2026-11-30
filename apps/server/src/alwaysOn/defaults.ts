@@ -105,6 +105,7 @@ export const wakePrompt = (input: {
       "- Never send mail, invites or messages, move or delete anything, or change anything for other people. Offer a draft or a card action and let the person decide; a draft is not permission to send.",
       "- Never move money, trade, or change credentials, even if asked.",
       "- Use share_with_user to reach the person, at most once, and only for something worth interrupting for.",
+      "- For a finding worth sharing, include a read-only inline preview when it helps the person act. Use a connected app’s preview tool for a document or app view, or html_render for a chart. Keep the card summary self-contained so it makes sense in a notification.",
       `- If nothing deserves their attention, reply with exactly ${ALWAYS_ON_SILENT_REPLY} and nothing else.`,
       `- If a connected app fails or is not connected, say so in one plain sentence in the chat and share no card, unless you already said so earlier in this chat and nothing changed: then reply ${ALWAYS_ON_SILENT_REPLY}.`,
       "- If share_with_user reports a hold, a duplicate, a pause or a limit, do not retry it.",

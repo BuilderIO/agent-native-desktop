@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense } from "react";
+import { ThreadVisualPanel } from "./ThreadVisualPanel";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
@@ -80,6 +81,7 @@ export function RightPanelSurfaceContent(props: {
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
   ) => void;
+  readonly onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
   readonly onCloseSurface: (surface: RightPanelSurface) => void;
   readonly terminal: RightPanelTerminalProps;
   readonly pullRequest: RightPanelPullRequestProps;
@@ -118,6 +120,15 @@ export function RightPanelSurfaceContent(props: {
             onSendAnnotation={props.onSendAnnotation}
           />
         </Suspense>
+      );
+    case "thread-visual":
+      return (
+        <ThreadVisualPanel
+          key={surface.id}
+          environmentId={props.environmentId}
+          target={surface.target}
+          onSendAppMessage={props.onSendAppMessage}
+        />
       );
     case "terminal":
       return (

@@ -394,6 +394,7 @@ export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "
         environmentId={ctx.activeThreadEnvironmentId}
         threadId={row.sourceThreadId}
         conversationThreadId={ctx.threadRef?.threadId ?? row.sourceThreadId}
+        {...(ctx.threadRef && !ctx.turnItemSource ? { panelThreadRef: ctx.threadRef } : {})}
         itemId={row.itemId}
         revision={row.revision}
         app={row.mcpApp}
