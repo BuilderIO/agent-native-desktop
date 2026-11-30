@@ -5,7 +5,6 @@ import {
   selectedWorkspaceAppKey,
   shellAppKey,
   type ShellAppEntry,
-  type WorkspaceAppMode,
 } from "@agent-native/shell";
 import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -26,9 +25,9 @@ interface AppChatStoreState {
   /** Each workspace app's current chat, keyed by its shell app key. */
   readonly currentByApp: Readonly<Record<string, AppChatRef>>;
   readonly remember: (appKey: string, chat: AppChatRef) => void;
-  /** The app each thread last showed beside it, keyed by scoped thread key, oldest first. */
-  readonly lastAppByThread: Readonly<Record<string, string>>;
-  readonly rememberThreadApp: (threadKey: string, appKey: string) => void;
+  /** The app each thread last showed beside it, or null when it last showed chat only. */
+  readonly lastAppByThread: Readonly<Record<string, string | null>>;
+  readonly rememberThreadApp: (threadKey: string, appKey: string | null) => void;
 }
 
 const THREAD_APP_LIMIT = 500;
@@ -103,12 +102,12 @@ export function threadAppKeyForRoute(
   );
 }
 
-export function rememberThreadApp(threadKey: string, appKey: string): void {
+export function rememberThreadApp(threadKey: string, appKey: string | null): void {
   useAppChatStore.getState().rememberThreadApp(threadKey, appKey);
 }
 
-export function readThreadApp(threadKey: string | null): string | null {
-  return threadKey ? (useAppChatStore.getState().lastAppByThread[threadKey] ?? null) : null;
+export function readThreadApp(threadKey: string | null): string | null | undefined {
+  return threadKey ? useAppChatStore.getState().lastAppByThread[threadKey] : undefined;
 }
 
 /**
@@ -151,14 +150,15 @@ export async function showAppChat(
 }
 
 export async function openAppWithChat(
-  input: AppChatNavigation & { readonly entry: ShellAppEntry; readonly mode: WorkspaceAppMode },
+  input: AppChatNavigation & { readonly entry: ShellAppEntry },
 ): Promise<void> {
   const appKey = shellAppKey(input.entry);
+  const mode = effectiveWorkspaceAppMode();
   try {
     // Switch the chat first so the previous chat keeps its last app.
-    if (input.mode === "panel") await showAppChat({ ...input, appKey });
-    if (selectedWorkspaceAppKey() !== appKey || effectiveWorkspaceAppMode() !== input.mode) {
-      await openWorkspaceApp(input.entry, input.mode, { persist: false });
+    if (mode === "panel") await showAppChat({ ...input, appKey });
+    if (selectedWorkspaceAppKey() !== appKey) {
+      await openWorkspaceApp(input.entry, mode, { persist: false });
     }
   } catch (cause) {
     reportWorkspaceAppError(

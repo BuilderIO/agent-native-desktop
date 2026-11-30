@@ -11,15 +11,17 @@ export function resolveThreadAppSelection(input: {
   threadEnvironmentId: EnvironmentId;
   paneEnvironmentId: EnvironmentId | null;
 }): ShellAppEntry | null {
-  if (
-    !input.currentApp ||
-    !input.panelOpen ||
-    input.threadEnvironmentId !== input.paneEnvironmentId
-  )
-    return input.currentApp;
-  const app =
-    resolveOriginAppLabel(input.entries, input.lastApp) ??
-    resolveOriginAppLabel(input.entries, input.originApp);
+  if (input.threadEnvironmentId !== input.paneEnvironmentId) return input.currentApp;
+  if (input.lastApp === null) return null;
+  if (input.lastApp !== undefined) {
+    return (
+      resolveOriginAppLabel(input.entries, input.lastApp) ??
+      resolveOriginAppLabel(input.entries, input.originApp) ??
+      input.currentApp
+    );
+  }
+  if (!input.currentApp || !input.panelOpen) return input.currentApp;
+  const app = resolveOriginAppLabel(input.entries, input.originApp);
   return app && shellAppKey(app) !== shellAppKey(input.currentApp) ? app : input.currentApp;
 }
 
