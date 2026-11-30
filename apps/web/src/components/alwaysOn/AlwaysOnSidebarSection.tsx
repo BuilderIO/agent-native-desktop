@@ -6,10 +6,9 @@ import {
 import {
   IconDots,
   IconBrain,
-  IconInbox,
   IconPencil,
   IconPlus,
-  IconStarFilled,
+  IconRobot,
   IconTrash,
 } from "@tabler/icons-react";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
@@ -95,7 +94,7 @@ export function AlwaysOnSidebarSection() {
             })
           }
         >
-          <IconStarFilled aria-hidden="true" className="size-4 shrink-0 text-warning" />
+          <IconRobot aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{ALWAYS_ON_AGENT_DISPLAY_NAME}</span>
         </button>
       ) : (
@@ -117,7 +116,7 @@ export function AlwaysOnSidebarSection() {
                 onClick={() => void openBot(bot)}
               >
                 {bot.isDefault ? (
-                  <IconStarFilled aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                  <IconRobot aria-hidden="true" className="size-4 shrink-0" />
                 ) : (
                   <AlwaysOnBotGlyph icon={bot.icon} className="size-4 shrink-0" />
                 )}
@@ -163,28 +162,12 @@ export function AlwaysOnSidebarSection() {
       )}
       {expanded && defaultBot !== null ? (
         <div className="ms-5">
-          <button
-            type="button"
-            className={ROW_CLASS}
-            onClick={() => void navigate({ to: "/assistant" })}
-            aria-current={pathname === "/assistant" ? "page" : undefined}
-          >
-            <IconInbox aria-hidden="true" className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{gt("Updates")}</span>
-            {unreadTotal > 0 ? (
-              <span
-                role="img"
-                aria-label={gt("{count, plural, one {# new} other {# new}}", {
-                  count: unreadTotal,
-                })}
-                className="mr-1 size-1.5 shrink-0 rounded-full bg-primary"
-              />
-            ) : null}
-          </button>
-          <button type="button" className={ROW_CLASS} onClick={() => setEditor({ bot: null })}>
-            <IconPlus aria-hidden="true" className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{gt("New agent")}</span>
-          </button>
+          {activeBot?.isDefault ? (
+            <button type="button" className={ROW_CLASS} onClick={() => setEditor({ bot: null })}>
+              <IconPlus aria-hidden="true" className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{gt("New agent")}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className={ROW_CLASS}
