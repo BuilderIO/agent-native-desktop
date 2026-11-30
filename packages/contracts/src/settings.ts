@@ -1531,6 +1531,21 @@ export const ServerSettings = Schema.Struct({
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showLabsApps: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Labs: include the Pick Apps and Starter Mods steps in first-run onboarding. */
+  enableAppsAndModsOnboarding: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  /** Instant starter mods enabled by the user during onboarding or in Settings. */
+  enabledStarterMods: Schema.Array(Schema.Unknown).pipe(
+    Schema.decodeTo(
+      Schema.Array(Schema.String),
+      SchemaTransformation.transform<ReadonlyArray<string>, ReadonlyArray<unknown>>({
+        decode: (values) => values.filter((value) => typeof value === "string"),
+        encode: (values) => values,
+      }),
+    ),
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   /** Labs: the Assistant chat and your own bots in the sidebar. Off hides them; their threads stay. */
   alwaysOnAgentEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Labs: bots wake on their schedule and share cards. Off keeps them reply-only. */
@@ -2006,6 +2021,8 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   showLabsApps: Schema.optionalKey(Schema.Boolean),
+  enableAppsAndModsOnboarding: Schema.optionalKey(Schema.Boolean),
+  enabledStarterMods: Schema.optionalKey(Schema.Array(Schema.String)),
   alwaysOnAgentEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOnProactiveEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOnAppCardsEnabled: Schema.optionalKey(Schema.Boolean),

@@ -653,6 +653,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["apps automations crm gtm forms product analytics scheduling"],
   },
   {
+    id: "apps-mods-onboarding",
+    title: msg("Apps and mods onboarding"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: ["onboarding welcome apps mods starter setups"],
+  },
+  {
     id: "ai-browser",
     title: msg("Browser"),
     to: "/settings/labs",

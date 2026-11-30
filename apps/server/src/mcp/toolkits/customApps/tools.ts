@@ -55,7 +55,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }),
   Tool.make("custom_app_publish", {
     ...shared,
-    description: `Commit local changes using summary, push without force and start a build. Resolve and stage merge conflicts first. Returns pending immediately; The deployment is live only when status reports success; a running localPreview already shows edits through HMR. ${flow}`,
+    description: `Commit local changes using summary (and optional modTrailer like 'mail-triage-lanes@1.0.0' when applying a curated mod recipe), push without force and start a build. Resolve and stage merge conflicts first. Returns pending immediately; The deployment is live only when status reports success; a running localPreview already shows edits through HMR. ${flow}`,
     parameters: CustomAppPublishInput,
     success: CustomAppRecord,
   }),

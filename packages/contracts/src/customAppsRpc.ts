@@ -7,10 +7,14 @@ import {
   CustomAppGithubAuth,
   CustomAppGithubSignIn,
   CustomAppInput,
+  CustomAppModsListInput,
+  CustomAppModsListResult,
   CustomAppPublishInput,
   CustomAppPrepareResult,
   CustomAppRecord,
   CustomAppResyncResult,
+  CustomAppRevertModInput,
+  CustomAppRevertModResult,
   CustomAppRevertResult,
   CustomAppSelectInput,
   CustomAppStatusInput,
@@ -54,6 +58,16 @@ export const customAppsRpcs = [
   Rpc.make(methods.customAppsPublish, {
     payload: CustomAppPublishInput,
     success: CustomAppRecord,
+    error,
+  }),
+  Rpc.make(methods.customAppsListMods, {
+    payload: CustomAppModsListInput,
+    success: CustomAppModsListResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsRevertMod, {
+    payload: CustomAppRevertModInput,
+    success: CustomAppRevertModResult,
     error,
   }),
   Rpc.make(methods.customAppsGithubAuth, {

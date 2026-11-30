@@ -47,6 +47,7 @@ import {
   selectCustomApp,
   resyncCustomApp,
   revertCustomApp,
+  revertCustomAppMod,
 } from "./customAppsState";
 
 function DisabledReason({ reason, children }: { reason: string | null; children: ReactNode }) {
@@ -129,6 +130,10 @@ export function CustomAppMenu({
   const select = useAtomCommand(selectCustomApp);
   const resync = useAtomCommand(resyncCustomApp);
   const revert = useAtomCommand(revertCustomApp);
+  const revertMod = useAtomCommand(revertCustomAppMod);
+  const canRevertMod = useAtomValue(revertCustomAppMod.permissionAtom(environmentId));
+  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
+  const projectRef = defaultProjectRef?.environmentId === environmentId ? defaultProjectRef : null;
   const checkGithub = useAtomCommand(customAppsGithubAuth);
   const startGithubSignIn = useAtomCommand(customAppsGithubSignIn);
   const canSignIn = useAtomValue(customAppsGithubSignIn.permissionAtom(environmentId));
@@ -212,6 +217,42 @@ export function CustomAppMenu({
       : await prepare({ environmentId, input: { appId } });
     reportFailure(result);
     setBusy(false);
+  };
+
+  const removeMod = async (modId: string, commitSha: string) => {
+    if (unavailable || !canRevertMod) return;
+    const confirmed = await requestConfirmDialog(
+      gt("Remove mod {modId} from {appName}?", { modId, appName }),
+      { variant: "destructive" },
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    const result = await revertMod({ environmentId, input: { appId, commitSha } });
+    reportFailure(result);
+    setBusy(false);
+    if (result._tag === "Success" && result.value.conflicts.length > 0) {
+      toastManager.add({
+        type: "error",
+        title: gt("Removing mod needs conflict resolution"),
+        description: gt(
+          "Conflicting files: {files}. Ask the AI to resolve them, then publish again.",
+          { files: result.value.conflicts.join(", ") },
+        ),
+      });
+    }
+  };
+
+  const shareAsMod = () => {
+    if (!projectRef) return;
+    setOpen(false);
+    void handleNewThread(projectRef, {
+      prompt: [
+        `Package my customizations in ${appName} (${appId}) as a reusable curated Code Mod recipe.`,
+        `1. Inspect \`git diff origin/main...HEAD\` in my ${appId} custom worktree.`,
+        `2. Create \`mods/<slug>/mod.json\` and \`mods/<slug>/MOD.md\` (Goal, Behavior & UX, Constraints, Verification) describing the customization cleanly without mechanical patch hunks.`,
+        `3. Show me the draft recipe before opening a PR into BuilderIO/agent-native-labs.`,
+      ].join("\n"),
+    });
   };
 
   return (
@@ -321,6 +362,15 @@ export function CustomAppMenu({
           {record ? (
             <>
               <MenuItem
+                disabled={unavailable || !projectRef}
+                title={
+                  !projectRef ? gt("Open a project in this environment to share a mod") : undefined
+                }
+                onClick={shareAsMod}
+              >
+                <T>Share as mod…</T>
+              </MenuItem>
+              <MenuItem
                 disabled={unavailable || resyncReason !== null}
                 title={resyncReason ?? undefined}
                 onClick={() => void sync()}
@@ -336,6 +386,28 @@ export function CustomAppMenu({
                 <T>Revert to prod</T>
               </MenuItem>
             </>
+          ) : null}
+          {record?.installedMods && record.installedMods.length > 0 ? (
+            <MenuGroup>
+              <MenuSeparator />
+              <MenuGroupLabel>
+                <T>Installed mods</T>
+              </MenuGroupLabel>
+              {record.installedMods.map((mod) => (
+                <MenuItem
+                  key={mod.commitSha}
+                  disabled={unavailable || !canRevertMod}
+                  onClick={() => void removeMod(mod.id, mod.commitSha)}
+                >
+                  <span className="flex w-full items-center justify-between gap-3">
+                    <span className="truncate font-mono text-xs">{mod.id}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      <T>Remove</T>
+                    </span>
+                  </span>
+                </MenuItem>
+              ))}
+            </MenuGroup>
           ) : null}
           {menu.conflicts.length > 0 ? (
             <MenuGroup>
