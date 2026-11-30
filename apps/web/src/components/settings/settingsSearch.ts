@@ -565,6 +565,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("agent more fewer none pause how often cards check-ins")],
   },
   {
+    id: "always-on-slack-watch",
+    title: msg("Slack channel watch"),
+    to: "/settings/labs",
+    targetId: "always-on-agent",
+    searchTerms: [msg("slack channel read only trust ladder subscribe assistant")],
+  },
+  {
     id: "always-on-stay-awake",
     title: msg("Stay awake on power"),
     to: "/settings/labs",

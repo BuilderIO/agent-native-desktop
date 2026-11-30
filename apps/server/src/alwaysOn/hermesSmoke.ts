@@ -34,7 +34,10 @@ const TOOL_DEFINITION = {
   inputSchema: {
     type: "object",
     properties: {
-      kind: { type: "string", enum: ["note", "calendar_glance", "mail_digest", "app_view"] },
+      kind: {
+        type: "string",
+        enum: ["note", "calendar_glance", "mail_digest", "app_view", "slack_watch"],
+      },
       title: { type: "string" },
       summary: { type: "string" },
       urgency: { type: "string", enum: ["normal", "time_sensitive"] },

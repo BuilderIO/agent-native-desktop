@@ -2,9 +2,11 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as AlwaysOn from "../../../alwaysOn/AlwaysOnService.ts";
+import * as AlwaysOnSlackWatch from "../../../alwaysOn/slackWatch.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { AlwaysOnToolkit, SHARE_WITH_USER_TOOL_NAME } from "./tools.ts";
+import { AlwaysOnToolkit, SHARE_WITH_USER_TOOL_NAME, SLACK_WATCH_READ_TOOL_NAME } from "./tools.ts";
 
 const handlers = {
   [SHARE_WITH_USER_TOOL_NAME]: McpToolAccess.actsAsCaller((card) =>
@@ -52,6 +54,59 @@ const handlers = {
                   : "Not shared: the person's limit on cards was reached. Do not retry.",
           };
       }
+    }),
+  ),
+  [SLACK_WATCH_READ_TOOL_NAME]: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      if (scope.thread === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Only an always-on bot's chat can read subscribed Slack channels.",
+        });
+      }
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const current = yield* settings.getSettings.pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: error.message,
+            }),
+        ),
+      );
+      const channels = current.alwaysOn.slackWatch.channels;
+      if (channels.length === 0) {
+        return {
+          rung: "read_only" as const,
+          channels: [],
+          message: "No Slack channels subscribed. Add channels in Settings → Labs → Assistant.",
+        };
+      }
+      const slackWatch = yield* AlwaysOnSlackWatch.AlwaysOnSlackWatch;
+      const batches = yield* slackWatch
+        .readSubscribed({ channels })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+          ),
+        );
+      const totalMessages = batches.reduce((sum, batch) => sum + batch.messages.length, 0);
+      return {
+        rung: "read_only" as const,
+        channels: batches.map((batch) => ({
+          channelId: batch.channelId,
+          messages: batch.messages,
+          ...(batch.label === null ? {} : { label: batch.label }),
+          ...(batch.previousCursor === null ? {} : { previousCursor: batch.previousCursor }),
+          ...(batch.nextCursor === null ? {} : { nextCursor: batch.nextCursor }),
+        })),
+        message:
+          totalMessages === 0
+            ? "Subscribed channels have no new messages since the last check."
+            : `Read ${totalMessages} new message(s) from ${batches.filter((batch) => batch.messages.length > 0).length} channel(s). Do not post to Slack.`,
+      };
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof AlwaysOnToolkit.tools>;

@@ -82,6 +82,7 @@ import * as AgentNativeAppsHandlers from "./toolkits/agentNativeApps/handlers.ts
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
+import * as AlwaysOnSlackWatch from "../alwaysOn/slackWatch.ts";
 import * as AlwaysOnHandlers from "./toolkits/alwaysOn/handlers.ts";
 import { AlwaysOnToolkit } from "./toolkits/alwaysOn/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
@@ -1490,7 +1491,9 @@ const layerFeedbackToolkit = toolkitRegistration(FeedbackToolkit, FeedbackHandle
   ),
 );
 
-const layerAlwaysOnToolkit = toolkitRegistration(AlwaysOnToolkit, AlwaysOnHandlers.layer);
+const layerAlwaysOnToolkit = toolkitRegistration(AlwaysOnToolkit, AlwaysOnHandlers.layer).pipe(
+  Layer.provide(AlwaysOnSlackWatch.layer),
+);
 
 export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentToolkit,
