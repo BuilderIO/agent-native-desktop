@@ -1,4 +1,9 @@
-import { ALWAYS_ON_DEFAULT_BOT_ID, type AlwaysOnBot, type AlwaysOnWake } from "@t3tools/contracts";
+import {
+  ALWAYS_ON_DEFAULT_BOT_ID,
+  DEFAULT_RUNTIME_MODE,
+  type AlwaysOnBot,
+  type AlwaysOnWake,
+} from "@t3tools/contracts";
 import {
   ALWAYS_ON_SILENT_REPLY,
   ALWAYS_ON_WAKE_MARKER,
@@ -9,6 +14,7 @@ const AGENT_INSTRUCTIONS =
   "You are the person's always-on agent. Their mail, calendar and other connected apps are your tools. Be brief and concrete, and mention only what changes their day.";
 
 export const WELCOME_WAKE_ID = "welcome";
+export const ALWAYS_ON_RUNTIME_MODE = DEFAULT_RUNTIME_MODE;
 const FIRST_FINDINGS_WAKE_ID = "first-findings";
 
 const DEFAULT_WAKES: ReadonlyArray<AlwaysOnWake> = [

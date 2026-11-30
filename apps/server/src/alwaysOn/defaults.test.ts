@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 
-import { defaultAgentBot, wakePrompt } from "./defaults.ts";
+import { ALWAYS_ON_RUNTIME_MODE, defaultAgentBot, wakePrompt } from "./defaults.ts";
 
 const bot = defaultAgentBot("2026-11-30T00:00:00.000Z");
 
@@ -26,6 +26,10 @@ it("names the agent Agent and runs only the scheduled wakes on a timer", () => {
     "inbox-watch-afternoon",
   ]);
   assert.isTrue(bot.wakes.every((wake) => wake.manual === true || wake.weekdays !== undefined));
+});
+
+it("runs the always-on Agent with full access", () => {
+  assert.strictEqual(ALWAYS_ON_RUNTIME_MODE, "full-access");
 });
 
 it("tells every scheduled wake what to answer when there is nothing to say", () => {

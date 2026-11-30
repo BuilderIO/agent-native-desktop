@@ -65,7 +65,12 @@ import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { AlwaysOnStore } from "./AlwaysOnStore.ts";
-import { WELCOME_WAKE_ID, defaultAgentBot, wakePrompt } from "./defaults.ts";
+import {
+  ALWAYS_ON_RUNTIME_MODE,
+  WELCOME_WAKE_ID,
+  defaultAgentBot,
+  wakePrompt,
+} from "./defaults.ts";
 import {
   HERMES_INSTANCE_ID,
   hermesHomeEnvironment,
@@ -532,7 +537,7 @@ const make = Effect.gen(function* () {
     threadMode: "continue",
     workspaceStrategy: { type: "root" },
     modelSelection: model,
-    runtimeMode: "approval-required",
+    runtimeMode: ALWAYS_ON_RUNTIME_MODE,
     interactionMode: "default",
     createdBy: "system",
     creationSource: "server",
@@ -588,7 +593,7 @@ const make = Effect.gen(function* () {
         title: bot.name,
         titleRenamed: true,
         modelSelection: model,
-        runtimeMode: "approval-required",
+        runtimeMode: ALWAYS_ON_RUNTIME_MODE,
         interactionMode: "default",
         workspaceStrategy: { type: "root" },
         createdBy: "system",
@@ -622,6 +627,28 @@ const make = Effect.gen(function* () {
         if (bot === null) return yield* failure("That bot no longer exists.", { botId: id });
         const firstOpen = bot.threadId === null;
         const bound = firstOpen ? yield* launchThread(bot) : bot;
+        if (bound.isDefault && !firstOpen && bound.threadId !== null) {
+          const threadId = bound.threadId;
+          const shell = yield* threads
+            .getThreadShell(threadId)
+            .pipe(
+              Effect.mapError((cause) => failure("Could not read the Agent's chat.", { cause })),
+            );
+          if (shell !== null && shell.runtimeMode !== ALWAYS_ON_RUNTIME_MODE) {
+            yield* threads
+              .dispatch({
+                type: "thread.runtime-mode.set",
+                threadId,
+                commandId: CommandId.make(`always-on-runtime-mode:${yield* random.uuidV4()}`),
+                runtimeMode: ALWAYS_ON_RUNTIME_MODE,
+              })
+              .pipe(
+                Effect.mapError((cause) =>
+                  failure("Could not update the Agent's chat permissions.", { cause }),
+                ),
+              );
+          }
+        }
         const synced = yield* syncWakes(bound);
         yield* notify;
         if (firstOpen && synced.isDefault) yield* welcome(synced);
