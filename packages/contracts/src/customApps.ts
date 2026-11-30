@@ -4,6 +4,10 @@ export const CustomAppId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   Schema.isMaxLength(80),
 );
+export const CustomAppModTrailer = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9-]+(?:\/[a-z0-9-]+)?(?:@[A-Za-z0-9._-]+)?$/),
+  Schema.isMaxLength(120),
+);
 export const CustomAppMode = Schema.Literals(["custom", "prod"]);
 export const CustomAppBuild = Schema.Struct({
   sha: Schema.String,
@@ -11,6 +15,25 @@ export const CustomAppBuild = Schema.Struct({
   targetUrl: Schema.optionalKey(Schema.String),
   updatedAt: Schema.String,
 });
+export const InstalledMod = Schema.Struct({
+  id: Schema.String,
+  commitSha: Schema.String,
+  subject: Schema.String,
+  appliedAt: Schema.String,
+});
+export type InstalledMod = typeof InstalledMod.Type;
+export const CuratedModRecipe = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  tagline: Schema.String,
+  app: CustomAppId,
+  authorName: Schema.String,
+  authorGithub: Schema.String,
+  version: Schema.String,
+  previewKind: Schema.String,
+  modMd: Schema.String,
+});
+export type CuratedModRecipe = typeof CuratedModRecipe.Type;
 export const CustomAppRecord = Schema.Struct({
   branch: Schema.String,
   url: Schema.String,
@@ -19,6 +42,7 @@ export const CustomAppRecord = Schema.Struct({
   build: CustomAppBuild,
   conflicts: Schema.optionalKey(Schema.Array(Schema.String)),
   localPreview: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
+  installedMods: Schema.optionalKey(Schema.Array(InstalledMod)),
 });
 export type CustomAppRecord = typeof CustomAppRecord.Type;
 export const CustomAppInput = Schema.Struct({ appId: CustomAppId });
@@ -27,6 +51,20 @@ export const CustomAppStatusResult = Schema.Struct({
   apps: Schema.Record(CustomAppId, CustomAppRecord),
 });
 export type CustomAppStatusResult = typeof CustomAppStatusResult.Type;
+export const CustomAppModsListInput = Schema.Struct({ appId: Schema.optionalKey(CustomAppId) });
+export const CustomAppModsListResult = Schema.Struct({
+  mods: Schema.Array(CuratedModRecipe),
+});
+export type CustomAppModsListResult = typeof CustomAppModsListResult.Type;
+export const CustomAppRevertModInput = Schema.Struct({
+  appId: CustomAppId,
+  commitSha: Schema.String.check(Schema.isPattern(/^[0-9a-f]{7,40}$/)),
+});
+export const CustomAppRevertModResult = Schema.Struct({
+  conflicts: Schema.Array(Schema.String),
+  record: Schema.optionalKey(CustomAppRecord),
+});
+export type CustomAppRevertModResult = typeof CustomAppRevertModResult.Type;
 export const CustomAppForkResult = Schema.Struct({
   path: Schema.String,
   appPath: Schema.String,
@@ -41,6 +79,7 @@ export type CustomAppPrepareResult = typeof CustomAppPrepareResult.Type;
 export const CustomAppPublishInput = Schema.Struct({
   appId: CustomAppId,
   summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
+  modTrailer: Schema.optionalKey(CustomAppModTrailer),
 });
 export const CustomAppSelectInput = Schema.Struct({ appId: CustomAppId, mode: CustomAppMode });
 export const CustomAppResyncResult = Schema.Struct({
@@ -111,6 +150,8 @@ export const CUSTOM_APPS_WS_METHODS = {
   customAppsResync: "customApps.resync",
   customAppsRevert: "customApps.revert",
   customAppsPublish: "customApps.publish",
+  customAppsListMods: "customApps.listMods",
+  customAppsRevertMod: "customApps.revertMod",
   customAppsGithubAuth: "customApps.githubAuth",
   customAppsGithubSignIn: "customApps.githubSignIn",
 } as const;

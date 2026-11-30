@@ -2892,7 +2892,11 @@ export const layerWsRpc = (
         [WS_METHODS.customAppsSelect]: ({ appId, mode }) => customApps.select(appId, mode),
         [WS_METHODS.customAppsResync]: ({ appId }) => customApps.resync(appId),
         [WS_METHODS.customAppsRevert]: ({ appId }) => customApps.revert(appId),
-        [WS_METHODS.customAppsPublish]: ({ appId, summary }) => customApps.publish(appId, summary),
+        [WS_METHODS.customAppsPublish]: ({ appId, summary, modTrailer }) =>
+          customApps.publish(appId, summary, modTrailer),
+        [WS_METHODS.customAppsListMods]: ({ appId }) => customApps.listMods(appId),
+        [WS_METHODS.customAppsRevertMod]: ({ appId, commitSha }) =>
+          customApps.revertMod(appId, commitSha),
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
         [WS_METHODS.appActionApprovalsList]: (input) =>

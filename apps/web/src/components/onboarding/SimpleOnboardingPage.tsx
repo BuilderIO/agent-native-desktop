@@ -23,13 +23,17 @@ import {
 } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
-import agentNativeIconDark from "../../../../../agent-native/brand/assets/icon-on-dark.svg";
-import agentNativeIconLight from "../../../../../agent-native/brand/assets/icon-on-light.svg";
-
+import {
+  desktopWorkspaces,
+  resolveWorkspaceApps,
+  setPinnedApps,
+  DESKTOP_ORIGIN_ALLOWLIST,
+} from "@agent-native/shell";
 import { isElectron } from "../../env";
 import {
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
+  useUpdateEnvironmentSettings,
 } from "../../hooks/useSettings";
 import { m as resolveMessage } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
@@ -61,6 +65,13 @@ import {
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";
 import { ComputerUseOnboardingStep } from "./ComputerUseOnboardingStep";
+import { OnboardingAppsStep } from "./OnboardingAppsStep";
+import { OnboardingModsStep } from "./OnboardingModsStep";
+import {
+  DEFAULT_SELECTED_APP_IDS,
+  DEFAULT_SELECTED_MOD_IDS,
+  hasSelectedAlphaApp,
+} from "./starterCatalog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
@@ -76,20 +87,42 @@ const prefersClientCallback = (local: boolean) => !local || window.desktopBridge
 
 function AgentNativeMark({ className }: { readonly className?: string }) {
   return (
-    <>
-      <img
-        src={agentNativeIconLight}
-        alt=""
-        aria-hidden="true"
-        className={cn("dark:hidden", className)}
+    <svg
+      viewBox="0 0 114 66"
+      fill="none"
+      aria-hidden="true"
+      className={cn("text-foreground", className)}
+    >
+      <path
+        d="M24.5537 65.7695H0L15.0859 39.4619L37.708 0L60.4912 39.4619H39.6396L24.5537 65.7695Z"
+        fill="currentColor"
       />
-      <img
-        src={agentNativeIconDark}
-        alt=""
-        aria-hidden="true"
-        className={cn("hidden dark:block", className)}
+      <path
+        d="M89.446 0H114L76.2921 65.7704H51.7383L89.446 0Z"
+        fill="currentColor"
+        fillOpacity="0.45"
       />
-    </>
+    </svg>
+  );
+}
+
+function StepIndicator({ current, total }: { readonly current: number; readonly total: number }) {
+  return (
+    <div className="mb-6 flex items-center justify-center gap-1.5" aria-hidden="true">
+      {Array.from({ length: total }, (_, index) => {
+        const active = index === current;
+        const done = index < current;
+        return (
+          <span
+            key={index}
+            className={cn(
+              "h-1 rounded-full transition-all duration-200",
+              active ? "w-7 bg-foreground" : done ? "w-4 bg-foreground/35" : "w-4 bg-border",
+            )}
+          />
+        );
+      })}
+    </div>
   );
 }
 
@@ -154,10 +187,26 @@ function usePlanCopy(plan: OnboardingPlanId) {
 
 interface SimpleOnboardingPageProps {
   readonly environmentId: EnvironmentId;
+  readonly forceAppsAndMods?: boolean;
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
 }
 
-export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboardingPageProps) {
+type OnboardingStage = "plan" | "apps" | "mods" | "computer-use";
+
+function appsAndModsQueryRequested(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return new URLSearchParams(window.location.search).get("appsAndMods") === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function SimpleOnboardingPage({
+  environmentId,
+  forceAppsAndMods = false,
+  onDone,
+}: SimpleOnboardingPageProps) {
   const gt = useGT();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
   const providers =
@@ -166,11 +215,28 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
     environmentId,
     (settings) => settings.providerInstances,
   );
+  const enableAppsAndModsFlag = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.enableAppsAndModsOnboarding,
+  );
+  const existingStarterMods = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.enabledStarterMods,
+  );
+  const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
+  const appsAndModsEnabled =
+    forceAppsAndMods || enableAppsAndModsFlag || appsAndModsQueryRequested();
+
+  const [stage, setStage] = useState<OnboardingStage>("plan");
+  const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const [computerUseStep, setComputerUseStep] = useState<{
-    readonly plan: OnboardingPlanId;
-  } | null>(null);
+  const [selectedAppIds, setSelectedAppIds] = useState<ReadonlySet<string>>(
+    () => new Set(DEFAULT_SELECTED_APP_IDS),
+  );
+  const [selectedModIds, setSelectedModIds] = useState<ReadonlySet<string>>(
+    () => new Set(existingStarterMods.length > 0 ? existingStarterMods : DEFAULT_SELECTED_MOD_IDS),
+  );
   const computerUseServed =
     useServerConfigs().get(environmentId)?.environment.capabilities.computerUse === true;
   const computerUseUnasked = useEnvironmentSettings(
@@ -186,22 +252,69 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude, builder];
   const firstConnected = summaries.find((item) => item.status === "connected");
 
-  const finish = async (plan?: OnboardingPlanId) => {
+  const persistAppsAndMods = (applyMods: boolean) => {
+    const includeAlpha = hasSelectedAlphaApp(selectedAppIds);
+    const allResolved = resolveWorkspaceApps(
+      desktopWorkspaces(true),
+      DESKTOP_ORIGIN_ALLOWLIST,
+    ).entries;
+    const pinnedEntries = allResolved.filter(
+      (entry) => entry.catalogId !== undefined && selectedAppIds.has(entry.catalogId),
+    );
+    if (pinnedEntries.length > 0) {
+      setPinnedApps(pinnedEntries);
+    }
+    updateEnvironmentSettings({
+      ...(includeAlpha ? { showLabsApps: true } : {}),
+      ...(applyMods ? { enabledStarterMods: [...selectedModIds] } : {}),
+    });
+  };
+
+  const completeAll = async (plan?: OnboardingPlanId, skipComputerUse = false) => {
     if (finishing) return;
-    if (plan !== undefined && offerComputerUse && computerUseStep === null) {
-      setComputerUseStep({ plan });
+    if (!skipComputerUse && plan !== undefined && offerComputerUse && stage !== "computer-use") {
+      setConnectedPlan(plan);
+      setStage("computer-use");
       return;
     }
     setFinishing(true);
     await onDone(plan);
   };
 
+  const advanceAfterPlan = (plan?: OnboardingPlanId) => {
+    if (appsAndModsEnabled) {
+      setConnectedPlan(plan);
+      setActivePlan(null);
+      setStage("apps");
+      return;
+    }
+    void completeAll(plan);
+  };
+
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
     if (summary.status === "connected") {
-      void finish(summary.id);
+      advanceAfterPlan(summary.id);
       return;
     }
     setActivePlan(summary.id);
+  };
+
+  const toggleApp = (catalogId: string) => {
+    setSelectedAppIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(catalogId)) next.delete(catalogId);
+      else next.add(catalogId);
+      return next;
+    });
+  };
+
+  const toggleMod = (modId: string) => {
+    setSelectedModIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(modId)) next.delete(modId);
+      else next.add(modId);
+      return next;
+    });
   };
 
   const activeSummary =
@@ -213,6 +326,9 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
           ? builder
           : null;
 
+  const containerWidthClass = stage === "mods" || stage === "apps" ? "max-w-xl" : "max-w-md";
+  const stepIndex = stage === "plan" ? 0 : stage === "apps" ? 1 : 2;
+
   return (
     <SidebarInset
       {...contentArea}
@@ -222,23 +338,53 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background">
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
-          <div className="w-full max-w-md">
+          <div className={cn("w-full transition-[max-width] duration-200", containerWidthClass)}>
+            {appsAndModsEnabled && stage !== "computer-use" && activePlan === null ? (
+              <StepIndicator current={stepIndex} total={3} />
+            ) : null}
+
             <div className="flex flex-col items-center text-center">
-              <div className="flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
-                <AgentNativeMark className="h-5 w-auto" />
-              </div>
-              {computerUseStep !== null ? (
+              {stage === "plan" ? (
+                <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
+                  <AgentNativeMark className="h-4.5 w-auto" />
+                </div>
+              ) : null}
+              {stage === "computer-use" ? (
                 <>
-                  <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
+                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                     <T>Let agents use your Mac</T>
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
                     <T>Optional. Agents ask before they start, and you can stop them anytime.</T>
                   </p>
                 </>
+              ) : stage === "apps" ? (
+                <>
+                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                    <T>Pick your apps</T>
+                  </h1>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    <T>
+                      Each app is yours to customize any way you like. Prompt your agent to change
+                      anything anytime.
+                    </T>
+                  </p>
+                </>
+              ) : stage === "mods" ? (
+                <>
+                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                    <T>Start with a few mods</T>
+                  </h1>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    <T>
+                      Turn on instant upgrades now, or prompt your agent to customize any app
+                      anytime.
+                    </T>
+                  </p>
+                </>
               ) : activePlan === null ? (
                 <>
-                  <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
+                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                     <T>Connect your AI plan</T>
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
@@ -248,11 +394,39 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
               ) : null}
             </div>
 
-            {computerUseStep !== null ? (
+            {stage === "computer-use" ? (
               <ComputerUseOnboardingStep
                 environmentId={environmentId}
                 busy={finishing}
-                onDone={() => void finish(computerUseStep.plan)}
+                onDone={() => void completeAll(connectedPlan, true)}
+              />
+            ) : stage === "apps" ? (
+              <OnboardingAppsStep
+                selectedAppIds={selectedAppIds}
+                busy={finishing}
+                onToggleApp={toggleApp}
+                onBack={() => setStage("plan")}
+                onContinue={() => setStage("mods")}
+                onSkip={() => {
+                  persistAppsAndMods(false);
+                  void completeAll(connectedPlan);
+                }}
+              />
+            ) : stage === "mods" ? (
+              <OnboardingModsStep
+                selectedAppIds={selectedAppIds}
+                selectedModIds={selectedModIds}
+                busy={finishing}
+                onToggleMod={toggleMod}
+                onBack={() => setStage("apps")}
+                onFinish={() => {
+                  persistAppsAndMods(true);
+                  void completeAll(connectedPlan);
+                }}
+                onSkip={() => {
+                  persistAppsAndMods(false);
+                  void completeAll(connectedPlan);
+                }}
               />
             ) : activePlan === null || activeSummary === null ? (
               <div className="mt-7 flex flex-col gap-3">
@@ -271,16 +445,16 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
                       size="lg"
                       className="w-full"
                       disabled={finishing}
-                      onClick={() => void finish(firstConnected.id)}
+                      onClick={() => advanceAfterPlan(firstConnected.id)}
                     >
-                      <T>Start chatting</T>
+                      {appsAndModsEnabled ? <T>Continue</T> : <T>Start chatting</T>}
                     </Button>
                   ) : (
                     <Button
                       size="sm"
                       variant="ghost-muted"
                       disabled={finishing}
-                      onClick={() => void finish()}
+                      onClick={() => advanceAfterPlan(undefined)}
                     >
                       <T>Skip for now</T>
                     </Button>
@@ -294,7 +468,7 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
                     environmentId={environmentId}
                     summary={activeSummary}
                     onBack={() => setActivePlan(null)}
-                    onConnected={() => void finish("builder")}
+                    onConnected={() => advanceAfterPlan("builder")}
                   />
                 ) : (
                   <CliPlanConnectStep
@@ -304,7 +478,7 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
                     summary={activeSummary}
                     instanceConfig={providerInstances[activeSummary.instanceId]}
                     onBack={() => setActivePlan(null)}
-                    onConnected={() => void finish(activePlan)}
+                    onConnected={() => advanceAfterPlan(activePlan)}
                   />
                 )}
               </div>
