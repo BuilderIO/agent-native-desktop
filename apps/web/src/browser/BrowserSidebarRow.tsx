@@ -12,7 +12,13 @@ import { createBrowserController } from "./browserController";
 import { isBrowserOrigin } from "./browserOrigin";
 
 /** The browser's entry in the Apps list. It is built in, so it sits above the workspace apps. */
-export function BrowserSidebarRow({ shortcutLabel }: { shortcutLabel: string | null }) {
+export function BrowserSidebarRow({
+  shortcutLabel,
+  active = false,
+}: {
+  shortcutLabel: string | null;
+  active?: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const scratch = useScratchProject();
@@ -28,7 +34,7 @@ export function BrowserSidebarRow({ shortcutLabel }: { shortcutLabel: string | n
     shownTarget?.kind === "server" ? shownTarget.threadRef : null,
   )?.originApp;
   if (!enabled) return null;
-  const selected = isBrowserOrigin(draftOrigin) || isBrowserOrigin(threadOrigin);
+  const selected = active && (isBrowserOrigin(draftOrigin) || isBrowserOrigin(threadOrigin));
   return (
     <ul className="flex flex-col gap-px" role="list">
       <li

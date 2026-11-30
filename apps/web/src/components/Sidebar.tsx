@@ -1,4 +1,5 @@
 import {
+  hideWorkspaceApp,
   shellAppKey,
   useWorkspaceApp,
   useWorkspaceAppEntries,
@@ -13,6 +14,7 @@ import { attachSidebarTree } from "../lib/sidebarTree";
 import { CustomAppBadge } from "./customApps/CustomAppBadge";
 import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
+import { isBrowserOrigin } from "../browser/browserOrigin";
 import { WorkspaceAppsCatalog } from "./WorkspaceAppsCatalog";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -284,6 +286,7 @@ import {
   useDraftTerminalLabels,
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
+import { shouldDismissWorkspaceAppForSidebarClick } from "./Sidebar.logic";
 import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
@@ -1039,6 +1042,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const selectedWorkspaceApp = useWorkspaceApp();
   // The app whose pane is open, used to tie a new thread to it (per-app chats).
   const openWorkspaceAppKey = selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null;
+  const browserActive =
+    selectedWorkspaceApp === null &&
+    isBrowserOrigin(
+      routeDraftThread?.originApp ??
+        (routeThreadRef ? readThreadShell(routeThreadRef)?.originApp : null),
+    );
   const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
@@ -3027,7 +3036,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
-    <SidebarFolderDrop>
+    <SidebarFolderDrop
+      onClickCapture={(event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!shouldDismissWorkspaceAppForSidebarClick(target)) return;
+        hideWorkspaceApp();
+      }}
+    >
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
@@ -3744,12 +3759,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           isElectron && isPreviewSupportedInRuntime() ? (
             <BrowserSidebarRow
               shortcutLabel={shortcutLabelForCommand(keybindings, "browser.open")}
+              active={browserActive}
             />
           ) : null
         }
         entries={shellAppEntries}
         onOpen={openAppWithItsChat}
-        selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
+        selectedKey={
+          selectedWorkspaceApp
+            ? shellAppKey(selectedWorkspaceApp)
+            : browserActive
+              ? "__browser__"
+              : null
+        }
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}
         renderBadge={(entry) =>

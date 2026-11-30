@@ -99,3 +99,46 @@ it("never takes keyboard focus from an app page for Escape", () => {
   expect(owner.webContents.focus).not.toHaveBeenCalled();
   expect(owner.webContents.send).not.toHaveBeenCalled();
 });
+
+it("forwards Cmd+Option+C from an app guest to the Browser menu action", () => {
+  const guest = new NodeEvents.EventEmitter();
+  const owner = {
+    isDestroyed: () => false,
+    webContents: { focus: vi.fn(), send: vi.fn() },
+  };
+  const shortcut: PreviewForwardedShortcut = {
+    command: "browser.open",
+    shortcut: {
+      key: "c",
+      modKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: true,
+    },
+  };
+  forwardWorkspaceAppShortcuts(
+    guest as unknown as WebContents,
+    owner as unknown as BrowserWindow,
+    () => [shortcut],
+    "darwin",
+  );
+  const event = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "c",
+    code: "KeyC",
+    meta: true,
+    control: false,
+    shift: false,
+    alt: true,
+    isComposing: false,
+    isAutoRepeat: false,
+  });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(owner.webContents.focus).toHaveBeenCalledOnce();
+  expect(owner.webContents.send).toHaveBeenCalledExactlyOnceWith(
+    MENU_ACTION_CHANNEL,
+    "browser.open",
+  );
+});

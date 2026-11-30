@@ -56,6 +56,10 @@ import { shortcutModifierStore } from "../shortcutModifierState";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 
+export function shouldDismissWorkspaceAppForSidebarClick(target: Element | null): boolean {
+  return target === null || target.closest('[data-slot="app-catalog"]') === null;
+}
+
 export function shouldNavigateAfterThreadPark(input: {
   readonly threadKey: string;
   readonly currentThreadKey: string | null;

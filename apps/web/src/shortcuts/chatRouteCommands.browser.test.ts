@@ -1,9 +1,15 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { isMacPlatform } from "../lib/utils";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { installChatRouteCommands } from "./chatRouteCommands";
+
+const { toggleBrowser } = vi.hoisted(() => ({ toggleBrowser: vi.fn() }));
+vi.mock("../browser/browserController", () => ({
+  createBrowserController: () => ({ toggle: toggleBrowser }),
+  readAiBrowserSettings: () => ({ enabled: true }),
+}));
 
 type Match = { readonly routeId: string; readonly pathname: string };
 
@@ -28,12 +34,13 @@ function pressEscape(): KeyboardEvent {
   return event;
 }
 
-function pressMod(key: string): KeyboardEvent {
+function pressMod(key: string, altKey = false): KeyboardEvent {
   const mac = isMacPlatform(navigator.platform);
   const event = new KeyboardEvent("keydown", {
     key,
     metaKey: mac,
     ctrlKey: !mac,
+    altKey,
     cancelable: true,
     bubbles: true,
   });
@@ -47,6 +54,18 @@ function selectThread(threadKey: string) {
 }
 
 describe("chat route commands", () => {
+  it("opens Browser for the configured Cmd+Option+C shortcut", () => {
+    const { router } = routerAt(CHAT);
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    toggleBrowser.mockClear();
+
+    const event = pressMod("c", true);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(toggleBrowser).toHaveBeenCalledOnce();
+  });
+
   it("clears a selection made after install, reading the store at keypress time", () => {
     const { router } = routerAt(CHAT);
     using stack = new DisposableStack();
