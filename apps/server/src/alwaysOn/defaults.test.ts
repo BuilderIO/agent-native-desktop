@@ -18,7 +18,7 @@ it("opens every wake prompt with the marker clients use to hide it", () => {
 });
 
 it("names the agent Agent and runs only the scheduled wakes on a timer", () => {
-  assert.strictEqual(bot.name, "Agent");
+  assert.strictEqual(bot.name, "Assistant");
   const scheduled = bot.wakes.filter((wake) => wake.manual !== true).map((wake) => wake.id);
   assert.deepStrictEqual(scheduled, [
     "weekday-brief",

@@ -189,7 +189,7 @@ export type AlwaysOnSubscribeInput = typeof AlwaysOnSubscribeInput.Type;
 export const AlwaysOnUpsertBotInput = Schema.Struct({
   /** Omitted: create a new bot. */
   id: Schema.optionalKey(AlwaysOnBotId),
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_BOT_NAME_MAX)),
+  name: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_BOT_NAME_MAX)),
   icon: AlwaysOnBotIcon,
   instructions: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_BOT_INSTRUCTIONS_MAX)),
   proactive: Schema.Boolean,

@@ -113,9 +113,9 @@ function AlwaysOnBotForm({
     patch({
       wakes: draft.wakes.map((wake) => (wake.id === id ? { ...wake, ...next } : wake)),
     });
-  const canSave =
-    draft.name.trim().length > 0 &&
-    draft.wakes.every((wake) => wake.title.trim().length > 0 && wake.prompt.trim().length > 0);
+  const canSave = draft.wakes.every(
+    (wake) => wake.title.trim().length > 0 && wake.prompt.trim().length > 0,
+  );
   const addWake = () =>
     patch({
       wakes: [
@@ -146,7 +146,7 @@ function AlwaysOnBotForm({
     >
       <DialogHeader>
         <DialogTitle>
-          {bot === null ? gt("New agent") : gt("Edit {name}", { name: bot.name })}
+          {bot === null ? gt("New assistant") : gt("Edit {name}", { name: bot.name })}
         </DialogTitle>
       </DialogHeader>
       <DialogPanel>

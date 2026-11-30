@@ -90,7 +90,7 @@ const DEFAULT_WAKES: ReadonlyArray<AlwaysOnWake> = [
 
 export const defaultAgentBot = (nowIso: string): AlwaysOnBot => ({
   id: ALWAYS_ON_DEFAULT_BOT_ID,
-  name: "Agent",
+  name: "Assistant",
   icon: "bot",
   isDefault: true,
   instructions: AGENT_INSTRUCTIONS,

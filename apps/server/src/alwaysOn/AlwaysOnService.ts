@@ -33,6 +33,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  alwaysOnFriendlyName,
   decideAlwaysOnDelivery,
   isSafeAlwaysOnAppPath,
   type AlwaysOnDropReason,
@@ -664,9 +665,18 @@ const make = Effect.gen(function* () {
         if (input.id !== undefined && existing === null) {
           return yield* failure("That bot no longer exists.", { botId: input.id });
         }
-        if (existing === null && (yield* store.listBots).length >= MAX_BOTS) {
+        const currentBots = existing === null ? yield* store.listBots : [];
+        if (currentBots.length >= MAX_BOTS) {
           return yield* failure(`You can keep up to ${MAX_BOTS} bots.`);
         }
+        const name =
+          input.name.trim() ||
+          (existing === null
+            ? alwaysOnFriendlyName(
+                currentBots.map((bot) => bot.name),
+                Number.parseInt((yield* random.uuidV4()).slice(0, 8), 16),
+              )
+            : existing.name);
         const wakes = input.wakes.map((wake) => ({
           ...wake,
           scheduledTaskId:
@@ -687,7 +697,7 @@ const make = Effect.gen(function* () {
         }
         const bot: AlwaysOnBot = {
           id: existing?.id ?? (`bot-${(yield* random.uuidV4()).slice(0, 8)}` as AlwaysOnBotId),
-          name: input.name,
+          name,
           icon: input.icon,
           isDefault: existing?.isDefault ?? false,
           instructions: input.instructions,
