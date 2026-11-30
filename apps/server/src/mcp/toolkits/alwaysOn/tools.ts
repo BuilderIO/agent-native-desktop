@@ -42,28 +42,12 @@ const ShareWithUserTool = Tool.make(SHARE_WITH_USER_TOOL_NAME, {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const SlackWatchMessage = Schema.Struct({
-  ts: Schema.String,
-  text: Schema.String,
-  user: Schema.optionalKey(Schema.String),
-  threadTs: Schema.optionalKey(Schema.String),
-});
-
-const SlackWatchChannelBatch = Schema.Struct({
-  channelId: Schema.String,
-  label: Schema.NullOr(Schema.String),
-  previousCursor: Schema.NullOr(Schema.String),
-  nextCursor: Schema.NullOr(Schema.String),
-  messages: Schema.Array(SlackWatchMessage),
-});
-
 const SlackWatchReadTool = Tool.make(SLACK_WATCH_READ_TOOL_NAME, {
   description:
     "Read-only: fetch new Slack messages from the person's subscribed channels since the stored cursor. Updates cursors only; never posts to Slack. Only an always-on bot's chat can call it.",
-  parameters: Schema.Struct({}),
   success: Schema.Struct({
-    rung: Schema.Literal("read_only"),
-    channels: Schema.Array(SlackWatchChannelBatch),
+    rung: Schema.Literals(["read_only"]),
+    channels: Schema.Array(Schema.Unknown),
     message: Schema.String,
   }),
   failure: OrchestratorMcpFailure,

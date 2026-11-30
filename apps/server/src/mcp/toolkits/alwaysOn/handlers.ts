@@ -95,7 +95,13 @@ const handlers = {
       const totalMessages = batches.reduce((sum, batch) => sum + batch.messages.length, 0);
       return {
         rung: "read_only" as const,
-        channels: batches,
+        channels: batches.map((batch) => ({
+          channelId: batch.channelId,
+          messages: batch.messages,
+          ...(batch.label === null ? {} : { label: batch.label }),
+          ...(batch.previousCursor === null ? {} : { previousCursor: batch.previousCursor }),
+          ...(batch.nextCursor === null ? {} : { nextCursor: batch.nextCursor }),
+        })),
         message:
           totalMessages === 0
             ? "Subscribed channels have no new messages since the last check."
