@@ -973,6 +973,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupsRef = useRef(projectGroups);
   const appsSectionCollapsed = useUiStateStore((store) => store.appsSectionCollapsed);
   const setAppsSectionCollapsed = useUiStateStore((store) => store.setAppsSectionCollapsed);
+  const chatsSectionCollapsed = useUiStateStore((store) => store.chatsSectionCollapsed);
+  const setChatsSectionCollapsed = useUiStateStore((store) => store.setChatsSectionCollapsed);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
@@ -3301,7 +3303,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
-        <SidebarGroup className="flex-1" role="presentation">
+        <SidebarGroup
+          id="sidebar-chats-list"
+          className="flex-1 data-[collapsed=true]:[&>*:not(button)]:hidden"
+          data-collapsed={chatsSectionCollapsed}
+          role="presentation"
+        >
+          <button
+            type="button"
+            aria-expanded={!chatsSectionCollapsed}
+            aria-controls="sidebar-chats-list"
+            onClick={() => setChatsSectionCollapsed(!chatsSectionCollapsed)}
+            className="mx-2 flex h-8 min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-(--control-radius) px-2 text-left text-xs font-medium text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          >
+            <span className="min-w-0 truncate">
+              <T>Chats</T>
+            </span>
+            <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-sidebar-border/50" />
+            <ChevronDownIcon
+              aria-hidden="true"
+              className={[
+                "size-3 shrink-0 transition-transform duration-150",
+                chatsSectionCollapsed ? "-rotate-90" : null,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            />
+          </button>
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <TooltipProvider
