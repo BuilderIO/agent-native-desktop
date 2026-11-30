@@ -111,7 +111,12 @@ function FeedEntry({ item }: { readonly item: AlwaysOnFeedItem }) {
             <AlwaysOnBotGlyph icon={bot.icon} className="size-3.5 shrink-0" />
           )}
           <span className="min-w-0 truncate">
-            {bot === null ? gt("Deleted bot") : alwaysOnBotDisplayName(bot)}
+            {bot === null
+              ? gt("Deleted bot")
+              : alwaysOnBotDisplayName(bot, alwaysOn.state?.bots.length ?? 1, {
+                  assistant: gt("Assistant"),
+                  mainAssistant: gt("Main assistant"),
+                })}
           </span>
           <span aria-hidden="true">·</span>
           <time dateTime={item.createdAt}>

@@ -1,8 +1,5 @@
 import { AuthSettingsWriteScope, type ScopedThreadRef } from "@t3tools/contracts";
-import {
-  ALWAYS_ON_AGENT_DISPLAY_NAME,
-  alwaysOnBotDisplayName,
-} from "@t3tools/shared/alwaysOnPolicy";
+import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
@@ -91,7 +88,12 @@ export function AlwaysOnHomeSection(props: {
   });
   const defaultBot = state === null ? null : defaultAlwaysOnBot(state);
   const title =
-    defaultBot === null ? ALWAYS_ON_AGENT_DISPLAY_NAME : alwaysOnBotDisplayName(defaultBot);
+    defaultBot === null
+      ? gt("Assistant")
+      : alwaysOnBotDisplayName(defaultBot, state?.bots.length ?? 1, {
+          assistant: gt("Assistant"),
+          mainAssistant: gt("Main assistant"),
+        });
 
   if (status.kind === "none") {
     return props.onConnect === undefined ? null : (

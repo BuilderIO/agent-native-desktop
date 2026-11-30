@@ -52,22 +52,22 @@ function setup() {
 }
 
 describe("AlwaysOnSidebarSection", () => {
-  it("shows Juno with a neutral robot icon and omits Updates", async () => {
+  it("shows Assistant with a neutral robot icon and omits Updates", async () => {
     setup();
     mocks.params = {};
     await using screen = await render(<AlwaysOnSidebarSection />, { router: "/assistant" });
 
-    expect(screen.getByRole("button", { name: "Juno" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Assistant" })).toBeInTheDocument();
     expect(screen.container.querySelector("svg.text-warning")).toBeNull();
     expect(screen.container.querySelector("svg[aria-hidden='true']")).toBeInTheDocument();
     const buttonNames = [...screen.container.querySelectorAll("button")].map((button) =>
       button.textContent?.trim(),
     );
     expect(buttonNames).not.toContain("Updates");
-    expect(buttonNames).not.toContain("New agent");
+    expect(buttonNames).not.toContain("New assistant");
   });
 
-  it("shows New agent only while the default bot is selected", async () => {
+  it("shows New assistant only while the default bot is selected", async () => {
     setup();
     mocks.state = { bots: [defaultBot, secondaryBot], feed: [], unreadCount: 0 };
     mocks.params = { environmentId: "local", threadId: "research-thread" };
@@ -76,7 +76,7 @@ describe("AlwaysOnSidebarSection", () => {
     });
     expect(
       [...otherBotScreen.container.querySelectorAll("button")].some(
-        (button) => button.textContent?.trim() === "New agent",
+        (button) => button.textContent?.trim() === "New assistant",
       ),
     ).toBe(false);
 
@@ -85,6 +85,7 @@ describe("AlwaysOnSidebarSection", () => {
       router: "/threads/local/juno-thread",
     });
 
-    expect(screen.getByRole("button", { name: "New agent" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New assistant" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Main assistant" })).toBeInTheDocument();
   });
 });

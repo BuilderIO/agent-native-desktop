@@ -49,7 +49,12 @@ export function AlwaysOnDrawerEntry(props: {
         {bot === null ? null : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("{name} options", { name: alwaysOnBotDisplayName(bot) })}
+            accessibilityLabel={gt("{name} options", {
+              name: alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
+                assistant: gt("Assistant"),
+                mainAssistant: gt("Main assistant"),
+              }),
+            })}
             accessibilityState={{ expanded: showActions }}
             onPress={() => setExpanded(!showActions)}
             className="mr-2 size-11 items-center justify-center rounded-lg active:bg-subtle"
@@ -75,7 +80,7 @@ export function AlwaysOnDrawerEntry(props: {
           />
           <DrawerAction
             icon="plus"
-            label={gt("New agent")}
+            label={gt("New assistant")}
             disabled={!writable.has(environmentId)}
             onPress={() => setPanel("new")}
           />

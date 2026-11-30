@@ -7,14 +7,45 @@ import {
 
 export const ALWAYS_ON_DEDUPE_WINDOW_MS = 12 * 60 * 60 * 1000;
 
-export const ALWAYS_ON_AGENT_DISPLAY_NAME = "Juno";
+export const ALWAYS_ON_AGENT_DISPLAY_NAME = "Assistant";
 export const ALWAYS_ON_DEFAULT_THREAD_ID = `always-on-${ALWAYS_ON_DEFAULT_BOT_ID}`;
 
-export function alwaysOnBotDisplayName(bot: {
-  readonly isDefault: boolean;
-  readonly name: string;
-}) {
-  return bot.isDefault && bot.name === "Agent" ? ALWAYS_ON_AGENT_DISPLAY_NAME : bot.name;
+const ALWAYS_ON_FRIENDLY_NAMES = [
+  "Nova",
+  "Milo",
+  "Sage",
+  "Aria",
+  "Kai",
+  "Luna",
+  "Atlas",
+  "Cleo",
+  "Finn",
+  "Wren",
+  "Theo",
+  "Nora",
+] as const;
+
+export function alwaysOnBotDisplayName(
+  bot: {
+    readonly isDefault: boolean;
+    readonly name: string;
+  },
+  botCount = 1,
+  labels = { assistant: "Assistant", mainAssistant: "Main assistant" },
+) {
+  if (bot.isDefault && (bot.name === "Agent" || bot.name === "Juno" || bot.name === "Assistant")) {
+    return botCount > 1 ? labels.mainAssistant : labels.assistant;
+  }
+  return bot.name;
+}
+
+export function alwaysOnFriendlyName(usedNames: ReadonlyArray<string>, index: number): string {
+  const used = new Set(usedNames.map((name) => name.trim().toLocaleLowerCase()));
+  const available = ALWAYS_ON_FRIENDLY_NAMES.filter((name) => !used.has(name.toLocaleLowerCase()));
+  if (available.length > 0) return available[index % available.length]!;
+  let suffix = 2;
+  while (used.has(`assistant ${suffix}`)) suffix += 1;
+  return `Assistant ${suffix}`;
 }
 
 /** First line of every wake prompt, so clients can tell a scheduled prompt from something the person wrote. */

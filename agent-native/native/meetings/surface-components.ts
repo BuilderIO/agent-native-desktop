@@ -6,7 +6,6 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconPlayerStop,
-  IconPlayerPause,
   IconRotateClockwise,
   IconMessageCircle,
   IconArrowUp,
@@ -445,7 +444,6 @@ function RecordingPill(props: Props & { prefix: string }) {
   const toggle = props.links.find(([id]) => id === "transcript");
   const openNote = props.links.find(([id]) => id === "notes");
   const finish = props.links.find(([id]) => id === "stop");
-  const pause = props.links.find(([id]) => id === "off-record-request");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
     : props.stopping
@@ -460,8 +458,6 @@ function RecordingPill(props: Props & { prefix: string }) {
       "nav",
       {
         className: "recording-pill",
-        "data-stoppable": !!finish,
-        "data-pausable": pause ? true : undefined,
         "aria-label": status,
       },
       props.transcriptionWarning
@@ -483,37 +479,20 @@ function RecordingPill(props: Props & { prefix: string }) {
             h("span", { className: "pill-note" }, h(IconNotes, { size: 16, stroke: 1.5 })),
             h(
               "span",
-              { className: "pill-transcript" },
-              h("span", { className: "capture-tint", "aria-hidden": true }),
+              { className: "pill-audio" },
               // A stalled capture leaves stale levels in the meter.
               props.starting || props.stopping || props.transcriptionWarning
                 ? h("span", { className: "pill-spinner", "aria-hidden": true })
                 : h(
                     "span",
                     { className: "live-meter", "aria-hidden": true },
-                    ...[0, 1].map((half) =>
-                      h(
-                        "span",
-                        { className: "meter-half", key: half },
-                        ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
-                      ),
+                    h(
+                      "span",
+                      { className: "meter-dots" },
+                      ...[0, 1, 2].map((dot) => h("i", { "data-meter-dot": "", key: dot })),
                     ),
                   ),
             ),
-          )
-        : null,
-      finish
-        ? h(
-            ActionLink,
-            { action: finish, prefix: props.prefix, className: "pill-action" },
-            h(IconPlayerStop, { size: 13 }),
-          )
-        : null,
-      pause
-        ? h(
-            ActionLink,
-            { action: pause, prefix: props.prefix, className: "pill-action" },
-            h(IconPlayerPause, { size: 13 }),
           )
         : null,
     );

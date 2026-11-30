@@ -1,9 +1,6 @@
 import { IconStarFilled } from "@tabler/icons-react";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import {
-  ALWAYS_ON_AGENT_DISPLAY_NAME,
-  alwaysOnBotDisplayName,
-} from "@t3tools/shared/alwaysOnPolicy";
+import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { hideWorkspaceApp } from "@agent-native/shell";
@@ -56,7 +53,12 @@ export function AlwaysOnRailButton({
   const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
   const state = alwaysOn.state;
   const bot = alwaysOn.enabled ? state?.bots.find((candidate) => candidate.isDefault) : undefined;
-  const name = bot ? alwaysOnBotDisplayName(bot) : ALWAYS_ON_AGENT_DISPLAY_NAME;
+  const name = bot
+    ? alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
+        assistant: gt("Assistant"),
+        mainAssistant: gt("Main assistant"),
+      })
+    : gt("Assistant");
   const unread = state === null || bot === undefined ? 0 : unreadCountForBot(state, bot.id);
   const active =
     bot?.threadId != null &&
