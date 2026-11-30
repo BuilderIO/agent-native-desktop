@@ -1,7 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
-import { T } from "gt-react";
+import { useGT } from "gt-react";
 
 import type { ThreadVisualTarget } from "../../rightPanelStore";
 import { useQuietThreadShell } from "../../state/entities";
@@ -15,6 +15,7 @@ export function ThreadVisualPanel(props: {
   readonly onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
 }) {
   const { environmentId, target } = props;
+  const gt = useGT();
   const threadRef = scopeThreadRef(environmentId, target.conversationThreadId);
   const thread = useQuietThreadShell(threadRef);
   const detail = useTurnItemDetail(target.type === "mcp-app" ? { environmentId, ...target } : null);
@@ -35,7 +36,7 @@ export function ThreadVisualPanel(props: {
   if (app === undefined) {
     return detail.isPending ? null : (
       <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-        <T>Page unavailable</T>
+        {gt("Page unavailable")}
       </p>
     );
   }
