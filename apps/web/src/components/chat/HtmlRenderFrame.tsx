@@ -16,6 +16,7 @@ import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { ThreadVisualOpenButton } from "./ThreadVisualOpenButton";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
 import { observeResize } from "~/lib/observeResize";
 
@@ -38,6 +39,7 @@ export function HtmlRenderFrame(props: {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
+  readonly inPanel?: boolean;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
   const gt = useGT();
@@ -84,7 +86,11 @@ export function HtmlRenderFrame(props: {
   }, [expanded, onFullscreenChange]);
 
   return (
-    <div ref={observeBox} className="group/html-render relative" style={{ height }}>
+    <div
+      ref={props.inPanel ? undefined : observeBox}
+      className={props.inPanel ? "size-full" : "group/html-render relative"}
+      style={props.inPanel ? undefined : { height }}
+    >
       {src !== null ? (
         <>
           <HtmlRenderDocument
@@ -92,44 +98,62 @@ export function HtmlRenderFrame(props: {
             title={title}
             threadRef={props.threadRef}
             className="block size-full"
-            containScroll
-            onContentHeight={(height) => {
-              rememberContentHeight(attachmentId, height);
-              setContentHeight(height);
-            }}
+            containScroll={!props.inPanel}
+            {...(props.inPanel
+              ? {}
+              : {
+                  onContentHeight: (height: number) => {
+                    rememberContentHeight(attachmentId, height);
+                    setContentHeight(height);
+                  },
+                })}
             onFullscreenChange={onFullscreenChange}
           />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    aria-label={gt("Open full screen")}
-                    size="icon-xs"
-                    variant="glass"
-                    onClick={async () => {
-                      const url =
-                        loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
-                          ? src
-                          : await refresh().catch(() => null);
-                      if (url !== null) setExpandedSrc(url);
-                      else
-                        toastManager.add({
-                          type: "error",
-                          title: gt("Page unavailable"),
-                          description: gt("Reconnect to the environment and try again."),
-                        });
-                    }}
-                  />
-                }
-              >
-                <Maximize2Icon className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipPopup side="left">
-                <T>Open full screen</T>
-              </TooltipPopup>
-            </Tooltip>
-          </div>
+          {!props.inPanel ? (
+            <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+              {props.threadRef ? (
+                <ThreadVisualOpenButton
+                  threadRef={props.threadRef}
+                  target={{
+                    type: "html-render",
+                    render: props.htmlRender,
+                    conversationThreadId: props.threadRef.threadId,
+                  }}
+                  size="icon-xs"
+                  variant="glass"
+                />
+              ) : null}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      aria-label={gt("Open full screen")}
+                      size="icon-xs"
+                      variant="glass"
+                      onClick={async () => {
+                        const url =
+                          loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
+                            ? src
+                            : await refresh().catch(() => null);
+                        if (url !== null) setExpandedSrc(url);
+                        else
+                          toastManager.add({
+                            type: "error",
+                            title: gt("Page unavailable"),
+                            description: gt("Reconnect to the environment and try again."),
+                          });
+                      }}
+                    />
+                  }
+                >
+                  <Maximize2Icon className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipPopup side="left">
+                  <T>Open full screen</T>
+                </TooltipPopup>
+              </Tooltip>
+            </div>
+          ) : null}
           {expandedSrc !== null ? (
             <HtmlRenderDialog
               src={expandedSrc}

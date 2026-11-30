@@ -685,6 +685,10 @@ function surfaceTitle(
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
     case "device":
       return surface.title ?? surface.target?.name ?? resolve(msg("Device"));
+    case "thread-visual":
+      return surface.target.type === "html-render"
+        ? surface.target.render.title
+        : surface.target.title;
     case "app":
       return surface.title ?? surface.appId;
     case "thread":
@@ -756,6 +760,8 @@ function SurfaceIcon({
   pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
 }) {
   switch (surface.kind) {
+    case "thread-visual":
+      return <AppWindow className="size-3 shrink-0" />;
     case "preview":
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
