@@ -2459,8 +2459,10 @@ export function WorkspaceAppSurface({
     cancelConfig.current = () => {
       cancelled = true;
     };
-    void syncHostedWorkspaces()
-      .then(() => getConfig(environmentId, entry.profileId))
+    // Session synchronization and partition setup use independent IPC paths. Start
+    // both together so a cold app does not pay for two renderer/main round trips.
+    void Promise.all([syncHostedWorkspaces(), getConfig(environmentId, entry.profileId)])
+      .then(([, config]) => config)
       .then(
         (config) => {
           if (!config.partition.startsWith("persist:t3code-preview-agent-native-app-")) {

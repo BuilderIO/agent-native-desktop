@@ -582,6 +582,41 @@ it("renders an app with an older bridge without per-guest cache support", async 
   expect(guest?.getAttribute("src")).toBe(entries[1]!.url);
 });
 
+it("starts partition setup while hosted workspace sync is still in flight", async () => {
+  let resolveSync!: () => void;
+  const sync = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveSync = resolve;
+      }),
+  );
+  Object.defineProperty(window, "desktopBridge", {
+    configurable: true,
+    value: {
+      native: { closeWorkspaceApps, closeWorkspaceApp },
+      hostedWorkspaces: { sync },
+    },
+  });
+  const config = vi.fn(getConfig);
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={config} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entries[0]!);
+    await Promise.resolve();
+  });
+  expect(sync).toHaveBeenCalled();
+  expect(config).toHaveBeenCalled();
+  await act(async () => {
+    resolveSync();
+    await Promise.resolve();
+  });
+  expect(loadedGuest(screen.container, entries[0]!).getAttribute("partition")).toContain(
+    "agent-native-app",
+  );
+});
+
 it("keeps the loading status through DOM readiness and hides it only after first paint", async () => {
   installBridge();
   const entry = entries[0]!;
