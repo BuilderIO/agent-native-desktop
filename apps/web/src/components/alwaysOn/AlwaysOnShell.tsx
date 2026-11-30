@@ -6,6 +6,7 @@ import {
 } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { hideWorkspaceApp } from "@agent-native/shell";
 
 import { unreadCountForBot, useAlwaysOn } from "../../state/alwaysOn";
 import { useSidebar } from "../ui/sidebar";
@@ -69,6 +70,7 @@ export function AlwaysOnRailButton({
       aria-current={active ? "page" : undefined}
       data-testid="always-on-rail-button"
       onClick={() => {
+        hideWorkspaceApp();
         if (bot !== undefined) void openBot(bot);
         else
           void navigate({

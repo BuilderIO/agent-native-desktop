@@ -32,6 +32,7 @@ import {
   sortScopedProjectsForSidebar,
   sortSidebarV2ProjectGroups,
   shouldNavigateAfterThreadPark,
+  shouldDismissWorkspaceAppForSidebarClick,
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
@@ -64,6 +65,17 @@ import {
 } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
+
+describe("shouldDismissWorkspaceAppForSidebarClick", () => {
+  it("dismisses the app for normal navigation and keeps it for app selection", () => {
+    const threadTarget = { closest: () => null } as unknown as Element;
+    const appTarget = {
+      closest: (selector: string) => (selector === '[data-slot="app-catalog"]' ? {} : null),
+    } as unknown as Element;
+    expect(shouldDismissWorkspaceAppForSidebarClick(threadTarget)).toBe(true);
+    expect(shouldDismissWorkspaceAppForSidebarClick(appTarget)).toBe(false);
+  });
+});
 
 describe("deleteSelectedThreadEntries", () => {
   const entries = [{ threadKey: "one" }, { threadKey: "two" }, { threadKey: "three" }] as const;

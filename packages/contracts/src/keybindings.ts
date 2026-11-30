@@ -187,6 +187,7 @@ export const WORKSPACE_APP_SHELL_COMMANDS = [
   "chat.new",
   "sidebar.toggle",
   "commandPalette.toggle",
+  "browser.open",
   "workspace.focusNext",
   "workspace.focusPrevious",
 ] as const satisfies ReadonlyArray<KeybindingCommand>;
