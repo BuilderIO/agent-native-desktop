@@ -138,6 +138,25 @@ describe("app view pool", () => {
     expect(pool.open(URLS[0]!, ask(2, URLS[0]!))).toBe(mail!.loadId);
   });
 
+  it("keeps stable mounted keys while switching among apps in the keep-alive pool", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
+    const loadIds = new Map<string, number>();
+    for (const [index, url] of URLS.slice(0, 3).entries()) {
+      const loadId = pool.open(url!, ask(index + 1, url!));
+      loadIds.set(url!, loadId);
+      pool.setActive(url!);
+    }
+
+    pool.setActive(URLS[0]!);
+    expect(pool.open(URLS[0]!, ask(10, URLS[0]!))).toBe(loadIds.get(URLS[0]!));
+    pool.setActive(URLS[1]!);
+    expect(pool.open(URLS[1]!, ask(11, URLS[1]!))).toBe(loadIds.get(URLS[1]!));
+    expect(hosted(pool)).toEqual(URLS.slice(0, 3));
+    expect(pool.getState().apps.map((app) => [app.baseUrl, app.loadId])).toEqual(
+      URLS.slice(0, 3).map((url) => [url, loadIds.get(url!)]),
+    );
+  });
+
   it("reloads on an explicit reload or a deeper address, once per ask", () => {
     const pool = createAppViewPool({ liveCap: 3 });
     const first = pool.open(URLS[0]!, ask(1, URLS[0]!));
@@ -214,10 +233,12 @@ describe("app view pool", () => {
 describe("warm sizing", () => {
   it("scales the live cap with device memory", () => {
     const gib = 1024 ** 3;
-    expect(liveCapForMemory(8 * gib)).toBe(3);
-    expect(liveCapForMemory(4 * gib)).toBe(2);
+    expect(liveCapForMemory(12 * gib)).toBe(8);
+    expect(liveCapForMemory(8 * gib)).toBe(8);
+    expect(liveCapForMemory(6 * gib)).toBe(6);
+    expect(liveCapForMemory(4 * gib)).toBe(3);
     expect(liveCapForMemory(3 * gib)).toBe(1);
-    expect(liveCapForMemory(null)).toBe(1);
+    expect(liveCapForMemory(null)).toBe(2);
   });
 
   it("primes everything once on a cheap connection and only the top apps otherwise", () => {
