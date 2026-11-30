@@ -3754,12 +3754,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
       <WorkspaceAppsCatalog
         className="shrink-0"
-        leadingRow={
+        trailingRow={
           isElectron && isPreviewSupportedInRuntime() ? (
-            <BrowserSidebarRow
-              shortcutLabel={shortcutLabelForCommand(keybindings, "browser.open")}
-              active={browserActive}
-            />
+            <BrowserSidebarRow active={browserActive} />
           ) : null
         }
         entries={shellAppEntries}

@@ -11,14 +11,8 @@ import { useThreadShell } from "../state/entities";
 import { createBrowserController } from "./browserController";
 import { isBrowserOrigin } from "./browserOrigin";
 
-/** The browser's entry in the Apps list. It is built in, so it sits above the workspace apps. */
-export function BrowserSidebarRow({
-  shortcutLabel,
-  active = false,
-}: {
-  shortcutLabel: string | null;
-  active?: boolean;
-}) {
+/** The browser's built-in entry in the Apps list. */
+export function BrowserSidebarRow({ active = false }: { active?: boolean }) {
   const gt = useGT();
   const router = useRouter();
   const scratch = useScratchProject();
@@ -63,9 +57,6 @@ export function BrowserSidebarRow({
             <IconBrowser aria-hidden="true" size={13} stroke={1.85} />
           </span>
           <span className="min-w-0 flex-1 truncate">{gt("Browser")}</span>
-          {shortcutLabel ? (
-            <span className="shrink-0 text-2xs text-sidebar-muted-foreground">{shortcutLabel}</span>
-          ) : null}
         </button>
       </li>
     </ul>
