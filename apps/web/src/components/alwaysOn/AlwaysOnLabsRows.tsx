@@ -1,3 +1,4 @@
+import type { AlwaysOnSlackWatchChannel } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -25,7 +26,8 @@ export function AlwaysOnLabsRows() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const { quietHours, frequency, stayAwake, breakThrough } = settings.alwaysOn;
+  const { quietHours, frequency, stayAwake, breakThrough, slackWatch } = settings.alwaysOn;
+  const slackChannelIds = slackWatch.channels.map((channel) => channel.channelId).join(", ");
   return (
     <SettingsRow
       serverScoped
@@ -173,6 +175,30 @@ export function AlwaysOnLabsRows() {
                   updateSettings({ alwaysOn: { stayAwake: Boolean(checked) } })
                 }
                 aria-label={gt("Stay awake on power")}
+              />
+            }
+          />
+          <SettingsRow
+            {...searchableSetting("always-on-slack-watch")}
+            className="px-0 py-2 sm:px-0"
+            description={gt(
+              "Trust ladder rung 1: the Agent reads these Slack channel ids on wake and drafts cards only. It never posts.",
+            )}
+            control={
+              <Input
+                size="sm"
+                className="max-w-xs"
+                aria-label={gt("Slack channel ids")}
+                placeholder="C0123456789"
+                value={slackChannelIds}
+                onChange={(event) => {
+                  const channels: AlwaysOnSlackWatchChannel[] = event.target.value
+                    .split(",")
+                    .map((part) => part.trim())
+                    .filter((part) => /^C[A-Z0-9]+$/.test(part))
+                    .map((channelId) => ({ channelId }));
+                  updateSettings({ alwaysOn: { slackWatch: { channels } } });
+                }}
               />
             }
           />

@@ -18,4 +18,5 @@ export const PROACTIVE_CARD_SYMBOLS: Readonly<Record<ProactiveCardKind, AppSymbo
   calendar_glance: "calendar",
   mail_digest: "envelope",
   app_view: "square.grid.2x2",
+  slack_watch: "bubble.left.and.bubble.right",
 };
