@@ -342,7 +342,7 @@ it("clears Browser selection and highlights the selected workspace app", async (
       entries={entries}
       onOpen={() => undefined}
       selectedKey="__browser__"
-      leadingRow={browserRow(true)}
+      trailingRow={browserRow(true)}
     />,
     { router: false },
   );
@@ -355,7 +355,7 @@ it("clears Browser selection and highlights the selected workspace app", async (
       entries={entries}
       onOpen={() => undefined}
       selectedKey={shellAppKey(mail)}
-      leadingRow={browserRow(false)}
+      trailingRow={browserRow(false)}
     />,
   );
   expect(
@@ -390,6 +390,36 @@ it("scrolls the selected app into view when selection changes", async () => {
   expect(
     screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li"),
   ).toHaveAttribute("data-selected", "true");
+});
+
+it("renders the built-in Browser row after pinned and workspace app rows without workspace labels", async () => {
+  const pinnedEntry = entries[0]!;
+  await using screen = await render(
+    <AppCatalog
+      entries={entries}
+      onOpen={() => undefined}
+      isPinned={(entry) => shellAppKey(entry) === shellAppKey(pinnedEntry)}
+      pinnedLabel="Pinned"
+      trailingRow={
+        <ul role="list">
+          <li data-slot="app-row">
+            <button type="button">Browser</button>
+          </li>
+        </ul>
+      }
+    />,
+    { router: false },
+  );
+
+  const browser = screen.getByRole("button", { name: "Browser", exact: true }).element();
+  const rows = [...screen.container.querySelectorAll('[data-slot="app-row"]')];
+  expect(rows.at(-1)).toBe(browser.closest("li"));
+
+  const pinnedRow = screen
+    .getByRole("button", { name: pinnedEntry.displayName, exact: true })
+    .element();
+  expect(pinnedRow.textContent).toBe(pinnedEntry.displayName);
+  expect(pinnedRow.textContent).not.toContain(pinnedEntry.workspaceName);
 });
 
 it("keeps the workspace URL focused and lets a failed host connection retry", async () => {
