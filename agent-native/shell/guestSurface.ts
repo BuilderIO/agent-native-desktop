@@ -13,7 +13,16 @@ export const GUEST_SURFACE_HAIRLINE_VARIABLE = "--shell-app-hairline";
 
 /** Reads the colour the guest paints its visible top canvas with, resolving CSS Color Level 4 (oklch/lab/color-mix)
  * through a 1x1 canvas; never guesses when the page has no opaque canvas. */
-export const GUEST_SURFACE_PROBE = `(()=>{
+export const GUEST_SURFACE_PROBE = `(async()=>{
+  // dom-ready/first-paint can precede linked CSS and app theme hydration. Keep the host
+  // on its current surface until stylesheets have loaded and two frames have painted.
+  const stylesheets = Array.from(document.querySelectorAll('link[rel~="stylesheet"]'));
+  const deadline = Date.now() + 4000;
+  while (stylesheets.some((link) => !link.disabled && !link.sheet) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await new Promise((resolve) => setTimeout(resolve, 350));
   const canvas = document.createElement("canvas");
   canvas.width = 1;
   canvas.height = 1;
@@ -116,6 +125,12 @@ const ON_SURFACE: Readonly<Record<"dark" | "light", Readonly<Record<string, stri
   },
 };
 
+const settledSurfaces = new Map<string, string>();
+
+export function cachedGuestSurface(key: string): string | null {
+  return settledSurfaces.get(key) ?? null;
+}
+
 /** Applies (or clears) the adopted surface on the host document. One attribute + one variable, so the CSS stays the
  * single place that decides which shell surfaces use it. */
 type StylableElement = {
@@ -166,6 +181,7 @@ export async function adoptGuestSurface(
   documentElement: Document["documentElement"] | undefined = typeof document === "undefined"
     ? undefined
     : document.documentElement,
+  cacheKey?: string,
 ): Promise<string | null> {
   const executeJavaScript = guest.executeJavaScript;
   if (typeof executeJavaScript !== "function" || documentElement === undefined) return null;
@@ -178,6 +194,9 @@ export async function adoptGuestSurface(
     return null;
   }
   const applied = parseGuestSurfaceColor(value);
-  applyGuestSurface(applied, documentElement);
+  if (applied !== null) {
+    if (cacheKey) settledSurfaces.set(cacheKey, applied);
+    applyGuestSurface(applied, documentElement);
+  }
   return applied;
 }

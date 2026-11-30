@@ -78,7 +78,12 @@ import {
 } from "./intentRouter";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import { syncHostedWorkspaces } from "./workspaceConnection";
-import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
+import {
+  adoptGuestSurface,
+  applyGuestSurface,
+  cachedGuestSurface,
+  type SurfaceGuest,
+} from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
 import "./workspaceLayout.css";
@@ -2401,6 +2406,11 @@ export function WorkspaceAppSurface({
     null,
   );
   const appKey = shellAppKey(entry);
+  const surfaceCacheKey = JSON.stringify([
+    environmentId,
+    appKey,
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+  ]);
   const key = JSON.stringify([environmentId, appKey]);
   // A freshly surfaced guest stays pending until the guest confirms an actual
   // first paint (dom-ready/did-finish-load only start the probe). Tracking the
@@ -2421,9 +2431,12 @@ export function WorkspaceAppSurface({
     const becameShown = !wasShownRef.current && nowShown;
     wasShownRef.current = nowShown;
     const guest = guestRef.current;
-    if (becameShown && guest && paintedKeyRef.current !== null)
-      void adoptGuestSurface(guest as SurfaceGuest);
-  }, [active, staged, visible]);
+    if (becameShown && guest && paintedKeyRef.current !== null) {
+      const cached = cachedGuestSurface(surfaceCacheKey);
+      if (cached) applyGuestSurface(cached, document.documentElement);
+      void adoptGuestSurface(guest as SurfaceGuest, undefined, surfaceCacheKey);
+    }
+  }, [active, staged, visible, surfaceCacheKey]);
   // A retry, navigation, or unmount bumps the attempt so a late paint or
   // rejection from the previous document cannot clear the next one.
   const attemptRef = useRef(0);
@@ -2577,11 +2590,12 @@ export function WorkspaceAppSurface({
           // The shell adopts the guest's own canvas colour so the frame equals the app beside it. A guest can still
           // repaint after it reports readiness (a sign-in page paints white first, then its own dark theme), so re-read
           // a bounded number of times and keep whichever colour the guest actually settles on.
-          if (shownRef.current) void adoptGuestSurface(guest as SurfaceGuest);
+          if (shownRef.current)
+            void adoptGuestSurface(guest as SurfaceGuest, undefined, surfaceCacheKey);
           for (let attempt = 1; attempt <= SURFACE_REFRESH_ATTEMPTS; attempt += 1) {
             window.setTimeout(() => {
               if (!isCurrentAttempt(id) || disposed || !shownRef.current) return;
-              void adoptGuestSurface(guest as SurfaceGuest);
+              void adoptGuestSurface(guest as SurfaceGuest, undefined, surfaceCacheKey);
             }, attempt * SURFACE_REFRESH_MS);
           }
           return;
@@ -2780,7 +2794,7 @@ export function WorkspaceAppSurface({
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, appKey, current?.partition, entry]);
+  }, [key, appKey, surfaceCacheKey, current?.partition, entry]);
   // Returning means loading the app's own entry again: the provider page is not a
   // document the app can navigate back through on its own. Prefer the webview's own
   // loadURL, because setting src to the value it already holds need not navigate.
