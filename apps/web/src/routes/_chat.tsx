@@ -10,6 +10,7 @@ import {
   useWorkspaceAppCache,
   useWorkspaceAppMode,
   useWorkspaceAppError,
+  applyWorkspaceAppMode,
   resolveWorkspaceApps,
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -177,7 +178,7 @@ function ChatRouteLayout() {
   useEffect(() => {
     if (recordedAppKey.current === selectedAppKey) return;
     recordedAppKey.current = selectedAppKey;
-    if (selectedAppKey && shownThreadAppKey) rememberThreadApp(shownThreadAppKey, selectedAppKey);
+    if (shownThreadAppKey) rememberThreadApp(shownThreadAppKey, selectedAppKey);
   }, [selectedAppKey, shownThreadAppKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
   useEffect(() => {
@@ -466,16 +467,22 @@ function handleThreadRouteSelection(
   const entries = workspaceAppEntries();
   const currentApp =
     entries.find((entry) => shellAppKey(entry) === selectedWorkspaceAppKey()) ?? null;
+  const lastApp = readThreadApp(target ? threadAppKeyForRoute(target) : null);
   const nextApp = resolveThreadAppSelection({
     currentApp,
     panelOpen: effectiveWorkspaceAppMode() === "panel",
     entries,
     originApp: thread.originApp,
-    lastApp: readThreadApp(target ? threadAppKeyForRoute(target) : null),
+    lastApp,
     threadEnvironmentId: thread.environmentId,
     paneEnvironmentId: readPrimaryEnvironmentId(),
   });
-  if (nextApp && nextApp !== currentApp)
+  if (nextApp === null && lastApp === null) {
+    if (currentApp) void closeWorkspaceApp();
+    return;
+  }
+  if (nextApp && nextApp !== currentApp) {
+    applyWorkspaceAppMode("panel");
     void showWorkspaceAppBesideChat(nextApp).catch((cause: unknown) => {
       reportWorkspaceAppError(
         cause instanceof Error
@@ -483,4 +490,5 @@ function handleThreadRouteSelection(
           : m(msg("Could not open {name}.", { name: nextApp.displayName })),
       );
     });
+  }
 }

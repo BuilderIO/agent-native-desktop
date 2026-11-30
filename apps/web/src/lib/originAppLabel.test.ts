@@ -109,6 +109,21 @@ describe("resolveThreadAppSelection", () => {
     expect(resolveThreadAppSelection({ ...input, lastApp: "missing" })).toBe(mail);
   });
 
+  it("restores a remembered app even when no app is currently selected", () => {
+    expect(
+      resolveThreadAppSelection({
+        ...input,
+        currentApp: null,
+        panelOpen: false,
+        lastApp: shellAppKey(calendar),
+      }),
+    ).toBe(calendar);
+  });
+
+  it("restores chat-only threads without keeping the currently selected app", () => {
+    expect(resolveThreadAppSelection({ ...input, lastApp: null })).toBeNull();
+  });
+
   it("keeps closed panes, plain threads, unknown apps and other environments unchanged", () => {
     expect(resolveThreadAppSelection({ ...input, currentApp: null })).toBeNull();
     expect(resolveThreadAppSelection({ ...input, panelOpen: false })).toBe(calendar);

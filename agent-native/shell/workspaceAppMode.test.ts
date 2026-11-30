@@ -70,4 +70,13 @@ describe("workspace chat column layout state", () => {
     expect(app.rendered()).toBe("panel");
     expect(app.stored.get(MODE_KEY)).toBe("panel");
   });
+
+  it("restores a dismissed chat column after the app is reopened", async () => {
+    const first = await boot();
+    first.setWorkspaceAppMode("fullPage");
+    expect(first.stored.get(MODE_KEY)).toBe("fullPage");
+
+    const reopened = await boot("fullPage");
+    expect(reopened.rendered()).toBe("fullPage");
+  });
 });

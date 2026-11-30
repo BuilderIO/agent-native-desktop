@@ -354,10 +354,9 @@ function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
   return (
     <WorkspaceAppRail
       onExpand={onExpand}
-      onOpen={(entry, mode) =>
+      onOpen={(entry) =>
         void openAppWithChat({
           entry,
-          mode,
           router,
           projectRef: resolveThreadActionProjectRef({
             ...context,
