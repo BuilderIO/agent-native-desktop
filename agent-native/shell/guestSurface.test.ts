@@ -4,6 +4,7 @@ import {
   GUEST_SURFACE_VARIABLE,
   adoptGuestSurface,
   applyGuestSurface,
+  cachedGuestSurface,
   parseGuestSurfaceColor,
 } from "./guestSurface";
 
@@ -71,5 +72,29 @@ it("adopts the colour a guest reports, and stays put when the guest cannot answe
     ),
   ).resolves.toBeNull();
   await expect(adoptGuestSurface({}, element as never)).resolves.toBeNull();
-  expect(seen).toEqual(["rgb(10, 10, 10)", null]);
+  expect(seen).toEqual(["rgb(10, 10, 10)"]);
+});
+
+it("keeps the current chrome while the stylesheet-settled probe is pending, then caches its result", async () => {
+  const properties = new Map<string, string>();
+  const element = {
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    style: {
+      setProperty: (name: string, value: string) => properties.set(name, value),
+      removeProperty: (name: string) => properties.delete(name),
+    },
+  };
+  properties.set(GUEST_SURFACE_VARIABLE, "rgb(33, 33, 33)");
+  let settle!: (value: string) => void;
+  const pending = adoptGuestSurface(
+    { executeJavaScript: () => new Promise((resolve) => (settle = resolve)) },
+    element as never,
+    "mail:dark",
+  );
+  expect(properties.get(GUEST_SURFACE_VARIABLE)).toBe("rgb(33, 33, 33)");
+  settle("rgb(10, 10, 10)");
+  await expect(pending).resolves.toBe("rgb(10, 10, 10)");
+  expect(cachedGuestSurface("mail:dark")).toBe("rgb(10, 10, 10)");
+  expect(cachedGuestSurface("mail:light")).toBeNull();
 });

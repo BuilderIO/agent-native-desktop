@@ -18,8 +18,8 @@ export interface AppCatalogProps {
   readonly isPinned?: (entry: ShellAppEntry) => boolean;
   readonly pinnedLabel?: ReactNode;
   readonly renderWorkspaceAction?: (workspaceId: string) => ReactNode;
-  /** A built-in entry shown above the workspace groups, such as the browser. */
-  readonly leadingRow?: ReactNode;
+  /** A built-in entry shown after the workspace groups, such as the browser. */
+  readonly trailingRow?: ReactNode;
 }
 
 export function AppCatalog({
@@ -35,7 +35,7 @@ export function AppCatalog({
   isPinned,
   pinnedLabel,
   renderWorkspaceAction,
-  leadingRow,
+  trailingRow,
 }: AppCatalogProps) {
   const listId = useId();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -99,7 +99,6 @@ export function AppCatalog({
           collapsed ? "hidden" : "flex",
         ].join(" ")}
       >
-        {leadingRow}
         {groups.map((group) => (
           <section key={group.id} data-workspace-group={group.id}>
             <div className="flex min-h-6 items-center gap-1 px-(--sidebar-row-content-inset) pt-1 text-2xs font-medium text-sidebar-muted-foreground/80">
@@ -139,11 +138,6 @@ export function AppCatalog({
                       <AppIconBadge entry={entry} size="sm" />
                       <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
                       {badge}
-                      {group.id === "pinned" ? (
-                        <span className="max-w-20 truncate text-2xs text-sidebar-muted-foreground">
-                          {entry.workspaceName}
-                        </span>
-                      ) : null}
                     </button>
                     {action ? (
                       <div
@@ -159,6 +153,7 @@ export function AppCatalog({
             </ul>
           </section>
         ))}
+        {trailingRow}
       </div>
     </div>
   );

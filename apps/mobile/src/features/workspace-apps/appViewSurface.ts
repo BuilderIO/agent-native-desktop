@@ -40,6 +40,7 @@ let surfaceOverlayOpen = false;
 let surfaceChromeCollapsed = false;
 let frame: SurfaceFrame | null = null;
 const backgrounds = new Map<string, string>();
+const backgroundKey = (baseUrl: string, appearance: string) => `${baseUrl}\u0000${appearance}`;
 const listeners = new Set<() => void>();
 const emit = () => {
   for (const listener of listeners) listener();
@@ -112,23 +113,33 @@ export const getAppSurface = () => (visible && routeActive ? surface : null);
 export const useAppSurface = () => useSyncExternalStore(subscribe, getAppSurface);
 export const useSurfaceFrame = () => useSyncExternalStore(subscribe, () => frame);
 
-export const setAppBackgroundColor = (baseUrl: string, color: string | null) => {
-  const previous = backgrounds.get(baseUrl) ?? null;
+export const setAppBackgroundColor = (
+  baseUrl: string,
+  color: string | null,
+  appearance = "light",
+) => {
+  const key = backgroundKey(baseUrl, appearance);
+  const previous = backgrounds.get(key) ?? null;
   if (previous === color) return;
-  if (color === null) backgrounds.delete(baseUrl);
-  else backgrounds.set(baseUrl, color);
+  if (color === null) backgrounds.delete(key);
+  else backgrounds.set(key, color);
   emit();
 };
 
-export const useAppBackgroundColor = (baseUrl: string | null) =>
-  useSyncExternalStore(subscribe, () => (baseUrl ? (backgrounds.get(baseUrl) ?? null) : null));
+export const getAppBackgroundColor = (baseUrl: string, appearance = "light") =>
+  backgrounds.get(backgroundKey(baseUrl, appearance)) ?? null;
+
+export const useAppBackgroundColor = (baseUrl: string | null, appearance = "light") =>
+  useSyncExternalStore(subscribe, () =>
+    baseUrl ? getAppBackgroundColor(baseUrl, appearance) : null,
+  );
 
 /** Sampled background of the currently showing full-screen app, for Safari-style chrome blending. */
-export const useActiveAppBackgroundColor = () =>
+export const useActiveAppBackgroundColor = (appearance = "light") =>
   useSyncExternalStore(subscribe, () => {
     if (!visible || !routeActive || !surface || surface.split) return null;
     if (!surface.interactive && !surface.drawerMode) return null;
-    return backgrounds.get(surface.baseUrl) ?? null;
+    return getAppBackgroundColor(surface.baseUrl, appearance);
   });
 
 /** Hooks each hosted page offers to the screens around it. */
