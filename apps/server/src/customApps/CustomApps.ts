@@ -49,19 +49,6 @@ const State = Schema.Struct({
   apps: Schema.Record(CustomAppId, StoredRecord),
 });
 type State = typeof State.Type;
-const StatusPages = Schema.Array(
-  Schema.Struct({
-    sha: Schema.String,
-    statuses: Schema.Array(
-      Schema.Struct({
-        context: Schema.String,
-        state: Schema.Literals(["pending", "success", "failure", "error"]),
-        target_url: Schema.NullOr(Schema.String),
-        updated_at: Schema.String,
-      }),
-    ),
-  }),
-);
 const encodePreviewRegistry = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 );
@@ -70,7 +57,6 @@ const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
 const decodeAppId = Schema.decodeEffect(CustomAppId);
 const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
 const decodeRevertMod = Schema.decodeEffect(CustomAppRevertModInput);
-const decodeStatuses = Schema.decodeEffect(Schema.fromJsonString(StatusPages));
 const CuratedModDiskManifest = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -85,7 +71,6 @@ const CuratedModDiskManifest = Schema.Struct({
 });
 const decodeCuratedModManifest = Schema.decodeEffect(Schema.fromJsonString(CuratedModDiskManifest));
 const repository = "https://github.com/BuilderIO/agent-native-labs.git";
-const api = "repos/BuilderIO/agent-native-labs";
 const PROD_BRANCH = "main";
 const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
 const tokenVariables = ["GH_TOKEN", "GITHUB_TOKEN"] as const;
@@ -143,11 +128,12 @@ const make = Effect.gen(function* () {
     apps: Object.fromEntries(
       Object.entries(value.apps).map(([id, { autoSelect: _, ...record }]) => {
         const installedMods = installedModsByApp.get(id);
+        const previewUrl = previews.urls().get(id);
         return [
           id,
           {
             ...record,
-            ...(previews.urls().get(id) ? { localPreview: { url: previews.urls().get(id)! } } : {}),
+            ...(previewUrl ? { localPreview: { url: previewUrl } } : {}),
             ...(installedMods && installedMods.length > 0 ? { installedMods } : {}),
           },
         ];
@@ -271,14 +257,6 @@ const make = Effect.gen(function* () {
     operation: string,
     allowedCodes?: ReadonlyArray<number>,
   ) => run("git", args, cwd, operation, allowedCodes);
-  const remoteHead = Effect.fn("CustomApps.remoteHead")(function* (branch: string) {
-    const result = yield* git(
-      ["ls-remote", "--heads", "origin", `refs/heads/${branch}`],
-      clone,
-      "read remote branch",
-    );
-    return result.stdout.trim().split(/\s+/)[0] ?? "";
-  });
   const timestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const refreshInstalledMods = Effect.fn("CustomApps.refreshInstalledMods")(function* (
     appId: string,
@@ -299,77 +277,24 @@ const make = Effect.gen(function* () {
       installedModsByApp.set(appId, parseInstalledModsFromGitLog(result.stdout));
     }
   });
-  const refreshUnlocked = Effect.fnUntraced(function* (
-    appId: string | undefined,
-    pendingOnly: boolean,
-  ) {
+  const refreshUnlocked = Effect.fnUntraced(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
     yield* load();
-    const apps = { ...state.apps };
-    for (const [id, record] of Object.entries(apps)) {
+    for (const id of Object.keys(state.apps)) {
       if (appId !== undefined && id !== appId) continue;
-      if (!pendingOnly) {
-        yield* refreshInstalledMods(id);
-      }
-      if (pendingOnly && record.build.state !== "pending") continue;
-      // A fresh fork has no remote branch or deployment to query yet.
-      if (!record.build.sha) continue;
-      const response = yield* run(
-        "gh",
-        [
-          "api",
-          `${api}/commits/${encodeURIComponent(record.branch)}/status?per_page=100`,
-          "--paginate",
-          "--slurp",
-        ],
-        root,
-        "read build status",
-      );
-      const pages = yield* decodeStatuses(response.stdout).pipe(
-        Effect.mapError(
-          (cause) =>
-            new CustomAppError({ operation: "decode build status", reason: "command", cause }),
-        ),
-      );
-      const head = pages[0];
-      if (!head)
-        return yield* new CustomAppError({ operation: "read build status", reason: "command" });
-      const build = pages
-        .flatMap((page) => page.statuses)
-        .find((item) => item.context === "agent-native/custom-app");
-      const buildState =
-        build?.state === "error"
-          ? "failure"
-          : (build?.state ??
-            (head.sha === record.build.sha && record.build.state === "pending"
-              ? "pending"
-              : "none"));
-      apps[id] = {
-        ...record,
-        ...(buildState === "success" ? { deployedUrl: record.url } : {}),
-        mode: buildState === "success" && record.autoSelect === true ? "custom" : record.mode,
-        build: {
-          sha: head.sha,
-          state: buildState,
-          ...(build?.target_url ? { targetUrl: build.target_url } : {}),
-          updatedAt:
-            build?.updated_at ??
-            (head.sha === record.build.sha ? record.build.updatedAt : yield* timestamp),
-        },
-      };
+      yield* refreshInstalledMods(id);
     }
-    yield* save(apps);
+    yield* SubscriptionRef.set(snapshots, snapshot(state));
     return current(appId);
   });
   const current = (appId: string | undefined): CustomAppStatusResult =>
     appId === undefined
       ? snapshot(state)
       : { apps: recordFor(appId) ? { [appId]: snapshot(state).apps[appId]! } : {} };
-  const refresh = Effect.fn("CustomApps.status")(refreshUnlocked, lock.withPermit);
   // A prepare can hold the lock for minutes (cold install); status answers from memory meanwhile.
   const status = Effect.fn("CustomApps.list")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
-    const fresh = yield* refreshUnlocked(appId, false).pipe(lock.withPermitsIfAvailable(1));
+    const fresh = yield* refreshUnlocked(appId).pipe(lock.withPermitsIfAvailable(1));
     return Option.getOrElse(fresh, () => current(appId));
   });
   const githubAuth = Effect.fn("CustomApps.githubAuth")(function* () {
@@ -471,7 +396,6 @@ const make = Effect.gen(function* () {
       branch = `custom/${login}/${appId}`;
     }
     const path = worktree(appId);
-    const sha = yield* remoteHead(branch);
     if (!(yield* io("read", fs.exists(path)))) {
       const local = yield* git(
         ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
@@ -479,24 +403,10 @@ const make = Effect.gen(function* () {
         "find local branch",
         [0, 1],
       );
-      if (sha)
-        yield* git(
-          ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
-          clone,
-          "fetch custom branch",
-        );
       yield* git(
         local.code === 0
           ? ["worktree", "add", "--no-checkout", path, branch]
-          : [
-              "worktree",
-              "add",
-              "--no-checkout",
-              "-b",
-              branch,
-              path,
-              sha ? `origin/${branch}` : `origin/${PROD_BRANCH}`,
-            ],
+          : ["worktree", "add", "--no-checkout", "-b", branch, path, `origin/${PROD_BRANCH}`],
         clone,
         "create worktree",
       );
@@ -509,20 +419,14 @@ const make = Effect.gen(function* () {
       yield* git(["checkout", branch], path, "check out app");
     }
     if (!existing) {
-      const hash = (yield* digest.digest(Digest.sha256, new TextEncoder().encode(branch)).pipe(
-        Effect.map(Hex.encode),
-        Effect.mapError(
-          (cause) => new CustomAppError({ operation: "hash branch", reason: "io", cause }),
-        ),
-      )).slice(0, 12);
       yield* save({
         ...state.apps,
         [appId]: {
           branch,
-          url: `https://c-${hash}--agent-native-labs-workspace.netlify.app/${appId}`,
+          url: "",
           mode: "prod",
           autoSelect: true,
-          build: { sha, state: sha ? "pending" : "none", updatedAt: yield* timestamp },
+          build: { sha: "", state: "none", updatedAt: yield* timestamp },
         },
       });
     }
@@ -549,18 +453,111 @@ const make = Effect.gen(function* () {
     );
     return result.stdout.split("\0").filter(Boolean);
   });
-  const push = Effect.fn("CustomApps.push")(function* (
+  const ensureLocalPreviewUnlocked = Effect.fn("CustomApps.ensureLocalPreview")(function* (
+    appId: string,
+    path: string,
+    appPath: string,
+  ) {
+    if (previews.urls().has(appId)) return;
+    const pinPath = join(path, "PUBLIC_PIN");
+    const pin = (yield* io("read public pin", fs.exists(pinPath)))
+      ? (yield* io("read public pin", fs.readFileString(pinPath))).trim()
+      : "";
+    const overlayPath = join(path, ".public-state");
+    const overlay = (yield* io("read public overlay", fs.exists(overlayPath)))
+      ? yield* io("read public overlay", fs.readFileString(overlayPath))
+      : "";
+    if (!pin || !overlay.startsWith(`pin\n${pin}\n`)) {
+      yield* git(
+        ["sparse-checkout", "add", "scripts", "packages", ".agent-native"],
+        path,
+        "prepare framework checkout",
+      );
+      yield* run(
+        "python3",
+        ["scripts/public-sync.py", "--release"],
+        path,
+        "prepare pinned framework",
+      );
+    }
+    const metadata = yield* Effect.forEach(
+      ["PUBLIC_PIN", `templates/${appId}/package.json`, "pnpm-lock.yaml"],
+      (relative) =>
+        io(
+          "read dependency metadata",
+          fs
+            .exists(join(path, relative))
+            .pipe(
+              Effect.flatMap((exists) =>
+                exists ? fs.readFileString(join(path, relative)) : Effect.succeed(""),
+              ),
+            ),
+        ),
+    );
+    const stamp = yield* digest
+      .digest(Digest.sha256, new TextEncoder().encode(metadata.join("\n")))
+      .pipe(
+        Effect.map(Hex.encode),
+        Effect.mapError(
+          (cause) =>
+            new CustomAppError({ operation: "read dependency metadata", reason: "io", cause }),
+        ),
+      );
+    const marker = join(root, `${appId}.dependencies`);
+    const previous = (yield* io("read dependency marker", fs.exists(marker)))
+      ? yield* io("read dependency marker", fs.readFileString(marker))
+      : "";
+    if (previous !== stamp) {
+      const install = (frozen: string) =>
+        run(
+          "pnpm",
+          ["--filter", `${appId}...`, "install", frozen, "--ignore-scripts"],
+          path,
+          "install local frontend",
+          frozen === "--frozen-lockfile" ? [0, 1] : [0],
+        );
+      const frozen = yield* install("--frozen-lockfile");
+      // Labs' lockfile can lag a template's package.json; preview anyway without keeping drift.
+      if (frozen.code !== 0) {
+        if (!`${frozen.stdout}${frozen.stderr}`.includes("ERR_PNPM_OUTDATED_LOCKFILE"))
+          return yield* commandError("install local frontend", frozen);
+        yield* install("--no-frozen-lockfile");
+        yield* git(["checkout", "--", "pnpm-lock.yaml"], path, "restore lockfile");
+      }
+      yield* run(
+        "pnpm",
+        ["--filter", `${appId}^...`, "--if-present", "run", "build"],
+        path,
+        "build frontend dependencies",
+      );
+      yield* io("write dependency marker", fs.writeFileString(marker, stamp));
+    }
+    const runnerPath = join(root, "local-preview.mjs");
+    yield* io("write preview runner", fs.writeFileString(runnerPath, localPreviewRunner));
+    const exclude = (yield* git(
+      ["rev-parse", "--git-path", "info/exclude"],
+      path,
+      "find local excludes",
+    )).stdout.trim();
+    yield* io(
+      "exclude preview config",
+      fs.writeFileString(exclude, "\n.agent-native-local.vite.mjs\n", { flag: "a" }),
+    );
+    yield* previews.start(appId, appPath, runnerPath);
+  });
+  const saveLocalCommit = Effect.fn("CustomApps.saveLocalCommit")(function* (
     appId: string,
     record: typeof StoredRecord.Type,
   ) {
     const sha = (yield* git(["rev-parse", "HEAD"], worktree(appId), "read commit")).stdout.trim();
-    yield* git(["push", "origin", record.branch], worktree(appId), "push custom branch");
+    const { deployedUrl: _unused, ...rest } = record;
     const next = {
-      ...record,
-      ...(record.build.state === "success" ? { deployedUrl: record.url } : {}),
+      ...rest,
+      url: "",
       autoSelect: true,
+      mode: previews.urls().has(appId) ? ("custom" as const) : record.mode,
       conflicts: [],
-      build: { sha, state: "pending" as const, updatedAt: yield* timestamp },
+      build: { sha, state: "success" as const, updatedAt: yield* timestamp },
     };
     yield* save({ ...state.apps, [appId]: next });
     return snapshot(state).apps[appId]!;
@@ -606,7 +603,7 @@ const make = Effect.gen(function* () {
     if ((yield* git(["status", "--porcelain"], path, "verify clean worktree")).stdout.trim())
       return yield* new CustomAppError({ operation: "publish", reason: "dirty" });
     yield* refreshInstalledMods(appId);
-    return yield* push(appId, record);
+    return yield* saveLocalCommit(appId, record);
   }, lock.withPermit);
   const listMods = Effect.fn("CustomApps.listMods")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
@@ -686,18 +683,22 @@ const make = Effect.gen(function* () {
       });
     }
     yield* refreshInstalledMods(appId);
-    return { conflicts: [], record: yield* push(appId, record) };
+    return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);
   const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
     const record = yield* requireRecord(appId);
-    if (
-      mode === "custom" &&
-      record.build.state !== "success" &&
-      !record.deployedUrl &&
-      !previews.urls().has(appId)
-    )
-      return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
+    if (mode === "custom" && !previews.urls().has(appId)) {
+      if (record.build.state !== "success") {
+        return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
+      }
+      const path = worktree(appId);
+      if (!(yield* io("read", fs.exists(path)))) {
+        return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
+      }
+      yield* ensureLocalPreviewUnlocked(appId, path, join(path, "templates", appId));
+    }
     yield* save({ ...state.apps, [appId]: { ...record, mode, autoSelect: mode === "custom" } });
+    yield* emit();
     return snapshot(state).apps[appId]!;
   }, lock.withPermit);
   const resync = Effect.fn("CustomApps.resync")(function* (appId: string) {
@@ -734,7 +735,8 @@ const make = Effect.gen(function* () {
         cause: merged,
       });
     }
-    return { conflicts: [], record: yield* push(appId, record) };
+    yield* refreshInstalledMods(appId);
+    return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);
   const revert = Effect.fn("CustomApps.revert")(function* (appId: string) {
     yield* validate(appId);
@@ -748,9 +750,6 @@ const make = Effect.gen(function* () {
     yield* emit();
     if (!record) return { appId };
     yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
-    if (yield* remoteHead(record.branch)) {
-      yield* git(["push", "origin", "--delete", record.branch], clone, "delete custom branch");
-    }
     if (yield* io("read", fs.exists(worktree(appId)))) {
       yield* git(["worktree", "remove", "--force", worktree(appId)], clone, "remove worktree");
     }
@@ -769,93 +768,7 @@ const make = Effect.gen(function* () {
   }, lock.withPermit);
   const prepare = Effect.fn("CustomApps.prepare")(function* (appId: string) {
     const result = yield* forkUnlocked(appId);
-    if (!previews.urls().has(appId)) {
-      const pinPath = join(result.path, "PUBLIC_PIN");
-      const pin = (yield* io("read public pin", fs.exists(pinPath)))
-        ? (yield* io("read public pin", fs.readFileString(pinPath))).trim()
-        : "";
-      const overlayPath = join(result.path, ".public-state");
-      const overlay = (yield* io("read public overlay", fs.exists(overlayPath)))
-        ? yield* io("read public overlay", fs.readFileString(overlayPath))
-        : "";
-      if (!pin || !overlay.startsWith(`pin\n${pin}\n`)) {
-        yield* git(
-          ["sparse-checkout", "add", "scripts", "packages", ".agent-native"],
-          result.path,
-          "prepare framework checkout",
-        );
-        yield* run(
-          "python3",
-          ["scripts/public-sync.py", "--release"],
-          result.path,
-          "prepare pinned framework",
-        );
-      }
-      const metadata = yield* Effect.forEach(
-        ["PUBLIC_PIN", `templates/${appId}/package.json`, "pnpm-lock.yaml"],
-        (relative) =>
-          io(
-            "read dependency metadata",
-            fs
-              .exists(join(result.path, relative))
-              .pipe(
-                Effect.flatMap((exists) =>
-                  exists ? fs.readFileString(join(result.path, relative)) : Effect.succeed(""),
-                ),
-              ),
-          ),
-      );
-      const stamp = yield* digest
-        .digest(Digest.sha256, new TextEncoder().encode(metadata.join("\n")))
-        .pipe(
-          Effect.map(Hex.encode),
-          Effect.mapError(
-            (cause) =>
-              new CustomAppError({ operation: "read dependency metadata", reason: "io", cause }),
-          ),
-        );
-      const marker = join(root, `${appId}.dependencies`);
-      const previous = (yield* io("read dependency marker", fs.exists(marker)))
-        ? yield* io("read dependency marker", fs.readFileString(marker))
-        : "";
-      if (previous !== stamp) {
-        const install = (frozen: string) =>
-          run(
-            "pnpm",
-            ["--filter", `${appId}...`, "install", frozen, "--ignore-scripts"],
-            result.path,
-            "install local frontend",
-            frozen === "--frozen-lockfile" ? [0, 1] : [0],
-          );
-        const frozen = yield* install("--frozen-lockfile");
-        // Labs' lockfile can lag a template's package.json; preview anyway, but never publish that drift.
-        if (frozen.code !== 0) {
-          if (!`${frozen.stdout}${frozen.stderr}`.includes("ERR_PNPM_OUTDATED_LOCKFILE"))
-            return yield* commandError("install local frontend", frozen);
-          yield* install("--no-frozen-lockfile");
-          yield* git(["checkout", "--", "pnpm-lock.yaml"], result.path, "restore lockfile");
-        }
-        yield* run(
-          "pnpm",
-          ["--filter", `${appId}^...`, "--if-present", "run", "build"],
-          result.path,
-          "build frontend dependencies",
-        );
-        yield* io("write dependency marker", fs.writeFileString(marker, stamp));
-      }
-      const runnerPath = join(root, "local-preview.mjs");
-      yield* io("write preview runner", fs.writeFileString(runnerPath, localPreviewRunner));
-      const exclude = (yield* git(
-        ["rev-parse", "--git-path", "info/exclude"],
-        result.path,
-        "find local excludes",
-      )).stdout.trim();
-      yield* io(
-        "exclude preview config",
-        fs.writeFileString(exclude, "\n.agent-native-local.vite.mjs\n", { flag: "a" }),
-      );
-      yield* previews.start(appId, result.appPath, runnerPath);
-    }
+    yield* ensureLocalPreviewUnlocked(appId, result.path, result.appPath);
     const record = yield* requireRecord(appId);
     yield* refreshInstalledMods(appId);
     yield* save({ ...state.apps, [appId]: { ...record, mode: "custom" } });
@@ -863,8 +776,9 @@ const make = Effect.gen(function* () {
     return { ...result, record: snapshot(state).apps[appId]! };
   }, lock.withPermit);
   const stop = Effect.fn("CustomApps.stop")(function* (appId: string) {
-    yield* requireRecord(appId);
+    const record = yield* requireRecord(appId);
     yield* previews.stop(appId);
+    yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
     yield* emit();
     return snapshot(state).apps[appId]!;
   }, lock.withPermit);
@@ -879,12 +793,6 @@ const make = Effect.gen(function* () {
       fs.remove(join(root, "local-previews.json"), { force: true }),
     ).pipe(Effect.orDie),
   );
-  yield* Effect.forever(
-    Effect.sleep("30 seconds").pipe(
-      Effect.andThen(refresh(undefined, true)),
-      Effect.catch((error) => Effect.logWarning(error.message)),
-    ),
-  ).pipe(Effect.forkIn(scope));
   return CustomApps.of({
     status,
     fork,

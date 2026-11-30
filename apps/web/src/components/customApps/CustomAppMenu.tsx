@@ -167,7 +167,12 @@ export function CustomAppMenu({
   };
   const unavailable = busy || !state.isSuccess;
   const permissionReason = gt("This connection does not have permission to change custom apps");
-  const selectReason = !canSelect ? permissionReason : menu.customDisabledReason;
+  const localOnlyReason = gt("Custom apps run locally on this desktop");
+  const selectReason = !canSelect
+    ? permissionReason
+    : !allowLocal
+      ? localOnlyReason
+      : menu.customDisabledReason;
   const resyncReason = !canResync ? permissionReason : menu.changesDisabledReason;
   const revertReason = !canRevert ? permissionReason : menu.changesDisabledReason;
 
