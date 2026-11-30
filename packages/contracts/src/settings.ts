@@ -1548,6 +1548,7 @@ export const ServerSettings = Schema.Struct({
         frequency: ALWAYS_ON_DEFAULT_FREQUENCY,
         stayAwake: true,
         breakThrough: false,
+        slackWatch: { channels: [] },
       }),
     ),
   ),

@@ -59,7 +59,14 @@ it.effect("round-trips a bot with its wakes and finds it by thread", () =>
     assert.strictEqual(bot?.isDefault, true);
     assert.deepStrictEqual(
       bot?.wakes.map((wake) => wake.id),
-      ["weekday-brief", "inbox-watch-midday", "inbox-watch-afternoon", "welcome", "first-findings"],
+      [
+        "weekday-brief",
+        "inbox-watch-midday",
+        "inbox-watch-afternoon",
+        "slack-channel-watch",
+        "welcome",
+        "first-findings",
+      ],
     );
     assert.strictEqual((yield* store.botForThread(THREAD))?.id, ALWAYS_ON_DEFAULT_BOT_ID);
     assert.isNull(yield* store.botForThread(ThreadId.make("other")));

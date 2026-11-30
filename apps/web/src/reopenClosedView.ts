@@ -167,6 +167,9 @@ export async function reopenClosedView(
     case "linked-thread":
       panels.openLinkedThread(ref, surface);
       break;
+    case "thread-visual":
+      panels.openThreadVisual(ref, surface.target);
+      break;
     case "app":
       panels.openWorkspaceApp(ref, {
         appId: surface.appId,

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, ThreadId, TurnItemId } from "@t3tools/contracts";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,
@@ -38,6 +38,7 @@ import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { observeResize } from "~/lib/observeResize";
+import { ThreadVisualOpenButton } from "./ThreadVisualOpenButton";
 import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 
@@ -89,6 +90,8 @@ export function McpAppFrame(props: {
   readonly revision: string;
   readonly app: McpAppReference;
   readonly onSendMessage: ((text: string) => Promise<void>) | undefined;
+  readonly panelThreadRef?: ScopedThreadRef;
+  readonly inPanel?: boolean;
   readonly awaitingUser?: boolean;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
@@ -111,7 +114,7 @@ export function McpAppFrame(props: {
     const stopResize = observeResize(box, ([entry]) => {
       if (entry) setWidth(Math.round(entry.contentRect.width));
       // Full screen reports the viewport, which can change height alone.
-      if (mcpAppFullscreenSupported && box.matches(":popover-open")) {
+      if (props.inPanel || (mcpAppFullscreenSupported && box.matches(":popover-open"))) {
         hostRef.current?.updateHostContext();
       }
     });
@@ -239,9 +242,12 @@ export function McpAppFrame(props: {
         theme: current.theme.appearance,
         styles: { variables: mcpAppStyleVariables(current.theme.variables) },
         displayMode: current.displayMode,
-        availableDisplayModes: mcpAppFullscreenSupported ? ["inline", "fullscreen"] : ["inline"],
+        availableDisplayModes:
+          mcpAppFullscreenSupported && !current.props.inPanel
+            ? ["inline", "fullscreen"]
+            : ["inline"],
         containerDimensions:
-          current.displayMode === "fullscreen"
+          current.displayMode === "fullscreen" || current.props.inPanel
             ? {
                 width: frameRef.current?.clientWidth || window.innerWidth,
                 height: frameRef.current?.clientHeight || window.innerHeight,
@@ -341,6 +347,7 @@ export function McpAppFrame(props: {
         if (
           mode === "fullscreen" &&
           (!mcpAppFullscreenSupported ||
+            readLive().props.inPanel ||
             document.activeElement !== frameRef.current ||
             !navigator.userActivation?.isActive ||
             performance.now() - lastPageInputAt < PAGE_ACTIVATION_MS ||
@@ -448,42 +455,70 @@ export function McpAppFrame(props: {
   const fullscreen = displayMode === "fullscreen";
   return (
     // Preserve inline row height during fullscreen to prevent timeline jumps.
-    <div style={{ height: fullscreen ? height + 40 : undefined }}>
-      {mcpAppFullscreenSupported && !fullscreen ? (
+    <div
+      className={props.inPanel ? "size-full" : undefined}
+      style={{ height: fullscreen ? height + 40 : undefined }}
+    >
+      {!props.inPanel && !fullscreen && (mcpAppFullscreenSupported || props.panelThreadRef) ? (
         <div className="flex h-10 items-center justify-between rounded-t-lg border border-border px-3 text-sm">
           <span className="truncate font-medium">{app.server}</span>
-          <Button
-            aria-label={gt("Open full screen")}
-            size="icon-sm"
-            variant="ghost"
-            disabled={props.awaitingUser === true || src === null || navigatedAway}
-            onClick={() => {
-              if (
-                !isConfirmDialogActive() &&
-                !document.querySelector("[data-mcp-app-fullscreen]")
-              ) {
-                setDisplayMode("fullscreen");
-              }
-            }}
-          >
-            <Maximize2Icon className="size-4" />
-          </Button>
+          <div className="flex items-center gap-1">
+            {props.panelThreadRef ? (
+              <ThreadVisualOpenButton
+                threadRef={props.panelThreadRef}
+                target={{
+                  type: "mcp-app",
+                  threadId: props.threadId,
+                  conversationThreadId: props.conversationThreadId,
+                  itemId: props.itemId,
+                  revision: props.revision,
+                  title: app.server,
+                }}
+                size="icon-sm"
+                variant="ghost"
+                disabled={props.awaitingUser === true || src === null || navigatedAway}
+              />
+            ) : null}
+            {mcpAppFullscreenSupported ? (
+              <Button
+                aria-label={gt("Open full screen")}
+                size="icon-sm"
+                variant="ghost"
+                disabled={props.awaitingUser === true || src === null || navigatedAway}
+                onClick={() => {
+                  if (
+                    !isConfirmDialogActive() &&
+                    !document.querySelector("[data-mcp-app-fullscreen]")
+                  ) {
+                    setDisplayMode("fullscreen");
+                  }
+                }}
+              >
+                <Maximize2Icon className="size-4" />
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
-      <div style={{ height }}>
+      <div
+        className={props.inPanel ? "size-full" : undefined}
+        style={props.inPanel ? undefined : { height }}
+      >
         <div
           ref={attachBox}
           // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
-          {...(mcpAppFullscreenSupported
+          {...(mcpAppFullscreenSupported && !props.inPanel
             ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
             : {})}
           data-mcp-app-fullscreen={fullscreen ? "" : undefined}
           className={cn(
             "relative size-full overflow-hidden",
             !fullscreen &&
+              !props.inPanel &&
               mcpAppFullscreenSupported &&
               "rounded-b-lg ring-1 ring-inset ring-border",
             !fullscreen &&
+              !props.inPanel &&
               !mcpAppFullscreenSupported &&
               app.prefersBorder === true &&
               "rounded-lg ring-1 ring-inset ring-border",

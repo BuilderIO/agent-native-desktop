@@ -90,6 +90,7 @@ export const ProactiveCardKind = Schema.Literals([
   "calendar_glance",
   "mail_digest",
   "app_view",
+  "slack_watch",
 ]);
 export type ProactiveCardKind = typeof ProactiveCardKind.Type;
 
@@ -359,6 +360,20 @@ export const AlwaysOnFrequency = Schema.Literals(["more", "balanced", "fewer", "
 export type AlwaysOnFrequency = typeof AlwaysOnFrequency.Type;
 export const ALWAYS_ON_DEFAULT_FREQUENCY: AlwaysOnFrequency = "balanced";
 
+/** Trust-ladder rung 1: channels the always-on Agent may read (never post). */
+export const AlwaysOnSlackWatchChannel = Schema.Struct({
+  channelId: TrimmedNonEmptyString.check(Schema.isPattern(/^C[A-Z0-9]+$/)),
+  label: Schema.optionalKey(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_BOT_NAME_MAX)),
+  ),
+});
+export type AlwaysOnSlackWatchChannel = typeof AlwaysOnSlackWatchChannel.Type;
+
+export const AlwaysOnSlackWatchSettings = Schema.Struct({
+  channels: Schema.Array(AlwaysOnSlackWatchChannel).check(Schema.isMaxLength(24)),
+});
+export type AlwaysOnSlackWatchSettings = typeof AlwaysOnSlackWatchSettings.Type;
+
 /** Server-wide pacing for proactive cards. Times are local to the server. */
 export const AlwaysOnSettings = Schema.Struct({
   quietHours: Schema.Struct({
@@ -383,6 +398,9 @@ export const AlwaysOnSettings = Schema.Struct({
   stayAwake: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   /** Let a time-sensitive card alert through quiet hours. Frequency limits still apply. */
   breakThrough: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  slackWatch: AlwaysOnSlackWatchSettings.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ channels: [] })),
+  ),
 });
 export type AlwaysOnSettings = typeof AlwaysOnSettings.Type;
 
@@ -397,5 +415,10 @@ export const AlwaysOnSettingsPatch = Schema.Struct({
   frequency: Schema.optionalKey(AlwaysOnFrequency),
   stayAwake: Schema.optionalKey(Schema.Boolean),
   breakThrough: Schema.optionalKey(Schema.Boolean),
+  slackWatch: Schema.optionalKey(
+    Schema.Struct({
+      channels: Schema.optionalKey(Schema.Array(AlwaysOnSlackWatchChannel)),
+    }),
+  ),
 });
 export type AlwaysOnSettingsPatch = typeof AlwaysOnSettingsPatch.Type;

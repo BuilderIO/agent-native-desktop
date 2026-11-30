@@ -2,6 +2,7 @@ import type { ProactiveCard, ProactiveCardAction, ProactiveCardKind } from "@t3t
 import {
   IconAppWindow,
   IconArrowUpRight,
+  IconBrandSlack,
   IconCalendar,
   IconMail,
   IconNote,
@@ -19,6 +20,7 @@ const KIND_ICONS: Readonly<Record<ProactiveCardKind, Icon>> = {
   calendar_glance: IconCalendar,
   mail_digest: IconMail,
   app_view: IconAppWindow,
+  slack_watch: IconBrandSlack,
 };
 
 /**
