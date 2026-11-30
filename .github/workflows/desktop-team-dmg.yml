@@ -324,3 +324,49 @@ jobs:
           shopt -s nullglob
           update_files=(release/*.zip release/*.blockmap release/latest-mac.yml)
           (( ${#update_files[@]} )) && gh release upload team-latest "${update_files[@]}" --clobber
+
+      # electron-updater reads this public release feed; keep it on the same notarized tip.
+      - name: Publish to the public auto-updater feed
+        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !(github.event_name == 'workflow_dispatch' && inputs.background_proof)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::SYNC_TOKEN is required to publish the public auto-updater feed."
+            exit 1
+          fi
+
+          # A newer branch head must publish its own feed; never let a slower build roll it back.
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/team-dmg" --jq .commit.sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "team-dmg moved to ${tip::10}; ${GITHUB_SHA::10} does not publish the public feed."
+            exit 0
+          fi
+
+          version=$(grep '^version:' release/latest-mac.yml | awk '{print $2}')
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not read version from release/latest-mac.yml."
+            exit 1
+          fi
+          tag="v$version"
+          zip="release/Agent-Native-$version-arm64.zip"
+          test -f "$zip"
+          test -f release/latest-mac.yml
+          test -f "$RUNNER_TEMP/Agent-Native-arm64.dmg"
+          shopt -s nullglob
+          blockmaps=(release/*.blockmap)
+          if (( ${#blockmaps[@]} == 0 )); then
+            echo "::error::No blockmaps found in release/."
+            exit 1
+          fi
+
+          repo=BuilderIO/agent-native-desktop-releases
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release edit "$tag" --repo "$repo" --title "Agent-Native $version" --prerelease=false --draft=false --latest
+          else
+            gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --title "Agent-Native $version"
+          fi
+          gh release upload "$tag" --repo "$repo" \
+            "$zip" "${blockmaps[@]}" "$RUNNER_TEMP/Agent-Native-arm64.dmg" release/latest-mac.yml --clobber

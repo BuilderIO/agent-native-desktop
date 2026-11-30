@@ -25,6 +25,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
     appsSectionCollapsed: false,
+    chatsSectionCollapsed: false,
     ...overrides,
   };
 }
@@ -122,6 +123,7 @@ describe("parsePersistedState", () => {
       sidebarProjectScopeKeys: [],
       pullRequestMergeMethod: "merge",
       appsSectionCollapsed: false,
+      chatsSectionCollapsed: false,
     });
   });
 
@@ -130,6 +132,13 @@ describe("parsePersistedState", () => {
     expect(parsePersistedState({ appsSectionCollapsed: "yes" as never }).appsSectionCollapsed).toBe(
       false,
     );
+  });
+
+  it("keeps a collapsed chats section across a reload", () => {
+    expect(parsePersistedState({ chatsSectionCollapsed: true }).chatsSectionCollapsed).toBe(true);
+    expect(
+      parsePersistedState({ chatsSectionCollapsed: "yes" as never }).chatsSectionCollapsed,
+    ).toBe(false);
   });
 
   it("keeps a persisted fast-forward merge method", () => {
@@ -218,6 +227,7 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKey: null,
       pullRequestMergeMethod: "merge",
       appsSectionCollapsed: true,
+      chatsSectionCollapsed: false,
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,

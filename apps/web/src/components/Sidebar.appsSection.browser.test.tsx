@@ -44,7 +44,9 @@ describe("sidebar apps section", () => {
     });
     stack.defer(() => Reflect.deleteProperty(window, "desktopBridge"));
     stack.defer(() => useUiStateStore.getState().setAppsSectionCollapsed(false));
+    stack.defer(() => useUiStateStore.getState().setChatsSectionCollapsed(false));
     useUiStateStore.getState().setAppsSectionCollapsed(false);
+    useUiStateStore.getState().setChatsSectionCollapsed(false);
     vi.mocked(useProjects).mockReturnValue([project]);
     vi.mocked(useQuietThreadShells).mockReturnValue(
       Array.from({ length: 60 }, (_, index) =>
@@ -73,6 +75,24 @@ describe("sidebar apps section", () => {
         </div>
       </SidebarProvider>,
     );
+
+    const chatsHeading = screen.getByRole("button", { name: "Chats", exact: true });
+    await expect.element(chatsHeading).toHaveAttribute("aria-expanded", "true");
+    const firstThread = screen.container.querySelector<HTMLElement>("[data-thread-item]")!;
+    const chatsHeadingElement = screen.container.querySelector<HTMLElement>(
+      '[aria-controls="sidebar-chats-list"]',
+    )!;
+    expect(
+      chatsHeadingElement.compareDocumentPosition(firstThread) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await expect.element(firstThread).toBeVisible();
+    await chatsHeading.click();
+    await expect.element(chatsHeading).toHaveAttribute("aria-expanded", "false");
+    await expect.element(firstThread).not.toBeVisible();
+    expect(useUiStateStore.getState().chatsSectionCollapsed).toBe(true);
+    await chatsHeading.click();
+    await expect.element(chatsHeading).toHaveAttribute("aria-expanded", "true");
+    await expect.element(firstThread).toBeVisible();
 
     const header = screen.getByRole("button", { name: "Apps", exact: true });
     await expect.element(header).toHaveAttribute("aria-expanded", "true");
