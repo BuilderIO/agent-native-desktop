@@ -20,11 +20,13 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
+import { pinnedDockScrollLayout } from "./appsDockLayout";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
 import {
   LOCAL_BROWSER_APP_ID,
+  splitPinnedWorkspaceApps,
   useReadyApps,
   useWorkspaceAppGroups,
   type CatalogApp,
@@ -191,33 +193,38 @@ export function WideAppsDock(props: {
         gap: 2,
       }}
     >
-      {pinned.map((app) => {
-        const active = props.activeAppId === app.app;
-        const isOpen = openIds.includes(app.app);
-        return (
-          <Pressable
-            key={app.app}
-            accessibilityRole="button"
-            accessibilityLabel={app.name}
-            accessibilityState={{ selected: active }}
-            hitSlop={4}
-            onPress={() => {
-              void Haptics.selectionAsync().catch(() => {});
-              props.onSelectApp(app);
-            }}
-            className={cn(
-              "items-center justify-center rounded-full active:opacity-70",
-              active && "bg-primary/15",
-            )}
-            style={{ width: buttonSize, height: buttonSize }}
-          >
-            <AppGlyph icon={app.icon} size={18} />
-            {isOpen && !active ? (
-              <View className="absolute bottom-1 size-1 rounded-full bg-primary" />
-            ) : null}
-          </Pressable>
-        );
-      })}
+      <ScrollView
+        {...pinnedDockScrollLayout(pinned.length, buttonSize)}
+        contentContainerStyle={{ alignItems: "center" }}
+      >
+        {pinned.map((app) => {
+          const active = props.activeAppId === app.app;
+          const isOpen = openIds.includes(app.app);
+          return (
+            <Pressable
+              key={app.app}
+              accessibilityRole="button"
+              accessibilityLabel={app.name}
+              accessibilityState={{ selected: active }}
+              hitSlop={4}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                props.onSelectApp(app);
+              }}
+              className={cn(
+                "items-center justify-center rounded-full active:opacity-70",
+                active && "bg-primary/15",
+              )}
+              style={{ width: buttonSize, height: buttonSize, flexShrink: 0 }}
+            >
+              <AppGlyph icon={app.icon} size={18} />
+              {isOpen && !active ? (
+                <View className="absolute bottom-1 size-1 rounded-full bg-primary" />
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={props.expanded ? gt("Hide all apps") : gt("Show all apps")}
@@ -311,7 +318,19 @@ export function WideAppsPopover(props: {
           apps: group.apps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID),
         }))
         .filter((group) => group.apps.length > 0);
+  const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
   const showGroupHeaders = groups.length > 1;
+  const appSections = [
+    ...(pinnedApps.length > 0
+      ? [{ key: "pinned", title: gt("Pinned"), showTitle: true, apps: pinnedApps }]
+      : []),
+    ...unpinnedGroups.map((group) => ({
+      key: group.workspaceId,
+      title: group.workspaceName,
+      showTitle: showGroupHeaders,
+      apps: group.apps,
+    })),
+  ];
   const runningCount = openIds.filter((id) => readyApps.some((app) => app.app === id)).length;
 
   return (
@@ -402,18 +421,18 @@ export function WideAppsPopover(props: {
           style={props.maxHeight ? { maxHeight: props.maxHeight } : undefined}
           contentContainerClassName="gap-2"
         >
-          {groups.map((group) => (
-            <View key={group.workspaceId}>
-              {showGroupHeaders ? (
+          {appSections.map((section) => (
+            <View key={section.key}>
+              {section.showTitle ? (
                 <Text
                   className="px-2 pb-1 pt-1 text-2xs font-t3-bold uppercase text-foreground-muted"
                   numberOfLines={1}
                 >
-                  {group.workspaceName}
+                  {section.title}
                 </Text>
               ) : null}
               <View className="flex-row flex-wrap">
-                {group.apps.map((app) => {
+                {section.apps.map((app) => {
                   const active = props.activeAppId === app.app;
                   const pinned = pinnedIds.includes(app.app);
                   const isOpen = openIds.includes(app.app);

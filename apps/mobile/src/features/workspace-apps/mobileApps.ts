@@ -70,6 +70,28 @@ export interface WorkspaceAppGroup {
   readonly apps: ReadonlyArray<CatalogApp>;
 }
 
+export function splitPinnedWorkspaceApps(
+  groups: ReadonlyArray<WorkspaceAppGroup>,
+  pinnedIds: ReadonlyArray<string>,
+): {
+  readonly pinnedApps: ReadonlyArray<CatalogApp>;
+  readonly groups: ReadonlyArray<WorkspaceAppGroup>;
+} {
+  const appsById = new Map(
+    groups.flatMap((group) => group.apps.map((app) => [app.app, app] as const)),
+  );
+  const pinnedSet = new Set(pinnedIds);
+  return {
+    pinnedApps: pinnedIds.flatMap((id) => {
+      const app = appsById.get(id);
+      return app ? [app] : [];
+    }),
+    groups: groups
+      .map((group) => ({ ...group, apps: group.apps.filter((app) => !pinnedSet.has(app.app)) }))
+      .filter((group) => group.apps.length > 0),
+  };
+}
+
 const toPhoneApp = (entry: ShellAppEntry): PhoneApp => ({
   app: workspaceRpcAppId(entry),
   name: entry.displayName,
