@@ -4289,7 +4289,7 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
 
-            {embedded ? null : (
+            {embedded || isElectron ? null : (
               <>
                 <BranchRestoreConfirmHost
                   threadKey={activeThreadKey}
