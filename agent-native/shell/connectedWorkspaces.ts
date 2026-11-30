@@ -120,6 +120,13 @@ export function createWorkspacePreferences(storage: PreferencesStorage) {
       pins = pins.includes(key) ? pins.filter((pin) => pin !== key) : [...pins, key];
       save();
     },
+    setPinnedApps: (
+      entries: ReadonlyArray<Pick<ShellAppEntry, "workspaceId" | "appId" | "url">>,
+    ) => {
+      const next = [...new Set(entries.map((entry) => appPinKey(entry)))];
+      pins = next;
+      save();
+    },
   };
 }
 
@@ -135,6 +142,7 @@ export const {
   updateConnectedWorkspace,
   removeConnectedWorkspace,
   togglePinnedApp,
+  setPinnedApps,
   subscribeWorkspacePreferences,
 } = preferences;
 export const subscribeConnectedWorkspaces = subscribeWorkspacePreferences;

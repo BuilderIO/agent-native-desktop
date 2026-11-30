@@ -44,3 +44,7 @@ export const stopCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, 
   label: "custom-apps:stop",
   tag: CUSTOM_APPS_WS_METHODS.customAppsStop,
 });
+export const revertCustomAppMod = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:revert-mod",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsRevertMod,
+});

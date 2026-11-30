@@ -70,6 +70,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     merging: false,
     mergeConflict: false,
     conflicts: [] as string[],
+    logOutput: "",
     fail: "",
   };
   const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
@@ -172,6 +173,16 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
             break;
           case "push":
             remote.exists = !args.includes("--delete");
+            break;
+          case "log":
+            stdout = local.logOutput;
+            break;
+          case "revert":
+            if (local.mergeConflict) {
+              code = 1;
+              local.merging = true;
+              local.conflicts = ["templates/mail-2/app.tsx"];
+            }
             break;
           default:
             return yield* Effect.die(`Unexpected command: ${args.join(" ")}`);
@@ -552,6 +563,50 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
           effect,
         ),
       );
+    }),
+  );
+
+  it.effect("publishes with a Mod trailer, lists curated mods, and reverts a mod commit", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const listed = yield* apps.listMods("mail-2");
+        expect(listed.mods.some((mod) => mod.id === "mail-triage-lanes")).toBe(true);
+
+        yield* apps.fork("mail-2");
+        fixture.local.dirty = true;
+        fixture.local.logOutput = [
+          sha,
+          updatedAt,
+          "custom(mail-2): Add 3-Lane Triage Board",
+          "Mod: mail-triage-lanes@1.0.0\n",
+        ].join("\u001f");
+        const published = yield* apps.publish(
+          "mail-2",
+          "Add 3-Lane Triage Board",
+          "mail-triage-lanes@1.0.0",
+        );
+        const commitCall = fixture.calls.find(
+          (call) => call.command === "git" && call.args[0] === "commit",
+        );
+        expect(commitCall?.args[2]).toBe(
+          "custom(mail-2): Add 3-Lane Triage Board\n\nMod: mail-triage-lanes@1.0.0",
+        );
+        expect(published.installedMods).toEqual([
+          {
+            id: "mail-triage-lanes@1.0.0",
+            commitSha: sha,
+            subject: "custom(mail-2): Add 3-Lane Triage Board",
+            appliedAt: updatedAt,
+          },
+        ]);
+
+        fixture.local.logOutput = "";
+        const reverted = yield* apps.revertMod("mail-2", sha);
+        expect(reverted.conflicts).toEqual([]);
+        expect(reverted.record?.installedMods).toBeUndefined();
+      }).pipe(Effect.provide(fixture.layer));
     }),
   );
 });

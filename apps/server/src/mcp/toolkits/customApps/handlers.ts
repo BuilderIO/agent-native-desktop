@@ -33,8 +33,8 @@ export const layer = McpToolAccess.toLayer(CustomAppsToolkit, {
       Effect.mapError(failure),
     ),
   ),
-  custom_app_publish: McpToolAccess.writesEnvironment(({ appId, summary }) =>
-    Effect.flatMap(CustomApps.CustomApps, (apps) => apps.publish(appId, summary)).pipe(
+  custom_app_publish: McpToolAccess.writesEnvironment(({ appId, summary, modTrailer }) =>
+    Effect.flatMap(CustomApps.CustomApps, (apps) => apps.publish(appId, summary, modTrailer)).pipe(
       Effect.mapError(failure),
     ),
   ),
