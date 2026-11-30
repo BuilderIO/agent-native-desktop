@@ -18,9 +18,10 @@ const GIB = 1024 ** 3;
 
 /** How many live pages may stay mounted at once. Each is a full web content process. */
 export function liveCapForMemory(totalBytes: number | null | undefined): number {
-  if (!totalBytes || totalBytes <= 0) return 1;
-  if (totalBytes >= 6 * GIB) return 3;
-  if (totalBytes >= 4 * GIB) return 2;
+  if (!totalBytes || totalBytes <= 0) return 2;
+  if (totalBytes >= 8 * GIB) return 8;
+  if (totalBytes >= 6 * GIB) return 6;
+  if (totalBytes >= 4 * GIB) return 3;
   return 1;
 }
 
