@@ -1054,11 +1054,21 @@ function ThreadRouteContent(
               <ThreadHeader
                 title={
                   alwaysOnBot === undefined
-                    ? alwaysOnBotDisplayName({
-                        isDefault: isDefaultAlwaysOn,
-                        name: selectedThread.title,
+                    ? alwaysOnBotDisplayName(
+                        {
+                          isDefault: isDefaultAlwaysOn,
+                          name: selectedThread.title,
+                        },
+                        alwaysOn.state?.bots.length ?? 1,
+                        {
+                          assistant: gt("Assistant"),
+                          mainAssistant: gt("Main assistant"),
+                        },
+                      )
+                    : alwaysOnBotDisplayName(alwaysOnBot, alwaysOn.state?.bots.length ?? 1, {
+                        assistant: gt("Assistant"),
+                        mainAssistant: gt("Main assistant"),
                       })
-                    : alwaysOnBotDisplayName(alwaysOnBot)
                 }
                 isAlwaysOnAgent={isDefaultAlwaysOn}
                 subtitle={threadStatusLabel ?? (isDefaultAlwaysOn ? "" : headerSubtitle)}

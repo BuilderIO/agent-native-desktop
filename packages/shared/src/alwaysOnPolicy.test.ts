@@ -11,6 +11,7 @@ import {
   parseTimeOfDayMinutes,
   type AlwaysOnDeliveryInput,
   alwaysOnBotDisplayName,
+  alwaysOnFriendlyName,
 } from "./alwaysOnPolicy.ts";
 
 const QUIET = { enabled: true, start: "22:00", end: "07:30" } as const;
@@ -21,14 +22,24 @@ const SETTINGS = {
 } as const;
 const HOUR = 3_600_000;
 
-it("names the default bot Juno while preserving an explicit rename", () => {
-  assert.strictEqual(ALWAYS_ON_AGENT_DISPLAY_NAME, "Juno");
-  assert.strictEqual(alwaysOnBotDisplayName({ isDefault: true, name: "Agent" }), "Juno");
+it("names an unrenamed default assistant and promotes it when additional assistants exist", () => {
+  assert.strictEqual(ALWAYS_ON_AGENT_DISPLAY_NAME, "Assistant");
+  assert.strictEqual(alwaysOnBotDisplayName({ isDefault: true, name: "Agent" }), "Assistant");
+  assert.strictEqual(alwaysOnBotDisplayName({ isDefault: true, name: "Juno" }), "Assistant");
+  assert.strictEqual(
+    alwaysOnBotDisplayName({ isDefault: true, name: "Assistant" }, 2),
+    "Main assistant",
+  );
   assert.strictEqual(
     alwaysOnBotDisplayName({ isDefault: true, name: "My assistant" }),
     "My assistant",
   );
   assert.strictEqual(alwaysOnBotDisplayName({ isDefault: false, name: "Agent" }), "Agent");
+});
+
+it("chooses a friendly name that is not already used", () => {
+  assert.strictEqual(alwaysOnFriendlyName(["Assistant", "Nova"], 0), "Milo");
+  assert.strictEqual(alwaysOnFriendlyName(["Nova", "Milo"], 0), "Sage");
 });
 
 const at = (iso: string) => Date.parse(iso);

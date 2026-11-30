@@ -1,8 +1,5 @@
 import type { AlwaysOnBot, AlwaysOnUpsertBotInput, EnvironmentId } from "@t3tools/contracts";
-import {
-  ALWAYS_ON_AGENT_DISPLAY_NAME,
-  alwaysOnBotDisplayName,
-} from "@t3tools/shared/alwaysOnPolicy";
+import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import {
   IconDots,
   IconBrain,
@@ -95,7 +92,7 @@ export function AlwaysOnSidebarSection() {
           }
         >
           <IconRobot aria-hidden="true" className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{ALWAYS_ON_AGENT_DISPLAY_NAME}</span>
+          <span className="min-w-0 flex-1 truncate">{gt("Assistant")}</span>
         </button>
       ) : (
         bots.map((bot) => {
@@ -106,7 +103,10 @@ export function AlwaysOnSidebarSection() {
             : state === null
               ? 0
               : unreadCountForBot(state, bot.id);
-          const name = alwaysOnBotDisplayName(bot);
+          const name = alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
+            assistant: gt("Assistant"),
+            mainAssistant: gt("Main assistant"),
+          });
           return (
             <div key={bot.id} className={cn("group/row relative", !bot.isDefault && "ms-5")}>
               <button
@@ -165,7 +165,7 @@ export function AlwaysOnSidebarSection() {
           {activeBot?.isDefault ? (
             <button type="button" className={ROW_CLASS} onClick={() => setEditor({ bot: null })}>
               <IconPlus aria-hidden="true" className="size-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{gt("New agent")}</span>
+              <span className="min-w-0 flex-1 truncate">{gt("New assistant")}</span>
             </button>
           ) : null}
           <button

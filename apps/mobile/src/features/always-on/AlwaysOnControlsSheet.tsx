@@ -6,10 +6,7 @@ import {
   type AlwaysOnBot,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import {
-  ALWAYS_ON_AGENT_DISPLAY_NAME,
-  alwaysOnBotDisplayName,
-} from "@t3tools/shared/alwaysOnPolicy";
+import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
@@ -41,10 +38,17 @@ export function AlwaysOnControlsSheet(props: {
   const alwaysOn = useAlwaysOn();
   const state = environmentId === alwaysOn.environmentId ? alwaysOn.state : null;
   const bot = state === null ? null : defaultAlwaysOnBot(state);
-  const name = bot === null ? ALWAYS_ON_AGENT_DISPLAY_NAME : alwaysOnBotDisplayName(bot);
+  const name =
+    bot === null
+      ? gt("Assistant")
+      : alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
+          assistant: gt("Assistant"),
+          mainAssistant: gt("Main assistant"),
+        });
   const [view, setView] = useState<"list" | "new" | "memory">(props.initialView ?? "list");
   const back = props.initialView === undefined ? () => setView("list") : props.onClose;
-  const title = view === "new" ? gt("New agent") : view === "memory" ? gt("Memory & skills") : name;
+  const title =
+    view === "new" ? gt("New assistant") : view === "memory" ? gt("Memory & skills") : name;
   const { openBot } = useOpenAlwaysOnChat(environmentId);
   return (
     <Sheet title={title} onClose={props.onClose}>
@@ -78,7 +82,7 @@ export function AlwaysOnControlsSheet(props: {
               />
               <ListRow
                 icon="plus"
-                label={gt("New agent")}
+                label={gt("New assistant")}
                 disabled={!writable.has(environmentId)}
                 onPress={() => setView("new")}
               />
@@ -96,7 +100,10 @@ export function AlwaysOnControlsSheet(props: {
                     <ListRow
                       key={candidate.id}
                       icon={ALWAYS_ON_BOT_SYMBOLS[candidate.icon]}
-                      label={candidate.name}
+                      label={alwaysOnBotDisplayName(candidate, state?.bots.length ?? 1, {
+                        assistant: gt("Assistant"),
+                        mainAssistant: gt("Main assistant"),
+                      })}
                       onPress={() => {
                         props.onClose();
                         void openBot(candidate);
@@ -172,7 +179,6 @@ function NewAgentForm(props: {
         <Button
           label={gt("Create")}
           tone="primary"
-          disabled={name.trim() === ""}
           loading={saving}
           onPress={() => void submit()}
         />

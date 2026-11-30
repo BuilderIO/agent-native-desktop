@@ -112,7 +112,12 @@ function FeedEntry(props: { readonly item: AlwaysOnFeedItem }) {
             />
           )}
           <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
-            {bot === null ? gt("Deleted bot") : alwaysOnBotDisplayName(bot)}
+            {bot === null
+              ? gt("Deleted bot")
+              : alwaysOnBotDisplayName(bot, alwaysOn.state?.bots.length ?? 1, {
+                  assistant: gt("Assistant"),
+                  mainAssistant: gt("Main assistant"),
+                })}
           </Text>
           <Text className="text-xs text-foreground-muted">·</Text>
           <Text className="text-xs text-foreground-muted">
