@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 
 import {
+  ALWAYS_ON_AGENT_DISPLAY_NAME,
   ALWAYS_ON_DEDUPE_WINDOW_MS,
   decideAlwaysOnDelivery,
   gateAlwaysOnAlert,
@@ -9,6 +10,7 @@ import {
   nextQuietHoursEndMs,
   parseTimeOfDayMinutes,
   type AlwaysOnDeliveryInput,
+  alwaysOnBotDisplayName,
 } from "./alwaysOnPolicy.ts";
 
 const QUIET = { enabled: true, start: "22:00", end: "07:30" } as const;
@@ -18,6 +20,16 @@ const SETTINGS = {
   breakThrough: false,
 } as const;
 const HOUR = 3_600_000;
+
+it("names the default bot Juno while preserving an explicit rename", () => {
+  assert.strictEqual(ALWAYS_ON_AGENT_DISPLAY_NAME, "Juno");
+  assert.strictEqual(alwaysOnBotDisplayName({ isDefault: true, name: "Agent" }), "Juno");
+  assert.strictEqual(
+    alwaysOnBotDisplayName({ isDefault: true, name: "My assistant" }),
+    "My assistant",
+  );
+  assert.strictEqual(alwaysOnBotDisplayName({ isDefault: false, name: "Agent" }), "Agent");
+});
 
 const at = (iso: string) => Date.parse(iso);
 
