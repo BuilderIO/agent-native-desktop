@@ -30,13 +30,13 @@ export function ComputerUseOnboardingStep({
       <section className="rounded-2xl border border-border/80 bg-card p-4 shadow-xs">
         <ComputerUsePermissionList permissions={permissions} />
       </section>
-      <div className="mt-4 flex flex-col items-center gap-2">
+      <div className="mt-2 flex items-center justify-end gap-2 pt-1">
         {permissions.ready ? (
-          <Button size="lg" className="w-full" disabled={busy} onClick={leave}>
+          <Button size="lg" variant="contrast" disabled={busy} onClick={leave}>
             <T>Start chatting</T>
           </Button>
         ) : (
-          <Button size="sm" variant="ghost-muted" disabled={busy} onClick={leave}>
+          <Button size="xs" variant="ghost-subtle" disabled={busy} onClick={leave}>
             <T>Skip for now</T>
           </Button>
         )}

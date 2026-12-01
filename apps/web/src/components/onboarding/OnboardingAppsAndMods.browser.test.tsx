@@ -28,9 +28,16 @@ describe("OnboardingAppsStep", () => {
         .querySelector('[data-onboarding-app="mail-2"]')
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
+    expect(
+      screen.container
+        .querySelector('[data-onboarding-app="analytics-2"]')
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
     expect(screen.container.textContent).toContain("Notion alternative");
     expect(screen.container.textContent).toContain("Linear alternative");
+    expect(screen.container.textContent).toContain("Hex alternative");
     expect(screen.container.querySelector('[data-onboarding-app="crm-2"]')).toBeNull();
+    expect(screen.container.querySelector('[data-onboarding-app="slack-2"]')).toBeNull();
     expect(screen.container.textContent).toContain("Continue with 6 apps");
 
     await screen.getByRole("button", { name: /Early previews/i }).click();
@@ -38,7 +45,13 @@ describe("OnboardingAppsStep", () => {
     expect(
       screen.container.querySelector('[data-onboarding-app="crm-2"]')?.getAttribute("aria-pressed"),
     ).toBe("false");
+    expect(
+      screen.container
+        .querySelector('[data-onboarding-app="slack-2"]')
+        ?.getAttribute("aria-pressed"),
+    ).toBe("false");
     expect(screen.container.textContent).toContain("Attio alternative");
+    expect(screen.container.textContent).toContain("Slack alternative");
 
     await screen.getByRole("button", { name: /Mail/i }).click();
     expect(toggled).toEqual(["mail-2"]);
