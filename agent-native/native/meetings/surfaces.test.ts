@@ -2333,7 +2333,7 @@ NodeTest.test("the ask notice joins the meeting app when the event has a join li
     joinUrl: "https://example.com/qa-meeting",
   });
   const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
-  NodeAssert.equal(noticePrimary(html), "Launch Zoom and take notes");
+  NodeAssert.equal(noticePrimary(html), "Join Zoom");
   f.surfaces.dispose();
 });
 
@@ -2473,7 +2473,7 @@ NodeTest.test(
       joinUrl: token,
     });
     const notice = f.windows[0]!;
-    NodeAssert.match(decodeURIComponent(notice.loads.at(-1)!), /Launch Zoom and take notes/);
+    NodeAssert.match(decodeURIComponent(notice.loads.at(-1)!), /Join Zoom/);
     notice.navigate(notice.action("start"));
     NodeAssert.deepEqual(f.joinOpens, [token], "the meeting link is opened");
     NodeAssert.deepEqual(f.calls, ["start"], "and the note starts exactly once");

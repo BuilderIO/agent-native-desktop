@@ -21,7 +21,7 @@ const base = {
 for (const [title, actionLabel, expectedLabel] of [
   ["", "Take notes", "Start"],
   ["QA test meeting", "Take notes", "Take notes"],
-  ["QA Zoom call", "Launch Zoom and take notes", "Launch Zoom and take notes"],
+  ["QA Zoom call", "Join Zoom", "Join Zoom"],
 ] as const) {
   NodeTest.test(`compact offer exposes native buttons with visible names: ${expectedLabel}`, () => {
     const html = renderMeetingSurface({
@@ -61,11 +61,11 @@ NodeTest.test("an opted-in offer keeps the launch label and exposes a Cancel con
     title: "QA Zoom call",
     offerAutoStart: true,
     links: [
-      ["start", "Launch Zoom and take notes"],
+      ["start", "Join Zoom"],
       ["dismiss", "Cancel"],
     ],
   });
   NodeAssert.match(html, />Auto-starting\.\.\.</);
-  NodeAssert.match(html, />Launch Zoom and take notes<\/button>/);
+  NodeAssert.match(html, />Join Zoom<\/button>/);
   NodeAssert.match(html, />Cancel<\/button>/);
 });
