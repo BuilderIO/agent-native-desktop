@@ -28,10 +28,7 @@ export function useCustomWorkspaceApps(environmentId: EnvironmentId | null): voi
       const id = customAppRecordId(app);
       const record = id ? state.data?.apps[id] : undefined;
       if (record?.mode !== "custom") return [];
-      const url =
-        (allowLocal && record.localPreview?.url) ||
-        record.deployedUrl ||
-        (record.build.state === "success" ? record.url : undefined);
+      const url = allowLocal ? record.localPreview?.url : undefined;
       return url ? [[app.profileId, url]] : [];
     }),
   );

@@ -10,7 +10,6 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -50,13 +49,6 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
   const root = `${base}/custom-apps`;
   const path = `${root}/worktrees/mail-2`;
   const calls: ProcessRunner.ProcessRunInput[] = [];
-  const remote = {
-    exists: false,
-    state: "pending",
-    context: "agent-native/custom-app",
-    sha,
-    targetUrl: "https://custom.example/mail-2",
-  };
   const auth = { signedIn: true };
   const install = {
     gate: undefined as Deferred.Deferred<void> | undefined,
@@ -100,34 +92,17 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
           stderr = install.frozenStderr;
         }
       } else if (input.command === "gh") {
-        stdout =
-          args[1] === "user"
-            ? "octocat\n"
-            : encodeJson([
-                {
-                  sha: remote.sha,
-                  statuses:
-                    remote.state === "none"
-                      ? []
-                      : [
-                          {
-                            context: remote.context,
-                            state: remote.state,
-                            target_url: remote.targetUrl,
-                            updated_at: updatedAt,
-                          },
-                        ],
-                },
-              ]);
+        if (args[1] === "user") {
+          stdout = "octocat\n";
+        } else {
+          return yield* Effect.die(`Unexpected remote gh call: ${args.join(" ")}`);
+        }
       } else {
         switch (args[0]) {
           case "clone":
             yield* fs.makeDirectory(`${root}/agent-native-labs/.git`, { recursive: true });
             break;
           case "fetch":
-            break;
-          case "ls-remote":
-            stdout = remote.exists ? `${remote.sha}\trefs/heads/${branch}\n` : "";
             break;
           case "show-ref":
             code = local.exists ? 0 : 1;
@@ -170,9 +145,6 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
               local.merging = true;
               local.conflicts = ["templates/mail-2/app.tsx"];
             }
-            break;
-          case "push":
-            remote.exists = !args.includes("--delete");
             break;
           case "log":
             stdout = local.logOutput;
@@ -222,12 +194,12 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     Layer.provide(runner),
     Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
   );
-  return { layer, root, path, calls, remote, local, fs, urls, previewEvents, auth, install };
+  return { layer, root, path, calls, local, fs, urls, previewEvents, auth, install };
 });
 
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (it) => {
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (local-only)", (it) => {
   it.effect(
-    "prepares once, retains deployment during local editing, stops and does not restore stale previews",
+    "prepares once, commits locally without pushing, stops to prod, and cleans up preview registry",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
@@ -249,20 +221,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
               (call) => call.command === "pnpm" && call.args.includes("install"),
             ),
           ).toHaveLength(1);
-          expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
           expect(
             JSON.parse(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)).apps[
               "mail-2"
             ],
           ).not.toHaveProperty("localPreview");
-          yield* apps.publish("mail-2", "Persist frontend edit");
-          fixture.remote.state = "success";
-          expect((yield* apps.status()).apps["mail-2"]).toMatchObject({
+          const saved = yield* apps.publish("mail-2", "Persist frontend edit");
+          expect(saved).toMatchObject({
             mode: "custom",
-            build: { state: "success" },
+            url: "",
+            build: { sha, state: "success" },
             localPreview: prepared.record.localPreview,
           });
-          expect(yield* apps.stop("mail-2")).not.toHaveProperty("localPreview");
+          expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
+          const stopped = yield* apps.stop("mail-2");
+          expect(stopped.mode).toBe("prod");
+          expect(stopped).not.toHaveProperty("localPreview");
           yield* apps.prepare("mail-2");
           yield* apps.revert("mail-2");
           expect(fixture.urls.size).toBe(0);
@@ -280,66 +254,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
   );
 
   it.effect(
-    "publishes edits, retains pending until the matching context succeeds, and streams the switch",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* setup();
-        yield* Effect.gen(function* () {
-          const apps = yield* CustomApps.CustomApps;
-          expect(yield* apps.fork("mail-2")).toEqual({
-            path: fixture.path,
-            appPath: `${fixture.path}/templates/mail-2`,
-            branch,
-          });
-          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
-          fixture.local.dirty = true;
-          expect((yield* apps.publish("mail-2", "Use a compact inbox")).build.state).toBe(
-            "pending",
-          );
-          fixture.remote.state = "none";
-          expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("pending");
-          fixture.remote.state = "success";
-          fixture.remote.context = "unrelated-check";
-          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
-          fixture.remote.context = "agent-native/custom-app";
-          const queue = yield* apps.changes.pipe(Stream.toQueue({ capacity: "unbounded" }));
-          yield* Queue.take(queue);
-          yield* TestClock.adjust("30 seconds");
-          const next = yield* Queue.take(queue);
-          expect(next.apps["mail-2"]).toMatchObject({
-            mode: "custom",
-            build: { sha, state: "success", targetUrl: fixture.remote.targetUrl },
-          });
-          expect(next.apps["mail-2"]?.url).toBe(
-            "https://c-bcbe3afd2759--agent-native-labs-workspace.netlify.app/mail-2",
-          );
-          expect(
-            fixture.calls.some((call) => call.args.includes(`custom(mail-2): Use a compact inbox`)),
-          ).toBe(true);
-          fixture.remote.sha = "b".repeat(40);
-          fixture.remote.state = "failure";
-          expect((yield* apps.status()).apps["mail-2"]?.build).toMatchObject({
-            sha: fixture.remote.sha,
-            state: "failure",
-          });
-        }).pipe(Effect.provide(fixture.layer));
-      }),
-  );
-
-  it.effect(
-    "persists explicit prod selection across restart and rearms automatic selection on a later publish",
+    "persists local saves across restart and starts local preview automatically on select(custom)",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           yield* apps.fork("mail-2");
-          yield* apps.publish("mail-2", "First change");
+          fixture.local.dirty = true;
+          const published = yield* apps.publish("mail-2", "Use a compact inbox");
+          expect(published.build).toMatchObject({ sha, state: "success" });
+          expect(
+            fixture.calls.some((call) => call.args.includes("custom(mail-2): Use a compact inbox")),
+          ).toBe(true);
+          expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
           yield* apps.select("mail-2", "prod");
         }).pipe(Effect.provide(fixture.layer));
-        fixture.remote.state = "success";
-        const deployedUrl =
-          "https://c-bcbe3afd2759--agent-native-labs-workspace.netlify.app/mail-2";
         yield* fixture.fs.writeFileString(
           `${fixture.root}/state.json`,
           encodeJson({
@@ -347,7 +277,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
             apps: {
               "mail-2": {
                 branch,
-                url: deployedUrl,
+                url: "",
                 mode: "prod",
                 autoSelect: false,
                 build: { sha, state: "success", updatedAt },
@@ -359,19 +289,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
           const apps = yield* CustomApps.CustomApps;
           const queue = yield* apps.changes.pipe(Stream.toQueue({ capacity: "unbounded" }));
           expect((yield* Queue.take(queue)).apps["mail-2"]?.mode).toBe("prod");
-          const pending = yield* apps.publish("mail-2", "Second change");
-          expect(pending.build.state).toBe("pending");
-          expect(pending.deployedUrl).toBe(deployedUrl);
-          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("custom");
+          const selected = yield* apps.select("mail-2", "custom");
+          expect(selected).toMatchObject({
+            mode: "custom",
+            localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+          });
           yield* apps.select("mail-2", "prod");
           expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
-          yield* apps.select("mail-2", "custom");
-          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("custom");
         }).pipe(Effect.provide(fixture.layer));
       }),
   );
 
-  it.effect("returns resync conflicts without pushing and publishes a resolved merge", () =>
+  it.effect("returns resync conflicts and saves resolved merges locally without pushing", () =>
     Effect.gen(function* () {
       const fixture = yield* setup();
       yield* Effect.gen(function* () {
@@ -398,13 +327,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
           apps: { "mail-2": { conflicts: fixture.local.conflicts } },
         });
         expect(yield* apps.resync("mail-2")).toEqual({ conflicts: fixture.local.conflicts });
-        expect(fixture.calls.filter((call) => call.args[0] === "push")).toHaveLength(0);
         expect((yield* apps.publish("mail-2", "Resolve merge").pipe(Effect.flip)).reason).toBe(
           "conflicts",
         );
         fixture.local.conflicts = [];
         expect(yield* apps.publish("mail-2", "Resolve merge")).toMatchObject({
-          build: { state: "pending" },
+          build: { state: "success" },
           conflicts: [],
         });
         expect((yield* apps.status()).apps["mail-2"]).toHaveProperty("conflicts", []);
@@ -412,66 +340,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
         fixture.local.mergeConflict = false;
         expect(yield* apps.resync("mail-2")).toMatchObject({
           conflicts: [],
-          record: { build: { state: "pending" } },
+          record: { build: { state: "success" } },
         });
+        expect(fixture.calls.filter((call) => call.args[0] === "push")).toHaveLength(0);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );
 
   it.effect(
-    "reverts to prod and drops the record and worktree even when the remote branch is already absent",
+    "reverts to prod and drops local record, branch, and worktree without remote push",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
-        fixture.remote.exists = true;
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           yield* apps.fork("mail-2");
-          expect(fixture.calls.some((call) => call.args.includes(`origin/${branch}`))).toBe(true);
           yield* apps.revert("mail-2");
-          expect(fixture.remote.exists).toBe(false);
           expect(yield* fixture.fs.exists(fixture.path)).toBe(false);
           expect(yield* apps.status()).toEqual({ apps: {} });
           expect(
             decodeJson(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)),
           ).toEqual({ version: 1, apps: {} });
-          yield* apps.fork("mail-2");
-          yield* apps.revert("mail-2");
-          expect(yield* apps.status()).toEqual({ apps: {} });
+          expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
         }).pipe(Effect.provide(fixture.layer));
       }),
   );
 
-  it.effect(
-    "rejects traversal, unsafe publishing, dirty resync and command failures without pretending a build started",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* setup();
-        yield* Effect.gen(function* () {
-          const apps = yield* CustomApps.CustomApps;
-          expect((yield* apps.fork("../escape").pipe(Effect.flip)).reason).toBe("invalid_input");
-          expect((yield* apps.select("constructor", "prod").pipe(Effect.flip)).reason).toBe(
-            "not_forked",
-          );
-          expect(fixture.calls).toHaveLength(0);
-          yield* apps.fork("mail-2");
-          expect((yield* apps.select("mail-2", "custom").pipe(Effect.flip)).reason).toBe(
-            "build_not_ready",
-          );
-          fixture.local.dirty = true;
-          expect((yield* apps.resync("mail-2").pipe(Effect.flip)).reason).toBe("dirty");
-          fixture.local.branch = "integrate";
-          expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).reason).toBe(
-            "wrong_branch",
-          );
-          fixture.local.branch = branch;
-          fixture.local.fail = "push";
-          expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).message).toBe(
-            "Custom app push custom branch failed: fixture command failure",
-          );
-          expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("none");
-        }).pipe(Effect.provide(fixture.layer));
-      }),
+  it.effect("rejects traversal, unsafe publishing, dirty resync and commit failures", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect((yield* apps.fork("../escape").pipe(Effect.flip)).reason).toBe("invalid_input");
+        expect((yield* apps.select("constructor", "prod").pipe(Effect.flip)).reason).toBe(
+          "not_forked",
+        );
+        expect(fixture.calls).toHaveLength(0);
+        yield* apps.fork("mail-2");
+        expect((yield* apps.select("mail-2", "custom").pipe(Effect.flip)).reason).toBe(
+          "build_not_ready",
+        );
+        fixture.local.dirty = true;
+        expect((yield* apps.resync("mail-2").pipe(Effect.flip)).reason).toBe("dirty");
+        fixture.local.branch = "integrate";
+        expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).reason).toBe(
+          "wrong_branch",
+        );
+        fixture.local.branch = branch;
+        fixture.local.fail = "commit";
+        expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).message).toBe(
+          "Custom app commit changes failed: fixture command failure",
+        );
+        expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("none");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
   );
 
   it.effect(
@@ -566,47 +488,50 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
     }),
   );
 
-  it.effect("publishes with a Mod trailer, lists curated mods, and reverts a mod commit", () =>
-    Effect.gen(function* () {
-      const fixture = yield* setup();
-      yield* Effect.gen(function* () {
-        const apps = yield* CustomApps.CustomApps;
-        const listed = yield* apps.listMods("mail-2");
-        expect(listed.mods.some((mod) => mod.id === "mail-triage-lanes")).toBe(true);
+  it.effect(
+    "publishes with a Mod trailer, lists curated mods, and reverts a mod commit locally",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const listed = yield* apps.listMods("mail-2");
+          expect(listed.mods.some((mod) => mod.id === "mail-triage-lanes")).toBe(true);
 
-        yield* apps.fork("mail-2");
-        fixture.local.dirty = true;
-        fixture.local.logOutput = [
-          sha,
-          updatedAt,
-          "custom(mail-2): Add 3-Lane Triage Board",
-          "Mod: mail-triage-lanes@1.0.0\n",
-        ].join("\u001f");
-        const published = yield* apps.publish(
-          "mail-2",
-          "Add 3-Lane Triage Board",
-          "mail-triage-lanes@1.0.0",
-        );
-        const commitCall = fixture.calls.find(
-          (call) => call.command === "git" && call.args[0] === "commit",
-        );
-        expect(commitCall?.args[2]).toBe(
-          "custom(mail-2): Add 3-Lane Triage Board\n\nMod: mail-triage-lanes@1.0.0",
-        );
-        expect(published.installedMods).toEqual([
-          {
-            id: "mail-triage-lanes@1.0.0",
-            commitSha: sha,
-            subject: "custom(mail-2): Add 3-Lane Triage Board",
-            appliedAt: updatedAt,
-          },
-        ]);
+          yield* apps.fork("mail-2");
+          fixture.local.dirty = true;
+          fixture.local.logOutput = [
+            sha,
+            updatedAt,
+            "custom(mail-2): Add 3-Lane Triage Board",
+            "Mod: mail-triage-lanes@1.0.0\n",
+          ].join("\u001f");
+          const published = yield* apps.publish(
+            "mail-2",
+            "Add 3-Lane Triage Board",
+            "mail-triage-lanes@1.0.0",
+          );
+          const commitCall = fixture.calls.find(
+            (call) => call.command === "git" && call.args[0] === "commit",
+          );
+          expect(commitCall?.args[2]).toBe(
+            "custom(mail-2): Add 3-Lane Triage Board\n\nMod: mail-triage-lanes@1.0.0",
+          );
+          expect(published.installedMods).toEqual([
+            {
+              id: "mail-triage-lanes@1.0.0",
+              commitSha: sha,
+              subject: "custom(mail-2): Add 3-Lane Triage Board",
+              appliedAt: updatedAt,
+            },
+          ]);
 
-        fixture.local.logOutput = "";
-        const reverted = yield* apps.revertMod("mail-2", sha);
-        expect(reverted.conflicts).toEqual([]);
-        expect(reverted.record?.installedMods).toBeUndefined();
-      }).pipe(Effect.provide(fixture.layer));
-    }),
+          fixture.local.logOutput = "";
+          const reverted = yield* apps.revertMod("mail-2", sha);
+          expect(reverted.conflicts).toEqual([]);
+          expect(reverted.record?.installedMods).toBeUndefined();
+          expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
   );
 });

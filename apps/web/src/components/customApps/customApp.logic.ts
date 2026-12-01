@@ -24,50 +24,38 @@ export function customAppUrl(
   record: CustomAppRecord | undefined,
   allowLocal = true,
 ): string {
-  if (allowLocal && record?.mode === "custom" && record.localPreview)
+  if (allowLocal && record?.mode === "custom" && record.localPreview) {
     return record.localPreview.url;
-  if (record?.mode !== "custom") return prodUrl;
-  return record.deployedUrl ?? (record.build.state === "success" ? record.url : prodUrl);
+  }
+  return prodUrl;
 }
 
 export function customAppMenuState(record: CustomAppRecord | undefined) {
   const missingReason = "Ask the AI to change this app";
-  const ready =
-    record?.build.state === "success" ||
-    Boolean(record?.deployedUrl) ||
-    Boolean(record?.localPreview);
+  const ready = Boolean(record?.localPreview) || record?.build.state === "success";
   const conflicts = record?.conflicts ?? [];
   return {
     conflicts,
     showSwitchToProduction: record?.mode === "custom",
-    rowStatus:
-      record?.build.state === "pending" ? "Updating…" : conflicts.length ? "Conflicts" : null,
+    rowStatus: conflicts.length ? "Conflicts" : null,
     status: !record
       ? "No custom version"
       : `My version · ${
           record.localPreview
-            ? "editing locally"
-            : record.build.state === "pending"
-              ? "building…"
-              : record.build.state === "success"
-                ? "live"
-                : record.build.state === "failure"
-                  ? "build failed"
-                  : "not built"
+            ? "running locally"
+            : record.build.state === "success"
+              ? "saved locally"
+              : "unsaved"
         }`,
     customDisabledReason: !record
       ? missingReason
       : !ready
-        ? m(msg("Wait for a successful custom build"))
+        ? m(msg("Start local editing or save changes first"))
         : null,
-    changesDisabledReason: !record
-      ? missingReason
-      : record.build.state === "pending"
-        ? m(msg("Wait for the current build to finish"))
-        : null,
+    changesDisabledReason: !record ? missingReason : null,
   };
 }
 
 export function isCustomAppActive(record: CustomAppRecord | undefined): boolean {
-  return record?.mode === "custom";
+  return record?.mode === "custom" && Boolean(record.localPreview);
 }

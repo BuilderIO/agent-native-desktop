@@ -10,52 +10,59 @@ import {
 } from "./customApp.logic";
 
 const prod = "https://labs.agent-native.com/mail-2";
-const custom = "https://c-012345abcdef--agent-native-labs-workspace.netlify.app/mail-2";
-const record: CustomAppRecord = {
+const localUrl = "http://127.0.0.1:4321/mail-2";
+const baseRecord: CustomAppRecord = {
   branch: "custom/mail-2",
-  url: custom,
+  url: "",
   mode: "custom",
   build: { sha: "abc", state: "success", updatedAt: "2026-11-16T00:00:00Z" },
 };
+const record: CustomAppRecord = {
+  ...baseRecord,
+  localPreview: { url: localUrl },
+};
 
-describe("custom app selection", () => {
-  it.each(["pending", "success", "failure", "none"] as const)(
-    "selects URLs and actions for %s builds",
-    (state) => {
-      const current = { ...record, build: { ...record.build, state } };
-      expect(customAppUrl(prod, current)).toBe(state === "success" ? custom : prod);
-      expect(customAppUrl(prod, { ...current, mode: "prod" })).toBe(prod);
-      expect(customAppMenuState(current).customDisabledReason === null).toBe(state === "success");
-      expect(customAppMenuState(current).changesDisabledReason === null).toBe(state !== "pending");
-      expect(customAppMenuState(current).showSwitchToProduction).toBe(true);
-      expect(customAppMenuState({ ...current, mode: "prod" }).showSwitchToProduction).toBe(false);
-      expect(customAppMenuState(current).rowStatus).toBe(state === "pending" ? "Updating…" : null);
-    },
-  );
-  it.each(["pending", "success", "failure", "none"] as const)(
-    "prefers a running local preview during %s",
-    (state) => {
-      const current = {
-        ...record,
-        build: { ...record.build, state },
-        localPreview: { url: "http://127.0.0.1:4321/mail-2" },
-      };
-      expect(customAppUrl(prod, current)).toBe(current.localPreview.url);
-      expect(customAppUrl(prod, current, false)).toBe(state === "success" ? custom : prod);
-      expect(customAppMenuState(current).customDisabledReason).toBeNull();
-      expect(customAppUrl(prod, { ...current, mode: "prod" })).toBe(prod);
-    },
-  );
-  it("falls back to the last deployed version during a later publish", () => {
+describe("custom app selection (local-only)", () => {
+  it("uses local preview when custom mode is active on a local desktop connection", () => {
+    expect(customAppUrl(prod, record)).toBe(localUrl);
+    expect(customAppUrl(prod, record, false)).toBe(prod);
+    expect(customAppUrl(prod, { ...record, mode: "prod" })).toBe(prod);
+    expect(customAppUrl(prod, baseRecord)).toBe(prod);
     expect(
       customAppUrl(prod, {
-        ...record,
-        deployedUrl: custom,
-        build: { ...record.build, state: "pending" },
+        ...baseRecord,
+        deployedUrl: "https://c-012345abcdef--agent-native-labs-workspace.netlify.app/mail-2",
       }),
-    ).toBe(custom);
+    ).toBe(prod);
   });
-  it("keeps conflicts visible while switching versions and updating", () => {
+
+  it("reports local running, saved, and unsaved menu states without remote builds", () => {
+    expect(customAppMenuState(record)).toMatchObject({
+      status: "My version · running locally",
+      customDisabledReason: null,
+      changesDisabledReason: null,
+      showSwitchToProduction: true,
+      rowStatus: null,
+    });
+
+    const saved: CustomAppRecord = { ...baseRecord, mode: "prod" };
+    expect(customAppMenuState(saved)).toMatchObject({
+      status: "My version · saved locally",
+      customDisabledReason: null,
+      changesDisabledReason: null,
+      showSwitchToProduction: false,
+      rowStatus: null,
+    });
+
+    const unsaved: CustomAppRecord = {
+      ...saved,
+      build: { sha: "", state: "none", updatedAt: "2026-11-16T00:00:00Z" },
+    };
+    expect(customAppMenuState(unsaved).status).toBe("My version · unsaved");
+    expect(customAppMenuState(unsaved).customDisabledReason).not.toBeNull();
+  });
+
+  it("keeps conflicts visible while switching versions", () => {
     const current = {
       ...record,
       conflicts: ["templates/mail-2/app.tsx", "templates/mail-2/styles.css"],
@@ -65,10 +72,8 @@ describe("custom app selection", () => {
       expect(state.conflicts).toEqual(current.conflicts);
       expect(state.rowStatus).toBe("Conflicts");
     }
-    expect(
-      customAppMenuState({ ...current, build: { ...record.build, state: "pending" } }).rowStatus,
-    ).toBe("Updating…");
   });
+
   it("uses qualified connected identities and preserves Labs catalog mappings", () => {
     expect(
       customAppRecordId({ workspaceId: LABS_WORKSPACE_ID, appId: "mail", catalogId: "mail-2" }),
@@ -81,6 +86,7 @@ describe("custom app selection", () => {
     ).toBeUndefined();
     expect(customAppRecordId({ workspaceId: LABS_WORKSPACE_ID, appId: "other" })).toBeUndefined();
   });
+
   it.each([
     ["http://127.0.0.1:1234", true],
     ["http://localhost:1234", true],
@@ -89,6 +95,7 @@ describe("custom app selection", () => {
   ] as const)("limits live preview to a local connection %s", (url, expected) => {
     expect(localPreviewAvailable(url)).toBe(expected);
   });
+
   it("uses prod and explains unavailable actions before a fork exists", () => {
     expect(customAppUrl(prod, undefined)).toBe(prod);
     const state = customAppMenuState(undefined);
@@ -98,8 +105,10 @@ describe("custom app selection", () => {
     expect(state.rowStatus).toBeNull();
     expect(state.conflicts).toEqual([]);
   });
-  it("marks only custom mode as active", () => {
+
+  it("marks custom mode as active only when a local preview is running", () => {
     expect(isCustomAppActive(record)).toBe(true);
+    expect(isCustomAppActive(baseRecord)).toBe(false);
     expect(isCustomAppActive({ ...record, mode: "prod" })).toBe(false);
     expect(isCustomAppActive(undefined)).toBe(false);
   });
