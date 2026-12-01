@@ -70,6 +70,7 @@ import { OnboardingModsStep } from "./OnboardingModsStep";
 import {
   DEFAULT_SELECTED_APP_IDS,
   DEFAULT_SELECTED_MOD_IDS,
+  filterStarterModsForApps,
   hasSelectedAlphaApp,
 } from "./starterCatalog";
 import { Button } from "../ui/button";
@@ -326,7 +327,15 @@ export function SimpleOnboardingPage({
           ? builder
           : null;
 
-  const containerWidthClass = stage === "mods" || stage === "apps" ? "max-w-xl" : "max-w-md";
+  const availableModsCount = filterStarterModsForApps(selectedAppIds).length;
+  const containerWidthClass =
+    stage === "mods"
+      ? availableModsCount === 3
+        ? "max-w-3xl"
+        : "max-w-xl"
+      : stage === "apps"
+        ? "max-w-xl"
+        : "max-w-md";
   const stepIndex = stage === "plan" ? 0 : stage === "apps" ? 1 : 2;
 
   return (
@@ -439,11 +448,16 @@ export function SimpleOnboardingPage({
                   />
                 ))}
 
-                <div className="mt-4 flex flex-col items-center gap-2">
+                <div
+                  className={cn(
+                    "mt-4 flex items-center gap-2",
+                    firstConnected ? "justify-end" : "justify-center",
+                  )}
+                >
                   {firstConnected ? (
                     <Button
                       size="lg"
-                      className="w-full"
+                      variant="contrast"
                       disabled={finishing}
                       onClick={() => advanceAfterPlan(firstConnected.id)}
                     >

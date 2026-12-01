@@ -107,19 +107,25 @@ export function OnboardingAppsStep({
         ) : null}
       </div>
 
-      <div className="mt-2 flex flex-col gap-2">
-        <Button size="lg" className="w-full" disabled={busy} onClick={onContinue}>
-          {selectedAppIds.size > 0
-            ? gt("Continue with {count} apps", { count: selectedAppIds.size })
-            : gt("Continue")}
+      <div className="mt-1 flex items-center justify-between gap-3 pt-1">
+        <Button
+          size="sm"
+          variant="ghost-muted"
+          className="-ml-2.5"
+          disabled={busy}
+          onClick={onBack}
+        >
+          <ArrowLeftIcon className="size-3.5" />
+          <T>Back</T>
         </Button>
-        <div className="flex items-center justify-between pt-1">
-          <Button size="sm" variant="ghost-muted" disabled={busy} onClick={onBack}>
-            <ArrowLeftIcon className="size-3.5" />
-            <T>Back</T>
-          </Button>
+        <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost-muted" disabled={busy} onClick={onSkip}>
             <T>Skip for now</T>
+          </Button>
+          <Button size="lg" variant="contrast" disabled={busy} onClick={onContinue}>
+            {selectedAppIds.size > 0
+              ? gt("Continue with {count} apps", { count: selectedAppIds.size })
+              : gt("Continue")}
           </Button>
         </div>
       </div>

@@ -31,7 +31,12 @@ export function OnboardingModsStep({
 
   return (
     <div className="mt-7 flex flex-col gap-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-3",
+          availableMods.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2",
+        )}
+      >
         {availableMods.map((mod) => {
           const selected = selectedModIds.has(mod.id);
           const appName = m(mod.appName);
@@ -87,21 +92,27 @@ export function OnboardingModsStep({
         })}
       </div>
 
-      <div className="mt-1 flex flex-col gap-2">
-        <Button size="lg" className="w-full" disabled={busy} onClick={onFinish}>
-          {selectedVisibleCount === 0
-            ? gt("Start chatting")
-            : selectedVisibleCount === 1
-              ? gt("Start with 1 mod")
-              : gt("Start with {count} mods", { count: selectedVisibleCount })}
+      <div className="mt-1 flex items-center justify-between gap-3 pt-1">
+        <Button
+          size="sm"
+          variant="ghost-muted"
+          className="-ml-2.5"
+          disabled={busy}
+          onClick={onBack}
+        >
+          <ArrowLeftIcon className="size-3.5" />
+          <T>Back</T>
         </Button>
-        <div className="flex items-center justify-between pt-1">
-          <Button size="sm" variant="ghost-muted" disabled={busy} onClick={onBack}>
-            <ArrowLeftIcon className="size-3.5" />
-            <T>Back</T>
-          </Button>
+        <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost-muted" disabled={busy} onClick={onSkip}>
             <T>Skip for now</T>
+          </Button>
+          <Button size="lg" variant="contrast" disabled={busy} onClick={onFinish}>
+            {selectedVisibleCount === 0
+              ? gt("Start chatting")
+              : selectedVisibleCount === 1
+                ? gt("Start with 1 mod")
+                : gt("Start with {count} mods", { count: selectedVisibleCount })}
           </Button>
         </div>
       </div>
