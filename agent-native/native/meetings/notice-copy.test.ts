@@ -6,7 +6,7 @@ const base = {
   kind: "notice" as const,
   title: "Meeting detected",
   links: [
-    ["start", "Launch Meeting and take notes"],
+    ["start", "Join Meeting"],
     ["dismiss", "Dismiss notification"],
   ] as [string, string][],
   canSubmit: false,
@@ -21,25 +21,26 @@ const base = {
   noticeCanJoin: true,
   noticeCalendar: true,
 };
-NodeTest.test("join notice uses Launch X and take notes without redundant subtitle", () => {
+NodeTest.test("join notice uses compact Join X with & take notes subtitle", () => {
   const html = renderMeetingSurface(base);
-  NodeAssert.match(html, />Launch Meeting and take notes</);
-  NodeAssert.doesNotMatch(html, /&amp; open Meeting Notes/);
+  NodeAssert.match(html, />Join Meeting</);
+  NodeAssert.match(html, />&amp; take notes</);
   NodeAssert.doesNotMatch(html, />Take notes</);
 });
-NodeTest.test("detected call with join link uses Launch X and take notes", () => {
+NodeTest.test("detected call with join link uses compact Join Zoom with Zoom badge", () => {
   const html = renderMeetingSurface({
     ...base,
     noticeCalendar: false,
     links: [
-      ["start", "Launch Zoom and take notes"],
+      ["start", "Join Zoom"],
       ["dismiss", "Dismiss notification"],
     ],
   });
-  NodeAssert.match(html, />Launch Zoom and take notes</);
-  NodeAssert.doesNotMatch(html, /open Meeting Notes/);
+  NodeAssert.match(html, />Join Zoom</);
+  NodeAssert.match(html, />&amp; take notes</);
+  NodeAssert.match(html, /notice-app-badge zoom/);
 });
-NodeTest.test("no link keeps the take-notes action and no open subtitle", () => {
+NodeTest.test("no link keeps the take-notes action and no & take notes subtitle", () => {
   const html = renderMeetingSurface({
     ...base,
     noticeJoinApp: undefined,
@@ -50,7 +51,7 @@ NodeTest.test("no link keeps the take-notes action and no open subtitle", () => 
     ],
   });
   NodeAssert.match(html, />Take notes</);
-  NodeAssert.doesNotMatch(html, /open Meeting Notes/);
+  NodeAssert.doesNotMatch(html, /&amp; take notes/);
 });
 NodeTest.test("runtime PNG is displayed; external and non-image input never loads", () => {
   const html = renderMeetingSurface({ ...base, noticeAppIcon: "data:image/png;base64,AAAA" });

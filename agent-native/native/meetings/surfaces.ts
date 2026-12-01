@@ -354,7 +354,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function launchAndTakeNotesLabel(joinApp?: string): string {
-    return `Launch ${joinApp ?? "Meeting"} and take notes`;
+    return `Join ${joinApp ?? "Meeting"}`;
   }
   function noticeLinks(): [string, string][] {
     return [
