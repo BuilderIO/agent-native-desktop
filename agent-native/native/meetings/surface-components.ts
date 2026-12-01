@@ -336,7 +336,12 @@ function MeetingNotice(props: Props & { prefix: string }) {
         ? "Open note"
         : "Finish";
   const copy = [h("strong", { key: "title" }, props.title), h("p", { key: "body" }, body)];
-  const sublabel = props.offerAutoStart ? "Auto-starting..." : undefined;
+  const sublabel = props.offerAutoStart
+    ? "Auto-starting..."
+    : primaryAction[0] === "start" && props.noticeCanJoin
+      ? "& take notes"
+      : undefined;
+  const isZoom = props.noticeCanJoin && /\bzoom\b/i.test(label);
   const menu = props.noticeMenu ?? [];
   return h(
     "div",
@@ -379,12 +384,21 @@ function MeetingNotice(props: Props & { prefix: string }) {
               /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(props.noticeAppIcon)
               ? h("img", {
                   src: props.noticeAppIcon,
-                  width: 24,
-                  height: 24,
+                  width: 26,
+                  height: 26,
                   alt: "",
-                  style: { borderRadius: 6 },
+                  style: { borderRadius: 7 },
                 })
-              : h(props.noticeCanJoin ? IconVideo : IconNotes, { size: 24, stroke: 1.7 }),
+              : props.noticeCanJoin
+                ? h(
+                    "span",
+                    {
+                      className: isZoom ? "notice-app-badge zoom" : "notice-app-badge",
+                      "aria-hidden": true,
+                    },
+                    h(IconVideo, { size: 15, stroke: 2 }),
+                  )
+                : h(IconNotes, { size: 24, stroke: 1.7 }),
           ),
           h(
             "span",

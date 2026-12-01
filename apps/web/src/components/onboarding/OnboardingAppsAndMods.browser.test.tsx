@@ -59,9 +59,9 @@ describe("OnboardingAppsStep", () => {
 });
 
 describe("OnboardingModsStep", () => {
-  it("filters starter mods to selected apps without extra filter tabs", async () => {
+  it("filters starter mods to selected apps and toggles split reading pane", async () => {
     const toggled: string[] = [];
-    const selectedApps = new Set(["mail-2", "content-2"]);
+    const selectedApps = new Set(["mail-2", "calendar-2", "meeting-notes-2"]);
     const selectedMods = new Set(DEFAULT_SELECTED_MOD_IDS);
 
     await using screen = await render(
@@ -80,16 +80,28 @@ describe("OnboardingModsStep", () => {
       screen.container.querySelector('[data-onboarding-mod="mail-priority-inbox"]'),
     ).not.toBeNull();
     expect(
-      screen.container.querySelector('[data-onboarding-mod="docs-inline-agent"]'),
+      screen.container.querySelector('[data-onboarding-mod="mail-split-pane"]'),
+    ).not.toBeNull();
+    expect(
+      screen.container.querySelector('[data-onboarding-mod="calendar-focus-blocks"]'),
+    ).not.toBeNull();
+    expect(
+      screen.container.querySelector('[data-onboarding-mod="calendar-meeting-briefs"]'),
+    ).not.toBeNull();
+    expect(
+      screen.container.querySelector('[data-onboarding-mod="meetings-to-tasks"]'),
+    ).not.toBeNull();
+    expect(
+      screen.container.querySelector('[data-onboarding-mod="mail-compose-dock"]'),
     ).not.toBeNull();
     expect(
       screen.container.querySelector('[data-onboarding-mod="slack-priority-feed"]'),
     ).toBeNull();
-    expect(screen.container.textContent).toContain("Start with 1 mod");
+    expect(screen.container.textContent).toContain("Start with 2 mods");
 
     await screen.container
-      .querySelector<HTMLButtonElement>('[data-onboarding-mod="mail-compose-dock"]')
+      .querySelector<HTMLButtonElement>('[data-onboarding-mod="mail-split-pane"]')
       ?.click();
-    expect(toggled).toEqual(["mail-compose-dock"]);
+    expect(toggled).toEqual(["mail-split-pane"]);
   });
 });

@@ -330,7 +330,7 @@ export function SimpleOnboardingPage({
   const availableModsCount = filterStarterModsForApps(selectedAppIds).length;
   const containerWidthClass =
     stage === "mods"
-      ? availableModsCount === 3
+      ? availableModsCount >= 3
         ? "max-w-3xl"
         : "max-w-xl"
       : stage === "apps"

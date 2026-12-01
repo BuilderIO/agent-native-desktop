@@ -34,7 +34,7 @@ export function OnboardingModsStep({
       <div
         className={cn(
           "grid grid-cols-1 gap-3",
-          availableMods.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2",
+          availableMods.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2",
         )}
       >
         {availableMods.map((mod) => {
@@ -66,11 +66,13 @@ export function OnboardingModsStep({
 
               <div className="flex flex-1 flex-col gap-1 px-4 py-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-baseline gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate text-sm font-medium text-foreground">
                       {m(mod.title)}
                     </span>
-                    <span className="shrink-0 text-2xs text-muted-foreground">{appName}</span>
+                    <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-4xs font-medium uppercase text-muted-foreground">
+                      {mod.kind === "ai" ? <T>AI</T> : <T>UI</T>}
+                    </span>
                   </div>
                   <span
                     className={cn(

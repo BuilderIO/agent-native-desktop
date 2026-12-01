@@ -27,12 +27,12 @@ describe("starterCatalog", () => {
     expect(mailOnly.length).toBeGreaterThan(0);
     expect(mailOnly.every((mod) => mod.appCatalogId === "mail-2")).toBe(true);
 
-    const noModApp = filterStarterModsForApps(new Set(["calendar-2"]));
+    const noModApp = filterStarterModsForApps(new Set(["content-2"]));
     expect(noModApp).toEqual(STARTER_MODS);
   });
 
-  it("defaults to priority starter mods", () => {
+  it("defaults to priority inbox and auto focus blocks", () => {
     expect(DEFAULT_SELECTED_MOD_IDS).toContain("mail-priority-inbox");
-    expect(DEFAULT_SELECTED_MOD_IDS).toContain("slack-priority-feed");
+    expect(DEFAULT_SELECTED_MOD_IDS).toContain("calendar-focus-blocks");
   });
 });
