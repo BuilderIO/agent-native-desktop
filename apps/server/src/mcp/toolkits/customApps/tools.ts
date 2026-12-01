@@ -17,7 +17,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const flow =
-  "To edit an app, call custom_app_prepare(appId) first. It forks if needed, installs the frontend and starts local live preview. Edit files under the returned appPath with your normal file tools (UI/actions only, no database migrations). While localPreview is running, changes appear in the pane immediately through HMR. Always call custom_app_publish(appId, summary) afterwards to persist the changes; deployment builds in the background and the pane stays local. Without localPreview, poll custom_app_status until build success before saying a deployed change is live. custom_app_stop ends local editing; custom_app_resync merges latest prod; custom_app_revert discards the custom version.";
+  "To edit an app, call custom_app_prepare(appId) first. It forks locally if needed, installs the frontend and starts local live preview against live production APIs (nothing is pushed or deployed remotely). Edit files under the returned appPath with your normal file tools (UI/client code only, no database migrations). Changes appear in the pane immediately through HMR. Call custom_app_publish(appId, summary) afterwards to save a local commit on the custom branch. custom_app_stop stops local editing; custom_app_resync merges latest prod locally; custom_app_revert discards the local custom version.";
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -37,46 +37,46 @@ export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_stop", {
     ...shared,
     description:
-      "Stop local editing and fall back to the deployed My version, or production if none exists. Keeps unpublished files.",
+      "Stop local editing and switch back to production. Keeps saved local commits and edits on this desktop.",
     parameters: CustomAppInput,
     success: CustomAppRecord,
   }),
   Tool.make("custom_app_status", {
     ...shared,
-    description: `Read custom app versions and refresh deployment status. Omit appId to list all. ${flow}`,
+    description: `Read local custom app versions and active preview URLs. Omit appId to list all. ${flow}`,
     parameters: CustomAppStatusInput,
     success: CustomAppStatusResult,
   }).annotate(Tool.Readonly, true),
   Tool.make("custom_app_fork", {
     ...shared,
-    description: `Prepare an editable custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. If it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. ${flow}`,
+    description: `Prepare an editable local custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. If it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. ${flow}`,
     parameters: CustomAppInput,
     success: CustomAppForkResult,
   }),
   Tool.make("custom_app_publish", {
     ...shared,
-    description: `Commit local changes using summary (and optional modTrailer like 'mail-triage-lanes@1.0.0' when applying a curated mod recipe), push without force and start a build. Resolve and stage merge conflicts first. Returns pending immediately; The deployment is live only when status reports success; a running localPreview already shows edits through HMR. ${flow}`,
+    description: `Commit local changes on the custom branch using summary (and optional modTrailer like 'mail-triage-lanes@1.0.0' when applying a curated mod recipe). Resolve and stage merge conflicts first. Commits stay local on this desktop and are never pushed remotely. ${flow}`,
     parameters: CustomAppPublishInput,
     success: CustomAppRecord,
   }),
   Tool.make("custom_app_select", {
     ...shared,
     description:
-      "Choose custom or prod for this app. Custom requires a running local preview or a successful build. Selecting prod during a build prevents its automatic switch; a later publish starts a new automatic switch opportunity.",
+      "Choose custom or prod for this app. Selecting custom starts the local preview server on this desktop if it is not already running.",
     parameters: CustomAppSelectInput,
     success: CustomAppRecord,
   }),
   Tool.make("custom_app_resync", {
     ...shared,
     description:
-      "Merge latest prod (origin/main) into the custom app and push to rebuild. Requires a clean worktree. If conflicts are returned, resolve and stage those files, then custom_app_publish. Poll custom_app_status until success before saying it is live.",
+      "Merge latest prod (origin/main) into the local custom branch. Requires a clean worktree. If conflicts are returned, resolve and stage those files, then call custom_app_publish.",
     parameters: CustomAppInput,
     success: CustomAppResyncResult,
   }),
   Tool.make("custom_app_revert", {
     ...shared,
     description:
-      "Go back to prod and delete the custom branch and local worktree, including unpublished edits. Use when the user wants to discard the customization. To keep it and just switch to prod, use custom_app_select instead.",
+      "Switch back to prod and delete the local custom branch and worktree, including unpublished edits. Use when the user wants to discard the customization. To keep local changes and just switch to prod, use custom_app_select instead.",
     parameters: CustomAppInput,
     success: CustomAppRevertResult,
   }).annotate(Tool.Destructive, true),
