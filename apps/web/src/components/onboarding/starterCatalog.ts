@@ -13,18 +13,26 @@ export interface OnboardingAppOption {
   readonly tier: OnboardingAppTier;
 }
 
+export type StarterModKind = "ai" | "ui";
+
+export type StarterModPreviewKind =
+  | "mail-priority-inbox"
+  | "mail-split-pane"
+  | "calendar-focus-blocks"
+  | "calendar-meeting-briefs"
+  | "meetings-to-tasks"
+  | "mail-compose-dock"
+  | "slack-priority-feed";
+
 export interface StarterModOption {
   readonly id: string;
   readonly appCatalogId: string;
   readonly appName: MsgText;
   readonly appIcon: string;
+  readonly kind: StarterModKind;
   readonly title: MsgText;
   readonly tagline: MsgText;
-  readonly previewKind:
-    | "mail-priority-inbox"
-    | "slack-priority-feed"
-    | "mail-compose-dock"
-    | "docs-inline-agent";
+  readonly previewKind: StarterModPreviewKind;
   readonly defaultSelected?: boolean;
 }
 
@@ -137,38 +145,73 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     appCatalogId: "mail-2",
     appName: msg("Mail"),
     appIcon: "mail",
+    kind: "ai",
     title: msg("Priority Inbox"),
-    tagline: msg("Sort threads by AI importance with your own priority rules."),
+    tagline: msg("AI ranks urgent human threads first and bundles newsletters out of the way."),
     previewKind: "mail-priority-inbox",
     defaultSelected: true,
   },
   {
-    id: "slack-priority-feed",
-    appCatalogId: "slack-2",
-    appName: msg("Team Chat"),
-    appIcon: "hash",
-    title: msg("Priority Feed"),
-    tagline: msg("Surface urgent mentions, blockers, and decisions first."),
-    previewKind: "slack-priority-feed",
+    id: "mail-split-pane",
+    appCatalogId: "mail-2",
+    appName: msg("Mail"),
+    appIcon: "mail",
+    kind: "ui",
+    title: msg("Split Reading Pane"),
+    tagline: msg("Keep your inbox list open on the left while reading an email."),
+    previewKind: "mail-split-pane",
+  },
+  {
+    id: "calendar-focus-blocks",
+    appCatalogId: "calendar-2",
+    appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ai",
+    title: msg("Auto Focus Blocks"),
+    tagline: msg("Defends daily deep-work hours and auto-shifts blocks when meetings move."),
+    previewKind: "calendar-focus-blocks",
     defaultSelected: true,
+  },
+  {
+    id: "calendar-meeting-briefs",
+    appCatalogId: "calendar-2",
+    appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ai",
+    title: msg("Pre-Meeting Briefs"),
+    tagline: msg("Attaches recent emails, past notes, and open tasks right onto upcoming events."),
+    previewKind: "calendar-meeting-briefs",
+  },
+  {
+    id: "meetings-to-tasks",
+    appCatalogId: "meeting-notes-2",
+    appName: msg("Meetings"),
+    appIcon: "notes",
+    kind: "ai",
+    title: msg("Meetings → Tasks"),
+    tagline: msg("Turns meeting action items into ready-to-approve tasks with owners and dates."),
+    previewKind: "meetings-to-tasks",
   },
   {
     id: "mail-compose-dock",
     appCatalogId: "mail-2",
     appName: msg("Mail"),
     appIcon: "mail",
+    kind: "ui",
     title: msg("Docked Compose"),
-    tagline: msg("Open new drafts in a compact popout over your inbox."),
+    tagline: msg("Open new drafts in a compact bottom-right popout over your inbox."),
     previewKind: "mail-compose-dock",
   },
   {
-    id: "docs-inline-agent",
-    appCatalogId: "content-2",
-    appName: msg("Docs"),
-    appIcon: "file",
-    title: msg("Inline Comment Agent"),
-    tagline: msg("Comment in a doc to get inline research and edit replies."),
-    previewKind: "docs-inline-agent",
+    id: "slack-priority-feed",
+    appCatalogId: "slack-2",
+    appName: msg("Team Chat"),
+    appIcon: "hash",
+    kind: "ai",
+    title: msg("Priority Feed"),
+    tagline: msg("Surface urgent mentions, blockers, and decisions first."),
+    previewKind: "slack-priority-feed",
+    defaultSelected: true,
   },
 ];
 
