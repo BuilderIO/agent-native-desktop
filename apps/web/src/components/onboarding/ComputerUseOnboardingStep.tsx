@@ -36,7 +36,7 @@ export function ComputerUseOnboardingStep({
             <T>Start chatting</T>
           </Button>
         ) : (
-          <Button size="sm" variant="ghost-muted" disabled={busy} onClick={leave}>
+          <Button size="xs" variant="ghost-subtle" disabled={busy} onClick={leave}>
             <T>Skip for now</T>
           </Button>
         )}

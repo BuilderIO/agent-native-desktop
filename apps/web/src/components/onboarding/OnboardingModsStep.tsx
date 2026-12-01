@@ -103,8 +103,8 @@ export function OnboardingModsStep({
           <ArrowLeftIcon className="size-3.5" />
           <T>Back</T>
         </Button>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost-muted" disabled={busy} onClick={onSkip}>
+        <div className="flex items-center gap-3">
+          <Button size="xs" variant="ghost-subtle" disabled={busy} onClick={onSkip}>
             <T>Skip for now</T>
           </Button>
           <Button size="lg" variant="contrast" disabled={busy} onClick={onFinish}>

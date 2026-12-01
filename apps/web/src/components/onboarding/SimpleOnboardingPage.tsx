@@ -465,8 +465,8 @@ export function SimpleOnboardingPage({
                     </Button>
                   ) : (
                     <Button
-                      size="sm"
-                      variant="ghost-muted"
+                      size="xs"
+                      variant="ghost-subtle"
                       disabled={finishing}
                       onClick={() => advanceAfterPlan(undefined)}
                     >
