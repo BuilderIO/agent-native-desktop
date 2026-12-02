@@ -152,7 +152,7 @@ function buildCatalogSnapshot(revision: number): CatalogSnapshot {
     ? {
         ...labsCatalog,
         apps: labsCatalog.apps.map((app) => {
-          const origin = qaOrigins.get(app.appId);
+          const origin = qaOrigins?.get(app.appId);
           return origin ? { ...app, origin, startPath: "/", source: "loopback-fixture" } : app;
         }),
       }
