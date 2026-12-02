@@ -12,12 +12,14 @@ import {
   CuratedModRecipe,
   CustomAppError,
   CustomAppId,
+  CustomAppInstallModInput,
   CustomAppPublishInput,
   CustomAppRecord,
   CustomAppRevertModInput,
   type CustomAppForkResult,
   type CustomAppGithubAuth,
   type CustomAppGithubSignIn,
+  type CustomAppInstallModResult,
   type CustomAppModsListResult,
   type CustomAppPrepareResult,
   type CustomAppResyncResult,
@@ -58,6 +60,7 @@ const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
 const decodeAppId = Schema.decodeEffect(CustomAppId);
 const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
 const decodeRevertMod = Schema.decodeEffect(CustomAppRevertModInput);
+const decodeInstallMod = Schema.decodeEffect(CustomAppInstallModInput);
 const CuratedModManifest = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -99,6 +102,10 @@ export class CustomApps extends Context.Service<
       modTrailer?: string,
     ) => Effect.Effect<CustomAppRecord, CustomAppError>;
     readonly listMods: (appId?: string) => Effect.Effect<CustomAppModsListResult, CustomAppError>;
+    readonly installMod: (
+      appId: string,
+      modId: string,
+    ) => Effect.Effect<CustomAppInstallModResult, CustomAppError>;
     readonly revertMod: (
       appId: string,
       commitSha: string,
@@ -384,20 +391,24 @@ const make = Effect.gen(function* () {
     if (Option.isNone(code)) return yield* new CustomAppError({ operation, reason: "command" });
     return code.value;
   });
-  const forkUnlocked = Effect.fn("CustomApps.fork")(function* (appId: string) {
-    yield* validate(appId);
+  const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (operation: string) {
     if (!(yield* githubAuth()).signedIn) {
-      return yield* new CustomAppError({ operation: "fork", reason: "github_not_signed_in" });
+      return yield* new CustomAppError({ operation, reason: "github_not_signed_in" });
     }
-    yield* load();
     yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
-    if (!(yield* io("read", fs.exists(join(clone, ".git"))))) {
+    yield* Effect.gen(function* () {
+      if (yield* io("read", fs.exists(join(clone, ".git")))) return;
       yield* git(
         ["clone", "--filter=blob:none", "--no-checkout", repository, clone],
         root,
         "clone repository",
-      ).pipe(fetchLock.withPermit);
-    }
+      );
+    }).pipe(fetchLock.withPermit);
+  });
+  const forkUnlocked = Effect.fn("CustomApps.fork")(function* (appId: string) {
+    yield* validate(appId);
+    yield* ensureClone("fork");
+    yield* load();
     yield* fetchProd();
     const existing = recordFor(appId);
     let branch = existing?.branch;
@@ -822,6 +833,39 @@ const make = Effect.gen(function* () {
     yield* emit();
     return { ...result, record: snapshot(state).apps[appId]! };
   }, lock.withPermit);
+  const requireMod = (
+    mods: ReadonlyArray<CuratedModRecipe>,
+    appId: string,
+    modId: string,
+  ): Effect.Effect<CuratedModRecipe, CustomAppError> => {
+    const recipe = mods.find((mod) => mod.id === modId);
+    if (!recipe)
+      return Effect.fail(new CustomAppError({ operation: "install mod", reason: "unknown_mod" }));
+    if (recipe.app !== appId)
+      return Effect.fail(new CustomAppError({ operation: "install mod", reason: "wrong_app" }));
+    return Effect.succeed(recipe);
+  };
+  const installMod = Effect.fn("CustomApps.installMod")(function* (appId: string, modId: string) {
+    yield* decodeInstallMod({ appId, modId }).pipe(
+      Effect.mapError(
+        (cause) => new CustomAppError({ operation: "install mod", reason: "invalid_input", cause }),
+      ),
+    );
+    // One read of labs main checks the id and names the trailer's commit before anything forks,
+    // so a mistyped id never forks the app and a mod newer than the bundled list still installs.
+    yield* ensureClone("install mod");
+    const catalog = yield* refreshCatalog();
+    if (!catalog)
+      return yield* new CustomAppError({ operation: "read labs main", reason: "command" });
+    const mod = yield* requireMod(catalog.mods, appId, modId);
+    const revision = (yield* git(
+      ["log", "-1", "--format=%h", catalog.revision, "--", `mods/${modId}`],
+      clone,
+      "read mod revision",
+    )).stdout.trim();
+    const prepared = yield* prepare(appId);
+    return { ...prepared, mod, modTrailer: `${modId}@${revision}` };
+  });
   const stop = Effect.fn("CustomApps.stop")(function* (appId: string) {
     const record = yield* requireRecord(appId);
     yield* previews.stop(appId);
@@ -849,6 +893,7 @@ const make = Effect.gen(function* () {
     stop,
     publish,
     listMods,
+    installMod,
     revertMod,
     select,
     resync,
