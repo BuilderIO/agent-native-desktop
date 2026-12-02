@@ -100,7 +100,7 @@ export function ChatSidebar(props: {
       ) : null}
       <OverlayPortal>
         <View
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, { zIndex: 120, elevation: 30 }]}
           pointerEvents={open ? "auto" : "none"}
           accessibilityElementsHidden={!open}
           importantForAccessibility={open ? "yes" : "no-hide-descendants"}
