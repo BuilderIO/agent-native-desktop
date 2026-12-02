@@ -7,7 +7,9 @@ import {
   type ShellAppEntry,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
+import { isDevice } from "expo-device";
 import { useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 
@@ -114,13 +116,51 @@ interface CatalogSnapshot {
   readonly groups: ReadonlyArray<WorkspaceAppGroup>;
 }
 
+function loopbackOrigin(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const url = new URL(value);
+  if (
+    url.protocol !== "http:" ||
+    url.hostname !== "127.0.0.1" ||
+    !url.port ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("The iOS QA app URL must be an explicit loopback origin");
+  }
+  return url.origin;
+}
+
+const qaOrigins =
+  typeof __DEV__ !== "undefined" && __DEV__ && Platform.OS === "ios" && !isDevice
+    ? new Map([
+        ["mail", loopbackOrigin(process.env.EXPO_PUBLIC_IOS_QA_MAIL_URL)],
+        ["calendar", loopbackOrigin(process.env.EXPO_PUBLIC_IOS_QA_CALENDAR_URL)],
+      ])
+    : undefined;
+
 function buildCatalogSnapshot(revision: number): CatalogSnapshot {
   const connected = connectedWorkspacesStore.getConnectedWorkspaces();
-  const labs: WorkspaceDescriptor =
-    connectedWorkspacesStore.getLabsWorkspace() ?? DESKTOP_WORKSPACES[0]!;
+  const labsCatalog = connectedWorkspacesStore.getLabsWorkspace() ?? DESKTOP_WORKSPACES[0]!;
+  const labs: WorkspaceDescriptor = qaOrigins
+    ? {
+        ...labsCatalog,
+        apps: labsCatalog.apps.map((app) => {
+          const origin = qaOrigins.get(app.appId);
+          return origin ? { ...app, origin, startPath: "/", source: "loopback-fixture" } : app;
+        }),
+      }
+    : labsCatalog;
   const workspaces: ReadonlyArray<WorkspaceDescriptor> = [labs, ...connected];
   const allowlist = {
-    origins: [...DESKTOP_ORIGIN_ALLOWLIST.origins, ...connected.map((ws) => ws.origin)],
+    origins: [
+      ...DESKTOP_ORIGIN_ALLOWLIST.origins,
+      ...connected.map((ws) => ws.origin),
+      ...(qaOrigins ? [...qaOrigins.values()].filter((origin) => origin !== undefined) : []),
+    ],
   };
   const entries = resolveWorkspaceApps(workspaces, allowlist).entries;
   const localBrowserEntry: CatalogApp = {
