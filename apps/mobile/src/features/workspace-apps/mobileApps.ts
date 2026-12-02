@@ -114,13 +114,56 @@ interface CatalogSnapshot {
   readonly groups: ReadonlyArray<WorkspaceAppGroup>;
 }
 
+function loopbackOrigin(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const url = new URL(value);
+  if (
+    url.protocol !== "http:" ||
+    url.hostname !== "127.0.0.1" ||
+    !url.port ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("The iOS QA app URL must be an explicit loopback origin");
+  }
+  return url.origin;
+}
+
+let qaOrigins: Map<string, string | undefined> | undefined;
+
+export function configureSimulatorQaCatalog(
+  mail: string | undefined,
+  calendar: string | undefined,
+) {
+  qaOrigins = new Map([
+    ["mail", loopbackOrigin(mail)],
+    ["calendar", loopbackOrigin(calendar)],
+  ]);
+  cachedSnapshot = buildCatalogSnapshot(connectedWorkspacesStore.getRevision());
+}
+
 function buildCatalogSnapshot(revision: number): CatalogSnapshot {
   const connected = connectedWorkspacesStore.getConnectedWorkspaces();
-  const labs: WorkspaceDescriptor =
-    connectedWorkspacesStore.getLabsWorkspace() ?? DESKTOP_WORKSPACES[0]!;
+  const labsCatalog = connectedWorkspacesStore.getLabsWorkspace() ?? DESKTOP_WORKSPACES[0]!;
+  const labs: WorkspaceDescriptor = qaOrigins
+    ? {
+        ...labsCatalog,
+        apps: labsCatalog.apps.map((app) => {
+          const origin = qaOrigins?.get(app.appId);
+          return origin ? { ...app, origin, startPath: "/", source: "loopback-fixture" } : app;
+        }),
+      }
+    : labsCatalog;
   const workspaces: ReadonlyArray<WorkspaceDescriptor> = [labs, ...connected];
   const allowlist = {
-    origins: [...DESKTOP_ORIGIN_ALLOWLIST.origins, ...connected.map((ws) => ws.origin)],
+    origins: [
+      ...DESKTOP_ORIGIN_ALLOWLIST.origins,
+      ...connected.map((ws) => ws.origin),
+      ...(qaOrigins ? [...qaOrigins.values()].filter((origin) => origin !== undefined) : []),
+    ],
   };
   const entries = resolveWorkspaceApps(workspaces, allowlist).entries;
   const localBrowserEntry: CatalogApp = {

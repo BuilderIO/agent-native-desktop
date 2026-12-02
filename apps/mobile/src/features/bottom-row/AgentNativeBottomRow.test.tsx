@@ -119,6 +119,7 @@ vi.mock("../../components/ui/Menu", () => ({
 
 vi.mock("../../lib/reserved-regions", () => ({
   deriveBottomControlInsets: () => ({ left: 0, right: 0, bottom: 0 }),
+  deriveFullWidthBottomBarInsets: () => ({ left: 0, right: 0, bottom: 0 }),
 }));
 
 vi.mock("../../lib/useUniwindTheme", () => ({

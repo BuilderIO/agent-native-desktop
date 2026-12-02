@@ -26,7 +26,10 @@ import {
 } from "../../components/ui/ChatDrawerGestureContext";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
-import { deriveBottomControlInsets, deriveContentSideInsets } from "../../lib/reserved-regions";
+import {
+  deriveContentSideInsets,
+  deriveFullWidthBottomBarInsets,
+} from "../../lib/reserved-regions";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import {
   NativeWorkspaceTabActivityContext,
@@ -40,6 +43,7 @@ import {
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { WorkspaceTabsContext } from "../layout/workspace/WorkspaceTabsContext";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useActiveAppBackgroundColor } from "./appViewSurface";
 import { AppGlyph } from "./AppGlyph";
 import { CompanionHostContext, SplitContext } from "./companionHostContext";
 import { setCompanionMode, type Companion } from "./companionStore";
@@ -100,6 +104,7 @@ export function drawerGestureCommits(
 }
 
 const progressByKey = new Map<string, SharedValue<number>>();
+const gestureTargetByKey = new Map<string, number>();
 
 export { ChatDrawerGestureContext, type ChatDrawerGestureState };
 
@@ -130,7 +135,8 @@ export function PortraitBottomChatBar(props: {
   const drawerHeight = drawerHeightForViewport(windowHeight);
   const progress = chatDrawerProgress(props.companionKey);
 
-  const openDrawer = (focusComposer: boolean) => {
+  const openDrawer = (focusComposer: boolean, fromGesture = false) => {
+    if (fromGesture) gestureTargetByKey.set(props.companionKey, 1);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     props.onOpenDrawer({ focusComposer });
   };
@@ -150,7 +156,7 @@ export function PortraitBottomChatBar(props: {
         event.canceled,
       );
       progress.set(withSpring(commit ? 1 : 0, CHAT_DRAWER_SPRING));
-      if (commit) runOnJS(openDrawer)(false);
+      if (commit) runOnJS(openDrawer)(false, true);
     },
   });
 
@@ -231,8 +237,9 @@ export function ChatDrawerOverlay(props: {
   const bottomRow = useBottomRowEnabled();
   const selectTab = useSelectWorkspaceTab();
   const nativeMetrics = useNativeLayoutMetrics();
-  const controlInsets = deriveBottomControlInsets(nativeMetrics);
+  const controlInsets = deriveFullWidthBottomBarInsets(nativeMetrics);
   const sideInsets = deriveContentSideInsets(nativeMetrics);
+  const activeAppBackground = useActiveAppBackgroundColor(themeAppearance);
   const scrollOffsetY = useSharedValue(0);
   const isScrollable = useSharedValue(false);
   const bodyDragging = useSharedValue(false);
@@ -266,17 +273,30 @@ export function ChatDrawerOverlay(props: {
       firstSync.current = false;
       return;
     }
+    if (gestureTargetByKey.get(key) === target) {
+      gestureTargetByKey.delete(key);
+      return;
+    }
+    gestureTargetByKey.delete(key);
     progress.set(withSpring(target, CHAT_DRAWER_SPRING));
-  }, [open, progress]);
+  }, [key, open, progress]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets shared drawer progress cleanly on unmount
   useLayoutEffect(
     () => () => {
+      gestureTargetByKey.delete(key);
       cancelAnimation(progress);
       progress.set(0);
     },
-    [progress],
+    [key, progress],
   );
+
+  const collapseDrawerFromGesture = () => {
+    gestureTargetByKey.set(key, 0);
+    Keyboard.dismiss();
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setCompanionMode(key, "app");
+  };
 
   const collapseDrawer = () => {
     Keyboard.dismiss();
@@ -304,7 +324,7 @@ export function ChatDrawerOverlay(props: {
         event.canceled,
       );
       progress.set(withSpring(commit ? 0 : 1, CHAT_DRAWER_SPRING));
-      if (commit) runOnJS(collapseDrawer)();
+      if (commit) runOnJS(collapseDrawerFromGesture)();
     },
   });
 
@@ -334,7 +354,7 @@ export function ChatDrawerOverlay(props: {
         event.canceled,
       );
       progress.set(withSpring(commit ? 0 : 1, CHAT_DRAWER_SPRING));
-      if (commit) runOnJS(collapseDrawer)();
+      if (commit) runOnJS(collapseDrawerFromGesture)();
     },
   });
 
@@ -356,8 +376,16 @@ export function ChatDrawerOverlay(props: {
   }));
 
   const appIcon = findCatalogApp(companion.baseUrl)?.icon;
-  const isDark = themeAppearance === "dark";
-  const drawerInsets = { ...insets, top: DRAWER_HEADER_TOP_INSET };
+  const drawerInsets = useMemo(
+    () => ({
+      top: DRAWER_HEADER_TOP_INSET,
+      right: insets.right,
+      bottom: insets.bottom,
+      left: insets.left,
+    }),
+    [insets.bottom, insets.left, insets.right],
+  );
+  const dynamicBgStyle = activeAppBackground ? { backgroundColor: activeAppBackground } : undefined;
 
   let bridgedChildren: ReactNode = (
     <ChatDrawerGestureContext value={drawerGestureState}>
@@ -447,6 +475,7 @@ export function ChatDrawerOverlay(props: {
         {/* Native 85%-height Chat Drawer sheet above AppViewHost */}
         <Animated.View
           testID="chat-drawer-sheet"
+          renderToHardwareTextureAndroid
           pointerEvents={open ? "auto" : "none"}
           accessibilityElementsHidden={!open}
           importantForAccessibility={open ? "auto" : "no-hide-descendants"}
@@ -462,12 +491,9 @@ export function ChatDrawerOverlay(props: {
               borderTopRightRadius: DRAWER_TOP_RADIUS,
               borderCurve: "continuous",
               overflow: "hidden",
-              shadowColor: "#000000",
-              shadowOpacity: isDark ? 0.42 : 0.16,
-              shadowRadius: 24,
-              shadowOffset: { width: 0, height: -8 },
               elevation: 24,
             },
+            dynamicBgStyle,
             sheetStyle,
           ]}
         >
@@ -475,6 +501,7 @@ export function ChatDrawerOverlay(props: {
             <View
               collapsable={false}
               className="items-center border-b border-border-subtle bg-screen pb-2 pt-2.5"
+              style={dynamicBgStyle}
             >
               <View className="absolute left-4 top-2.5">
                 <NewChatButton companionKey={key} />
@@ -540,6 +567,7 @@ export function ChatDrawerOverlay(props: {
               className="active:opacity-75"
             >
               <GlassSurface
+                pointerEvents="none"
                 chrome="none"
                 className="items-center justify-center border border-composer-border"
                 glassEffectStyle="regular"

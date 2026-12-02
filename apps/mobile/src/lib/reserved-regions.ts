@@ -70,6 +70,40 @@ export function deriveBottomControlInsets(metrics: NativeLayoutMetrics | null) {
 }
 
 /**
+ * Insets for full-width floating bottom bars on Duo: the vertical status rail sits at the top of
+ * its edge, leaving the bottom corner free so the bottom bar and app grid can fill that space
+ * unless a full-height division or bottom-edge occlusion occupies it.
+ */
+export function deriveFullWidthBottomBarInsets(metrics: NativeLayoutMetrics | null) {
+  const base = deriveBottomControlInsets(metrics);
+  if (!metrics || metrics.verticalBarEdge === "none") return base;
+  const hasFullHeightDivision = metrics.reservedRegions.some((region) =>
+    isFullHeightDivision(region, metrics),
+  );
+  if (hasFullHeightDivision) return base;
+  const bottomEdgeY = metrics.height - Math.max(metrics.safeArea.bottom, 54);
+  if (metrics.verticalBarEdge === "right" && base.right === metrics.safeArea.right) {
+    const blockedBottomRight = metrics.reservedRegions.some(
+      (region) =>
+        region.kind === "occlusion" &&
+        region.x + region.width >= metrics.width - metrics.safeArea.right &&
+        region.y + region.height >= bottomEdgeY,
+    );
+    if (!blockedBottomRight) return { ...base, right: 0 };
+  }
+  if (metrics.verticalBarEdge === "left" && base.left === metrics.safeArea.left) {
+    const blockedBottomLeft = metrics.reservedRegions.some(
+      (region) =>
+        region.kind === "occlusion" &&
+        region.x <= metrics.safeArea.left &&
+        region.y + region.height >= bottomEdgeY,
+    );
+    if (!blockedBottomLeft) return { ...base, left: 0 };
+  }
+  return base;
+}
+
+/**
  * Where a bar can share the top safe area with the system status, as Safari does on iPhone Duo:
  * the status block covers one end of that band, so the rest of it is free. Null otherwise.
  */

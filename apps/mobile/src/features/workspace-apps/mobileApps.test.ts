@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { splitPinnedWorkspaceApps, type WorkspaceAppGroup } from "./mobileApps";
 
@@ -35,4 +35,19 @@ describe("splitPinnedWorkspaceApps", () => {
       ["connected", ["crm"]],
     ]);
   });
+});
+
+it("applies the QA loopback origins only after simulator startup configures the catalog", async () => {
+  vi.resetModules();
+  const { configureSimulatorQaCatalog, getPhoneApps } = await import("./mobileApps");
+  const appUrl = (id: string) => getPhoneApps().find(({ app }) => app === id)?.baseUrl;
+  expect(appUrl("mail")).toBe("https://labs.agent-native.com/mail-2");
+  expect(() => configureSimulatorQaCatalog("https://example.test:18111", undefined)).toThrow(
+    /loopback/,
+  );
+  configureSimulatorQaCatalog("http://127.0.0.1:18111", "http://127.0.0.1:18112");
+  expect(appUrl("mail")).toBe("http://127.0.0.1:18111/");
+  expect(appUrl("calendar")).toBe("http://127.0.0.1:18112/");
+  expect(appUrl("tasks")).toBe("https://labs.agent-native.com/tasks-2");
+  vi.resetModules();
 });

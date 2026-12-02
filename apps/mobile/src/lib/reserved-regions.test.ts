@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveBottomControlInsets,
   deriveContentSideInsets,
+  deriveFullWidthBottomBarInsets,
   deriveSharedTopBand,
   type NativeLayoutMetrics,
 } from "./reserved-regions";
@@ -68,6 +69,22 @@ describe("bottom controls around reserved regions", () => {
         ],
       }),
     ).toEqual({ left: 68, right: 72, bottom: 0 });
+  });
+
+  it("lets a full-width bottom bar span into the empty Duo right rail when the bottom corner is clear", () => {
+    expect(deriveFullWidthBottomBarInsets(innerDisplay)).toEqual({ left: 8, right: 0, bottom: 0 });
+    expect(
+      deriveFullWidthBottomBarInsets({
+        ...innerDisplay,
+        reservedRegions: [{ kind: "occlusion", x: 888, y: 510, width: 72, height: 50 }],
+      }),
+    ).toEqual({ left: 8, right: 72, bottom: 0 });
+    expect(
+      deriveFullWidthBottomBarInsets({
+        ...innerDisplay,
+        reservedRegions: [{ kind: "division", x: 456, y: 0, width: 48, height: 560 }],
+      }),
+    ).toEqual({ left: 8, right: 504, bottom: 0 });
   });
 });
 
