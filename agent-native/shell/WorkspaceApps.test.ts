@@ -297,6 +297,35 @@ describe("workspace app per-guest cache", () => {
     }
   });
 
+  it("warms the first eight saved pins together at startup even after an early open", async () => {
+    const { app, events, idle } = await preloadSetup();
+    const { setPinnedApps } = await import("./connectedWorkspaces");
+    const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+    const pins = workspaceAppEntries().slice(-10).reverse();
+    expect(pins).toHaveLength(10);
+    setPinnedApps(pins);
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    try {
+      const stop = app.startWorkspaceAppPreload();
+      events.dispatchEvent(new Event("pointerdown"));
+      await app.openWorkspaceApp(pins[2]!);
+      vi.advanceTimersByTime(1499);
+      expect(idle.size).toBe(0);
+      expect(app.useWorkspaceAppCache()).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      [...idle.values()][0]!({ didTimeout: false, timeRemaining: () => 50 });
+      expect(new Set(app.useWorkspaceAppCache().map(({ entry }) => shellAppKey(entry)))).toEqual(
+        new Set(pins.slice(0, 8).map(shellAppKey)),
+      );
+      expect(app.selection()).toBe(shellAppKey(pins[2]!));
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("preloads a recently used connected workspace app at its manifest landing path", async () => {
     const { app, idle } = await preloadSetup();
     const origin = "https://workspace.example";

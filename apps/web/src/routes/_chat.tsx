@@ -358,8 +358,9 @@ function ChatRouteLayout() {
                 ? appMode === "panel"
                   ? "relative h-full w-1/2 shrink-0 border-l border-border"
                   : "relative h-full min-w-0 flex-1"
-                : "invisible absolute h-0 w-0 overflow-hidden"
+                : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"
             }
+            inert={!visibleWorkspaceApp || modalOpen}
           >
             <WorkspaceAppHost
               environmentId={primaryEnvironmentId}

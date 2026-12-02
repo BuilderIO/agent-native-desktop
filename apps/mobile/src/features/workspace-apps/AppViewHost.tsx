@@ -39,7 +39,11 @@ import type { PaneGuest } from "./paneRequest";
 import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
 import { useNativeBridge } from "../native-bridge/useNativeBridge";
 import { isLoaded, type HostedApp } from "./warmPool";
-import { appViewPool as pool, workspaceAppSnapshots } from "./warmRuntime";
+import {
+  appViewPool as pool,
+  installWorkspaceAppWarmUp,
+  workspaceAppSnapshots,
+} from "./warmRuntime";
 import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 import { useAppForeground } from "../../lib/appState";
@@ -218,6 +222,8 @@ export function AppViewHost() {
   const browserActive = isLocalBrowserAppUrl(surface?.baseUrl);
   const [browserMounted, setBrowserMounted] = useState(false);
   if (browserActive && !browserMounted) setBrowserMounted(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts idle warm-up when the shell can host pages
+  useEffect(installWorkspaceAppWarmUp, []);
   // Before any screen has measured the app area, hidden pages get a typical one.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the pool which app is on screen, so it is never evicted
   useEffect(
@@ -583,7 +589,7 @@ function HostedPage(props: {
           onShouldStartLoadWithRequest={(request) => {
             // Google refuses sign-in inside an embedded page: run it in the system browser instead.
             if (isGoogleAuthStart(request.url, origin) || isGoogleConsent(request.url)) {
-              startGoogleSignIn(request.url);
+              if (interactive && foreground) startGoogleSignIn(request.url);
               return false;
             }
             const decision = decideAppViewRequest({

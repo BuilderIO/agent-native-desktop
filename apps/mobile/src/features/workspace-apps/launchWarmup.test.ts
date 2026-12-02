@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createSnapshotCache, type AppSnapshot, type SnapshotStorage } from "./snapshotCache";
-import { createAppViewPool, liveCapForMemory, PRIME_REFRESH_MS, warmDepth } from "./warmPool";
+import {
+  createAppViewPool,
+  liveCapForMemory,
+  PRIME_REFRESH_MS,
+  warmDepth,
+  workspaceAppWarmOrder,
+} from "./warmPool";
 
 const memoryStorage = (initial: ReadonlyArray<AppSnapshot> = []) => {
   const removed: string[] = [];
@@ -103,6 +109,44 @@ const hosted = (pool: ReturnType<typeof createAppViewPool>) =>
   pool.getState().apps.map((app) => app.baseUrl);
 
 describe("app view pool", () => {
+  it("fills the live cap from saved pins before defaults and keeps their load IDs when opened", () => {
+    const catalog = ["mail", "calendar", "tasks", "fleet", "slides"].map((app) => ({
+      app,
+      baseUrl: `https://example.test/${app}`,
+    }));
+    const { pins, urls } = workspaceAppWarmOrder(
+      [...catalog, { app: "browser", baseUrl: "agent-native://browser" }],
+      ["browser", "unavailable", "fleet", "slides", "calendar"],
+      2,
+    );
+    expect(pins).toEqual([catalog[3]!.baseUrl, catalog[4]!.baseUrl]);
+    expect(urls).toEqual([...pins, ...catalog.slice(0, 3).map((app) => app.baseUrl)]);
+
+    const pool = createAppViewPool({ liveCap: 2 });
+    pool.start(urls, "top", pins);
+    expect(hosted(pool)).toEqual(pins);
+    expect(pool.getState().active).toBeNull();
+    for (const [index, app] of pool.getState().apps.entries()) {
+      pool.loaded(app.baseUrl, app.loadId);
+      expect(pool.open(app.baseUrl, ask(index + 1, app.baseUrl))).toBe(app.loadId);
+      pool.setActive(app.baseUrl);
+    }
+    expect(hosted(pool)).toEqual(pins);
+  });
+
+  it("makes room for pins after an early open and evicts a fallback before a pin", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
+    for (const [index, url] of URLS.slice(0, 3).entries()) pool.open(url, ask(index, url));
+    pool.setActive(URLS[2]!);
+    const pins = URLS.slice(3, 5);
+    pool.start([...pins, ...URLS], "top", pins);
+    expect(hosted(pool)).toEqual([URLS[2], ...pins]);
+
+    pool.setActive(pins[0]!);
+    pool.open(URLS[5]!, ask(10, URLS[5]!));
+    expect(hosted(pool)).toEqual([...pins, URLS[5]]);
+  });
+
   it("hosts at most liveCap pages and walks the rest one at a time", () => {
     const pool = createAppViewPool({ liveCap: 3 });
     pool.start(URLS, "all");

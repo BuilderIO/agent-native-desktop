@@ -9,30 +9,21 @@ import { getPhoneApps } from "./mobileApps";
 import { pinnedAppsStore } from "./pinnedAppsStore";
 import { createSnapshotCache } from "./snapshotCache";
 import { diskSnapshotStorage, ensureSnapshotDirectory } from "./snapshotStorage";
-import { createAppViewPool, liveCapForMemory, WARM_ORDER, warmDepth } from "./warmPool";
+import { createAppViewPool, liveCapForMemory, warmDepth, workspaceAppWarmOrder } from "./warmPool";
 
 /** Pictures of each app's last screen, shown the instant the app opens. */
 export const workspaceAppSnapshots = createSnapshotCache({ storage: diskSnapshotStorage });
 
+const liveCap = liveCapForMemory(Device.totalMemory);
 /** The live app pages the app view host keeps mounted, warmed ahead of the person asking for them. */
 export const appViewPool = createAppViewPool({
-  liveCap: liveCapForMemory(Device.totalMemory),
+  liveCap,
   resolveInitialUrl: (baseUrl, requestedUrl) =>
     lastAppUrlStore.resolveInitialUrl(baseUrl, requestedUrl),
 });
 
 // Wait out the app's own start-up work before loading anything extra.
-const IDLE_DELAY_MS = 4000;
-
-const rank = (id: string) => {
-  const pinnedIndex = pinnedAppsStore.getPinnedIds().indexOf(id);
-  if (pinnedIndex >= 0) return pinnedIndex;
-  const warmIndex = (WARM_ORDER as ReadonlyArray<string>).indexOf(id);
-  return 100 + (warmIndex < 0 ? WARM_ORDER.length : warmIndex);
-};
-/** Apps in warming order (user's pinned apps first, then default warm order), as the addresses they load. */
-const warmUrls = () =>
-  [...getPhoneApps()].sort((a, b) => rank(a.app) - rank(b.app)).map((app) => app.baseUrl);
+const IDLE_DELAY_MS = 1500;
 
 // The marker lives with the pictures: if the system clears the cache folder, both are primed again.
 const markerFile = async () => {
@@ -74,15 +65,19 @@ const logHosted = (step: string) => {
 
 let pending: ReturnType<typeof setTimeout> | null = null;
 let primeRun = 0;
+let hydration: Promise<unknown> | undefined;
 
 async function warmNow(reason: string) {
-  if (AppState.currentState !== "active") return;
+  if (AppState.currentState !== "active" || appViewPool.getState().phase === "running") return;
+  const run = primeRun;
   // Warming only helps once someone is signed in; before that the apps show their sign-in page.
   if (!(await readToken().catch(() => null))) return;
   const [network, primedAt] = await Promise.all([
     Network.getNetworkStateAsync().catch(() => null),
     readPrimedAt(),
+    hydration,
   ]);
+  if (run !== primeRun || AppState.currentState !== "active") return;
   const type = network?.type;
   const depth = warmDepth({
     connected: network?.isConnected === true && network.isInternetReachable !== false,
@@ -92,12 +87,16 @@ async function warmNow(reason: string) {
   });
   if (__DEV__) console.debug(`[launch] warm-up ${reason}: depth=${depth} primedAt=${primedAt}`);
   appViewPool.reset();
-  const run = ++primeRun;
-  appViewPool.start(warmUrls(), depth);
+  const { pins, urls } = workspaceAppWarmOrder(
+    getPhoneApps(),
+    pinnedAppsStore.getPinnedIds(),
+    liveCap,
+  );
+  if (!appViewPool.start(urls, depth, pins)) return;
   logHosted("warm-up started");
   if (depth === "all") {
     // Record the prime once the walk finishes, so an interrupted first run tries again.
-    const stop = appViewPool.subscribe(() => {
+    const recordPrime = () => {
       const state = appViewPool.getState();
       if (run !== primeRun || state.phase === "released") return stop();
       if (
@@ -108,61 +107,69 @@ async function warmNow(reason: string) {
         stop();
         void writePrimedAt(Date.now());
       }
-    });
+    };
+    const stop = appViewPool.subscribe(recordPrime);
+    recordPrime();
   }
 }
 
+function cancelWarmUp() {
+  if (pending !== null) clearTimeout(pending);
+  pending = null;
+  primeRun += 1;
+}
+
 /** Warms the apps once the phone is idle; repeated requests collapse into one. */
-export function requestWarmUp(reason: string, delayMs = IDLE_DELAY_MS) {
+function requestWarmUp(reason: string) {
   if (pending !== null) clearTimeout(pending);
   pending = setTimeout(() => {
     pending = null;
     void warmNow(reason);
-  }, delayMs);
+  }, IDLE_DELAY_MS);
 }
 
 /** A new sign-in can mean a different account: forget the old pictures and prime again. */
 export function onAgentNativeSignedIn() {
   workspaceAppSnapshots.invalidate();
   lastAppUrlStore.clear();
-  primeRun += 1;
+  cancelWarmUp();
   appViewPool.clear();
   void writePrimedAt(null);
-  requestWarmUp("signed-in", 1000);
+  requestWarmUp("signed-in");
 }
 
 /** Signing out: another person's screens must not be shown as posters, and no page keeps the session. */
 export function onAgentNativeSignedOut() {
   workspaceAppSnapshots.invalidate();
   lastAppUrlStore.clear();
-  primeRun += 1;
+  cancelWarmUp();
   appViewPool.clear();
   void writePrimedAt(null);
 }
 
 /** Starts warming after launch, releases the pages not on screen when the app backgrounds or memory runs low. */
 export function installWorkspaceAppWarmUp(): () => void {
-  void connectedWorkspacesStore.hydrate().then(() => pinnedAppsStore.hydrate());
-  void workspaceAppSnapshots.hydrate();
-  void lastAppUrlStore.hydrate();
+  hydration ??= Promise.all([
+    connectedWorkspacesStore.hydrate().then(() => pinnedAppsStore.hydrate()),
+    workspaceAppSnapshots.hydrate(),
+    lastAppUrlStore.hydrate(),
+  ]);
   requestWarmUp("launch");
   const state = AppState.addEventListener("change", (next) => {
     if (next === "background") {
-      if (pending !== null) clearTimeout(pending);
-      pending = null;
-      primeRun += 1;
+      cancelWarmUp();
       appViewPool.release();
       logHosted("released on background");
     } else if (next === "active") requestWarmUp("foreground");
   });
   const memory = AppState.addEventListener("memoryWarning", () => {
-    primeRun += 1;
+    cancelWarmUp();
     appViewPool.release();
     logHosted("released on memory warning");
   });
   return () => {
     state.remove();
     memory.remove();
-    if (pending !== null) clearTimeout(pending);
+    cancelWarmUp();
   };
 }
