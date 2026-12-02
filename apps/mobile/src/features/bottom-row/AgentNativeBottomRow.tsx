@@ -18,7 +18,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
-import { deriveBottomControlInsets } from "../../lib/reserved-regions";
+import { deriveFullWidthBottomBarInsets } from "../../lib/reserved-regions";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { ComposerEditor, type ComposerEditorHandle } from "../../native/T3ComposerEditor";
@@ -96,6 +96,7 @@ function AppsGridButton(props: {
       className="active:opacity-75"
     >
       <GlassSurface
+        pointerEvents="none"
         chrome="none"
         className="items-center justify-center border border-composer-border"
         glassEffectStyle="regular"
@@ -145,7 +146,7 @@ export function AgentNativeBottomRow() {
   const bottomRowHeight = useBottomRowHeight();
 
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
+  const controlInsets = deriveFullWidthBottomBarInsets(useNativeLayoutMetrics());
 
   const surface = useAppSurface();
   const surfaceOverlayOpen = useAppSurfaceOverlayOpen();
@@ -552,6 +553,7 @@ export function AgentNativeBottomRow() {
                       onPress={startNewChat}
                     >
                       <GlassSurface
+                        pointerEvents="none"
                         chrome="none"
                         className="items-center justify-center border border-composer-border"
                         glassEffectStyle="regular"
@@ -586,6 +588,26 @@ export function AgentNativeBottomRow() {
 
   return (
     <>
+      {portraitDrawerActive ? (
+        <OverlayPortal>
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 20,
+              elevation: 22,
+            }}
+          >
+            {dockContent}
+          </View>
+        </OverlayPortal>
+      ) : (
+        dockContent
+      )}
       {showAppsPopover ? (
         <OverlayPortal>
           <View
@@ -644,26 +666,6 @@ export function AgentNativeBottomRow() {
           onClose={() => setConnectWorkspaceOpen(false)}
         />
       ) : null}
-      {portraitDrawerActive ? (
-        <OverlayPortal>
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 20,
-              elevation: 22,
-            }}
-          >
-            {dockContent}
-          </View>
-        </OverlayPortal>
-      ) : (
-        dockContent
-      )}
     </>
   );
 }

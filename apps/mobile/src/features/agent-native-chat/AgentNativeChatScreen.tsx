@@ -388,6 +388,7 @@ export function AgentNativeChatScreen() {
         ) : (
           <ThreadDetailScreen
             canOperateThread
+            hideEmptyPlaceholder
             selectedThread={thread}
             selectedThreadDetailRef={null}
             contentPresentation={{ kind: "ready" }}

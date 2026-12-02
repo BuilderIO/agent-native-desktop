@@ -262,6 +262,7 @@ export interface ThreadDetailScreenProps {
   readonly screenTone: StatusTone;
   readonly connectionError: string | null;
   readonly environmentLabel: string | null;
+  readonly hideEmptyPlaceholder?: boolean;
   readonly feedbackSubmissions: ReadonlyArray<CodexFeedbackSubmission>;
   readonly onDismissFeedback: (id: MessageId) => void;
   readonly selectedThreadFeed: ReadonlyArray<ThreadFeedEntry>;
@@ -1605,6 +1606,7 @@ function ThreadDetailBody(
               <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
                 <ColumnWidth width={columnWidth}>
                   <ThreadFeed
+                    hideEmptyPlaceholder={props.hideEmptyPlaceholder}
                     toolCallVisibility={toolCallVisibility}
                     environmentId={props.environmentId}
                     threadId={props.selectedThread.id}
