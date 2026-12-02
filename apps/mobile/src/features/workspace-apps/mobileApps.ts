@@ -7,9 +7,7 @@ import {
   type ShellAppEntry,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
-import { isDevice } from "expo-device";
 import { useSyncExternalStore } from "react";
-import { Platform } from "react-native";
 
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 
@@ -134,13 +132,18 @@ function loopbackOrigin(value: string | undefined): string | undefined {
   return url.origin;
 }
 
-const qaOrigins =
-  typeof __DEV__ !== "undefined" && __DEV__ && Platform.OS === "ios" && !isDevice
-    ? new Map([
-        ["mail", loopbackOrigin(process.env.EXPO_PUBLIC_IOS_QA_MAIL_URL)],
-        ["calendar", loopbackOrigin(process.env.EXPO_PUBLIC_IOS_QA_CALENDAR_URL)],
-      ])
-    : undefined;
+let qaOrigins: Map<string, string | undefined> | undefined;
+
+export function configureSimulatorQaCatalog(
+  mail: string | undefined,
+  calendar: string | undefined,
+) {
+  qaOrigins = new Map([
+    ["mail", loopbackOrigin(mail)],
+    ["calendar", loopbackOrigin(calendar)],
+  ]);
+  cachedSnapshot = buildCatalogSnapshot(connectedWorkspacesStore.getRevision());
+}
 
 function buildCatalogSnapshot(revision: number): CatalogSnapshot {
   const connected = connectedWorkspacesStore.getConnectedWorkspaces();
