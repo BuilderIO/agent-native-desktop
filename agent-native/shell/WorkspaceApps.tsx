@@ -99,6 +99,7 @@ import {
   keepAppKeyboardFocus,
 } from "./workspaceAppFocus.logic";
 import { useWorkspaceAppSurfaceVisibility } from "./workspaceAppSurfaceVisibility";
+import { appPinKey, getPinnedAppKeys } from "./connectedWorkspaces";
 import {
   useWorkspaceAppUiCapability,
   workspaceAppCapabilitySettled,
@@ -123,8 +124,10 @@ export function WorkspaceAppTooltipProvider({
   return <WorkspaceAppTooltipContext value={render}>{children}</WorkspaceAppTooltipContext>;
 }
 
-/** Beyond this many open apps the least recently used hidden guest is closed. */
+/** Base limit for the least-recently-used guest cache. */
 export const APP_CACHE_LIMIT = 6;
+const PINNED_PRELOAD_LIMIT = 8;
+const PRELOAD_DELAY_MS = 1500;
 
 /** How many times to re-read the guest's canvas colour after readiness, and how far apart: a guest may repaint its
  * own theme after it reports ready, and a stale adoption leaves the frame on the wrong colour. */
@@ -218,6 +221,7 @@ export async function probeGuestFirstPaint(
 export interface CachedWorkspaceApp {
   readonly entry: ShellAppEntry;
   readonly environmentId?: EnvironmentId | null;
+  readonly prewarmed?: true;
   guestId: number | null;
   lastUsed: number;
 }
@@ -295,7 +299,7 @@ let settingsRequestToken = 0;
  * newer context.
  */
 const nextSelectionRequest = () => {
-  cancelAppPreload?.();
+  if (getPinnedAppKeys().length === 0) cancelAppPreload?.();
   settingsRequest = null;
   return ++selectionRequest;
 };
@@ -402,17 +406,35 @@ function recentWorkspaceApps(entries: readonly ShellAppEntry[]) {
     })
     .slice(0, 6);
 }
+
+function pinnedWorkspaceApps(entries: readonly ShellAppEntry[]) {
+  const pins = getPinnedAppKeys();
+  if (pins.length === 0) return [];
+  const catalog = new Map(entries.map((entry) => [appPinKey(entry), entry]));
+  return pins
+    .flatMap((pin) => {
+      const entry = catalog.get(pin);
+      return entry ? [entry] : [];
+    })
+    .slice(0, PINNED_PRELOAD_LIMIT);
+}
+
+function workspaceAppCacheLimit(pinnedCount: number) {
+  // Leave room for the shown and incoming guests during a switch between unpinned apps.
+  return Math.max(APP_CACHE_LIMIT, pinnedCount + 2);
+}
+
 let cancelAppPreload: (() => void) | null = null;
 
 export function startWorkspaceAppPreload(): () => void {
   cancelAppPreload?.();
   if (!hasPerGuestClose() || typeof document === "undefined" || !window.requestIdleCallback)
     return () => {};
-  const request = selectionRequest;
   const environment = cacheEnvironment;
   const entries = workspaceAppEntries();
   for (const entry of entries) void appManifests.load(entry);
   const queue = recentWorkspaceApps(entries);
+  const isPinnedRun = getPinnedAppKeys().length > 0;
   let timer: number | undefined;
   let idle: number | undefined;
   let stopped = false;
@@ -428,7 +450,7 @@ export function startWorkspaceAppPreload(): () => void {
   };
   const schedule = () => {
     if (stopped || timer !== undefined || idle !== undefined) return;
-    if (!queue.length || cachedApps.length >= APP_CACHE_LIMIT) {
+    if (!isPinnedRun && (!queue.length || cachedApps.length >= APP_CACHE_LIMIT)) {
       stop();
       return;
     }
@@ -437,11 +459,33 @@ export function startWorkspaceAppPreload(): () => void {
       timer = undefined;
       idle = window.requestIdleCallback(() => {
         idle = undefined;
-        if (stopped || request !== selectionRequest || environment !== cacheEnvironment) {
+        if (stopped || environment !== cacheEnvironment) {
           stop();
           return;
         }
         if (document.visibilityState !== "visible") return;
+        if (isPinnedRun) {
+          const pins = pinnedWorkspaceApps(workspaceAppEntries());
+          const existing = new Set(cachedApps.map((app) => shellAppKey(app.entry)));
+          const warm = pins
+            .filter(
+              (entry) => !existing.has(shellAppKey(entry)) && !retiringApps.has(shellAppKey(entry)),
+            )
+            .slice(0, Math.max(0, workspaceAppCacheLimit(pins.length) - cachedApps.length))
+            .map((entry): CachedWorkspaceApp => ({
+              entry,
+              environmentId: environment,
+              guestId: null,
+              lastUsed: 0,
+              prewarmed: true,
+            }));
+          if (warm.length > 0) {
+            cachedApps = [...warm, ...cachedApps];
+            notify();
+          }
+          stop();
+          return;
+        }
         const next = queue.shift();
         // The live entry, so a deployment chosen after the queue was built is used.
         const entry = next && lookup(shellAppKey(next));
@@ -461,11 +505,13 @@ export function startWorkspaceAppPreload(): () => void {
         }
         schedule();
       });
-    }, 1500);
+    }, PRELOAD_DELAY_MS);
   };
   cancelAppPreload = stop;
-  window.addEventListener("pointerdown", stop, true);
-  window.addEventListener("keydown", stop, true);
+  if (!isPinnedRun) {
+    window.addEventListener("pointerdown", stop, true);
+    window.addEventListener("keydown", stop, true);
+  }
   window.addEventListener("load", schedule);
   document.addEventListener("visibilitychange", schedule);
   schedule();
@@ -604,7 +650,10 @@ function retireApp(app: CachedWorkspaceApp): Promise<boolean> {
 }
 
 export function setWorkspaceAppEnvironment(environmentId: EnvironmentId | null) {
-  if (cacheEnvironment !== environmentId) nextSelectionRequest();
+  if (cacheEnvironment !== environmentId) {
+    cancelAppPreload?.();
+    nextSelectionRequest();
+  }
   cacheEnvironment = environmentId;
   const hasOtherEnvironment = cachedApps.some(
     (app) => app.environmentId !== undefined && app.environmentId !== environmentId,
@@ -617,8 +666,13 @@ export function setWorkspaceAppEnvironment(environmentId: EnvironmentId | null) 
 }
 
 async function makeRoom(protectedKeys: ReadonlySet<string>, request: number): Promise<boolean> {
+  const pins = pinnedWorkspaceApps(workspaceAppEntries());
+  const limit = workspaceAppCacheLimit(pins.length);
+  const preferred = new Set([...protectedKeys, ...pins.map(shellAppKey)]);
   for (;;) {
-    const victim = nextCacheEviction(cachedApps, protectedKeys);
+    const victim =
+      nextCacheEviction(cachedApps, preferred, limit) ??
+      nextCacheEviction(cachedApps, protectedKeys, limit);
     if (!victim) return true;
     if (request !== selectionRequest) return false;
     if (!(await retireApp(victim))) {
@@ -2319,6 +2373,7 @@ export function WorkspaceAppSurface({
   mode = "fullPage",
   active = true,
   staged = false,
+  prewarmed = false,
   visible = true,
   appSettings,
   appHeaderAction,
@@ -2329,6 +2384,8 @@ export function WorkspaceAppSurface({
   active?: boolean;
   /** Selected but still loading behind the app on screen: it may paint and probe, but stays inert until swapped in. */
   staged?: boolean;
+  /** A pinned guest can confirm its first paint while transparent. */
+  prewarmed?: boolean;
   /** Reports whether this app has painted, failed, or is still loading, so the host can swap it in once it is ready. */
   onLoadStateChange?: ((appKey: string, state: WorkspaceAppLoadState) => void) | undefined;
   /** The host is on screen (not hidden behind a modal route). Guest webviews stay mounted either way. */
@@ -2389,14 +2446,14 @@ export function WorkspaceAppSurface({
   const guestRef = useRef<HTMLElement | null>(null);
   const loadedEntryUrl = useRef(entry.url);
   const shownRef = useRef(active && visible);
-  // A staged guest paints behind the shown app, so its first-paint probe may run before it is revealed.
-  const probeAllowedRef = useRef((active || staged) && visible);
+  const canProbePaint = prewarmed || ((active || staged) && visible);
+  const probeAllowedRef = useRef(canProbePaint);
   const resumePaintProbe = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     shownRef.current = active && visible;
-    probeAllowedRef.current = (active || staged) && visible;
+    probeAllowedRef.current = canProbePaint;
     if (probeAllowedRef.current) resumePaintProbe.current?.();
-  }, [active, staged, visible]);
+  }, [active, visible, canProbePaint]);
   const [viewError, setViewError] = useState<{
     key: string;
     message: string;
@@ -3185,7 +3242,9 @@ export function WorkspaceAppHost({
                   : "absolute inset-0"
                 : isStaged
                   ? "absolute inset-0 z-0"
-                  : "invisible absolute inset-0"
+                  : app.prewarmed
+                    ? "pointer-events-none absolute inset-0 opacity-0"
+                    : "invisible absolute inset-0"
             }
             inert={!isActive}
             aria-hidden={!isActive}
@@ -3197,6 +3256,7 @@ export function WorkspaceAppHost({
               mode={mode}
               active={isActive}
               staged={isStaged}
+              prewarmed={app.prewarmed === true && inEnvironment}
               visible={visible}
               appSettings={appSettings}
               appHeaderAction={appHeaderAction}

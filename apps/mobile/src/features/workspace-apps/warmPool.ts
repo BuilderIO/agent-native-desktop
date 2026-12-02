@@ -81,6 +81,24 @@ export interface OpenRequest {
 
 const isNativeSurfaceUrl = (url: string) => url.startsWith("agent-native://");
 
+export function workspaceAppWarmOrder(
+  apps: ReadonlyArray<{ app: string; baseUrl: string }>,
+  pinnedIds: ReadonlyArray<string>,
+  liveCap: number,
+) {
+  const byId = new Map(apps.map((app) => [app.app, app.baseUrl]));
+  const urlsFor = (ids: ReadonlyArray<string>) =>
+    ids.flatMap((id) => {
+      const url = byId.get(id);
+      return url && !isNativeSurfaceUrl(url) ? [url] : [];
+    });
+  const pins = [...new Set(urlsFor(pinnedIds))].slice(0, liveCap);
+  return {
+    pins,
+    urls: [...new Set([...pins, ...urlsFor(WARM_ORDER), ...urlsFor(apps.map((app) => app.app))])],
+  };
+}
+
 /**
  * Plans which apps stay loaded and mounted. Pure state: the host component turns it into live
  * web views, so the cap, the eviction and the release rules can be tested without a device.
@@ -94,6 +112,7 @@ export function createAppViewPool(options: {
   let state: PoolState = idle;
   let loadCounter = 0;
   let tick = 0;
+  let pinned = new Set<string>();
   const handled = new Set<number>();
   const listeners = new Set<() => void>();
 
@@ -109,7 +128,11 @@ export function createAppViewPool(options: {
     while (kept.length > options.liveCap) {
       const victim = kept
         .filter((app) => app.baseUrl !== keep && app.baseUrl !== active)
-        .reduce<HostedApp | null>((a, b) => (a === null || b.usedAt < a.usedAt ? b : a), null);
+        .reduce<HostedApp | null>((a, b) => {
+          if (a === null) return b;
+          const priority = Number(pinned.has(b.baseUrl)) - Number(pinned.has(a.baseUrl));
+          return priority < 0 || (priority === 0 && b.usedAt < a.usedAt) ? b : a;
+        }, null);
       if (victim === null) break;
       kept = kept.filter((app) => app !== victim);
     }
@@ -134,16 +157,30 @@ export function createAppViewPool(options: {
 
   return {
     /** Starts warming `urls` (most likely first) into hosted pages. Ignored while running or until reset after a release. */
-    start(urls: ReadonlyArray<string>, depth: WarmDepth) {
-      if (depth === "none" || state.phase !== "idle" || urls.length === 0) return;
+    start(urls: ReadonlyArray<string>, depth: WarmDepth, pins: ReadonlyArray<string> = []) {
+      if (depth === "none" || state.phase !== "idle" || urls.length === 0) return false;
+      pinned = new Set(pins);
       const missing = urls.filter((url) => !isNativeSurfaceUrl(url) && find(url) === undefined);
-      const room = Math.max(0, options.liveCap - state.apps.length);
+      const missingPins = missing.filter((url) => pinned.has(url)).length;
+      const protectedCount = state.apps.filter(
+        (app) => app.baseUrl === state.active || pinned.has(app.baseUrl),
+      ).length;
+      const reserved = Math.min(Math.max(0, options.liveCap - protectedCount), missingPins);
+      const room = Math.max(reserved, options.liveCap - state.apps.length);
       const warm = missing.slice(0, room).map((url) => fresh(url, resolveUrl(url, url)));
       // The most likely apps count as most recently used, so they are the last to be evicted.
       const apps = warm.map((app, index) => ({ ...app, usedAt: app.usedAt + warm.length - index }));
       tick += warm.length;
       const queue = depth === "all" ? missing.slice(room) : [];
-      set(advance({ ...state, phase: "running", apps: [...state.apps, ...apps], queue }));
+      set(
+        advance({
+          ...state,
+          phase: "running",
+          apps: evict([...state.apps, ...apps], null, state.active),
+          queue,
+        }),
+      );
+      return true;
     },
     /**
      * Makes sure `baseUrl` has a hosted page for this ask and returns the id of the load it
@@ -211,10 +248,13 @@ export function createAppViewPool(options: {
       set({
         ...state,
         active: normalized,
-        apps:
+        apps: evict(
           normalized === null
             ? state.apps
             : update(normalized, (app) => ({ ...app, usedAt: ++tick })),
+          null,
+          normalized,
+        ),
       });
     },
     loaded(baseUrl: string, loadId: number) {
