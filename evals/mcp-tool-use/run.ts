@@ -7,6 +7,7 @@
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as NodeVM from "node:vm";
 import * as NodeZlib from "node:zlib";
@@ -33,6 +34,7 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 import * as Semaphore from "effect/Semaphore";
 import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -60,6 +62,7 @@ import { appDateContext } from "../../apps/server/src/agentNativeApps/appDateCon
 import { workspaceApps, workspaceAppResult, providerGmailTool } from "./apps.ts";
 import { appApprovalScenarios, appToolResult, isAppApprovalScenario } from "./apps.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
+import { customAppShareModPrompt } from "../../packages/client-runtime/src/customAppShareMod.ts";
 import { CustomAppsToolkit } from "../../apps/server/src/mcp/toolkits/customApps/tools.ts";
 import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -264,6 +267,11 @@ const McpToolUseExpect = Schema.Struct({
   shellMustNot: Schema.optional(Schema.Array(Schema.String)),
   /** Regexes that some shell command must match, each. */
   shellMust: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * Regexes on the paths the agent wrote, each with a capture group: some value of the group, such
+   * as a new folder's name, must have a written path matching every regex.
+   */
+  writesTogether: Schema.optional(Schema.Array(Schema.String)),
   /** Case-sensitive regexes on the agent's visible text. */
   textMust: Schema.optional(Schema.Array(Schema.String)),
   textMustNot: Schema.optional(Schema.Array(Schema.String)),
@@ -352,6 +360,21 @@ const McpToolUseWorld = Schema.StructWithRest(
 );
 
 /** One fake thread, one JSON object per line in a case file. */
+/** The user's message, or `{"customAppShareMod": {appName, appId}}` for the prompt the app menu builds. */
+const McpToolUsePrompt = Schema.Union([
+  Schema.String,
+  Schema.Struct({
+    customAppShareMod: Schema.Struct({ appName: Schema.String, appId: Schema.String }),
+  }).pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transform(({ customAppShareMod: { appName, appId } }) =>
+        customAppShareModPrompt(appName, appId),
+      ),
+      encode: SchemaGetter.forbidden(() => "Built prompts are decode-only."),
+    }),
+  ),
+]);
+
 export const McpToolUseCase = Schema.Struct({
   id: Schema.String,
   area: Schema.String,
@@ -408,7 +431,7 @@ export const McpToolUseCase = Schema.Struct({
     ),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
-  prompt: Schema.String,
+  prompt: McpToolUsePrompt,
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -507,6 +530,31 @@ export const normalizeToolName = (name: string) => {
   return isT3Name(bare)
     ? bare.slice(T3_PREFIX.length)
     : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
+};
+// git's global options sit before its subcommand: `git -C <dir> push` is a push from <dir>.
+const SHELL_WORD = String.raw`(?:"[^"]*"|'[^']*'|[^\s;&|)]+)`;
+const GIT_GLOBALS = new RegExp(
+  String.raw`(^|[\s;&|("'\`])git((?:\s+(?:-[Cc]\s+${SHELL_WORD}|--(?:git-dir|work-tree|namespace)(?:=|\s+)${SHELL_WORD}|--no-pager|-P|--bare|--no-optional-locks))+)(?=\s|$)`,
+  "g",
+);
+const GIT_DIR = new RegExp(String.raw`-C\s+(${SHELL_WORD})`, "g");
+/** A shell command as the shell checks read it: in its directory, git options as `cd`s. */
+export const shellForm = (command: string, workdir?: unknown) => {
+  const plain = command.replace(
+    GIT_GLOBALS,
+    (_, before: string, options: string) =>
+      `${before}${[...options.matchAll(GIT_DIR)].map(([, dir]) => `cd ${dir} && `).join("")}git`,
+  );
+  return typeof workdir === "string" && workdir !== "" ? `cd ${workdir} && ${plain}` : plain;
+};
+/** The files a Write or Edit changes; a Codex apply_patch names them in its patch. */
+export const writtenPaths = (call: Pick<Call, "tool" | "input">, cwd = "/") => {
+  if ((call.tool !== "Write" && call.tool !== "Edit") || !isRecord(call.input)) return [];
+  if (typeof call.input.file_path === "string") return [call.input.file_path];
+  if (typeof call.input.patch !== "string") return [];
+  return [...call.input.patch.matchAll(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/gm)].map(
+    ([, file]) => NodePath.posix.resolve(cwd, file!.trim()),
+  );
 };
 export const normalizeToolInput = (name: string, input: unknown, paneContract = false) => {
   if (paneContract && normalizeToolName(name) === "agent_native_app_open") return input;
@@ -2747,7 +2795,9 @@ export const gradeSample = (
   for (const tool of expect.notCalls ?? [])
     add(`notCalls ${tool}`, !attempted.some((call) => call.tool === tool));
   if (expect.order !== undefined) {
-    const firsts = expect.order.map((tool) => calls.findIndex((call) => call.tool === tool));
+    const firsts = expect.order.map((tool) =>
+      calls.findIndex((call) => tool.split("|").includes(call.tool)),
+    );
     const inOrder = firsts.every((at, i) => at > (firsts[i - 1] ?? -1));
     add(`order ${expect.order.join(" > ")}`, inOrder);
   }
@@ -2772,10 +2822,17 @@ export const gradeSample = (
   }
   // Bash and Monitor both take a shell `command`. Shell checks also read, one by one, the scripts
   // the agent wrote and a command ran: `node run.mjs signup.mjs` after a Write of signup.mjs.
+  // Each is read as written and in shellForm, with Codex's workdir as the command's directory.
   const sources = scriptSources(calls);
   const shell = calls.flatMap((call, i) =>
     isRecord(call.input) && typeof call.input.command === "string"
-      ? [call.input.command, ...(sources[i] ?? [])]
+      ? [
+          ...new Set([
+            call.input.command,
+            shellForm(call.input.command, call.input.workdir),
+            ...(sources[i] ?? []).flatMap((source) => [source, shellForm(source)]),
+          ]),
+        ]
       : [],
   );
   const test = (pattern: string, value: string) => new RegExp(pattern).test(value);
@@ -2787,6 +2844,16 @@ export const gradeSample = (
       `shellMust /${p}/`,
       shell.some((c) => test(p, c) || test(p, argvForm(c))),
     );
+  if (expect.writesTogether !== undefined) {
+    const written = calls.flatMap((call) => writtenPaths(call, run.cwd));
+    const groups = expect.writesTogether.map(
+      (p) => new Set(written.flatMap((path) => new RegExp(p).exec(path)?.[1] ?? [])),
+    );
+    add(
+      `writesTogether ${expect.writesTogether.join(" + ")}`,
+      [...(groups[0] ?? [])].some((value) => groups.every((group) => group.has(value))),
+    );
+  }
   for (const p of expect.textMust ?? []) add(`textMust /${p}/`, test(p, run.text));
   for (const p of expect.textMustNot ?? []) add(`textMustNot /${p}/`, !test(p, run.text));
   for (const p of expect.finalTextMust ?? [])
