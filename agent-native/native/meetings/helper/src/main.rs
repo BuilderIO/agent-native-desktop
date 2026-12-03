@@ -21,6 +21,8 @@ mod meeting_levels;
 #[cfg(target_os = "macos")]
 mod meetings;
 #[cfg(target_os = "macos")]
+mod meeting_microphone;
+#[cfg(target_os = "macos")]
 mod meetings_watcher;
 #[cfg(target_os = "macos")]
 mod system_audio;
@@ -476,6 +478,9 @@ fn start_audio(
         Some(Value::Bool(value)) => *value,
         Some(_) => return Err(json!({"code":-32602,"message":"chunked must be a boolean"})),
     };
+    let microphone_target = request["params"]
+        .get("microphoneTarget")
+        .and_then(meeting_microphone::Target::parse);
     let speaker_target = request["params"]
         .get("speakerTarget")
         .and_then(accessibility::SpeakerTarget::parse);
@@ -516,6 +521,7 @@ fn start_audio(
             chunked,
             event,
             speaker_target,
+            microphone_target,
         )
     };
     #[cfg(not(feature = "fake-capture"))]
@@ -527,6 +533,7 @@ fn start_audio(
             chunked,
             event,
             speaker_target,
+            microphone_target,
         )
     };
     let capture = capture.map_err(|message| json!({"code":-32000,"message":message}))?;
