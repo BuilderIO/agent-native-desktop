@@ -1,9 +1,9 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Read the macOS bundle identifier with plutil before enabling the QA proxy.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- The Electron protocol callback reads bundle metadata and interprets HTTP cookie expiry.
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { Session } from "electron";
+import type { CookiesSetDetails, Session } from "electron";
 
 export const qaMeetingOriginFlag = "--agent-native-qa-meeting-origin=";
 
@@ -62,6 +62,48 @@ export function qaMeetingOrigin(
   return url;
 }
 
+function qaCookie(
+  header: string,
+  app: URL,
+  requestPath: string,
+  prefix: string,
+): CookiesSetDetails | undefined {
+  const [pair, ...attributes] = header.split(";");
+  const equals = pair?.indexOf("=") ?? -1;
+  if (!pair || equals <= 0) return;
+  const metadata = new Map(
+    attributes.map((attribute) => {
+      const [key, ...value] = attribute.trim().split("=");
+      return [key!.toLowerCase(), value.join("=")];
+    }),
+  );
+  const withinApp = (path: string) => path === prefix || path.startsWith(`${prefix}/`);
+  const requestedPath = metadata.get("path") ?? requestPath.slice(0, requestPath.lastIndexOf("/"));
+  const sameSite = metadata.get("samesite")?.toLowerCase();
+  const maxAge = metadata.get("max-age");
+  const expires = Date.parse(metadata.get("expires") ?? "") / 1000;
+  const expirationDate =
+    maxAge !== undefined && /^-?\d+$/.test(maxAge)
+      ? Number(maxAge) <= 0
+        ? 0
+        : Date.now() / 1000 + Number(maxAge)
+      : expires;
+  return {
+    url: app.origin,
+    name: pair.slice(0, equals).trim(),
+    value: pair.slice(equals + 1).trim(),
+    path: withinApp(requestedPath) ? requestedPath : prefix || "/",
+    secure: true,
+    httpOnly: metadata.has("httponly"),
+    ...(sameSite === "strict" || sameSite === "lax"
+      ? { sameSite }
+      : sameSite === "none"
+        ? { sameSite: "no_restriction" as const }
+        : {}),
+    ...(Number.isFinite(expirationDate) ? { expirationDate } : {}),
+  };
+}
+
 export function createQaMeetingProxy(
   appUrl: string,
   loopback: URL,
@@ -70,7 +112,7 @@ export function createQaMeetingProxy(
   const app = new URL(appUrl);
   const prefix = app.pathname.replace(/\/$/, "");
   const protocols = new Set<Session["protocol"]>();
-  const forward = async (request: Request) => {
+  const forward = async (session: Session, request: Request) => {
     const source = new URL(request.url);
     if (
       source.origin !== app.origin ||
@@ -95,6 +137,18 @@ export function createQaMeetingProxy(
         headers.set("referer", localReferer.href);
       }
     }
+    const requestCookies = headers.get("cookie") ?? "";
+    const explicitNames = new Set(
+      requestCookies.split(";").map((cookie) => cookie.split("=", 1)[0]?.trim()),
+    );
+    const storedCookies = await session.cookies.get({ url: source.href });
+    const cookies = [
+      requestCookies,
+      ...storedCookies
+        .filter((cookie) => !explicitNames.has(cookie.name))
+        .map((cookie) => `${cookie.name}=${cookie.value}`),
+    ].filter(Boolean);
+    if (cookies.length) headers.set("cookie", cookies.join("; "));
     const body =
       request.method === "GET" || request.method === "HEAD"
         ? undefined
@@ -124,12 +178,17 @@ export function createQaMeetingProxy(
       redirect.hash = local.hash;
       output.set("location", redirect.href);
     }
+    for (const header of upstream.headers.getSetCookie()) {
+      const cookie = qaCookie(header, app, source.pathname, prefix);
+      if (cookie) await session.cookies.set(cookie);
+    }
+    output.delete("set-cookie");
     return new Response(upstream.body, { status: upstream.status, headers: output });
   };
   return {
     attach(session: Session) {
       if (protocols.has(session.protocol)) return;
-      session.protocol.handle("https", forward);
+      session.protocol.handle("https", (request) => forward(session, request));
       protocols.add(session.protocol);
     },
     dispose() {

@@ -8,6 +8,7 @@ export type NativeCookieFetchFactory = (session: Session, origin: string) => Nat
 
 export interface NativeAppRouteOptions {
   createCookieFetch?: NativeCookieFetchFactory;
+  directSessionFetchAppId?: string;
 }
 
 export function createNativeAppRoutes(
@@ -19,7 +20,12 @@ export function createNativeAppRoutes(
   const brokers = new Map<Session, Map<string, NativeCookieFetch>>();
   let disposed = false;
   const brokerFor = (raw: Session, origin: string): NativeCookieFetch | undefined => {
-    if (!options.createCookieFetch) return undefined;
+    if (
+      !options.createCookieFetch ||
+      (entryFor(origin)?.appId === options.directSessionFetchAppId &&
+        options.directSessionFetchAppId !== undefined)
+    )
+      return undefined;
     let known = brokers.get(raw);
     if (!known) brokers.set(raw, (known = new Map()));
     const existing = known.get(origin);

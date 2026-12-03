@@ -6,7 +6,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodePath from "node:path";
 import * as NodeAssert from "node:assert/strict";
 import { it } from "vite-plus/test";
-import type { Session } from "electron";
+import type { CookiesSetDetails, Session } from "electron";
 import { createQaMeetingProxy, isNativeProofBundle, qaMeetingOrigin } from "./QaMeetingProxy.ts";
 
 const profile = "--agent-native-proof-profile=qa-local-meetings";
@@ -38,7 +38,20 @@ it("only hosted Meeting Notes requests reach loopback and session ownership is u
   let handler: ((request: Request) => Promise<Response>) | undefined;
   let removed = false;
   let forwarded = 0;
+  const saved: CookiesSetDetails[] = [];
   const session = {
+    cookies: {
+      async get(filter: { url: string }) {
+        NodeAssert.equal(filter.url, hosted + "/_agent-native/auth/session");
+        return [
+          { name: "qa", value: "old" },
+          { name: "meeting", value: "local" },
+        ];
+      },
+      async set(cookie: CookiesSetDetails) {
+        saved.push(cookie);
+      },
+    },
     protocol: {
       handle(scheme: string, callback: typeof handler) {
         NodeAssert.equal(scheme, "https");
@@ -55,10 +68,13 @@ it("only hosted Meeting Notes requests reach loopback and session ownership is u
     forwarded++;
     NodeAssert.equal(url, local + "/meeting-notes-2/_agent-native/auth/session");
     NodeAssert.equal(init.redirect, "manual");
-    NodeAssert.equal(new Headers(init.headers).get("cookie"), "qa=test");
+    NodeAssert.equal(new Headers(init.headers).get("cookie"), "qa=test; meeting=local");
     NodeAssert.equal(new Headers(init.headers).get("origin"), local);
     NodeAssert.equal(new TextDecoder().decode(init.body as ArrayBuffer), "payload");
-    return new Response(null, { status: 302, headers: { location: "/meeting-notes-2/home" } });
+    const headers = new Headers({ location: "/meeting-notes-2/home" });
+    headers.append("set-cookie", "meeting=next; Path=/; Domain=127.0.0.1; HttpOnly; SameSite=None");
+    headers.append("set-cookie", "old=; Path=/meeting-notes-2; Max-Age=0");
+    return new Response(null, { status: 302, headers });
   });
   proxy.attach(session);
   proxy.attach(session);
@@ -75,6 +91,27 @@ it("only hosted Meeting Notes requests reach loopback and session ownership is u
     }),
   );
   NodeAssert.equal(response.headers.get("location"), hosted + "/home");
+  NodeAssert.equal(response.headers.getSetCookie().length, 0);
+  NodeAssert.deepEqual(saved, [
+    {
+      url: new URL(hosted).origin,
+      name: "meeting",
+      value: "next",
+      path: "/meeting-notes-2",
+      secure: true,
+      httpOnly: true,
+      sameSite: "no_restriction",
+    },
+    {
+      url: new URL(hosted).origin,
+      name: "old",
+      value: "",
+      path: "/meeting-notes-2",
+      secure: true,
+      httpOnly: false,
+      expirationDate: 0,
+    },
+  ]);
   NodeAssert.equal(forwarded, 1);
   proxy.dispose();
   NodeAssert.equal(removed, true);
@@ -83,6 +120,7 @@ it("only hosted Meeting Notes requests reach loopback and session ownership is u
 it("prefixed assets stay under the Meeting Notes base and external redirects fail closed", async () => {
   let handler: ((request: Request) => Promise<Response>) | undefined;
   const session = {
+    cookies: { get: async () => [] },
     protocol: {
       handle(_scheme: string, callback: typeof handler) {
         handler = callback;
