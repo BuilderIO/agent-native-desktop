@@ -236,6 +236,10 @@ export function SimpleOnboardingPage({
 
   const [stage, setStage] = useState<OnboardingStage>("plan");
   const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
+  // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
+  const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
+    () => new Set(),
+  );
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [savingMods, setSavingMods] = useState(false);
@@ -336,6 +340,9 @@ export function SimpleOnboardingPage({
       advanceAfterPlan(summary.id);
       return;
     }
+    if (summary.id !== "builder") {
+      setStartedCliPlans((plans) => new Set(plans).add(summary.id));
+    }
     setActivePlan(summary.id);
   };
 
@@ -356,15 +363,6 @@ export function SimpleOnboardingPage({
       return next;
     });
   };
-
-  const activeSummary =
-    activePlan === "chatgpt"
-      ? chatgpt
-      : activePlan === "claude"
-        ? claude
-        : activePlan === "builder"
-          ? builder
-          : null;
 
   const availableModsCount = filterStarterModsForApps(selectedAppIds).length;
   const containerWidthClass =
@@ -467,7 +465,7 @@ export function SimpleOnboardingPage({
                 onFinish={() => finishAppsAndMods(true)}
                 onSkip={() => finishAppsAndMods(false)}
               />
-            ) : activePlan === null || activeSummary === null ? (
+            ) : activePlan === null ? (
               <div className="mt-7 flex flex-col gap-3">
                 {summaries.map((summary) => (
                   <PlanChoiceButton
@@ -505,29 +503,49 @@ export function SimpleOnboardingPage({
                   )}
                 </div>
               </div>
-            ) : (
+            ) : activePlan === "builder" ? (
               <div className="mt-6">
-                {activePlan === "builder" ? (
-                  <BuilderConnectStep
-                    environmentId={environmentId}
-                    summary={activeSummary}
-                    onBack={() => setActivePlan(null)}
-                    onConnected={() => advanceAfterPlan("builder")}
-                  />
-                ) : (
+                <BuilderConnectStep
+                  environmentId={environmentId}
+                  summary={builder}
+                  onBack={() => setActivePlan(null)}
+                  onConnected={() => advanceAfterPlan("builder")}
+                />
+              </div>
+            ) : null}
+            {(
+              [
+                ["chatgpt", chatgpt],
+                ["claude", claude],
+              ] as const
+            ).map(([plan, summary]) => {
+              if (!startedCliPlans.has(plan)) return null;
+              return (
+                <div
+                  key={plan + ":" + summary.instanceId}
+                  className="mt-6"
+                  hidden={stage !== "plan" || activePlan !== plan}
+                >
                   <CliPlanConnectStep
-                    key={`${activePlan}:${activeSummary.instanceId}`}
                     environmentId={environmentId}
-                    plan={activePlan}
-                    summary={activeSummary}
-                    instanceConfig={providerInstances[activeSummary.instanceId]}
+                    plan={plan}
+                    summary={summary}
+                    instanceConfig={providerInstances[summary.instanceId]}
                     onBack={() => setActivePlan(null)}
-                    onConnected={() => advanceAfterPlan(activePlan)}
+                    onCancel={() => {
+                      setStartedCliPlans((plans) => {
+                        const remaining = new Set(plans);
+                        remaining.delete(plan);
+                        return remaining;
+                      });
+                      setActivePlan(null);
+                    }}
+                    onConnected={() => advanceAfterPlan(plan)}
                     onChooseAnother={() => setActivePlan(null)}
                   />
-                )}
-              </div>
-            )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -818,6 +836,7 @@ function CliPlanConnectStep({
   summary,
   instanceConfig,
   onBack,
+  onCancel,
   onConnected,
   onChooseAnother,
 }: {
@@ -826,6 +845,7 @@ function CliPlanConnectStep({
   readonly summary: OnboardingPlanSummary;
   readonly instanceConfig: ProviderInstanceConfig | undefined;
   readonly onBack: () => void;
+  readonly onCancel: () => void;
   readonly onConnected: () => void;
   readonly onChooseAnother: () => void;
 }) {
@@ -844,7 +864,6 @@ function CliPlanConnectStep({
 
   const commandOptions = { reportFailure: false, reportDefect: false };
   const startInstall = useAtomCommand(serverEnvironment.startProviderInstall, commandOptions);
-  const cancelInstall = useAtomCommand(serverEnvironment.cancelProviderInstall, commandOptions);
   const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, commandOptions);
   const completeAuth = useAtomCommand(serverEnvironment.completeProviderAuth, commandOptions);
   const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, commandOptions);
@@ -1095,26 +1114,15 @@ function CliPlanConnectStep({
     };
   }, []);
 
-  const handleBack = () => {
+  const handleCancel = () => {
     operationRef.current?.abort();
-    if (
-      installation?.operationId &&
-      (installation.phase === "downloading" ||
-        installation.phase === "extracting" ||
-        installation.phase === "verifying")
-    ) {
-      void cancelInstall({
-        environmentId,
-        input: { instanceId, operationId: installation.operationId },
-      });
-    }
     if (
       auth?.flowId &&
       (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
     ) {
       void cancelAuth({ environmentId, input: { instanceId, flowId: auth.flowId } });
     }
-    onBack();
+    onCancel();
   };
 
   const handleManualSubmit = async () => {
@@ -1137,7 +1145,7 @@ function CliPlanConnectStep({
 
   if (summary.status === "connected") {
     return (
-      <StepCardFrame plan={plan} onBack={handleBack} showBack={false}>
+      <StepCardFrame plan={plan} onBack={onBack} showBack={false}>
         <ConnectedConfirmation
           plan={plan}
           email={summary.email}
@@ -1172,7 +1180,7 @@ function CliPlanConnectStep({
         : gt("Downloading...");
 
   return (
-    <StepCardFrame plan={plan} onBack={handleBack}>
+    <StepCardFrame plan={plan} onBack={onBack}>
       {effectiveStep === "preparing" || effectiveStep === "installing" ? (
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.settingUp}</h2>
@@ -1230,7 +1238,7 @@ function CliPlanConnectStep({
             >
               <T>Try again</T>
             </Button>
-            <Button size="sm" variant="ghost-muted" onClick={handleBack}>
+            <Button size="sm" variant="ghost-muted" onClick={onBack}>
               <T>Choose another plan</T>
             </Button>
           </div>
@@ -1257,7 +1265,7 @@ function CliPlanConnectStep({
                 <T>Open sign-in page</T>
               </Button>
             ) : null}
-            <Button size="sm" variant="ghost-muted" onClick={handleBack}>
+            <Button size="sm" variant="ghost-muted" onClick={handleCancel} disabled={!auth?.flowId}>
               <T>Cancel</T>
             </Button>
           </div>
