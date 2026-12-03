@@ -1546,6 +1546,10 @@ export const ServerSettings = Schema.Struct({
     ),
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  /** Installed starter mods whose behavior is paused. */
+  pausedStarterMods: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   /** Labs: the Assistant chat and your own bots in the sidebar. Off hides them; their threads stay. */
   alwaysOnAgentEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Labs: bots wake on their schedule and share cards. Off keeps them reply-only. */
@@ -2023,6 +2027,7 @@ export const ServerSettingsPatch = Schema.Struct({
   showLabsApps: Schema.optionalKey(Schema.Boolean),
   enableAppsAndModsOnboarding: Schema.optionalKey(Schema.Boolean),
   enabledStarterMods: Schema.optionalKey(Schema.Array(Schema.String)),
+  pausedStarterMods: Schema.optionalKey(Schema.Array(Schema.String)),
   alwaysOnAgentEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOnProactiveEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOnAppCardsEnabled: Schema.optionalKey(Schema.Boolean),
