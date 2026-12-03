@@ -344,7 +344,7 @@ NodeTest.test(
     // 338x350 is the original transcript window measured from its CGWindow capture (676x700 px at
     // DPR 2, panel card 330x342); this expectation read 300x350 before that measurement.
     NodeAssert.deepEqual(panel.bounds, { x: 624, y: 404, width: 338, height: 350 });
-    NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 54 });
+    NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 70 });
     const hidden = panel.hidden;
     point = { x: 800, y: 500 };
     t.mock.timers.tick(200);
@@ -562,7 +562,10 @@ NodeTest.test("keeps the recording pill compact across capture states", async ()
   NodeAssert.match(markup(), /aria-label="Finishing…"/);
   NodeAssert.doesNotMatch(markup(), /Stop transcription/);
   await f.surfaces.update({ ...state, pendingFinish: true });
-  NodeAssert.match(markup(), /Retry finishing/);
+  NodeAssert.match(markup(), /aria-label="Finishing needs a retry"/);
+  NodeAssert.match(markup(), /class="pill-spinner"/);
+  NodeAssert.doesNotMatch(markup(), /Retry finishing|Stop transcription/);
+  NodeAssert.equal([...markup().matchAll(/<a /g)].length, 1);
   await f.surfaces.update({ ...state, transcriptionWarning: "Transcription stopped" });
   NodeAssert.match(markup(), /Transcription stopped/);
   NodeAssert.doesNotMatch(markup(), /Stop transcription|aria-label="Transcribing"/);
@@ -712,16 +715,18 @@ NodeTest.test("pending finish offers retry and blocks recording until cleared", 
   NodeAssert.equal(f.menu().find((x) => x.label === "Start recording new note")!.enabled, false);
   NodeAssert.ok(!f.menu().some((x) => x.label === "Stop transcription"));
   NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Finishing needs a retry/);
+  NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /class="pill-spinner"/);
+  NodeAssert.doesNotMatch(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Retry finishing/);
   oldStart();
   f.menu().find((x) => x.label === "Start recording new note")!.click!();
   f.menu().find((x) => x.label === "Retry finishing")!.click!();
-  f.windows[0]!.navigate(f.windows[0]!.action("stop"));
-  NodeAssert.deepEqual(f.calls, ["stop", "stop"]);
+  f.windows[0]!.navigate(f.windows[0]!.action("notes"));
+  NodeAssert.deepEqual(f.calls, ["stop", "notes"]);
   await f.surfaces.update({ upcoming: [], recording: false });
   NodeAssert.equal(f.menu().find((x) => x.label === "Start recording new note")!.enabled, true);
   NodeAssert.ok(!f.menu().some((x) => x.label === "Retry finishing"));
   oldStart();
-  NodeAssert.deepEqual(f.calls, ["stop", "stop", "start"]);
+  NodeAssert.deepEqual(f.calls, ["stop", "notes", "start"]);
   f.surfaces.dispose();
 });
 
@@ -879,7 +884,7 @@ NodeTest.test("notice anchors below menu bar and recording pill stays at right e
   await f.surfaces.showAskToRecord({ title: "QA test geometry" });
   NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 592, y: 4, width: 404, height: 90 });
   await f.surfaces.update({ upcoming: [], recording: true });
-  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 958, y: 604, width: 42, height: 54 });
+  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 958, y: 604, width: 42, height: 70 });
   f.surfaces.dispose();
 });
 
@@ -971,10 +976,12 @@ NodeTest.test(
     NodeAssert.match(html, /Recording stopped/);
     NodeAssert.doesNotMatch(html, /Listening\. Transcript/);
     NodeAssert.ok(panel.action("notes"));
-    w.navigate(w.action("transcript"));
+    panel.navigate(panel.action("transcript"));
     await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
     html = decodeURIComponent(w.loads.at(-1)!);
-    NodeAssert.equal([...html.matchAll(/href="[^"]+\/stop"/g)].length, 1);
+    NodeAssert.equal([...html.matchAll(/href="[^"]+\/stop"/g)].length, 0);
+    NodeAssert.match(html, /class="pill-spinner"/);
+    NodeAssert.ok(w.action("notes"));
     await f.surfaces.showAskToRecord({ title: "QA test another call" });
     NodeAssert.equal(f.windows.length, 2);
     f.surfaces.dispose();
@@ -1203,7 +1210,7 @@ NodeTest.test(
     pill.navigate(pill.action("notes"));
     NodeAssert.deepEqual(f.calls, ["notes"]);
     NodeAssert.equal(f.windows.length, 1);
-    NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 54 });
+    NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 70 });
     f.surfaces.dispose();
   },
 );
@@ -1226,13 +1233,13 @@ NodeTest.test(
     const state = { upcoming: [], recording: true };
     await f.surfaces.update(state);
     const pill = f.windows[0]!;
-    NodeAssert.deepEqual(pill.bounds, { x: 2158, y: 674, width: 42, height: 54 });
+    NodeAssert.deepEqual(pill.bounds, { x: 2158, y: 674, width: 42, height: 70 });
     await f.hover(state);
     await f.surfaces.update(state);
     NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1824, y: 474, width: 338, height: 350 });
     displayWidth = 1000;
     f.surfaces.refreshGeometry?.();
-    NodeAssert.deepEqual(pill.bounds, { x: 1958, y: 674, width: 42, height: 54 });
+    NodeAssert.deepEqual(pill.bounds, { x: 1958, y: 674, width: 42, height: 70 });
     NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1624, y: 474, width: 338, height: 350 });
     point = { x: 1974, y: 690 };
     t.mock.timers.tick(50);
@@ -1290,7 +1297,7 @@ NodeTest.test("a hover that opens the transcript says so in the log", async () =
 });
 
 NodeTest.test(
-  "the compact recording pill opens Meeting Notes and contains only its icon and audio dots",
+  "the compact recording pill opens Meeting Notes and contains only its icon and 3-bar audio visualizer",
   async () => {
     const f = fixture();
     await f.surfaces.update({ upcoming: [], recording: true });
@@ -1306,12 +1313,13 @@ NodeTest.test(
     NodeAssert.ok(anchors[0]![1]!.endsWith("/notes"));
     NodeAssert.match(
       capsule,
-      /class="pill-target"[\s\S]*class="pill-note"[\s\S]*class="pill-audio"[\s\S]*data-meter-dot/,
+      /class="pill-target"[\s\S]*class="pill-note"[\s\S]*class="pill-audio"[\s\S]*class="meter-half"[\s\S]*data-meter-bar/,
     );
     pill.navigate(anchors[0]![1]!);
     NodeAssert.deepEqual(f.calls, ["notes"]);
     NodeAssert.doesNotMatch(capsule, /href="[^"]+\/(?:stop|off-record-request)"/);
-    NodeAssert.equal((capsule.match(/data-meter-dot=/g) ?? []).length, 3);
+    NodeAssert.equal((capsule.match(/class="meter-half"/g) ?? []).length, 2);
+    NodeAssert.equal((capsule.match(/data-meter-bar=/g) ?? []).length, 6);
     NodeAssert.equal(f.windows.length, 1);
     f.surfaces.dispose();
   },
@@ -1702,7 +1710,7 @@ NodeTest.test(
     t.mock.timers.tick(1);
     await f.surfaces.update({ upcoming: [], recording: true });
     NodeAssert.equal(f.windows.length, 1);
-    NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 42, height: 54 });
+    NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 42, height: 70 });
     NodeAssert.doesNotMatch(
       decodeURIComponent(widget.loads.at(-1)!),
       /aria-label="Stop transcription"/,
@@ -1733,11 +1741,12 @@ NodeTest.test(
     await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
     t.mock.timers.tick(6000);
     NodeAssert.equal(f.windows.length, 1);
-    NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 42, height: 54 });
+    NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 42, height: 70 });
+    NodeAssert.match(decodeURIComponent(widget.loads.at(-1)!), /class="pill-spinner"/);
     widget.navigate(start);
     NodeAssert.deepEqual(f.calls, ["start"]);
-    widget.navigate(widget.action("stop"));
-    NodeAssert.deepEqual(f.calls, ["start", "stop"]);
+    widget.navigate(widget.action("notes"));
+    NodeAssert.deepEqual(f.calls, ["start", "notes"]);
     f.surfaces.dispose();
   },
 );
@@ -1790,7 +1799,7 @@ NodeTest.test(
     NodeAssert.equal(widget.hidden, 0);
     await f.surfaces.update({ upcoming: [], recording: true });
     NodeAssert.equal(f.windows.length, 1);
-    NodeAssert.deepEqual(widget.bounds, { x: 877, y: 604, width: 42, height: 54 });
+    NodeAssert.deepEqual(widget.bounds, { x: 877, y: 604, width: 42, height: 70 });
     f.surfaces.dispose();
   },
 );
@@ -1839,7 +1848,7 @@ NodeTest.test("live meter updates the existing recording window without navigati
   await Promise.resolve();
   NodeAssert.equal(w.loads.length, loads);
   NodeAssert.ok(
-    w.scripts.some((script) => script.includes("data-meter-dot") && script.includes("translateY")),
+    w.scripts.some((script) => script.includes("data-meter-bar") && script.includes("translateY")),
   );
   const count = w.scripts.length;
   f.revokeOwner();
@@ -1856,7 +1865,7 @@ NodeTest.test(
     await f.surfaces.update({ upcoming: [], recording: true });
     const w = f.windows[0]!;
     const frame = (script: string) =>
-      script.includes("data-meter-dot") && script.includes("translateY");
+      script.includes("data-meter-bar") && script.includes("translateY");
     // The render writes the first frame itself; the source keeps animating every 200 ms while the
     // mic level is unavailable (nub chunk 470-495), so three static dots are not the real state.
     NodeAssert.ok(w.scripts.some(frame));
@@ -1913,35 +1922,44 @@ NodeTest.test("meter silence turns warning colored and clear restores minimum", 
   f.surfaces.dispose();
 });
 
-NodeTest.test("meter script animates three audio dots only for its rendered version", async () => {
-  const f = fixture();
-  await f.surfaces.update({ upcoming: [], recording: true });
-  const w = f.windows[0]!;
-  const html = decodeURIComponent(w.loads.at(-1)!);
-  NodeAssert.equal((html.match(/data-meter-dot=/g) ?? []).length, 3);
-  f.surfaces.setAudioLevels({
-    documentId: "n",
-    clientRecordingId: "r",
-    microphone: 0.8,
-    system: 0.2,
-    systemEnabled: true,
-    microphoneMuted: false,
-    systemMuted: null,
-  });
-  const script = w.scripts.at(-1)!;
-  const dots = Array.from({ length: 3 }, () => ({ style: { transform: "", backgroundColor: "" } }));
-  const doc = { body: { dataset: { meterVersion: "dock:1" } }, querySelectorAll: () => dots };
-  NodeVM.runInNewContext(script, { document: doc });
-  NodeAssert.ok(dots.every((dot) => dot.style.transform.startsWith("translateY(")));
-  const before = dots.map((dot) => dot.style.transform);
-  doc.body.dataset.meterVersion = "dock:999";
-  NodeVM.runInNewContext(script, { document: doc });
-  NodeAssert.deepEqual(
-    dots.map((dot) => dot.style.transform),
-    before,
-  );
-  f.surfaces.dispose();
-});
+NodeTest.test(
+  "meter script animates mirrored 3-bar visualizer only for its rendered version",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const w = f.windows[0]!;
+    const html = decodeURIComponent(w.loads.at(-1)!);
+    NodeAssert.equal((html.match(/data-meter-bar=/g) ?? []).length, 6);
+    f.surfaces.setAudioLevels({
+      documentId: "n",
+      clientRecordingId: "r",
+      microphone: 0.8,
+      system: 0.2,
+      systemEnabled: true,
+      microphoneMuted: false,
+      systemMuted: null,
+    });
+    const script = w.scripts.at(-1)!;
+    const bars = Array.from({ length: 6 }, () => ({
+      style: { transform: "", backgroundColor: "" },
+    }));
+    const doc = { body: { dataset: { meterVersion: "dock:1" } }, querySelectorAll: () => bars };
+    NodeVM.runInNewContext(script, { document: doc });
+    NodeAssert.ok(bars.every((bar) => bar.style.transform.startsWith("translateY(")));
+    NodeAssert.deepEqual(
+      bars.slice(0, 3).map((bar) => bar.style.transform),
+      bars.slice(3, 6).map((bar) => bar.style.transform),
+    );
+    const before = bars.map((bar) => bar.style.transform);
+    doc.body.dataset.meterVersion = "dock:999";
+    NodeVM.runInNewContext(script, { document: doc });
+    NodeAssert.deepEqual(
+      bars.map((bar) => bar.style.transform),
+      before,
+    );
+    f.surfaces.dispose();
+  },
+);
 
 NodeTest.test("consent indicator animates only during the current consent window", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
@@ -2391,7 +2409,7 @@ NodeTest.test(
     NodeAssert.equal(dock.shown, 1, "and it is shown without waiting for a state update");
     NodeAssert.deepEqual(
       { width: dock.bounds?.width, height: dock.bounds?.height },
-      { width: 42, height: 54 },
+      { width: 42, height: 70 },
       "it is the recording pill, not another card",
     );
     NodeAssert.match(decodeURIComponent(dock.loads.at(-1)!), /Starting/);
@@ -2864,19 +2882,35 @@ NodeTest.test("surfaces other than the pill and its transcript always reload", a
   f.surfaces.dispose();
 });
 
-NodeTest.test("the compact recording pill fits its icon and three audio dots", async () => {
-  NodeAssert.match(surfaceStyles, /\.recording-pill\{position:relative;height:46px;width:34px;/);
-  NodeAssert.match(surfaceStyles, /\.recording-pill \.pill-audio\{height:16px\}/);
-  NodeAssert.match(surfaceStyles, /\.meter-dots i\{[^}]*border-radius:50%/);
-  const f = fixture();
-  await f.surfaces.update({ upcoming: [], recording: true });
-  const html = decodeURIComponent(f.windows[0]!.loads[0]!);
-  const capsule = /<nav class="recording-pill"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
-  NodeAssert.match(capsule, /class="pill-note"[\s\S]*class="pill-audio"/);
-  NodeAssert.equal((capsule.match(/data-meter-dot=/g) ?? []).length, 3);
-  NodeAssert.doesNotMatch(capsule, /pill-action|\b(?:Stop|Pause)\b/);
-  f.surfaces.dispose();
-});
+NodeTest.test(
+  "the compact recording pill matches Granola 34x62 capsule and 3-bar visualizer",
+  async () => {
+    NodeAssert.match(surfaceStyles, /\.recording-pill\{position:relative;height:62px;width:34px;/);
+    NodeAssert.match(
+      surfaceStyles,
+      /\.recording-pill \.pill-note,\.recording-pill \.pill-audio\{display:flex;width:100%;height:30px;/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /\.meter-half\{display:flex;width:12px;height:10px;justify-content:space-between;gap:3px;overflow:hidden\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /\.meter-half i\{display:block;width:2px;height:16px;flex:none;border-radius:9999px;/,
+    );
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const html = decodeURIComponent(f.windows[0]!.loads[0]!);
+    const capsule = /<nav class="recording-pill"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+    NodeAssert.match(capsule, /class="pill-note"[\s\S]*class="pill-audio"/);
+    NodeAssert.equal((capsule.match(/data-meter-bar=/g) ?? []).length, 6);
+    NodeAssert.doesNotMatch(
+      capsule,
+      /pill-action|\b(?:Stop|Pause|New Note|Quick Chat|Retry finishing)\b/,
+    );
+    f.surfaces.dispose();
+  },
+);
 
 NodeTest.test(
   "the hover transcript panel scales in from its bottom corner on the dock's side",
@@ -2893,9 +2927,15 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("the compact recording target keeps its hover affordance", () => {
-  NodeAssert.match(surfaceStyles, /\.recording-pill a:hover\{background:rgba\(217,217,217,\.1\)\}/);
-});
+NodeTest.test(
+  "the compact recording target keeps Granola's oats-neutral-100/10 hover affordance",
+  () => {
+    NodeAssert.match(
+      surfaceStyles,
+      /\.recording-pill a:hover\{background:rgba\(247,247,242,\.1\)\}/,
+    );
+  },
+);
 
 NodeTest.test("notice waits for the meeting launch and ignores duplicate presses", async () => {
   let finish!: () => void;
@@ -3355,7 +3395,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("the warning badge stays inside the 42x54 dock window", async () => {
+NodeTest.test("the warning badge stays inside the 42x70 dock window", async () => {
   // Steve 11/10: the yellow `!` was clipped by the dock window's top-right edge. The badge is
   // 18 px at -4/-4 of the pill (nub 6025-6033), and the pill sits in the window's 4 px body
   // padding, so the overhang must anchor to the pill and fit inside that inset.
@@ -3375,7 +3415,7 @@ NodeTest.test("the warning badge stays inside the 42x54 dock window", async () =
   NodeAssert.ok(-top <= pad, `top overhang ${-top}px must fit the ${pad}px inset`);
   NodeAssert.ok(-right <= pad, `right overhang ${-right}px must fit the ${pad}px inset`);
   NodeAssert.doesNotMatch(badge, /left:/, "one side offset, not two");
-  // The pill is 34x46 in a 42x54 window: with a 4 px overhang the badge's outer edges land on the
+  // The pill is 34x62 in a 42x70 window: with a 4 px overhang the badge's outer edges land on the
   // window edge, never past it (18 px badge, pill right edge 4+34=38, +4 = 42).
   const pill = /\.recording-pill\{[^}]*width:(\d+)px/.exec(surfaceStyles)?.[1];
   const windowWidth = 42; // surfaces.ts dimensions.dock
@@ -3645,13 +3685,13 @@ NodeTest.test(
 
     // Drag to top-left beyond workArea; it clamps to workArea (x: 0, y: 0 in fixture).
     pill.emit("floating-drag", { phase: "start", dx: -2000, dy: -2000 });
-    NodeAssert.deepEqual(pill.bounds, { x: 0, y: 0, width: 42, height: 54 });
+    NodeAssert.deepEqual(pill.bounds, { x: 0, y: 0, width: 42, height: 70 });
     // Transcript flips to the right side of the pill when there is no room on the left.
     NodeAssert.deepEqual(panel.bounds, { x: 38, y: 0, width: 338, height: 350 });
 
     // Drag to an interior point and release.
     pill.emit("floating-drag", { phase: "move", dx: -600, dy: -400 });
-    const expectedPill = { x: 358, y: 204, width: 42, height: 54 };
+    const expectedPill = { x: 358, y: 204, width: 42, height: 70 };
     NodeAssert.deepEqual(pill.bounds, expectedPill);
     NodeAssert.deepEqual(panel.bounds, { x: 24, y: 4, width: 338, height: 350 });
     pill.emit("floating-drag", { phase: "end", dx: 0, dy: 0 });
@@ -3666,6 +3706,163 @@ NodeTest.test(
     await Promise.resolve();
     await Promise.resolve();
     NodeAssert.deepEqual(pill.bounds, expectedPill);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "dock window options match Granola 42x70 panel parity while notice stays non-movable",
+  async () => {
+    const f = fixture();
+    await f.surfaces.showAskToRecord({ title: "QA meeting", calendar: true });
+    NodeAssert.equal(f.optionsSeen[0]!.movable, false);
+    await f.surfaces.update({
+      upcoming: [],
+      recording: true,
+      offRecordRecordingId: "capture-1",
+    });
+    const dockOptions = f.optionsSeen[1]!;
+    NodeAssert.equal(dockOptions.width, 42);
+    NodeAssert.equal(dockOptions.height, 70);
+    NodeAssert.equal(dockOptions.movable, true);
+    NodeAssert.equal(dockOptions.type, "panel");
+    NodeAssert.equal(dockOptions.hiddenInMissionControl, true);
+    NodeAssert.equal(dockOptions.frame, false);
+    NodeAssert.equal(dockOptions.transparent, true);
+    NodeAssert.equal(dockOptions.backgroundColor, "#00000000");
+    NodeAssert.equal(dockOptions.roundedCorners, false);
+    NodeAssert.equal(dockOptions.hasShadow, false);
+    NodeAssert.equal(dockOptions.resizable, false);
+    NodeAssert.equal(dockOptions.minimizable, false);
+    NodeAssert.equal(dockOptions.maximizable, false);
+    NodeAssert.equal(dockOptions.fullscreenable, false);
+    NodeAssert.equal(dockOptions.alwaysOnTop, true);
+    NodeAssert.equal(dockOptions.skipTaskbar, true);
+    NodeAssert.equal(dockOptions.show, false);
+    // Even with offRecordRecordingId present, dock stays 42x70 (never 42x94).
+    NodeAssert.deepEqual(
+      { width: f.windows[1]!.bounds?.width, height: f.windows[1]!.bounds?.height },
+      { width: 42, height: 70 },
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "renderer drag script enforces 3px threshold, suppresses click after drag, survives live morphs, and keeps window clickable during drag",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    let cursor = { x: 970, y: 620 };
+    const f = fixture(false, undefined, () => cursor);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    const script = pill.scripts.filter((value) => value.includes("reportFloatingDrag")).at(-1)!;
+    NodeAssert.ok(script);
+    const initialVersion = /data-meter-version="([^"]+)"/.exec(
+      decodeURIComponent(pill.loads.at(-1)!),
+    )![1]!;
+    const cardListeners = new Map<string, (...args: unknown[]) => void>();
+    const windowListeners = new Map<string, (...args: unknown[]) => void>();
+    const drags: Array<{ phase: string; dx: number; dy: number }> = [];
+    const hovers: boolean[] = [];
+    const captured: number[] = [];
+    const released: number[] = [];
+    const card: Record<string, unknown> = {
+      isConnected: true,
+      matches: () => true,
+      addEventListener: (name: string, fn: (...args: unknown[]) => void) =>
+        cardListeners.set(name, fn),
+      removeEventListener: (name: string) => cardListeners.delete(name),
+      setPointerCapture: (id: number) => captured.push(id),
+      hasPointerCapture: (id: number) => captured.includes(id) && !released.includes(id),
+      releasePointerCapture: (id: number) => released.push(id),
+    };
+    const body = { dataset: { meterVersion: initialVersion } };
+    const context = {
+      document: {
+        body,
+        querySelector: (selector: string) =>
+          selector === ".recording-pill,.recording-panel" ? card : null,
+      },
+      window: {
+        desktopBridge: {
+          native: {
+            reportFloatingHover: (inside: boolean) => hovers.push(inside),
+            reportFloatingDrag: (payload: { phase: string; dx: number; dy: number }) => {
+              drags.push({ phase: payload.phase, dx: payload.dx, dy: payload.dy });
+              pill.emit("floating-drag", { phase: payload.phase, dx: payload.dx, dy: payload.dy });
+            },
+          },
+        },
+        addEventListener: (name: string, fn: (...args: unknown[]) => void) =>
+          windowListeners.set(name, fn),
+        removeEventListener: (name: string) => windowListeners.delete(name),
+      },
+    };
+    NodeAssert.equal(NodeVM.runInNewContext(script, context), true);
+
+    // Native HTML5 link drag is prevented.
+    let dragStartPrevented = false;
+    cardListeners.get("dragstart")!({
+      preventDefault() {
+        dragStartPrevented = true;
+      },
+    });
+    NodeAssert.equal(dragStartPrevented, true);
+
+    // Movement <= 3px (3*3 + 0*0 === 9) does NOT start drag and does NOT suppress click.
+    cardListeners.get("pointerdown")!({ button: 0, screenX: 970, screenY: 620, pointerId: 1 });
+    windowListeners.get("pointermove")!({ screenX: 973, screenY: 620 });
+    windowListeners.get("pointerup")!({ screenX: 973, screenY: 620 });
+    NodeAssert.deepEqual(drags, []);
+    let smallClickPrevented = false;
+    cardListeners.get("click")!({
+      preventDefault() {
+        smallClickPrevented = true;
+      },
+      stopPropagation() {},
+    });
+    NodeAssert.equal(smallClickPrevented, false);
+
+    // Movement > 3px (3*3 + 1*1 === 10 > 9) starts drag, suppresses hover leave and cursor poll click-through,
+    // survives a live morph version bump, moves bounds, and suppresses the trailing click.
+    const hoverCountBeforeDrag = hovers.length;
+    cardListeners.get("pointerdown")!({ button: 0, screenX: 970, screenY: 620, pointerId: 2 });
+    windowListeners.get("pointermove")!({ screenX: 973, screenY: 621 });
+    NodeAssert.deepEqual(drags, [{ phase: "start", dx: 3, dy: 1 }]);
+
+    // Even if cursor jumps far away during drag, the 50ms poll must not flip click-through.
+    const ignoredBeforePoll = pill.mouseIgnored.length;
+    cursor = { x: 10, y: 10 };
+    t.mock.timers.tick(100);
+    NodeAssert.equal(pill.mouseIgnored.length, ignoredBeforePoll);
+
+    // Stray pointerleave during drag does not emit hover false.
+    cardListeners.get("pointerleave")!();
+    NodeAssert.equal(hovers.length, hoverCountBeforeDrag);
+
+    // A live morph re-running the script mid-drag updates the expected version without dropping drag.
+    body.dataset.meterVersion = "dock:2";
+    const morphedScript = script.replace(initialVersion, "dock:2");
+    NodeAssert.equal(NodeVM.runInNewContext(morphedScript, context), true);
+    windowListeners.get("pointermove")!({ screenX: 870, screenY: 520 });
+    NodeAssert.deepEqual(drags.at(-1), { phase: "move", dx: -100, dy: -100 });
+    NodeAssert.deepEqual(pill.bounds, { x: 858, y: 504, width: 42, height: 70 });
+
+    windowListeners.get("pointerup")!({ screenX: 870, screenY: 520 });
+    NodeAssert.deepEqual(drags.at(-1), { phase: "end", dx: 0, dy: 0 });
+    let dragClickPrevented = false;
+    let dragClickStopped = false;
+    cardListeners.get("click")!({
+      preventDefault() {
+        dragClickPrevented = true;
+      },
+      stopPropagation() {
+        dragClickStopped = true;
+      },
+    });
+    NodeAssert.equal(dragClickPrevented, true);
+    NodeAssert.equal(dragClickStopped, true);
     f.surfaces.dispose();
   },
 );

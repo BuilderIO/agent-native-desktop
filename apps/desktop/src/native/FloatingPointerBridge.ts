@@ -33,14 +33,19 @@ export function createFloatingPointerBridge(options: {
   readonly windowForWebContents: (webContentsId: number) => FloatingPointerWindow | null;
 }): FloatingPointerBridge {
   const overlays = new Set<number>();
+  const dragging = new Set<number>();
   return {
     register: (window) => {
       overlays.add(window.id);
-      return () => overlays.delete(window.id);
+      return () => {
+        overlays.delete(window.id);
+        dragging.delete(window.id);
+      };
     },
     report: (webContentsId, inside) => {
       const window = options.windowForWebContents(webContentsId);
       if (window === null || window.isDestroyed() || !overlays.has(window.id)) return false;
+      if (!inside && dragging.has(window.id)) return true;
       // `forward: true` keeps mouse-move events flowing to the renderer while it is click-through,
       // which is what lets the next enter be reported without polling.
       window.setIgnoreMouseEvents(!inside, { forward: true });
@@ -50,6 +55,8 @@ export function createFloatingPointerBridge(options: {
     reportDrag: (webContentsId, payload) => {
       const window = options.windowForWebContents(webContentsId);
       if (window === null || window.isDestroyed() || !overlays.has(window.id)) return false;
+      if (payload.phase === "start" || payload.phase === "move") dragging.add(window.id);
+      else dragging.delete(window.id);
       window.emit?.("floating-drag", payload);
       return true;
     },
