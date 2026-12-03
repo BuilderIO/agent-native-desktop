@@ -36,6 +36,7 @@ import {
   resolveBackgroundAppScope,
 } from "./AppSessionBindings.ts";
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
+import { createQaMeetingProxy, qaMeetingOrigin } from "./QaMeetingProxy.ts";
 import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
 import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
 import { createBackgroundNotePages } from "./BackgroundNotePages.ts";
@@ -293,6 +294,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   );
   const voiceOrigin = routes.appUrl("voice");
   const meetingOrigin = routes.appUrl("meeting-notes");
+  const qaOrigin = qaMeetingOrigin(args, Electron.app.isPackaged);
+  if (qaOrigin && fixture) throw new Error("QA Meeting Notes cannot use the synthetic fixture");
+  const qaMeetingProxy = qaOrigin
+    ? createQaMeetingProxy(meetingOrigin, qaOrigin, (input, init) =>
+        Electron.net.fetch(input, {
+          ...init,
+          bypassCustomProtocolHandlers: true,
+        }),
+      )
+    : undefined;
   const calendarOrigin = routes.appUrl("calendar");
   const clipsOrigin = routes.appUrl("clips");
   let bindingsReadable = true;
@@ -2101,6 +2112,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       throw new Error("App session origin mismatch");
     const selected = background.get(origin);
     if (selected) return selected;
+    if (origin === meetingOrigin) qaMeetingProxy?.attach(raw);
     if (fixture) await fixture.attach(owned, entry.url);
     if (disposed) {
       fixture?.detach(owned);
@@ -2150,6 +2162,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin].includes(origin))
       return;
+    if (origin === meetingOrigin) qaMeetingProxy?.attach(raw);
     const session = routes.session(raw, origin);
     const old = background.get(origin);
     if (old !== session) {
@@ -2462,6 +2475,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     ]);
     menuBar.dispose();
     if (fixture) for (const session of background.values()) fixture.detach(session);
+    qaMeetingProxy?.dispose();
   };
   yield* Effect.addFinalizer(() => Effect.promise(close));
   return {
