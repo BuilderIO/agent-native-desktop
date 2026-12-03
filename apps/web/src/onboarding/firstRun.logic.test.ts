@@ -1,7 +1,10 @@
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  firstRunProjects,
   isFirstRunWorkspaceProvenanceAuthoritative,
+  isFirstRunWorkspaceThread,
   isFreshFirstRunWorkspace,
   resolveFirstRunDecision,
   transitionFirstRunGateState,
@@ -168,6 +171,55 @@ const freshBootstrap = {
 };
 
 describe("isFreshFirstRunWorkspace", () => {
+  it("ignores the built-in Assistant until a user has chatted with it", () => {
+    const assistant = { ...bootstrapThread, id: ALWAYS_ON_DEFAULT_THREAD_ID };
+    expect(isFirstRunWorkspaceThread(assistant)).toBe(false);
+    const latestUserMessageAt = "2026-12-03T00:00:00.000Z";
+    expect(
+      isFirstRunWorkspaceThread({
+        ...assistant,
+        latestRun: {},
+        latestUserMessageAt,
+        latestUserAuthoredMessageAt: null,
+      }),
+    ).toBe(false);
+    expect(
+      isFirstRunWorkspaceThread({
+        ...assistant,
+        latestUserMessageAt,
+        latestUserAuthoredMessageAt: latestUserMessageAt,
+      }),
+    ).toBe(true);
+    expect(isFirstRunWorkspaceThread({ ...assistant, latestUserMessageAt })).toBe(true);
+    expect(isFirstRunWorkspaceThread(bootstrapThread)).toBe(true);
+  });
+
+  it("ignores the primary scratch project while still counting its prior chats", () => {
+    const scratch = {
+      id: "scratch",
+      environmentId: primaryEnvironmentId,
+      workspaceRoot: "/app/scratch",
+    };
+    const projects = firstRunProjects([scratch], primaryEnvironmentId, "/app/scratch", undefined);
+    expect(projects).toEqual([]);
+    expect(firstRunProjects([scratch], "different-environment", "/app/scratch", undefined)).toEqual(
+      [scratch],
+    );
+    const workspace = {
+      primaryEnvironmentId,
+      serverCwd: "/app",
+      projects,
+      threads: [],
+    };
+    expect(isFreshFirstRunWorkspace(workspace)).toBe(true);
+    expect(
+      isFreshFirstRunWorkspace({
+        ...workspace,
+        threads: [{ ...bootstrapThread, projectId: scratch.id }],
+      }),
+    ).toBe(false);
+  });
+
   it("accepts only the unused project and thread created from the server cwd", () => {
     expect(
       isFreshFirstRunWorkspace({
