@@ -113,7 +113,6 @@ import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRout
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { AppViewHost } from "./features/workspace-apps/AppViewHost";
 import { setAppSurfaceRouteActive } from "./features/workspace-apps/appViewSurface";
-import { installWorkspaceAppWarmUp } from "./features/workspace-apps/warmRuntime";
 
 import "../global.css";
 
@@ -227,7 +226,6 @@ const appServiceDisposers = [
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
-  installWorkspaceAppWarmUp(),
   installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {

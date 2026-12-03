@@ -68,7 +68,7 @@ export const meetingPanelOptions = (platform?: string) =>
     ...(platform === "darwin" ? { type: "panel" as const, hiddenInMissionControl: true } : {}),
     roundedCorners: false,
     hasShadow: false,
-    movable: true,
+    movable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -262,7 +262,7 @@ export interface MeetingSurfaces {
 }
 type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
-  dock: [42, 54],
+  dock: [42, 70],
   // 338x350 is the original's own transcript window, measured from its capture: the CGWindow image is
   // exactly 676x700 px at DPR 2 and the panel card inside it is 330x342, i.e. the window is the card
   // plus a 4 pt edge gap. It was 300 wide here, 38 pt narrower than the app it replicates.
@@ -810,6 +810,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       stopPointerWatch("notice");
     }
     if (kind === "dock") {
+      dragOrigin = undefined;
       stopTranscriptWarmup();
       clearHoverClose();
       stopDockMeter();
@@ -851,6 +852,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
+      ...(kind === "dock" || kind === "offer" ? { movable: true } : {}),
       // The clickable cards take the first press: the compact call offer ("Take notes" / "Not now") is the
       // same kind of card as the notice, and without acceptFirstMouse the press that activates the app is
       // swallowed. The dock shares its window with the offer, and the option is fixed at creation.
@@ -1271,9 +1273,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ? [123, 152]
               : kind === "notice" && policyResponse
                 ? [404, 245]
-                : recordingId
-                  ? [42, 94]
-                  : dimensions[kind];
+                : dimensions[kind];
         const mute = kind === "offer" && recordingOffer ? muteEntry() : undefined;
         const bounds = positionSurface(kind, w, width, height);
         if (kind === "notice") {
@@ -1471,23 +1471,40 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             if (typeof report !== 'function' || document.body.dataset.meterVersion !== expected) return false;
             const card = document.querySelector(${JSON.stringify(pointerCard)});
             if (!card) return false;
+            if (card.__meetingDragActive) {
+              card.__meetingExpectedVersion = expected;
+              return true;
+            }
             card.__meetingPointerCleanup?.();
-            const current = () => card.isConnected && document.body.dataset.meterVersion === expected;
-            const enter = () => { if (current()) report(true); };
-            const leave = () => { if (current()) report(false); };
+            card.__meetingExpectedVersion = expected;
+            card.__meetingDragActive = false;
+            const current = () => card.isConnected && document.body.dataset.meterVersion === card.__meetingExpectedVersion;
+            const enter = () => { if (current() && !card.__meetingDragActive) report(true); };
+            const leave = () => { if (current() && !card.__meetingDragActive) report(false); };
+            let didDrag = false;
             let suppressClickUntil = 0;
             let dragCleanup = null;
+            const onDragStart = (e) => {
+              if (typeof reportDrag === 'function') e.preventDefault();
+            };
             const onPointerDown = (e) => {
               if (!current() || e.button !== 0 || typeof reportDrag !== 'function') return;
-              if (e.target instanceof Element && e.target.closest('input,textarea,select')) return;
+              const targetElement = typeof Element === 'function' && e.target instanceof Element ? e.target : null;
+              if (targetElement && targetElement.closest('input,textarea,select')) return;
               const startX = e.screenX, startY = e.screenY;
+              const pointerId = e.pointerId;
+              const captureTarget = targetElement ? (targetElement.closest?.('a,button') ?? card) : card;
               let dragging = false;
+              didDrag = false;
+              try { captureTarget.setPointerCapture?.(pointerId); } catch {}
               const onMove = (me) => {
                 if (!current()) return finishDrag(false);
                 const dx = Math.round(me.screenX - startX), dy = Math.round(me.screenY - startY);
                 if (!dragging) {
-                  if (Math.hypot(dx, dy) < 4) return;
+                  if (dx * dx + dy * dy <= 9) return;
                   dragging = true;
+                  didDrag = true;
+                  card.__meetingDragActive = true;
                   reportDrag({ phase: 'start', dx, dy });
                 } else {
                   reportDrag({ phase: 'move', dx, dy });
@@ -1497,13 +1514,29 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 window.removeEventListener('pointermove', onMove, true);
                 window.removeEventListener('pointerup', onUp, true);
                 window.removeEventListener('pointercancel', onCancel, true);
+                try {
+                  if (captureTarget.hasPointerCapture?.(pointerId))
+                    captureTarget.releasePointerCapture?.(pointerId);
+                } catch {}
+                card.__meetingDragActive = false;
                 dragCleanup = null;
                 if (end && dragging) {
                   suppressClickUntil = Date.now() + 250;
                   reportDrag({ phase: 'end', dx: 0, dy: 0 });
                 }
               };
-              const onUp = () => finishDrag(true);
+              const onUp = (ue) => {
+                if (!dragging && ue && typeof ue.screenX === 'number' && typeof ue.screenY === 'number') {
+                  const dx = Math.round(ue.screenX - startX), dy = Math.round(ue.screenY - startY);
+                  if (dx * dx + dy * dy > 9) {
+                    dragging = true;
+                    didDrag = true;
+                    card.__meetingDragActive = true;
+                    reportDrag({ phase: 'start', dx, dy });
+                  }
+                }
+                finishDrag(true);
+              };
               const onCancel = () => finishDrag(true);
               dragCleanup?.();
               dragCleanup = () => finishDrag(false);
@@ -1512,7 +1545,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               window.addEventListener('pointercancel', onCancel, true);
             };
             const onClickCapture = (e) => {
-              if (Date.now() < suppressClickUntil) {
+              if (didDrag || Date.now() < suppressClickUntil) {
+                didDrag = false;
+                suppressClickUntil = 0;
                 e.preventDefault();
                 e.stopPropagation();
               }
@@ -1522,16 +1557,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               card.removeEventListener('pointerenter', enter);
               card.removeEventListener('pointerleave', leave);
               if (typeof reportDrag === 'function') {
+                card.removeEventListener('dragstart', onDragStart);
                 card.removeEventListener('pointerdown', onPointerDown);
                 card.removeEventListener('click', onClickCapture, true);
               }
               window.removeEventListener('pagehide', hide);
               delete card.__meetingPointerCleanup;
+              delete card.__meetingDragActive;
+              delete card.__meetingExpectedVersion;
             };
             const hide = () => { leave(); cleanup(); };
             card.addEventListener('pointerenter', enter);
             card.addEventListener('pointerleave', leave);
             if (typeof reportDrag === 'function') {
+              card.addEventListener('dragstart', onDragStart);
               card.addEventListener('pointerdown', onPointerDown);
               card.addEventListener('click', onClickCapture, true);
             }
@@ -1645,6 +1684,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 stopPointerWatch("dock");
                 return;
               }
+              if (dragOrigin) return;
               const point = options.cursorPoint!();
               const x = point.x - bounds.x,
                 y = point.y - bounds.y;
@@ -1761,7 +1801,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function writeMeter(w: SurfaceWindow, version: number, offsets: number[], color?: string) {
     if (!w.webContents.executeJavaScript) return;
-    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const dots = document.querySelectorAll('.recording-pill [data-meter-dot]'); const offsets = ${JSON.stringify(offsets)}; dots.forEach((dot, i) => { dot.style.transform = 'translateY(' + ((offsets[i] - 5) / 1.4) + 'px)';${color ? ` dot.style.backgroundColor = ${JSON.stringify(color)};` : ""} }); })()`;
+    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const bars = document.querySelectorAll('.recording-pill [data-meter-bar]'); const offsets = ${JSON.stringify(offsets)}; bars.forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)';${color ? ` bar.style.backgroundColor = ${JSON.stringify(color)};` : ""} }); })()`;
     try {
       void w.webContents.executeJavaScript(script).catch(() => {});
     } catch {
@@ -1851,6 +1891,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function revoke() {
     if (disposed) return;
+    dragOrigin = undefined;
     clearOptimisticRecording();
     clearCornerHide();
     stopTranscriptWarmup();
@@ -2019,16 +2060,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         "dock",
         pendingFinish ? "Finishing needs a retry" : state.liveNote?.title || "Listening",
         pendingFinish
-          ? [
-              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-              ["notes", "Open note"],
-              ["stop", "Retry finishing"],
-            ]
+          ? [["notes", "Open note"]]
           : [
               ["notes", "Open note"],
-              ...(state.recording && !state.stopping
-                ? [["stop", "Stop transcription"] as [string, string]]
-                : []),
               ...(offRecordRecordingId
                 ? [["off-record-request", "Go off the record"] as [string, string]]
                 : []),

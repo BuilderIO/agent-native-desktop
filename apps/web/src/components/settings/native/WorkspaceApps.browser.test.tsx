@@ -23,6 +23,7 @@ import {
   connectedWorkspaceId,
   getConnectedWorkspaces,
   getPinnedAppKeys,
+  setPinnedApps,
   removeConnectedWorkspace,
   workspaceAppEntries,
 } from "@agent-native/shell";
@@ -196,6 +197,59 @@ function computedBackgroundAlpha(color: string): number {
   const alpha = Number(match[1]);
   return match[2] === "%" ? alpha / 100 : alpha;
 }
+
+it("pre-mounts pinned guests hidden and reveals the same painted guests without a loading state", async () => {
+  installBridge();
+  using _timers = fakeTimers();
+  const idle = vi.fn<(callback: IdleRequestCallback) => number>(() => 1);
+  using _idle = stubGlobal("requestIdleCallback", idle);
+  const [mail, calendar] = [entries[0]!, entries[1]!];
+  const warmedGuestIds: number[] = [];
+  setPinnedApps([calendar, mail]);
+  try {
+    await using screen = await render(
+      <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+      { router: false },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1499);
+    });
+    expect(screen.container.querySelector("webview")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+      idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 50 });
+    });
+    expect(shownSurfaceKey(screen.container)).toBeUndefined();
+    const guests = [mail, calendar].map((entry) => {
+      const surface = appSurface(screen.container, entry);
+      expect(surface.inert).toBe(true);
+      expect(getComputedStyle(surface.parentElement!).opacity).toBe("0");
+      const guest = loadedGuest(screen.container, entry);
+      warmedGuestIds.push(guestIdOf(guest));
+      return guest;
+    });
+    await act(async () => {
+      for (const guest of guests) guest.dispatchEvent(new Event("dom-ready"));
+    });
+    await flushFirstPaint();
+
+    for (const [index, entry] of [mail, calendar, mail].entries()) {
+      const request = openWorkspaceApp(entry);
+      expect(selectedWorkspaceAppKey()).toBe(shellAppKey(entry));
+      await act(async () => {
+        await request;
+      });
+      expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(entry));
+      expect(loadedGuest(screen.container, entry)).toBe(guests[index % 2]);
+      expect(visibleLoadingTakeover(screen.container)).toBeUndefined();
+      expect(screen.container.querySelector('[role="progressbar"]')).toBeNull();
+    }
+  } finally {
+    for (const id of warmedGuestIds) forgetWorkspaceAppGuest(id);
+    setPinnedApps([]);
+    layoutStorage.removeItem("agent-native:recent-workspace-apps:v1");
+  }
+});
 
 it("keeps Mail mounted while switching Mail to Calendar and back", async () => {
   installBridge();
