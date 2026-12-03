@@ -112,4 +112,35 @@ describe("installFloatingPointerBridge", () => {
       ["floating-drag", { phase: "end", dx: 0, dy: 0 }],
     ]);
   });
+
+  it("ignores hover-leave click-through flips while a drag is active", () => {
+    const calls: Array<[boolean, { forward: boolean }]> = [];
+    const emitted: Array<[string, unknown]> = [];
+    const window = {
+      ...windowFor(19, calls),
+      emit: (event: string, ...args: unknown[]) => {
+        emitted.push([event, args[0]]);
+        return true;
+      },
+    };
+    const bridge = createFloatingPointerBridge({ windowForWebContents: () => window });
+    bridge.register(window);
+
+    assert.isTrue(bridge.report(1, true));
+    assert.isTrue(bridge.reportDrag(1, { phase: "start", dx: 4, dy: 0 }));
+    assert.isTrue(bridge.report(1, false));
+    assert.isTrue(bridge.reportDrag(1, { phase: "end", dx: 0, dy: 0 }));
+    assert.isTrue(bridge.report(1, false));
+
+    assert.deepEqual(calls, [
+      [false, { forward: true }],
+      [true, { forward: true }],
+    ]);
+    assert.deepEqual(emitted, [
+      ["floating-hover", true],
+      ["floating-drag", { phase: "start", dx: 4, dy: 0 }],
+      ["floating-drag", { phase: "end", dx: 0, dy: 0 }],
+      ["floating-hover", false],
+    ]);
+  });
 });
