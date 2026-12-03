@@ -284,11 +284,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
   const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const fixture = createMeetingHostFixture(args);
+  const packaged = Electron.app.isPackaged;
+  const nativeProofBundle =
+    packaged && args.some((arg) => arg.startsWith(qaMeetingOriginFlag))
+      ? yield* Effect.promise(() =>
+          isNativeProofBundle(environment.platform, Electron.app.getPath("exe")),
+        )
+      : false;
+  const qaOrigin = qaMeetingOrigin(args, packaged, nativeProofBundle);
+  if (qaOrigin && fixture) throw new Error("QA Meeting Notes cannot use the synthetic fixture");
   const routes = createNativeAppRoutes(
     catalog,
     fixture
       ? {}
       : {
+          ...(qaOrigin ? { directSessionFetchAppId: "meeting-notes" } : {}),
           createCookieFetch: (session, origin) =>
             createNativeCookieFetch({
               session,
@@ -299,22 +309,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   );
   const voiceOrigin = routes.appUrl("voice");
   const meetingOrigin = routes.appUrl("meeting-notes");
-  const packaged = Electron.app.isPackaged;
-  const nativeProofBundle =
-    packaged && args.some((arg) => arg.startsWith(qaMeetingOriginFlag))
-      ? yield* Effect.promise(() =>
-          isNativeProofBundle(environment.platform, Electron.app.getPath("exe")),
-        )
-      : false;
-  const qaOrigin = qaMeetingOrigin(args, packaged, nativeProofBundle);
-  if (qaOrigin && fixture) throw new Error("QA Meeting Notes cannot use the synthetic fixture");
   const qaMeetingProxy = qaOrigin
-    ? createQaMeetingProxy(meetingOrigin, qaOrigin, (input, init) =>
-        Electron.net.fetch(input, {
-          ...init,
-          bypassCustomProtocolHandlers: true,
-        }),
-      )
+    ? createQaMeetingProxy(meetingOrigin, qaOrigin, fetch)
     : undefined;
   const calendarOrigin = routes.appUrl("calendar");
   const clipsOrigin = routes.appUrl("clips");
