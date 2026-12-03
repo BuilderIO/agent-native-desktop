@@ -112,6 +112,9 @@ it("only hosted Meeting Notes requests reach loopback and session ownership is u
       expirationDate: 0,
     },
   ]);
+  const backToNotes = await handler(new Request(hosted + "?from=note"));
+  NodeAssert.equal(backToNotes.status, 308);
+  NodeAssert.equal(backToNotes.headers.get("location"), hosted + "/?from=note");
   NodeAssert.equal(forwarded, 1);
   proxy.dispose();
   NodeAssert.equal(removed, true);

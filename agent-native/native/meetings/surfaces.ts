@@ -809,8 +809,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       clearNativeNotice();
       stopPointerWatch("notice");
     }
+    if (kind === "dock" || kind === "offer") dragOrigin = undefined;
     if (kind === "dock") {
-      dragOrigin = undefined;
       stopTranscriptWarmup();
       clearHoverClose();
       stopDockMeter();
@@ -1008,7 +1008,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if ((role !== "dock" && role !== "offer") || !active.has(role) || w.isDestroyed()) return;
       const payload = raw as { phase?: unknown; dx?: unknown; dy?: unknown };
       if (
-        (payload.phase !== "start" && payload.phase !== "move" && payload.phase !== "end") ||
+        (payload.phase !== "press" &&
+          payload.phase !== "start" &&
+          payload.phase !== "move" &&
+          payload.phase !== "end") ||
         typeof payload.dx !== "number" ||
         !Number.isFinite(payload.dx) ||
         typeof payload.dy !== "number" ||
@@ -1021,9 +1024,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       }
       const bounds = surfaceBounds.get(role);
       if (!bounds) return;
-      if (payload.phase === "start" || !dragOrigin) {
+      if (payload.phase === "press" || !dragOrigin) {
         dragOrigin = { x: bounds.x, y: bounds.y };
       }
+      if (payload.phase === "press") return;
       const widgetDisplay = options.widgetDisplay?.();
       const area = widgetDisplay?.workArea ?? options.workArea();
       const clampedX = Math.max(
@@ -1495,16 +1499,19 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               const pointerId = e.pointerId;
               const captureTarget = targetElement ? (targetElement.closest?.('a,button') ?? card) : card;
               let dragging = false;
+              dragCleanup?.();
+              card.__meetingDragActive = true;
+              reportDrag({ phase: 'press', dx: 0, dy: 0 });
               didDrag = false;
               try { captureTarget.setPointerCapture?.(pointerId); } catch {}
               const onMove = (me) => {
+                if (me.pointerId !== undefined && me.pointerId !== pointerId) return;
                 if (!current()) return finishDrag(false);
                 const dx = Math.round(me.screenX - startX), dy = Math.round(me.screenY - startY);
                 if (!dragging) {
                   if (dx * dx + dy * dy <= 9) return;
                   dragging = true;
                   didDrag = true;
-                  card.__meetingDragActive = true;
                   reportDrag({ phase: 'start', dx, dy });
                 } else {
                   reportDrag({ phase: 'move', dx, dy });
@@ -1514,35 +1521,30 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 window.removeEventListener('pointermove', onMove, true);
                 window.removeEventListener('pointerup', onUp, true);
                 window.removeEventListener('pointercancel', onCancel, true);
+                window.removeEventListener('lostpointercapture', onCancel, true);
                 try {
                   if (captureTarget.hasPointerCapture?.(pointerId))
                     captureTarget.releasePointerCapture?.(pointerId);
                 } catch {}
                 card.__meetingDragActive = false;
                 dragCleanup = null;
-                if (end && dragging) {
-                  suppressClickUntil = Date.now() + 250;
-                  reportDrag({ phase: 'end', dx: 0, dy: 0 });
-                }
+                if (end && dragging) suppressClickUntil = Date.now() + 250;
+                reportDrag({ phase: 'end', dx: 0, dy: 0 });
+                if (current()) report(card.matches(':hover'));
               };
               const onUp = (ue) => {
-                if (!dragging && ue && typeof ue.screenX === 'number' && typeof ue.screenY === 'number') {
-                  const dx = Math.round(ue.screenX - startX), dy = Math.round(ue.screenY - startY);
-                  if (dx * dx + dy * dy > 9) {
-                    dragging = true;
-                    didDrag = true;
-                    card.__meetingDragActive = true;
-                    reportDrag({ phase: 'start', dx, dy });
-                  }
-                }
-                finishDrag(true);
+                if (ue.pointerId !== undefined && ue.pointerId !== pointerId) return;
+                onMove(ue);
+                if (dragCleanup) finishDrag(true);
               };
-              const onCancel = () => finishDrag(true);
-              dragCleanup?.();
+              const onCancel = (event) => {
+                if (event.pointerId === pointerId) finishDrag(true);
+              };
               dragCleanup = () => finishDrag(false);
               window.addEventListener('pointermove', onMove, true);
               window.addEventListener('pointerup', onUp, true);
               window.addEventListener('pointercancel', onCancel, true);
+              window.addEventListener('lostpointercapture', onCancel, true);
             };
             const onClickCapture = (e) => {
               if (didDrag || Date.now() < suppressClickUntil) {
@@ -1674,7 +1676,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
           if (shape && typeof shape === "object") {
             const rect = shape as { x: number; y: number; width: number; height: number };
-            let ignored = true;
+            let ignored: boolean | undefined = true;
             const sample = () => {
               if (!current()) {
                 revoke();
@@ -1684,7 +1686,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 stopPointerWatch("dock");
                 return;
               }
-              if (dragOrigin) return;
+              if (dragOrigin) {
+                ignored = undefined;
+                return;
+              }
               const point = options.cursorPoint!();
               const x = point.x - bounds.x,
                 y = point.y - bounds.y;

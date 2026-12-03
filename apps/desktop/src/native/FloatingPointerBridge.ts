@@ -8,7 +8,7 @@ export const FLOATING_POINTER_HOVER_CHANNEL = "desktop:floating-pointer-hover";
 export const FLOATING_SURFACE_DRAG_CHANNEL = "desktop:floating-surface-drag";
 
 export interface FloatingSurfaceDragPayload {
-  readonly phase: "start" | "move" | "end";
+  readonly phase: "press" | "start" | "move" | "end";
   readonly dx: number;
   readonly dy: number;
 }
@@ -55,8 +55,8 @@ export function createFloatingPointerBridge(options: {
     reportDrag: (webContentsId, payload) => {
       const window = options.windowForWebContents(webContentsId);
       if (window === null || window.isDestroyed() || !overlays.has(window.id)) return false;
-      if (payload.phase === "start" || payload.phase === "move") dragging.add(window.id);
-      else dragging.delete(window.id);
+      if (payload.phase === "end") dragging.delete(window.id);
+      else dragging.add(window.id);
       window.emit?.("floating-drag", payload);
       return true;
     },
@@ -67,7 +67,8 @@ function isDragPayload(value: unknown): value is FloatingSurfaceDragPayload {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
   return (
-    (candidate["phase"] === "start" ||
+    (candidate["phase"] === "press" ||
+      candidate["phase"] === "start" ||
       candidate["phase"] === "move" ||
       candidate["phase"] === "end") &&
     typeof candidate["dx"] === "number" &&

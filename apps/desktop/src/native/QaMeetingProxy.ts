@@ -120,6 +120,10 @@ export function createQaMeetingProxy(
     ) {
       return new Response("Outside the QA Meeting Notes app", { status: 403 });
     }
+    if (prefix && source.pathname === prefix && ["GET", "HEAD"].includes(request.method)) {
+      source.pathname = `${prefix}/`;
+      return Response.redirect(source, 308);
+    }
     const destination = new URL(loopback);
     destination.pathname = source.pathname;
     destination.search = source.search;

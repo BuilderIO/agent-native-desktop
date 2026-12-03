@@ -3814,7 +3814,10 @@ NodeTest.test(
     cardListeners.get("pointerdown")!({ button: 0, screenX: 970, screenY: 620, pointerId: 1 });
     windowListeners.get("pointermove")!({ screenX: 973, screenY: 620 });
     windowListeners.get("pointerup")!({ screenX: 973, screenY: 620 });
-    NodeAssert.deepEqual(drags, []);
+    NodeAssert.deepEqual(drags.splice(0), [
+      { phase: "press", dx: 0, dy: 0 },
+      { phase: "end", dx: 0, dy: 0 },
+    ]);
     let smallClickPrevented = false;
     cardListeners.get("click")!({
       preventDefault() {
@@ -3828,8 +3831,17 @@ NodeTest.test(
     // survives a live morph version bump, moves bounds, and suppresses the trailing click.
     const hoverCountBeforeDrag = hovers.length;
     cardListeners.get("pointerdown")!({ button: 0, screenX: 970, screenY: 620, pointerId: 2 });
+    const ignoredAfterPress = pill.mouseIgnored.length;
+    cursor = { x: 10, y: 10 };
+    cardListeners.get("pointerleave")!();
+    t.mock.timers.tick(50);
+    NodeAssert.equal(pill.mouseIgnored.length, ignoredAfterPress);
+    NodeAssert.equal(hovers.length, hoverCountBeforeDrag);
     windowListeners.get("pointermove")!({ screenX: 973, screenY: 621 });
-    NodeAssert.deepEqual(drags, [{ phase: "start", dx: 3, dy: 1 }]);
+    NodeAssert.deepEqual(drags, [
+      { phase: "press", dx: 0, dy: 0 },
+      { phase: "start", dx: 3, dy: 1 },
+    ]);
 
     // Even if cursor jumps far away during drag, the 50ms poll must not flip click-through.
     const ignoredBeforePoll = pill.mouseIgnored.length;
@@ -3849,7 +3861,8 @@ NodeTest.test(
     NodeAssert.deepEqual(drags.at(-1), { phase: "move", dx: -100, dy: -100 });
     NodeAssert.deepEqual(pill.bounds, { x: 858, y: 504, width: 42, height: 70 });
 
-    windowListeners.get("pointerup")!({ screenX: 870, screenY: 520 });
+    windowListeners.get("pointerup")!({ screenX: 860, screenY: 510 });
+    NodeAssert.deepEqual(pill.bounds, { x: 848, y: 494, width: 42, height: 70 });
     NodeAssert.deepEqual(drags.at(-1), { phase: "end", dx: 0, dy: 0 });
     let dragClickPrevented = false;
     let dragClickStopped = false;
