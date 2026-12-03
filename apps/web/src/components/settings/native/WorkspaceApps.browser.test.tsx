@@ -1085,6 +1085,48 @@ it("fences a late probe from a superseded aborted navigation", async () => {
   expect(status()).toBeNull();
 });
 
+it("clears a transient paint error when Meeting Notes navigates within its document", async () => {
+  installBridge();
+  const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={meetings}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  const guest = loadedGuest(screen.container, meetings);
+  let attempts = 0;
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: async (code: string) => {
+      if (code.includes("PerformanceObserver") && ++attempts === 1)
+        throw new Error("Guest execution context changed");
+      return true;
+    },
+  });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(screen.container.querySelector('[role="alert"]')?.textContent).toContain(
+    `Unable to load ${meetings.displayName}.`,
+  );
+
+  const event = new Event("did-navigate-in-page");
+  Object.assign(event, {
+    url: new URL("meeting/qa-note", meetings.url + "/").href,
+    isMainFrame: true,
+  });
+  await act(async () => {
+    guest.dispatchEvent(event);
+  });
+  await flushFirstPaint();
+  expect(attempts).toBe(2);
+  expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("reports a named main-frame load failure but ignores subframes and aborts", async () => {
   installBridge();
   const entry = entries[0]!;

@@ -2644,6 +2644,7 @@ export function WorkspaceAppSurface({
         if (status === "painted") {
           readyKeyRef.current = key;
           setReadyKey((ready) => (ready === key ? ready : key));
+          setViewError((error) => (error?.key === key ? null : error));
           paintedKeyRef.current = key;
           setPaintedKey((painted) => (painted === key ? painted : key));
           // The shell adopts the guest's own canvas colour so the frame equals the app beside it. A guest can still
@@ -2804,8 +2805,13 @@ export function WorkspaceAppSurface({
       if (details.isMainFrame === false || (details.httpResponseCode ?? 200) >= 400) return;
       rememberWorkspaceAppPage(entry, details.url ?? "");
     };
+    const navigatedInPage = (event: Event) => {
+      rememberPage(event);
+      if ((event as Event & { isMainFrame?: boolean }).isMainFrame !== false && documentLoaded)
+        startProbe();
+    };
     guest.addEventListener("did-navigate", rememberPage);
-    guest.addEventListener("did-navigate-in-page", rememberPage);
+    guest.addEventListener("did-navigate-in-page", navigatedInPage);
     guest.addEventListener("did-navigate", navigated);
     window.addEventListener("agent-native-app-navigation-error", blocked);
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
@@ -2848,7 +2854,7 @@ export function WorkspaceAppSurface({
       guest.removeEventListener("did-start-navigation", navigationStarted);
       guest.removeEventListener("did-stop-loading", stoppedLoading);
       guest.removeEventListener("did-navigate", rememberPage);
-      guest.removeEventListener("did-navigate-in-page", rememberPage);
+      guest.removeEventListener("did-navigate-in-page", navigatedInPage);
       guest.removeEventListener("did-navigate", navigated);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
