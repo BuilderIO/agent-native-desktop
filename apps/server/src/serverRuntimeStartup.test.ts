@@ -51,6 +51,7 @@ it.effect.each([
   "disabled-codex",
   "disabled-default",
   "launch-failure",
+  "project-existing",
   "project-failure",
   "project-refused",
 ] as const)("keeps bootstrap launch failures separate from project failures: %s", (scenario) =>
@@ -161,7 +162,7 @@ it.effect.each([
                   new ProjectService.ProjectInvalidError({ projectId, detail: "refused folder" }),
                 )
               : Effect.succeed({
-                  created: true,
+                  created: scenario !== "project-existing",
                   project: {
                     id: projectId,
                     title: "Project",
@@ -234,7 +235,12 @@ it.effect.each([
             welcome.payload.bootstrapProjectId,
             scenario === "project-refused" ? undefined : projectId,
           );
+          assert.equal(
+            welcome.payload.bootstrapProjectCreated,
+            scenario === "project-refused" ? undefined : scenario !== "project-existing",
+          );
           assert.isUndefined(welcome.payload.bootstrapThreadId);
+          assert.isUndefined(welcome.payload.bootstrapThreadCreated);
         }
       }
     }).pipe(

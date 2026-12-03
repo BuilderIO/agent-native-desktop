@@ -3,6 +3,7 @@ import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   type ModelSelection,
+  type ProviderAuthState,
   type ProviderInstallState,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
@@ -88,6 +89,14 @@ export function deriveOnboardingPlanSummary(
     provider,
     email: provider?.auth.email?.trim() || null,
   };
+}
+
+export function currentOnboardingAuth(
+  started: ProviderAuthState | null,
+  streamed: ProviderAuthState | null,
+): ProviderAuthState | null {
+  if (started === null) return null;
+  return streamed?.flowId === started.flowId ? streamed : started;
 }
 
 export function formatInstallProgressPercent(state: ProviderInstallState | null): number | null {
