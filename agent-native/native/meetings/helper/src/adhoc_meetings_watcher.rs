@@ -106,7 +106,10 @@ const RECONCILE_MAX_PAGES: usize = 5;
 type BrowserProcessKey = (i32, &'static str);
 
 const NATIVE_CALL_APPS: &[(&str, &str, &[&str])] = &[
+    #[cfg(feature = "tauri-host")]
     ("zoom", "Zoom", &["us.zoom.xos", "us.zoom.ZoomClips"]),
+    #[cfg(not(feature = "tauri-host"))]
+    ("zoom", "Zoom", &["us.zoom.xos"]),
     (
         "teams",
         "Microsoft Teams",
@@ -765,6 +768,7 @@ impl BrowserEpisode {
                 event["speakerDocumentId"] = serde_json::json!(document.to_string());
             }
         }
+        event["browserPid"] = serde_json::json!(pid);
         set_episode(&mut event, kind, id);
         event
     }
@@ -787,6 +791,26 @@ fn set_episode(event: &mut serde_json::Value, kind: &str, id: u64) {
 pub(crate) struct DetectionEngine {
     native: HashMap<&'static str, DetectionEpisode>,
     browsers: HashMap<BrowserProcessKey, BrowserEpisode>,
+}
+
+#[cfg(all(not(feature = "tauri-host"), test))]
+#[test]
+fn zoom_entry_requires_call_evidence_when_the_window_is_readable() {
+    assert_eq!(native_entry_evidence(Some(true), true, Some(false)), (Some(false), false));
+    assert_eq!(native_entry_evidence(Some(true), true, Some(true)), (Some(true), true));
+    assert_eq!(native_entry_evidence(Some(true), false, None), (Some(true), false));
+}
+
+#[cfg(not(feature = "tauri-host"))]
+fn native_entry_evidence(
+    mic: Option<bool>,
+    frontmost: bool,
+    meeting_window: Option<bool>,
+) -> (Option<bool>, bool) {
+    match meeting_window {
+        Some(false) => (Some(false), false),
+        Some(true) | None => (mic, frontmost),
+    }
 }
 
 #[cfg(not(feature = "tauri-host"))]
@@ -845,7 +869,7 @@ impl DetectionEngine {
     pub(crate) fn sample(&mut self, now: Instant) -> Vec<serde_json::Value> {
         use crate::accessibility::macos::{
             active_window_context_with_pid_impl, bundle_id_for_pid, focused_document_for_pid,
-            focused_speaker_window,
+            focused_speaker_window, zoom_in_meeting,
         };
         use crate::call_activity::{is_meet_pwa, MicrophoneSnapshot};
 
@@ -858,8 +882,17 @@ impl DetectionEngine {
         let mut events = Vec::new();
         for &(platform, _, bundles) in NATIVE_CALL_APPS {
             let mic = snapshot.microphone_for(bundles);
-            if let Some(mut event) =
-                self.observe_native(now, platform, mic, front_platform == Some(platform))
+            let frontmost = front_platform == Some(platform);
+            let needs_entry_evidence = self.native.get(platform).is_none_or(|episode| {
+                episode.id.is_none() || episode.ended_at.is_some() || episode.abstained
+            });
+            let zoom_state = if platform == "zoom" && frontmost && needs_entry_evidence && mic != Some(false) {
+                pid.and_then(zoom_in_meeting)
+            } else {
+                None
+            };
+            let (mic, frontmost) = native_entry_evidence(mic, frontmost, zoom_state);
+            if let Some(mut event) = self.observe_native(now, platform, mic, frontmost)
             {
                 event["bundleId"] = serde_json::json!(bundles[0]);
                 if let Some((pid, window)) = pid

@@ -8,6 +8,7 @@ import {
 import {
   ProviderDriverKind,
   type EnvironmentId,
+  type ProviderAuthState,
   type ProviderInstanceConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -40,6 +41,7 @@ import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { ensureLocalApi } from "../../localApi";
 import {
+  currentOnboardingAuth,
   deriveOnboardingPlanSummary,
   formatInstallProgressPercent,
   type OnboardingPlanId,
@@ -80,7 +82,7 @@ import { Spinner } from "../ui/spinner";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
-const CONNECTED_ADVANCE_DELAY_MS = 900;
+const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
 
 const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
 
@@ -394,10 +396,10 @@ export function SimpleOnboardingPage({
               ) : activePlan === null ? (
                 <>
                   <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    <T>Connect your AI plan</T>
+                    <T>Connect your AI accounts</T>
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
-                    <T>Choose one to get started.</T>
+                    <T>Connect an account to start chatting. You can connect more than one.</T>
                   </p>
                 </>
               ) : null}
@@ -493,6 +495,7 @@ export function SimpleOnboardingPage({
                     instanceConfig={providerInstances[activeSummary.instanceId]}
                     onBack={() => setActivePlan(null)}
                     onConnected={() => advanceAfterPlan(activePlan)}
+                    onChooseAnother={() => setActivePlan(null)}
                   />
                 )}
               </div>
@@ -586,10 +589,12 @@ function ConnectedConfirmation({
   plan,
   email,
   onStart,
+  onChooseAnother,
 }: {
   readonly plan: OnboardingPlanId;
   readonly email: string | null;
   readonly onStart: () => void;
+  readonly onChooseAnother?: () => void;
 }) {
   const gt = useGT();
   const copy = usePlanCopy(plan);
@@ -597,9 +602,10 @@ function ConnectedConfirmation({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances smoothly into chat after briefly confirming connection
   useEffect(() => {
-    const timer = window.setTimeout(() => startNow(), CONNECTED_ADVANCE_DELAY_MS);
+    if (onChooseAnother) return;
+    const timer = window.setTimeout(() => startNow(), 900);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [onChooseAnother]);
 
   return (
     <>
@@ -613,10 +619,15 @@ function ConnectedConfirmation({
       <p className="mt-1 text-sm text-muted-foreground">
         {email ? gt("Signed in as {email}.", { email }) : copy.connectedText}
       </p>
-      <div className="mt-6 w-full">
+      <div className="mt-6 flex w-full flex-col gap-2">
         <Button size="lg" className="w-full" onClick={onStart}>
-          <T>Start chatting</T>
+          <T>Continue</T>
         </Button>
+        {onChooseAnother ? (
+          <Button size="sm" variant="ghost-muted" onClick={onChooseAnother}>
+            <T>Connect another account</T>
+          </Button>
+        ) : null}
       </div>
     </>
   );
@@ -747,7 +758,7 @@ function BuilderConnectStep({
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.signInHeading}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            <T>Finish signing in in your browser to connect your account.</T>
+            <T>Complete sign-in in your browser.</T>
           </p>
           <div className="mt-6 flex w-full flex-col gap-2">
             <Button
@@ -780,6 +791,7 @@ function CliPlanConnectStep({
   instanceConfig,
   onBack,
   onConnected,
+  onChooseAnother,
 }: {
   readonly environmentId: EnvironmentId;
   readonly plan: "chatgpt" | "claude";
@@ -787,6 +799,7 @@ function CliPlanConnectStep({
   readonly instanceConfig: ProviderInstanceConfig | undefined;
   readonly onBack: () => void;
   readonly onConnected: () => void;
+  readonly onChooseAnother: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -813,7 +826,7 @@ function CliPlanConnectStep({
     plan === "chatgpt" &&
     readCodexSetupMode(instanceConfig?.config) !== "managed" &&
     summary.status !== "connected";
-  const canQuerySetup = !codexNeedsManagedSwitch && provider?.setup !== undefined;
+  const canQuerySetup = !codexNeedsManagedSwitch && provider?.setup?.canAuthenticate === true;
 
   const installQuery = useEnvironmentQuery(
     canQuerySetup ? serverEnvironment.providerInstallState(target) : null,
@@ -825,9 +838,9 @@ function CliPlanConnectStep({
   );
 
   const installation = installQuery.data;
-  const auth = authQuery.data;
-  const authUrl =
-    auth?.interaction?.type === "browser" ? auth.interaction.url : auth?.authorizationUrl;
+  const [startedAuth, setStartedAuth] = useState<ProviderAuthState | null>(null);
+  const auth = currentOnboardingAuth(startedAuth, authQuery.data);
+  const authUrl = settleAuthorizationPage(auth, auth?.flowId ?? null);
 
   const [step, setStep] = useState<
     "preparing" | "installing" | "signing-in" | "finishing" | "error"
@@ -840,6 +853,7 @@ function CliPlanConnectStep({
 
   const operationRef = useRef<AbortController | null>(null);
   const startedRef = useRef(false);
+  const managedSwitchRequested = useRef(false);
   const receivingCallbackRef = useRef<string | null>(null);
 
   const beginOperation = () => {
@@ -851,26 +865,20 @@ function CliPlanConnectStep({
 
   const runCommand = async <A, E>(
     request: () => Promise<AtomCommandResult<A, E>>,
+    message: string,
   ): Promise<A | null> => {
+    const signal = operationRef.current?.signal;
     const result = await request();
+    if (signal?.aborted) return null;
     if (result._tag === "Success") return result.value;
-    if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(
-        failure instanceof Error
-          ? (thrownErrorMessage(failure, resolveMessage) ?? failure.message)
-          : gt("Something went wrong. Please try again."),
-      );
-      setStep("error");
-    }
+    setError(message);
+    setStep("error");
     return null;
   };
 
-  const openChatGptSignIn = async (
-    url: string,
-    flowId: string | null,
-    useClientCallback: boolean,
-  ) => {
+  const openSignIn = async (url: string, flowId: string | null, useClientCallback: boolean) => {
+    const signal = operationRef.current?.signal;
+    setError(null);
     try {
       const receive = window.desktopBridge?.receiveProviderAuthCallback;
       if (receive && useClientCallback && flowId) {
@@ -882,19 +890,18 @@ function CliPlanConnectStep({
         const callbackUrl = await receive(url);
         if (receivingCallbackRef.current !== url) return;
         receivingCallbackRef.current = null;
-        const completed = await runCommand(() =>
-          completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
+        const completed = await runCommand(
+          () => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
+          gt("Sign-in did not finish. Please try again."),
         );
-        if (completed) {
-          setStep("finishing");
-          void refreshProviders({ environmentId, input: { instanceId } });
-        }
+        if (completed) setStep("finishing");
       } else {
         await ensureLocalApi().shell.openExternal(url);
       }
     } catch {
-      setError(gt("Could not open the sign-in page. Try again."));
-      setStep("error");
+      if (signal?.aborted) return;
+      if (receivingCallbackRef.current === url) receivingCallbackRef.current = null;
+      setError(gt("Could not open the sign-in page. Please try opening it again."));
     }
   };
 
@@ -905,21 +912,24 @@ function CliPlanConnectStep({
     const isLocal = isLoopbackUrl(readPreparedConnection(environmentId)?.httpBaseUrl ?? null);
     const useClientCallback = plan === "chatgpt" && prefersClientCallback(isLocal);
 
-    const started = await runCommand(() =>
-      startAuth({
-        environmentId,
-        input:
-          plan === "chatgpt"
-            ? {
-                instanceId,
-                methodId: "chatgpt",
-                returnUrl: returnUrl.toString(),
-                callbackMode: useClientCallback ? "client" : "server",
-              }
-            : { instanceId },
-      }),
+    const started = await runCommand(
+      () =>
+        startAuth({
+          environmentId,
+          input:
+            plan === "chatgpt"
+              ? {
+                  instanceId,
+                  methodId: "chatgpt",
+                  returnUrl: returnUrl.toString(),
+                  callbackMode: useClientCallback ? "client" : "server",
+                }
+              : { instanceId },
+        }),
+      gt("Could not start sign-in. Please try again."),
     );
     if (!started || signal.aborted) return;
+    setStartedAuth(started);
 
     // For Claude, `claude auth login` opens the system browser directly with its localhost callback.
     // For ChatGPT, the client opens the browser URL returned by the auth flow.
@@ -939,56 +949,61 @@ function CliPlanConnectStep({
               signal,
             });
       if (page && !signal.aborted) {
-        void openChatGptSignIn(page, started.flowId, useClientCallback);
+        void openSignIn(page, started.flowId, useClientCallback);
       }
     }
   };
 
-  const startFlow = async (currentProvider: ServerProvider | undefined, resetState: boolean) => {
+  const startFlow = async (currentProvider: ServerProvider | undefined) => {
     const signal = beginOperation();
-    if (resetState) {
-      setError(null);
-    }
+    setError(null);
+    setStartedAuth(null);
+    setStep("preparing");
 
-    if (plan === "chatgpt" && readCodexSetupMode(instanceConfig?.config) !== "managed") {
-      if (resetState) setStep("preparing");
+    if (codexNeedsManagedSwitch) {
+      managedSwitchRequested.current = true;
       const existingConfig =
         instanceConfig?.config !== null && typeof instanceConfig?.config === "object"
           ? instanceConfig.config
           : {};
-      const switched = await runCommand(() =>
-        persistInstance({
-          operation: "upsert",
-          instanceId,
-          instance: {
-            driver: CODEX_DRIVER,
-            ...(instanceConfig?.displayName ? { displayName: instanceConfig.displayName } : {}),
-            ...(instanceConfig?.accentColor ? { accentColor: instanceConfig.accentColor } : {}),
-            ...(instanceConfig?.environment ? { environment: instanceConfig.environment } : {}),
-            enabled: true,
-            config: {
-              ...existingConfig,
+      await runCommand(
+        () =>
+          persistInstance({
+            operation: "upsert",
+            instanceId,
+            instance: {
+              driver: CODEX_DRIVER,
+              ...(instanceConfig?.displayName ? { displayName: instanceConfig.displayName } : {}),
+              ...(instanceConfig?.accentColor ? { accentColor: instanceConfig.accentColor } : {}),
+              ...(instanceConfig?.environment ? { environment: instanceConfig.environment } : {}),
               enabled: true,
-              setupMode: "managed",
+              config: {
+                ...existingConfig,
+                enabled: true,
+                setupMode: "managed",
+              },
             },
-          },
-        }),
+          }),
+        gt("Could not prepare ChatGPT. Please try again."),
       );
-      if (!switched || signal.aborted) return;
-      // Wait for the server to publish the managed Codex provider before calling install/auth.
-      startedRef.current = false;
       return;
     }
 
-    const alreadyInstalled =
-      currentProvider?.installed === true || installation?.installedVersion != null;
+    if (!currentProvider?.enabled || !currentProvider.setup?.canAuthenticate) {
+      setError(gt("This account cannot be connected here right now."));
+      setStep("error");
+      return;
+    }
+
+    const alreadyInstalled = currentProvider.installed || installation?.installedVersion != null;
 
     if (!alreadyInstalled) {
-      const startedInstall = await runCommand(() =>
-        startInstall({ environmentId, input: { instanceId } }),
+      setStep("installing");
+      const startedInstall = await runCommand(
+        () => startInstall({ environmentId, input: { instanceId } }),
+        gt("Could not start the download. Please try again."),
       );
       if (!startedInstall || signal.aborted) return;
-      setStep("installing");
       const ready = await waitForQuerySettled({
         registry: appAtomRegistry,
         atom: serverEnvironment.providerInstallState(target),
@@ -1001,34 +1016,42 @@ function CliPlanConnectStep({
         setStep("error");
         return;
       }
-      void refreshProviders({ environmentId, input: { instanceId } });
     }
 
     await launchSignIn(signal);
   };
 
   const triggerStart = useEffectEvent((currentProvider: ServerProvider | undefined) => {
-    void startFlow(currentProvider, false);
+    void startFlow(currentProvider);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- begins install/sign-in once the selected plan's provider setup is available
   useEffect(() => {
-    if (summary.status === "connected" || startedRef.current) return;
-    if (codexNeedsManagedSwitch) {
-      startedRef.current = true;
-      // oxlint-disable-next-line react/set-state-in-effect -- Dispatches an async server command and updates state only after it settles.
-      triggerStart(provider);
-      return;
+    if (summary.status === "connected" || step === "error" || startedRef.current) return;
+    const ready =
+      summary.status !== "checking" &&
+      (codexNeedsManagedSwitch ? !managedSwitchRequested.current : canQuerySetup);
+    let cancelled = false;
+    if (ready) {
+      void Promise.resolve().then(() => {
+        if (cancelled) return;
+        startedRef.current = !codexNeedsManagedSwitch;
+        triggerStart(provider);
+      });
     }
-    if (!provider?.setup) return;
-    startedRef.current = true;
-    triggerStart(provider);
-  }, [codexNeedsManagedSwitch, provider, summary.status]);
+    const timer = window.setTimeout(() => setStep("error"), PROVIDER_CHECK_TIMEOUT_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [canQuerySetup, codexNeedsManagedSwitch, provider, step, summary.status]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes provider status once the auth flow reports success
   useEffect(() => {
     if (auth?.phase === "succeeded" && summary.status !== "connected") {
       void refreshProviders({ environmentId, input: { instanceId } });
+      const timer = window.setTimeout(() => setStep("error"), PROVIDER_CHECK_TIMEOUT_MS);
+      return () => window.clearTimeout(timer);
     }
   }, [auth?.phase, environmentId, instanceId, refreshProviders, summary.status]);
 
@@ -1069,24 +1092,30 @@ function CliPlanConnectStep({
   const handleManualSubmit = async () => {
     if (!auth?.flowId || !manualInput.trim() || submittingManual) return;
     setSubmittingManual(true);
-    const completed = await runCommand(() =>
-      completeAuth({
-        environmentId,
-        input: { instanceId, flowId: auth.flowId!, callbackUrl: manualInput.trim() },
-      }),
+    const completed = await runCommand(
+      () =>
+        completeAuth({
+          environmentId,
+          input: { instanceId, flowId: auth.flowId!, callbackUrl: manualInput.trim() },
+        }),
+      gt("Sign-in did not finish. Please try again."),
     );
     setSubmittingManual(false);
     if (completed) {
       setManualInput("");
       setStep("finishing");
-      void refreshProviders({ environmentId, input: { instanceId } });
     }
   };
 
   if (summary.status === "connected") {
     return (
       <StepCardFrame plan={plan} onBack={handleBack} showBack={false}>
-        <ConnectedConfirmation plan={plan} email={summary.email} onStart={onConnected} />
+        <ConnectedConfirmation
+          plan={plan}
+          email={summary.email}
+          onStart={onConnected}
+          onChooseAnother={onChooseAnother}
+        />
       </StepCardFrame>
     );
   }
@@ -1096,18 +1125,16 @@ function CliPlanConnectStep({
     installation?.phase === "extracting" ||
     installation?.phase === "verifying";
   const effectiveStep =
-    auth?.phase === "succeeded"
-      ? "finishing"
-      : auth?.phase === "failed" && step === "signing-in"
-        ? "error"
+    step === "error" ||
+    auth?.phase === "failed" ||
+    auth?.phase === "cancelled" ||
+    (step !== "preparing" && (authQuery.error || installQuery.error))
+      ? "error"
+      : auth?.phase === "succeeded" || auth?.phase === "verifying"
+        ? "finishing"
         : installActive && step === "preparing"
           ? "installing"
           : step;
-  const effectiveError =
-    error ??
-    (auth?.phase === "failed"
-      ? (auth.message ?? gt("Sign-in did not finish. Please try again."))
-      : null);
   const installPercent = formatInstallProgressPercent(installation);
   const installLabel =
     installation?.phase === "verifying"
@@ -1148,15 +1175,29 @@ function CliPlanConnectStep({
             {gt("Could not connect {name}", { name: copy.shortName })}
           </h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            {effectiveError ?? gt("Please try again.")}
+            {error ?? gt("Setup did not finish. Please try again.")}
           </p>
           <div className="mt-6 flex w-full flex-col gap-2">
             <Button
               size="lg"
               className="w-full"
               onClick={() => {
-                startedRef.current = true;
-                void startFlow(provider, true);
+                if (receivingCallbackRef.current) {
+                  const pendingUrl = receivingCallbackRef.current;
+                  receivingCallbackRef.current = null;
+                  void window.desktopBridge
+                    ?.cancelProviderAuthCallback(pendingUrl)
+                    .catch(() => undefined);
+                }
+                authQuery.refresh();
+                installQuery.refresh();
+                if (codexNeedsManagedSwitch || canQuerySetup) {
+                  void startFlow(provider);
+                } else {
+                  setError(null);
+                  setStep("preparing");
+                  void refreshProviders(target);
+                }
               }}
             >
               <T>Try again</T>
@@ -1170,31 +1211,32 @@ function CliPlanConnectStep({
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.signInHeading}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            <T>Finish signing in in your browser to connect your account.</T>
+            <T>Complete sign-in in your browser.</T>
           </p>
+          {error ? (
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
           <div className="mt-6 flex w-full flex-col gap-2">
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={!authUrl}
-              onClick={() => {
-                if (!authUrl) return;
-                if (plan === "chatgpt") {
-                  void openChatGptSignIn(authUrl, auth?.flowId ?? null, clientCallback);
-                } else {
-                  void ensureLocalApi().shell.openExternal(authUrl);
-                }
-              }}
-            >
-              <ExternalLinkIcon className="size-4" />
-              <T>Open sign-in page</T>
-            </Button>
+            {authUrl ? (
+              <Button
+                size="lg"
+                className="w-full"
+                onClick={() => void openSignIn(authUrl, auth?.flowId ?? null, clientCallback)}
+              >
+                <ExternalLinkIcon className="size-4" />
+                <T>Open sign-in page</T>
+              </Button>
+            ) : null}
             <Button size="sm" variant="ghost-muted" onClick={handleBack}>
               <T>Cancel</T>
             </Button>
           </div>
 
-          {auth?.flowId && (authUrl || remoteWeb) ? (
+          {auth?.flowId &&
+          auth.phase === "waiting" &&
+          (plan === "claude" || authUrl || remoteWeb) ? (
             <div className="mt-4 w-full border-t border-border/50 pt-3 text-left">
               <button
                 type="button"
@@ -1233,7 +1275,9 @@ function CliPlanConnectStep({
                       value={manualInput}
                       disabled={submittingManual}
                       placeholder={
-                        plan === "claude" ? gt("Paste sign-in code") : gt("Paste redirect URL")
+                        plan === "claude"
+                          ? gt("Paste sign-in code")
+                          : gt("Paste the browser address")
                       }
                       onChange={(event) => setManualInput(event.target.value)}
                     />

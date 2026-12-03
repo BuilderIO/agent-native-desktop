@@ -64,6 +64,17 @@ pub(crate) fn bundle_id_matches(bundle_id: &str, candidate: &str) -> bool {
             .unwrap_or(false)
 }
 
+fn native_call_bundle_matches(bundle: &str, owner: &str) -> bool {
+    #[cfg(not(feature = "tauri-host"))]
+    if owner == "us.zoom.xos" {
+        return matches!(
+            bundle.to_ascii_lowercase().as_str(),
+            "us.zoom.xos" | "us.zoom.zoomhybridconf" | "us.zoom.zoomphone"
+        );
+    }
+    bundle_id_matches(bundle, owner)
+}
+
 fn browser_helper_matches(bundle_id: &str, browser: &str) -> bool {
     #[cfg(not(feature = "tauri-host"))]
     if is_meet_pwa(browser) {
@@ -110,6 +121,8 @@ fn parent_pid(pid: i32) -> Option<i32> {
 
 #[cfg(target_os = "macos")]
 struct AudioProcess {
+    #[cfg(not(feature = "tauri-host"))]
+    object: objc2_core_audio::AudioObjectID,
     pid: Option<i32>,
     parent: Option<i32>,
     bundle: Option<String>,
@@ -135,6 +148,8 @@ impl MicrophoneSnapshot {
                         .filter(|id| is_browser_helper(id))
                         .and_then(|_| pid.and_then(parent_pid));
                     AudioProcess {
+                        #[cfg(not(feature = "tauri-host"))]
+                        object: process,
                         pid,
                         parent,
                         bundle,
@@ -148,11 +163,11 @@ impl MicrophoneSnapshot {
     pub(crate) fn microphone_for(&self, bundle_ids: &[&str]) -> Option<bool> {
         let mut status = Some(false);
         for process in self.0.as_ref()? {
-            if process
-                .bundle
-                .as_deref()
-                .is_some_and(|bundle| bundle_ids.iter().any(|id| bundle_id_matches(bundle, id)))
-            {
+            if process.bundle.as_deref().is_some_and(|bundle| {
+                bundle_ids
+                    .iter()
+                    .any(|id| native_call_bundle_matches(bundle, id))
+            }) {
                 match process.input {
                     Some(true) => return Some(true),
                     Some(false) => {}
@@ -180,6 +195,34 @@ impl MicrophoneSnapshot {
             let browser = browser_call_owner(&bundle_for_pid(parent)?)?;
             browser_helper_matches(bundle, browser).then_some((parent, browser))
         })
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
+    pub(crate) fn active_input_devices(&self, bundle: &str, pid: Option<i32>) -> Vec<u32> {
+        use objc2_core_audio::{kAudioObjectPropertyScopeInput, kAudioProcessPropertyDevices};
+
+        self.0
+            .iter()
+            .flatten()
+            .filter(|process| {
+                process.input == Some(true)
+                    && process.bundle.as_deref().is_some_and(|id| match pid {
+                        Some(pid) if process.pid == Some(pid) => bundle_id_matches(id, bundle),
+                        Some(pid) => {
+                            process.parent == Some(pid) && browser_helper_matches(id, bundle)
+                        }
+                        None => native_call_bundle_matches(id, bundle),
+                    })
+            })
+            .filter_map(|process| {
+                property_ids(
+                    process.object,
+                    kAudioProcessPropertyDevices,
+                    kAudioObjectPropertyScopeInput,
+                )
+            })
+            .flatten()
+            .collect()
     }
 
     pub(crate) fn microphone_for_process(&self, pid: i32, bundle_id: &str) -> Option<bool> {
@@ -251,7 +294,7 @@ fn process_bundle_id(process: objc2_core_audio::AudioObjectID) -> Option<String>
         return None;
     }
     Some(
-        unsafe { CFString::wrap_under_get_rule(bundle) }
+        unsafe { CFString::wrap_under_create_rule(bundle) }
             .to_string()
             .to_ascii_lowercase(),
     )
@@ -266,7 +309,7 @@ fn process_input(process: objc2_core_audio::AudioObjectID) -> Option<bool> {
 }
 
 #[cfg(target_os = "macos")]
-fn process_property<T: Default>(
+pub(crate) fn process_property<T: Default>(
     process: objc2_core_audio::AudioObjectID,
     selector: objc2_core_audio::AudioObjectPropertySelector,
 ) -> Option<T> {
@@ -299,23 +342,37 @@ fn process_property<T: Default>(
 #[cfg(target_os = "macos")]
 fn audio_processes() -> Option<Vec<objc2_core_audio::AudioObjectID>> {
     use objc2_core_audio::{
-        kAudioHardwareNoError, kAudioHardwarePropertyProcessObjectList,
-        kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
-        AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
-        AudioObjectPropertyAddress,
+        kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal,
+        kAudioObjectSystemObject,
+    };
+    property_ids(
+        kAudioObjectSystemObject as u32,
+        kAudioHardwarePropertyProcessObjectList,
+        kAudioObjectPropertyScopeGlobal,
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn property_ids(
+    object: objc2_core_audio::AudioObjectID,
+    selector: objc2_core_audio::AudioObjectPropertySelector,
+    scope: objc2_core_audio::AudioObjectPropertyScope,
+) -> Option<Vec<objc2_core_audio::AudioObjectID>> {
+    use objc2_core_audio::{
+        kAudioHardwareNoError, kAudioObjectPropertyElementMain, AudioObjectGetPropertyData,
+        AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
     };
     use std::{mem::size_of, ptr::NonNull};
 
     let mut address = AudioObjectPropertyAddress {
-        mSelector: kAudioHardwarePropertyProcessObjectList,
-        mScope: kAudioObjectPropertyScopeGlobal,
+        mSelector: selector,
+        mScope: scope,
         mElement: kAudioObjectPropertyElementMain,
     };
     let mut size = 0;
-    let system = kAudioObjectSystemObject as AudioObjectID;
     let status = unsafe {
         AudioObjectGetPropertyDataSize(
-            system,
+            object,
             NonNull::from(&mut address),
             0,
             std::ptr::null(),
@@ -333,7 +390,7 @@ fn audio_processes() -> Option<Vec<objc2_core_audio::AudioObjectID>> {
     let mut processes = vec![0 as AudioObjectID; size as usize / id_size];
     let status = unsafe {
         AudioObjectGetPropertyData(
-            system,
+            object,
             NonNull::from(&mut address),
             0,
             std::ptr::null(),
@@ -354,6 +411,25 @@ mod tests {
         browser_helper_matches, bundle_id_matches, supported_browser_bundle_id,
         BROWSER_CALL_APP_BUNDLE_IDS,
     };
+
+    #[cfg(not(feature = "tauri-host"))]
+    #[test]
+    fn zoom_call_matching_excludes_other_audio_clients() {
+        use super::native_call_bundle_matches;
+        assert!(native_call_bundle_matches("us.zoom.xos", "us.zoom.xos"));
+        assert!(native_call_bundle_matches(
+            "us.zoom.ZoomHybridConf",
+            "us.zoom.xos"
+        ));
+        assert!(!native_call_bundle_matches(
+            "us.zoom.ZoomClips",
+            "us.zoom.xos"
+        ));
+        assert!(!native_call_bundle_matches(
+            "com.apple.CoreSpeech",
+            "us.zoom.xos"
+        ));
+    }
 
     #[test]
     fn matches_native_helpers_but_only_exact_browser_processes() {
@@ -417,6 +493,7 @@ mod tests {
         use super::{AudioProcess, MicrophoneSnapshot, MEET_PWA_BUNDLE_IDS};
 
         let process = |pid, parent, bundle: &str, input| AudioProcess {
+            object: 0,
             pid: Some(pid),
             parent,
             bundle: Some(bundle.to_owned()),
@@ -461,6 +538,7 @@ mod tests {
 
         let pwa = MEET_PWA_BUNDLE_IDS[0];
         let snapshot = MicrophoneSnapshot(Some(vec![AudioProcess {
+            object: 0,
             pid: Some(12),
             parent: Some(10),
             bundle: Some("com.google.chrome.helper".to_owned()),

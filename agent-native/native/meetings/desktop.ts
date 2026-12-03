@@ -1154,6 +1154,22 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (captureStarting) recordingSystemAudio = systemAudio;
       return { systemAudio };
     },
+    microphoneTarget: () => {
+      const event = recordingCall ? activeCalls.get(recordingCall)?.event : undefined;
+      if (event?.source === "native" && typeof event.bundleId === "string") {
+        return { bundleId: event.bundleId };
+      }
+      if (
+        event?.source === "browser" &&
+        joinLink(event.joinUrl) &&
+        typeof event.browserBundleId === "string" &&
+        typeof event.browserPid === "number" &&
+        Number.isSafeInteger(event.browserPid) &&
+        event.browserPid > 0
+      ) {
+        return { bundleId: event.browserBundleId, pid: event.browserPid };
+      }
+    },
     speakerTarget: () =>
       speakerTarget(
         recordingCall ? activeCalls.get(recordingCall)?.event : undefined,

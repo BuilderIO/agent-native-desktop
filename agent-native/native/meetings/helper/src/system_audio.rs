@@ -256,6 +256,8 @@ pub(crate) mod macos {
 
     pub(crate) struct RawSckAudioCapture {
         stream: SCStream,
+        #[cfg(not(feature = "tauri-host"))]
+        microphone_watcher: Option<std::thread::JoinHandle<()>>,
         stalls: CaptureStalls,
     }
 
@@ -302,11 +304,47 @@ pub(crate) mod macos {
             self.stalls.clone()
         }
 
+        #[cfg(not(feature = "tauri-host"))]
+        pub(crate) fn follow_meeting_microphone(
+            &mut self,
+            target: crate::meeting_microphone::Target,
+            mut current: String,
+            capture_system: bool,
+        ) {
+            let stream = self.stream.clone();
+            let stalls = self.stalls();
+            self.microphone_watcher = Some(std::thread::spawn(move || {
+                while !stalls.stopped() {
+                    std::thread::sleep(Duration::from_secs(1));
+                    if stalls.stopped() {
+                        break;
+                    }
+                    let Some(next) = crate::meeting_microphone::read(Some(&target), Some(&current)) else {
+                        continue;
+                    };
+                    if stalls.stopped() || next == current {
+                        continue;
+                    }
+                    let config = audio_configuration(capture_system, true, Some(&next));
+                    match stream.update_configuration(&config) {
+                        Ok(()) => current = next,
+                        Err(error) => eprintln!("[system-audio] microphone switch failed: {error}"),
+                    }
+                }
+            }));
+        }
+
         pub(crate) fn stop_checked(self) -> Result<(), String> {
             self.stalls.cancelled.store(true, Ordering::SeqCst);
             let stream = self.stream;
+            #[cfg(not(feature = "tauri-host"))]
+            let microphone_watcher = self.microphone_watcher;
             crate::capture_stop::run_bounded_capture_stop(
                 move || {
+                    #[cfg(not(feature = "tauri-host"))]
+                    if let Some(watcher) = microphone_watcher {
+                        let _ = watcher.join();
+                    }
                     stream
                         .stop_capture()
                         .map_err(|e| format!("system audio SCStream stop failed: {e:?}"))
@@ -380,6 +418,25 @@ pub(crate) mod macos {
         )
     }
 
+    fn audio_configuration(
+        capture_system: bool,
+        capture_microphone: bool,
+        mic_device_id: Option<&str>,
+    ) -> SCStreamConfiguration {
+        let mut config = SCStreamConfiguration::new()
+            .with_captures_audio(capture_system)
+            .with_captures_microphone(capture_microphone)
+            .with_excludes_current_process_audio(true)
+            .with_sample_rate(48000)
+            .with_channel_count(2)
+            .with_width(2)
+            .with_height(2);
+        if let Some(device_id) = mic_device_id {
+            config.set_microphone_capture_device_id(device_id);
+        }
+        config
+    }
+
     pub(crate) fn start_raw_sck_audio_capture(
         capture_system: bool,
         mic_device_id: Option<String>,
@@ -411,17 +468,7 @@ pub(crate) mod macos {
             .build();
 
         let capture_microphone = on_mic_samples.is_some();
-        let mut config = SCStreamConfiguration::new()
-            .with_captures_audio(capture_system)
-            .with_captures_microphone(capture_microphone)
-            .with_excludes_current_process_audio(true)
-            .with_sample_rate(48000)
-            .with_channel_count(2)
-            .with_width(2)
-            .with_height(2);
-        if let Some(device_id) = mic_device_id.as_ref() {
-            config.set_microphone_capture_device_id(device_id);
-        }
+        let config = audio_configuration(capture_system, capture_microphone, mic_device_id.as_deref());
 
         let cancelled = Arc::new(AtomicBool::new(false));
         let mut ticks = Vec::new();
@@ -460,6 +507,8 @@ pub(crate) mod macos {
 
         Ok(RawSckAudioCapture {
             stream,
+            #[cfg(not(feature = "tauri-host"))]
+            microphone_watcher: None,
             stalls: CaptureStalls::new(ticks, cancelled),
         })
     }

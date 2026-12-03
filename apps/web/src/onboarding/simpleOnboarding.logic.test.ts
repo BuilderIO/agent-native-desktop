@@ -3,12 +3,14 @@ import {
   BUILDER_PROVIDER_INSTANCE_ID,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ProviderAuthState,
   type ProviderInstallState,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  currentOnboardingAuth,
   deriveOnboardingPlanSummary,
   formatInstallProgressPercent,
   resolvePreferredModelSelectionForPlan,
@@ -93,6 +95,27 @@ describe("deriveOnboardingPlanSummary", () => {
     expect(deriveOnboardingPlanSummary("chatgpt", providers, {}).status).toBe("not-installed");
     expect(deriveOnboardingPlanSummary("claude", providers, {}).status).toBe("needs-sign-in");
     expect(deriveOnboardingPlanSummary("builder", providers, {}).status).toBe("not-installed");
+  });
+});
+
+describe("currentOnboardingAuth", () => {
+  const started: ProviderAuthState = {
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    phase: "starting",
+    flowId: "new-attempt",
+    authorizationUrl: null,
+    expiresAt: null,
+    message: null,
+    interaction: null,
+    credentialOwner: "provider",
+  };
+
+  it("ignores the last sign-in attempt while the current attempt starts", () => {
+    const stale = { ...started, phase: "failed", flowId: "last-attempt" } as const;
+    expect(currentOnboardingAuth(null, stale)).toBeNull();
+    expect(currentOnboardingAuth(started, stale)).toBe(started);
+    const current = { ...started, phase: "succeeded" } as const;
+    expect(currentOnboardingAuth(started, current)).toBe(current);
   });
 });
 
