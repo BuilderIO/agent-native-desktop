@@ -226,6 +226,10 @@ export function SimpleOnboardingPage({
     environmentId,
     (settings) => settings.enabledStarterMods,
   );
+  const pausedStarterMods = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.pausedStarterMods,
+  );
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
   const appsAndModsEnabled =
     forceAppsAndMods || enableAppsAndModsFlag || appsAndModsQueryRequested();
@@ -234,11 +238,17 @@ export function SimpleOnboardingPage({
   const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [savingMods, setSavingMods] = useState(false);
   const [selectedAppIds, setSelectedAppIds] = useState<ReadonlySet<string>>(
     () => new Set(DEFAULT_SELECTED_APP_IDS),
   );
   const [selectedModIds, setSelectedModIds] = useState<ReadonlySet<string>>(
-    () => new Set(existingStarterMods.length > 0 ? existingStarterMods : DEFAULT_SELECTED_MOD_IDS),
+    () =>
+      new Set(
+        existingStarterMods.length > 0 || pausedStarterMods.length > 0
+          ? existingStarterMods
+          : DEFAULT_SELECTED_MOD_IDS,
+      ),
   );
   const computerUseServed =
     useServerConfigs().get(environmentId)?.environment.capabilities.computerUse === true;
@@ -255,7 +265,7 @@ export function SimpleOnboardingPage({
   const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude, builder];
   const firstConnected = summaries.find((item) => item.status === "connected");
 
-  const persistAppsAndMods = (applyMods: boolean) => {
+  const pinSelectedApps = () => {
     const includeAlpha = hasSelectedAlphaApp(selectedAppIds);
     const allResolved = resolveWorkspaceApps(
       desktopWorkspaces(true),
@@ -267,10 +277,7 @@ export function SimpleOnboardingPage({
     if (pinnedEntries.length > 0) {
       setPinnedApps(pinnedEntries);
     }
-    updateEnvironmentSettings({
-      ...(includeAlpha ? { showLabsApps: true } : {}),
-      ...(applyMods ? { enabledStarterMods: [...selectedModIds] } : {}),
-    });
+    if (includeAlpha) updateEnvironmentSettings({ showLabsApps: true });
   };
 
   const completeAll = async (plan?: OnboardingPlanId, skipComputerUse = false) => {
@@ -282,6 +289,36 @@ export function SimpleOnboardingPage({
     }
     setFinishing(true);
     await onDone(plan);
+  };
+
+  const finishAppsAndMods = (applyMods: boolean) => {
+    if (savingMods || finishing) return;
+    if (!applyMods) {
+      pinSelectedApps();
+      void completeAll(connectedPlan);
+      return;
+    }
+    const visibleIds = new Set(filterStarterModsForApps(selectedAppIds).map((mod) => mod.id));
+    const enabled = [
+      ...existingStarterMods.filter((id) => !visibleIds.has(id)),
+      ...[...selectedModIds].filter((id) => visibleIds.has(id)),
+    ];
+    const enabledIds = new Set(enabled);
+    setSavingMods(true);
+    updateEnvironmentSettings(
+      {
+        enabledStarterMods: enabled,
+        pausedStarterMods: pausedStarterMods.filter((id) => !enabledIds.has(id)),
+      },
+      {
+        onFailed: () => setSavingMods(false),
+        onSaved: () => {
+          setSavingMods(false);
+          pinSelectedApps();
+          void completeAll(connectedPlan);
+        },
+      },
+    );
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
@@ -388,8 +425,8 @@ export function SimpleOnboardingPage({
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
                     <T>
-                      Turn on instant upgrades now, or prompt your agent to customize any app
-                      anytime.
+                      Save starter mods to your Mod Store. App behavior will be available when the
+                      mod runtime ships.
                     </T>
                   </p>
                 </>
@@ -418,26 +455,17 @@ export function SimpleOnboardingPage({
                 onToggleApp={toggleApp}
                 onBack={() => setStage("plan")}
                 onContinue={() => setStage("mods")}
-                onSkip={() => {
-                  persistAppsAndMods(false);
-                  void completeAll(connectedPlan);
-                }}
+                onSkip={() => finishAppsAndMods(false)}
               />
             ) : stage === "mods" ? (
               <OnboardingModsStep
                 selectedAppIds={selectedAppIds}
                 selectedModIds={selectedModIds}
-                busy={finishing}
+                busy={finishing || savingMods}
                 onToggleMod={toggleMod}
                 onBack={() => setStage("apps")}
-                onFinish={() => {
-                  persistAppsAndMods(true);
-                  void completeAll(connectedPlan);
-                }}
-                onSkip={() => {
-                  persistAppsAndMods(false);
-                  void completeAll(connectedPlan);
-                }}
+                onFinish={() => finishAppsAndMods(true)}
+                onSkip={() => finishAppsAndMods(false)}
               />
             ) : activePlan === null || activeSummary === null ? (
               <div className="mt-7 flex flex-col gap-3">

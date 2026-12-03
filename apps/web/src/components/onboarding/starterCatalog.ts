@@ -22,9 +22,20 @@ export type StarterModPreviewKind =
   | "calendar-meeting-briefs"
   | "meetings-to-tasks"
   | "mail-compose-dock"
-  | "slack-priority-feed";
+  | "slack-priority-feed"
+  | "brain-clips";
+
+export const MOD_PUBLISHER = "Agent-Native";
+export const MOD_COMPATIBILITY = msg("Agent-Native app generation 2");
 
 export interface StarterModOption {
+  readonly featured?: boolean;
+  readonly isNew?: boolean;
+  readonly permissions: {
+    readonly data: MsgText;
+    readonly actions: MsgText;
+    readonly triggers: MsgText;
+  };
   readonly id: string;
   readonly appCatalogId: string;
   readonly appName: MsgText;
@@ -142,6 +153,12 @@ export const DEFAULT_SELECTED_APP_IDS: ReadonlyArray<string> = ONBOARDING_APPS.f
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   {
     id: "mail-priority-inbox",
+    featured: true,
+    permissions: {
+      data: msg("Inbox messages and sender details"),
+      actions: msg("Rank threads and group newsletters"),
+      triggers: msg("When the inbox refreshes"),
+    },
     appCatalogId: "mail-2",
     appName: msg("Mail"),
     appIcon: "mail",
@@ -153,6 +170,11 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "mail-split-pane",
+    permissions: {
+      data: msg("The open message and inbox list"),
+      actions: msg("Change the inbox layout"),
+      triggers: msg("When you open a message"),
+    },
     appCatalogId: "mail-2",
     appName: msg("Mail"),
     appIcon: "mail",
@@ -163,6 +185,12 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "calendar-focus-blocks",
+    featured: true,
+    permissions: {
+      data: msg("Calendar availability and event times"),
+      actions: msg("Create and move focus blocks"),
+      triggers: msg("When meetings change"),
+    },
     appCatalogId: "calendar-2",
     appName: msg("Calendar"),
     appIcon: "calendar",
@@ -174,6 +202,11 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "calendar-meeting-briefs",
+    permissions: {
+      data: msg("Upcoming events, recent emails, notes, and tasks"),
+      actions: msg("Add a brief to an event"),
+      triggers: msg("Before an upcoming meeting"),
+    },
     appCatalogId: "calendar-2",
     appName: msg("Calendar"),
     appIcon: "calendar",
@@ -184,6 +217,12 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "meetings-to-tasks",
+    featured: true,
+    permissions: {
+      data: msg("Meeting notes and identified action items"),
+      actions: msg("Prepare task drafts for approval"),
+      triggers: msg("When you finish a meeting note"),
+    },
     appCatalogId: "meeting-notes-2",
     appName: msg("Meetings"),
     appIcon: "notes",
@@ -194,6 +233,11 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "mail-compose-dock",
+    permissions: {
+      data: msg("The draft currently being edited"),
+      actions: msg("Change the compose layout"),
+      triggers: msg("When you start a draft"),
+    },
     appCatalogId: "mail-2",
     appName: msg("Mail"),
     appIcon: "mail",
@@ -204,6 +248,11 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "slack-priority-feed",
+    permissions: {
+      data: msg("Recent messages and mentions"),
+      actions: msg("Rank messages in the feed"),
+      triggers: msg("When the feed refreshes"),
+    },
     appCatalogId: "slack-2",
     appName: msg("Team Chat"),
     appIcon: "hash",
@@ -212,6 +261,54 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     tagline: msg("Surface urgent mentions, blockers, and decisions first."),
     previewKind: "slack-priority-feed",
     defaultSelected: true,
+  },
+  {
+    id: "brain-clips",
+    appCatalogId: "brain-2",
+    appName: msg("Brain"),
+    appIcon: "brain",
+    kind: "ui",
+    title: msg("Clips in Brain"),
+    tagline: msg("Save selected text to Brain so you can find it again later."),
+    previewKind: "brain-clips",
+    isNew: true,
+    permissions: {
+      data: msg("Text and source links you choose to clip"),
+      actions: msg("Create a saved clip in Brain"),
+      triggers: msg("When you save a clip"),
+    },
+  },
+  {
+    id: "mail-vip-senders",
+    appCatalogId: "mail-2",
+    appName: msg("Mail"),
+    appIcon: "mail",
+    kind: "ai",
+    title: msg("VIP Senders First"),
+    tagline: msg("Bring messages from the people you choose to the top of your inbox."),
+    previewKind: "mail-priority-inbox",
+    isNew: true,
+    permissions: {
+      data: msg("Your VIP list and sender details"),
+      actions: msg("Rank inbox messages from VIPs first"),
+      triggers: msg("When the inbox refreshes"),
+    },
+  },
+  {
+    id: "calendar-focus-autopilot",
+    appCatalogId: "calendar-2",
+    appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ai",
+    title: msg("Focus-Time Autopilot"),
+    tagline: msg("Find longer stretches of free time and protect them with focus blocks."),
+    previewKind: "calendar-focus-blocks",
+    isNew: true,
+    permissions: {
+      data: msg("Calendar availability and focus preferences"),
+      actions: msg("Create focus blocks in open calendar slots"),
+      triggers: msg("When your availability changes"),
+    },
   },
 ];
 
