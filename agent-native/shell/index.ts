@@ -1,17 +1,43 @@
-export { AppCatalog, type AppCatalogProps } from "./AppCatalog";
-export { AppIcon, AppIconBadge, appIconTone } from "./AppIcon";
+export {
+  APP_MARK_SIZES,
+  AppIcon,
+  AppIconBadge,
+  AppMark,
+  appIconTone,
+  type AppMarkSize,
+} from "./AppIcon";
+export { ICON_STROKE, ShellIcon } from "./icons";
 export { AppsLauncher, type AppsLauncherProps } from "./AppsLauncher";
 export * from "./appProfile";
 export * from "./connectedWorkspaces";
 
 export * from "./WorkspaceApps";
+export { ChatAppReopenButton } from "./ChatAppReopen";
 
 export { BrandWordmark } from "./BrandWordmark";
 
 export * from "./useWorkspaceAppEntries";
 export * from "./workspaceAppSync.logic";
 
-export { WorkspaceAppRail } from "./AppRail";
+export {
+  RAIL_BUTTON_CLASS,
+  WorkspaceAppRail,
+  type RailChatsDot,
+  type WorkspaceAppRailLabels,
+} from "./AppRail";
+export {
+  MenuItemText,
+  SIDEBAR_APPS_ADD_TRIGGER_CLASS,
+  SidebarApps,
+  type SidebarAppsLabels,
+  type SidebarAppsProps,
+} from "./SidebarApps";
+export * from "./workspaceAppGroups";
+export {
+  WorkspacesSettingsCard,
+  workspaceSettingsRowId,
+  type WorkspacesSettingsLabels,
+} from "./settings/WorkspacesSettingsCard";
 
 export { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
 
@@ -29,3 +55,6 @@ export {
 } from "./appIntentRoute";
 
 export * from "./workspaceConnection";
+
+export * from "./appTags";
+export { AppTag, AppTagMenuHeader, AppTagMenuLabel, MessageAppChips } from "./AppTagChips";

@@ -1,0 +1,19 @@
+/*
+ * Builder-owned theme layer for the desktop shell (ENG-14724). apps/web/src/index.css imports this
+ * once, right after Tailwind. It adds, without restyling any T3 component:
+ *
+ * 1. @agent-native/design-system tokens, Tailwind utilities (bg-surface-nav, text-fg-muted, ...) and
+ *    part CSS (.button, .menu-popup, ...). Its `data-app-theme` themes are not used here: they
+ *    redefine shadcn names such as --background as bare HSL channels, which breaks this app's
+ *    colors. designSystemBridge.css feeds the parts from the live desktop palette instead.
+ * 2. Dispatch MVP tokens (tokens.css): --field, --faint, --hover, --hairline, --edge, --working,
+ *    --side-icon, --icon, --brand, with Tailwind colors of the same names.
+ *
+ * Layers: tokens.css from the design system goes in `theme`, our bridge and tokens in `base`, so
+ * ours win over the package defaults and T3's unlayered palette still wins over both.
+ */
+@import "@agent-native/design-system/tokens.css" layer(theme);
+@import "@agent-native/design-system/main.css";
+@import "@agent-native/design-system/styles.css";
+@import "./designSystemBridge.css";
+@import "./tokens.css";

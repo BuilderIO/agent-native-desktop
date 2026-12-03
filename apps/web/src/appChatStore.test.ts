@@ -19,7 +19,10 @@ import {
   messageAppFromTurn,
   openAppWithChat,
   readThreadApp,
+  readThreadLastShownApp,
   rememberThreadApp,
+  readThreadIconApp,
+  rememberThreadIconApp,
 } from "./appChatStore";
 
 vi.mock("./state/entities", () => ({ readThreadShell: vi.fn() }));
@@ -103,4 +106,24 @@ it("uses the app opened or acted on by this message's turn, never an earlier tur
       "today-at-8pm",
     ),
   ).toBeNull();
+});
+
+it("keeps the last shown app after the pane closes so the chat can reopen it", () => {
+  const threadKey = "environment-test:thread-reopen-memory";
+  expect(readThreadLastShownApp(threadKey)).toBeUndefined();
+  rememberThreadApp(threadKey, "calendar");
+  rememberThreadApp(threadKey, null);
+  expect(readThreadApp(threadKey)).toBeNull();
+  expect(readThreadLastShownApp(threadKey)).toBe("calendar");
+  rememberThreadApp(threadKey, "mail");
+  rememberThreadApp(threadKey, null);
+  expect(readThreadLastShownApp(threadKey)).toBe("mail");
+});
+
+it("keeps the first tagged app as a thread's icon and leaves its shown app alone", () => {
+  rememberThreadIconApp("env:icon-thread", "calendar");
+  rememberThreadIconApp("env:icon-thread", "mail");
+  expect(readThreadIconApp("env:icon-thread")).toBe("calendar");
+  expect(readThreadApp("env:icon-thread")).toBeUndefined();
+  expect(readThreadLastShownApp("env:icon-thread")).toBeUndefined();
 });

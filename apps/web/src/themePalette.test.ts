@@ -812,5 +812,5 @@ describe("stored theme preferences", () => {
 // The framework palette is a web/desktop option; the mobile native palette registry stays unchanged.
 it("resolves the framework palette as a built-in web theme", () => {
   expect(getThemeDefinition("agent-native")?.label).toBe("Agent-Native");
-  expect(getThemeDefinition("agent-native")?.variants?.dark?.canvas).toBe("hsl(0 0% 13%)");
+  expect(getThemeDefinition("agent-native")?.variants?.dark?.canvas).toBe("#222222");
 });

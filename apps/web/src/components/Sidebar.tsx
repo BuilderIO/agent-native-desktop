@@ -16,7 +16,7 @@ import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { isBrowserOrigin } from "../browser/browserOrigin";
 import { ModsNavigation } from "./mods/ModsNavigation";
-import { WorkspaceAppsCatalog } from "./WorkspaceAppsCatalog";
+import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -3782,7 +3782,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
       {isElectron ? <ModsNavigation /> : null}
-      <WorkspaceAppsCatalog
+      <WorkspaceSidebarApps
         className="shrink-0"
         trailingRow={
           isElectron && isPreviewSupportedInRuntime() ? (

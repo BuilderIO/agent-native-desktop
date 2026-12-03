@@ -15,14 +15,7 @@ import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGr
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 // @effect-diagnostics globalDate:off - Intent dates follow the desktop browser local timezone.
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
-import {
-  IconArrowLeft,
-  IconLayoutSidebarLeftCollapse,
-  IconLoader2,
-  IconMessageCircle,
-  IconSettings,
-  IconX,
-} from "@tabler/icons-react";
+import { IconArrowLeft, IconLoader2, IconMessage, IconSettings, IconX } from "@tabler/icons-react";
 import {
   Children,
   createContext,
@@ -70,7 +63,8 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { shellAppKey, workspaceRpcAppId, type ShellAppEntry } from "./appProfile";
-import { AppIconBadge } from "./AppIcon";
+import { AppMark } from "./AppIcon";
+import { ShellIcon } from "./icons";
 import {
   classifyAppIntent,
   isAppsListRequest,
@@ -89,6 +83,7 @@ import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chat
 import "./workspaceLayout.css";
 
 import {
+  useWorkspaceAppEntries,
   workspaceAppEntries,
   workspaceAppEntryFor,
   subscribeWorkspaceApps,
@@ -107,12 +102,23 @@ import {
 const storageKey = "agent-native.workspace-app";
 const headerButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
+/** A 28px icon button in the app pane header (Dispatch `.ib`). */
+const paneButton =
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-icon transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand [-webkit-app-region:no-drag]";
+/** The pane header's Chat chip, shown while the chat column is closed. */
+const chatChip =
+  "-ml-1.5 flex h-[30px] shrink-0 cursor-pointer items-center gap-[7px] rounded-lg pr-2.5 pl-[7px] text-foreground transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand [-webkit-app-region:no-drag]";
 const retryButton =
   "inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const WorkspaceAppTooltipContext = createContext<
   (label: string, control: ReactElement) => ReactNode
 >((_label, control) => control);
+
+/** The host's tooltip, for shell controls rendered outside the app pane (the chat header's reopen button). */
+export function useWorkspaceAppTooltip() {
+  return useContext(WorkspaceAppTooltipContext);
+}
 
 export function WorkspaceAppTooltipProvider({
   render,
@@ -264,6 +270,12 @@ export function nextCacheEviction(
 }
 
 export type WorkspaceAppMode = "fullPage" | "panel";
+
+/** Draws the app pane header's More menu; `className` is the header's icon-button look for its trigger. */
+export type WorkspaceAppHeaderMenu = (
+  entry: ShellAppEntry,
+  pane: { readonly mode: WorkspaceAppMode; readonly className: string },
+) => ReactNode;
 
 interface DesktopNativeBridge {
   closeWorkspaceApps?: () => Promise<boolean>;
@@ -2377,6 +2389,7 @@ export function WorkspaceAppSurface({
   visible = true,
   appSettings,
   appHeaderAction,
+  appHeaderMenu,
   onLoadStateChange,
 }: {
   entry: ShellAppEntry;
@@ -2397,8 +2410,13 @@ export function WorkspaceAppSurface({
   appHeaderAction?:
     | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
     | undefined;
+  /** The header's More menu, which the host draws because its menu primitive lives there. */
+  appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
+  // The workspace name only tells apps apart once more than one workspace lists apps.
+  const multipleWorkspaces =
+    new Set(useWorkspaceAppEntries().map((candidate) => candidate.workspaceId)).size > 1;
   const appSettingsContent = appSettings?.(entry) ?? null;
   // A request-opened panel carries the selection generation it opened at, so a later open,
   // close or environment change expires it by derivation; a deliberate gear toggle survives.
@@ -2930,7 +2948,6 @@ export function WorkspaceAppSurface({
   useEffect(() => {
     onLoadStateChange?.(appKey, loadState);
   }, [onLoadStateChange, appKey, loadState]);
-  const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   const openThisAppChat = () => {
     if (mode === "fullPage") {
       openAppChatHandler?.(shellAppKey(entry));
@@ -2950,14 +2967,37 @@ export function WorkspaceAppSurface({
     >
       {active || staged ? (
         <header
-          className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center justify-between gap-3 border-b border-border px-4"
+          className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center gap-2.5 border-b border-hairline pr-2.5 pl-3.5 text-[13px] font-[550]"
           data-workspace-app-header
         >
-          <span className="flex min-w-0 items-center gap-2">
-            <AppIconBadge entry={entry} size="sm" />
-            <span className="min-w-0 truncate text-sm font-medium">{entry.displayName}</span>
+          {mode === "fullPage" ? (
+            <>
+              {tooltip(
+                "Open chat",
+                <button
+                  type="button"
+                  aria-label="Open chat"
+                  data-opens-chat=""
+                  onClick={openThisAppChat}
+                  className={chatChip}
+                >
+                  <ShellIcon icon={IconMessage} className="text-icon" />
+                  Chat
+                </button>,
+              )}
+              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" />
+            </>
+          ) : null}
+          <span className="flex min-w-0 items-center gap-2.5">
+            <AppMark entry={entry} size={22} />
+            <span className="min-w-0 truncate">
+              {entry.displayName}
+              {multipleWorkspaces ? (
+                <span className="font-[450] text-faint"> · {entry.workspaceName}</span>
+              ) : null}
+            </span>
           </span>
-          <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+          <div className="ml-auto flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
             {appHeaderAction?.(entry, environmentId)}
             {foreignSignInKey === key
               ? tooltip(
@@ -2966,9 +3006,9 @@ export function WorkspaceAppSurface({
                     type="button"
                     aria-label={`Back to ${entry.displayName}`}
                     onClick={backToApp}
-                    className={headerButton}
+                    className={paneButton}
                   >
-                    <IconArrowLeft size={16} aria-hidden="true" />
+                    <ShellIcon icon={IconArrowLeft} />
                   </button>,
                 )
               : null}
@@ -2991,37 +3031,22 @@ export function WorkspaceAppSurface({
                       }
                       setSettingsState({ open: !settingsOpen, generation: null });
                     }}
-                    className={`${headerButton}${settingsOpen ? " bg-accent text-foreground" : ""}`}
+                    className={`${paneButton}${settingsOpen ? " bg-hover text-foreground" : ""}`}
                   >
-                    <IconSettings size={16} aria-hidden="true" />
+                    <ShellIcon icon={IconSettings} />
                   </button>,
                 )
               : null}
+            {appHeaderMenu?.(entry, { mode, className: paneButton })}
             {tooltip(
-              modeLabel,
+              `Close ${entry.displayName}`,
               <button
                 type="button"
-                aria-label={modeLabel}
-                data-opens-chat={mode === "fullPage" ? "" : undefined}
-                onClick={openThisAppChat}
-                className={headerButton}
-              >
-                {mode === "fullPage" ? (
-                  <IconMessageCircle size={16} aria-hidden="true" />
-                ) : (
-                  <IconLayoutSidebarLeftCollapse size={16} aria-hidden="true" />
-                )}
-              </button>,
-            )}
-            {tooltip(
-              "Close app",
-              <button
-                type="button"
-                aria-label="Close app"
+                aria-label={`Close ${entry.displayName}`}
                 onClick={closeWorkspaceApp}
-                className={headerButton}
+                className={paneButton}
               >
-                <IconX size={16} aria-hidden="true" />
+                <ShellIcon icon={IconX} />
               </button>,
             )}
           </div>
@@ -3114,6 +3139,7 @@ export function WorkspaceAppHost({
   visible = true,
   appSettings,
   appHeaderAction,
+  appHeaderMenu,
 }: {
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
@@ -3123,6 +3149,7 @@ export function WorkspaceAppHost({
   appHeaderAction?:
     | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
     | undefined;
+  appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
 }) {
   const apps = useWorkspaceAppCache();
   const activeEntry = useWorkspaceApp();
@@ -3185,6 +3212,7 @@ export function WorkspaceAppHost({
         visible={visible}
         appSettings={appSettings}
         appHeaderAction={appHeaderAction}
+        appHeaderMenu={appHeaderMenu}
       />
     ) : null;
   if (!apps.length) return null;
@@ -3260,6 +3288,7 @@ export function WorkspaceAppHost({
               visible={visible}
               appSettings={appSettings}
               appHeaderAction={appHeaderAction}
+              appHeaderMenu={appHeaderMenu}
               onLoadStateChange={reportLoadState}
             />
           </div>

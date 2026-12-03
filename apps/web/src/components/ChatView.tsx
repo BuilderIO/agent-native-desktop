@@ -1,9 +1,11 @@
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
 import {
+  ChatAppReopenButton,
   useWorkspaceApp,
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
+import { useThreadReopenApp } from "../appChatStore";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { m } from "../i18n/messages";
@@ -292,7 +294,7 @@ import {
   toggleWorkspaceAppChat,
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
-import { WorkspaceAppsLauncher } from "./WorkspaceAppsCatalog";
+import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQueryRefresh } from "../state/query";
@@ -2351,6 +2353,7 @@ export default function ChatView(props: ChatViewProps) {
 
   const workspaceApp = useWorkspaceApp();
   const workspaceAppMode = useWorkspaceAppMode();
+  const reopenAppKey = useThreadReopenApp(activeThreadKey, activeThread?.originApp);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
@@ -3667,6 +3670,9 @@ export default function ChatView(props: ChatViewProps) {
       onCloseChatBesideApp={toggleRightPanelMaximizedStable}
     />
   );
+  // Agent-Native: once the chat's app pane is closed, the header offers that app back (ENG-14731).
+  const chatAppReopenControl =
+    embedded || shellAppEntries.length === 0 ? null : <ChatAppReopenButton appKey={reopenAppKey} />;
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
       showMaximizeControl={!shouldUsePlanSidebarSheet}
@@ -3677,6 +3683,7 @@ export default function ChatView(props: ChatViewProps) {
       chatToggle={browserApp}
     >
       {panelToggleControls}
+      {chatAppReopenControl}
     </WorkspaceTitlebarControls>
   );
   const workspaceFileDropHandlers = makeWorkspaceFileDropHandlers({
@@ -4263,11 +4270,7 @@ export default function ChatView(props: ChatViewProps) {
                       ) : null}
                     </div>
                     {isDraftHeroState && shellAppEntries.length > 0 ? (
-                      <WorkspaceAppsLauncher
-                        className="mt-3"
-                        entries={shellAppEntries}
-                        onOpen={openWorkspaceApp}
-                      />
+                      <WorkspaceAppsLauncher entries={shellAppEntries} onOpen={openWorkspaceApp} />
                     ) : null}
                     <div
                       aria-hidden

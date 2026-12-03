@@ -1,0 +1,238 @@
+import {
+  appPinKey,
+  connectWorkspace,
+  connectedWorkspaceId,
+  getConnectedWorkspaces,
+  getPinnedAppKeys,
+  removeConnectedWorkspace,
+  setPinnedApps,
+  setWorkspaceSettingsHandler,
+  useWorkspaceAppEntries,
+  useWorkspaceSettingsTarget,
+  workspaceAppEntries,
+  type ConnectedWorkspace,
+} from "@agent-native/shell";
+import { GTProvider } from "gt-react";
+import { useState, type ReactNode } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { render, stubGlobal } from "../../test/render";
+import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
+import { WorkspacesSettings } from "./settings/WorkspacesSettings";
+import { ToastProvider, toastManager } from "./ui/toast";
+import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
+
+import "~/index.css";
+
+const recipesWorkspace = (origin: string): ConnectedWorkspace => ({
+  origin,
+  workspaceId: connectedWorkspaceId(origin),
+  displayName: "Recipes Co",
+  apps: ["recipes-2", "pantry-2"].map((appId) => ({
+    appId,
+    displayName: appId === "recipes-2" ? "Recipes" : "Pantry",
+    catalogId: appId,
+    origin,
+    startPath: `/${appId}`,
+    capabilities: ["preview"],
+    source: "workspace-app",
+  })),
+});
+
+function SidebarFixture() {
+  const entries = useWorkspaceAppEntries();
+  return <WorkspaceSidebarApps entries={entries} onOpen={() => undefined} />;
+}
+
+const withCopy = (node: ReactNode) => (
+  <GTProvider locale="en" translations={{ en: {} }}>
+    <ToastProvider>{node}</ToastProvider>
+  </GTProvider>
+);
+
+it("moves a pinned app out of its workspace into Pinned and back when unpinned", async () => {
+  const origin = "https://sidebar-pins.example";
+  const workspace = recipesWorkspace(origin);
+  using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
+  connectWorkspace(workspace);
+  setPinnedApps([]);
+  try {
+    await using screen = await render(withCopy(<SidebarFixture />));
+    const group = () =>
+      screen.container.querySelector(`[data-workspace-group="${workspace.workspaceId}"]`)!;
+    const pinned = () => screen.container.querySelector('[data-workspace-group="pinned"]');
+    expect(pinned()).toBeNull();
+    expect(group().querySelectorAll('[data-slot="app-row"]')).toHaveLength(2);
+
+    await page.getByRole("button", { name: "Pin Recipes", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(pinned()?.querySelector('[data-app-id="recipes-2"]')).not.toBeNull(),
+    );
+    expect(group().querySelector('[data-app-id="recipes-2"]')).toBeNull();
+    expect(group().querySelector('[data-app-id="pantry-2"]')).not.toBeNull();
+    const recipes = workspaceAppEntries().find((entry) => entry.appId === "recipes-2")!;
+    expect(getPinnedAppKeys()).toEqual([appPinKey(recipes)]);
+
+    // Pinning the last app leaves the workspace with the "every app is pinned" note.
+    await page.getByRole("button", { name: "Pin Pantry", exact: true }).click();
+    await expect.element(page.getByText("Every app here is pinned")).toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Unpin Recipes", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(
+        [...group().querySelectorAll("[data-app-id]")].map((row) =>
+          row.getAttribute("data-app-id"),
+        ),
+      ).toEqual(["recipes-2"]),
+    );
+  } finally {
+    removeConnectedWorkspace(origin);
+    setPinnedApps([]);
+  }
+});
+
+it("opens Settings › Connections at the workspace from its gear", async () => {
+  const origin = "https://sidebar-gear.example";
+  const workspace = recipesWorkspace(origin);
+  using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
+  connectWorkspace(workspace);
+  const opened = vi.fn();
+  setWorkspaceSettingsHandler(opened);
+  const seen = vi.fn();
+  function Target() {
+    seen(useWorkspaceSettingsTarget());
+    return null;
+  }
+  try {
+    await using _screen = await render(
+      withCopy(
+        <>
+          <SidebarFixture />
+          <Target />
+        </>,
+      ),
+    );
+    await page.getByRole("button", { name: "Manage Recipes Co", exact: true }).click();
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveBeenLastCalledWith(workspace.workspaceId);
+  } finally {
+    setWorkspaceSettingsHandler(null);
+    removeConnectedWorkspace(origin);
+  }
+});
+
+it("keeps the workspace URL and lets a failed host connection retry", async () => {
+  const origin = "https://catalog-dialog.example";
+  let hostAvailable = false;
+  using _bridge = stubGlobal("desktopBridge", {
+    hostedWorkspaces: {
+      probe: async () => ({
+        name: "Example workspace",
+        url: `${origin}/dispatch/_agent-native/a2a`,
+        capabilities: { connect: {} },
+      }),
+      sync: async () => {
+        if (!hostAvailable) throw new Error("host unavailable");
+      },
+    },
+  });
+  const addToast = vi.spyOn(toastManager, "add");
+  function Harness() {
+    const [open, setOpen] = useState(true);
+    return <ConnectWorkspaceDialog open={open} onOpenChange={setOpen} />;
+  }
+  try {
+    await using _screen = await render(withCopy(<Harness />));
+    const input = page.getByRole("textbox", { name: "Workspace URL" });
+    await expect.element(input).toHaveFocus();
+    await input.fill("catalog-dialog.example/some/path");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Could not connect this workspace. Try again.");
+    expect(getConnectedWorkspaces().some((workspace) => workspace.origin === origin)).toBe(false);
+    await expect.element(input).toHaveValue("catalog-dialog.example/some/path");
+    hostAvailable = true;
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      getConnectedWorkspaces().find((workspace) => workspace.origin === origin)?.displayName,
+    ).toBe("Example workspace");
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Connected Example workspace" }),
+    );
+  } finally {
+    addToast.mockRestore();
+    removeConnectedWorkspace(origin);
+  }
+});
+
+it("shows an unreachable address in the prototype's words", async () => {
+  using _bridge = stubGlobal("desktopBridge", {
+    hostedWorkspaces: {
+      probe: async () => {
+        throw new Error("offline");
+      },
+      sync: async () => {},
+    },
+  });
+  await using _screen = await render(
+    withCopy(<ConnectWorkspaceDialog open onOpenChange={() => undefined} />),
+  );
+  await page.getByRole("textbox", { name: "Workspace URL" }).fill("nowhere.example");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Could not reach this workspace. Check the URL and try again.");
+});
+
+it("disconnects a workspace from Settings and Undo restores it with its pins", async () => {
+  const first = recipesWorkspace("https://settings-first.example");
+  const second = { ...recipesWorkspace("https://settings-second.example"), displayName: "Second" };
+  const sync = vi.fn(async (_workspaces: readonly ConnectedWorkspace[]) => {});
+  using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync } });
+  connectWorkspace(first);
+  connectWorkspace(second);
+  const recipes = workspaceAppEntries().find(
+    (entry) => entry.workspaceId === first.workspaceId && entry.appId === "recipes-2",
+  )!;
+  setPinnedApps([recipes]);
+  const addToast = vi.spyOn(toastManager, "add");
+  try {
+    await using screen = await render(withCopy(<WorkspacesSettings />));
+    const row = screen.container.querySelector(`[data-workspace-id="${first.workspaceId}"]`)!;
+    expect(row.textContent).toContain("settings-first.example");
+    expect(row.textContent).toContain("2 apps");
+    await page.elementLocator(row).getByRole("button", { name: "Disconnect" }).click();
+    await vi.waitFor(() =>
+      expect(getConnectedWorkspaces().some((workspace) => workspace.origin === first.origin)).toBe(
+        false,
+      ),
+    );
+    expect(getPinnedAppKeys()).toEqual([]);
+    const undo = addToast.mock.calls
+      .map(([toast]) => toast)
+      .find((toast) => toast.title === "Disconnected Recipes Co");
+    expect(undo?.timeout).toBe(4000);
+    (undo!.actionProps as { onClick: () => void }).onClick();
+    await vi.waitFor(() =>
+      expect(getConnectedWorkspaces().map((workspace) => workspace.origin)).toEqual([
+        first.origin,
+        second.origin,
+      ]),
+    );
+    expect(getPinnedAppKeys()).toEqual([appPinKey(recipes)]);
+    // The host is told about the restore, not left on the disconnected list.
+    await vi.waitFor(() =>
+      expect(sync).toHaveBeenLastCalledWith(
+        expect.arrayContaining([expect.objectContaining({ origin: first.origin })]),
+      ),
+    );
+  } finally {
+    addToast.mockRestore();
+    removeConnectedWorkspace(first.origin);
+    removeConnectedWorkspace(second.origin);
+    setPinnedApps([]);
+  }
+});
