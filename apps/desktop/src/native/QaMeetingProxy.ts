@@ -1,14 +1,54 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Read the macOS bundle identifier with plutil before enabling the QA proxy.
+
+import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import type { Session } from "electron";
 
-const originFlag = "--agent-native-qa-meeting-origin=";
+export const qaMeetingOriginFlag = "--agent-native-qa-meeting-origin=";
 
-export function qaMeetingOrigin(args: readonly string[], isPackaged: boolean): URL | undefined {
-  if (isPackaged) return;
+export async function isNativeProofBundle(platform: string, executable: string): Promise<boolean> {
+  if (platform !== "darwin") return false;
+  const macos = NodePath.dirname(executable);
+  const contents = NodePath.dirname(macos);
+  if (
+    NodePath.basename(macos) !== "MacOS" ||
+    NodePath.basename(contents) !== "Contents" ||
+    !NodePath.dirname(contents).endsWith(".app")
+  )
+    return false;
+  try {
+    const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(
+      "/usr/bin/plutil",
+      [
+        "-extract",
+        "CFBundleIdentifier",
+        "raw",
+        "-expect",
+        "string",
+        "-o",
+        "-",
+        NodePath.join(contents, "Info.plist"),
+      ],
+      { timeout: 2000 },
+    );
+    return stdout.trim() === "com.agentnative.nativeproof";
+  } catch {
+    return false;
+  }
+}
+
+export function qaMeetingOrigin(
+  args: readonly string[],
+  isPackaged: boolean,
+  nativeProofBundle = false,
+): URL | undefined {
+  if (isPackaged && !nativeProofBundle) return;
   if (!args.some((arg) => /^--agent-native-proof-profile=qa-[a-z0-9-]{1,45}$/.test(arg))) return;
-  const flags = args.filter((arg) => arg.startsWith(originFlag));
+  const flags = args.filter((arg) => arg.startsWith(qaMeetingOriginFlag));
   if (flags.length === 0) return;
   if (flags.length !== 1) throw new Error("Duplicate QA Meeting Notes origin");
-  const url = new URL(flags[0]!.slice(originFlag.length));
+  const url = new URL(flags[0]!.slice(qaMeetingOriginFlag.length));
   if (
     url.protocol !== "http:" ||
     !["127.0.0.1", "[::1]"].includes(url.hostname) ||

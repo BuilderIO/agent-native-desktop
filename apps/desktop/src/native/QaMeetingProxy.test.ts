@@ -1,15 +1,24 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Create temporary macOS bundle fixtures for the real plist reader.
+
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodePath from "node:path";
 import * as NodeAssert from "node:assert/strict";
 import { it } from "vite-plus/test";
 import type { Session } from "electron";
-import { createQaMeetingProxy, qaMeetingOrigin } from "./QaMeetingProxy.ts";
+import { createQaMeetingProxy, isNativeProofBundle, qaMeetingOrigin } from "./QaMeetingProxy.ts";
 
 const profile = "--agent-native-proof-profile=qa-local-meetings";
 const flag = "--agent-native-qa-meeting-origin=";
 const local = "http://127.0.0.1:18103";
 const hosted = "https://labs.agent-native.com/meeting-notes-2";
 
-it("only an unpackaged QA proof profile can select the loopback origin", () => {
-  NodeAssert.equal(qaMeetingOrigin([profile, flag + local], true), undefined);
+it("only an unpackaged app or native proof bundle with a QA profile can select loopback", () => {
+  NodeAssert.equal(qaMeetingOrigin([profile, flag + local], true, false), undefined);
+  NodeAssert.equal(qaMeetingOrigin([profile, flag + local], true, true)?.origin, local);
+  NodeAssert.equal(qaMeetingOrigin([flag + local], true, true), undefined);
+  NodeAssert.equal(qaMeetingOrigin([profile], true, true), undefined);
   NodeAssert.equal(qaMeetingOrigin([flag + local], false), undefined);
   NodeAssert.equal(qaMeetingOrigin([profile], false), undefined);
   NodeAssert.equal(qaMeetingOrigin([profile, flag + local], false)?.origin, local);
@@ -105,3 +114,32 @@ it("prefixed assets stay under the Meeting Notes base and external redirects fai
     502,
   );
 });
+
+it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
+  "recognizes only the native proof bundle identifier",
+  async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "qa-meeting-bundle-"));
+    const contents = NodePath.join(root, "Agent-Native.app", "Contents");
+    const executable = NodePath.join(contents, "MacOS", "Agent-Native");
+    const plist = NodePath.join(contents, "Info.plist");
+    try {
+      await NodeFSP.mkdir(NodePath.dirname(executable), { recursive: true });
+      NodeAssert.equal(await isNativeProofBundle("darwin", executable), false);
+      await NodeFSP.writeFile(plist, "invalid plist");
+      NodeAssert.equal(await isNativeProofBundle("darwin", executable), false);
+      for (const [id, expected] of [
+        ["com.agentnative.app", false],
+        ["com.agentnative.nativeproof", true],
+      ] as const) {
+        await NodeFSP.writeFile(
+          plist,
+          `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string></dict></plist>`,
+        );
+        NodeAssert.equal(await isNativeProofBundle("darwin", executable), expected);
+      }
+      NodeAssert.equal(await isNativeProofBundle("linux", executable), false);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true });
+    }
+  },
+);

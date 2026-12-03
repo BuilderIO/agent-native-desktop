@@ -36,7 +36,12 @@ import {
   resolveBackgroundAppScope,
 } from "./AppSessionBindings.ts";
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
-import { createQaMeetingProxy, qaMeetingOrigin } from "./QaMeetingProxy.ts";
+import {
+  createQaMeetingProxy,
+  isNativeProofBundle,
+  qaMeetingOrigin,
+  qaMeetingOriginFlag,
+} from "./QaMeetingProxy.ts";
 import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
 import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
 import { createBackgroundNotePages } from "./BackgroundNotePages.ts";
@@ -294,7 +299,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   );
   const voiceOrigin = routes.appUrl("voice");
   const meetingOrigin = routes.appUrl("meeting-notes");
-  const qaOrigin = qaMeetingOrigin(args, Electron.app.isPackaged);
+  const packaged = Electron.app.isPackaged;
+  const nativeProofBundle =
+    packaged && args.some((arg) => arg.startsWith(qaMeetingOriginFlag))
+      ? yield* Effect.promise(() =>
+          isNativeProofBundle(environment.platform, Electron.app.getPath("exe")),
+        )
+      : false;
+  const qaOrigin = qaMeetingOrigin(args, packaged, nativeProofBundle);
   if (qaOrigin && fixture) throw new Error("QA Meeting Notes cannot use the synthetic fixture");
   const qaMeetingProxy = qaOrigin
     ? createQaMeetingProxy(meetingOrigin, qaOrigin, (input, init) =>
