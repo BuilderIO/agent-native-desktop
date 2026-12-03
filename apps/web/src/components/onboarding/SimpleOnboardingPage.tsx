@@ -758,7 +758,7 @@ function BuilderConnectStep({
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.signInHeading}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            <T>Finish signing in in your browser to connect your account.</T>
+            <T>Complete sign-in in your browser.</T>
           </p>
           <div className="mt-6 flex w-full flex-col gap-2">
             <Button
@@ -1211,7 +1211,7 @@ function CliPlanConnectStep({
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.signInHeading}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            <T>Finish signing in in your browser to connect your account.</T>
+            <T>Complete sign-in in your browser.</T>
           </p>
           {error ? (
             <p role="alert" className="mt-2 text-sm text-destructive">
