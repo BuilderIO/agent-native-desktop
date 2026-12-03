@@ -883,6 +883,45 @@ pub(crate) mod macos {
     }
 
     #[cfg(not(feature = "tauri-host"))]
+    pub(crate) fn zoom_in_meeting(pid: i32) -> Option<bool> {
+        if !is_trusted(false) {
+            return None;
+        }
+        let deadline = Instant::now() + Duration::from_millis(120);
+        let ready = || Instant::now() < deadline;
+        let app = ax_application(pid)?;
+        unsafe {
+            let windows = ax_array(app.as_CFTypeRef(), "AXWindows")?;
+            let mut unknown = false;
+            for window in windows.iter().take(8) {
+                let window = *window as AXUIElementRef;
+                if speaker_text(window, "AXIdentifier", &ready).as_deref()
+                    != Some("zm.meeting.window.main")
+                {
+                    continue;
+                }
+                let children = ax_array(window, "AXChildren")?;
+                if children.iter().take(64).any(|element| {
+                    speaker_text(*element as AXUIElementRef, "AXIdentifier", &ready).as_deref()
+                        == Some("leave")
+                }) {
+                    return Some(true);
+                }
+                let is_preview = children.iter().take(16).any(|element| {
+                    ready() && ax_array(*element as AXUIElementRef, "AXChildren").is_some_and(|controls| {
+                        controls.iter().take(16).any(|control| {
+                            speaker_text(*control as AXUIElementRef, "AXIdentifier", &ready).as_deref()
+                                == Some("Video")
+                        })
+                    })
+                });
+                unknown |= !is_preview;
+            }
+            (!unknown && windows.len() <= 8 && ready()).then_some(false)
+        }
+    }
+
+    #[cfg(not(feature = "tauri-host"))]
     pub(crate) fn focused_speaker_window(pid: i32) -> Option<usize> {
         if !is_trusted(false) {
             return None;
