@@ -76,9 +76,10 @@ describe("OnboardingModsStep", () => {
     );
 
     expect(
-      screen.container.querySelector('[data-onboarding-mod="docs-editorial-seo"]'),
-    ).not.toBeNull();
-    expect(screen.container.querySelectorAll("[data-onboarding-mod]")).toHaveLength(1);
+      Array.from(screen.container.querySelectorAll("[data-onboarding-mod]"), (node) =>
+        node.getAttribute("data-onboarding-mod"),
+      ),
+    ).toEqual(["docs-editorial-seo", "content-undo-one-change"]);
 
     await screen.container
       .querySelector<HTMLButtonElement>('[data-onboarding-mod="docs-editorial-seo"]')
