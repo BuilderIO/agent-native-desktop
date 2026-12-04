@@ -13355,5 +13355,6 @@
   "8599ecc00db84e84": "{workspace} getrennt",
   "67fbb634757e6689": "Workspaces stellen die Apps in deiner Seitenleiste bereit.",
   "feb5e0986d70832c": "{address} · {count, plural, one {{count} App} other {{count} Apps}}",
-  "c291bdeadbb22b96": "Trennen"
+  "c291bdeadbb22b96": "Trennen",
+  "903b518745352c8e": "Alle anzeigen ({count})"
 }

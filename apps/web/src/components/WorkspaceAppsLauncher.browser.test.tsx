@@ -52,3 +52,25 @@ it("moves a pinned app into Pinned, keeps focus on its pin, and empties a fully 
     if (getPinnedAppKeys().length !== before.length) togglePinnedApp(mail);
   }
 });
+
+it("collapses large workspace groups and searches every app", async () => {
+  const first = workspaceAppEntries()[0]!;
+  const entries = Array.from({ length: 12 }, (_, index) => ({
+    ...first,
+    workspaceId: "ws-large",
+    workspaceName: "Large workspace",
+    appId: `app-${index}`,
+    displayName: `Large App ${index + 1}`,
+  }));
+  await using screen = await render(<WorkspaceAppsLauncher entries={entries} onOpen={vi.fn()} />);
+
+  const group = screen.container.querySelector('[data-workspace-group="ws-large"]');
+  expect(group?.querySelectorAll("[data-app-id]")).toHaveLength(8);
+  await screen.getByRole("button", { name: "Show all (12)" }).click();
+  expect(group?.querySelectorAll("[data-app-id]")).toHaveLength(12);
+  await screen.getByRole("button", { name: "Show less" }).click();
+
+  await screen.getByRole("searchbox", { name: "Search apps" }).fill("Large App 12");
+  expect(group?.querySelectorAll("[data-app-id]")).toHaveLength(1);
+  await expect.element(screen.getByRole("button", { name: "Large App 12" })).toBeVisible();
+});

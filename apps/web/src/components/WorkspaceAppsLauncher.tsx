@@ -40,6 +40,9 @@ export function WorkspaceAppsLauncher(
         unpinTooltip: gt("Unpin", { $context: "verb, unpins an app" }),
         manage: (workspace) => gt("Manage {workspace}", { workspace }),
         manageTooltip: gt("Manage workspace"),
+        searchPlaceholder: gt("Search apps"),
+        showAll: (count) => gt("Show all ({count})", { count }),
+        showLess: gt("Show less"),
       }}
     />
   );
