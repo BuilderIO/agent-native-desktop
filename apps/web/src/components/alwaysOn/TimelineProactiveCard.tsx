@@ -15,6 +15,7 @@ import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
 import { AppCardView } from "../appCards/AppCardView";
+import { InlineAppPreview } from "../appCards/InlineAppPreview";
 
 /** A card a bot shared, in the chat that shared it. Actions and the app open from here. */
 export function TimelineProactiveCard({
@@ -45,15 +46,31 @@ export function TimelineProactiveCard({
     launcher !== null &&
     card.app !== undefined &&
     isSafeAlwaysOnAppPath(card.app.path);
+  const openTarget = () => {
+    if (!canOpen || !entry || !launcher || !card.app) return;
+    launcher.openApp(entry, card.app.path, timeline.threadRef ?? undefined);
+  };
   const send = timeline.onSendAppMessage;
   if (appCard !== undefined) {
+    const appCardEntry =
+      resolveOriginAppLabel(entries, appCard.app) ??
+      entries.find((candidate) => candidate.displayName === appCard.app) ??
+      null;
+    const openAppCardTarget = () => {
+      if (!appCardEntry || !launcher || !isSafeAlwaysOnAppPath(appCard.expandPath)) return;
+      launcher.openApp(appCardEntry, appCard.expandPath, timeline.threadRef ?? undefined);
+    };
     return (
       <div className="px-1 py-0.5">
         <AppCardView
           card={appCard}
           editable
-          onPrimaryAction={onAppCardAction}
+          onPrimaryAction={() => {
+            openAppCardTarget();
+            onAppCardAction?.();
+          }}
           onDraftChange={onAppCardDraftChange}
+          onExpand={openAppCardTarget}
         />
       </div>
     );
@@ -88,11 +105,23 @@ export function TimelineProactiveCard({
             : undefined
         }
         appName={canOpen ? entry.displayName : null}
-        onOpenApp={canOpen ? () => launcher.openApp(entry, card.app?.path) : undefined}
+        onOpenApp={canOpen ? openTarget : undefined}
+        inlinePreview={
+          canOpen &&
+          card.app &&
+          (card.kind === "calendar_glance" || card.kind === "mail_digest") ? (
+            <InlineAppPreview
+              title={entry.displayName}
+              src={resolveWorkspaceAppPath(entry.url, card.app.path)}
+              onPopOut={openTarget}
+            />
+          ) : undefined
+        }
         onAction={
           send === undefined
             ? undefined
             : (action) => {
+                openTarget();
                 send(action.prompt, timeline.threadRef ?? undefined).catch((cause: unknown) =>
                   toastManager.add({
                     type: "error",

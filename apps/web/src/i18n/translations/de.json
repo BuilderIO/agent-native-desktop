@@ -3257,6 +3257,10 @@
   "e0b196715ec7a4a6": "Draft",
   "7da5341136485b8d": "Applied",
   "63f69ea20f8e4418": "Expand",
+  "8121a95bff545515": "Inline anzeigen",
+  "58ac488c1d7862e5": "Im Arbeitsbereich öffnen",
+  "021057c8474a46d2": "Inline anzeigen",
+  "115c69de3202f664": "Öffnen",
   "d25661576338fcf0": "Du bist gefragt",
   "9e6ddb0b8b3b4bd8": "{count} items need your attention",
   "e3ae41c04d59d038": "Feed items",
@@ -4060,6 +4064,8 @@
     " Tokens"
   ],
   "5e304d3afa0b58f1": "Durch Umlenken abgebrochen",
+  "7ebfc89b37f4d08e": "{name} angewendet",
+  "d451b6ac8a4f4247": "Vorhandene Mod anwenden: {name}",
   "60a0764e22592973": "Neues Modell",
   "67daabe2b2e6e200": "Neu",
   "c87cfa43e7dd640d": "Aus Favoriten entfernen",
@@ -12896,7 +12902,6 @@
   "672a3dae06b39402": "Auf eigener Seite öffnen",
   "7755500a4cde5066": "Bereich schließen",
   "b8dcbc93a2ca1861": "Diese Ausführung führt es nicht mehr auf.",
-  "115c69de3202f664": "Öffnen",
   "644eafa9048b62df": "{count, plural, =1 {1. Versuch} =2 {2. Versuch} =3 {3. Versuch} other {{count}. Versuch}}",
   "e39f89c909df4db0": "Die Ausführung konnte nicht fortgesetzt werden",
   "865f034346b82f47": "{title} abbrechen? Die Agenten stoppen und die Ausführung kann nicht fortgesetzt werden.",
@@ -13284,7 +13289,5 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "7ebfc89b37f4d08e": "{name} angewendet",
-  "d451b6ac8a4f4247": "Vorhandene Mod anwenden: {name}"
+  "cf8cde4493404d55": "Voice setup"
 }

@@ -37,6 +37,7 @@ export function ProactiveCardView({
   connectionAction,
   className,
   metadata,
+  inlinePreview,
 }: {
   readonly card: ProactiveCard;
   /** The app's name when it is in this build's catalog; null hides the open button. */
@@ -46,6 +47,7 @@ export function ProactiveCardView({
   readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
   readonly className?: string;
   readonly metadata?: ReactNode;
+  readonly inlinePreview?: ReactNode;
 }) {
   const gt = useGT();
   const Glyph = KIND_ICONS[card.kind];
@@ -99,6 +101,7 @@ export function ProactiveCardView({
           })}
         </dl>
       ) : null}
+      {inlinePreview}
       {showOpen || actions.length > 0 ? (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {showOpen ? (
