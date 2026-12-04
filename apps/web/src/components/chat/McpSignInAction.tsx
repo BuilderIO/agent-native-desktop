@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProviderThreadId, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { mcpServerDisplayName } from "@t3tools/shared/mcpApp";
 import { T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
@@ -50,6 +51,7 @@ export function McpSignInAction({
 }) {
   const gt = useGT();
   const formId = useId();
+  const name = mcpServerDisplayName(server);
   const allowed = useAtomValue(threadEnvironment.mcpSignInStart.permissionAtom(environmentId));
   const signedIn = useAtomValue(
     threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
@@ -70,7 +72,7 @@ export function McpSignInAction({
   };
   const done = () => {
     close();
-    toastManager.add({ type: "success", title: gt("Signed in to {server}", { server }) });
+    toastManager.add({ type: "success", title: gt("Signed in to {server}", { server: name }) });
   };
   const begin = async () => {
     const current = ++attempt.current;
@@ -111,7 +113,7 @@ export function McpSignInAction({
         </span>
       ) : (
         <InlineButton
-          aria-label={gt("Sign in to {server}", { server })}
+          aria-label={gt("Sign in to {server}", { server: name })}
           onClick={(event) => {
             event.stopPropagation();
             void begin();
@@ -129,7 +131,7 @@ export function McpSignInAction({
       >
         <DialogPopup className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{gt("Sign in to {server}", { server })}</DialogTitle>
+            <DialogTitle>{gt("Sign in to {server}", { server: name })}</DialogTitle>
             <DialogDescription>
               <T>
                 Approve access in your browser. It then opens a page that may not load: copy that

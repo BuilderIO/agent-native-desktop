@@ -153,6 +153,17 @@ export function claudeMcpToolPrefix(server: string): string {
   return `mcp__${server.startsWith("claude.ai ") ? part.replace(/_+/g, "_").replace(/^_|_$/g, "") : part}__`;
 }
 
+/** Claude names a plugin's server `plugin:<plugin>:<server>`; people know it by the plugin. */
+export function mcpServerDisplayName(server: string): string {
+  const plugin = /^plugin:([^:]+):/.exec(server)?.[1];
+  if (plugin === undefined) return server;
+  const words = plugin
+    .replace(/^agent-native-/, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
+  return words.length === 0 ? plugin : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Claude Code names MCP tools `mcp__<server>__<tool>`, replacing characters outside `[a-zA-Z0-9_-]`. */
 export function claudeMcpToolName(server: string, tool: string): string {
   return `${claudeMcpToolPrefix(server)}${claudeMcpToolNamePart(tool)}`;

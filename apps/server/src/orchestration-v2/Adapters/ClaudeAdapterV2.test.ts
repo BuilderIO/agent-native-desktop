@@ -7519,12 +7519,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-  it.effect("asks to sign in to a configured MCP server, but not to a claude.ai connector", () =>
+  it.effect("asks to sign in to a configured MCP server, not a connector or unused plugin", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
         mcp: {
           mcpServerStatus: Effect.succeed([
             { name: "linear", status: "needs-auth" },
+            { name: "plugin:agent-native-design:design", status: "needs-auth", source: "plugin" },
             { name: "claude.ai Gmail", status: "needs-auth", scope: "claudeai" },
             { name: "docs", status: "connected" },
           ]),
@@ -7551,6 +7552,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           session_id: WAKE_NATIVE_SESSION,
           mcp_servers: [
             { name: "linear", status: "pending" },
+            { name: "plugin:agent-native-design:design", status: "needs-auth" },
             { name: "claude.ai Gmail", status: "needs-auth" },
             { name: "docs", status: "connected" },
           ],
