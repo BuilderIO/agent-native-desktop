@@ -24,8 +24,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 
 const flow =
   "To edit an app, call custom_app_prepare(appId) first. It forks locally if needed, installs dependencies and starts a local live preview; nothing is pushed or deployed remotely. Edit files under the returned appPath with your normal file tools. Changes appear in the pane immediately through HMR. Call custom_app_publish(appId, summary) afterwards to save a local commit on the custom branch. custom_app_stop stops local editing; custom_app_resync merges latest prod locally; custom_app_revert discards the local custom version.";
-const serverSteps =
-  `Recipe steps that add migrations or server actions cannot run in the "labs" preview. To try them, call custom_app_prepare with previewMode "local-server" (a local database and dev user, not the user's Labs data) and tell the user which steps need it; never fake them.`;
+const serverSteps = `Recipe steps that add migrations or server actions cannot run in the "labs" preview. To try them, call custom_app_prepare with previewMode "local-server" (a local database and dev user, not the user's Labs data) and tell the user which steps need it; never fake them.`;
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
