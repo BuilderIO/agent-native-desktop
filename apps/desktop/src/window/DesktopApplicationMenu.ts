@@ -17,6 +17,7 @@ import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { runEditCommand, type EditCommand } from "./EditTarget.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
   "DesktopApplicationMenuActionError",
@@ -257,6 +258,9 @@ export const make = Effect.gen(function* () {
     const zoomClick = (direction: DesktopWindow.MainWindowZoomDirection) => () => {
       runMenuEffect(`zoom-${direction}`, zoomMainWindow(direction));
     };
+    const editClick = (command: EditCommand) => () => {
+      runMenuEffect(command, runEditCommand(command, environment.platform));
+    };
     const mainContentsClick = (command: DesktopWindow.MainWindowContentsCommand) => () => {
       runMenuEffect(command, runMainContentsCommand(command));
     };
@@ -340,9 +344,22 @@ export const make = Effect.gen(function* () {
           { role: "undo", label: m(msg("Undo", { $context: "Edit menu item" })) },
           { role: "redo", label: m(msg("Redo", { $context: "Edit menu item" })) },
           { type: "separator" },
-          { role: "cut", label: m(msg("Cut", { $context: "Edit menu item" })) },
-          { role: "copy", label: m(msg("Copy", { $context: "Edit menu item" })) },
-          { role: "paste", label: m(msg("Paste", { $context: "Edit menu item" })) },
+          // Roles act where Chromium has focus, which can be an app page the person clicked away from.
+          {
+            label: m(msg("Cut", { $context: "Edit menu item" })),
+            accelerator: "CmdOrCtrl+X",
+            click: editClick("cut"),
+          },
+          {
+            label: m(msg("Copy", { $context: "Edit menu item" })),
+            accelerator: "CmdOrCtrl+C",
+            click: editClick("copy"),
+          },
+          {
+            label: m(msg("Paste", { $context: "Edit menu item" })),
+            accelerator: "CmdOrCtrl+V",
+            click: editClick("paste"),
+          },
           {
             label: m(msg("Paste as Text")),
             accelerator: "CmdOrCtrl+Shift+V",
@@ -350,7 +367,11 @@ export const make = Effect.gen(function* () {
           },
           { role: "delete", label: m(msg("Delete", { $context: "Edit menu item" })) },
           { type: "separator" },
-          { role: "selectAll", label: m(msg("Select All", { $context: "Edit menu item" })) },
+          {
+            label: m(msg("Select All", { $context: "Edit menu item" })),
+            accelerator: "CmdOrCtrl+A",
+            click: editClick("selectAll"),
+          },
           ...(environment.platform === "darwin"
             ? [
                 { type: "separator" as const },

@@ -148,6 +148,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.alwaysOnMemoryRead]: "alwaysOn",
   [WS_METHODS.alwaysOnMemoryEdit]: "alwaysOn",
   [WS_METHODS.alwaysOnSkillList]: "alwaysOn",
+  [WS_METHODS.alwaysOnConnections]: "alwaysOn",
   [WS_METHODS.alwaysOnSkillRead]: "alwaysOn",
   [WS_METHODS.alwaysOnSkillEdit]: "alwaysOn",
   [WS_METHODS.alwaysOnSkillDelete]: "alwaysOn",

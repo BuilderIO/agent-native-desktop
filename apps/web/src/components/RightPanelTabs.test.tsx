@@ -170,18 +170,20 @@ describe("pull request tab snapshots", () => {
 });
 
 describe("workspace app launcher entries", () => {
-  it("gives each workspace app the first free letter of its name", () => {
+  it("assigns available letters and leaves the remaining apps unbound", () => {
     expect(
       workspaceAppLauncherEntries(
         [
           { appId: "calendar", displayName: "Calendar" },
           { appId: "mail", displayName: "Mail" },
+          { appId: "tasks", displayName: "Tasks" },
         ],
-        ["B", "T", "F", "D", "P", "L", "M", "S"],
+        [..."BDEFGHIJKLMNOPQRSTUVWXYZ"],
       ),
     ).toEqual([
-      { appId: "calendar", label: "Calendar", shortcut: "C" },
-      { appId: "mail", label: "Mail", shortcut: "A" },
+      { app: { appId: "calendar", displayName: "Calendar" }, shortcut: "C" },
+      { app: { appId: "mail", displayName: "Mail" }, shortcut: "A" },
+      { app: { appId: "tasks", displayName: "Tasks" }, shortcut: undefined },
     ]);
   });
 });

@@ -57,10 +57,11 @@ it("enables cross-app recipes and sends a customization prompt to Advisor", asyn
 
   await screen.getByRole("button", { name: "Recipes", exact: true }).click();
   await expect.element(screen.getByText("Meeting notes to To-Dos", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Morning Rollup", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Enable", exact: true }).first().click();
   expect(calls).toEqual([["recipe-meeting-notes-to-todos"]]);
   await screen.getByRole("button", { name: "Ask Advisor", exact: true }).first().click();
   expect(prompts).toEqual([
-    "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or Meeting Notes, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
+    "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
   ]);
 });

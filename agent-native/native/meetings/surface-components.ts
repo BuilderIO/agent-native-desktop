@@ -9,7 +9,7 @@ import {
   IconArrowUp,
   IconVideo,
 } from "@tabler/icons-react";
-import type { LiveMeetingNote } from "./live-note.ts";
+import type { LiveMeetingNote, LiveMeetingSegment } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
 export type SurfaceKind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
@@ -144,27 +144,56 @@ function Transcript({
       : h("p", { className: "empty", role: "status" }, message),
   );
 }
+/** A named speaker's label tint, picked by the same name hash as the original (6 tints, unnamed stay grey). */
+function speakerTone(speaker: string) {
+  let hash = 0;
+  for (const char of speaker.trim().toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % 6;
+}
 function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
   return h(
     "div",
     { className: "bubble-viewport", role: "log", "aria-label": "Live transcript" },
     note?.segments.length
-      ? note.segments.map((segment, index) =>
-          h(
+      ? note.segments.map((segment, index) => {
+          const self = segment.source === "microphone";
+          // Consecutive bubbles from one speaker share a single label, as in the original. Unattributed
+          // system audio that is still being transcribed carries no label until it is final.
+          const labelOf = (s: LiveMeetingSegment | undefined) =>
+            s?.interim && s.source === "system" && s.speaker === "System audio" ? null : s?.speaker;
+          const label = labelOf(segment);
+          const turn = !!label && index > 0 && label !== labelOf(note.segments[index - 1]);
+          const tone =
+            segment.source === "system" && segment.speaker && segment.speaker !== "System audio"
+              ? speakerTone(segment.speaker)
+              : undefined;
+          return h(
             "div",
             {
-              className: `bubble-row ${segment.source === "microphone" ? "self" : "other"}${segment.interim ? " interim" : ""}`,
+              className: `bubble-row ${self ? "self" : "other"}${turn ? " turn" : ""}${segment.interim ? " interim" : ""}`,
               key: index,
             },
-            segment.speaker ? h("span", { className: "bubble-speaker" }, segment.speaker) : null,
+            label && (index === 0 || turn)
+              ? h(
+                  "span",
+                  {
+                    className: "bubble-speaker",
+                    ...(tone === undefined ? {} : { "data-tone": tone }),
+                  },
+                  label,
+                )
+              : null,
             h(
               "p",
               { className: "speech-bubble" },
               segment.content,
               segment.tentative ? h("span", { className: "tentative" }, segment.tentative) : null,
+              segment.interim
+                ? h("span", { className: "typing", "aria-hidden": true }, h("i"), h("i"), h("i"))
+                : null,
             ),
-          ),
-        )
+          );
+        })
       : h(
           "div",
           { className: "bubble-empty", role: "status" },

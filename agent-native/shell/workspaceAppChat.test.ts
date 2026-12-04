@@ -10,7 +10,11 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
   let accepted = true;
   let runningListener: ((running: boolean) => void) | undefined;
   const guest = new EventTarget();
+  const marks = new Map<string, string>();
   const context = {
+    document: {
+      documentElement: { setAttribute: (name: string, value: string) => marks.set(name, value) },
+    },
     location: { origin },
     URL,
     TextEncoder,
@@ -53,6 +57,8 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
   });
   guest.dispatchEvent(new Event("dom-ready"));
   expect(handlers.has("message")).toBe(true);
+  expect(marks.get("data-agent-native-host-chat")).toBe("desktop");
+  expect(events.some(({ type }) => type === "agentNative.hostChatChange")).toBe(true);
   const post = (data: object, foreign = false) => {
     const event = {
       data: { type: "agentNative.submitChat", data },

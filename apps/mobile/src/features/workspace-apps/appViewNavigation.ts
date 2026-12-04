@@ -49,7 +49,11 @@ export function decideAppViewRequest(input: {
   return isWorkspaceAppLink(input.url) ? "open-external" : "notice";
 }
 
-/** The page is mid-load: started, not yet finished. */
-export function isLoadInFlight(progress: number): boolean {
-  return progress > 0 && progress < 1;
+// WKWebView can still report loading at didFinishNavigation. Only the iOS history shim
+// adds navigationType to onLoadEnd, and its events must not interrupt a document load.
+export function isWorkspaceDocumentLoadEnd(
+  event: { readonly loading: boolean; readonly navigationType?: string },
+  ios: boolean,
+): boolean {
+  return !ios || !event.loading || event.navigationType === undefined;
 }

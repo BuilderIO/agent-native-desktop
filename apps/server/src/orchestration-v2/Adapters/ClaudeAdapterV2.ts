@@ -88,6 +88,7 @@ import {
   claudeMcpToolPrefix,
   MCP_APP_OUTPUT_KEY,
   mcpAppToolResourceUri,
+  mcpServerDisplayName,
 } from "@t3tools/shared/mcpApp";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
@@ -9242,13 +9243,21 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }),
             Effect.orElseSucceed((): ReadonlyArray<ClaudeMcpServerStatus> => []),
           );
-          liveQuery.checkMcpSignIns = statuses.some((status) => status.status === "pending");
+          // An installed plugin's server waits, unannounced, for a turn that calls its tools.
+          const calledTools = [...context.toolCalls.values()].map((call) => call.toolName);
+          const unused = (status: ClaudeMcpServerStatus) =>
+            (status.source === "plugin" || status.name.startsWith("plugin:")) &&
+            !calledTools.some((tool) => tool.startsWith(claudeMcpToolPrefix(status.name)));
+          liveQuery.checkMcpSignIns = statuses.some(
+            (status) =>
+              status.status === "pending" || (status.status === "needs-auth" && unused(status)),
+          );
           for (const status of statuses) {
             const key = mcpSignInKey(liveQuery.nativeThreadId, status.name);
             if (status.status === "connected") announcedMcpSignIns.delete(key);
             // Every claude.ai connector the user never connected reports this too.
             if (status.status !== "needs-auth" || status.scope === "claudeai") continue;
-            if (announcedMcpSignIns.has(key)) continue;
+            if (unused(status) || announcedMcpSignIns.has(key)) continue;
             announcedMcpSignIns.add(key);
             const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
             const now = yield* DateTime.now;
@@ -9274,8 +9283,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ordinal: yield* resolveItemOrdinal(context, nativeItemId),
                 type: "system_notice",
                 status: "completed",
-                title: `MCP server ${status.name} needs a sign-in`,
-                message: `The ${status.name} MCP server needs a sign-in before Claude can use it.`,
+                level: "info",
+                title: `${mcpServerDisplayName(status.name)} needs a sign-in`,
+                message: `${mcpServerDisplayName(status.name)} tools need a sign-in`,
                 mcpSignIn: { server: status.name },
                 startedAt: now,
                 completedAt: now,

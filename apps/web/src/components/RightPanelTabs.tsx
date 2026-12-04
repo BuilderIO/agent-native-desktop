@@ -29,7 +29,7 @@ import type {
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
-import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { shellAppKey, useWorkspaceAppEntries } from "@agent-native/shell";
 
 import { useWorkspaceAppLauncher, type WorkspaceAppLauncher } from "./chat/workspaceAppLauncher";
 import {
@@ -84,6 +84,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
 import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { Input } from "~/components/ui/input";
 import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
@@ -190,25 +191,27 @@ export interface PullRequestTabStatus {
 
 export type PullRequestTabStatusSeed = Pick<PullRequestTabStatus, "state" | "isDraft">;
 
-/** The launcher rows for the workspace apps, shared by "Open a surface" and the tab "+" menu. */
+const INITIAL_WORKSPACE_APP_COUNT = 10;
+
 function workspaceAppActionsFor(
   launcher: WorkspaceAppLauncher | null,
   apps: ReturnType<typeof useWorkspaceAppEntries>,
-  resolve: MessageResolver,
+  query = "",
+  limit = apps.length,
 ) {
   if (launcher === null) return [];
-  return workspaceAppLauncherEntries(apps, ["B", "T", "F", "D", "P", "L", "M", "S"]).map(
-    (entry) => ({
-      label: entry.label,
-      description: resolve(msg("Open {label} beside this chat.", { label: entry.label })),
+  const matches = query
+    ? apps.filter((app) => app.displayName.toLowerCase().includes(query))
+    : apps.slice(0, limit);
+  return workspaceAppLauncherEntries(matches, ["B", "T", "F", "D", "P", "L", "M", "S"]).map(
+    ({ app, shortcut }) => ({
+      appKey: shellAppKey(app),
+      label: app.displayName,
       icon: AppWindow,
-      shortcut: entry.shortcut,
+      shortcut,
       available: true,
       disabledReason: "",
-      onClick: () => {
-        const app = apps.find((candidate) => candidate.appId === entry.appId);
-        if (app) launcher.openApp(app);
-      },
+      onClick: () => launcher.openApp(app),
     }),
   );
 }
@@ -217,29 +220,18 @@ function shouldOpenDefaultBrowserProfileFromMenuClick(pointerType: string | unde
   return pointerType !== "touch";
 }
 
-export interface WorkspaceAppLauncherEntry {
-  readonly appId: string;
-  readonly label: string;
-  readonly shortcut: string;
-}
-
-/** One launcher entry per workspace app, each with the first letter of its name that is free. */
-export function workspaceAppLauncherEntries(
-  apps: readonly { readonly appId: string; readonly displayName: string }[],
-  takenShortcuts: readonly string[],
-): ReadonlyArray<WorkspaceAppLauncherEntry> {
+export function workspaceAppLauncherEntries<
+  App extends { readonly appId: string; readonly displayName: string },
+>(apps: readonly App[], takenShortcuts: readonly string[]) {
   const used = new Set(takenShortcuts.map((shortcut) => shortcut.toUpperCase()));
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
   return apps.map((app) => {
-    const letters = [...`${app.displayName}${app.appId}`.toUpperCase()].filter((letter) =>
-      alphabet.includes(letter),
-    );
+    const letters = (app.displayName + app.appId).toUpperCase().split("");
     const shortcut =
-      letters.find((letter) => !used.has(letter)) ??
-      alphabet.find((letter) => !used.has(letter)) ??
-      "A";
-    used.add(shortcut);
-    return { appId: app.appId, label: app.displayName, shortcut };
+      letters.find((letter) => alphabet.includes(letter) && !used.has(letter)) ??
+      alphabet.find((letter) => !used.has(letter));
+    if (shortcut) used.add(shortcut);
+    return { app, shortcut };
   });
 }
 
@@ -338,13 +330,13 @@ type SurfaceShortcutEvent = Pick<
   Partial<Pick<KeyboardEvent, "code" | "getModifierState">>;
 
 export function surfaceShortcutActionForKey<
-  const Action extends { available: boolean; shortcut: string },
+  const Action extends { available: boolean; shortcut: string | undefined },
 >(actions: readonly Action[], event: SurfaceShortcutEvent): Action | null {
   if (event.defaultPrevented || event.isComposing) return null;
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
   const key = surfaceShortcutKey(event);
   return (
-    actions.find((action) => action.available && action.shortcut.toLowerCase() === key) ?? null
+    actions.find((action) => action.available && action.shortcut?.toLowerCase() === key) ?? null
   );
 }
 
@@ -370,7 +362,7 @@ function DisabledReasonTooltip(props: { reason: string; trigger: ReactElement })
 function SurfaceMenuItem(props: {
   available: boolean;
   disabledReason?: string;
-  shortcut: string;
+  shortcut: string | undefined;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -379,10 +371,10 @@ function SurfaceMenuItem(props: {
       className={!props.available ? "data-disabled:pointer-events-auto" : undefined}
       onClick={props.onClick}
       disabled={!props.available}
-      aria-keyshortcuts={props.shortcut}
+      aria-keyshortcuts={props.available ? props.shortcut : undefined}
     >
       {props.children}
-      <MenuShortcut>{props.shortcut}</MenuShortcut>
+      {props.available && props.shortcut ? <MenuShortcut>{props.shortcut}</MenuShortcut> : null}
     </MenuItem>
   );
   if (props.available || !props.disabledReason) return item;
@@ -414,14 +406,19 @@ function RightPanelEmptyState(props: {
   const gt = useGT();
   const messages = useMessages();
   const [highlight, setHighlight] = useState(-1);
-
+  const [search, setSearch] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const launcher = useWorkspaceAppLauncher();
+  const apps = useWorkspaceAppEntries();
+  const query = search.trim().toLowerCase();
   const workspaceAppActions = workspaceAppActionsFor(
-    useWorkspaceAppLauncher(),
-    useWorkspaceAppEntries(),
-    messages,
+    launcher,
+    apps,
+    query,
+    INITIAL_WORKSPACE_APP_COUNT,
   );
 
-  const actions = [
+  const surfaceActions = [
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -493,12 +490,14 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-    ...workspaceAppActions,
   ] as const;
+
+  const actions = query ? workspaceAppActions : [...surfaceActions, ...workspaceAppActions];
 
   type SurfaceAction = (typeof actions)[number];
 
   const availableActions = actions.filter((action) => action.available);
+  const availableIndexes = new Map(availableActions.map((action, index) => [action, index]));
   const highlightIndex =
     availableActions.length === 0 ? -1 : Math.min(highlight, availableActions.length - 1);
 
@@ -520,24 +519,35 @@ function RightPanelEmptyState(props: {
   }, []);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (availableActions.length === 0) return;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      event.preventDefault();
-      setHighlight((highlightIndex + 1) % availableActions.length);
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    )
       return;
-    }
-    if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+    if (availableActions.length === 0) return;
+    const typing = event.target instanceof HTMLInputElement;
+    const next = event.key === "ArrowDown" || (!typing && event.key === "ArrowRight");
+    const previous = event.key === "ArrowUp" || (!typing && event.key === "ArrowLeft");
+    if (next || previous) {
       event.preventDefault();
-      setHighlight(
-        highlightIndex === -1
-          ? availableActions.length - 1
-          : (highlightIndex - 1 + availableActions.length) % availableActions.length,
-      );
+      const count = availableActions.length;
+      const index =
+        previous && highlightIndex === -1
+          ? count - 1
+          : (highlightIndex + (next ? 1 : -1) + count) % count;
+      setHighlight(index);
+      listRef.current
+        ?.querySelector('[data-surface-action-index="' + index + '"]')
+        ?.scrollIntoView({
+          block: "nearest",
+        });
       return;
     }
     if (event.key === "Enter") {
-      if (event.target !== event.currentTarget) return;
+      if (!typing && event.target !== event.currentTarget) return;
       const action = availableActions[highlightIndex];
       if (!action) return;
       event.preventDefault();
@@ -564,31 +574,54 @@ function RightPanelEmptyState(props: {
       onKeyDown={handleKeyDown}
       aria-label={gt("Open a surface")}
       data-surface-launcher-keys={availableActions.map((action) => action.shortcut).join("")}
-      className={cn(
-        "scrollbar-gutter-both flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 outline-none",
-        "pb-(--workspace-topbar-height)",
-      )}
+      className="flex min-h-0 flex-1 flex-col items-center outline-none"
     >
-      <div className="w-full max-w-xs py-6">
+      <div className="w-full max-w-xs shrink-0 px-4 pt-4 pb-2">
         <h3 className="mb-3 text-center font-medium text-foreground text-sm">
           <T>Open a surface</T>
         </h3>
-        <div className="flex flex-col gap-0.5">
+        {launcher && apps.length > 0 ? (
+          <Input
+            type="search"
+            size="sm"
+            aria-label={gt("Search apps")}
+            placeholder={gt("Search apps")}
+            value={search}
+            onChange={(event) => {
+              setSearch(event.currentTarget.value);
+              setHighlight(-1);
+              if (listRef.current) listRef.current.scrollTop = 0;
+            }}
+          />
+        ) : null}
+      </div>
+      <div
+        ref={listRef}
+        className="scrollbar-gutter-both min-h-0 w-full flex-1 overflow-y-auto px-4 pb-4"
+      >
+        <div className="mx-auto flex w-full max-w-xs flex-col gap-0.5">
+          {query && actions.length === 0 ? (
+            <p className="px-2.5 py-2 text-muted-foreground text-sm">
+              <T>No apps found</T>
+            </p>
+          ) : null}
           {actions.map((action) =>
             action.available ? (
               <div
-                key={action.label}
+                key={"appKey" in action ? action.appKey : action.label}
+                data-surface-action-index={availableIndexes.get(action) ?? -1}
                 className="group relative"
-                onMouseEnter={() => setHighlight(availableActions.indexOf(action))}
+                onMouseEnter={() => setHighlight(availableIndexes.get(action) ?? -1)}
                 onMouseLeave={() =>
                   setHighlight((current) =>
-                    current === availableActions.indexOf(action) ? -1 : current,
+                    current === availableIndexes.get(action) ? -1 : current,
                   )
                 }
               >
                 <button
                   type="button"
                   onClick={action.onClick}
+                  aria-keyshortcuts={action.shortcut}
                   className={cn(
                     "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
                     isHighlighted(action) && "bg-accent/60",
@@ -598,14 +631,19 @@ function RightPanelEmptyState(props: {
                   <span
                     className={cn(
                       "min-w-0 flex-1 truncate",
-                      action.label === "Browser" && props.browserProfiles.length > 1 && "pr-7",
+                      !("appKey" in action) &&
+                        action.label === "Browser" &&
+                        props.browserProfiles.length > 1 &&
+                        "pr-7",
                     )}
                   >
-                    {messages(action.label)}
+                    {"appKey" in action ? action.label : messages(action.label)}
                   </span>
-                  <Kbd>{action.shortcut}</Kbd>
+                  {action.shortcut ? <Kbd>{action.shortcut}</Kbd> : null}
                 </button>
-                {action.label === "Browser" && props.browserProfiles.length > 1 ? (
+                {!("appKey" in action) &&
+                action.label === "Browser" &&
+                props.browserProfiles.length > 1 ? (
                   <Menu>
                     <MenuTrigger
                       render={
@@ -644,7 +682,6 @@ function RightPanelEmptyState(props: {
                   >
                     {actionIcon(action, "size-4")}
                     <span className="min-w-0 flex-1 truncate">{messages(action.label)}</span>
-                    <Kbd>{action.shortcut}</Kbd>
                   </div>
                 }
               />
@@ -1290,7 +1327,6 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   const workspaceAppActions = workspaceAppActionsFor(
     useWorkspaceAppLauncher(),
     useWorkspaceAppEntries(),
-    messages,
   );
 
   const addSurfaceActions = [
@@ -1679,7 +1715,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                 >
                   {addSurfaceActions.map((action) => {
                     const Icon = action.icon;
-                    if (action.label === "Browser" && action.available) {
+                    if (!("appKey" in action) && action.label === "Browser" && action.available) {
                       return (
                         <MenuSub key={action.label}>
                           <MenuSubTrigger
@@ -1716,14 +1752,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                     }
                     return (
                       <SurfaceMenuItem
-                        key={action.label}
+                        key={"appKey" in action ? action.appKey : action.label}
                         available={action.available}
                         disabledReason={action.disabledReason}
                         shortcut={action.shortcut}
                         onClick={action.onClick}
                       >
                         <Icon />
-                        {messages(action.label)}
+                        {"appKey" in action ? action.label : messages(action.label)}
                       </SurfaceMenuItem>
                     );
                   })}

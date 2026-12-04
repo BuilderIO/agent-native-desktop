@@ -265,10 +265,9 @@ export interface MeetingSurfaces {
 type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
   dock: [42, 70],
-  // 338x350 is the original's own transcript window, measured from its capture: the CGWindow image is
-  // exactly 676x700 px at DPR 2 and the panel card inside it is 330x342, i.e. the window is the card
-  // plus a 4 pt edge gap. It was 300 wide here, 38 pt narrower than the app it replicates.
-  transcript: [338, 350],
+  // The original's 338x350 transcript window also holds its 42 pt pill; the card beside it is 292x342.
+  // This window is only the card plus a 4 pt edge gap, because the pill is its own window here.
+  transcript: [300, 350],
   offer: [147, 184],
   notice: [404, 104],
   quick: [620, 104],

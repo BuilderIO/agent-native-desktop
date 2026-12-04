@@ -12,6 +12,7 @@ import {
 import { AppUpdateSuggestionProvider } from "./AppUpdateSuggestion";
 import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { ModMatchProvider } from "./ModMatchChips";
 import { MessageAppsContext, messageAppsUsed } from "./UserMessageAppChips";
 
 /**
@@ -63,10 +64,21 @@ export function ThreadTimeline({
     timelineProps.isWorking || !timelineProps.canOperateThread || syncing
       ? null
       : latestAppUpdateSuggestion(displayedEntries, timelineProps.latestRun);
+  const latestUserMessageId = timelineProps.canOperateThread
+    ? (displayedEntries.findLast(
+        (entry) => entry.kind === "message" && entry.message.role === "user",
+      )?.id ?? null)
+    : null;
   return (
     <MessageAppsContext value={messageAppsUsed(displayedEntries)}>
       <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
-        <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+        <ModMatchProvider latestUserMessageId={latestUserMessageId}>
+          <MessagesTimeline
+            {...timelineProps}
+            syncing={syncing}
+            timelineEntries={displayedEntries}
+          />
+        </ModMatchProvider>
       </AppUpdateSuggestionProvider>
     </MessageAppsContext>
   );

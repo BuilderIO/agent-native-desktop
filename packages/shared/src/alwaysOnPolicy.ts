@@ -10,6 +10,9 @@ export const ALWAYS_ON_DEDUPE_WINDOW_MS = 12 * 60 * 60 * 1000;
 export const ALWAYS_ON_AGENT_DISPLAY_NAME = "Assistant";
 export const ALWAYS_ON_DEFAULT_THREAD_ID = `always-on-${ALWAYS_ON_DEFAULT_BOT_ID}`;
 
+/** Every bot's chat is `always-on-<botId>`, so a thread id alone says it belongs to a bot. */
+export const isAlwaysOnThreadId = (threadId: string) => threadId.startsWith("always-on-");
+
 const ALWAYS_ON_FRIENDLY_NAMES = [
   "Nova",
   "Milo",

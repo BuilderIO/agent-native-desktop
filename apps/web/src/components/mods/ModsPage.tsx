@@ -39,6 +39,7 @@ import {
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { changeModStatus, discoverMods, modStatus, type ModState } from "./modState";
+import { RecipePreviewArt } from "./RecipePreviewArt";
 
 const APP_FILTERS = ONBOARDING_APPS.filter(
   (app) => app.tier === "beta" || STARTER_MODS.some((mod) => mod.appCatalogId === app.catalogId),
@@ -51,10 +52,10 @@ const RECIPES = [
     title: msg("Meeting notes to To-Dos"),
     apps: msg("Granola, Meeting Notes, Tasks"),
     description: msg(
-      "After a meeting, Advisor suggests prioritized To-Dos from your notes. Review the card, choose Yes, and open Tasks beside your notes.",
+      "After a meeting in Granola or the built-in meeting recorder, Advisor suggests prioritized To-Dos from your notes. Review the card, choose Yes, and open Tasks beside your notes.",
     ),
     prompt: msg(
-      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or Meeting Notes, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
+      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
     ),
   },
   {
@@ -77,6 +78,17 @@ const RECIPES = [
     ),
     prompt: msg(
       "Help me customize the VIP Mail & Slack Alerts recipe. Monitor incoming Mail and Slack for urgent human messages and direct mentions, and surface high-priority items in Advisor.",
+    ),
+  },
+  {
+    id: "recipe-morning-rollup",
+    title: msg("Morning Rollup"),
+    apps: msg("Slack, Mail, Tasks, Calendar, Advisor"),
+    description: msg(
+      "Every morning, get a crisp rollup of high-priority Slack messages, prioritized emails, and today’s key tasks and meetings.",
+    ),
+    prompt: msg(
+      "Help me customize the Morning Rollup recipe. Every morning, show me a crisp rollup of my high-priority Slack messages, prioritized emails, and today's key tasks and meetings. Ask what time I want it and which Slack channels to include.",
     ),
   },
 ] as const;
@@ -201,11 +213,11 @@ export function ModsStore({
             <Toggle value="discover">
               <T>Discover</T>
             </Toggle>
-            <Toggle value="installed">
-              <T>Installed</T>
-            </Toggle>
             <Toggle value="recipes">
               <T>Recipes</T>
+            </Toggle>
+            <Toggle value="installed">
+              <T>Installed</T>
             </Toggle>
           </ToggleGroup>
           {tab === "recipes" ? (
@@ -219,48 +231,51 @@ export function ModsStore({
                   return (
                     <li
                       key={recipe.id}
-                      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs"
+                      className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs"
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-3">
-                          <h2 className="text-sm font-semibold">{m(recipe.title)}</h2>
-                          {enabled ? (
-                            <Badge variant="outline" className="shrink-0">
-                              <T>Enabled</T>
-                            </Badge>
-                          ) : null}
+                      <RecipePreviewArt recipeId={recipe.id} />
+                      <div className="flex flex-1 flex-col gap-4 p-3">
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <h2 className="text-sm font-semibold">{m(recipe.title)}</h2>
+                            {enabled ? (
+                              <Badge variant="outline" className="shrink-0">
+                                <T>Enabled</T>
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-muted-foreground">{m(recipe.apps)}</p>
+                          <p className="text-sm leading-relaxed text-muted-foreground">
+                            {m(recipe.description)}
+                          </p>
                         </div>
-                        <p className="text-xs text-muted-foreground">{m(recipe.apps)}</p>
-                        <p className="text-sm leading-relaxed text-muted-foreground">
-                          {m(recipe.description)}
-                        </p>
-                      </div>
-                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                        <Button
-                          size="sm"
-                          variant={enabled ? "outline" : "default"}
-                          disabled={readOnly}
-                          onClick={() => {
-                            const active = state.enabledStarterMods.filter(
-                              (id) => id !== recipe.id,
-                            );
-                            if (!enabled) active.push(recipe.id);
-                            save({ ...state, enabledStarterMods: active });
-                          }}
-                        >
-                          {enabled ? <CheckIcon /> : null}
-                          {enabled ? <T>Enabled</T> : <T>Enable</T>}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!askAdvisor}
-                          onClick={() => askAdvisor?.(m(recipe.prompt))}
-                        >
-                          <BotIcon />
-                          <T>Ask Advisor</T>
-                          <ArrowUpRightIcon />
-                        </Button>
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                          <Button
+                            size="sm"
+                            variant={enabled ? "outline" : "default"}
+                            disabled={readOnly}
+                            onClick={() => {
+                              const active = state.enabledStarterMods.filter(
+                                (id) => id !== recipe.id,
+                              );
+                              if (!enabled) active.push(recipe.id);
+                              save({ ...state, enabledStarterMods: active });
+                            }}
+                          >
+                            {enabled ? <CheckIcon /> : null}
+                            {enabled ? <T>Enabled</T> : <T>Enable</T>}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={!askAdvisor}
+                            onClick={() => askAdvisor?.(m(recipe.prompt))}
+                          >
+                            <BotIcon />
+                            <T>Ask Advisor</T>
+                            <ArrowUpRightIcon />
+                          </Button>
+                        </div>
                       </div>
                     </li>
                   );

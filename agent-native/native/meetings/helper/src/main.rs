@@ -995,6 +995,33 @@ fn serve(path: &Path, fake_capture: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// launchd adopts the helper when its owner dies without stopping it (crash, SIGKILL, update
+/// relaunch). An adopted helper would keep detection and audio devices open with nobody to stop it.
+fn exit_with_owner(socket: PathBuf) {
+    let owner = unsafe { libc::getppid() };
+    let exit = move || {
+        // The owner took the read end of stderr with it; eprintln! would panic on EPIPE here.
+        let _ = writeln!(
+            io::stderr(),
+            "capture helper: owner process {owner} exited; shutting down"
+        );
+        let _ = fs::remove_file(&socket);
+        if let Some(directory) = socket.parent() {
+            let _ = fs::remove_dir(directory);
+        }
+        std::process::exit(0);
+    };
+    if owner == 1 {
+        exit();
+    }
+    thread::spawn(move || loop {
+        thread::sleep(std::time::Duration::from_millis(250));
+        if unsafe { libc::getppid() } != owner {
+            exit();
+        }
+    });
+}
+
 fn main() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
     let (path, fake_capture) = match (args.next(), args.next(), args.next(), args.next()) {
@@ -1018,5 +1045,6 @@ fn main() -> io::Result<()> {
             "CAPTURE_HELPER_TOKEN is required",
         ));
     }
+    exit_with_owner(path.clone());
     serve(&path, fake_capture)
 }

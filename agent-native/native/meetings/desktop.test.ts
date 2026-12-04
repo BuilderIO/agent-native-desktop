@@ -363,6 +363,10 @@ function fixture(
     callDetectedFor: (joinUrl: string) => callDetectedFor?.(joinUrl),
     emitTranscript: (event: MeetingTranscriptEvent) => flowOptions?.onTranscript?.(event),
     emitSilence: (id: string) => flowOptions?.onSilence?.(id),
+    emitRemoteSilence: (id: string) => flowOptions?.onRemoteSilence?.(id),
+    emitCaptureClosed: () => flowOptions?.onCaptureClosed?.(),
+    emitState: (state: Parameters<NonNullable<typeof flowOptions>["onState"]>[0]) =>
+      flowOptions?.onState(state),
     emitAudioLevels: (levels: MeetingAudioLevels) => audioLevels?.(levels),
     emitAudioLevelsCleared: (session: { documentId: string; clientRecordingId: string }) =>
       audioLevelsCleared?.(session),
@@ -7658,3 +7662,94 @@ NodeTest.test("speaker tags permission follows the recording's audio sources", a
     await f.desktop.dispose();
   }
 });
+
+NodeTest.test(
+  "an ended call stays stopped: the widget clears once audio closes and calendar cannot reopen the note",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const lines: string[] = [];
+    const f = fixture({ log: (line: string) => lines.push(line) });
+    try {
+      await f.desktop.enable();
+      const call = { source: "native", platform: "zoom" };
+      f.helper.emit("meetings.detect.detected", call);
+      await tick();
+      await f.desktop.startRecordingNote("qa-note");
+      let whileFinishing: (typeof f.views)[number] | undefined;
+      f.setStopHook(async () => {
+        f.emitState("stopping");
+        f.emitCaptureClosed();
+        await tick();
+        whileFinishing = f.views.at(-1);
+      });
+      NodeAssert.equal(f.desktop.hasStoppedCapture("qa-note"), false);
+      f.helper.emit("meetings.detect.ended", call);
+      await tick();
+      t.mock.timers.tick(CALL_END_GRACE_MS);
+      await tick();
+      NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+      NodeAssert.equal(whileFinishing?.recording, false);
+      NodeAssert.equal(whileFinishing?.stopping, false);
+      NodeAssert.equal(f.desktop.hasStoppedCapture("qa-note"), true);
+      NodeAssert.equal(f.desktop.hasStoppedCapture("other-note"), false);
+      NodeAssert.ok(lines.some((line) => line.includes("audio capture closed")));
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "silence from the other side stops a meeting whose call is gone and whose slot is over",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const joinUrl = "https://zoom.us/j/123456789";
+    const cases = [
+      {
+        name: "slot over, call never detected",
+        meeting: { joinUrl, scheduledEnd: new Date(999_000).toISOString() },
+        stops: true,
+      },
+      {
+        name: "slot still running",
+        meeting: { joinUrl, scheduledEnd: new Date(9_000_000).toISOString() },
+        stops: false,
+      },
+      { name: "in-person note", meeting: undefined, stops: false },
+    ];
+    for (const { name, meeting, stops } of cases) {
+      const f = fixture({ testRecordingId: () => "recording-one" });
+      try {
+        await f.desktop.enable();
+        await f.desktop.startRecordingNote("qa-note", meeting);
+        f.emitRemoteSilence("recording-one");
+        await tick();
+        NodeAssert.equal(f.calls.includes("stop"), stops, name);
+        NodeAssert.equal(!!f.views.at(-1)?.inactivityStop, stops, name);
+      } finally {
+        await f.desktop.dispose();
+      }
+    }
+    const live = fixture({ testRecordingId: () => "recording-one" });
+    try {
+      await live.desktop.enable();
+      const call = {
+        source: "browser",
+        platform: "zoom",
+        browserBundleId: "com.google.chrome",
+        joinUrl,
+      };
+      live.helper.emit("meetings.detect.detected", call);
+      await tick();
+      await live.desktop.startRecordingNote("qa-note", {
+        joinUrl,
+        scheduledEnd: new Date(999_000).toISOString(),
+      });
+      live.emitRemoteSilence("recording-one");
+      await tick();
+      NodeAssert.equal(live.calls.includes("stop"), false, "a detected call keeps recording");
+    } finally {
+      await live.desktop.dispose();
+    }
+  },
+);

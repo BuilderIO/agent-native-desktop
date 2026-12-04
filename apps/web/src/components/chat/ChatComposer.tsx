@@ -91,7 +91,11 @@ import {
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
 } from "../../composer-logic";
-import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { isAlwaysOnThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  ASSISTANT_COMPOSER_PLACEHOLDER,
+  DEFAULT_COMPOSER_PLACEHOLDER,
+} from "../../composerPlaceholder";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -2583,6 +2587,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
+  const restingPlaceholder =
+    activeThread !== undefined && isAlwaysOnThreadId(activeThread.id)
+      ? ASSISTANT_COMPOSER_PLACEHOLDER
+      : DEFAULT_COMPOSER_PLACEHOLDER;
   // Escape dismisses the suggestion so Tab moves focus again.
   const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
     environmentId,
@@ -3854,7 +3862,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : showProviderUnavailable ? (
                     gt("Connect AI to start chatting")
                   ) : (
-                    gt("Ask anything")
+                    m(restingPlaceholder)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -4052,7 +4060,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt("Choose a project above to start a thread")
                             : showProviderUnavailable
                               ? gt("Connect AI to send a message")
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ?? m(restingPlaceholder))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
