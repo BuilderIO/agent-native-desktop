@@ -418,3 +418,41 @@ fn call_and_server_push_over_socket() {
     std::fs::remove_file(socket).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn helper_exits_when_its_owner_dies() {
+    let dir =
+        std::env::temp_dir().join(format!("agent-native-helper-owner-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let socket = dir.join("rpc.sock");
+    // The shell owns the helper and the read end of its stderr, waits for its socket, then dies
+    // without stopping it, as a crashed app does.
+    let owner = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(
+            r#"mkfifo "$2"; cat "$2" >/dev/null & reader=$!
+"$0" --socket "$1" >/dev/null 2>"$2" & echo $!
+while [ ! -S "$1" ]; do sleep 0.05; done; kill $reader"#,
+        )
+        .arg(env!("CARGO_BIN_EXE_agent-native-capture-helper"))
+        .arg(&socket)
+        .arg(dir.join("stderr"))
+        .env("CAPTURE_HELPER_TOKEN", TOKEN)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(owner.status.success());
+    let pid: i32 = String::from_utf8(owner.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        assert!(Instant::now() < deadline, "helper {pid} outlived its owner");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!socket.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
