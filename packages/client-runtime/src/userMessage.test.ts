@@ -156,6 +156,24 @@ describe("resolveUserMessageFileCards", () => {
 describe("resolveUserMessagePresentation", () => {
   const legacyText = "[Triggered by schedule task: Daily audit]\n\nCheck for crashes.\n";
 
+  it("hides AgentKit context blocks from the displayed user message", () => {
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        text: 'Enhance notes\n<context data-agentkit-context-encoding="entities-v1">\nprivate context\n</context>',
+      }).text,
+    ).toBe("Enhance notes");
+    expect(
+      resolveUserMessagePresentation({ role: "user", text: "Keep this\n<context />" }).text,
+    ).toBe("Keep this");
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        text: 'Keep this\n<context data-agentkit-context-encoding="entities-v1">unfinished',
+      }).text,
+    ).toBe("Keep this");
+  });
+
   it("preserves user-written and assistant-quoted schedule headers", () => {
     for (const message of [
       { role: "user", createdBy: "user" as const },
