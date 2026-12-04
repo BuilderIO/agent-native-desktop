@@ -23,16 +23,15 @@ describe("starterCatalog", () => {
   });
 
   it("filters starter mods to selected apps and falls back when none match", () => {
-    const mailOnly = filterStarterModsForApps(new Set(["mail-2"]));
-    expect(mailOnly.length).toBeGreaterThan(0);
-    expect(mailOnly.every((mod) => mod.appCatalogId === "mail-2")).toBe(true);
+    const docsOnly = filterStarterModsForApps(new Set(["content-2"]));
+    expect(docsOnly.length).toBeGreaterThan(0);
+    expect(docsOnly.every((mod) => mod.appCatalogId === "content-2")).toBe(true);
 
-    const noModApp = filterStarterModsForApps(new Set(["content-2"]));
+    const noModApp = filterStarterModsForApps(new Set(["mail-2"]));
     expect(noModApp).toEqual(STARTER_MODS);
   });
 
-  it("defaults to priority inbox and auto focus blocks", () => {
-    expect(DEFAULT_SELECTED_MOD_IDS).toContain("mail-priority-inbox");
-    expect(DEFAULT_SELECTED_MOD_IDS).toContain("calendar-focus-blocks");
+  it("leaves starter mods off until selected", () => {
+    expect(DEFAULT_SELECTED_MOD_IDS).toEqual([]);
   });
 });

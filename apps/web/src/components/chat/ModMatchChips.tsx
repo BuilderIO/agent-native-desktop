@@ -1,5 +1,5 @@
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, PuzzleIcon } from "lucide-react";
 import { createContext, use, useState, type ReactNode } from "react";
 
@@ -28,7 +28,9 @@ export function ModMatchProvider({
 export function ModMatchChips({
   message,
 }: {
-  message: Parameters<typeof resolveUserMessagePresentation>[0] & { readonly id: string };
+  message: Parameters<typeof resolveUserMessagePresentation>[0] & {
+    readonly id: string;
+  };
 }) {
   const latestUserMessageId = use(LatestUserMessageContext);
   if (message.id !== latestUserMessageId) return null;
@@ -42,23 +44,23 @@ function MatchedMods({ prompt }: { prompt: string }) {
   const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [applied, setApplied] = useState<ReadonlyArray<string>>([]);
+  const [touched, setTouched] = useState<ReadonlyArray<string>>([]);
   const [saving, setSaving] = useState(false);
   const state: ModState = { enabledStarterMods, pausedStarterMods };
-  // A mod applied from here keeps its chip so its undo stays in reach.
+  // Keep controls for a mod changed from this prompt while its settings update.
   const matches = matchMods(
     prompt,
-    (mod) => applied.includes(mod.id) || modStatus(state, mod.id) === "available",
+    (mod) => touched.includes(mod.id) || modStatus(state, mod.id) !== "installed",
   );
   if (environmentId === null || matches.length === 0) return null;
 
-  const save = (mod: StarterModOption, install: boolean) => {
+  const save = (mod: StarterModOption, status: ReturnType<typeof modStatus>) => {
     setSaving(true);
-    updateSettings(changeModStatus(state, mod.id, install ? "installed" : "available"), {
+    updateSettings(changeModStatus(state, mod.id, status), {
       onFailed: () => setSaving(false),
       onSaved: () => {
         setSaving(false);
-        setApplied((ids) => (install ? [...ids, mod.id] : ids.filter((id) => id !== mod.id)));
+        setTouched((ids) => (ids.includes(mod.id) ? ids : [...ids, mod.id]));
       },
     });
   };
@@ -69,10 +71,10 @@ function MatchedMods({ prompt }: { prompt: string }) {
         <ModMatchChip
           key={mod.id}
           mod={mod}
-          applied={applied.includes(mod.id)}
+          status={modStatus(state, mod.id)}
           disabled={saving}
-          apply={() => save(mod, true)}
-          undo={() => save(mod, false)}
+          apply={() => save(mod, "installed")}
+          pause={() => save(mod, "paused")}
         />
       ))}
     </div>
@@ -81,26 +83,26 @@ function MatchedMods({ prompt }: { prompt: string }) {
 
 function ModMatchChip({
   mod,
-  applied,
+  status,
   disabled,
   apply,
-  undo,
+  pause,
 }: {
   mod: StarterModOption;
-  applied: boolean;
+  status: ReturnType<typeof modStatus>;
   disabled: boolean;
   apply: () => void;
-  undo: () => void;
+  pause: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  if (applied) {
+  if (status === "installed") {
     return (
       <div className="flex items-center gap-1 text-xs text-muted-foreground">
         <CheckIcon aria-hidden="true" className="size-3.5" />
         <span role="status">{gt("Applied {name}", { name: m(mod.title) })}</span>
-        <Button variant="ghost" size="xs" disabled={disabled} onClick={undo}>
-          {gt("Undo")}
+        <Button variant="ghost" size="xs" disabled={disabled} onClick={pause}>
+          <T>Pause</T>
         </Button>
       </div>
     );
@@ -109,7 +111,11 @@ function ModMatchChip({
     <Button variant="outline" size="sm-multiline" disabled={disabled} onClick={apply}>
       <PuzzleIcon aria-hidden="true" />
       <span className="flex min-w-0 flex-col text-left wrap-break-word">
-        <span>{gt("Apply existing mod: {name}", { name: m(mod.title) })}</span>
+        <span>
+          {status === "paused"
+            ? gt("Resume {name}", { name: m(mod.title) })
+            : gt("Apply existing mod: {name}", { name: m(mod.title) })}
+        </span>
         <span className="text-xs font-normal text-muted-foreground">{m(mod.tagline)}</span>
       </span>
     </Button>

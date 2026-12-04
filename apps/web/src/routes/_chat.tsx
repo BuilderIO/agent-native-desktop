@@ -1,9 +1,3 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
-import { AppPaneMoreMenu } from "../components/appPane/AppPaneMoreMenu";
-import { CustomAppMenu } from "../components/customApps/CustomAppMenu";
-import { useCustomWorkspaceApps } from "../components/customApps/useCustomWorkspaceApps";
-import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
 import {
   WorkspaceAppHost,
   WorkspaceAppLayout,
@@ -32,36 +26,19 @@ import {
   type ShellAppEntry,
   type WorkspaceAppHeaderMenu,
 } from "@agent-native/shell";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   resolveWorkspaceAppPath,
   type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
-import { AppMenuBarToggle } from "../components/settings/native/AppMenuBarToggle";
-import { ClipsNativeSettings } from "../components/settings/native/ClipsNativeSettings";
-import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSettings";
-import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
-import { resolveThreadAppSelection } from "../lib/originAppLabel";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
+import { msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
+import { m } from "~/i18n/messages";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
-import {
-  WorkspaceAppLauncherProvider,
-  type WorkspaceAppLauncher,
-} from "../components/chat/workspaceAppLauncher";
-import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
-import { previewEnvironment } from "../state/preview";
-import { useAtomCommand } from "../state/use-atom-command";
-import { useStableCallback } from "../hooks/useStableCallback";
 
-import { ThreadRouteView } from "../components/ThreadRouteView";
-import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { readThreadShell } from "../state/entities";
-import { useComposerDraftStore } from "../composerDraftStore";
 import {
   readThreadApp,
   rememberAppChatForRoute,
@@ -69,14 +46,39 @@ import {
   showAppChat,
   threadAppKeyForRoute,
 } from "../appChatStore";
-import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
-import { isAppModalPage } from "../components/sidebar/mainAppLocation";
-import { SidebarInset } from "../components/ui/sidebar";
-import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
-import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
-import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
-import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { AlwaysOnAppReveal } from "../components/alwaysOn/AlwaysOnAppReveal";
+import { AppPaneMoreMenu } from "../components/appPane/AppPaneMoreMenu";
+import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
+import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
+import {
+  WorkspaceAppLauncherProvider,
+  type WorkspaceAppLauncher,
+} from "../components/chat/workspaceAppLauncher";
+import { CustomAppMenu } from "../components/customApps/CustomAppMenu";
+import { useCustomWorkspaceApps } from "../components/customApps/useCustomWorkspaceApps";
+import { activeStarterModsByApp } from "../components/mods/modState";
+import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
+import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
+import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
+import { AppMenuBarToggle } from "../components/settings/native/AppMenuBarToggle";
+import { ClipsNativeSettings } from "../components/settings/native/ClipsNativeSettings";
+import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSettings";
+import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+import { ThreadRouteView } from "../components/ThreadRouteView";
+import { SidebarInset } from "../components/ui/sidebar";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { usePrimarySettings } from "../hooks/useSettings";
+import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { useStableCallback } from "../hooks/useStableCallback";
+import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
+import { resolveThreadAppSelection } from "../lib/originAppLabel";
+import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
+import { readThreadShell } from "../state/entities";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
+import { previewEnvironment } from "../state/preview";
+import { useAtomCommand } from "../state/use-atom-command";
+import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
 
 function threadRouteTargetKey(target: ThreadRouteTarget | null) {
   if (!target) return null;
@@ -90,6 +92,12 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 };
 
 function ChatRouteLayout() {
+  const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
+  const pausedStarterMods = usePrimarySettings((settings) => settings.pausedStarterMods);
+  const starterMods = activeStarterModsByApp({
+    enabledStarterMods,
+    pausedStarterMods,
+  });
   const navigate = useNavigate();
   const workspaceApp = useWorkspaceApp();
   const workspaceAppCache = useWorkspaceAppCache();
@@ -102,7 +110,12 @@ function ChatRouteLayout() {
   });
   const router = useRouter();
   const chooseChatForApp = useEffectEvent((appKey: string) => {
-    void showAppChat({ appKey, router, projectRef: appChatProjectRef, handleNewThread });
+    void showAppChat({
+      appKey,
+      router,
+      projectRef: appChatProjectRef,
+      handleNewThread,
+    });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
   useEffect(() => {
@@ -185,7 +198,9 @@ function ChatRouteLayout() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
   useEffect(() => {
     void window.desktopBridge?.appShortcuts
-      .reportSelection({ appKey: modalOpen || !workspaceApp ? null : shellAppKey(workspaceApp) })
+      .reportSelection({
+        appKey: modalOpen || !workspaceApp ? null : shellAppKey(workspaceApp),
+      })
       .catch(() => {});
   }, [workspaceApp, modalOpen]);
   const handleShortcutOpen = useEffectEvent(
@@ -210,7 +225,10 @@ function ChatRouteLayout() {
               },
             });
           else if (shownTarget?.kind === "draft")
-            await navigate({ to: "/draft/$draftId", params: { draftId: shownTarget.draftId } });
+            await navigate({
+              to: "/draft/$draftId",
+              params: { draftId: shownTarget.draftId },
+            });
           else await navigate({ to: "/" });
         }
       } catch {
@@ -246,7 +264,10 @@ function ChatRouteLayout() {
                 },
               });
             else if (shownTarget?.kind === "draft")
-              void navigate({ to: "/draft/$draftId", params: { draftId: shownTarget.draftId } });
+              void navigate({
+                to: "/draft/$draftId",
+                params: { draftId: shownTarget.draftId },
+              });
             else void navigate({ to: "/" });
           },
           openApp: (entry) => void openWorkspaceApp(entry),
@@ -257,7 +278,9 @@ function ChatRouteLayout() {
       }),
     [modalOpen, navigate, shownTarget],
   );
-  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
+  const openPreview = useAtomCommand(previewEnvironment.open, {
+    reportFailure: false,
+  });
   const openWorkspaceAppFromLauncher = useStableCallback(
     (entry: ShellAppEntry, path?: string, requestedThread?: ScopedThreadRef) => {
       const threadRef =
@@ -298,7 +321,9 @@ function ChatRouteLayout() {
       });
     },
   );
-  const workspaceAppLauncher: WorkspaceAppLauncher = { openApp: openWorkspaceAppFromLauncher };
+  const workspaceAppLauncher: WorkspaceAppLauncher = {
+    openApp: openWorkspaceAppFromLauncher,
+  };
 
   return (
     <WorkspaceAppLauncherProvider value={workspaceAppLauncher}>
@@ -370,6 +395,7 @@ function ChatRouteLayout() {
               mode={appMode}
               visible={!!visibleWorkspaceApp && !modalOpen}
               appSettings={renderWorkspaceAppSettings}
+              starterMods={starterMods}
               appHeaderAction={renderCustomAppMenu}
               appHeaderMenu={renderAppPaneMenu}
             />
