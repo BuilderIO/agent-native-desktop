@@ -10,11 +10,13 @@ export function InlineAppPreview({
   src,
   onPopOut,
   flush = false,
+  partition,
 }: {
   readonly title: string;
   readonly src: string;
   readonly onPopOut?: (() => void) | undefined;
   readonly flush?: boolean | undefined;
+  readonly partition?: string | undefined;
 }) {
   const gt = useGT();
   const [poppedOut, setPoppedOut] = useState(false);
@@ -56,12 +58,24 @@ export function InlineAppPreview({
           </Button>
         )}
       </div>
-      <iframe
-        title={title}
-        src={previewSrc.href}
-        sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
-        className="h-56 w-full bg-background [color-scheme:dark]"
-      />
+      {window.desktopBridge && partition ? (
+        <webview
+          key={partition}
+          aria-label={title}
+          src={previewSrc.href}
+          partition={partition}
+          {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
+          webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
+          className="h-56 w-full bg-background [color-scheme:dark]"
+        />
+      ) : (
+        <iframe
+          title={title}
+          src={previewSrc.href}
+          sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+          className="h-56 w-full bg-background [color-scheme:dark]"
+        />
+      )}
     </section>
   );
 }
