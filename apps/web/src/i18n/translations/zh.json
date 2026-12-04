@@ -13372,5 +13372,6 @@
   "8599ecc00db84e84": "已断开 {workspace}",
   "67fbb634757e6689": "工作区提供侧边栏中的应用。",
   "feb5e0986d70832c": "{address} · {count, plural, other {{count} 个应用}}",
-  "c291bdeadbb22b96": "断开连接"
+  "c291bdeadbb22b96": "断开连接",
+  "903b518745352c8e": "显示全部（{count}）"
 }

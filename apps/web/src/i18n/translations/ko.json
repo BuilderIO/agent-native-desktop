@@ -13302,5 +13302,6 @@
   "8599ecc00db84e84": "{workspace} 연결 해제됨",
   "67fbb634757e6689": "워크스페이스는 사이드바의 앱을 제공합니다.",
   "feb5e0986d70832c": "{address} · {count, plural, other {앱 {count}개}}",
-  "c291bdeadbb22b96": "연결 해제"
+  "c291bdeadbb22b96": "연결 해제",
+  "903b518745352c8e": "모두 보기 ({count})"
 }
