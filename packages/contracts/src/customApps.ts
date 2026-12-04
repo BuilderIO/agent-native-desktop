@@ -83,6 +83,12 @@ export const CustomAppInstallModResult = Schema.Struct({
   modTrailer: CustomAppModTrailer,
 });
 export type CustomAppInstallModResult = typeof CustomAppInstallModResult.Type;
+export const CustomAppShareModResult = Schema.Struct({
+  path: Schema.String,
+  branch: Schema.String,
+  sourcePath: Schema.String,
+});
+export type CustomAppShareModResult = typeof CustomAppShareModResult.Type;
 export const CustomAppPublishInput = Schema.Struct({
   appId: CustomAppId,
   summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -94,7 +100,17 @@ export const CustomAppResyncResult = Schema.Struct({
   record: Schema.optionalKey(CustomAppRecord),
 });
 export type CustomAppResyncResult = typeof CustomAppResyncResult.Type;
-export const CustomAppRevertResult = CustomAppInput;
+/** A Share as mod draft: its worktree path, and its branch when revert could tell which. */
+export const CustomAppShareDraft = Schema.Struct({
+  path: Schema.String,
+  branch: Schema.optionalKey(Schema.String),
+});
+export const CustomAppRevertResult = Schema.Struct({
+  appId: CustomAppId,
+  /** A share draft revert left in place: it holds work no remote has, or was changed mid-revert. */
+  shareDraft: Schema.optionalKey(CustomAppShareDraft),
+});
+export type CustomAppRevertResult = typeof CustomAppRevertResult.Type;
 export const CustomAppGithubAuth = Schema.Struct({
   signedIn: Schema.Boolean,
   host: Schema.String,

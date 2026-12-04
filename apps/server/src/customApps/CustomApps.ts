@@ -24,6 +24,8 @@ import {
   type CustomAppPrepareResult,
   type CustomAppResyncResult,
   type CustomAppRevertModResult,
+  type CustomAppRevertResult,
+  type CustomAppShareModResult,
   type CustomAppStatusResult,
   type InstalledMod,
 } from "@t3tools/contracts";
@@ -84,6 +86,16 @@ const decodeModsCatalog = Schema.decodeEffect(Schema.fromJsonString(ModsCatalog)
 const encodeModsCatalog = Schema.encodeEffect(Schema.fromJsonString(ModsCatalog));
 const repository = "https://github.com/BuilderIO/agent-native-labs.git";
 const PROD_BRANCH = "main";
+// What labs' catalog sync script and its spec read, so a share worktree can draft a recipe.
+const SHARE_CHECKOUT = [
+  "mods",
+  "setups",
+  "scripts",
+  ".agent-native",
+  "templates/dispatch/server/lib",
+];
+// A share worktree is ready to draft in once these are checked out.
+const SHARE_READY = ["mods", "scripts/sync-starter-catalog.ts"];
 const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
 const tokenVariables = ["GH_TOKEN", "GITHUB_TOKEN"] as const;
 
@@ -115,7 +127,8 @@ export class CustomApps extends Context.Service<
       mode: "custom" | "prod",
     ) => Effect.Effect<CustomAppRecord, CustomAppError>;
     readonly resync: (appId: string) => Effect.Effect<CustomAppResyncResult, CustomAppError>;
-    readonly revert: (appId: string) => Effect.Effect<{ readonly appId: string }, CustomAppError>;
+    readonly revert: (appId: string) => Effect.Effect<CustomAppRevertResult, CustomAppError>;
+    readonly shareMod: (appId: string) => Effect.Effect<CustomAppShareModResult, CustomAppError>;
     readonly changes: Stream.Stream<CustomAppStatusResult, CustomAppError>;
   }
 >()("t3/customApps/CustomApps") {}
@@ -134,6 +147,8 @@ const make = Effect.gen(function* () {
   const statePath = join(root, "state.json");
   const catalogPath = join(root, "mods-catalog.json");
   const worktree = (appId: string) => join(root, "worktrees", appId);
+  const shareWorktree = (appId: string) => join(root, "shares", appId);
+  const shareBranch = (customBranch: string) => `mod/${customBranch.replace(/^custom\//, "")}`;
   const lock = yield* Semaphore.make(1);
   // git can't update origin/main from two fetches at once, and a listing mid-clone would read an
   // empty repository, so clones and fetches take turns.
@@ -391,6 +406,11 @@ const make = Effect.gen(function* () {
     if (Option.isNone(code)) return yield* new CustomAppError({ operation, reason: "command" });
     return code.value;
   });
+  // Repo-local push.default=nothing makes a `git push` without a refspec fail in every worktree
+  // of the clone, so no branch can bare-push to labs, whatever it tracks. Only pushes that name
+  // their refspec, like the share prompt's, go through.
+  const refuseBarePushes = () =>
+    git(["config", "push.default", "nothing"], clone, "refuse bare pushes");
   const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (operation: string) {
     if (!(yield* githubAuth()).signedIn) {
       return yield* new CustomAppError({ operation, reason: "github_not_signed_in" });
@@ -404,6 +424,7 @@ const make = Effect.gen(function* () {
         "clone repository",
       );
     }).pipe(fetchLock.withPermit);
+    yield* refuseBarePushes();
   });
   const forkUnlocked = Effect.fn("CustomApps.fork")(function* (appId: string) {
     yield* validate(appId);
@@ -434,7 +455,16 @@ const make = Effect.gen(function* () {
       yield* git(
         local.code === 0
           ? ["worktree", "add", "--no-checkout", path, branch]
-          : ["worktree", "add", "--no-checkout", "-b", branch, path, `origin/${PROD_BRANCH}`],
+          : [
+              "worktree",
+              "add",
+              "--no-checkout",
+              "--no-track",
+              "-b",
+              branch,
+              path,
+              `origin/${PROD_BRANCH}`,
+            ],
         clone,
         "create worktree",
       );
@@ -445,6 +475,16 @@ const make = Effect.gen(function* () {
         "limit checkout",
       );
       yield* git(["checkout", branch], path, "check out app");
+    }
+    // Custom branches made before --no-track have labs main as their upstream.
+    const upstream = yield* git(
+      ["config", "--get", `branch.${branch}.merge`],
+      clone,
+      "read upstream",
+      [0, 1],
+    );
+    if (upstream.code === 0) {
+      yield* git(["branch", "--unset-upstream", branch], clone, "clear upstream");
     }
     if (!existing) {
       yield* save({
@@ -461,10 +501,13 @@ const make = Effect.gen(function* () {
     return { path, appPath: join(path, "templates", appId), branch };
   });
   const fork = Effect.fn("CustomApps.forkLocked")(forkUnlocked, lock.withPermit);
+  // Publish, resync, mod revert and share all start here, so clones made before
+  // refuseBarePushes get it before any of them.
   const checkBranch = Effect.fn("CustomApps.checkBranch")(function* (
     appId: string,
     branch: string,
   ) {
+    yield* refuseBarePushes();
     const result = yield* git(
       ["branch", "--show-current"],
       worktree(appId),
@@ -796,33 +839,119 @@ const make = Effect.gen(function* () {
     yield* refreshInstalledMods(appId);
     return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);
+  // The branch a share worktree has checked out: undefined when the folder isn't a worktree git
+  // can read, and empty when HEAD is detached.
+  const shareHead = Effect.fn("CustomApps.shareHead")(function* (path: string) {
+    if (!(yield* io("read", fs.exists(join(path, ".git"))))) return undefined;
+    const head = yield* git(
+      ["symbolic-ref", "--quiet", "--short", "HEAD"],
+      path,
+      "read share branch",
+      [0, 1, 128],
+    );
+    return head.code === 128 ? undefined : head.code === 0 ? head.stdout.trim() : "";
+  });
+  // A share draft holds the user's recipe until a remote has it: uncommitted edits, or a branch
+  // tip that no remote-tracking ref holds. A worktree that's detached or on another branch is left
+  // alone. Without a record, the worktree's branch names the draft.
+  const readShare = Effect.fn("CustomApps.readShare")(function* (
+    appId: string,
+    customBranch: string | undefined,
+  ) {
+    const path = shareWorktree(appId);
+    const head = yield* shareHead(path);
+    const branch = customBranch
+      ? shareBranch(customBranch)
+      : head?.startsWith("mod/")
+        ? head
+        : undefined;
+    const found = branch
+      ? yield* git(
+          ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`],
+          clone,
+          "find share branch",
+          [0, 1],
+        )
+      : undefined;
+    const tip = found?.code === 0 ? found.stdout.trim() : undefined;
+    if (head === undefined && tip === undefined) return undefined;
+    const draft = { path, ...(branch ? { branch } : {}) };
+    const elsewhere = head !== undefined && head !== branch;
+    const dirty =
+      head === branch &&
+      (yield* git(["status", "--porcelain"], path, "read share draft")).stdout.trim() !== "";
+    const unpushed =
+      tip !== undefined &&
+      (yield* git(
+        ["rev-list", "--count", tip, "--not", "--remotes"],
+        clone,
+        "read share draft",
+      )).stdout.trim() !== "0";
+    return { draft, checkedOut: head !== undefined, tip, keep: elsewhere || dirty || unpushed };
+  });
+  // Removes only what readShare found: an unforced remove refuses files written since, and the
+  // branch goes only while its tip is still the commit readShare found on a remote.
+  const removeShare = Effect.fn("CustomApps.removeShare")(function* (share: {
+    readonly draft: { readonly path: string; readonly branch?: string };
+    readonly checkedOut: boolean;
+    readonly tip: string | undefined;
+  }) {
+    if (share.checkedOut) {
+      yield* git(["worktree", "remove", share.draft.path], clone, "remove share worktree");
+    }
+    if (share.tip && share.draft.branch) {
+      yield* git(
+        ["update-ref", "-d", `refs/heads/${share.draft.branch}`, share.tip],
+        clone,
+        "delete share branch",
+      );
+    }
+  });
   const revert = Effect.fn("CustomApps.revert")(function* (appId: string) {
     yield* validate(appId);
     yield* load();
     const record = recordFor(appId);
+    const path = worktree(appId);
+    // Both worktrees are read before anything is removed, so a failed read changes nothing.
+    const share = yield* readShare(appId, record?.branch);
+    const checkedOut = yield* io("read", fs.exists(path));
+    const local = record
+      ? yield* git(
+          ["show-ref", "--verify", "--quiet", `refs/heads/${record.branch}`],
+          clone,
+          "find local branch",
+          [0, 1],
+        )
+      : undefined;
     yield* previews.stop(appId);
     yield* io(
       "remove dependency marker",
       fs.remove(join(root, `${appId}.dependencies`), { force: true }),
     );
     yield* emit();
-    if (!record) return { appId };
-    yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
-    if (yield* io("read", fs.exists(worktree(appId)))) {
-      yield* git(["worktree", "remove", "--force", worktree(appId)], clone, "remove worktree");
+    if (record) {
+      yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
+      if (checkedOut) yield* git(["worktree", "remove", "--force", path], clone, "remove worktree");
+      if (local?.code === 0) {
+        yield* git(["branch", "-D", record.branch], clone, "delete local branch");
+      }
+      const apps = { ...state.apps };
+      delete apps[appId];
+      installedModsByApp.delete(appId);
+      yield* save(apps);
     }
-    const local = yield* git(
-      ["show-ref", "--verify", "--quiet", `refs/heads/${record.branch}`],
-      clone,
-      "find local branch",
-      [0, 1],
+    // The app is reverted by now; a share cleanup that fails only leaves the draft.
+    if (!share) return { appId };
+    const kept = { appId, shareDraft: share.draft };
+    if (share.keep) return kept;
+    return yield* removeShare(share).pipe(
+      Effect.as({ appId }),
+      Effect.catch((error) =>
+        Effect.logWarning("Kept a share draft that changed during revert", { error }).pipe(
+          Effect.as(kept),
+        ),
+      ),
     );
-    if (local.code === 0) yield* git(["branch", "-D", record.branch], clone, "delete local branch");
-    const apps = { ...state.apps };
-    delete apps[appId];
-    installedModsByApp.delete(appId);
-    yield* save(apps);
-    return { appId };
   }, lock.withPermit);
   const prepare = Effect.fn("CustomApps.prepare")(function* (appId: string) {
     const result = yield* forkUnlocked(appId);
@@ -866,6 +995,61 @@ const make = Effect.gen(function* () {
     const prepared = yield* prepare(appId);
     return { ...prepared, mod, modTrailer: `${modId}@${revision}` };
   });
+  // The custom branch never leaves this desktop, so a recipe shared with Labs is drafted on its
+  // own branch from labs main. A ready share worktree is returned as is, keeping the draft, and a
+  // setup cut short is finished without resetting the branch.
+  const shareMod = Effect.fn("CustomApps.shareMod")(function* (appId: string) {
+    const record = yield* requireRecord(appId);
+    yield* checkBranch(appId, record.branch);
+    const path = shareWorktree(appId);
+    const branch = shareBranch(record.branch);
+    const result = { path, branch, sourcePath: worktree(appId) };
+    let head = yield* shareHead(path);
+    if (head === undefined) {
+      // A share folder deleted by hand stays registered, which blocks adding it again.
+      yield* git(["worktree", "prune"], clone, "prune worktrees");
+      const existing =
+        (yield* git(
+          ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
+          clone,
+          "find share branch",
+          [0, 1],
+        )).code === 0;
+      if (!existing) yield* fetchProd();
+      yield* git(
+        existing
+          ? ["worktree", "add", "--no-checkout", path, branch]
+          : // Without an upstream the branch doesn't name labs main; pushes need a refspec anyway.
+            [
+              "worktree",
+              "add",
+              "--no-checkout",
+              "--no-track",
+              "-b",
+              branch,
+              path,
+              `origin/${PROD_BRANCH}`,
+            ],
+        clone,
+        "create share worktree",
+      );
+      head = branch;
+    }
+    if (head !== branch) {
+      return yield* new CustomAppError({
+        operation: "share mod",
+        reason: "command",
+        detail: `${path} is not on ${branch}.`,
+      });
+    }
+    const ready = yield* Effect.forEach(SHARE_READY, (file) =>
+      io("read", fs.exists(join(path, file))),
+    );
+    if (ready.every(Boolean)) return result;
+    yield* git(["sparse-checkout", "set", "--cone", ...SHARE_CHECKOUT], path, "limit checkout");
+    yield* git(["checkout", branch], path, "check out share branch");
+    return result;
+  }, lock.withPermit);
   const stop = Effect.fn("CustomApps.stop")(function* (appId: string) {
     const record = yield* requireRecord(appId);
     yield* previews.stop(appId);
@@ -898,6 +1082,7 @@ const make = Effect.gen(function* () {
     select,
     resync,
     revert,
+    shareMod,
     changes: Stream.unwrap(
       load().pipe(lock.withPermit, Effect.as(SubscriptionRef.changes(snapshots))),
     ),

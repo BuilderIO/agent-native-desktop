@@ -1,4 +1,5 @@
 import { isElectron } from "~/env";
+import { customAppShareModPrompt } from "@t3tools/client-runtime/custom-app-share-mod";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -250,14 +251,7 @@ export function CustomAppMenu({
   const shareAsMod = () => {
     if (!projectRef) return;
     setOpen(false);
-    void handleNewThread(projectRef, {
-      prompt: [
-        `Package my customizations in ${appName} (${appId}) as a reusable curated Code Mod recipe.`,
-        `1. Inspect \`git diff origin/main...HEAD\` in my ${appId} custom worktree.`,
-        `2. Create \`mods/<slug>/mod.json\` and \`mods/<slug>/MOD.md\` (Goal, Behavior & UX, Constraints, Verification) describing the customization cleanly without mechanical patch hunks.`,
-        `3. Show me the draft recipe before opening a PR into BuilderIO/agent-native-labs.`,
-      ].join("\n"),
-    });
+    void handleNewThread(projectRef, { prompt: customAppShareModPrompt(appName, appId) });
   };
 
   return (
