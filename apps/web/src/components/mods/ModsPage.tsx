@@ -1,11 +1,20 @@
-import { T, useGT, useMessages } from "gt-react";
-import { PauseIcon, PlayIcon, PuzzleIcon, Share2Icon } from "lucide-react";
+import { msg, T, useGT, useMessages } from "gt-react";
+import {
+  ArrowUpRightIcon,
+  BotIcon,
+  CheckIcon,
+  PauseIcon,
+  PlayIcon,
+  PuzzleIcon,
+  Share2Icon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { usePrimarySettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
@@ -36,6 +45,42 @@ const APP_FILTERS = ONBOARDING_APPS.filter(
 );
 const BRAIN = STARTER_MODS.find((mod) => mod.appCatalogId === "brain-2");
 
+const RECIPES = [
+  {
+    id: "recipe-meeting-notes-to-todos",
+    title: msg("Meeting notes to To-Dos"),
+    apps: msg("Granola, Meeting Notes, Tasks"),
+    description: msg(
+      "After a meeting, Advisor suggests prioritized To-Dos from your notes. Review the card, choose Yes, and open Tasks beside your notes.",
+    ),
+    prompt: msg(
+      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or Meeting Notes, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
+    ),
+  },
+  {
+    id: "recipe-slack-requests-to-todos",
+    title: msg("Slack requests to To-Dos"),
+    apps: msg("Slack, Tasks"),
+    description: msg(
+      "Turn requests directed to you into items in a Slack follow-ups list, with a link back to the message. Complete them when you reply that they’re done or mark them off.",
+    ),
+    prompt: msg(
+      "Help me customize the Slack requests to To-Dos recipe. Add requests directed to me to a Slack follow-ups list in Tasks, include a deep link to each Slack message, and complete an item when I reply that it is done or mark it off.",
+    ),
+  },
+  {
+    id: "recipe-vip-mail-slack-alerts",
+    title: msg("VIP Mail & Slack Alerts"),
+    apps: msg("Mail, Slack, Advisor"),
+    description: msg(
+      "Watch incoming Mail and Slack for urgent messages from people and direct mentions, then surface high-priority items in Advisor.",
+    ),
+    prompt: msg(
+      "Help me customize the VIP Mail & Slack Alerts recipe. Monitor incoming Mail and Slack for urgent human messages and direct mentions, and surface high-priority items in Advisor.",
+    ),
+  },
+] as const;
+
 type Status = ReturnType<typeof modStatus>;
 
 export function ModsPage() {
@@ -43,12 +88,16 @@ export function ModsPage() {
   const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const [saving, setSaving] = useState(false);
 
   return (
     <ModsStore
       state={{ enabledStarterMods, pausedStarterMods }}
       readOnly={environmentId === null || saving}
+      askAdvisor={(prompt) => {
+        if (defaultProjectRef) void handleNewThread(defaultProjectRef, { fresh: true, prompt });
+      }}
       save={(patch) => {
         setSaving(true);
         updateSettings(patch, {
@@ -64,14 +113,16 @@ export function ModsStore({
   state,
   readOnly = false,
   save,
+  askAdvisor,
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
   readonly save: (state: ModState) => void;
+  readonly askAdvisor?: (prompt: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [tab, setTab] = useState<"discover" | "installed">("discover");
+  const [tab, setTab] = useState<"discover" | "installed" | "recipes">("discover");
   const [app, setApp] = useState("all");
   const [detail, setDetail] = useState<StarterModOption | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -143,7 +194,8 @@ export function ModsStore({
             aria-label={gt("Mod Store view")}
             value={[tab]}
             onValueChange={([value]) => {
-              if (value === "discover" || value === "installed") setTab(value);
+              if (value === "discover" || value === "installed" || value === "recipes")
+                setTab(value);
             }}
           >
             <Toggle value="discover">
@@ -152,8 +204,76 @@ export function ModsStore({
             <Toggle value="installed">
               <T>Installed</T>
             </Toggle>
+            <Toggle value="recipes">
+              <T>Recipes</T>
+            </Toggle>
           </ToggleGroup>
-          {tab === "discover" ? (
+          {tab === "recipes" ? (
+            <section className="space-y-3" aria-label={gt("Cross-app recipes")}>
+              <p className="max-w-3xl text-sm text-muted-foreground">
+                <T>Connect your apps with ready-to-customize workflows.</T>
+              </p>
+              <ul className="grid gap-3 lg:grid-cols-2">
+                {RECIPES.map((recipe) => {
+                  const enabled = state.enabledStarterMods.includes(recipe.id);
+                  return (
+                    <li
+                      key={recipe.id}
+                      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-3">
+                          <h2 className="text-sm font-semibold">{m(recipe.title)}</h2>
+                          {enabled ? (
+                            <Badge variant="outline" className="shrink-0">
+                              <T>Enabled</T>
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <p className="text-xs text-muted-foreground">{m(recipe.apps)}</p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {m(recipe.description)}
+                        </p>
+                      </div>
+                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                        <Button
+                          size="sm"
+                          variant={enabled ? "outline" : "default"}
+                          disabled={readOnly}
+                          onClick={() => {
+                            const active = state.enabledStarterMods.filter(
+                              (id) => id !== recipe.id,
+                            );
+                            if (!enabled) active.push(recipe.id);
+                            save({ ...state, enabledStarterMods: active });
+                          }}
+                        >
+                          {enabled ? <CheckIcon /> : null}
+                          {enabled ? <T>Enabled</T> : <T>Enable</T>}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!askAdvisor}
+                          onClick={() => askAdvisor?.(m(recipe.prompt))}
+                        >
+                          <BotIcon />
+                          <T>Ask Advisor</T>
+                          <ArrowUpRightIcon />
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Enabling saves your recipe selection. Automated actions will be available when
+                  recipe support ships.
+                </T>
+              </p>
+            </section>
+          ) : tab === "discover" ? (
             <>
               <ToggleGroup
                 aria-label={gt("Filter mods by app")}
