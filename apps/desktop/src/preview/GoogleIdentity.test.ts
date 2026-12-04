@@ -112,7 +112,7 @@ function navigationFixture(origin: string) {
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
-          allows: () => Effect.succeed(false),
+          previewMode: () => Effect.succeed(null),
         }),
         NodeServices.layer,
         NodeCrypto.layer,

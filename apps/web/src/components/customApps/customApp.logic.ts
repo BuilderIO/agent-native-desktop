@@ -42,7 +42,9 @@ export function customAppMenuState(record: CustomAppRecord | undefined) {
       ? "No custom version"
       : `My version · ${
           record.localPreview
-            ? "running locally"
+            ? record.previewMode === "local-server"
+              ? "running a local server"
+              : "running locally"
             : record.build.state === "success"
               ? "saved locally"
               : "unsaved"
