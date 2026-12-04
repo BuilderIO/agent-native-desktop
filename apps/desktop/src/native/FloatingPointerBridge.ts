@@ -8,7 +8,7 @@ export const FLOATING_POINTER_HOVER_CHANNEL = "desktop:floating-pointer-hover";
 export const FLOATING_SURFACE_DRAG_CHANNEL = "desktop:floating-surface-drag";
 
 export interface FloatingSurfaceDragPayload {
-  readonly phase: "start" | "move" | "end";
+  readonly phase: "press" | "start" | "move" | "end";
   readonly dx: number;
   readonly dy: number;
 }
@@ -33,14 +33,19 @@ export function createFloatingPointerBridge(options: {
   readonly windowForWebContents: (webContentsId: number) => FloatingPointerWindow | null;
 }): FloatingPointerBridge {
   const overlays = new Set<number>();
+  const dragging = new Set<number>();
   return {
     register: (window) => {
       overlays.add(window.id);
-      return () => overlays.delete(window.id);
+      return () => {
+        overlays.delete(window.id);
+        dragging.delete(window.id);
+      };
     },
     report: (webContentsId, inside) => {
       const window = options.windowForWebContents(webContentsId);
       if (window === null || window.isDestroyed() || !overlays.has(window.id)) return false;
+      if (!inside && dragging.has(window.id)) return true;
       // `forward: true` keeps mouse-move events flowing to the renderer while it is click-through,
       // which is what lets the next enter be reported without polling.
       window.setIgnoreMouseEvents(!inside, { forward: true });
@@ -50,6 +55,8 @@ export function createFloatingPointerBridge(options: {
     reportDrag: (webContentsId, payload) => {
       const window = options.windowForWebContents(webContentsId);
       if (window === null || window.isDestroyed() || !overlays.has(window.id)) return false;
+      if (payload.phase === "end") dragging.delete(window.id);
+      else dragging.add(window.id);
       window.emit?.("floating-drag", payload);
       return true;
     },
@@ -60,7 +67,8 @@ function isDragPayload(value: unknown): value is FloatingSurfaceDragPayload {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
   return (
-    (candidate["phase"] === "start" ||
+    (candidate["phase"] === "press" ||
+      candidate["phase"] === "start" ||
       candidate["phase"] === "move" ||
       candidate["phase"] === "end") &&
     typeof candidate["dx"] === "number" &&

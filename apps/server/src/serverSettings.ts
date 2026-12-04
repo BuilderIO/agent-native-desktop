@@ -437,6 +437,7 @@ function decodeSettingsFile(
           enableComputerUse: false,
           enableAppsAndModsOnboarding: false,
           enabledStarterMods: [],
+          pausedStarterMods: [],
           defaultRuntimeMode: "approval-required",
         };
   return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };

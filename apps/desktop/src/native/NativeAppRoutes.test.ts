@@ -349,3 +349,28 @@ it("releases destroyed guest listeners before the desktop host shuts down", () =
   observer.dispose();
   expect(remove).not.toHaveBeenCalled();
 });
+
+it("uses direct session fetch only for the configured QA app", async () => {
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const brokerFetch = vi.fn(async () => new Response("broker"));
+  const createCookieFetch = vi.fn(() => ({ fetch: brokerFetch, dispose() {} }));
+  const raw = {
+    cookies: {},
+    fetch: vi.fn(async () => new Response("direct")),
+  } as unknown as Session;
+  const qa = createNativeAppRoutes(entries, {
+    createCookieFetch,
+    directSessionFetchAppId: "meeting-notes",
+  });
+  const meeting = qa.appUrl("meeting-notes");
+  const calendar = qa.appUrl("calendar");
+
+  expect(await (await qa.session(raw, meeting).fetch(meeting)).text()).toBe("direct");
+  expect(createCookieFetch).not.toHaveBeenCalled();
+  expect(await (await qa.session(raw, calendar).fetch(calendar)).text()).toBe("broker");
+  expect(createCookieFetch).toHaveBeenCalledExactlyOnceWith(raw, calendar);
+
+  const normal = createNativeAppRoutes(entries, { createCookieFetch });
+  expect(await (await normal.session(raw, meeting).fetch(meeting)).text()).toBe("broker");
+  expect(createCookieFetch).toHaveBeenLastCalledWith(raw, meeting);
+});

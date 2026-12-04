@@ -186,6 +186,8 @@ const getAutoBootstrapThreadModelSelection = (): ModelSelection => ({
 interface AutoBootstrapWelcomeTargets {
   readonly bootstrapProjectId?: ProjectId;
   readonly bootstrapThreadId?: ThreadId;
+  readonly bootstrapProjectCreated?: boolean;
+  readonly bootstrapThreadCreated?: boolean;
 }
 
 export const autoPullProjects = Effect.fn("autoPullProjects")(function* (
@@ -273,6 +275,8 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
 
   let bootstrapProjectId: ProjectId | undefined;
   let bootstrapThreadId: ThreadId | undefined;
+  let bootstrapProjectCreated: boolean | undefined;
+  let bootstrapThreadCreated: boolean | undefined;
 
   if (serverConfig.autoBootstrapProjectFromCwd) {
     const threadModelSelection = getAutoBootstrapThreadModelSelection();
@@ -294,6 +298,8 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
       );
     if (bootstrapped === undefined) return {} satisfies AutoBootstrapWelcomeTargets;
     const { project } = bootstrapped;
+    bootstrapProjectId = project.id;
+    bootstrapProjectCreated = bootstrapped.created;
     const existingThread = (yield* threads.listActiveShellIndex()).find(
       (thread) => thread.projectId === project.id && isListedThreadLineage(thread.lineage),
     );
@@ -330,17 +336,19 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
               }).pipe(Effect.as(undefined)),
           }),
         );
-      bootstrapProjectId = project.id;
       bootstrapThreadId = launched?.threadId;
+      bootstrapThreadCreated = launched === undefined ? undefined : !launched.resumed;
     } else {
-      bootstrapProjectId = project.id;
       bootstrapThreadId = existingThread.id;
+      bootstrapThreadCreated = false;
     }
   }
 
   return {
     ...(bootstrapProjectId ? { bootstrapProjectId } : {}),
     ...(bootstrapThreadId ? { bootstrapThreadId } : {}),
+    ...(bootstrapProjectCreated === undefined ? {} : { bootstrapProjectCreated }),
+    ...(bootstrapThreadCreated === undefined ? {} : { bootstrapThreadCreated }),
   } satisfies AutoBootstrapWelcomeTargets;
 });
 

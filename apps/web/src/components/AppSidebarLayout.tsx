@@ -50,6 +50,7 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
+import { ModsNavigation } from "./mods/ModsNavigation";
 import { AlwaysOnIntro, AlwaysOnRailButton } from "./alwaysOn/AlwaysOnShell";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
@@ -366,7 +367,12 @@ function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
         })
       }
       connectAction={<ConnectWorkspaceDialog onOpen={openWorkspaceApp} />}
-      leadingAction={<AlwaysOnRailButton renderTooltip={renderRailTooltip} />}
+      leadingAction={
+        <>
+          <AlwaysOnRailButton renderTooltip={renderRailTooltip} />
+          <ModsNavigation renderTooltip={renderRailTooltip} />
+        </>
+      }
       renderTooltip={renderRailTooltip}
     />
   );

@@ -19,7 +19,7 @@ import {
 import type { ChunkTrack } from "./meeting-chunk-store.ts";
 import type { MeetingTranscriptEvent } from "./meeting-widget-transcript.ts";
 import type { OpenLocalSpeech } from "./meeting-local-stream.ts";
-import { createMeetingCaptureRouter, type SpeakerTarget } from "./router.ts";
+import { createMeetingCaptureRouter, type MicrophoneTarget, type SpeakerTarget } from "./router.ts";
 import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-levels.ts";
 import type { MeetingTranscriptionLanguage } from "./preferences.ts";
 
@@ -134,6 +134,7 @@ export function createMeetingFlow(options: {
   selectedNoteId(): string | null;
   captureSources?(): { systemAudio: boolean };
   speakerTarget?(): SpeakerTarget | undefined;
+  microphoneTarget?(): MicrophoneTarget | undefined;
   transcriptionLanguage?(): MeetingTranscriptionLanguage;
   onState(state: MeetingState, message?: string): void;
   onRevoked?(): void;
@@ -444,7 +445,13 @@ export function createMeetingFlow(options: {
       let recording = false;
       let remoteStop: { id: string; reason: RecordingStopReason } | undefined;
       run.recording = new MeetingChunkRecording(
-        createMeetingCaptureRouter(host, options.stateDir, sources, options.speakerTarget?.()),
+        createMeetingCaptureRouter(
+          host,
+          options.stateDir,
+          sources,
+          options.speakerTarget?.(),
+          options.microphoneTarget?.(),
+        ),
         () => (owner === run && !run.abort.signal.aborted ? context : null),
         bound.fetch,
         options.stateDir,

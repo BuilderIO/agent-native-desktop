@@ -27,6 +27,7 @@ export interface SurfaceWindow {
     options: { visibleOnFullScreen: boolean; skipTransformProcessType: boolean },
   ): void;
   setBounds(bounds: { x: number; y: number; width: number; height: number }): void;
+  once?(event: "ready-to-show", listener: () => void): void;
   showInactive(): void;
   hide(): void;
   loadURL(url: string): Promise<unknown>;
@@ -68,7 +69,7 @@ export const meetingPanelOptions = (platform?: string) =>
     ...(platform === "darwin" ? { type: "panel" as const, hiddenInMissionControl: true } : {}),
     roundedCorners: false,
     hasShadow: false,
-    movable: true,
+    movable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -250,6 +251,7 @@ export interface MeetingSurfaces {
   ): Promise<boolean>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
+  showCallEnded?(openNote: () => void): Promise<void>;
   enableHotCorner(enabled: boolean): void;
   sampleCorner(point: { x: number; y: number }): Promise<void>;
   showQuickChat(): Promise<void>;
@@ -262,7 +264,7 @@ export interface MeetingSurfaces {
 }
 type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
-  dock: [42, 54],
+  dock: [42, 70],
   // 338x350 is the original's own transcript window, measured from its capture: the CGWindow image is
   // exactly 676x700 px at DPR 2 and the panel card inside it is 330x342, i.e. the window is the card
   // plus a 4 pt edge gap. It was 300 wide here, 38 pt narrower than the app it replicates.
@@ -295,6 +297,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       optimisticRecording
     );
   let noticeToken = 0;
+  let openFinishedNote: (() => void) | undefined;
+  let finishNoticePaint: (() => void) | undefined;
   let launchPending: number | undefined;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -437,6 +441,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
+    openFinishedNote = undefined;
+    finishNoticePaint?.();
+    finishNoticePaint = undefined;
     const respond = policyResponse;
     policyResponse = undefined;
     respond?.(false);
@@ -629,6 +636,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
+    "open-finished-note": () => {
+      const open = openFinishedNote;
+      hide("notice");
+      open?.();
+    },
     settings: () => {
       closeOffer("dismissed");
       void options.actions.openNotificationSettings();
@@ -809,6 +821,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       clearNativeNotice();
       stopPointerWatch("notice");
     }
+    if (kind === "dock" || kind === "offer") dragOrigin = undefined;
     if (kind === "dock") {
       stopTranscriptWarmup();
       clearHoverClose();
@@ -851,6 +864,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
+      ...(kind === "dock" || kind === "offer" ? { movable: true } : {}),
       // The clickable cards take the first press: the compact call offer ("Take notes" / "Not now") is the
       // same kind of card as the notice, and without acceptFirstMouse the press that activates the app is
       // swallowed. The dock shares its window with the offer, and the option is fixed at creation.
@@ -1006,7 +1020,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if ((role !== "dock" && role !== "offer") || !active.has(role) || w.isDestroyed()) return;
       const payload = raw as { phase?: unknown; dx?: unknown; dy?: unknown };
       if (
-        (payload.phase !== "start" && payload.phase !== "move" && payload.phase !== "end") ||
+        (payload.phase !== "press" &&
+          payload.phase !== "start" &&
+          payload.phase !== "move" &&
+          payload.phase !== "end") ||
         typeof payload.dx !== "number" ||
         !Number.isFinite(payload.dx) ||
         typeof payload.dy !== "number" ||
@@ -1019,9 +1036,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       }
       const bounds = surfaceBounds.get(role);
       if (!bounds) return;
-      if (payload.phase === "start" || !dragOrigin) {
+      if (payload.phase === "press" || !dragOrigin) {
         dragOrigin = { x: bounds.x, y: bounds.y };
       }
+      if (payload.phase === "press") return;
       const widgetDisplay = options.widgetDisplay?.();
       const area = widgetDisplay?.workArea ?? options.workArea();
       const clampedX = Math.max(
@@ -1263,6 +1281,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         // A fresh document always draws the menu closed, at card height.
         if (kind === "notice") noticeMenuOpen = false;
         const w = getWindow(kind);
+        const completion = kind === "notice" && !!openFinishedNote;
         const recordingId = kind === "dock" ? lastState?.offRecordRecordingId : undefined;
         const [width, height] =
           kind === "offer" && noticeMenuOpen
@@ -1271,9 +1290,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ? [123, 152]
               : kind === "notice" && policyResponse
                 ? [404, 245]
-                : recordingId
-                  ? [42, 94]
-                  : dimensions[kind];
+                : dimensions[kind];
         const mute = kind === "offer" && recordingOffer ? muteEntry() : undefined;
         const bounds = positionSurface(kind, w, width, height);
         if (kind === "notice") {
@@ -1288,7 +1305,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           actions: new Set(
             kind === "quick" && options.actions.submitQuickChat
               ? ["chat"]
-              : kind === "notice" && !transcriptionNotice && !policyResponse
+              : kind === "notice" && !completion && !transcriptionNotice && !policyResponse
                 ? [...links.map(([id]) => id), ...noticeMenuActionIds(), "menu"]
                 : [
                     ...links.map(([id]) => id),
@@ -1375,7 +1392,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 offerStartDisabled: startBlocked(),
                 noticePhase,
                 noticeBody,
-                transcriptionNotice: kind === "notice" && !!(transcriptionNotice || policyResponse),
+                transcriptionNotice:
+                  completion || (kind === "notice" && !!(transcriptionNotice || policyResponse)),
+                completionNotice: completion,
                 policyNotice: kind === "notice" && !!policyResponse,
                 noticeCalendar,
                 noticeAppIcon,
@@ -1413,9 +1432,19 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                   return;
               }
               if (!patched) {
+                const paint = completion && w.once ? Promise.withResolvers<void>() : undefined;
+                if (paint) {
+                  finishNoticePaint = paint.resolve;
+                  w.once?.("ready-to-show", paint.resolve);
+                }
                 await w.loadURL(
                   `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface(surfaceProps))}`,
                 );
+                if (paint) {
+                  await paint.promise;
+                  if (finishNoticePaint === paint.resolve) finishNoticePaint = undefined;
+                  if (!openFinishedNote || versions.get(kind) !== version || !current()) return;
+                }
                 transcriptLoadedFresh = kind === "transcript";
               }
               shownDocument.set(w, `${kind}:${version}`);
@@ -1471,23 +1500,43 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             if (typeof report !== 'function' || document.body.dataset.meterVersion !== expected) return false;
             const card = document.querySelector(${JSON.stringify(pointerCard)});
             if (!card) return false;
+            if (card.__meetingDragActive) {
+              card.__meetingExpectedVersion = expected;
+              return true;
+            }
             card.__meetingPointerCleanup?.();
-            const current = () => card.isConnected && document.body.dataset.meterVersion === expected;
-            const enter = () => { if (current()) report(true); };
-            const leave = () => { if (current()) report(false); };
+            card.__meetingExpectedVersion = expected;
+            card.__meetingDragActive = false;
+            const current = () => card.isConnected && document.body.dataset.meterVersion === card.__meetingExpectedVersion;
+            const enter = () => { if (current() && !card.__meetingDragActive) report(true); };
+            const leave = () => { if (current() && !card.__meetingDragActive) report(false); };
+            let didDrag = false;
             let suppressClickUntil = 0;
             let dragCleanup = null;
+            const onDragStart = (e) => {
+              if (typeof reportDrag === 'function') e.preventDefault();
+            };
             const onPointerDown = (e) => {
               if (!current() || e.button !== 0 || typeof reportDrag !== 'function') return;
-              if (e.target instanceof Element && e.target.closest('input,textarea,select')) return;
+              const targetElement = typeof Element === 'function' && e.target instanceof Element ? e.target : null;
+              if (targetElement && targetElement.closest('input,textarea,select')) return;
               const startX = e.screenX, startY = e.screenY;
+              const pointerId = e.pointerId;
+              const captureTarget = targetElement ? (targetElement.closest?.('a,button') ?? card) : card;
               let dragging = false;
+              dragCleanup?.();
+              card.__meetingDragActive = true;
+              reportDrag({ phase: 'press', dx: 0, dy: 0 });
+              didDrag = false;
+              try { captureTarget.setPointerCapture?.(pointerId); } catch {}
               const onMove = (me) => {
+                if (me.pointerId !== undefined && me.pointerId !== pointerId) return;
                 if (!current()) return finishDrag(false);
                 const dx = Math.round(me.screenX - startX), dy = Math.round(me.screenY - startY);
                 if (!dragging) {
-                  if (Math.hypot(dx, dy) < 4) return;
+                  if (dx * dx + dy * dy <= 9) return;
                   dragging = true;
+                  didDrag = true;
                   reportDrag({ phase: 'start', dx, dy });
                 } else {
                   reportDrag({ phase: 'move', dx, dy });
@@ -1497,22 +1546,35 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 window.removeEventListener('pointermove', onMove, true);
                 window.removeEventListener('pointerup', onUp, true);
                 window.removeEventListener('pointercancel', onCancel, true);
+                window.removeEventListener('lostpointercapture', onCancel, true);
+                try {
+                  if (captureTarget.hasPointerCapture?.(pointerId))
+                    captureTarget.releasePointerCapture?.(pointerId);
+                } catch {}
+                card.__meetingDragActive = false;
                 dragCleanup = null;
-                if (end && dragging) {
-                  suppressClickUntil = Date.now() + 250;
-                  reportDrag({ phase: 'end', dx: 0, dy: 0 });
-                }
+                if (end && dragging) suppressClickUntil = Date.now() + 250;
+                reportDrag({ phase: 'end', dx: 0, dy: 0 });
+                if (current()) report(card.matches(':hover'));
               };
-              const onUp = () => finishDrag(true);
-              const onCancel = () => finishDrag(true);
-              dragCleanup?.();
+              const onUp = (ue) => {
+                if (ue.pointerId !== undefined && ue.pointerId !== pointerId) return;
+                onMove(ue);
+                if (dragCleanup) finishDrag(true);
+              };
+              const onCancel = (event) => {
+                if (event.pointerId === pointerId) finishDrag(true);
+              };
               dragCleanup = () => finishDrag(false);
               window.addEventListener('pointermove', onMove, true);
               window.addEventListener('pointerup', onUp, true);
               window.addEventListener('pointercancel', onCancel, true);
+              window.addEventListener('lostpointercapture', onCancel, true);
             };
             const onClickCapture = (e) => {
-              if (Date.now() < suppressClickUntil) {
+              if (didDrag || Date.now() < suppressClickUntil) {
+                didDrag = false;
+                suppressClickUntil = 0;
                 e.preventDefault();
                 e.stopPropagation();
               }
@@ -1522,16 +1584,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               card.removeEventListener('pointerenter', enter);
               card.removeEventListener('pointerleave', leave);
               if (typeof reportDrag === 'function') {
+                card.removeEventListener('dragstart', onDragStart);
                 card.removeEventListener('pointerdown', onPointerDown);
                 card.removeEventListener('click', onClickCapture, true);
               }
               window.removeEventListener('pagehide', hide);
               delete card.__meetingPointerCleanup;
+              delete card.__meetingDragActive;
+              delete card.__meetingExpectedVersion;
             };
             const hide = () => { leave(); cleanup(); };
             card.addEventListener('pointerenter', enter);
             card.addEventListener('pointerleave', leave);
             if (typeof reportDrag === 'function') {
+              card.addEventListener('dragstart', onDragStart);
               card.addEventListener('pointerdown', onPointerDown);
               card.addEventListener('click', onClickCapture, true);
             }
@@ -1635,7 +1701,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
           if (shape && typeof shape === "object") {
             const rect = shape as { x: number; y: number; width: number; height: number };
-            let ignored = true;
+            let ignored: boolean | undefined = true;
             const sample = () => {
               if (!current()) {
                 revoke();
@@ -1643,6 +1709,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               }
               if (versions.get(kind) !== version || w.isDestroyed()) {
                 stopPointerWatch("dock");
+                return;
+              }
+              if (dragOrigin) {
+                ignored = undefined;
                 return;
               }
               const point = options.cursorPoint!();
@@ -1761,7 +1831,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function writeMeter(w: SurfaceWindow, version: number, offsets: number[], color?: string) {
     if (!w.webContents.executeJavaScript) return;
-    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const dots = document.querySelectorAll('.recording-pill [data-meter-dot]'); const offsets = ${JSON.stringify(offsets)}; dots.forEach((dot, i) => { dot.style.transform = 'translateY(' + ((offsets[i] - 5) / 1.4) + 'px)';${color ? ` dot.style.backgroundColor = ${JSON.stringify(color)};` : ""} }); })()`;
+    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const bars = document.querySelectorAll('.recording-pill [data-meter-bar]'); const offsets = ${JSON.stringify(offsets)}; bars.forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)';${color ? ` bar.style.backgroundColor = ${JSON.stringify(color)};` : ""} }); })()`;
     try {
       void w.webContents.executeJavaScript(script).catch(() => {});
     } catch {
@@ -1851,6 +1921,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function revoke() {
     if (disposed) return;
+    dragOrigin = undefined;
     clearOptimisticRecording();
     clearCornerHide();
     stopTranscriptWarmup();
@@ -2019,16 +2090,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         "dock",
         pendingFinish ? "Finishing needs a retry" : state.liveNote?.title || "Listening",
         pendingFinish
-          ? [
-              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-              ["notes", "Open note"],
-              ["stop", "Retry finishing"],
-            ]
+          ? [["notes", "Open note"]]
           : [
               ["notes", "Open note"],
-              ...(state.recording && !state.stopping
-                ? [["stop", "Stop transcription"] as [string, string]]
-                : []),
               ...(offRecordRecordingId
                 ? [["off-record-request", "Go off the record"] as [string, string]]
                 : []),
@@ -2273,6 +2337,28 @@ ${confirmation}`
         ["notes", "Open Notes"],
         ["dismiss", "Dismiss notification"],
       ]);
+    },
+    async showCallEnded(openNote) {
+      if (!current() || options.backgroundProof || transcriptionNotice || policyResponse) return;
+      clearNativeNotice();
+      // Electron emits ready-to-show only on the first paint of a window.
+      const old = windows.get("notice");
+      if (old && !old.isDestroyed()) old.destroy();
+      openFinishedNote = openNote;
+      noticePhase = "started";
+      const token = noticeToken;
+      try {
+        await render("notice", "Meeting ended", [
+          ["open-finished-note", "Open note"],
+          ["dismiss", "Dismiss"],
+        ]);
+      } catch (error) {
+        if (token === noticeToken) hide("notice");
+        throw error;
+      }
+      if (!current() || token !== noticeToken) return;
+      noticeExpiry = setTimeout(() => hide("notice"), 10_000);
+      noticeExpiry.unref();
     },
     showEndPrompt(title) {
       if (transcriptionNotice || policyResponse) return Promise.resolve();
