@@ -47,6 +47,7 @@ export function AppCardView({
   onExpand,
   onQuestionAnswer,
   inlinePreview,
+  partition,
 }: {
   readonly card: AppCardSpec;
   readonly selected?: boolean;
@@ -56,6 +57,7 @@ export function AppCardView({
   readonly onExpand?: (() => void) | undefined;
   readonly onQuestionAnswer?: ((value: string, note: string) => void) | undefined;
   readonly inlinePreview?: ReactNode | undefined;
+  readonly partition?: string | undefined;
 }) {
   const gt = useGT();
   const Icon = APP_ICONS[card.cardKind];
@@ -111,7 +113,13 @@ export function AppCardView({
       )}
       {inlinePreview ??
         (card.embedCardUrl !== undefined ? (
-          <InlineAppPreview title={card.title} src={card.embedCardUrl} onPopOut={onExpand} flush />
+          <InlineAppPreview
+            title={card.title}
+            src={card.embedCardUrl}
+            onPopOut={onExpand}
+            flush
+            partition={partition}
+          />
         ) : null)}
       {card.cardKind === "questions" && card.questions?.[0] ? (
         <div className="mt-4">
