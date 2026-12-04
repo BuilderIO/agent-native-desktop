@@ -3659,8 +3659,10 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!compactComposer && !browserApp && !inlineRightPanelOwnsTitleBar}
-      showTerminalControl={!compactComposer && !browserApp}
+      showThreadPanelControl={
+        !isAlwaysOnThread && !compactComposer && !browserApp && !inlineRightPanelOwnsTitleBar
+      }
+      showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
       showRightPanelControl={!compactComposer && !browserApp}
       onNewChatBesideApp={compactComposer ? startNewChatBesideApp : undefined}
       onCloseChatBesideApp={compactComposer ? toggleWorkspaceAppChat : undefined}
@@ -3916,6 +3918,7 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
+                  onScrollToEnd={scrollToEnd}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || compactComposer}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
@@ -3946,13 +3949,17 @@ export default function ChatView(props: ChatViewProps) {
               }}
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
-              className={
+              className={cn(
+                "scrollbar-gutter-both",
                 isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex items-center [@media(max-height:34rem)]:items-end"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
-              }
+                  ? "pointer-events-none absolute inset-0 z-20 flex min-h-0 items-start overflow-auto"
+                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
+              )}
             >
-              <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
+              <div
+                ref={draftHeroTransitionGroupRef}
+                className="chat-composer-lane my-auto min-h-0 w-full"
+              >
                 <div
                   data-chat-composer-stack="true"
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
@@ -4287,7 +4294,11 @@ export default function ChatView(props: ChatViewProps) {
                       ) : null}
                     </div>
                     {isDraftHeroState && shellAppEntries.length > 0 ? (
-                      <WorkspaceAppsLauncher entries={shellAppEntries} onOpen={openWorkspaceApp} />
+                      <WorkspaceAppsLauncher
+                        className="pointer-events-auto mt-3"
+                        entries={shellAppEntries}
+                        onOpen={openWorkspaceApp}
+                      />
                     ) : null}
                     <div
                       aria-hidden
