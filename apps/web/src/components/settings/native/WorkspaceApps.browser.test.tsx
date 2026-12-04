@@ -1148,6 +1148,39 @@ it("clears the Meetings loader after reopening a note and after App Reload", asy
   });
 });
 
+it("uncovers a painted Meetings note whose document never finishes loading", async () => {
+  installBridge();
+  const paints = new Map<number, (painted: boolean) => void>();
+  const bridge = window.desktopBridge!.native as unknown as Record<string, unknown>;
+  bridge.awaitWorkspaceAppFirstPaint = (guestId: number) =>
+    new Promise<boolean>((resolve) => paints.set(guestId, resolve));
+  const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={meetings}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  const guest = loadedGuest(screen.container, meetings);
+  // <webview>.executeJavaScript does not resolve while the guest is still loading.
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: () => new Promise(() => {}),
+  });
+  const loader = () => appSurface(screen.container, meetings).querySelector('[role="status"]');
+
+  // The document commits and paints, but dom-ready and did-stop-loading never arrive.
+  await act(async () => {
+    dispatchNavigation(guest, guest.getAttribute("src")!, 200);
+  });
+  expect(loader()?.textContent).toContain("Loading Meetings");
+  await act(async () => paints.get(guestIdOf(guest))?.(true));
+  await flushFirstPaint();
+  expect(loader()).toBeNull();
+});
+
 it("clears a transient paint error when Meeting Notes navigates within its document", async () => {
   installBridge();
   const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;

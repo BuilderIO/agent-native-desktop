@@ -162,6 +162,36 @@ it("prefixed assets stay under the Meeting Notes base and external redirects fai
   );
 });
 
+it("the notes list data request reaches loopback with the app session cookies", async () => {
+  let handler: ((request: Request) => Promise<Response>) | undefined;
+  const session = {
+    cookies: {
+      // Chromium path-matching: a cookie scoped to the app base never matches "<base>.data".
+      get: async ({ url }: { url: string }) =>
+        new URL(url).pathname.startsWith("/meeting-notes-2/")
+          ? [{ name: "meeting", value: "local" }]
+          : [],
+    },
+    protocol: {
+      handle(_scheme: string, callback: typeof handler) {
+        handler = callback;
+      },
+    },
+  } as unknown as Session;
+  const proxy = createQaMeetingProxy(hosted, new URL(local), async (url, init) => {
+    NodeAssert.equal(url, local + "/meeting-notes-2.data?_routes=root");
+    NodeAssert.equal(new Headers(init.headers).get("cookie"), "meeting=local");
+    return new Response("list");
+  });
+  proxy.attach(session);
+  NodeAssert.ok(handler);
+  // React Router fetches this for <Link to="/"> (Back to notes) under the app basename.
+  const list = await handler(new Request(hosted + ".data?_routes=root"));
+  NodeAssert.equal(list.status, 200);
+  NodeAssert.equal(await list.text(), "list");
+  NodeAssert.equal((await handler(new Request(hosted + ".database"))).status, 403);
+});
+
 it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
   "recognizes only the native proof bundle identifier",
   async () => {

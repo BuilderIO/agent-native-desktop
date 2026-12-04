@@ -1,4 +1,5 @@
 import { createAppManifestCache } from "./appCapabilityManifest";
+import { FIRST_PAINT_SCRIPT } from "./firstPaint";
 import { manifestRoutePath } from "./intentRouter";
 import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
 import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
@@ -141,44 +142,7 @@ const SURFACE_REFRESH_MS = 600;
  */
 export const FIRST_PAINT_TIMEOUT_MS = 15_000;
 
-/**
- * Fixed guest-side probe with no URL or user input. A buffered paint observer
- * replays a first-paint that already happened (including before dom-ready) and
- * then waits for one; it never reads readyState or the DOM and never uses
- * requestAnimationFrame, which occluded windows throttle.
- */
-export const FIRST_PAINT_SCRIPT = `(() => new Promise((resolve) => {
-  if (typeof performance === "undefined" || typeof PerformanceObserver === "undefined") {
-    resolve(false);
-    return;
-  }
-  const painted = () =>
-    performance.getEntriesByType("paint").some((entry) => entry.name === "first-paint");
-  if (painted()) {
-    resolve(true);
-    return;
-  }
-  let observer;
-  let timer;
-  const finish = (value) => {
-    clearTimeout(timer);
-    try {
-      observer?.disconnect();
-    } catch {}
-    resolve(value);
-  };
-  timer = setTimeout(() => finish(false), 15000);
-  try {
-    observer = new PerformanceObserver((list) => {
-      if (list.getEntries().some((entry) => entry.name === "first-paint")) finish(true);
-    });
-    observer.observe({ type: "paint", buffered: true });
-  } catch {
-    finish(false);
-    return;
-  }
-  if (painted()) finish(true);
-}))()`;
+export { FIRST_PAINT_SCRIPT };
 
 export type FirstPaintStatus = "painted" | "unsupported" | "timeout" | "error" | "stale";
 
@@ -269,6 +233,7 @@ export type WorkspaceAppMode = "fullPage" | "panel";
 interface DesktopNativeBridge {
   closeWorkspaceApps?: () => Promise<boolean>;
   closeWorkspaceApp?: (guestId: number) => Promise<boolean>;
+  awaitWorkspaceAppFirstPaint?: (guestId: number) => Promise<boolean>;
   onAppMemoryPressure?: (listener: () => void) => () => void;
   onWorkspaceAppClosed?: (listener: (guestId: number) => void) => () => void;
 }
@@ -2642,7 +2607,15 @@ export function WorkspaceAppSurface({
       if (probeInFlightRef.current === attemptRef.current) return;
       const id = ++attemptRef.current;
       probeInFlightRef.current = id;
-      void probeGuestFirstPaint(guest as FirstPaintGuest, {
+      // <webview>.executeJavaScript waits for the page to stop loading, so a painted page whose
+      // load never finishes would stay covered. The Desktop host can ask the frame directly.
+      const awaitPaint = desktopNative()?.awaitWorkspaceAppFirstPaint;
+      const guestId = webviewId();
+      const paintGuest: FirstPaintGuest =
+        awaitPaint && guestId !== undefined
+          ? { executeJavaScript: () => awaitPaint(guestId) }
+          : (guest as FirstPaintGuest);
+      void probeGuestFirstPaint(paintGuest, {
         timeoutMs: FIRST_PAINT_TIMEOUT_MS,
         isCurrent: () => isCurrentAttempt(id),
       }).then((status) => {
@@ -2766,6 +2739,11 @@ export function WorkspaceAppSurface({
         if (leftApp) return key;
         return current === key ? null : current;
       });
+      // DOM readiness may never arrive, so the host's paint check starts at commit.
+      if (desktopNative()?.awaitWorkspaceAppFirstPaint) {
+        documentLoaded = true;
+        startProbe();
+      }
     };
     const blocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)

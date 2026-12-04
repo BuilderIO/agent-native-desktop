@@ -1,3 +1,4 @@
+import { FIRST_PAINT_SCRIPT } from "@agent-native/shell/firstPaint";
 import type { BrowserWindow, WebContents } from "electron";
 import type * as NodeEvents from "node:events";
 
@@ -89,6 +90,18 @@ function closeGuest(guest: WebContents): Promise<boolean> {
 export async function closeWorkspaceGuest(owner: BrowserWindow, guestId: number): Promise<boolean> {
   const guest = ownedGuests(owner).find((candidate) => candidate.id === guestId);
   return guest ? closeGuest(guest) : false;
+}
+
+/**
+ * Runs the fixed paint probe in the guest's frame. Unlike `<webview>.executeJavaScript`,
+ * this does not wait for the page to stop loading.
+ */
+export async function awaitWorkspaceGuestFirstPaint(
+  owner: BrowserWindow,
+  guestId: number,
+): Promise<boolean> {
+  const guest = ownedGuests(owner).find((candidate) => candidate.id === guestId);
+  return guest ? (await guest.mainFrame.executeJavaScript(FIRST_PAINT_SCRIPT)) === true : false;
 }
 
 /** Targets come exclusively from host-owned attachments, never renderer IDs. */

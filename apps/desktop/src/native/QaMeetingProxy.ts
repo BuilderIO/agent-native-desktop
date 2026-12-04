@@ -123,9 +123,11 @@ export function createQaMeetingProxy(
       source.pathname = `${prefix}/`;
       return Response.redirect(source, 308);
     }
+    // React Router fetches the app root's loader data from "<base>.data", beside the base path.
+    const rootData = prefix !== "" && source.pathname === `${prefix}.data`;
     if (
       source.origin !== app.origin ||
-      (source.pathname !== prefix && !source.pathname.startsWith(`${prefix}/`))
+      (!rootData && source.pathname !== prefix && !source.pathname.startsWith(`${prefix}/`))
     ) {
       return new Response("Outside the QA Meeting Notes app", { status: 403 });
     }
@@ -150,7 +152,10 @@ export function createQaMeetingProxy(
     const explicitNames = new Set(
       requestCookies.split(";").map((cookie) => cookie.split("=", 1)[0]?.trim()),
     );
-    const storedCookies = await session.cookies.get({ url: source.href });
+    // Cookies scoped to the base path do not path-match "<base>.data", so read the root's.
+    const storedCookies = await session.cookies.get({
+      url: rootData ? `${app.origin}${prefix}/` : source.href,
+    });
     const cookies = [
       requestCookies,
       ...storedCookies
