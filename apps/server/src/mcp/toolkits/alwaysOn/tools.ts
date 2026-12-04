@@ -1,4 +1,9 @@
-import { AlwaysOnMemoryDocument, OrchestratorMcpFailure, ProactiveCard } from "@t3tools/contracts";
+import {
+  AlwaysOnMemoryDocument,
+  OrchestratorMcpFailure,
+  ProactiveCard,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
@@ -7,6 +12,37 @@ import * as AlwaysOnSlackWatch from "../../../alwaysOn/slackWatch.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as AgentAwarenessRelay from "../../../relay/AgentAwarenessRelay.ts";
+
+export const NOTIFY_USER_TOOL_NAME = "t3_notify_user";
+const NotifyUserTool = Tool.make(NOTIFY_USER_TOOL_NAME, {
+  description:
+    "Send an urgent or priority alert to the person’s mobile devices when they need to pay attention, especially for blockers or input needed to continue. Use high priority for an interruption (default); use normal for a non-urgent completion. Returns whether a push was sent, publishing is disabled, the server is disconnected, or no devices received it.",
+  parameters: Schema.Struct({
+    title: Schema.String,
+    body: Schema.String,
+    priority: Schema.optional(Schema.Literals(["high", "normal"])),
+    threadId: Schema.optional(ThreadId),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["sent", "not_connected", "disabled", "no_devices"]),
+    delivered: Schema.Number,
+    detail: Schema.optional(Schema.String),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    AgentAwarenessRelay.AgentAwarenessRelay,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "Notify user on mobile")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const SHARE_WITH_USER_TOOL_NAME = "t3_share_with_user";
 export const SLACK_WATCH_READ_TOOL_NAME = "t3_slack_watch_read";
@@ -94,4 +130,5 @@ export const AlwaysOnToolkit = Toolkit.make(
   ShareWithUserTool,
   SlackWatchReadTool,
   AssistantMemoryTool,
+  NotifyUserTool,
 );
