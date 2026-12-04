@@ -34,6 +34,7 @@ type Props = {
   offerAutoStart?: boolean;
   offerElapsedMs?: number;
   transcriptionNotice?: boolean;
+  completionNotice?: boolean;
   policyNotice?: boolean;
   offerStartDisabled?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
@@ -289,7 +290,9 @@ function TranscriptionNotice(props: Props & { prefix: string }) {
     {
       className: props.policyNotice
         ? "notice-card inactivity-notice policy-notice"
-        : "notice-card inactivity-notice",
+        : props.completionNotice
+          ? "notice-card inactivity-notice completion-notice"
+          : "notice-card inactivity-notice",
       "aria-label": props.title,
     },
     h(
@@ -310,6 +313,7 @@ function TranscriptionNotice(props: Props & { prefix: string }) {
             prefix: props.prefix,
             className:
               (action[0] === "policy-decline" && props.links.length > 1) ||
+              action[0] === "dismiss" ||
               action[0] === "inactivity-dismiss" ||
               action[0] === "inactivity-stop" ||
               action[0] === "off-record-keep" ||

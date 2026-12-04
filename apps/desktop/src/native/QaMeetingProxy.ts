@@ -115,14 +115,19 @@ export function createQaMeetingProxy(
   const forward = async (session: Session, request: Request) => {
     const source = new URL(request.url);
     if (
+      prefix &&
+      source.origin === app.origin &&
+      (source.pathname === "/" || source.pathname === prefix) &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      source.pathname = `${prefix}/`;
+      return Response.redirect(source, 308);
+    }
+    if (
       source.origin !== app.origin ||
       (source.pathname !== prefix && !source.pathname.startsWith(`${prefix}/`))
     ) {
       return new Response("Outside the QA Meeting Notes app", { status: 403 });
-    }
-    if (prefix && source.pathname === prefix && ["GET", "HEAD"].includes(request.method)) {
-      source.pathname = `${prefix}/`;
-      return Response.redirect(source, 308);
     }
     const destination = new URL(loopback);
     destination.pathname = source.pathname;
