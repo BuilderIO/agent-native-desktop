@@ -358,6 +358,10 @@ describe("native IPC", () => {
         await expect(invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, event, 9)).rejects.toThrow();
       for (const raw of [-1, 0, "9", { guestId: 9 }])
         await expect(invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, valid, raw)).rejects.toThrow();
+      expect(await invoke(Channels.WORKSPACE_APP_FIRST_PAINT_CHANNEL, valid, 999)).toBe(false);
+      await expect(
+        invoke(Channels.WORKSPACE_APP_FIRST_PAINT_CHANNEL, { sender: { id: 8 } }, 9),
+      ).rejects.toThrow();
     }),
   );
   effectIt.effect("guards voice preferences by the main frame and rejects invalid inputs", () =>
