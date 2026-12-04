@@ -25,6 +25,7 @@ const proactiveCard: ProactiveCard = {
   kind: "mail_digest",
   title: "Review this reply",
   summary: "A draft is ready",
+  reason: "The reply is due today.",
   urgency: "normal",
 };
 
@@ -49,6 +50,8 @@ it("scrolls the chat to the latest message when a card action is clicked", async
       <TimelineProactiveCard card={proactiveCard} appCard={appCard} onAppCardAction={onAction} />
     </TimelineRowCtx>,
   );
+
+  expect(screen.getByText("The reply is due today.")).toBeTruthy();
 
   await screen.getByRole("button", { name: "Review conflict" }).click();
   expect(scrollToEnd).toHaveBeenCalledOnce();

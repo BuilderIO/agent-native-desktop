@@ -449,9 +449,43 @@ const make = Effect.gen(function* () {
     "AlwaysOnService.feedAction",
   )(function* (input) {
     const scope = { itemId: input.itemId, botId: input.botId };
+    const item =
+      input.action === "dismiss" && input.itemId !== undefined
+        ? (yield* store.listFeed(FEED_LIMIT)).find((entry) => entry.id === input.itemId)
+        : undefined;
     const at = yield* nowIso;
     const changed =
       input.action === "read" ? yield* store.markRead(scope, at) : yield* store.dismiss(scope, at);
+    if (changed > 0 && input.action === "dismiss" && input.itemId !== undefined) {
+      if (item !== undefined) {
+        const memory = yield* assistantHome.memoryReadFor(item.botId);
+        if (memory.state === "available") {
+          const preferences = memory.documents.find((document) => document.target === "memory");
+          if (preferences !== undefined) {
+            const note = `- Dismissed ${item.card.kind}: ${item.card.title}`;
+            const lines = preferences.text.split("\n");
+            const sectionIndex = lines.indexOf("## Preferences");
+            const before = sectionIndex < 0 ? lines : lines.slice(0, sectionIndex);
+            const learned = (sectionIndex < 0 ? [] : lines.slice(sectionIndex + 1)).filter(
+              (line) => !line.startsWith("- Dismissed "),
+            );
+            const next = [
+              ...before.filter((line) => line.trim() !== ""),
+              "## Preferences",
+              ...learned.slice(-3),
+              note,
+            ].join("\n");
+            if (next.length <= preferences.charLimit) {
+              yield* assistantHome.memoryEditFor(item.botId, {
+                target: "memory",
+                revision: preferences.revision,
+                text: next,
+              });
+            }
+          }
+        }
+      }
+    }
     if (changed > 0) yield* notify;
     return { changed };
   });
