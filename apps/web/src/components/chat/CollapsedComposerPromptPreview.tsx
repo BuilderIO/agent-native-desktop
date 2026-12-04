@@ -1,3 +1,4 @@
+import { AppTag, appEntryForTag, workspaceAppEntries } from "@agent-native/shell";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
@@ -76,6 +77,14 @@ export function CollapsedComposerPromptPreview(props: {
       // The editor's model chip is a popover trigger, which cannot nest in the row's button.
       case "model":
         return segment.source;
+      case "app":
+        return (
+          <AppTag
+            key={key}
+            entry={appEntryForTag(workspaceAppEntries(), segment.app)}
+            name={segment.name}
+          />
+        );
       case "citation":
         return (
           <ContextChip key={key} kind="citation">

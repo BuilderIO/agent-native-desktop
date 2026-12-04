@@ -12,7 +12,7 @@ import {
   type CustomAppGithubSignIn,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { IconDots } from "@tabler/icons-react";
+import { IconVersions } from "@tabler/icons-react";
 import { msg, T, useGT, Var } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
@@ -277,7 +277,7 @@ export function CustomAppMenu({
             />
           }
         >
-          <IconDots className="size-4" />
+          <IconVersions className="size-4" />
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuGroup>
