@@ -66,6 +66,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
 
 import type { ChatComposerHandle } from "./ChatComposer";
+import { recordAnswerLatency } from "../appCards/answerLatency";
 
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
 const NO_PENDING_REQUESTS = { approvals: [], userInputs: [] } as const;
@@ -358,11 +359,8 @@ export function usePendingThreadRequests(input: {
   ) => {
     if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
       return;
-    if (
-      pendingApprovals.find((approval) => approval.requestId === requestId)?.responseCapability !==
-      "live"
-    )
-      return;
+    const approval = pendingApprovals.find((entry) => entry.requestId === requestId);
+    if (approval?.responseCapability !== "live") return;
 
     setRespondingRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
@@ -383,6 +381,7 @@ export function usePendingThreadRequests(input: {
         thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
       );
     }
+    if (result._tag === "Success") recordAnswerLatency(approval.createdAt);
     setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
     return result;
   };
@@ -488,6 +487,7 @@ export function usePendingThreadRequests(input: {
           thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
         );
       }
+      if (result._tag === "Success") recordAnswerLatency(pendingInput.createdAt);
       return result;
     };
     return prepareAndRespond().finally(() => {
@@ -649,6 +649,15 @@ export function usePendingThreadRequests(input: {
     setActivePendingUserInputQuestionIndex(activePendingProgress.questionIndex + 1);
   };
   const onAdvanceActivePendingUserInputStable = useStableCallback(onAdvanceActivePendingUserInput);
+  const onSubmitActivePendingUserInputAnswer = (answer: string) => {
+    if (!activePendingUserInput || activePendingUserInput.questions.length !== 1) return;
+    void onRespondToUserInput(activePendingUserInput.requestId, {
+      [activePendingUserInput.questions[0]!.id]: answer,
+    });
+  };
+  const onSubmitActivePendingUserInputAnswerStable = useStableCallback(
+    onSubmitActivePendingUserInputAnswer,
+  );
 
   const onPreviousActivePendingUserInputQuestion = () => {
     const { activePendingProgress } = readPendingUserInputDraft(draftScope);
@@ -674,6 +683,7 @@ export function usePendingThreadRequests(input: {
     onChangeActivePendingUserInputCustomAnswer,
     onAdvanceActivePendingUserInput,
     onAdvanceActivePendingUserInputStable,
+    onSubmitActivePendingUserInputAnswer: onSubmitActivePendingUserInputAnswerStable,
     onPreviousActivePendingUserInputQuestion: onPreviousActivePendingUserInputQuestionStable,
   };
 }

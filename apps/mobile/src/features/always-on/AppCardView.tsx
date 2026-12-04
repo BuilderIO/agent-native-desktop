@@ -1,15 +1,12 @@
 import type { AppCardSpec } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { lazy, Suspense } from "react";
 import { View } from "react-native";
+import { useState } from "react";
+import { WebView } from "react-native-webview";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-
-const LazyWebView = lazy(() =>
-  import("react-native-webview").then((mod) => ({ default: mod.WebView })),
-);
 
 const ICONS = {
   mail_reply: "envelope",
@@ -17,6 +14,7 @@ const ICONS = {
   meeting_prep: "calendar",
   task_diff: "doc",
   automation_suggestion: "bolt.circle",
+  questions: "questionmark.bubble",
 } as const;
 
 function payloadString(card: AppCardSpec, key: "draft" | "context") {
@@ -29,18 +27,16 @@ export function AppCardView(props: {
   readonly card: AppCardSpec;
   readonly editable?: boolean;
   readonly onDraftChange?: (value: string) => void;
+  readonly onQuestionAnswer?: (value: string, note: string) => void;
 }) {
   const gt = useGT();
   const { card } = props;
+  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
+  const [answerNote, setAnswerNote] = useState("");
   if (card.embedCardUrl !== undefined) {
     return (
       <View className="h-80 overflow-hidden rounded-2xl border border-border">
-        <Suspense fallback={null}>
-          <LazyWebView
-            source={{ uri: card.embedCardUrl }}
-            originWhitelist={["https://*", "http://*"]}
-          />
-        </Suspense>
+        <WebView source={{ uri: card.embedCardUrl }} originWhitelist={["https://*", "http://*"]} />
       </View>
     );
   }
@@ -73,25 +69,62 @@ export function AppCardView(props: {
           <Text className="text-xs text-foreground-muted">{card.subtitle}</Text>
         </View>
       </View>
-      <View className="gap-3 rounded-xl bg-screen p-4">
-        <Text className="text-sm leading-5 text-foreground-secondary">
-          {payloadString(card, "context")}
-        </Text>
-        {props.editable ? (
-          <TextInput
-            accessibilityLabel={gt("Draft")}
-            multiline
-            textAlignVertical="top"
-            value={payloadString(card, "draft")}
-            onChangeText={props.onDraftChange}
-            className="min-h-36 rounded-xl border border-border bg-card p-3 text-sm text-foreground"
-          />
-        ) : (
-          <Text className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-            {payloadString(card, "draft")}
+      {card.cardKind === "questions" ? (
+        <View className="gap-3 rounded-xl bg-screen p-4">
+          {card.questions?.map((question) => (
+            <View key={question.id} className="gap-3">
+              <Text className="text-sm leading-5 text-foreground">{question.prompt}</Text>
+              <View className="flex-row flex-wrap gap-2">
+                {question.options.map((option) => (
+                  <Button
+                    key={option.value}
+                    label={option.label}
+                    tone={selectedAnswer === option.value ? "primary" : "secondary"}
+                    size="compact"
+                    onPress={() => setSelectedAnswer(option.value)}
+                  />
+                ))}
+              </View>
+              {question.allowNote ? (
+                <TextInput
+                  accessibilityLabel={gt("Optional note")}
+                  placeholder={gt("Add a note")}
+                  value={answerNote}
+                  onChangeText={setAnswerNote}
+                  className="min-h-20 rounded-xl border border-border bg-card p-3 text-sm text-foreground"
+                />
+              ) : null}
+              <Button
+                label={gt("Submit answer")}
+                tone="primary"
+                fullWidth
+                disabled={selectedAnswer === null && answerNote.trim().length === 0}
+                onPress={() => props.onQuestionAnswer?.(selectedAnswer ?? "", answerNote.trim())}
+              />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View className="gap-3 rounded-xl bg-screen p-4">
+          <Text className="text-sm leading-5 text-foreground-secondary">
+            {payloadString(card, "context")}
           </Text>
-        )}
-      </View>
+          {props.editable ? (
+            <TextInput
+              accessibilityLabel={gt("Draft")}
+              multiline
+              textAlignVertical="top"
+              value={payloadString(card, "draft")}
+              onChangeText={props.onDraftChange}
+              className="min-h-36 rounded-xl border border-border bg-card p-3 text-sm text-foreground"
+            />
+          ) : (
+            <Text className="whitespace-pre-wrap text-sm leading-6 text-foreground">
+              {payloadString(card, "draft")}
+            </Text>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -105,12 +138,14 @@ export function AppCardActions(props: {
   const gt = useGT();
   return (
     <View className="gap-3">
-      <Button
-        label={props.card.primaryAction.label}
-        tone="primary"
-        fullWidth
-        onPress={props.onPrimaryAction}
-      />
+      {props.card.cardKind === "questions" ? null : (
+        <Button
+          label={props.card.primaryAction.label}
+          tone="primary"
+          fullWidth
+          onPress={props.onPrimaryAction}
+        />
+      )}
       <View className="flex-row justify-center gap-8">
         <Button label={gt("Edit")} tone="text" size="compact" onPress={props.onEdit} />
         <Button label={gt("Snooze")} tone="text" size="compact" onPress={props.onSnooze} />

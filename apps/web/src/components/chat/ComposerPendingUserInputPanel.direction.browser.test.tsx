@@ -38,6 +38,7 @@ const renderPanel = (questions: Question[], questionIndex = 0) =>
       onToggleOption={() => {}}
       onAdvance={() => {}}
       onDismiss={() => {}}
+      onSubmitAnswer={() => {}}
     />,
   );
 
