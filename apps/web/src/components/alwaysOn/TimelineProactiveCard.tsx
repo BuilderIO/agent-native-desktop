@@ -2,7 +2,7 @@ import {
   alwaysOnConnectionDestination,
   isSafeAlwaysOnAppPath,
 } from "@t3tools/shared/alwaysOnPolicy";
-import { resolveWorkspaceAppPath, type ProactiveCard } from "@t3tools/contracts";
+import { resolveWorkspaceAppPath, type AppCardSpec, type ProactiveCard } from "@t3tools/contracts";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useGT } from "gt-react";
 import { use } from "react";
@@ -14,14 +14,21 @@ import { mcpAppFullscreenSupported } from "../chat/McpAppFrame";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
+import { AppCardView } from "../appCards/AppCardView";
 
 /** A card a bot shared, in the chat that shared it. Actions and the app open from here. */
 export function TimelineProactiveCard({
   card,
+  appCard,
+  onAppCardAction,
+  onAppCardDraftChange,
   welcomeCard,
   hasInlineApp,
 }: {
   readonly card: ProactiveCard;
+  readonly appCard?: AppCardSpec | undefined;
+  readonly onAppCardAction?: (() => void) | undefined;
+  readonly onAppCardDraftChange?: ((value: string) => void) | undefined;
   readonly welcomeCard?: boolean | undefined;
   readonly hasInlineApp?: boolean | undefined;
 }) {
@@ -39,6 +46,18 @@ export function TimelineProactiveCard({
     card.app !== undefined &&
     isSafeAlwaysOnAppPath(card.app.path);
   const send = timeline.onSendAppMessage;
+  if (appCard !== undefined) {
+    return (
+      <div className="px-1 py-0.5">
+        <AppCardView
+          card={appCard}
+          editable
+          onPrimaryAction={onAppCardAction}
+          onDraftChange={onAppCardDraftChange}
+        />
+      </div>
+    );
+  }
   return (
     <div className="px-1 py-0.5">
       <ProactiveCardView
