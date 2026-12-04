@@ -26,6 +26,7 @@ export function WorkspaceAppsLauncher(
   return (
     <AppsLauncher
       {...props}
+      entries={props.entries.filter((entry) => entry.appId !== "browser")}
       pins={pins}
       connected={connected}
       onTogglePin={togglePinnedApp}

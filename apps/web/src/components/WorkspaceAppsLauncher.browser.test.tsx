@@ -18,6 +18,17 @@ it("shows app tiles without an open-in-new-tab arrow on hover and opens the app 
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(first);
 });
 
+it("keeps Browser out of the Apps launcher", async () => {
+  const entries = workspaceAppEntries();
+  const browser = { ...entries[0]!, appId: "browser", displayName: "Browser" };
+  await using screen = await render(
+    <WorkspaceAppsLauncher entries={[browser, ...entries]} onOpen={() => {}} />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Browser", exact: true }))
+    .not.toBeInTheDocument();
+});
+
 it("shows an app's description under its name and nothing when it has none", async () => {
   const [mail, ...rest] = workspaceAppEntries();
   const { description: _description, ...bare } = rest[0]!;
