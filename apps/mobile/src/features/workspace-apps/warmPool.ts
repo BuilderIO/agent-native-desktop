@@ -100,7 +100,7 @@ export function workspaceAppWarmOrder(
       const url = byId.get(id);
       return url && !isNativeSurfaceUrl(url) ? [url] : [];
     });
-  const pins = [...new Set(urlsFor(pinnedIds))].slice(0, liveCap);
+  const pins = [...new Set(urlsFor(pinnedIds))].slice(0, Math.min(liveCap, 4));
   return {
     pins,
     urls: [...new Set([...pins, ...urlsFor(WARM_ORDER), ...urlsFor(apps.map((app) => app.app))])],

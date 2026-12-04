@@ -13,7 +13,7 @@ import Animated, {
   useDerivedValue,
   withSpring,
 } from "react-native-reanimated";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -21,14 +21,12 @@ import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { pinnedDockScrollLayout } from "./appsDockLayout";
-import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
 import {
-  LOCAL_BROWSER_APP_ID,
   splitPinnedWorkspaceApps,
-  useReadyApps,
   useWorkspaceAppGroups,
+  withoutLocalBrowser,
   type CatalogApp,
 } from "../workspace-apps/mobileApps";
 import {
@@ -168,11 +166,8 @@ export function WideAppsDock(props: {
   readonly onSelectApp: (app: CatalogApp) => void;
 }) {
   const gt = useGT();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
   const allPinned = usePinnedApps();
-  const pinned = browserEnabled
-    ? allPinned
-    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const pinned = withoutLocalBrowser(allPinned);
   const openIds = useOpenAppIds();
   const buttonSize = Math.min(44, Math.max(36, props.height - 10));
 
@@ -297,6 +292,7 @@ export function WideAppsPopover(props: {
   readonly maxHeight?: number;
   readonly onSelectApp: (app: CatalogApp) => void;
   readonly onConnectWorkspace?: () => void;
+  readonly onOpenSettings?: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -304,20 +300,10 @@ export function WideAppsPopover(props: {
   const isDark = themeAppearance === "dark";
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
-  const rawReadyApps = useReadyApps();
   const rawGroups = useWorkspaceAppGroups();
-  const readyApps = browserEnabled
-    ? rawReadyApps
-    : rawReadyApps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
-  const groups = browserEnabled
-    ? rawGroups
-    : rawGroups
-        .map((group) => ({
-          ...group,
-          apps: group.apps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID),
-        }))
-        .filter((group) => group.apps.length > 0);
+  const groups = rawGroups
+    .map((group) => ({ ...group, apps: withoutLocalBrowser(group.apps) }))
+    .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
   const showGroupHeaders = groups.length > 1;
   const appSections = [
@@ -331,7 +317,6 @@ export function WideAppsPopover(props: {
       apps: group.apps,
     })),
   ];
-  const runningCount = openIds.filter((id) => readyApps.some((app) => app.app === id)).length;
 
   return (
     <Animated.View
@@ -363,20 +348,30 @@ export function WideAppsPopover(props: {
             <Text className="text-sm font-t3-bold text-foreground">
               <T>Apps</T>
             </Text>
-            {runningCount > 0 ? (
-              <View className="rounded-full bg-primary/15 px-2 py-0.5">
-                <Text className="text-2xs font-t3-medium text-primary">
-                  <T>
-                    <Var>{runningCount}</Var> running
-                  </T>
-                </Text>
-              </View>
-            ) : null}
           </View>
           <View className="flex-row items-center gap-2">
             <Text className="text-2xs text-foreground-muted">
               <T>Hold to pin</T>
             </Text>
+            {props.onOpenSettings ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Settings")}
+                hitSlop={6}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  props.onOpenSettings?.();
+                }}
+                className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
+              >
+                <SymbolView
+                  name="gearshape"
+                  size={13}
+                  tintColorClassName="accent-icon"
+                  type="monochrome"
+                />
+              </Pressable>
+            ) : null}
             {props.onConnectWorkspace ? (
               <Pressable
                 accessibilityRole="button"
@@ -532,11 +527,8 @@ export function PhonePinnedAppsTray(props: {
   readonly onOpenAllApps: () => void;
 }) {
   const gt = useGT();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
   const allPinned = usePinnedApps();
-  const pinned = browserEnabled
-    ? allPinned
-    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const pinned = withoutLocalBrowser(allPinned);
   const openIds = useOpenAppIds();
 
   if (!props.visible) return null;
