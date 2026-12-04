@@ -5978,7 +5978,7 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
   "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "f9d495869c7096f8": "Escaneie o código QR exibido no seu desktop",
   "729544110a6532f3": "Ou insira os dados de conexão manualmente",
-  "f38c5857d03ccbf0": "Escanear código QR do desktop"
+  "bd1a0d4b7f1a6eee": "Toque para escanear QR",
+  "213f45596b6af0f7": "No Desktop: Configurações → Ambientes → Parear celular (QR)"
 }

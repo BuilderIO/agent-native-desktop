@@ -1,12 +1,6 @@
 import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import { APP_BUILT_AT, APP_VERSION } from "../../branding";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  QrCodeIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -290,14 +284,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </SidebarMenuItem>
       ) : (
         <>
-          <SidebarUtilityItem
-            icon={<QrCodeIcon />}
-            label={gt("Connect Mobile")}
-            onClick={() => {
-              closeMobileSidebar();
-              void navigate({ to: "/settings/connections" });
-            }}
-          />
           <SidebarUtilityItem
             icon={<SettingsIcon />}
             label={gt("Settings")}

@@ -5978,7 +5978,7 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
   "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "f9d495869c7096f8": "Escanea el código QR que aparece en tu escritorio",
   "729544110a6532f3": "O introduce los datos de conexión manualmente",
-  "f38c5857d03ccbf0": "Escanear código QR del escritorio"
+  "bd1a0d4b7f1a6eee": "Toca para escanear QR",
+  "213f45596b6af0f7": "En el escritorio: Ajustes → Entornos → Vincular móvil (QR)"
 }

@@ -373,15 +373,18 @@ function PairingScanCard(props: {
                 weight="light"
               />
               <Text
-                className={cn("font-t3-medium text-sm", light ? "text-black/70" : "text-white/80")}
+                className={cn(
+                  "px-3 text-center font-t3-medium text-sm",
+                  light ? "text-black/70" : "text-white/80",
+                )}
               >
-                <T>Scan QR code from Desktop</T>
+                <T>Tap to scan QR</T>
               </Text>
             </>
           )}
         </View>
-        <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt("Scan the QR code shown on your desktop")}
+        <Text className={cn("px-6 text-center text-sm", light ? "text-black/70" : "text-white/80")}>
+          {gt("On Desktop: Settings → Environments → Pair mobile (QR)")}
         </Text>
       </View>
     </Pressable>
