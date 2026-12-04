@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 let mockWindow = { width: 820, height: 1180 };
+let mockKeyboardVisible = false;
 
 vi.mock("expo-blur", () => ({
   BlurView: (props: { readonly children?: ReactNode }) => (
@@ -38,7 +39,8 @@ vi.mock("react-native", () => ({
 
 vi.mock("react-native-keyboard-controller", () => ({
   KeyboardStickyView: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
-  useKeyboardState: () => false,
+  useKeyboardState: (select: (keyboard: { readonly isVisible: boolean }) => boolean) =>
+    select({ isVisible: mockKeyboardVisible }),
 }));
 
 vi.mock("react-native-reanimated", () => ({
@@ -132,7 +134,9 @@ vi.mock("../../native/native-layout-metrics", () => ({
 }));
 
 vi.mock("../../native/T3ComposerEditor", () => ({
-  ComposerEditor: () => null,
+  ComposerEditor: (props: { readonly onFocus?: () => void }) => (
+    <button type="button" aria-label="Focus composer" onClick={props.onFocus} />
+  ),
 }));
 
 vi.mock("../../native/v5-workspace-context", async () => {
@@ -258,6 +262,7 @@ afterEach(() => {
   setAppSurfaceVisible(true);
   closeCompanion(KEY);
   mockWindow = { width: 820, height: 1180 };
+  mockKeyboardVisible = false;
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
 });
@@ -434,6 +439,58 @@ it("shows the Apps grid bubble beside the blank-chat composer and opens the shee
   const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).not.toBeNull();
+});
+
+it("keeps the Apps grid reachable on Assistant while the composer is focused without the keyboard", () => {
+  mockWindow = { width: 390, height: 844 };
+  mockKeyboardVisible = false;
+  setAppSurfaceVisible(false);
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => {
+    root.render(
+      <>
+        <AgentNativeBottomRow />
+        <OverlayPortalHost />
+      </>,
+    );
+  });
+
+  act(() => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Focus composer"]')?.click();
+  });
+  const appsButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Show all apps"]',
+  );
+  expect(appsButton).not.toBeNull();
+  act(() => appsButton?.click());
+  expect(container.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
+
+  mockKeyboardVisible = true;
+  act(() =>
+    root.render(
+      <>
+        <AgentNativeBottomRow />
+        <OverlayPortalHost />
+      </>,
+    ),
+  );
+  expect(container.querySelector('button[aria-label="Show all apps"]')).toBeNull();
+
+  mockKeyboardVisible = false;
+  act(() =>
+    root.render(
+      <>
+        <AgentNativeBottomRow />
+        <OverlayPortalHost />
+      </>,
+    ),
+  );
+  expect(container.querySelector('button[aria-label="Show all apps"]')).not.toBeNull();
 });
 
 it("hides the redundant portrait New chat button when already on a blank new chat and shows it for an active thread", () => {
