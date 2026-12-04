@@ -329,6 +329,11 @@ jobs:
           notes="Newest notarized team build: version 0.2.${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
           if gh release view team-latest >/dev/null 2>&1; then
             gh release edit team-latest --notes "$notes"
+            # Prune old versioned assets so team-latest never hits GitHub's 1000-asset release cap.
+            stale_ids=$(gh api "repos/$GH_REPO/releases/tags/team-latest" --jq '.assets[] | select(.name | test("^Agent-Native-0\\.2\\.")) | .id' || true)
+            for asset_id in $stale_ids; do
+              gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" || true
+            done
           else
             gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
           fi
