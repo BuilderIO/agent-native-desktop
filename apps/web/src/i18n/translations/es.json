@@ -13230,5 +13230,15 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "ed4c3e2517ff9b16": "Conectar móvil"
+  "ed4c3e2517ff9b16": "Conectar móvil",
+  "6a099b8d34174564": "Prompt copiado",
+  "333c23e32044c3ca": "Pégalo en Claude o ChatGPT para conectar Agent-Native.",
+  "d748e301e0ecdc38": "No se pudo copiar el prompt de configuración",
+  "e32fbcd8af5fd6f2": "Conectar con tu agente",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "Copia el prompt de configuración en Claude o ChatGPT para conectar tu espacio de trabajo de Agent-Native y abrir apps en línea.",
+  "365e975eb7d1e4b7": "Copiar prompt de configuración para Claude / ChatGPT",
+  "32f5a22aa78ece11": "Copiar URL de MCP",
+  "b96de95f92a8eeeb": "URL de MCP",
+  "f2b872e9d1061621": "mcp claude chatgpt configuración prompt url agente externo conectar espacio de trabajo dispatch"
 }

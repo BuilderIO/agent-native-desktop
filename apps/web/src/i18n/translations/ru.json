@@ -13235,5 +13235,15 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "ed4c3e2517ff9b16": "Подключить мобильное устройство"
+  "ed4c3e2517ff9b16": "Подключить мобильное устройство",
+  "6a099b8d34174564": "Промпт скопирован",
+  "333c23e32044c3ca": "Вставьте его в Claude или ChatGPT, чтобы подключить Agent-Native.",
+  "d748e301e0ecdc38": "Не удалось скопировать промпт настройки",
+  "e32fbcd8af5fd6f2": "Подключиться к агенту",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "Скопируйте промпт настройки в Claude или ChatGPT, чтобы подключить рабочее пространство Agent-Native и открывать приложения прямо в чате.",
+  "365e975eb7d1e4b7": "Скопировать промпт настройки для Claude / ChatGPT",
+  "32f5a22aa78ece11": "Скопировать MCP URL",
+  "b96de95f92a8eeeb": "MCP URL",
+  "f2b872e9d1061621": "mcp claude chatgpt настройка промпт url внешний агент подключить рабочее пространство dispatch"
 }

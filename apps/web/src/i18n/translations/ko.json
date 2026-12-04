@@ -13183,5 +13183,15 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "ed4c3e2517ff9b16": "모바일 연결"
+  "ed4c3e2517ff9b16": "모바일 연결",
+  "6a099b8d34174564": "프롬프트 복사됨",
+  "333c23e32044c3ca": "Claude 또는 ChatGPT에 붙여넣어 Agent-Native를 연결하세요.",
+  "d748e301e0ecdc38": "설정 프롬프트를 복사하지 못했습니다",
+  "e32fbcd8af5fd6f2": "에이전트에 연결",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "설정 프롬프트를 Claude 또는 ChatGPT에 붙여넣어 Agent-Native 워크스페이스에 연결하고 앱을 인라인으로 여세요.",
+  "365e975eb7d1e4b7": "Claude / ChatGPT용 설정 프롬프트 복사",
+  "32f5a22aa78ece11": "MCP URL 복사",
+  "b96de95f92a8eeeb": "MCP URL",
+  "f2b872e9d1061621": "mcp claude chatgpt 설정 프롬프트 url 외부 에이전트 연결 워크스페이스 dispatch"
 }

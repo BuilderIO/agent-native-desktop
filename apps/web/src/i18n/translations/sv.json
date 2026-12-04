@@ -13241,5 +13241,15 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "ed4c3e2517ff9b16": "Anslut mobil"
+  "ed4c3e2517ff9b16": "Anslut mobil",
+  "6a099b8d34174564": "Prompt kopierad",
+  "333c23e32044c3ca": "Klistra in den i Claude eller ChatGPT för att ansluta Agent-Native.",
+  "d748e301e0ecdc38": "Det gick inte att kopiera konfigurationsprompten",
+  "e32fbcd8af5fd6f2": "Anslut till din agent",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "Kopiera konfigurationsprompten till Claude eller ChatGPT för att ansluta din Agent-Native-arbetsyta och öppna appar inline.",
+  "365e975eb7d1e4b7": "Kopiera konfigurationsprompt för Claude / ChatGPT",
+  "32f5a22aa78ece11": "Kopiera MCP-URL",
+  "b96de95f92a8eeeb": "MCP-URL",
+  "f2b872e9d1061621": "mcp claude chatgpt konfiguration prompt url extern agent anslut arbetsyta dispatch"
 }
