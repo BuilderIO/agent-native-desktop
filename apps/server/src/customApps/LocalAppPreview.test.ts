@@ -7,8 +7,16 @@ import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 
+const refused = (url: string) =>
+  Effect.promise(() =>
+    fetch(url).then(
+      () => false,
+      () => true,
+    ),
+  );
+
 it.live(
-  "owns one child per app, reports exits and closes listeners on stop and scope disposal",
+  "owns one child per app, replaces it on a mode change, reports exits and closes listeners",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -26,32 +34,23 @@ it.live(
       let disposedUrl = "";
       yield* Effect.gen(function* () {
         const previews = yield* LocalAppPreview.LocalAppPreview;
-        const url = yield* previews.start("mail-2", dir, script);
-        expect(yield* previews.start("mail-2", dir, script)).toBe(url);
-        expect(previews.urls().size).toBe(1);
+        const url = yield* previews.start("mail-2", dir, script, "labs");
+        expect(yield* previews.start("mail-2", dir, script, "labs")).toBe(url);
+        expect(previews.running()).toEqual(new Map([["mail-2", { url, mode: "labs" }]]));
         const events = yield* previews.changes.pipe(Stream.toQueue({ capacity: "unbounded" }));
         yield* Effect.promise(() => fetch(new URL("/exit", url)));
         expect(yield* Queue.take(events)).toBe("mail-2");
-        expect(previews.urls().size).toBe(0);
-        const second = yield* previews.start("mail-2", dir, script);
+        expect(previews.running().size).toBe(0);
+        const labs = yield* previews.start("mail-2", dir, script, "labs");
+        const local = yield* previews.start("mail-2", dir, script, "local-server");
+        expect(yield* refused(labs)).toBe(true);
+        expect(previews.running()).toEqual(
+          new Map([["mail-2", { url: local, mode: "local-server" }]]),
+        );
         yield* previews.stop("mail-2");
-        expect(
-          yield* Effect.promise(() =>
-            fetch(second).then(
-              () => false,
-              () => true,
-            ),
-          ),
-        ).toBe(true);
-        disposedUrl = yield* previews.start("mail-2", dir, script);
+        expect(yield* refused(local)).toBe(true);
+        disposedUrl = yield* previews.start("mail-2", dir, script, "labs");
       }).pipe(Effect.provide(LocalAppPreview.layer));
-      expect(
-        yield* Effect.promise(() =>
-          fetch(disposedUrl).then(
-            () => false,
-            () => true,
-          ),
-        ),
-      ).toBe(true);
+      expect(yield* refused(disposedUrl)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

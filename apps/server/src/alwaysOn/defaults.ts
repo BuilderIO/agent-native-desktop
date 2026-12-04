@@ -17,6 +17,21 @@ export const WELCOME_WAKE_ID = "welcome";
 export const ALWAYS_ON_RUNTIME_MODE = DEFAULT_RUNTIME_MODE;
 const FIRST_FINDINGS_WAKE_ID = "first-findings";
 
+const LEGACY_WEEKDAY_BRIEF_PROMPT =
+  "Look at today's calendar and the mail that needs a reply. If something changed since your last brief, share one card (calendar_glance or mail_digest, at most five items) that opens the matching app view. If nothing changed, reply " +
+  ALWAYS_ON_SILENT_REPLY +
+  ".";
+const WEEKDAY_BRIEF_PROMPT =
+  "Look at today's calendar, mail that needs a reply, and open tasks from the connected Tasks app. Check for overdue tasks and tasks due today. If Tasks is unavailable, skip that optional source. If tasks need attention, share one task_rollup card with task titles grouped in detail rows labeled Overdue and Due today. Include at most five items across the brief, and add any important calendar or mail changes in the remaining detail rows. Open the matching Tasks view when available. If only calendar or mail changed, share one calendar_glance or mail_digest card that opens the matching view. If nothing deserves attention, reply " +
+  ALWAYS_ON_SILENT_REPLY +
+  ".";
+
+export function upgradeDefaultWake(bot: AlwaysOnBot, wake: AlwaysOnWake): AlwaysOnWake {
+  return bot.isDefault && wake.id === "weekday-brief" && wake.prompt === LEGACY_WEEKDAY_BRIEF_PROMPT
+    ? { ...wake, prompt: WEEKDAY_BRIEF_PROMPT }
+    : wake;
+}
+
 const DEFAULT_WAKES: ReadonlyArray<AlwaysOnWake> = [
   {
     id: "weekday-brief",
@@ -24,10 +39,7 @@ const DEFAULT_WAKES: ReadonlyArray<AlwaysOnWake> = [
     title: "Weekday brief",
     timeOfDay: "08:00",
     weekdays: [1, 2, 3, 4, 5],
-    prompt:
-      "Look at today's calendar and the mail that needs a reply. If something changed since your last brief, share one card (calendar_glance or mail_digest, at most five items) that opens the matching app view. If nothing changed, reply " +
-      ALWAYS_ON_SILENT_REPLY +
-      ".",
+    prompt: WEEKDAY_BRIEF_PROMPT,
     enabled: true,
   },
   {
@@ -125,7 +137,7 @@ export const wakePrompt = (input: {
       "- Use share_with_user to reach the person, at most once, and only for something worth interrupting for.",
       "- For a finding worth sharing, include a read-only inline preview when it helps the person act. Use a connected app’s preview tool for a document or app view, or html_render for a chart. Keep the card summary self-contained so it makes sense in a notification.",
       `- If nothing deserves their attention, reply with exactly ${ALWAYS_ON_SILENT_REPLY} and nothing else.`,
-      `- If a connected app fails or is not connected, say so in one plain sentence in the chat and share no card, unless you already said so earlier in this chat and nothing changed: then reply ${ALWAYS_ON_SILENT_REPLY}.`,
+      `- If a required app fails or is not connected, say so in one plain sentence in the chat and share no card, unless you already said so earlier in this chat and nothing changed: then reply ${ALWAYS_ON_SILENT_REPLY}.`,
       "- If share_with_user reports a hold, a duplicate, a pause or a limit, do not retry it.",
     ].join("\n"),
   ]

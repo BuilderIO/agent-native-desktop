@@ -89,6 +89,7 @@ export const ProactiveCardKind = Schema.Literals([
   "note",
   "calendar_glance",
   "mail_digest",
+  "task_rollup",
   "app_view",
   "slack_watch",
 ]);

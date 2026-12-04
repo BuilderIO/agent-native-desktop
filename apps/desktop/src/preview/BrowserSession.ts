@@ -407,7 +407,8 @@ const previewHostWindow = (guest: WebContents | null): BrowserWindow | undefined
 export const make = Effect.gen(function* BrowserSessionMake() {
   const localSessions = yield* CustomAppLocalSession.CustomAppLocalSession;
   const context = yield* Effect.context<never>();
-  const allowsLocal = (url: string) => Effect.runPromiseWith(context)(localSessions.allows(url));
+  const localPreviewMode = (url: string) =>
+    Effect.runPromiseWith(context)(localSessions.previewMode(url));
   const crypto = yield* Digest.Digest;
   const electronApp = yield* ElectronApp.ElectronApp;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
@@ -785,7 +786,13 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
               if (
-                prepareCustomAppRequest(browserSession, appOrigin, request, callback, allowsLocal)
+                prepareCustomAppRequest(
+                  browserSession,
+                  appOrigin,
+                  request,
+                  callback,
+                  localPreviewMode,
+                )
               )
                 return;
               const navigation =
@@ -1163,7 +1170,12 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             },
             ({ url, requestHeaders }, callback) => {
               if (appOrigin === "https://labs.agent-native.com" && localAppOrigin(url)) {
-                void localAppRequestHeaders(browserSession, url, requestHeaders, allowsLocal).then(
+                void localAppRequestHeaders(
+                  browserSession,
+                  url,
+                  requestHeaders,
+                  localPreviewMode,
+                ).then(
                   (headers) => callback({ requestHeaders: headers }),
                   () => callback({ cancel: true }),
                 );
@@ -1190,7 +1202,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                   browserSession,
                   url,
                   responseHeaders ?? {},
-                  allowsLocal,
+                  localPreviewMode,
                 ).then(
                   (headers) => callback({ responseHeaders: headers }),
                   () => callback({ cancel: true }),

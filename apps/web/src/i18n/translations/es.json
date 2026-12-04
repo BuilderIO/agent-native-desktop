@@ -3268,6 +3268,7 @@
   "5dd01615b7711d0e": "Thanks for the note.",
   "74cf855e5556b12a": "Let me know what works for you.",
   "08fd23c20ea1fb97": "Proactive feed",
+  "26a705651a36f7f4": "Esperando el feed del asistente…",
   "050a05342ed43043": "Demo cards",
   "1e6a39e788dc8f32": "Your day, in one place",
   "0ae9be26ad98b2a4": "Good afternoon",
@@ -3374,7 +3375,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3386,7 +3390,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -13230,6 +13237,16 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
+  "6a099b8d34174564": "Prompt copiado",
+  "333c23e32044c3ca": "Pégalo en Claude o ChatGPT para conectar Agent-Native.",
+  "d748e301e0ecdc38": "No se pudo copiar el prompt de configuración",
+  "e32fbcd8af5fd6f2": "Conectar con tu agente",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "Copia el prompt de configuración en Claude o ChatGPT para conectar tu espacio de trabajo de Agent-Native y abrir apps en línea.",
+  "365e975eb7d1e4b7": "Copiar prompt de configuración para Claude / ChatGPT",
+  "32f5a22aa78ece11": "Copiar URL de MCP",
+  "b96de95f92a8eeeb": "URL de MCP",
+  "f2b872e9d1061621": "mcp claude chatgpt configuración prompt url agente externo conectar espacio de trabajo dispatch",
   "1de8abee1a044b6d": "Vincular móvil (QR)",
   "9244477078c6738a": "No se pudo copiar el enlace de vinculación",
   "1668d8e0167d5e02": "No se encontró ningún entorno de escritorio activo.",

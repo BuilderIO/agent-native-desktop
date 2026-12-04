@@ -3267,6 +3267,7 @@
   "5dd01615b7711d0e": "Thanks for the note.",
   "74cf855e5556b12a": "Let me know what works for you.",
   "08fd23c20ea1fb97": "Proactive feed",
+  "26a705651a36f7f4": "어시스턴트 피드를 기다리는 중…",
   "050a05342ed43043": "Demo cards",
   "1e6a39e788dc8f32": "Your day, in one place",
   "0ae9be26ad98b2a4": "Good afternoon",
@@ -3373,7 +3374,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "(이 페이지를 연 컴퓨터)"]
+      "c": [
+        " ",
+        "(이 페이지를 연 컴퓨터)"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3385,7 +3389,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
+      "c": [
+        " ",
+        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -13183,6 +13190,16 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
+  "6a099b8d34174564": "프롬프트 복사됨",
+  "333c23e32044c3ca": "Claude 또는 ChatGPT에 붙여넣어 Agent-Native를 연결하세요.",
+  "d748e301e0ecdc38": "설정 프롬프트를 복사하지 못했습니다",
+  "e32fbcd8af5fd6f2": "에이전트에 연결",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "설정 프롬프트를 Claude 또는 ChatGPT에 붙여넣어 Agent-Native 워크스페이스에 연결하고 앱을 인라인으로 여세요.",
+  "365e975eb7d1e4b7": "Claude / ChatGPT용 설정 프롬프트 복사",
+  "32f5a22aa78ece11": "MCP URL 복사",
+  "b96de95f92a8eeeb": "MCP URL",
+  "f2b872e9d1061621": "mcp claude chatgpt 설정 프롬프트 url 외부 에이전트 연결 워크스페이스 dispatch",
   "1de8abee1a044b6d": "모바일 연결 (QR)",
   "9244477078c6738a": "페어링 링크를 복사할 수 없습니다",
   "1668d8e0167d5e02": "활성 데스크톱 환경을 찾을 수 없습니다.",

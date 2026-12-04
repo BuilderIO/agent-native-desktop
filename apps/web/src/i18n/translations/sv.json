@@ -3268,6 +3268,7 @@
   "5dd01615b7711d0e": "Thanks for the note.",
   "74cf855e5556b12a": "Let me know what works for you.",
   "08fd23c20ea1fb97": "Proactive feed",
+  "26a705651a36f7f4": "Väntar på assistentens flöde…",
   "050a05342ed43043": "Demo cards",
   "1e6a39e788dc8f32": "Your day, in one place",
   "0ae9be26ad98b2a4": "Good afternoon",
@@ -3374,7 +3375,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3386,7 +3390,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -13241,6 +13248,16 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
+  "6a099b8d34174564": "Prompt kopierad",
+  "333c23e32044c3ca": "Klistra in den i Claude eller ChatGPT för att ansluta Agent-Native.",
+  "d748e301e0ecdc38": "Det gick inte att kopiera konfigurationsprompten",
+  "e32fbcd8af5fd6f2": "Anslut till din agent",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "Kopiera konfigurationsprompten till Claude eller ChatGPT för att ansluta din Agent-Native-arbetsyta och öppna appar inline.",
+  "365e975eb7d1e4b7": "Kopiera konfigurationsprompt för Claude / ChatGPT",
+  "32f5a22aa78ece11": "Kopiera MCP-URL",
+  "b96de95f92a8eeeb": "MCP-URL",
+  "f2b872e9d1061621": "mcp claude chatgpt konfiguration prompt url extern agent anslut arbetsyta dispatch",
   "1de8abee1a044b6d": "Parkoppla mobil (QR)",
   "9244477078c6738a": "Kunde inte kopiera parkopplingslänk",
   "1668d8e0167d5e02": "Ingen aktiv skrivbordsmiljö hittades.",
