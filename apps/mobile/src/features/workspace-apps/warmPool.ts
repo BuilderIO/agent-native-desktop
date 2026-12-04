@@ -1,15 +1,23 @@
 /** Apps in the order a person is most likely to open them. Mail, Calendar and Tasks lead. */
 export const WARM_ORDER = [
+  "mail-2",
   "mail",
+  "calendar-2",
   "calendar",
+  "tasks-2",
   "tasks",
+  "meeting-notes-2",
   "meeting-notes",
+  "content-2",
   "content",
+  "slack-2",
   "crm",
+  "analytics-2",
   "analytics",
   "voice",
   "clips",
   "slides",
+  "decks-2",
 ] as const;
 
 export const PRIME_REFRESH_MS = 24 * 60 * 60 * 1000;

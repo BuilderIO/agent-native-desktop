@@ -1673,6 +1673,7 @@ export const layerWithOptions = (
           // Capture runtime identity before yielding; replacements can reuse the session id.
           const probedRuntime = entry.runtime;
           const hasPendingWork =
+            (yield* probedRuntime.mcpSignIn?.hasPendingApproval ?? Effect.succeed(false)) ||
             (probedRuntime.hasPendingBackgroundWork === undefined
               ? false
               : yield* probedRuntime.hasPendingBackgroundWork.pipe(
