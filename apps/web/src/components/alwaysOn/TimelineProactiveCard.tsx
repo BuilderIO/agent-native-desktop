@@ -14,6 +14,7 @@ import { mcpAppFullscreenSupported } from "../chat/McpAppFrame";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
+import { serviceForLabel, useAlwaysOnConnections } from "./useAlwaysOnConnections";
 import { AppCardView } from "../appCards/AppCardView";
 
 /** A card a bot shared, in the chat that shared it. Actions and the app open from here. */
@@ -46,6 +47,9 @@ export function TimelineProactiveCard({
     card.app !== undefined &&
     isSafeAlwaysOnAppPath(card.app.path);
   const send = timeline.onSendAppMessage;
+  const connections = useAlwaysOnConnections(
+    welcomeCard ? (timeline.threadRef?.environmentId ?? null) : null,
+  );
   if (appCard !== undefined) {
     return (
       <div className="px-1 py-0.5">
@@ -62,6 +66,10 @@ export function TimelineProactiveCard({
     <div className="px-1 py-0.5">
       <ProactiveCardView
         card={card}
+        isConnected={(label) => {
+          const service = serviceForLabel(label);
+          return service !== null && connections?.[service] === "connected";
+        }}
         connectionAction={
           welcomeCard
             ? (label) => {

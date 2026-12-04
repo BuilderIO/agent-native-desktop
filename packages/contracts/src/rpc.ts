@@ -495,6 +495,8 @@ import {
   AlwaysOnSetupHermesInput,
   AlwaysOnSkillDeleteInput,
   AlwaysOnSkillDeleteResult,
+  AlwaysOnConnectionsInput,
+  AlwaysOnConnectionsResult,
   AlwaysOnSkillDocument,
   AlwaysOnSkillEditInput,
   AlwaysOnSkillListInput,
@@ -750,6 +752,7 @@ export const WS_METHODS = {
   alwaysOnSkillRead: "alwaysOn.skill.read",
   alwaysOnSkillEdit: "alwaysOn.skill.edit",
   alwaysOnSkillDelete: "alwaysOn.skill.delete",
+  alwaysOnConnections: "alwaysOn.connections",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2692,6 +2695,12 @@ const WsAlwaysOnSkillDeleteRpc = Rpc.make(WS_METHODS.alwaysOnSkillDelete, {
   error: alwaysOnError,
 });
 
+const WsAlwaysOnConnectionsRpc = Rpc.make(WS_METHODS.alwaysOnConnections, {
+  payload: AlwaysOnConnectionsInput,
+  success: AlwaysOnConnectionsResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsAlwaysOnWakeNowRpc = Rpc.make(WS_METHODS.alwaysOnWakeNow, {
   payload: AlwaysOnWakeNowInput,
   success: AlwaysOnWakeNowResult,
@@ -2909,6 +2918,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAlwaysOnSkillReadRpc,
   WsAlwaysOnSkillEditRpc,
   WsAlwaysOnSkillDeleteRpc,
+  WsAlwaysOnConnectionsRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

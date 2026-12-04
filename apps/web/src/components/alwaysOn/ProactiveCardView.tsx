@@ -4,6 +4,7 @@ import {
   IconArrowUpRight,
   IconBrandSlack,
   IconCalendar,
+  IconCircleCheck,
   IconMail,
   IconNote,
   IconSquareRoundedCheck,
@@ -35,6 +36,7 @@ export function ProactiveCardView({
   onOpenApp,
   onAction,
   connectionAction,
+  isConnected,
   className,
   metadata,
 }: {
@@ -44,6 +46,8 @@ export function ProactiveCardView({
   readonly onOpenApp?: (() => void) | undefined;
   readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
   readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
+  /** Live link state for a service row, which outranks what the agent wrote when it shared the card. */
+  readonly isConnected?: ((label: string) => boolean) | undefined;
   readonly className?: string;
   readonly metadata?: ReactNode;
 }) {
@@ -77,12 +81,20 @@ export function ProactiveCardView({
       {card.details !== undefined && card.details.length > 0 ? (
         <dl className="mt-3 grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-sm leading-5">
           {card.details.map((detail) => {
-            const connect = connectionAction?.(detail.label);
+            const connected = isConnected?.(detail.label) === true;
+            const connect = connected ? undefined : connectionAction?.(detail.label);
             return (
               <div key={`${detail.label}:${detail.value}`} className="contents">
                 <dt className="font-medium wrap-anywhere">{detail.label}</dt>
                 <dd className="flex min-w-0 items-center justify-between gap-2 text-muted-foreground">
-                  <span className="wrap-anywhere">{detail.value}</span>
+                  {connected ? (
+                    <span className="inline-flex items-center gap-1.5 text-foreground">
+                      <IconCircleCheck aria-hidden="true" className="size-4 text-success" />
+                      {gt("Connected")}
+                    </span>
+                  ) : (
+                    <span className="wrap-anywhere">{detail.value}</span>
+                  )}
                   {connect === undefined ? null : (
                     <Button
                       size="xs"

@@ -333,6 +333,19 @@ export type AlwaysOnSkillDeleteInput = typeof AlwaysOnSkillDeleteInput.Type;
 export const AlwaysOnSkillDeleteResult = Schema.Struct({ id: AlwaysOnSkillId });
 export type AlwaysOnSkillDeleteResult = typeof AlwaysOnSkillDeleteResult.Type;
 
+/** Whether the Google account behind Gmail or Calendar is linked; `unknown` when the app could not say. */
+export const AlwaysOnServiceConnection = Schema.Literals(["connected", "not_connected", "unknown"]);
+export type AlwaysOnServiceConnection = typeof AlwaysOnServiceConnection.Type;
+
+export const AlwaysOnConnectionsInput = Schema.Struct({});
+export type AlwaysOnConnectionsInput = typeof AlwaysOnConnectionsInput.Type;
+
+export const AlwaysOnConnectionsResult = Schema.Struct({
+  mail: AlwaysOnServiceConnection,
+  calendar: AlwaysOnServiceConnection,
+});
+export type AlwaysOnConnectionsResult = typeof AlwaysOnConnectionsResult.Type;
+
 /**
  * Why a memory or skill call did not apply, for clients that act on it. `conflict`: the revision is
  * stale and nothing was written. `refused`: the target cannot be changed, such as a bundled skill.
