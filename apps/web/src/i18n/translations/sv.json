@@ -13360,5 +13360,6 @@
   "8599ecc00db84e84": "Frånkopplad från {workspace}",
   "67fbb634757e6689": "Arbetsytor tillhandahåller apparna i sidofältet.",
   "feb5e0986d70832c": "{address} · {count, plural, one {{count} app} other {{count} appar}}",
-  "c291bdeadbb22b96": "Koppla från"
+  "c291bdeadbb22b96": "Koppla från",
+  "903b518745352c8e": "Visa alla ({count})"
 }

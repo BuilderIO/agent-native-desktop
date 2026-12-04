@@ -380,6 +380,10 @@ it("a question that opens while a stashed file is checked keeps a machine stash"
 });
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
   using _environment = installFakeEnvironment([]);
   using fetchSpy = vi.spyOn(globalThis, "fetch");
   __setClientSettingsForTests({
@@ -399,6 +403,18 @@ it("a new draft does not load its reserved thread before the server lists it", a
     router: false,
   });
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const composerOverlay = document.querySelector<HTMLElement>("[data-chat-composer-overlay]");
+  expect(composerOverlay).not.toBeNull();
+  expect(getComputedStyle(composerOverlay!).overflowY).toBe("auto");
+  expect(composerOverlay!.className).toContain("items-start");
+  const composerRect = page.getByTestId("composer-editor").element().getBoundingClientRect();
+  expect(composerRect.top).toBeGreaterThanOrEqual(composerOverlay!.getBoundingClientRect().top);
+  const tallAppsContent = document.createElement("div");
+  tallAppsContent.style.height = "1200px";
+  composerOverlay!.firstElementChild!.append(tallAppsContent);
+  expect(composerOverlay!.scrollHeight).toBeGreaterThan(composerOverlay!.clientHeight);
+  composerOverlay!.scrollTop = 100;
+  expect(composerOverlay!.scrollTop).toBeGreaterThan(0);
   // The shell snapshot has arrived once the sidebar lists the project, so the connection is up.
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
 

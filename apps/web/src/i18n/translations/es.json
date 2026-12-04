@@ -13349,5 +13349,6 @@
   "8599ecc00db84e84": "{workspace} desconectado",
   "67fbb634757e6689": "Los espacios de trabajo proporcionan las apps de tu barra lateral.",
   "feb5e0986d70832c": "{address} · {count, plural, one {{count} app} other {{count} apps}}",
-  "c291bdeadbb22b96": "Desconectar"
+  "c291bdeadbb22b96": "Desconectar",
+  "903b518745352c8e": "Mostrar todo ({count})"
 }
