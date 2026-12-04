@@ -51,10 +51,10 @@ const RECIPES = [
     title: msg("Meeting notes to To-Dos"),
     apps: msg("Granola, Meeting Notes, Tasks"),
     description: msg(
-      "After a meeting, Advisor suggests prioritized To-Dos from your notes. Review the card, choose Yes, and open Tasks beside your notes.",
+      "After a meeting in Granola or the built-in meeting recorder, Advisor suggests prioritized To-Dos from your notes. Review the card, choose Yes, and open Tasks beside your notes.",
     ),
     prompt: msg(
-      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or Meeting Notes, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
+      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
     ),
   },
   {
@@ -77,6 +77,17 @@ const RECIPES = [
     ),
     prompt: msg(
       "Help me customize the VIP Mail & Slack Alerts recipe. Monitor incoming Mail and Slack for urgent human messages and direct mentions, and surface high-priority items in Advisor.",
+    ),
+  },
+  {
+    id: "recipe-morning-rollup",
+    title: msg("Morning Rollup"),
+    apps: msg("Slack, Mail, Tasks, Calendar, Advisor"),
+    description: msg(
+      "Every morning, get a crisp rollup of high-priority Slack messages, prioritized emails, and today’s key tasks and meetings.",
+    ),
+    prompt: msg(
+      "Help me customize the Morning Rollup recipe. Every morning, show me a crisp rollup of my high-priority Slack messages, prioritized emails, and today's key tasks and meetings. Ask what time I want it and which Slack channels to include.",
     ),
   },
 ] as const;
