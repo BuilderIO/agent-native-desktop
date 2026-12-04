@@ -140,7 +140,7 @@ export function FloatingIconButton(props: {
         hitSlop={4}
         onPress={props.onPress}
         className="items-center justify-center rounded-full active:opacity-70"
-        style={{ width: SHELL_ICON_SIZE, height: SHELL_ICON_SIZE }}
+        style={{ width: 44, height: 44 }}
       >
         <SymbolView
           name={props.symbol}
