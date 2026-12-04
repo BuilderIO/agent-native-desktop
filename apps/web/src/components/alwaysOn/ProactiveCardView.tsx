@@ -103,6 +103,9 @@ export function ProactiveCardView({
       {card.summary.length > 0 ? (
         <p className="mt-1 text-sm leading-5 text-pretty text-muted-foreground">{card.summary}</p>
       ) : null}
+      {card.reason !== undefined ? (
+        <p className="mt-1 text-xs leading-4 text-muted-foreground">{card.reason}</p>
+      ) : null}
       {card.details !== undefined && card.details.length > 0 ? (
         <dl className="mt-3 grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-sm leading-5">
           {card.details.map((detail) => {

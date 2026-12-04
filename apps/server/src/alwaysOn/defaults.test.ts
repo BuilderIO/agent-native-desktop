@@ -40,9 +40,9 @@ it("runs the always-on Agent with full access", () => {
   assert.strictEqual(ALWAYS_ON_RUNTIME_MODE, "full-access");
   assert.include(
     bot.instructions,
-    "save durable preferences, important people, and recurring routines",
+    "Keep Assistant memory in three sections: State (current facts, replace or remove stale facts), Preferences (durable preferences learned from direct edits and feedback), and Reminders (future commitments and follow-ups).",
   );
-  assert.include(bot.instructions, "update outdated notes and forget details");
+  assert.include(bot.instructions, "Update outdated notes and forget details");
 });
 
 it("uses a configured native provider and skips the retired Hermes provider", () => {
