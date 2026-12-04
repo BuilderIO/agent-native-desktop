@@ -170,21 +170,21 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly respond?: (attempt: number) => Response;
     readonly failSecretRead?: (name: string) => boolean;
     readonly linked?: boolean;
+    readonly relayConnected?: boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
   } = {},
 ) {
-  const values = new Map<string, Uint8Array>(
-    options.linked === false
-      ? []
-      : [
-          [PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("true")],
-          [RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example.test")],
-          [RELAY_ISSUER_SECRET, new TextEncoder().encode("https://relay.example.test")],
-          [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, new TextEncoder().encode("credential-1")],
-        ],
-  );
+  const values = new Map<string, Uint8Array>();
+  if (options.linked !== false) {
+    values.set(PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("true"));
+    if (options.relayConnected !== false) {
+      values.set(RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example.test"));
+      values.set(RELAY_ISSUER_SECRET, new TextEncoder().encode("https://relay.example.test"));
+      values.set(RELAY_ENVIRONMENT_CREDENTIAL_SECRET, new TextEncoder().encode("credential-1"));
+    }
+  }
   const secretReads: string[] = [];
   const secrets = ServerSecretStore.ServerSecretStore.of({
     get: (name) =>
@@ -345,6 +345,77 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 describe("AgentAwarenessRelay", () => {
+  it.effect("dispatches a priority notification and reports confirmed device delivery", () =>
+    Effect.gen(function* () {
+      const { relay, publications } = yield* makeTestRelay({
+        respond: () =>
+          Response.json({
+            ok: true,
+            deliveries: [
+              {
+                deviceId: "device-1",
+                kind: "push_notification",
+                ok: true,
+                apnsStatus: 200,
+                apnsReason: null,
+                apnsId: "push-1",
+              },
+            ],
+          }),
+      });
+      const result = yield* relay.notifyUser({
+        threadId: THREAD_ID,
+        title: "Needs attention",
+        body: "A blocker needs your input.",
+        priority: "high",
+      });
+      assert.deepStrictEqual(result, { status: "sent", delivered: 1 });
+      assert.equal(publications[0]?.state?.phase, "waiting_for_input");
+      assert.equal(publications[0]?.state?.headline, "Needs attention");
+      assert.equal(publications[0]?.state?.detail, "A blocker needs your input.");
+      assert.equal(publications[0]?.state?.deepLink, `/threads/relay-environment/${THREAD_ID}`);
+    }),
+  );
+
+  it.effect("reports disconnected, disabled, and no-device outcomes honestly", () =>
+    Effect.gen(function* () {
+      const disabled = yield* makeTestRelay({ linked: false });
+      assert.deepStrictEqual(
+        yield* disabled.relay.notifyUser({
+          threadId: THREAD_ID,
+          title: "Title",
+          body: "Body",
+          priority: "normal",
+        }),
+        { status: "disabled", delivered: 0, detail: "Agent activity publishing is disabled." },
+      );
+      const disconnected = yield* makeTestRelay({ relayConnected: false });
+      assert.deepStrictEqual(
+        yield* disconnected.relay.notifyUser({
+          threadId: THREAD_ID,
+          title: "Title",
+          body: "Body",
+          priority: "normal",
+        }),
+        { status: "not_connected", delivered: 0, detail: "T3 Connect is not connected." },
+      );
+      const noDevices = yield* makeTestRelay();
+      assert.deepStrictEqual(
+        yield* noDevices.relay.notifyUser({
+          threadId: THREAD_ID,
+          title: "Title",
+          body: "Body",
+          priority: "normal",
+        }),
+        {
+          status: "no_devices",
+          delivered: 0,
+          detail: "No registered mobile devices received the notification.",
+        },
+      );
+    }),
+  );
+
   it.effect("publishes the parent as needing approval while its subagent waits", () =>
     Effect.gen(function* () {
       const shells = yield* Ref.make(

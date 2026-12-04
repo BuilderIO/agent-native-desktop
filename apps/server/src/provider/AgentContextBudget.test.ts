@@ -19,6 +19,7 @@ import { GitManager } from "../git/GitManager.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import * as TurnGrants from "../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
+import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
@@ -145,6 +146,7 @@ const codexAdditionalContext = () =>
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
+  Layer.provide(Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({})),
   Layer.provide(Layer.mock(CustomApps.CustomApps)({})),
   Layer.provide(
     Layer.mock(AgentNativeApps.AgentNativeApps)({
