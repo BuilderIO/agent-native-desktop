@@ -1,4 +1,5 @@
 import type { AgentThreadState } from "@agent-native/agentkit";
+import { stripAgentKitContext } from "@t3tools/client-runtime/user-message";
 
 import { companionKey, getCompanion } from "../workspace-apps/companionStore";
 import { getAppViewControls } from "../workspace-apps/appViewSurface";
@@ -78,5 +79,7 @@ export async function hostedMessage(threadId: string, text: string) {
 
 export function hostedMessageText(text: string) {
   const index = text.lastIndexOf(CONTEXT_START);
-  return index >= 0 && text.endsWith(CONTEXT_END) ? text.slice(0, index) : text;
+  return stripAgentKitContext(
+    index >= 0 && text.endsWith(CONTEXT_END) ? text.slice(0, index) : text,
+  );
 }
