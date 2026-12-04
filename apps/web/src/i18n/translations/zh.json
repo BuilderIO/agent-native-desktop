@@ -311,6 +311,8 @@
   "978b4b05bea775d1": "{count, plural, other {尝试设置主题 {count} 次}}",
   "4bce7cd2b577c1fa": "{count, plural, other {已分享卡片 {count} 次}}",
   "f81047d8f1f7f1c0": "{count, plural, other {已尝试分享卡片 {count} 次}}",
+  "f3832e90d45f78f5": "已向用户发送手机通知（{count}次）",
+  "b8434ae9ba119aa3": "尝试向用户发送手机通知（{count}次）",
   "d533fcae02ad5016": "{count, plural, other {已列出关联的环境 {count} 次}}",
   "78d34854295169a7": "{count, plural, other {尝试列出关联的环境 {count} 次}}",
   "07edf9b32bf1f437": "{count, plural, other {已使用浏览器 {count} 次}}",

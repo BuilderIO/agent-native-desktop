@@ -6,7 +6,13 @@ import * as AlwaysOnSlackWatch from "../../../alwaysOn/slackWatch.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { AlwaysOnToolkit, SHARE_WITH_USER_TOOL_NAME, SLACK_WATCH_READ_TOOL_NAME } from "./tools.ts";
+import * as AgentAwarenessRelay from "../../../relay/AgentAwarenessRelay.ts";
+import {
+  AlwaysOnToolkit,
+  NOTIFY_USER_TOOL_NAME,
+  SHARE_WITH_USER_TOOL_NAME,
+  SLACK_WATCH_READ_TOOL_NAME,
+} from "./tools.ts";
 
 const handlers = {
   [SHARE_WITH_USER_TOOL_NAME]: McpToolAccess.actsAsCaller((card) =>
@@ -108,6 +114,26 @@ const handlers = {
             : `Read ${totalMessages} new message(s) from ${batches.filter((batch) => batch.messages.length > 0).length} channel(s). Do not post to Slack.`,
       };
     }),
+  ),
+  [NOTIFY_USER_TOOL_NAME]: McpToolAccess.writesThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (!scope.thread)
+          return {
+            status: "not_connected" as const,
+            delivered: 0,
+            detail: "This tool requires a thread.",
+          };
+        const relay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
+        return yield* relay.notifyUser({
+          threadId: input.threadId ?? scope.thread.threadId,
+          title: input.title,
+          body: input.body,
+          priority: input.priority ?? "high",
+        });
+      }),
   ),
 } satisfies McpToolAccess.Handlers<typeof AlwaysOnToolkit.tools>;
 
