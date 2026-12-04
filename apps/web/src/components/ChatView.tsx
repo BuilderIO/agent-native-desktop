@@ -3916,6 +3916,7 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
+                  onScrollToEnd={scrollToEnd}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || compactComposer}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
