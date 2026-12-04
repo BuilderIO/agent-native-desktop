@@ -1,7 +1,13 @@
+import { ScheduledTaskId } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 
-import { ALWAYS_ON_RUNTIME_MODE, defaultAgentBot, wakePrompt } from "./defaults.ts";
+import {
+  ALWAYS_ON_RUNTIME_MODE,
+  defaultAgentBot,
+  upgradeDefaultWake,
+  wakePrompt,
+} from "./defaults.ts";
 
 const bot = defaultAgentBot("2026-11-30T00:00:00.000Z");
 
@@ -37,4 +43,21 @@ it("tells every scheduled wake what to answer when there is nothing to say", () 
   for (const wake of bot.wakes.filter((entry) => entry.manual !== true)) {
     assert.include(wake.prompt, ALWAYS_ON_SILENT_REPLY);
   }
+});
+
+it("upgrades the stock brief without replacing a custom prompt or scheduled task", () => {
+  const brief = bot.wakes.find((wake) => wake.id === "weekday-brief")!;
+  const existing = {
+    ...brief,
+    enabled: false,
+    scheduledTaskId: ScheduledTaskId.make("weekday-brief-task"),
+    prompt:
+      "Look at today's calendar and the mail that needs a reply. If something changed since your last brief, share one card (calendar_glance or mail_digest, at most five items) that opens the matching app view. If nothing changed, reply " +
+      ALWAYS_ON_SILENT_REPLY +
+      ".",
+  };
+  assert.deepStrictEqual(upgradeDefaultWake(bot, existing), { ...existing, prompt: brief.prompt });
+  assert.include(brief.prompt, "task_rollup");
+  const custom = { ...existing, prompt: "Give me just the calendar." };
+  assert.strictEqual(upgradeDefaultWake(bot, custom), custom);
 });

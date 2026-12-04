@@ -1,0 +1,76 @@
+import {
+  AlwaysOnBotId,
+  AlwaysOnFeedItemId,
+  ThreadId,
+  type AlwaysOnFeedItem,
+} from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+
+import { render } from "../../../test/render";
+import { ProactiveFeedPage } from "./ProactiveFeedPage";
+
+const fixtures = vi.hoisted(() => ({ feed: [] as AlwaysOnFeedItem[] }));
+const botId = AlwaysOnBotId.make("assistant");
+const threadId = ThreadId.make("always-on-assistant");
+
+vi.mock("~/state/alwaysOn", () => ({
+  useAlwaysOn: () => ({
+    enabled: true,
+    appCardsEnabled: false,
+    environmentId: null,
+    state: { bots: [{ id: botId, threadId }], feed: fixtures.feed },
+  }),
+}));
+
+it("replaces sample drafts when the Assistant delivers calendar and task cards", async () => {
+  fixtures.feed = [];
+  await using screen = await render(<ProactiveFeedPage />);
+  await expect.element(screen.getByText("Demo cards", { exact: true })).toBeVisible();
+
+  const calendar: AlwaysOnFeedItem = {
+    id: AlwaysOnFeedItemId.make("calendar-1"),
+    botId,
+    threadId,
+    status: "delivered",
+    createdAt: "2026-12-04T08:00:00.000Z",
+    releaseAt: null,
+    readAt: null,
+    card: {
+      kind: "calendar_glance",
+      title: "Friday calendar",
+      summary: "Two meetings this morning",
+      urgency: "normal",
+    },
+  };
+  fixtures.feed = [
+    calendar,
+    {
+      ...calendar,
+      id: AlwaysOnFeedItemId.make("tasks-1"),
+      card: {
+        kind: "task_rollup",
+        title: "Friday tasks",
+        summary: "Three open tasks need attention",
+        details: [
+          { label: "Overdue", value: "Review the launch checklist" },
+          { label: "Due today", value: "Send feedback and update the brief" },
+        ],
+        urgency: "normal",
+      },
+    },
+    {
+      ...calendar,
+      id: AlwaysOnFeedItemId.make("held-1"),
+      status: "held",
+      card: { ...calendar.card, title: "Held calendar" },
+    },
+  ];
+  await screen.rerender(<ProactiveFeedPage />);
+
+  await expect.element(screen.getByRole("heading", { name: "Friday calendar" })).toBeVisible();
+  const tasks = screen.getByRole("region", { name: "Friday tasks" });
+  await expect.element(tasks.getByText("Overdue")).toBeVisible();
+  await expect.element(tasks.getByText("Send feedback and update the brief")).toBeVisible();
+  await expect.element(screen.getByText("Demo cards", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Held calendar")).not.toBeInTheDocument();
+});

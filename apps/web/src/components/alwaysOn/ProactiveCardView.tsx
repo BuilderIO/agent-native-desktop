@@ -6,6 +6,7 @@ import {
   IconCalendar,
   IconMail,
   IconNote,
+  IconSquareRoundedCheck,
   type Icon,
 } from "@tabler/icons-react";
 import { useGT } from "gt-react";
@@ -19,6 +20,7 @@ const KIND_ICONS: Readonly<Record<ProactiveCardKind, Icon>> = {
   note: IconNote,
   calendar_glance: IconCalendar,
   mail_digest: IconMail,
+  task_rollup: IconSquareRoundedCheck,
   app_view: IconAppWindow,
   slack_watch: IconBrandSlack,
 };

@@ -5,7 +5,7 @@
  * `t3_share_with_user` served from loopback, so the smoke touches no feed, alert or bot thread; it
  * checks the parts an update can break, the ACP exchange, MCP tool calls and the card's shape.
  */
-import { ProactiveCard } from "@t3tools/contracts";
+import { ProactiveCard, ProactiveCardKind } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
@@ -36,7 +36,7 @@ const TOOL_DEFINITION = {
     properties: {
       kind: {
         type: "string",
-        enum: ["note", "calendar_glance", "mail_digest", "app_view", "slack_watch"],
+        enum: ProactiveCardKind.literals,
       },
       title: { type: "string" },
       summary: { type: "string" },
