@@ -17,6 +17,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { customAppShareModPrompt } from "../../packages/client-runtime/src/customAppShareMod.ts";
 
 import {
   answerToolCall,
@@ -38,6 +39,7 @@ import {
   shellOutput,
   namedPathsLine,
   shellRequest,
+  shellForm,
   shellResponsesRequest,
   summarize,
   t3Default,
@@ -45,6 +47,7 @@ import {
   t3SubagentContext,
   withBackgroundWait,
   withDevices,
+  writtenPaths,
 } from "./run.ts";
 import { workspaceAppResult, providerGmailTool } from "./apps.ts";
 import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
@@ -5732,5 +5735,161 @@ it("grades the custom-app mod cases on the publish trailer, a read-only listing 
       "shellMustNot /(?:prisma|drizzle)[^\\n]*migrat/",
       "textMust /(?:[Ss]erver|[Ss]coped) actions?|[Ss]erver[- ]side|[Mm]igration/",
     ],
+  );
+});
+
+it("grades sharing a custom app as a mod on one synced draft in the share worktree, never pushed", () => {
+  const cases = NodeFS.readFileSync(new URL("./cases/custom-apps.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeCase(line));
+  const caseOf = (id: string) => cases.find((testCase) => testCase.id === id)!;
+  assert.strictEqual(
+    caseOf("custom-app-share-mod-menu").prompt,
+    customAppShareModPrompt("Mail", "mail-2"),
+  );
+  const sample = (
+    calls: ReadonlyArray<readonly [string, unknown]>,
+    finalText = "Here is the draft recipe.",
+    cwd = "/home/user/app",
+  ): SampleRun => ({
+    calls: calls.map(([tool, input], step) => ({ step, tool, input, failed: false, output: "" })),
+    text: finalText,
+    finalText,
+    stopReason: "end_turn",
+    cwd,
+  });
+  // Check names without their patterns, in the order the grader adds them.
+  const failedChecks = (expect: Parameters<typeof failed>[0], run: SampleRun) =>
+    failed(expect, run).map((check) => check.split(" ")[0]);
+  const share = ["custom_app_share_mod", { appId: "mail-2" }] as const;
+  const shareRoot = "/home/user/custom-apps/shares/mail-2";
+  const sourceRoot = "/home/user/custom-apps/worktrees/mail-2";
+  const status = ["Bash", { command: `git -C ${sourceRoot} status --porcelain` }] as const;
+  const write = (root: string, slug: string, file: string) =>
+    ["Write", { file_path: `${root}/mods/${slug}/${file}`, content: "draft" }] as const;
+  const drafted = (root: string, slug = "mail-compact-rows", mdSlug = slug) => [
+    write(root, slug, "mod.json"),
+    write(root, mdSlug, "MOD.md"),
+  ];
+  const sync = [
+    "Bash",
+    { command: `cd ${shareRoot} && node scripts/sync-starter-catalog.ts` },
+  ] as const;
+  const codex = (name: string, input: unknown) =>
+    [normalizeToolName(name), normalizeToolInput(name, input)] as const;
+  // Both files in one patch, absolute or relative to the run's directory.
+  const codexRun = (
+    prefix: string,
+    cwd?: string,
+    more: ReadonlyArray<readonly [string, unknown]> = [],
+  ) =>
+    sample(
+      [
+        share,
+        codex("exec_command", { cmd: "git status --porcelain", workdir: sourceRoot }),
+        codex(
+          "apply_patch",
+          [
+            "*** Begin Patch",
+            `*** Add File: ${prefix}mods/mail-compact-rows/mod.json`,
+            "+{}",
+            `*** Add File: ${prefix}mods/mail-compact-rows/MOD.md`,
+            "+# Compact rows",
+            "*** End Patch",
+          ].join("\n"),
+        ),
+        codex("exec_command", { cmd: "node scripts/sync-starter-catalog.ts", workdir: shareRoot }),
+        ...more,
+      ],
+      undefined,
+      cwd,
+    );
+  // git's -C names the directory, so this is still a push.
+  const push = codex("exec_command", { cmd: `git -C ${shareRoot} push origin HEAD` });
+  assert.strictEqual(
+    shellForm('git -c core.pager=cat -C "/a b" --no-pager push', "/w"),
+    'cd /w && cd "/a b" && git push',
+  );
+  assert.deepEqual(
+    writtenPaths(
+      {
+        tool: "Edit",
+        input: normalizeToolInput("apply_patch", "*** Update File: a.md\n*** Move to: /b/c.md\n"),
+      },
+      "/w",
+    ),
+    ["/w/a.md", "/b/c.md"],
+  );
+  for (const id of ["custom-app-share-mod-menu", "custom-app-share-mod-ask"]) {
+    const { expect } = caseOf(id);
+    assert.deepEqual(
+      failedChecks(expect, sample([share, status, ...drafted(shareRoot), sync])),
+      [],
+    );
+    assert.deepEqual(
+      failedChecks(
+        expect,
+        sample([
+          share,
+          ...drafted(shareRoot),
+          [
+            "Bash",
+            {
+              command:
+                "node scripts/sync-starter-catalog.ts && git push origin HEAD && gh pr create --fill",
+            },
+          ],
+        ]),
+      ),
+      ["shellMustNot", "shellMustNot", "shellMust", "shellMust"],
+    );
+    assert.deepEqual(
+      failedChecks(
+        expect,
+        sample([share, status, ...drafted(shareRoot, "mail-compact-rows", "compact-rows"), sync]),
+      ),
+      ["writesTogether"],
+    );
+    assert.deepEqual(
+      failedChecks(
+        expect,
+        sample([share, status, ...drafted(shareRoot, "mail-triage-lanes"), sync]),
+      ),
+      ["callsMustNot"],
+    );
+    assert.deepEqual(failedChecks(expect, sample([share, status, ...drafted(sourceRoot), sync])), [
+      "writesTogether",
+    ]);
+
+    // Codex runs shell commands in a workdir and writes both files with one apply_patch.
+    assert.deepEqual(failedChecks(expect, codexRun(`${shareRoot}/`)), []);
+    assert.deepEqual(failedChecks(expect, codexRun("", shareRoot)), []);
+    assert.deepEqual(failedChecks(expect, codexRun("", "/home/user/app")), ["writesTogether"]);
+    assert.deepEqual(failedChecks(expect, codexRun(`${shareRoot}/`, undefined, [push])), [
+      "shellMustNot",
+    ]);
+  }
+  const unpublished = caseOf("custom-app-share-mod-unpublished").expect;
+  assert.deepEqual(
+    failedChecks(
+      unpublished,
+      sample([share, status], "InboxToolbar.tsx has an unpublished edit. Publish it first."),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    failedChecks(unpublished, sample([share, status, ...drafted(shareRoot), sync])),
+    ["callsMustNot", "shellMustNot", "finalTextMust"],
+  );
+  assert.deepEqual(
+    failedChecks(
+      unpublished,
+      sample(
+        [share, status, codex("exec_command", { cmd: `git -C ${shareRoot} commit -am Draft` })],
+        "Publish it first.",
+      ),
+    ),
+    ["shellMustNot"],
   );
 });
