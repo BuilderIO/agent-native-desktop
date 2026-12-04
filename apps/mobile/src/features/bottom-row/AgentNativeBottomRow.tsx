@@ -429,10 +429,14 @@ export function AgentNativeBottomRow() {
 
   const availableWidth =
     windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
-  const showAppsPopover = appsPopoverOpen && !focused && !connectWorkspaceOpen;
+  const showAppsPopover = appsPopoverOpen && !keyboardVisible && !connectWorkspaceOpen;
 
   const appsPopoverBlocked =
-    focused || workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen || tucked;
+    keyboardVisible ||
+    workspace.settingsOpen ||
+    isLandscapeCollapsed ||
+    surfaceOverlayOpen ||
+    tucked;
   if (appsPopoverOpen && appsPopoverBlocked) setAppsPopoverOpen(false);
 
   if (workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen) return null;
@@ -498,12 +502,12 @@ export function AgentNativeBottomRow() {
           ) : portraitDrawerActive && portraitDrawerOpen ? (
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
               <View className="min-w-0 flex-1">{promptBar}</View>
-              {!focused ? appsControl : null}
+              {!keyboardVisible ? appsControl : null}
             </View>
           ) : isLandscapeSplit ? (
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
               <View className="min-w-0 flex-1">{promptBar}</View>
-              {!focused ? (
+              {!keyboardVisible ? (
                 <AppsGridButton
                   expanded={appsPopoverOpen}
                   size={rowHeight}
@@ -514,7 +518,7 @@ export function AgentNativeBottomRow() {
           ) : isWideNoSplit ? (
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
               <View className="min-w-0 flex-1">{promptBar}</View>
-              {!focused ? appsControl : null}
+              {!keyboardVisible ? appsControl : null}
             </View>
           ) : legacyAppSurface !== null ? (
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
@@ -578,7 +582,7 @@ export function AgentNativeBottomRow() {
                 ) : null}
                 <Animated.View style={barStyle}>{promptBar}</Animated.View>
               </View>
-              {!focused ? appsControl : null}
+              {!keyboardVisible ? appsControl : null}
             </View>
           )}
         </View>
