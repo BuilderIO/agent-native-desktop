@@ -5,6 +5,8 @@ import {
   IconBrandSlack,
   IconCalendar,
   IconCircleCheck,
+  IconDots,
+  IconInfoCircle,
   IconMail,
   IconNote,
   IconSquareRoundedCheck,
@@ -16,6 +18,13 @@ import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const KIND_ICONS: Readonly<Record<ProactiveCardKind, Icon>> = {
   note: IconNote,
@@ -40,6 +49,7 @@ export function ProactiveCardView({
   className,
   metadata,
   inlinePreview,
+  reason,
 }: {
   readonly card: ProactiveCard;
   /** The app's name when it is in this build's catalog; null hides the open button. */
@@ -52,6 +62,7 @@ export function ProactiveCardView({
   readonly className?: string;
   readonly metadata?: ReactNode;
   readonly inlinePreview?: ReactNode;
+  readonly reason?: string | undefined;
 }) {
   const gt = useGT();
   const Glyph = KIND_ICONS[card.kind];
@@ -62,13 +73,25 @@ export function ProactiveCardView({
       aria-label={card.title}
       data-testid="proactive-card"
       className={cn(
-        "min-w-0 max-w-xl rounded-xl border border-border bg-card p-3.5 text-card-foreground",
+        "min-w-0 max-w-xl overflow-hidden rounded-xl border border-border bg-card p-3.5 text-card-foreground",
         className,
       )}
     >
       {metadata}
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 text-sm leading-5 font-semibold text-pretty">{card.title}</h3>
+        {reason ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={<Button size="icon-sm" variant="ghost-muted" />}
+              aria-label={gt("Why this was surfaced")}
+              className="-mt-1 -mr-1"
+            >
+              <IconInfoCircle aria-hidden="true" className="size-4" />
+            </TooltipTrigger>
+            <TooltipPopup>{gt("Surfaced because: {reason}", { reason })}</TooltipPopup>
+          </Tooltip>
+        ) : null}
         {card.urgency === "time_sensitive" ? (
           <Badge variant="warning" size="sm" className="shrink-0">
             {gt("Time-sensitive")}
@@ -114,9 +137,9 @@ export function ProactiveCardView({
         </dl>
       ) : null}
       {inlinePreview}
-      {showOpen || actions.length > 0 ? (
+      {(!inlinePreview && showOpen) || actions.length > 0 ? (
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {showOpen ? (
+          {!inlinePreview && showOpen ? (
             <Button
               size="sm-multiline"
               variant="secondary"
@@ -127,17 +150,34 @@ export function ProactiveCardView({
               <IconArrowUpRight aria-hidden="true" />
             </Button>
           ) : null}
-          {actions.map((action) => (
+          {actions.slice(0, actions.length > 2 ? 2 : actions.length).map((action, index) => (
             <Button
               key={action.label}
               size="sm-multiline"
-              variant="outline"
+              variant={index === 0 ? "secondary" : "ghost-muted"}
               onClick={() => onAction?.(action)}
               className="max-w-full"
             >
               <span className="wrap-anywhere">{action.label}</span>
             </Button>
           ))}
+          {actions.length > 2 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button size="icon-sm" variant="ghost-muted" />}
+                aria-label={gt("More actions")}
+              >
+                <IconDots aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {actions.slice(2).map((action) => (
+                  <DropdownMenuItem key={action.label} onClick={() => onAction?.(action)}>
+                    {action.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
       ) : null}
     </section>

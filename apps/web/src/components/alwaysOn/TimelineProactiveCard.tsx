@@ -131,6 +131,7 @@ export function TimelineProactiveCard({
     <div className="px-1 py-0.5">
       <ProactiveCardView
         card={shownCard}
+        reason={shownCard.reason}
         isConnected={(label) => {
           const service = serviceForLabel(label);
           return service !== null && connections?.[service] === "connected";
