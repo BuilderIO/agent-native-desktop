@@ -2216,11 +2216,8 @@
   "e1cb1c8599e84e26": "Crie um código de pareamento em {environment}, em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui.",
   "7d6f419f8ab7f779": "Para máquinas na sua rede local ou tailnet. A máquina mantém as próprias credenciais dos provedores.",
   "36f32bd159bdc0d1": "Escanear QR code",
-  "11fd02455d938901": "Escaneie o código de {command} ou das configurações de Conexões do desktop",
   "68b43e17c7e5f4b3": "Entrar no {product}",
   "bbe65d8eb3dc2af7": "Acesse suas máquinas de qualquer lugar, sem configurar a rede.",
-  "b39cfcc77695cca9": "Ou digite",
-  "5aecefdf7630f733": "Toque para escanear",
   "230a7de3117292db": "Ou use o relay gerenciado",
   "3964b2dac360f07e": "Fechar ambientes",
   "67b5af5bcf55e211": "Aguardando {environment} aprovar este dispositivo",
@@ -5973,5 +5970,8 @@
   "ad208e3e32c85029": "Ocultar todas",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "f9d495869c7096f8": "Escaneie o código QR exibido no seu desktop",
+  "729544110a6532f3": "Ou insira os dados de conexão manualmente",
+  "f38c5857d03ccbf0": "Escanear código QR do desktop"
 }
