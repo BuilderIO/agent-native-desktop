@@ -1,11 +1,15 @@
 import type { AppCardSpec } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
+import { lazy, Suspense } from "react";
 import { View } from "react-native";
-import { WebView } from "react-native-webview";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+
+const LazyWebView = lazy(() =>
+  import("react-native-webview").then((mod) => ({ default: mod.WebView })),
+);
 
 const ICONS = {
   mail_reply: "envelope",
@@ -31,7 +35,12 @@ export function AppCardView(props: {
   if (card.embedCardUrl !== undefined) {
     return (
       <View className="h-80 overflow-hidden rounded-2xl border border-border">
-        <WebView source={{ uri: card.embedCardUrl }} originWhitelist={["https://*", "http://*"]} />
+        <Suspense fallback={null}>
+          <LazyWebView
+            source={{ uri: card.embedCardUrl }}
+            originWhitelist={["https://*", "http://*"]}
+          />
+        </Suspense>
       </View>
     );
   }
