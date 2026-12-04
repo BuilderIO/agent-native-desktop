@@ -17,6 +17,7 @@
     "./appShortcuts": "./appShortcuts.ts",
     "./settings/appShortcuts": "./settings/AppShortcuts.tsx",
     "./authPolicy": "./authPolicy.ts",
+    "./firstPaint": "./firstPaint.ts",
     "./settings/browserControl": "./settings/browserControl.tsx",
     "./workspaceBridge": "./workspaceBridge.ts",
     "./workspaceCatalog": "./workspaceCatalog.ts",

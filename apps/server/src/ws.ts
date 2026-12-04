@@ -2885,7 +2885,8 @@ export const layerWsRpc = (
         [WS_METHODS.fleetBoardDisconnect]: (_input) => fleetBoardBridge.disconnect,
         [WS_METHODS.fleetBoardUpdatePreferences]: (input) =>
           fleetBoardBridge.updatePreferences(input),
-        [WS_METHODS.customAppsPrepare]: ({ appId }) => customApps.prepare(appId),
+        [WS_METHODS.customAppsPrepare]: ({ appId, previewMode }) =>
+          customApps.prepare(appId, previewMode),
         [WS_METHODS.customAppsStop]: ({ appId }) => customApps.stop(appId),
         [WS_METHODS.customAppsList]: ({ appId }) => customApps.status(appId),
         [WS_METHODS.customAppsSubscribe]: () => customApps.changes,

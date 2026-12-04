@@ -112,6 +112,15 @@ it("only hosted Meeting Notes requests reach loopback and session ownership is u
       expirationDate: 0,
     },
   ]);
+  const backToNotes = await handler(new Request(hosted + "?from=note"));
+  NodeAssert.equal(backToNotes.status, 308);
+  NodeAssert.equal(backToNotes.headers.get("location"), hosted + "/?from=note");
+  const root = new URL("/", hosted);
+  const cachedNoteBack = await handler(new Request(new URL("/?from=cached-note", hosted)));
+  NodeAssert.equal(cachedNoteBack.status, 308);
+  NodeAssert.equal(cachedNoteBack.headers.get("location"), hosted + "/?from=cached-note");
+  NodeAssert.equal((await handler(new Request(root, { method: "POST" }))).status, 403);
+  NodeAssert.equal((await handler(new Request("https://other.invalid/"))).status, 403);
   NodeAssert.equal(forwarded, 1);
   proxy.dispose();
   NodeAssert.equal(removed, true);
@@ -151,6 +160,36 @@ it("prefixed assets stay under the Meeting Notes base and external redirects fai
     ).status,
     502,
   );
+});
+
+it("the notes list data request reaches loopback with the app session cookies", async () => {
+  let handler: ((request: Request) => Promise<Response>) | undefined;
+  const session = {
+    cookies: {
+      // Chromium path-matching: a cookie scoped to the app base never matches "<base>.data".
+      get: async ({ url }: { url: string }) =>
+        new URL(url).pathname.startsWith("/meeting-notes-2/")
+          ? [{ name: "meeting", value: "local" }]
+          : [],
+    },
+    protocol: {
+      handle(_scheme: string, callback: typeof handler) {
+        handler = callback;
+      },
+    },
+  } as unknown as Session;
+  const proxy = createQaMeetingProxy(hosted, new URL(local), async (url, init) => {
+    NodeAssert.equal(url, local + "/meeting-notes-2.data?_routes=root");
+    NodeAssert.equal(new Headers(init.headers).get("cookie"), "meeting=local");
+    return new Response("list");
+  });
+  proxy.attach(session);
+  NodeAssert.ok(handler);
+  // React Router fetches this for <Link to="/"> (Back to notes) under the app basename.
+  const list = await handler(new Request(hosted + ".data?_routes=root"));
+  NodeAssert.equal(list.status, 200);
+  NodeAssert.equal(await list.text(), "list");
+  NodeAssert.equal((await handler(new Request(hosted + ".database"))).status, 403);
 });
 
 it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(

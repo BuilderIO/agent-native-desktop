@@ -113,7 +113,7 @@ describe("installFloatingPointerBridge", () => {
     ]);
   });
 
-  it("ignores hover-leave click-through flips while a drag is active", () => {
+  it("ignores hover-leave click-through flips from press until release", () => {
     const calls: Array<[boolean, { forward: boolean }]> = [];
     const emitted: Array<[string, unknown]> = [];
     const window = {
@@ -127,7 +127,7 @@ describe("installFloatingPointerBridge", () => {
     bridge.register(window);
 
     assert.isTrue(bridge.report(1, true));
-    assert.isTrue(bridge.reportDrag(1, { phase: "start", dx: 4, dy: 0 }));
+    assert.isTrue(bridge.reportDrag(1, { phase: "press", dx: 0, dy: 0 }));
     assert.isTrue(bridge.report(1, false));
     assert.isTrue(bridge.reportDrag(1, { phase: "end", dx: 0, dy: 0 }));
     assert.isTrue(bridge.report(1, false));
@@ -138,7 +138,7 @@ describe("installFloatingPointerBridge", () => {
     ]);
     assert.deepEqual(emitted, [
       ["floating-hover", true],
-      ["floating-drag", { phase: "start", dx: 4, dy: 0 }],
+      ["floating-drag", { phase: "press", dx: 0, dy: 0 }],
       ["floating-drag", { phase: "end", dx: 0, dy: 0 }],
       ["floating-hover", false],
     ]);

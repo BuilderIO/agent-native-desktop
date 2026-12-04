@@ -150,6 +150,7 @@ function fixture(
   const openReveals: boolean[] = [];
   const calls: string[] = [],
     notices: string[] = [],
+    completedCalls: Array<() => void> = [],
     noticeBodies: (string | undefined)[] = [],
     noticeCalendars: (boolean | undefined)[] = [],
     noticeCallTitles: (string | undefined)[] = [],
@@ -318,6 +319,9 @@ function fixture(
           notices.push("end");
         },
         showTranscribingPolicy: async (decision, signal) => policyHook?.(decision, signal) ?? false,
+        showCallEnded: async (openNote) => {
+          completedCalls.push(openNote);
+        },
         showReminder: async () => {},
         showQuickChat: async () => {},
         showHotCorner: async () => {},
@@ -385,6 +389,7 @@ function fixture(
       surfaceLevelHook = hook;
     },
     notices,
+    completedCalls,
     noticeIdentities,
     autoStartOffers,
     noticePhases,
@@ -1900,9 +1905,14 @@ NodeTest.test(
     t.mock.timers.tick(999);
     await tick();
     NodeAssert.equal(f.calls.includes("stop"), false);
+    NodeAssert.equal(f.completedCalls.length, 0);
     t.mock.timers.tick(1);
     await tick();
     NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    NodeAssert.equal(f.completedCalls.length, 1);
+    f.completedCalls[0]!();
+    await tick();
+    NodeAssert.ok(f.calls.includes("open:qa-recording"));
     NodeAssert.equal(f.desktop.recordingState().recording, false);
     await f.desktop.dispose();
   },
@@ -5457,8 +5467,8 @@ async function captureFixture(t: NodeTest.TestContext, onError?: () => void) {
   };
 }
 
-function fakeCaptureChunk(): Buffer {
-  const bytes = Buffer.alloc(44 + 32000);
+function fakeCaptureChunk(samples = 16_000): Buffer {
+  const bytes = Buffer.alloc(44 + samples * 2);
   bytes.write("RIFF");
   bytes.writeUInt32LE(bytes.length - 8, 4);
   bytes.write("WAVEfmt ", 8);
@@ -5470,9 +5480,64 @@ function fakeCaptureChunk(): Buffer {
   bytes.writeUInt16LE(2, 32);
   bytes.writeUInt16LE(16, 34);
   bytes.write("data", 36);
-  bytes.writeUInt32LE(32000, 40);
+  bytes.writeUInt32LE(samples * 2, 40);
   return bytes;
 }
+
+NodeTest.test(
+  "Zoom audio rejoin keeps uploading to the same recording until the call ends",
+  async (t) => {
+    const f = await captureFixture(t);
+    const note = "zoom-continuity-note";
+    const call = { source: "native", platform: "zoom", episodeId: "zoom-host" };
+    const uploads: (FormDataEntryValue | null)[][] = [];
+    const finished = Promise.withResolvers<unknown>();
+    f.setFetchHook((url, init) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: searchParams.get("id") } });
+      if (pathname === "/api/meeting-recording" && init?.body instanceof FormData) {
+        const { body } = init;
+        if (body.get("track") === "microphone")
+          uploads.push(["documentId", "clientRecordingId", "seq"].map((key) => body.get(key)));
+        return Response.json({ ok: true });
+      }
+      if (pathname.endsWith("finish-meeting-recording")) {
+        finished.resolve(JSON.parse(String(init?.body)));
+        return Response.json({ status: "completed" });
+      }
+    });
+    f.helper.emit("meetings.detect.detected", call);
+    await tick();
+    await f.desktop.startRecordingNote(note);
+    const { id, directory } = f.sessions[0]!;
+    await NodeFSP.writeFile(
+      NodePath.join(directory, "microphone-0-160000.wav"),
+      fakeCaptureChunk(160_000),
+    );
+    t.mock.timers.tick(CALL_END_GRACE_MS + 10_000);
+    await tick();
+    NodeAssert.equal(f.capturing(), true);
+    await NodeFSP.writeFile(NodePath.join(directory, "microphone-1-16000.wav"), fakeCaptureChunk());
+    await NodeFSP.writeFile(NodePath.join(directory, "system-0-16000.wav"), fakeCaptureChunk());
+    f.helper.emit("meetings.detect.ended", { ...call, type: "ended" });
+    await tick();
+    t.mock.timers.tick(CALL_END_GRACE_MS);
+    await tick();
+    NodeAssert.equal(f.capturing(), false);
+    await f.desktop.finish();
+    NodeAssert.deepEqual(await finished.promise, {
+      documentId: note,
+      clientRecordingId: id,
+      chunkCounts: { microphone: 2, system: 1 },
+    });
+    NodeAssert.deepEqual(uploads, [
+      [note, id, "0"],
+      [note, id, "1"],
+    ]);
+    NodeAssert.deepEqual(f.helperCalls, ["capture.audio.start", "capture.audio.stop"]);
+  },
+);
 
 NodeTest.test("sleep preserves the off-record hold while Keep is authorizing", async (t) => {
   const f = await captureFixture(t);

@@ -1,4 +1,5 @@
 import * as LocalAppPreview from "./LocalAppPreview.ts";
+import type { CustomAppLocalPreview } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -7,6 +8,8 @@ import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -14,11 +17,24 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as CustomApps from "./CustomApps.ts";
+import { BUNDLED_CURATED_MODS } from "./modTrailers.ts";
+import { localPreviewRunner } from "./localPreviewRunner.ts";
+import { localServerRunner } from "./localServerRunner.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const branch = "custom/octocat/mail-2";
 const sha = "a".repeat(40);
+const modRevision = "4f0bcba38e";
+const labsManifest = (id: string) => ({
+  id,
+  name: id,
+  tagline: "A labs mod.",
+  app: "mail-2",
+  author: { name: "Labs Author", github: "labs-author" },
+  version: "2.0.0",
+  previewKind: "board",
+});
 const updatedAt = "2026-01-01T00:00:00.000Z";
 const snapshotEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
 const applyEnv = (overrides: Record<string, string | undefined>) => {
@@ -43,11 +59,14 @@ const withEnv = <A, E, R>(
     Effect.ensuring(Effect.sync(() => restoreEnv(saved, Object.keys(overrides)))),
   );
 };
-const setup = Effect.fn("CustomAppsTest.setup")(function* () {
+// realGit runs git for real (gh, pnpm and python3 stay faked), against a labs remote the test makes.
+const setup = Effect.fn("CustomAppsTest.setup")(function* (options: { realGit?: boolean } = {}) {
   const fs = yield* FileSystem.FileSystem;
+  const { join } = yield* Path.Path;
+  const realRunner = yield* ProcessRunner.make();
   const base = yield* fs.makeTempDirectoryScoped({ prefix: "t3-custom-apps-" });
-  const root = `${base}/custom-apps`;
-  const path = `${root}/worktrees/mail-2`;
+  const root = join(base, "custom-apps");
+  const path = join(root, "worktrees", "mail-2");
   const calls: ProcessRunner.ProcessRunInput[] = [];
   const auth = { signedIn: true };
   const install = {
@@ -63,7 +82,10 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     mergeConflict: false,
     conflicts: [] as string[],
     logOutput: "",
+    labs: {} as Record<string, string>,
     fail: "",
+    // realGit only: runs before each git command, to change the repository mid-operation.
+    beforeGit: undefined as ((args: ReadonlyArray<string>) => Effect.Effect<void>) | undefined,
   };
   const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
     run: Effect.fn("CustomAppsTest.run")(function* (input: ProcessRunner.ProcessRunInput) {
@@ -97,25 +119,37 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
         } else {
           return yield* Effect.die(`Unexpected remote gh call: ${args.join(" ")}`);
         }
+      } else if (options.realGit) {
+        if (local.beforeGit) yield* local.beforeGit(args);
+        return yield* realRunner.run(input);
       } else {
         switch (args[0]) {
           case "clone":
-            yield* fs.makeDirectory(`${root}/agent-native-labs/.git`, { recursive: true });
+            yield* fs.makeDirectory(join(root, "agent-native-labs", ".git"), { recursive: true });
             break;
           case "fetch":
+          case "update-ref":
+            break;
+          case "config":
+            if (args[1] === "--get") code = 1;
             break;
           case "show-ref":
             code = local.exists ? 0 : 1;
             break;
           case "worktree":
-            if (args[1] === "add") {
+            if (args[1] === "add" && args.at(-2) !== path) {
+              yield* fs.makeDirectory(args.at(-2)!, { recursive: true });
+            } else if (args[1] === "add") {
               local.exists = true;
-              yield* fs.makeDirectory(`${path}/templates/mail-2`, { recursive: true });
-            } else yield* fs.remove(path, { recursive: true });
+              yield* fs.makeDirectory(join(path, "templates", "mail-2"), { recursive: true });
+            } else if (args[1] === "remove") yield* fs.remove(args.at(-1)!, { recursive: true });
             break;
           case "branch":
             if (args[1] === "--show-current") stdout = local.branch;
-            else local.exists = false;
+            else if (args[1] === "-D") local.exists = false;
+            break;
+          case "rev-list":
+            stdout = "0\n";
             break;
           case "diff":
             stdout = local.conflicts.join("\0");
@@ -125,10 +159,11 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
             break;
           case "rev-parse":
             if (args.includes("--git-path")) {
-              stdout = `${root}/exclude`;
+              stdout = join(root, "exclude");
               break;
             }
             if (args.includes("MERGE_HEAD")) code = local.merging ? 0 : 1;
+            else if (args.some((arg) => arg.startsWith("refs/heads/mod/"))) code = 1;
             else stdout = sha;
             break;
           case "add":
@@ -147,8 +182,17 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
             }
             break;
           case "log":
-            stdout = local.logOutput;
+            stdout = args.includes("-1") ? `${modRevision}\n` : local.logOutput;
             break;
+          case "ls-tree":
+            stdout = Object.keys(local.labs).toSorted().join("\n");
+            break;
+          case "show": {
+            const file = args[1]?.replace(/^[^:]+:/, "") ?? "";
+            if (Object.hasOwn(local.labs, file)) stdout = local.labs[file]!;
+            else code = 128;
+            break;
+          }
           case "revert":
             if (local.mergeConflict) {
               code = 1;
@@ -173,20 +217,43 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
       };
     }, Effect.orDie),
   });
-  const urls = new Map<string, string>();
+  const running = new Map<string, CustomAppLocalPreview>();
+  const starts: Array<{
+    appPath: string;
+    runnerPath: string;
+    mode: CustomAppLocalPreview["mode"];
+    env: Readonly<Record<string, string>> | undefined;
+  }> = [];
   const previewEvents = yield* Queue.unbounded<string>();
+  // The registry file as each start began, and a gate that holds a started runner before ready.
+  const registryAtStart: string[] = [];
+  const startGate = {
+    gate: undefined as Deferred.Deferred<void> | undefined,
+    started: yield* Deferred.make<void>(),
+  };
   const previews = Layer.succeed(LocalAppPreview.LocalAppPreview, {
-    start: (appId) =>
-      Effect.sync(() => {
+    start: (appId, appPath, runnerPath, mode, env) =>
+      Effect.gen(function* () {
+        starts.push({ appPath, runnerPath, mode, env });
+        registryAtStart.push(
+          yield* fs
+            .readFileString(`${root}/local-previews.json`)
+            .pipe(Effect.orElseSucceed(() => "")),
+        );
         const url = `http://127.0.0.1:4321/${appId}`;
-        urls.set(appId, url);
+        running.set(appId, { url, mode });
+        const gate = startGate.gate;
+        if (gate) {
+          yield* Deferred.succeed(startGate.started, undefined);
+          yield* Deferred.await(gate);
+        }
         return url;
       }),
     stop: (appId) =>
       Effect.sync(() => {
-        urls.delete(appId);
+        running.delete(appId);
       }),
-    urls: () => urls,
+    running: () => running,
     changes: Stream.fromQueue(previewEvents),
   });
   const layer = CustomApps.layer.pipe(
@@ -194,7 +261,90 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
     Layer.provide(runner),
     Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
   );
-  return { layer, root, path, calls, local, fs, urls, previewEvents, auth, install };
+  const stored = Effect.map(
+    fs.readFileString(`${root}/state.json`),
+    (text) => JSON.parse(text).apps["mail-2"],
+  );
+  const registry = Effect.map(fs.readFileString(`${root}/local-previews.json`), JSON.parse);
+  return {
+    layer,
+    base,
+    root,
+    path,
+    join,
+    calls,
+    local,
+    fs,
+    running,
+    starts,
+    stored,
+    registry,
+    previewEvents,
+    registryAtStart,
+    startGate,
+    auth,
+    install,
+  };
+});
+
+// A labs remote for realGit tests: a bare repository that serves blobless clones, and a work
+// checkout that commits to it. git runs as the labs author and must succeed.
+const makeLabs = Effect.fn("CustomAppsTest.makeLabs")(function* (base: string, root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const { dirname, join, toFileUrl } = yield* Path.Path;
+  const runner = yield* ProcessRunner.make();
+  const git = (cwd: string, ...args: string[]) =>
+    runner
+      .run({
+        command: "git",
+        args: ["-c", "user.name=Labs", "-c", "user.email=labs@example.com", ...args],
+        cwd,
+      })
+      .pipe(
+        Effect.map((result) => {
+          expect(result.code, `git ${args.join(" ")}: ${result.stderr}`).toBe(0);
+          return result.stdout.trim();
+        }),
+      );
+  const remote = join(base, "labs.git");
+  const work = join(base, "labs-work");
+  yield* git(base, "init", "--bare", "--initial-branch=main", remote);
+  // Without this, a file:// clone ignores --filter and fetches every blob.
+  yield* git(remote, "config", "uploadpack.allowfilter", "true");
+  yield* git(base, "init", "--initial-branch=main", work);
+  yield* git(work, "remote", "add", "origin", remote);
+  const write = Effect.fn("CustomAppsTest.writeLabs")(function* (file: string, content: string) {
+    yield* fs.makeDirectory(dirname(join(work, file)), { recursive: true });
+    yield* fs.writeFileString(join(work, file), content);
+  });
+  const commit = Effect.fn("CustomAppsTest.commitLabs")(function* (message: string) {
+    yield* git(work, "add", "--all");
+    yield* git(work, "commit", "-m", message);
+    yield* git(work, "push", "origin", "HEAD:main");
+  });
+  return {
+    git,
+    write,
+    commit,
+    url: (yield* toFileUrl(remote)).href,
+    offlineUrl: (yield* toFileUrl(join(base, "offline.git"))).href,
+    clone: join(root, "agent-native-labs"),
+  };
+});
+// makeLabs with the app, a mod and the catalog script, cloned blobless where the service keeps it.
+const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (base: string, root: string) {
+  const labs = yield* makeLabs(base, root);
+  yield* labs.write("templates/mail-2/app.tsx", "export const app = 1;\n");
+  yield* labs.write(
+    "mods/mail-triage-lanes/mod.json",
+    encodeJson(labsManifest("mail-triage-lanes")),
+  );
+  yield* labs.write("mods/mail-triage-lanes/MOD.md", "# mail-triage-lanes\n");
+  yield* labs.write("scripts/sync-starter-catalog.ts", "export {};\n");
+  yield* labs.write("setups/index.json", "[]\n");
+  yield* labs.commit("Add mail, a mod and the catalog script");
+  yield* labs.git(base, "clone", "--filter=blob:none", "--no-checkout", labs.url, labs.clone);
+  return labs;
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (local-only)", (it) => {
@@ -222,9 +372,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             ),
           ).toHaveLength(1);
           expect(
-            JSON.parse(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)).apps[
-              "mail-2"
-            ],
+            JSON.parse(yield* fixture.fs.readFileString(fixture.join(fixture.root, "state.json")))
+              .apps["mail-2"],
           ).not.toHaveProperty("localPreview");
           const saved = yield* apps.publish("mail-2", "Persist frontend edit");
           expect(saved).toMatchObject({
@@ -239,7 +388,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(stopped).not.toHaveProperty("localPreview");
           yield* apps.prepare("mail-2");
           yield* apps.revert("mail-2");
-          expect(fixture.urls.size).toBe(0);
+          expect(fixture.running.size).toBe(0);
           expect((yield* apps.status()).apps).toEqual({});
           yield* apps.prepare("mail-2");
           expect(
@@ -249,8 +398,182 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           ).toHaveLength(2);
           yield* apps.revert("mail-2");
         }).pipe(Effect.provide(fixture.layer));
-        expect(yield* fixture.fs.exists(`${fixture.root}/local-previews.json`)).toBe(false);
+        expect(yield* fixture.fs.exists(fixture.join(fixture.root, "local-previews.json"))).toBe(
+          false,
+        );
       }),
+  );
+
+  it.effect("starts the labs proxy runner with no extra environment by default", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const prepared = yield* apps.prepare("mail-2");
+        expect(prepared.record).not.toHaveProperty("previewMode");
+        expect(fixture.starts).toEqual([
+          {
+            appPath: `${fixture.path}/templates/mail-2`,
+            runnerPath: `${fixture.root}/local-preview.mjs`,
+            mode: "labs",
+            env: undefined,
+          },
+        ]);
+        expect(yield* fixture.registry).toEqual({
+          "mail-2": { url: "http://127.0.0.1:4321/mail-2", mode: "labs" },
+        });
+        expect(yield* fixture.fs.readFileString(`${fixture.root}/local-preview.mjs`)).toBe(
+          localPreviewRunner,
+        );
+        expect(yield* fixture.fs.exists(`${fixture.root}/local-server`)).toBe(false);
+        expect(
+          JSON.parse(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)).apps["mail-2"],
+        ).not.toHaveProperty("previewMode");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect(
+    "runs the app's own server on a per-app local database, keeps the mode and builds once per install",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const database = `${fixture.root}/local-server/mail-2/pglite`;
+        const localStart = {
+          appPath: `${fixture.path}/templates/mail-2`,
+          runnerPath: `${fixture.root}/local-server-preview.mjs`,
+          mode: "local-server",
+          env: {
+            NODE_ENV: "development",
+            AUTH_DISABLED: "1",
+            AGENT_NATIVE_DISABLE_DESKTOP_SSO_FALLBACK: "1",
+            DATABASE_URL: `pglite:${database}`,
+            DATABASE_URL_UNPOOLED: `pglite:${database}`,
+            NETLIFY_DATABASE_URL: `pglite:${database}`,
+            NETLIFY_DATABASE_URL_UNPOOLED: `pglite:${database}`,
+          },
+        };
+        const url = "http://127.0.0.1:4321/mail-2";
+        const pnpmRuns = (step: string) =>
+          fixture.calls.filter((call) => call.command === "pnpm" && call.args.includes(step));
+        const storedMode = Effect.map(fixture.stored, (record) => record.previewMode);
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const prepared = yield* apps.prepare("mail-2", "local-server");
+          expect(prepared.record).toMatchObject({
+            mode: "custom",
+            previewMode: "local-server",
+            localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+          });
+          expect(fixture.starts).toEqual([localStart]);
+          expect(yield* fixture.fs.readFileString(localStart.runnerPath)).toBe(localServerRunner);
+          expect(yield* fixture.fs.exists(database)).toBe(true);
+          expect(yield* storedMode).toBe("local-server");
+          expect(yield* fixture.registry).toEqual({ "mail-2": { url, mode: "local-server" } });
+
+          yield* apps.prepare("mail-2");
+          expect(fixture.starts).toHaveLength(1);
+          yield* apps.prepare("mail-2", "labs");
+          expect(fixture.starts.at(-1)).toMatchObject({
+            runnerPath: `${fixture.root}/local-preview.mjs`,
+            mode: "labs",
+            env: undefined,
+          });
+          expect(JSON.parse(fixture.registryAtStart.at(-1)!)).toEqual({});
+          expect(yield* storedMode).toBeUndefined();
+          expect(yield* fixture.registry).toEqual({ "mail-2": { url, mode: "labs" } });
+          fixture.startGate.gate = yield* Deferred.make<void>();
+          const switching = yield* apps.prepare("mail-2", "local-server").pipe(Effect.forkChild);
+          yield* Deferred.await(fixture.startGate.started);
+          expect(JSON.parse(fixture.registryAtStart.at(-1)!)).toEqual({});
+          expect((yield* apps.status("mail-2")).apps["mail-2"]).not.toHaveProperty("localPreview");
+          yield* Deferred.succeed(fixture.startGate.gate, undefined);
+          fixture.startGate.gate = undefined;
+          expect((yield* Fiber.join(switching)).record.localPreview).toEqual({ url });
+          expect(fixture.starts.at(-1)).toEqual(localStart);
+          expect(fixture.starts).toHaveLength(3);
+          expect(pnpmRuns("install")).toHaveLength(1);
+          expect(pnpmRuns("build")).toHaveLength(1);
+
+          yield* apps.publish("mail-2", "Add a server action");
+          yield* apps.stop("mail-2");
+          yield* apps.select("mail-2", "custom");
+          expect(fixture.starts.at(-1)).toEqual(localStart);
+          expect(pnpmRuns("build")).toHaveLength(1);
+
+          yield* apps.revert("mail-2");
+          expect(yield* fixture.fs.exists(`${fixture.root}/local-server/mail-2`)).toBe(false);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect(
+    "stops a switched runner when its mode cannot be saved and restarts the stored mode, also cold",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const localServer = {
+          runnerPath: `${fixture.root}/local-server-preview.mjs`,
+          mode: "local-server",
+        };
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.prepare("mail-2", "local-server");
+          yield* apps.publish("mail-2", "Add a server action");
+          yield* fixture.fs.makeDirectory(`${fixture.root}/state.json.tmp`);
+          const failed = yield* apps.prepare("mail-2", "labs").pipe(Effect.flip);
+          expect(failed).toMatchObject({ operation: "write", reason: "io" });
+          expect(fixture.starts.at(-1)?.mode).toBe("labs");
+          expect(fixture.running.has("mail-2")).toBe(false);
+          expect((yield* fixture.stored).previewMode).toBe("local-server");
+          yield* fixture.fs.remove(`${fixture.root}/state.json.tmp`, { recursive: true });
+          yield* apps.prepare("mail-2");
+          expect(fixture.starts.at(-1)).toMatchObject(localServer);
+        }).pipe(Effect.provide(fixture.layer));
+        fixture.running.clear();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const selected = yield* apps.select("mail-2", "custom");
+          expect(selected).toMatchObject({ mode: "custom", previewMode: "local-server" });
+          expect(fixture.starts.at(-1)).toMatchObject(localServer);
+          expect(yield* fixture.registry).toEqual({
+            "mail-2": { url: "http://127.0.0.1:4321/mail-2", mode: "local-server" },
+          });
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("keeps writing preview exits to the registry after a failed write", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const warnings = yield* Queue.unbounded<unknown>();
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") Queue.offerUnsafe(warnings, message);
+      });
+      const blocker = `${fixture.root}/local-previews.json.tmp`;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.prepare("mail-2");
+        yield* fixture.fs.makeDirectory(blocker);
+        yield* Queue.offer(fixture.previewEvents, "mail-2");
+        yield* Queue.take(warnings);
+        yield* fixture.fs.remove(blocker, { recursive: true });
+        fixture.running.delete("mail-2");
+        const exited = yield* apps.changes.pipe(
+          Stream.filter((status) => !status.apps["mail-2"]?.localPreview),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Queue.offer(fixture.previewEvents, "mail-2");
+        yield* Fiber.join(exited);
+        expect(yield* fixture.registry).toEqual({});
+      }).pipe(
+        // The registry subscriber is forked while the layer builds, so it logs through this logger.
+        Effect.provide(
+          fixture.layer.pipe(Layer.provide(Logger.layer([logger], { mergeWithExisting: false }))),
+        ),
+      );
+    }),
   );
 
   it.effect(
@@ -271,7 +594,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           yield* apps.select("mail-2", "prod");
         }).pipe(Effect.provide(fixture.layer));
         yield* fixture.fs.writeFileString(
-          `${fixture.root}/state.json`,
+          fixture.join(fixture.root, "state.json"),
           encodeJson({
             version: 1,
             apps: {
@@ -309,7 +632,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         expect(fixture.calls.map((call) => call.args.join(" "))).toEqual(
           expect.arrayContaining([
             "fetch origin +refs/heads/main:refs/remotes/origin/main",
-            expect.stringMatching(/^worktree add --no-checkout -b \S+ \S+ origin\/main$/),
+            expect.stringMatching(
+              /^worktree add --no-checkout --no-track -b \S+ \S+ origin\/main$/,
+            ),
           ]),
         );
         fixture.local.mergeConflict = true;
@@ -322,7 +647,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           fixture.local.conflicts,
         );
         expect(
-          decodeJson(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)),
+          decodeJson(yield* fixture.fs.readFileString(fixture.join(fixture.root, "state.json"))),
         ).toMatchObject({
           apps: { "mail-2": { conflicts: fixture.local.conflicts } },
         });
@@ -359,11 +684,229 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(yield* fixture.fs.exists(fixture.path)).toBe(false);
           expect(yield* apps.status()).toEqual({ apps: {} });
           expect(
-            decodeJson(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)),
+            decodeJson(yield* fixture.fs.readFileString(fixture.join(fixture.root, "state.json"))),
           ).toEqual({ version: 1, apps: {} });
           expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
         }).pipe(Effect.provide(fixture.layer));
       }),
+  );
+
+  it.effect(
+    "clears labs main as upstream and resumes a share worktree cut short without resetting its commits",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true });
+        const { fs, join } = fixture;
+        const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
+        const upstream = (name: string) =>
+          git(clone, "for-each-ref", "--format=%(upstream)", `refs/heads/${name}`);
+        const sharePath = join(fixture.root, "shares", "mail-2");
+        const shareBranch = "mod/octocat/mail-2";
+        const draftDir = join(sharePath, "mods", "mail-compact-rows");
+        const draft = join(draftDir, "mod.json");
+        // Custom branches made before --no-track track labs main.
+        yield* git(clone, "branch", "--track", branch, "origin/main");
+        expect(yield* upstream(branch)).toBe("refs/remotes/origin/main");
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.fork("mail-2");
+          expect(yield* upstream(branch)).toBe("");
+          const shared = { path: sharePath, branch: shareBranch, sourcePath: fixture.path };
+          expect(yield* apps.shareMod("mail-2")).toEqual(shared);
+          expect(yield* upstream(shareBranch)).toBe("");
+          expect(yield* fs.exists(join(sharePath, "scripts", "sync-starter-catalog.ts"))).toBe(
+            true,
+          );
+          yield* fs.makeDirectory(draftDir);
+          yield* fs.writeFileString(draft, encodeJson(labsManifest("mail-compact-rows")));
+          yield* git(sharePath, "add", "--all");
+          yield* git(sharePath, "commit", "-m", "Draft compact rows");
+          const drafted = yield* git(clone, "rev-parse", shareBranch);
+
+          // A share folder deleted by hand stays registered with git.
+          yield* fs.remove(sharePath, { recursive: true });
+          expect(yield* apps.shareMod("mail-2")).toEqual(shared);
+          expect(yield* git(clone, "rev-parse", shareBranch)).toBe(drafted);
+          expect(yield* fs.exists(draft)).toBe(true);
+
+          // A setup cut short after worktree add leaves a worktree with nothing checked out.
+          yield* git(clone, "worktree", "remove", "--force", sharePath);
+          yield* git(clone, "worktree", "add", "--no-checkout", sharePath, shareBranch);
+          expect(yield* fs.exists(draft)).toBe(false);
+          expect(yield* apps.shareMod("mail-2")).toEqual(shared);
+          expect(yield* fs.exists(draft)).toBe(true);
+          expect(yield* git(sharePath, "status", "--porcelain")).toBe("");
+          expect(yield* git(clone, "rev-parse", shareBranch)).toBe(drafted);
+
+          // The recipe is drawn from the custom branch, so sourcePath must still hold it.
+          yield* git(fixture.path, "switch", "--create", "elsewhere");
+          expect((yield* apps.shareMod("mail-2").pipe(Effect.flip)).reason).toBe("wrong_branch");
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("keeps a share draft through revert until a remote has all of it", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const { fs, join } = fixture;
+      const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
+      const sharePath = join(fixture.root, "shares", "mail-2");
+      const shareBranch = "mod/octocat/mail-2";
+      const draftDir = join(sharePath, "mods", "mail-compact-rows");
+      const hasBranch = (name: string) =>
+        git(clone, "branch", "--list", name).pipe(Effect.map((listed) => listed !== ""));
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect((yield* apps.shareMod("mail-2").pipe(Effect.flip)).reason).toBe("not_forked");
+        // A fresh draft holds nothing to lose.
+        yield* apps.fork("mail-2");
+        yield* apps.shareMod("mail-2");
+        expect(yield* apps.revert("mail-2")).toEqual({ appId: "mail-2" });
+        expect(yield* fs.exists(sharePath)).toBe(false);
+        expect(yield* hasBranch(shareBranch)).toBe(false);
+
+        // An unpushed commit keeps the draft, and the app still reverts.
+        yield* apps.fork("mail-2");
+        yield* apps.shareMod("mail-2");
+        yield* fs.makeDirectory(draftDir);
+        yield* fs.writeFileString(
+          join(draftDir, "mod.json"),
+          encodeJson(labsManifest("mail-compact-rows")),
+        );
+        yield* git(sharePath, "add", "--all");
+        yield* git(sharePath, "commit", "-m", "Draft compact rows");
+        const kept = { appId: "mail-2", shareDraft: { path: sharePath, branch: shareBranch } };
+        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* apps.status()).toEqual({ apps: {} });
+        expect(yield* fs.exists(fixture.path)).toBe(false);
+        expect(yield* hasBranch(branch)).toBe(false);
+        expect(yield* fs.exists(join(draftDir, "mod.json"))).toBe(true);
+
+        // Pushed, but with an uncommitted edit, it stays too.
+        yield* git(sharePath, "push", "origin", `${shareBranch}:${shareBranch}`);
+        yield* fs.writeFileString(join(draftDir, "MOD.md"), "# mail-compact-rows\n");
+        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* hasBranch(shareBranch)).toBe(true);
+
+        // Once a remote has all of it, reverting again removes it.
+        yield* fs.remove(join(draftDir, "MOD.md"));
+        expect(yield* apps.revert("mail-2")).toEqual({ appId: "mail-2" });
+        expect(yield* fs.exists(sharePath)).toBe(false);
+        expect(yield* hasBranch(shareBranch)).toBe(false);
+        expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect(
+    "refuses bare pushes from every labs worktree, older clones too, and fails on an upstream it can't clear",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true });
+        const { fs, join } = fixture;
+        const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
+        const runner = yield* ProcessRunner.make();
+        const sharePath = join(fixture.root, "shares", "mail-2");
+        // The user's global push.default picks a bare push's target: upstream sends a custom
+        // branch that tracks labs main there, current sends a share branch to its own name.
+        const barePush = Effect.fn("CustomAppsTest.barePush")(function* (
+          cwd: string,
+          mode: string,
+        ) {
+          const config = join(fixture.base, `push-${mode}.gitconfig`);
+          yield* fs.writeFileString(config, `[push]\n\tdefault = ${mode}\n`);
+          return yield* runner
+            .run({ command: "git", args: ["push"], cwd, env: { GIT_CONFIG_GLOBAL: config } })
+            .pipe(Effect.orDie);
+        });
+        const labsRefs = () => git(clone, "ls-remote", "origin");
+        // Custom branches made before --no-track track labs main.
+        yield* git(clone, "branch", "--track", branch, "origin/main");
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          // An upstream git can't clear fails the fork.
+          const lock = join(clone, ".git", "config.lock");
+          fixture.local.beforeGit = (args) =>
+            args[0] === "branch" && args[1] === "--unset-upstream"
+              ? fs.writeFileString(lock, "").pipe(Effect.orDie)
+              : Effect.void;
+          expect((yield* apps.fork("mail-2").pipe(Effect.flip)).operation).toBe("clear upstream");
+          fixture.local.beforeGit = undefined;
+          yield* fs.remove(lock);
+          yield* apps.fork("mail-2");
+          expect(yield* git(clone, "config", "--get", "push.default")).toBe("nothing");
+
+          // A clone from before this, whose custom branch tracks labs main and has a commit.
+          yield* git(clone, "config", "--unset", "push.default");
+          yield* git(clone, "branch", "--set-upstream-to=origin/main", branch);
+          yield* fs.writeFileString(join(fixture.path, "templates", "mail-2", "app.tsx"), "1;\n");
+          yield* git(fixture.path, "commit", "--all", "-m", "Edit the app");
+          yield* apps.shareMod("mail-2");
+          expect(yield* git(clone, "config", "--get", "push.default")).toBe("nothing");
+          const refs = yield* labsRefs();
+          for (const [cwd, mode] of [
+            [fixture.path, "upstream"],
+            [sharePath, "current"],
+          ] as const) {
+            const pushed = yield* barePush(cwd, mode);
+            expect(pushed.code).not.toBe(0);
+            expect(pushed.stderr).toContain('push.default is "nothing"');
+          }
+          expect(yield* labsRefs()).toBe(refs);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("keeps a share draft that's detached or changes during revert", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const { fs, join } = fixture;
+      const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
+      const sharePath = join(fixture.root, "shares", "mail-2");
+      const shareBranch = "mod/octocat/mail-2";
+      const kept = { appId: "mail-2", shareDraft: { path: sharePath, branch: shareBranch } };
+      const late = join(sharePath, "mods", "late.md");
+      const commitLate = Effect.fn("CustomAppsTest.commitLate")(function* () {
+        yield* fs.writeFileString(late, "late\n");
+        yield* git(sharePath, "add", "--all");
+        yield* git(sharePath, "commit", "-m", "Late draft");
+      });
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.fork("mail-2");
+        yield* apps.shareMod("mail-2");
+        // A detached share worktree is left alone.
+        yield* git(sharePath, "switch", "--detach");
+        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* fs.exists(join(sharePath, "mods"))).toBe(true);
+        yield* git(sharePath, "switch", shareBranch);
+        yield* apps.fork("mail-2");
+        const checked = yield* git(clone, "rev-parse", shareBranch);
+
+        // A file written after the check, while the app's own worktree goes.
+        fixture.local.beforeGit = (args) =>
+          args[0] === "worktree" && args[1] === "remove" && args.at(-1) === fixture.path
+            ? fs.writeFileString(late, "late\n").pipe(Effect.orDie)
+            : Effect.void;
+        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        fixture.local.beforeGit = undefined;
+        expect(yield* apps.status()).toEqual({ apps: {} });
+        expect(yield* fs.exists(fixture.path)).toBe(false);
+        expect(yield* fs.readFileString(late)).toBe("late\n");
+        expect(yield* git(clone, "rev-parse", shareBranch)).toBe(checked);
+
+        // A commit made after the check, just before the share worktree goes.
+        yield* fs.remove(late);
+        fixture.local.beforeGit = (args) =>
+          args[0] === "worktree" && args[1] === "remove" && args.at(-1) === sharePath
+            ? commitLate().pipe(Effect.orDie)
+            : Effect.void;
+        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        fixture.local.beforeGit = undefined;
+        expect(yield* git(clone, "rev-parse", shareBranch)).not.toBe(checked);
+        expect(yield* git(clone, "log", "-1", "--format=%s", shareBranch)).toBe("Late draft");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
   );
 
   it.effect("rejects traversal, unsafe publishing, dirty resync and commit failures", () =>
@@ -489,16 +1032,46 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
   );
 
   it.effect(
-    "publishes with a Mod trailer, lists curated mods, and reverts a mod commit locally",
+    "lists bundled mods until cloned, then labs main's through git without misfiled recipes, and publishes and reverts a Mod commit locally",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          const listed = yield* apps.listMods("mail-2");
-          expect(listed.mods.some((mod) => mod.id === "mail-triage-lanes")).toBe(true);
+          expect(yield* apps.listMods()).toEqual({ mods: BUNDLED_CURATED_MODS });
+          expect(fixture.calls).toHaveLength(0);
 
           yield* apps.fork("mail-2");
+          const manifest = {
+            id: "mail-triage-lanes",
+            name: "Triage lanes",
+            tagline: "Sort the inbox.",
+            app: "mail-2",
+            author: { name: "Labs Author", github: "labs-author" },
+            version: "2.0.0",
+            previewKind: "board",
+          };
+          fixture.local.labs = {
+            "mods/mail-triage-lanes/mod.json": encodeJson(manifest),
+            "mods/mail-triage-lanes/MOD.md": "# Triage lanes\n",
+            "mods/unfinished/mod.json": encodeJson({ ...manifest, id: "unfinished" }),
+            "mods/renamed/mod.json": encodeJson({ ...manifest, id: "renamed-elsewhere" }),
+            "mods/renamed/MOD.md": "# Renamed\n",
+          };
+          fixture.local.fail = "fetch";
+          const { author, ...fields } = manifest;
+          expect(yield* apps.listMods()).toEqual({
+            mods: [
+              {
+                ...fields,
+                authorName: author.name,
+                authorGithub: author.github,
+                modMd: "# Triage lanes\n",
+              },
+            ],
+          });
+          fixture.local.fail = "";
+
           fixture.local.dirty = true;
           fixture.local.logOutput = [
             sha,
@@ -531,6 +1104,166 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(reverted.conflicts).toEqual([]);
           expect(reverted.record?.installedMods).toBeUndefined();
           expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect(
+    "keeps labs main's last complete catalog through an interrupted clone, offline reads and a fetched ref without blobs",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true });
+        const labs = yield* makeLabs(fixture.base, fixture.root);
+        const { git, clone } = labs;
+        const manifest = (id: string, version: string) => ({
+          id,
+          name: id,
+          tagline: "A labs mod.",
+          app: "mail-2",
+          author: { name: "Labs Author", github: "labs-author" },
+          version,
+          previewKind: "board",
+        });
+        const recipe = (id: string, version: string) => {
+          const { author, ...fields } = manifest(id, version);
+          return {
+            ...fields,
+            authorName: author.name,
+            authorGithub: author.github,
+            modMd: `# ${id}\n`,
+          };
+        };
+        const writeMod = Effect.fn("CustomAppsTest.writeMod")(function* (
+          id: string,
+          version: string,
+        ) {
+          yield* labs.write(`mods/${id}/mod.json`, encodeJson(manifest(id, version)));
+          yield* labs.write(`mods/${id}/MOD.md`, `# ${id}\n`);
+        });
+        yield* writeMod("mail-triage-lanes", "1.0.0");
+        yield* labs.commit("Add triage lanes");
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          // An interrupted clone leaves .git without origin/main.
+          yield* git(fixture.base, "init", clone);
+          expect(yield* apps.listMods()).toEqual({ mods: BUNDLED_CURATED_MODS });
+          yield* fixture.fs.remove(clone, { recursive: true });
+          yield* git(fixture.root, "clone", "--filter=blob:none", "--no-checkout", labs.url, clone);
+          // Offline before the first listing, no recipe blob is on disk yet.
+          yield* git(clone, "remote", "set-url", "origin", labs.offlineUrl);
+          expect(yield* apps.listMods()).toEqual({ mods: BUNDLED_CURATED_MODS });
+          yield* git(clone, "remote", "set-url", "origin", labs.url);
+          const first = { mods: [recipe("mail-triage-lanes", "1.0.0")] };
+          expect(yield* apps.listMods()).toEqual(first);
+          // A fetch moves origin/main to a commit whose new blobs aren't on disk.
+          yield* writeMod("mail-triage-lanes", "2.0.0");
+          yield* writeMod("mail-compact-rows", "1.0.0");
+          yield* labs.commit("Update triage lanes and add compact rows");
+          yield* git(clone, "fetch", "origin", "+refs/heads/main:refs/remotes/origin/main");
+          yield* git(clone, "remote", "set-url", "origin", labs.offlineUrl);
+          expect(yield* apps.listMods()).toEqual(first);
+          yield* git(clone, "remote", "set-url", "origin", labs.url);
+          expect(yield* apps.listMods()).toEqual({
+            mods: [recipe("mail-compact-rows", "1.0.0"), recipe("mail-triage-lanes", "2.0.0")],
+          });
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("refuses unknown, misspelled and other apps' mods before forking", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.local.labs = {
+        "mods/mail-triage-lanes/mod.json": encodeJson(labsManifest("mail-triage-lanes")),
+        "mods/mail-triage-lanes/MOD.md": "# mail-triage-lanes\n",
+      };
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const unknown = yield* apps.installMod("mail-2", "mail-zero-inbox").pipe(Effect.flip);
+        expect(unknown.reason).toBe("unknown_mod");
+        expect(unknown.message).toContain("custom_app_list_mods");
+        const invalid = yield* apps.installMod("mail-2", "../mail-triage-lanes").pipe(Effect.flip);
+        expect(invalid.reason).toBe("invalid_input");
+        const wrongApp = yield* apps
+          .installMod("calendar-2", "mail-triage-lanes")
+          .pipe(Effect.flip);
+        expect(wrongApp.reason).toBe("wrong_app");
+        expect(fixture.calls.some((call) => call.args[0] === "worktree")).toBe(false);
+        expect(fixture.calls.some((call) => call.command === "pnpm")).toBe(false);
+        expect(yield* apps.status()).toEqual({ apps: {} });
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("asks for GitHub sign-in before installing a mod", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.auth.signedIn = false;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const error = yield* apps.installMod("mail-2", "mail-triage-lanes").pipe(Effect.flip);
+        expect(error.reason).toBe("github_not_signed_in");
+        expect(fixture.calls.every((call) => call.command === "gh")).toBe(true);
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+    }),
+  );
+
+  it.effect(
+    "installs a labs mod the bundled list lacks on a fresh machine, checked and versioned from one read of labs main before forking",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        expect(BUNDLED_CURATED_MODS.some((mod) => mod.id === "mail-labs-only")).toBe(false);
+        fixture.local.labs = {
+          "mods/mail-labs-only/mod.json": encodeJson(labsManifest("mail-labs-only")),
+          "mods/mail-labs-only/MOD.md": "# mail-labs-only\n",
+        };
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const installed = yield* apps.installMod("mail-2", "mail-labs-only");
+          expect(installed).toMatchObject({
+            path: fixture.path,
+            appPath: fixture.join(fixture.path, "templates", "mail-2"),
+            branch,
+            record: { mode: "custom", localPreview: { url: "http://127.0.0.1:4321/mail-2" } },
+            mod: { id: "mail-labs-only", version: "2.0.0", modMd: "# mail-labs-only\n" },
+            modTrailer: `mail-labs-only@${modRevision}`,
+          });
+          const commands = fixture.calls.map((call) => call.args.join(" "));
+          expect(commands.filter((command) => command.startsWith("ls-tree"))).toEqual([
+            `ls-tree -r --name-only ${sha} mods`,
+          ]);
+          expect(commands.filter((command) => command.startsWith("show "))).toEqual([
+            `show ${sha}:mods/mail-labs-only/mod.json`,
+            `show ${sha}:mods/mail-labs-only/MOD.md`,
+          ]);
+          const log = commands.indexOf(`log -1 --format=%h ${sha} -- mods/mail-labs-only`);
+          expect(log).toBeGreaterThan(-1);
+          expect(log).toBeLessThan(commands.findIndex((command) => command.startsWith("worktree")));
+
+          fixture.local.dirty = true;
+          fixture.local.logOutput = [
+            sha,
+            updatedAt,
+            "custom(mail-2): Add the labs-only mod",
+            `Mod: ${installed.modTrailer}\n`,
+          ].join("\u001f");
+          const published = yield* apps.publish(
+            "mail-2",
+            "Add the labs-only mod",
+            installed.modTrailer,
+          );
+          const commitCall = fixture.calls.find(
+            (call) => call.command === "git" && call.args[0] === "commit",
+          );
+          expect(commitCall?.args[2]).toBe(
+            `custom(mail-2): Add the labs-only mod\n\nMod: mail-labs-only@${modRevision}`,
+          );
+          expect(published.installedMods?.map((mod) => mod.id)).toEqual([
+            `mail-labs-only@${modRevision}`,
+          ]);
         }).pipe(Effect.provide(fixture.layer));
       }),
   );

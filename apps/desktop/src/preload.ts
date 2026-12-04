@@ -158,6 +158,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     closeWorkspaceApps: () => ipcRenderer.invoke(IpcChannels.WORKSPACE_APPS_CLOSE_CHANNEL),
     closeWorkspaceApp: (guestId) =>
       ipcRenderer.invoke(IpcChannels.WORKSPACE_APP_CLOSE_CHANNEL, guestId),
+    awaitWorkspaceAppFirstPaint: (guestId) =>
+      ipcRenderer.invoke(IpcChannels.WORKSPACE_APP_FIRST_PAINT_CHANNEL, guestId),
     onWorkspaceAppClosed: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, guestId: number) => listener(guestId);
       ipcRenderer.on(IpcChannels.WORKSPACE_APP_CLOSED_CHANNEL, handler);

@@ -1,4 +1,5 @@
 import { createAppManifestCache } from "./appCapabilityManifest";
+import { FIRST_PAINT_SCRIPT } from "./firstPaint";
 import { manifestRoutePath } from "./intentRouter";
 import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
 import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
@@ -22,6 +23,7 @@ import {
   useContext,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -146,44 +148,7 @@ const SURFACE_REFRESH_MS = 600;
  */
 export const FIRST_PAINT_TIMEOUT_MS = 15_000;
 
-/**
- * Fixed guest-side probe with no URL or user input. A buffered paint observer
- * replays a first-paint that already happened (including before dom-ready) and
- * then waits for one; it never reads readyState or the DOM and never uses
- * requestAnimationFrame, which occluded windows throttle.
- */
-export const FIRST_PAINT_SCRIPT = `(() => new Promise((resolve) => {
-  if (typeof performance === "undefined" || typeof PerformanceObserver === "undefined") {
-    resolve(false);
-    return;
-  }
-  const painted = () =>
-    performance.getEntriesByType("paint").some((entry) => entry.name === "first-paint");
-  if (painted()) {
-    resolve(true);
-    return;
-  }
-  let observer;
-  let timer;
-  const finish = (value) => {
-    clearTimeout(timer);
-    try {
-      observer?.disconnect();
-    } catch {}
-    resolve(value);
-  };
-  timer = setTimeout(() => finish(false), 15000);
-  try {
-    observer = new PerformanceObserver((list) => {
-      if (list.getEntries().some((entry) => entry.name === "first-paint")) finish(true);
-    });
-    observer.observe({ type: "paint", buffered: true });
-  } catch {
-    finish(false);
-    return;
-  }
-  if (painted()) finish(true);
-}))()`;
+export { FIRST_PAINT_SCRIPT };
 
 export type FirstPaintStatus = "painted" | "unsupported" | "timeout" | "error" | "stale";
 
@@ -280,6 +245,7 @@ export type WorkspaceAppHeaderMenu = (
 interface DesktopNativeBridge {
   closeWorkspaceApps?: () => Promise<boolean>;
   closeWorkspaceApp?: (guestId: number) => Promise<boolean>;
+  awaitWorkspaceAppFirstPaint?: (guestId: number) => Promise<boolean>;
   onAppMemoryPressure?: (listener: () => void) => () => void;
   onWorkspaceAppClosed?: (listener: (guestId: number) => void) => () => void;
 }
@@ -2595,6 +2561,12 @@ export function WorkspaceAppSurface({
       },
     );
   }, [entry.url, environmentId, current?.partition, active, visible]);
+  const entryUrl = entry.url;
+  const guestDisplayName = useEffectEvent(() => entry.displayName);
+  const guestSurfaceCacheKey = useEffectEvent(() => surfaceCacheKey);
+  const rememberGuestPage = useEffectEvent((url: string) => rememberWorkspaceAppPage(entry, url));
+  const guestColdStartUrl = useEffectEvent(() => coldStartUrl(entry));
+  // Rebinding these listeners discards an in-flight paint and its load events.
   useLayoutEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;
@@ -2653,7 +2625,15 @@ export function WorkspaceAppSurface({
       if (probeInFlightRef.current === attemptRef.current) return;
       const id = ++attemptRef.current;
       probeInFlightRef.current = id;
-      void probeGuestFirstPaint(guest as FirstPaintGuest, {
+      // <webview>.executeJavaScript waits for the page to stop loading, so a painted page whose
+      // load never finishes would stay covered. The Desktop host can ask the frame directly.
+      const awaitPaint = desktopNative()?.awaitWorkspaceAppFirstPaint;
+      const guestId = webviewId();
+      const paintGuest: FirstPaintGuest =
+        awaitPaint && guestId !== undefined
+          ? { executeJavaScript: () => awaitPaint(guestId) }
+          : (guest as FirstPaintGuest);
+      void probeGuestFirstPaint(paintGuest, {
         timeoutMs: FIRST_PAINT_TIMEOUT_MS,
         isCurrent: () => isCurrentAttempt(id),
       }).then((status) => {
@@ -2662,17 +2642,18 @@ export function WorkspaceAppSurface({
         if (status === "painted") {
           readyKeyRef.current = key;
           setReadyKey((ready) => (ready === key ? ready : key));
+          setViewError((error) => (error?.key === key ? null : error));
           paintedKeyRef.current = key;
           setPaintedKey((painted) => (painted === key ? painted : key));
           // The shell adopts the guest's own canvas colour so the frame equals the app beside it. A guest can still
           // repaint after it reports readiness (a sign-in page paints white first, then its own dark theme), so re-read
           // a bounded number of times and keep whichever colour the guest actually settles on.
           if (shownRef.current)
-            void adoptGuestSurface(guest as SurfaceGuest, undefined, surfaceCacheKey);
+            void adoptGuestSurface(guest as SurfaceGuest, undefined, guestSurfaceCacheKey());
           for (let attempt = 1; attempt <= SURFACE_REFRESH_ATTEMPTS; attempt += 1) {
             window.setTimeout(() => {
               if (!isCurrentAttempt(id) || disposed || !shownRef.current) return;
-              void adoptGuestSurface(guest as SurfaceGuest, undefined, surfaceCacheKey);
+              void adoptGuestSurface(guest as SurfaceGuest, undefined, guestSurfaceCacheKey());
             }, attempt * SURFACE_REFRESH_MS);
           }
           return;
@@ -2682,8 +2663,8 @@ export function WorkspaceAppSurface({
           key,
           message:
             status === "unsupported"
-              ? `Unable to confirm ${entry.displayName} finished loading.`
-              : `Unable to load ${entry.displayName}.`,
+              ? `Unable to confirm ${guestDisplayName()} finished loading.`
+              : `Unable to load ${guestDisplayName()}.`,
           canRetry: true,
         });
       });
@@ -2695,10 +2676,10 @@ export function WorkspaceAppSurface({
       // Count reads from the first one, so a view the app navigates to itself is waited for.
       void (guest as PaneErrorGuest)
         .executeJavaScript?.(
-          `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
+          `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entryUrl)})`,
         )
         .catch(() => {});
-      void clearWorkspaceAppPaneErrorIfRendered(guest as PaneErrorGuest, entry.url);
+      void clearWorkspaceAppPaneErrorIfRendered(guest as PaneErrorGuest, entryUrl);
     };
     resumePaintProbe.current = () => {
       if (documentLoaded) startProbe();
@@ -2710,7 +2691,7 @@ export function WorkspaceAppSurface({
       invalidateAttempt();
       // Latch the failure for this attempt; an error document's follow-up
       // dom-ready/did-finish-load must not clear it.
-      setViewError({ key, message: `Unable to load ${entry.displayName}.`, canRetry: true });
+      setViewError({ key, message: `Unable to load ${guestDisplayName()}.`, canRetry: true });
     };
     // Cancelled loads may leave the painted document without another dom-ready.
     // Probe it instead of treating ERR_ABORTED as readiness; the attempt fence
@@ -2743,7 +2724,7 @@ export function WorkspaceAppSurface({
           brokenGuests.add(guest);
           invalidateAttempt();
           clearReady();
-          setViewError({ key, message: `Unable to load ${entry.displayName}.`, canRetry: true });
+          setViewError({ key, message: `Unable to load ${guestDisplayName()}.`, canRetry: true });
         }
         return;
       }
@@ -2766,7 +2747,7 @@ export function WorkspaceAppSurface({
       })();
       const appOrigin = (() => {
         try {
-          return new URL(entry.url).origin;
+          return new URL(entryUrl).origin;
         } catch {
           return null;
         }
@@ -2776,6 +2757,11 @@ export function WorkspaceAppSurface({
         if (leftApp) return key;
         return current === key ? null : current;
       });
+      // DOM readiness may never arrive, so the host's paint check starts at commit.
+      if (desktopNative()?.awaitWorkspaceAppFirstPaint) {
+        documentLoaded = true;
+        startProbe();
+      }
     };
     const blocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)
@@ -2820,17 +2806,22 @@ export function WorkspaceAppSurface({
         httpResponseCode?: number;
       };
       if (details.isMainFrame === false || (details.httpResponseCode ?? 200) >= 400) return;
-      rememberWorkspaceAppPage(entry, details.url ?? "");
+      rememberGuestPage(details.url ?? "");
+    };
+    const navigatedInPage = (event: Event) => {
+      rememberPage(event);
+      if ((event as Event & { isMainFrame?: boolean }).isMainFrame !== false && documentLoaded)
+        startProbe();
     };
     guest.addEventListener("did-navigate", rememberPage);
-    guest.addEventListener("did-navigate-in-page", rememberPage);
+    guest.addEventListener("did-navigate-in-page", navigatedInPage);
     guest.addEventListener("did-navigate", navigated);
     window.addEventListener("agent-native-app-navigation-error", blocked);
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
     // Release the guest to navigate only after the listeners exist, so a fast
     // dom-ready cannot land before the readiness handler is registered.
-    const deploymentChanged = loadedEntryUrl.current !== entry.url;
-    loadedEntryUrl.current = entry.url;
+    const deploymentChanged = loadedEntryUrl.current !== entryUrl;
+    loadedEntryUrl.current = entryUrl;
     const pageOf = () => {
       // Electron throws from getURL() until the guest has reached dom-ready.
       try {
@@ -2839,19 +2830,16 @@ export function WorkspaceAppSurface({
         return undefined;
       }
     };
-    const initialUrl = urlOnDeployment(
-      initialAppUrls.get(appKey) ?? coldStartUrl(entry),
-      entry.url,
-    );
+    const initialUrl = urlOnDeployment(initialAppUrls.get(appKey) ?? guestColdStartUrl(), entryUrl);
     initialAppUrls.delete(appKey);
     let moveWhenReady: (() => void) | undefined;
     if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
     else if (deploymentChanged) {
       const page = pageOf();
       // Electron drops a src change made while the first load is still attaching.
-      if (page) guest.setAttribute("src", urlOnDeployment(page, entry.url));
+      if (page) guest.setAttribute("src", urlOnDeployment(page, entryUrl));
       else {
-        moveWhenReady = () => guest.setAttribute("src", urlOnDeployment(pageOf(), entry.url));
+        moveWhenReady = () => guest.setAttribute("src", urlOnDeployment(pageOf(), entryUrl));
         guest.addEventListener("dom-ready", moveWhenReady, { once: true });
       }
     }
@@ -2866,12 +2854,12 @@ export function WorkspaceAppSurface({
       guest.removeEventListener("did-start-navigation", navigationStarted);
       guest.removeEventListener("did-stop-loading", stoppedLoading);
       guest.removeEventListener("did-navigate", rememberPage);
-      guest.removeEventListener("did-navigate-in-page", rememberPage);
+      guest.removeEventListener("did-navigate-in-page", navigatedInPage);
       guest.removeEventListener("did-navigate", navigated);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, appKey, surfaceCacheKey, current?.partition, entry]);
+  }, [key, appKey, current?.partition, entryUrl]);
   // Returning means loading the app's own entry again: the provider page is not a
   // document the app can navigate back through on its own. Prefer the webview's own
   // loadURL, because setting src to the value it already holds need not navigate.

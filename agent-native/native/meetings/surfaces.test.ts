@@ -44,7 +44,13 @@ function fixture(
     closedIdentities: (DetectionNotice | undefined)[] = [],
     windows: FakeWindow[] = [],
     optionsSeen: SurfaceWindowOptions[] = [];
+  const noticeLoaded = Promise.withResolvers<FakeWindow>();
   class FakeWindow implements SurfaceWindow {
+    readyToShow?: () => void;
+    once(event: "ready-to-show", listener: () => void) {
+      NodeAssert.equal(event, "ready-to-show");
+      this.readyToShow = listener;
+    }
     listener?: (e: { preventDefault(): void }, url: string) => void;
     shown = 0;
     hidden = 0;
@@ -123,6 +129,7 @@ function fixture(
       if (this.failLoad) throw new Error("Load failed");
       this.loads.push(url);
       this.onLoad?.();
+      if (this.readyToShow) noticeLoaded.resolve(this);
       await this.gate;
     }
     isDestroyed() {
@@ -263,6 +270,7 @@ function fixture(
     calls,
     windows,
     optionsSeen,
+    noticeLoaded: noticeLoaded.promise,
     menu: () => menu,
     title: () => title,
     revokeOwner: () => {
@@ -303,6 +311,40 @@ NodeTest.test("shows no floating meeting widget while idle", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: false });
   NodeAssert.equal(f.windows.length, 0);
+});
+
+NodeTest.test("call-end notice waits for paint and expires after it is shown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  let opened = 0;
+  const showing = f.surfaces.showCallEnded(() => opened++);
+  const card = await f.noticeLoaded;
+  NodeAssert.equal(card.shown, 0);
+  t.mock.timers.tick(20_000);
+  await f.surfaces.update({ upcoming: [], recording: false });
+  NodeAssert.equal(card.hidden, 0);
+  NodeAssert.match(decodeURIComponent(card.loads[0]!), /class="[^"]*completion-notice[^"]*"/);
+  NodeAssert.match(surfaceStyles, /\.notice-card\.completion-notice\{animation:none\}/);
+  card.readyToShow?.();
+  await showing;
+  NodeAssert.equal(card.shown, 1);
+  t.mock.timers.tick(9_999);
+  NodeAssert.equal(card.hidden, 0);
+  card.navigate(card.action("open-finished-note"));
+  NodeAssert.equal(opened, 1);
+  NodeAssert.equal(card.hidden, 1);
+  f.surfaces.dispose();
+
+  const second = fixture();
+  const showingAgain = second.surfaces.showCallEnded(() => opened++);
+  const expiring = await second.noticeLoaded;
+  expiring.readyToShow?.();
+  await showingAgain;
+  t.mock.timers.tick(10_000);
+  NodeAssert.equal(expiring.hidden, 1);
+  expiring.navigate(expiring.action("open-finished-note"));
+  NodeAssert.equal(opened, 1);
+  second.surfaces.dispose();
 });
 
 NodeTest.test("transcript is a separate panel and idle clears every call surface", async () => {
@@ -3814,7 +3856,10 @@ NodeTest.test(
     cardListeners.get("pointerdown")!({ button: 0, screenX: 970, screenY: 620, pointerId: 1 });
     windowListeners.get("pointermove")!({ screenX: 973, screenY: 620 });
     windowListeners.get("pointerup")!({ screenX: 973, screenY: 620 });
-    NodeAssert.deepEqual(drags, []);
+    NodeAssert.deepEqual(drags.splice(0), [
+      { phase: "press", dx: 0, dy: 0 },
+      { phase: "end", dx: 0, dy: 0 },
+    ]);
     let smallClickPrevented = false;
     cardListeners.get("click")!({
       preventDefault() {
@@ -3828,8 +3873,17 @@ NodeTest.test(
     // survives a live morph version bump, moves bounds, and suppresses the trailing click.
     const hoverCountBeforeDrag = hovers.length;
     cardListeners.get("pointerdown")!({ button: 0, screenX: 970, screenY: 620, pointerId: 2 });
+    const ignoredAfterPress = pill.mouseIgnored.length;
+    cursor = { x: 10, y: 10 };
+    cardListeners.get("pointerleave")!();
+    t.mock.timers.tick(50);
+    NodeAssert.equal(pill.mouseIgnored.length, ignoredAfterPress);
+    NodeAssert.equal(hovers.length, hoverCountBeforeDrag);
     windowListeners.get("pointermove")!({ screenX: 973, screenY: 621 });
-    NodeAssert.deepEqual(drags, [{ phase: "start", dx: 3, dy: 1 }]);
+    NodeAssert.deepEqual(drags, [
+      { phase: "press", dx: 0, dy: 0 },
+      { phase: "start", dx: 3, dy: 1 },
+    ]);
 
     // Even if cursor jumps far away during drag, the 50ms poll must not flip click-through.
     const ignoredBeforePoll = pill.mouseIgnored.length;
@@ -3849,7 +3903,8 @@ NodeTest.test(
     NodeAssert.deepEqual(drags.at(-1), { phase: "move", dx: -100, dy: -100 });
     NodeAssert.deepEqual(pill.bounds, { x: 858, y: 504, width: 42, height: 70 });
 
-    windowListeners.get("pointerup")!({ screenX: 870, screenY: 520 });
+    windowListeners.get("pointerup")!({ screenX: 860, screenY: 510 });
+    NodeAssert.deepEqual(pill.bounds, { x: 848, y: 494, width: 42, height: 70 });
     NodeAssert.deepEqual(drags.at(-1), { phase: "end", dx: 0, dy: 0 });
     let dragClickPrevented = false;
     let dragClickStopped = false;

@@ -12,6 +12,8 @@ import {
   useWorkspaceApp,
   currentWorkspaceAppMode,
   openWorkspaceApp,
+  reloadWorkspaceApp,
+  rememberWorkspaceAppPage,
   openWorkspaceAppSettings,
   workspaceAppSettingsRequestFor,
   closeWorkspaceApp as closeSelectedWorkspaceApp,
@@ -846,6 +848,142 @@ it("fences a late probe from a superseded aborted navigation", async () => {
   });
   await flushFirstPaint();
   expect(status()).toBeNull();
+});
+
+it("clears the Meetings loader after reopening a note and after App Reload", async () => {
+  installBridge();
+  const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;
+  const noteUrl = new URL("meeting/qa-note", meetings.url.replace(/\/$/, "") + "/").href;
+  const surface = (entry: typeof meetings) => (
+    <WorkspaceAppSurface
+      entry={entry}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+    />
+  );
+  // Drive the shell surface directly so a catalog refresh can replace its entry mid-probe.
+  await using screen = await render(surface(meetings), { router: false });
+  await act(async () => {
+    await openWorkspaceApp(meetings);
+    rememberWorkspaceAppPage(meetings, noteUrl);
+    await closeSelectedWorkspaceApp();
+  });
+  await screen.rerender(<div />);
+  await act(async () => {
+    // The native Nub selects Meetings and targets the active note.
+    await openWorkspaceApp(meetings);
+  });
+  await screen.rerender(surface(meetings));
+  const guest = loadedGuest(screen.container, meetings);
+  expect(guest.getAttribute("src")).toBe(noteUrl);
+  const loader = () => appSurface(screen.container, meetings).querySelector('[role="status"]');
+  const initialPaint = deferPaint(guest);
+  await act(async () => {
+    dispatchNavigation(guest, noteUrl, 200);
+    guest.dispatchEvent(new Event("dom-ready"));
+    guest.dispatchEvent(new Event("did-finish-load"));
+    dispatchStopLoading(guest);
+  });
+  expect(loader()?.textContent).toContain("Loading Meetings");
+  await screen.rerender(surface({ ...meetings }));
+  await act(async () => initialPaint(true));
+  expect(loader()).toBeNull();
+
+  const reloadPaint = deferPaint(guest);
+  Object.defineProperty(guest, "reload", {
+    value: () => {
+      dispatchStartNavigation(guest, { url: noteUrl, isMainFrame: true, isInPlace: false });
+      dispatchNavigation(guest, noteUrl, 200);
+      guest.dispatchEvent(new Event("dom-ready"));
+      dispatchStopLoading(guest);
+    },
+  });
+  await act(async () => {
+    expect(reloadWorkspaceApp()).toBe(true);
+  });
+  expect(loader()?.textContent).toContain("Loading Meetings");
+  await screen.rerender(surface({ ...meetings }));
+  await act(async () => reloadPaint(true));
+  expect(loader()).toBeNull();
+  expect(loadedGuest(screen.container, meetings)).toBe(guest);
+  await act(async () => {
+    await closeSelectedWorkspaceApp();
+  });
+});
+
+it("uncovers a painted Meetings note whose document never finishes loading", async () => {
+  installBridge();
+  const paints = new Map<number, (painted: boolean) => void>();
+  const bridge = window.desktopBridge!.native as unknown as Record<string, unknown>;
+  bridge.awaitWorkspaceAppFirstPaint = (guestId: number) =>
+    new Promise<boolean>((resolve) => paints.set(guestId, resolve));
+  const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={meetings}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  const guest = loadedGuest(screen.container, meetings);
+  // <webview>.executeJavaScript does not resolve while the guest is still loading.
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: () => new Promise(() => {}),
+  });
+  const loader = () => appSurface(screen.container, meetings).querySelector('[role="status"]');
+
+  // The document commits and paints, but dom-ready and did-stop-loading never arrive.
+  await act(async () => {
+    dispatchNavigation(guest, guest.getAttribute("src")!, 200);
+  });
+  expect(loader()?.textContent).toContain("Loading Meetings");
+  await act(async () => paints.get(guestIdOf(guest))?.(true));
+  await flushFirstPaint();
+  expect(loader()).toBeNull();
+});
+
+it("clears a transient paint error when Meeting Notes navigates within its document", async () => {
+  installBridge();
+  const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={meetings}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  const guest = loadedGuest(screen.container, meetings);
+  let attempts = 0;
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: async (code: string) => {
+      if (code.includes("PerformanceObserver") && ++attempts === 1)
+        throw new Error("Guest execution context changed");
+      return true;
+    },
+  });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(screen.container.querySelector('[role="alert"]')?.textContent).toContain(
+    `Unable to load ${meetings.displayName}.`,
+  );
+
+  const event = new Event("did-navigate-in-page");
+  Object.assign(event, {
+    url: new URL("meeting/qa-note", meetings.url + "/").href,
+    isMainFrame: true,
+  });
+  await act(async () => {
+    guest.dispatchEvent(event);
+  });
+  await flushFirstPaint();
+  expect(attempts).toBe(2);
+  expect(screen.container.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("reports a named main-frame load failure but ignores subframes and aborts", async () => {

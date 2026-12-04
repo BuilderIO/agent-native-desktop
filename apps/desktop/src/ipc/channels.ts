@@ -1,5 +1,6 @@
 export const WORKSPACE_APP_CLOSED_CHANNEL = "desktop:workspace-app-closed";
 export const WORKSPACE_APP_CLOSE_CHANNEL = "desktop:workspace-app-close";
+export const WORKSPACE_APP_FIRST_PAINT_CHANNEL = "desktop:workspace-app-first-paint";
 export const WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL = "desktop:workspace-app-memory-pressure";
 export const NATIVE_VOICE_SETUP_CHANNEL = "desktop:native-voice-setup";
 export const NATIVE_VOICE_SETUP_EVENT_CHANNEL = "desktop:native-voice-setup-event";

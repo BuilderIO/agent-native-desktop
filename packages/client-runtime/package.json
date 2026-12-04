@@ -7,6 +7,10 @@
       "types": "./src/appActionApproval.ts",
       "default": "./src/appActionApproval.ts"
     },
+    "./custom-app-share-mod": {
+      "types": "./src/customAppShareMod.ts",
+      "default": "./src/customAppShareMod.ts"
+    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"
@@ -54,6 +58,10 @@
     "./workflows": {
       "types": "./src/workflows.ts",
       "default": "./src/workflows.ts"
+    },
+    "./app-card-feed": {
+      "types": "./src/appCardFeed.ts",
+      "default": "./src/appCardFeed.ts"
     },
     "./locales": {
       "types": "./src/locales.ts",

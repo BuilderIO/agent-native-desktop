@@ -33,6 +33,7 @@ import type {
   MeetingPageRecordingSnapshot,
 } from "../../native/MeetingPageRecording.ts";
 import {
+  awaitWorkspaceGuestFirstPaint,
   closeWorkspaceGuests,
   closeWorkspaceGuest,
   observeWorkspaceGuestClosed,
@@ -657,6 +658,19 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         const owner = yield* trustedSender(event);
         return yield* Effect.promise(() => closeWorkspaceGuest(owner, guestId));
       }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.WORKSPACE_APP_FIRST_PAINT_CHANNEL,
+      payload: Schema.Int.check(Schema.isGreaterThan(0)),
+      result: Schema.Boolean,
+      handler: Effect.fn("desktop.ipc.native.awaitWorkspaceAppFirstPaint")(
+        function* (guestId, event) {
+          const owner = yield* trustedSender(event);
+          return yield* Effect.promise(() => awaitWorkspaceGuestFirstPaint(owner, guestId));
+        },
+      ),
     }),
   );
   yield* ipc.handle(

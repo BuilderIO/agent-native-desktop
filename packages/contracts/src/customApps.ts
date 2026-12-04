@@ -9,6 +9,23 @@ export const CustomAppModTrailer = Schema.String.check(
   Schema.isMaxLength(120),
 );
 export const CustomAppMode = Schema.Literals(["custom", "prod"]);
+/**
+ * Where a custom app's local preview gets its server: `labs` proxies server requests to labs with
+ * the person's session; `local-server` runs the app's own server with a local database. A new app
+ * starts in `labs`, and a prepare that omits the mode keeps the stored one.
+ */
+export const CustomAppPreviewMode = Schema.Literals(["labs", "local-server"]);
+export type CustomAppPreviewMode = typeof CustomAppPreviewMode.Type;
+export const CustomAppLocalPreview = Schema.Struct({
+  url: Schema.String,
+  mode: CustomAppPreviewMode,
+});
+export type CustomAppLocalPreview = typeof CustomAppLocalPreview.Type;
+/** Running previews the desktop shell may load; a bare URL is an older entry for a labs preview. */
+export const CustomAppLocalPreviewRegistry = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.String, CustomAppLocalPreview]),
+);
 export const CustomAppBuild = Schema.Struct({
   sha: Schema.String,
   state: Schema.Literals(["pending", "success", "failure", "none"]),
@@ -42,10 +59,15 @@ export const CustomAppRecord = Schema.Struct({
   build: CustomAppBuild,
   conflicts: Schema.optionalKey(Schema.Array(Schema.String)),
   localPreview: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
+  previewMode: Schema.optionalKey(CustomAppPreviewMode),
   installedMods: Schema.optionalKey(Schema.Array(InstalledMod)),
 });
 export type CustomAppRecord = typeof CustomAppRecord.Type;
 export const CustomAppInput = Schema.Struct({ appId: CustomAppId });
+export const CustomAppPrepareInput = Schema.Struct({
+  appId: CustomAppId,
+  previewMode: Schema.optionalKey(CustomAppPreviewMode),
+});
 export const CustomAppStatusInput = Schema.Struct({ appId: Schema.optionalKey(CustomAppId) });
 export const CustomAppStatusResult = Schema.Struct({
   apps: Schema.Record(CustomAppId, CustomAppRecord),
@@ -76,6 +98,19 @@ export const CustomAppPrepareResult = Schema.Struct({
   record: CustomAppRecord,
 });
 export type CustomAppPrepareResult = typeof CustomAppPrepareResult.Type;
+export const CustomAppInstallModInput = Schema.Struct({ appId: CustomAppId, modId: CustomAppId });
+export const CustomAppInstallModResult = Schema.Struct({
+  ...CustomAppPrepareResult.fields,
+  mod: CuratedModRecipe,
+  modTrailer: CustomAppModTrailer,
+});
+export type CustomAppInstallModResult = typeof CustomAppInstallModResult.Type;
+export const CustomAppShareModResult = Schema.Struct({
+  path: Schema.String,
+  branch: Schema.String,
+  sourcePath: Schema.String,
+});
+export type CustomAppShareModResult = typeof CustomAppShareModResult.Type;
 export const CustomAppPublishInput = Schema.Struct({
   appId: CustomAppId,
   summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -87,7 +122,17 @@ export const CustomAppResyncResult = Schema.Struct({
   record: Schema.optionalKey(CustomAppRecord),
 });
 export type CustomAppResyncResult = typeof CustomAppResyncResult.Type;
-export const CustomAppRevertResult = CustomAppInput;
+/** A Share as mod draft: its worktree path, and its branch when revert could tell which. */
+export const CustomAppShareDraft = Schema.Struct({
+  path: Schema.String,
+  branch: Schema.optionalKey(Schema.String),
+});
+export const CustomAppRevertResult = Schema.Struct({
+  appId: CustomAppId,
+  /** A share draft revert left in place: it holds work no remote has, or was changed mid-revert. */
+  shareDraft: Schema.optionalKey(CustomAppShareDraft),
+});
+export type CustomAppRevertResult = typeof CustomAppRevertResult.Type;
 export const CustomAppGithubAuth = Schema.Struct({
   signedIn: Schema.Boolean,
   host: Schema.String,
@@ -110,6 +155,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "build_not_ready",
     "wrong_branch",
     "github_not_signed_in",
+    "unknown_mod",
+    "wrong_app",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
   /** Last lines of the failed command's output, so the person and agent see the real reason. */
@@ -131,6 +178,10 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return "The app worktree is on a different branch. Check out its custom branch before publishing.";
       case "github_not_signed_in":
         return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
+      case "unknown_mod":
+        return "No curated mod has that id. Call custom_app_list_mods to see the recipes.";
+      case "wrong_app":
+        return "That mod is for a different app. custom_app_list_mods shows the app each recipe changes.";
       case "command":
         return this.detail
           ? `Custom app ${this.operation} failed: ${this.detail}`

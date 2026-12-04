@@ -1668,7 +1668,20 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         options.log?.("meetings: the recorded call ended; stopping after the grace period");
         mark("stop.requested", { reason: "call-ended", note: recordingNote });
         if (captureStarting && !recording) void flow.interruptStartup?.().catch(report);
-        void finish(run, version).catch(report);
+        const note = recordingNote ?? startingNote;
+        void finish(run, version)
+          .then(() => {
+            if (!note || !current(run) || recording || captureStarting || forcedQuit) return;
+            return surfaces?.showCallEnded?.(() => {
+              void authorize(run)
+                .then(() => {
+                  assertCurrent(run);
+                  options.openNote(note);
+                })
+                .catch(report);
+            });
+          })
+          .catch(report);
       }, CALL_END_GRACE_MS);
       callEndTimer.unref();
     },

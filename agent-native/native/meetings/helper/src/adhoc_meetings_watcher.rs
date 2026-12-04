@@ -599,6 +599,7 @@ struct DetectionEpisode {
     id: Option<u64>,
     ended_at: Option<Instant>,
     abstained: bool,
+    zoom_call_host: Option<u32>,
 }
 
 #[cfg(not(feature = "tauri-host"))]
@@ -813,8 +814,27 @@ fn native_entry_evidence(
     }
 }
 
+#[cfg(all(target_os = "macos", not(feature = "tauri-host")))]
+fn zoom_capture_host() -> Result<Option<u32>, ()> {
+    let output = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-x", "CptHost"])
+        .output()
+        .map_err(|_| ())?;
+    match output.status.code() {
+        Some(0) => std::str::from_utf8(&output.stdout)
+            .map_err(|_| ())?
+            .trim()
+            .parse()
+            .map(Some)
+            .map_err(|_| ()),
+        Some(1) => Ok(None),
+        _ => Err(()),
+    }
+}
+
 #[cfg(not(feature = "tauri-host"))]
 impl DetectionEngine {
+    #[cfg(test)]
     pub(crate) fn observe_native(
         &mut self,
         now: Instant,
@@ -822,11 +842,35 @@ impl DetectionEngine {
         mic: Option<bool>,
         frontmost: bool,
     ) -> Option<serde_json::Value> {
-        let (kind, id) = self
-            .native
-            .entry(platform)
-            .or_default()
-            .observe(now, mic, frontmost)?;
+        self.observe_native_with_zoom_host(now, platform, mic, frontmost, Err(()))
+    }
+
+    fn observe_native_with_zoom_host(
+        &mut self,
+        now: Instant,
+        platform: &'static str,
+        mic: Option<bool>,
+        frontmost: bool,
+        zoom_host: Result<Option<u32>, ()>,
+    ) -> Option<serde_json::Value> {
+        let episode = self.native.entry(platform).or_default();
+        let (kind, id) = match (episode.zoom_call_host, zoom_host) {
+            (Some(expected), Ok(Some(pid))) if expected == pid => return None,
+            (Some(_), Ok(_)) => {
+                let id = episode.id?;
+                *episode = DetectionEpisode::default();
+                ("ended", id)
+            }
+            _ => {
+                let event = episode.observe(now, mic, frontmost);
+                if episode.id.is_some() && episode.ended_at.is_none() && !episode.abstained {
+                    episode.zoom_call_host = zoom_host.ok().flatten().or(episode.zoom_call_host);
+                } else {
+                    episode.zoom_call_host = None;
+                }
+                event?
+            }
+        };
         let mut event = detection_event(platform, DetectionEvidence::Strong, None);
         set_episode(&mut event, kind, id);
         Some(event)
@@ -892,7 +936,20 @@ impl DetectionEngine {
                 None
             };
             let (mic, frontmost) = native_entry_evidence(mic, frontmost, zoom_state);
-            if let Some(mut event) = self.observe_native(now, platform, mic, frontmost)
+            let zoom_host = if platform == "zoom"
+                && (mic == Some(true)
+                    || frontmost
+                    || self
+                        .native
+                        .get(platform)
+                        .is_some_and(|episode| episode.zoom_call_host.is_some()))
+            {
+                zoom_capture_host()
+            } else {
+                Err(())
+            };
+            if let Some(mut event) =
+                self.observe_native_with_zoom_host(now, platform, mic, frontmost, zoom_host)
             {
                 event["bundleId"] = serde_json::json!(bundles[0]);
                 if let Some((pid, window)) = pid
@@ -2936,6 +2993,33 @@ mod engine_end_tests {
             .observe_native(now + Duration::from_secs(7), "call", Some(false), true)
             .unwrap();
         assert_eq!(ended["type"], "ended");
+    }
+
+    #[test]
+    fn zoom_episode_survives_audio_disconnect_until_its_capture_host_exits() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        let mut observe = |seconds, mic, host| {
+            engine.observe_native_with_zoom_host(
+                now + Duration::from_secs(seconds),
+                "zoom",
+                mic,
+                false,
+                Ok(host),
+            )
+        };
+        assert!(observe(0, Some(false), Some(42)).is_none());
+        assert!(observe(1, Some(true), Some(42)).is_none());
+        let detected = observe(4, Some(true), Some(42)).unwrap();
+        assert!(observe(5, Some(false), Some(42)).is_none());
+        assert!(observe(60, Some(false), Some(42)).is_none());
+        assert!(observe(61, Some(true), Some(42)).is_none());
+        let ended = observe(62, Some(false), None).unwrap();
+        assert_eq!(ended["type"], "ended");
+        assert_eq!(ended["episodeId"], detected["episodeId"]);
+        assert!(observe(63, Some(true), Some(43)).is_none());
+        let next = observe(66, Some(true), Some(43)).unwrap();
+        assert_ne!(next["episodeId"], detected["episodeId"]);
     }
 
     #[test]
