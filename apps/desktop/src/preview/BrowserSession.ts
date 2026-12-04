@@ -19,6 +19,13 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { Certificate, Session, WebContents, WebFrameMain } from "electron";
 import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
 import {
+  divertGoogleConsent,
+  isOAuthStartRequest,
+  OAUTH_HANDOFF_HEADER,
+  OAUTH_START_URL_PATTERN,
+  systemBrowserOAuthScheme,
+} from "./SystemBrowserOAuth.ts";
+import {
   BrowserWindow,
   desktopCapturer,
   session,
@@ -835,6 +842,20 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                   request.url,
                   request.resourceType === "mainFrame",
                 );
+              if (
+                toGoogle &&
+                request.resourceType === "mainFrame" &&
+                contentsId !== undefined &&
+                divertGoogleConsent(request.url, contentsId)
+              ) {
+                const current = electronWebContents.fromId(contentsId)?.getURL();
+                callback(
+                  current && customAppNavigationAllowed(current, appOrigin)
+                    ? { redirectURL: current }
+                    : { cancel: true },
+                );
+                return;
+              }
               // Share one restore throughout a Google redirect chain. Returning to
               // the app ends the attempt, so a later sign-in sees the latest identity.
               if (toGoogle && contentsId !== undefined) {
@@ -1163,12 +1184,22 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           }
           browserSession.webRequest.onBeforeSendHeaders(
             {
-              urls:
-                appOrigin === "https://labs.agent-native.com"
-                  ? [...TEAMS_URL_PATTERNS, "http://127.0.0.1:*/*"]
-                  : TEAMS_URL_PATTERNS,
+              urls: [
+                ...TEAMS_URL_PATTERNS,
+                ...(appOrigin === "https://labs.agent-native.com" ? ["http://127.0.0.1:*/*"] : []),
+                ...(appOrigin === undefined ? [] : [`${appOrigin}/*${OAUTH_START_URL_PATTERN}*`]),
+              ],
             },
             ({ url, requestHeaders }, callback) => {
+              const handoffScheme = systemBrowserOAuthScheme();
+              if (appOrigin !== undefined && isOAuthStartRequest(url, appOrigin)) {
+                callback({
+                  requestHeaders: handoffScheme
+                    ? { ...requestHeaders, [OAUTH_HANDOFF_HEADER]: handoffScheme }
+                    : requestHeaders,
+                });
+                return;
+              }
               if (appOrigin === "https://labs.agent-native.com" && localAppOrigin(url)) {
                 void localAppRequestHeaders(
                   browserSession,
