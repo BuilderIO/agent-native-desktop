@@ -122,6 +122,7 @@ export const ProactiveCard = Schema.Struct({
   kind: ProactiveCardKind,
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_CARD_TITLE_MAX)),
   summary: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_CARD_SUMMARY_MAX)),
+  reason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
   details: Schema.optionalKey(
     Schema.Array(ProactiveCardDetail).check(Schema.isMaxLength(ALWAYS_ON_CARD_DETAILS_MAX)),
   ),
