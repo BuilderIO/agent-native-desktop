@@ -155,6 +155,7 @@ export function WorkspaceAppsCatalog({
     getConnectedWorkspaces,
   );
   const [removing, setRemoving] = useState<string | null>(null);
+  const visibleEntries = props.entries.filter((entry) => entry.appId !== "browser");
 
   const remove = async (origin: string) => {
     setRemoving(origin);
@@ -173,6 +174,7 @@ export function WorkspaceAppsCatalog({
   return (
     <AppCatalog
       {...props}
+      entries={visibleEntries}
       headerAction={<ConnectWorkspaceDialog onOpen={props.onOpen} />}
       isPinned={(entry) => pins.includes(appPinKey(entry))}
       pinnedLabel={gt("Pinned")}
@@ -233,6 +235,7 @@ export function WorkspaceAppsLauncher(props: AppsLauncherProps) {
   return (
     <AppsLauncher
       {...props}
+      entries={props.entries.filter((entry) => entry.appId !== "browser")}
       pinnedLabel={gt("Pinned")}
       isPinned={(entry) => pins.includes(appPinKey(entry))}
     />
