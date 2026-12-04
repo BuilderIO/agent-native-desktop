@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTest from "node:test";
-import { CaptureHelperHost } from "./host.ts";
+import { CaptureHelperHost, sweepOrphanedCaptureHelpers } from "./host.ts";
 
 const server = `
 const net = require('node:net');
@@ -158,6 +158,38 @@ NodeTest.test("one unreadable frame is reported and the capture keeps running", 
   } finally {
     await host.stop().catch(() => {});
     child?.kill("SIGKILL");
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("startup sweep stops adopted helpers and leaves owned ones running", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "capture-orphans-"));
+  const helper = NodePath.join(dir, "agent-native-capture-helper");
+  await NodeFSP.symlink("/bin/sleep", helper);
+  const owned = NodeChildProcess.spawn(helper, ["30"], { stdio: "ignore" });
+  const ownedPid = owned.pid ?? -1;
+  const orphan = Number(
+    NodeChildProcess.execFileSync("/bin/sh", ["-c", `"$0" 30 >/dev/null 2>&1 & echo $!`, helper], {
+      encoding: "utf8",
+    }).trim(),
+  );
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    NodeAssert.ok(alive(orphan));
+    const stopped = sweepOrphanedCaptureHelpers();
+    NodeAssert.ok(stopped.includes(orphan));
+    NodeAssert.ok(!stopped.includes(ownedPid));
+    NodeAssert.ok(alive(ownedPid));
+  } finally {
+    owned.kill("SIGKILL");
+    if (alive(orphan)) process.kill(orphan, "SIGKILL");
     await NodeFSP.rm(dir, { recursive: true, force: true });
   }
 });

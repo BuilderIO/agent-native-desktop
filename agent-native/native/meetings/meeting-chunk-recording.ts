@@ -875,10 +875,10 @@ export class MeetingChunkRecording {
     return this.stop();
   }
 
-  stop(intent?: RecordingFinishIntent): Promise<FinishReason> {
+  stop(intent?: RecordingFinishIntent, captureClosed?: () => void): Promise<FinishReason> {
     if (this.stopping) return this.stopping;
     if (this.recovering) return this.recovering;
-    const work = this.stopCapture(intent);
+    const work = this.stopCapture(intent, captureClosed);
     this.stopping = work
       .then((reason) => {
         this.lastRecordingId = undefined;
@@ -934,7 +934,10 @@ export class MeetingChunkRecording {
     }));
   }
 
-  private async stopCapture(intent?: RecordingFinishIntent): Promise<FinishReason> {
+  private async stopCapture(
+    intent?: RecordingFinishIntent,
+    captureClosed?: () => void,
+  ): Promise<FinishReason> {
     const active = this.active;
     if (!active) {
       if (this.lastContext && this.lastRecordingId)
@@ -947,6 +950,7 @@ export class MeetingChunkRecording {
       const worker = active.worker;
       await this.checkpointCapture(active, { intent });
       checkpointed = true;
+      captureClosed?.();
       const workerFailure = await worker?.then(
         () => undefined,
         (error: unknown) => ({ error }),

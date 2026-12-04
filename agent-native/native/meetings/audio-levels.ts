@@ -68,6 +68,8 @@ function parseNativeLevels(value: unknown): NativeAudioLevels | null {
   };
 }
 
+export const REMOTE_SILENCE_MS = 180_000;
+
 /** Consumes owner-bound native capture events and emits a bounded paired meter stream. */
 export function createMeetingAudioLevels(options: {
   host: CaptureHelperHost;
@@ -75,6 +77,8 @@ export function createMeetingAudioLevels(options: {
   isCurrent(recordingId: string): boolean;
   onLevels(levels: MeetingAudioLevels): void;
   onSilence?(recordingId: string): void;
+  /** Nothing has played from the other side of the call for {@link REMOTE_SILENCE_MS}. */
+  onRemoteSilence?(recordingId: string): void;
   onClear?(recordingId: string): void;
   scheduler?: AudioLevelsScheduler;
 }): { start(recordingId: string): void; stop(): void } {
@@ -88,6 +92,8 @@ export function createMeetingAudioLevels(options: {
   let disposed = false;
   let silenceSince: number | undefined;
   let silenceReported = false;
+  let remoteSilenceSince: number | undefined;
+  let remoteSilenceReported = false;
 
   const reset = () => {
     if (timer !== undefined) scheduler.clearTimeout(timer);
@@ -97,6 +103,8 @@ export function createMeetingAudioLevels(options: {
     lastDeliveryAt = undefined;
     silenceSince = undefined;
     silenceReported = false;
+    remoteSilenceSince = undefined;
+    remoteSilenceReported = false;
     microphonePeak = MIN_PEAK;
     systemPeak = MIN_PEAK;
   };
@@ -134,11 +142,23 @@ export function createMeetingAudioLevels(options: {
     if (!silent || (lastDeliveryAt !== undefined && at - lastDeliveryAt > 2000))
       silenceSince = undefined;
     if (silent) silenceSince ??= at;
+    const remoteSilent = sample.systemEnabled && sample.system <= 0.002;
+    if (!remoteSilent || (lastDeliveryAt !== undefined && at - lastDeliveryAt > 2000))
+      remoteSilenceSince = undefined;
+    if (remoteSilent) remoteSilenceSince ??= at;
     lastDeliveryAt = at;
     try {
       if (!silenceReported && silenceSince !== undefined && at - silenceSince >= 300_000) {
         silenceReported = true;
         options.onSilence?.(id);
+      }
+      if (
+        !remoteSilenceReported &&
+        remoteSilenceSince !== undefined &&
+        at - remoteSilenceSince >= REMOTE_SILENCE_MS
+      ) {
+        remoteSilenceReported = true;
+        options.onRemoteSilence?.(id);
       }
       options.onLevels({
         documentId: options.documentId,

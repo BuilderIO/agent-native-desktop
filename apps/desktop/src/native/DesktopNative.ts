@@ -2269,10 +2269,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         ? meetingPageRecordingOwner.authorizeCalendar(event, noteId)
         : meetingPageRecordingOwner.authorize(event, noteId),
     start: (id, current) => startMeetingNote(id, undefined, current),
-    startCalendar: (id, current, sender) =>
-      startMeetingNote(id, undefined, current, false, async () => {
+    startCalendar: async (id, current, sender) => {
+      if (meeting?.hasStoppedCapture(id)) {
+        logMeeting(
+          "meetings: ignored an automatic calendar start for a note whose capture already stopped",
+        );
+        return;
+      }
+      await startMeetingNote(id, undefined, current, false, async () => {
         await meetingPageRecordingOwner.authorizeCalendar(sender, id);
-      }),
+      });
+    },
     replace: (id, current) => startMeetingNote(id, undefined, current, true),
     finish: async (id, current) => {
       if (!meeting) throw new Error("Meeting controls unavailable");

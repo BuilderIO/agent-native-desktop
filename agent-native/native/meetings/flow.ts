@@ -148,6 +148,9 @@ export function createMeetingFlow(options: {
   }) => void;
   onAudioLevels?: (levels: MeetingAudioLevels) => void;
   onSilence?: (recordingId: string) => void;
+  onRemoteSilence?: (recordingId: string) => void;
+  /** Local audio capture has closed; the stop is still uploading and finishing the note. */
+  onCaptureClosed?: () => void;
   onRemoteStop?: (recordingId: string, reason: RecordingStopReason) => void;
   presentTranscribingPolicy?(
     documentId: string,
@@ -478,7 +481,7 @@ export function createMeetingFlow(options: {
         },
       );
       owner = run;
-      if (options.onAudioLevels || options.onSilence) {
+      if (options.onAudioLevels || options.onSilence || options.onRemoteSilence) {
         run.audioLevels = createMeetingAudioLevels({
           host,
           documentId: selected,
@@ -498,6 +501,7 @@ export function createMeetingFlow(options: {
           },
           onLevels: (levels) => options.onAudioLevels?.(levels),
           ...(options.onSilence ? { onSilence: options.onSilence } : {}),
+          ...(options.onRemoteSilence ? { onRemoteSilence: options.onRemoteSilence } : {}),
           onClear: (recordingId) => {
             if (
               disposed ||
@@ -672,13 +676,18 @@ export function createMeetingFlow(options: {
       starting = false;
     }
   };
-  const finish = async (run: Owner, work: () => ReturnType<MeetingChunkRecording["stop"]>) => {
+  const finish = async (
+    run: Owner,
+    work: (closed: () => void) => ReturnType<MeetingChunkRecording["stop"]>,
+  ) => {
     const finishEpoch = epoch;
     quiesce(run);
     if (!run.deleted) options.onState("stopping");
     try {
       // Stop local audio before network checks; uploads still validate the bound owner.
-      const reason = await work();
+      const reason = await work(() => {
+        if (finishEpoch === epoch && !run.deleted && !run.shuttingDown) options.onCaptureClosed?.();
+      });
       if (finishEpoch !== epoch || run.shuttingDown) return;
       if (!run.deleted && reason !== "document_deleted") synchronousCheck(run);
       await cleanup(run, false);
@@ -707,9 +716,11 @@ export function createMeetingFlow(options: {
     const run = owner;
     if (!run) return;
     synchronousCheck(run);
-    return (run.finishing ??= finish(run, () => run.recording.stop(intent)).finally(() => {
-      delete run.finishing;
-    }));
+    return (run.finishing ??= finish(run, (closed) => run.recording.stop(intent, closed)).finally(
+      () => {
+        delete run.finishing;
+      },
+    ));
   };
   const prepareForcedQuit = (intent?: RecordingFinishIntent) =>
     (forcedQuit ??= (async () => {
