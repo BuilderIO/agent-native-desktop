@@ -142,6 +142,7 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AlwaysOn from "./alwaysOn/AlwaysOnService.ts";
+import { readAlwaysOnConnections } from "./alwaysOn/connections.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
@@ -2492,6 +2493,11 @@ export const layerWsRpc = (
         [WS_METHODS.alwaysOnSkillRead]: (input) => alwaysOn.skillRead(input),
         [WS_METHODS.alwaysOnSkillEdit]: (input) => alwaysOn.skillEdit(input),
         [WS_METHODS.alwaysOnSkillDelete]: (input) => alwaysOn.skillDelete(input),
+        [WS_METHODS.alwaysOnConnections]: (_input) =>
+          serverEnvironment.getEnvironmentId.pipe(
+            Effect.flatMap((environmentId) => readAlwaysOnConnections(environmentId)),
+            Effect.provideService(AgentNativeApps.AgentNativeApps, agentNativeApps),
+          ),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),

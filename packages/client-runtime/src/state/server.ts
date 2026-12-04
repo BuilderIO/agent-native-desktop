@@ -2025,6 +2025,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:always-on:memory-edit",
       tag: WS_METHODS.alwaysOnMemoryEdit,
     }),
+    alwaysOnConnections: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:always-on:connections",
+      tag: WS_METHODS.alwaysOnConnections,
+    }),
     alwaysOnSkills: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:always-on:skills",
       tag: WS_METHODS.alwaysOnSkillList,

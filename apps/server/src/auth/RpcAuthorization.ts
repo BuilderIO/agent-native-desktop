@@ -143,6 +143,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.alwaysOnSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.alwaysOnMemoryRead]: AuthOrchestrationReadScope,
   [WS_METHODS.alwaysOnSkillList]: AuthOrchestrationReadScope,
+  [WS_METHODS.alwaysOnConnections]: AuthOrchestrationReadScope,
   [WS_METHODS.alwaysOnSkillRead]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,

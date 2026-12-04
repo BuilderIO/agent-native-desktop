@@ -85,7 +85,7 @@ const DEFAULT_WAKES: ReadonlyArray<AlwaysOnWake> = [
     timeOfDay: "08:00",
     manual: true,
     prompt:
-      "This is your first conversation with the person. Say hello in two short sentences. Then share one note card titled for what you can do, with up to three actions that each start something useful, such as a first look at their inbox and calendar, a morning brief, or watching for calendar conflicts. For each service they still need to connect, add a detail row with the exact label Gmail or Calendar, and explain what connecting it enables. Do not read their mail or calendar in this run.",
+      "This is your first conversation with the person. Say hello in two short sentences. Then share one note card titled for what you can do, with up to three actions that each start something useful, such as a first look at their inbox and calendar, a morning brief, or watching for calendar conflicts. Add one detail row labeled exactly Gmail and one labeled exactly Calendar, each saying in one short sentence what you can do with it. The app shows beside each row whether it is connected, so never say in the chat or the card whether Gmail or Calendar is connected. Do not read their mail or calendar in this run.",
     enabled: true,
   },
   {
