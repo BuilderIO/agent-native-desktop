@@ -23,6 +23,10 @@ import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { openClerkTokenStorage } from "./ClerkTokenStore.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import {
+  completeSystemBrowserOAuth,
+  configureSystemBrowserOAuth,
+} from "../preview/SystemBrowserOAuth.ts";
 
 declare const __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
@@ -233,6 +237,10 @@ export const make = Effect.gen(function* () {
         void runPromise(webLinks.receive(value));
         return true;
       };
+      configureSystemBrowserOAuth({
+        scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
+        openExternal: (url) => runPromise(shell.openExternal(url)),
+      });
       const args = yield* HostProcess.Arguments;
       args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
       const openWebLink = (url: string) => {
@@ -241,6 +249,7 @@ export const make = Effect.gen(function* () {
         return true;
       };
       handleOpenUrl = (url) =>
+        completeSystemBrowserOAuth(url) ||
         startProviderAuthHandoff(url) ||
         resumeProviderAuth(url) ||
         openWebLink(url) ||
@@ -255,7 +264,10 @@ export const make = Effect.gen(function* () {
         if (
           argv?.some(
             (value) =>
-              startProviderAuthHandoff(value) || resumeProviderAuth(value) || openAppLink(value),
+              completeSystemBrowserOAuth(value) ||
+              startProviderAuthHandoff(value) ||
+              resumeProviderAuth(value) ||
+              openAppLink(value),
           )
         )
           return;

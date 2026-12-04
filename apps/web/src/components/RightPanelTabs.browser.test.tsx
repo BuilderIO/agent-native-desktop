@@ -1,15 +1,26 @@
 import "~/index.css";
 
+import {
+  connectedWorkspaceId,
+  connectWorkspace,
+  removeConnectedWorkspace,
+  togglePinnedApp,
+  workspaceAppEntries,
+} from "@agent-native/shell";
+import { GTProvider } from "gt-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { render, stubGlobal } from "../../test/render";
+import { WorkspaceAppLauncherProvider } from "./chat/workspaceAppLauncher";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
 import { subscribePreviewAction } from "./preview/previewActionBus";
+
+import { TooltipProvider } from "./ui/tooltip";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
 vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
@@ -319,4 +330,83 @@ describe("add tab", () => {
     expect(onAddBrowser).toHaveBeenCalledOnce();
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
+});
+
+it("keeps the first row reachable and searches the entire pinned-first app catalog", async () => {
+  const origin = "https://picker-fixture.example";
+  const workspaceId = connectedWorkspaceId(origin);
+  const apps = Array.from({ length: 48 }, (_, index) => ({
+    appId: "catalog-" + index,
+    displayName: "Catalog App " + index,
+    origin,
+    startPath: "/catalog-" + index,
+    capabilities: ["preview"] as const,
+    source: "workspace-app" as const,
+  }));
+  connectWorkspace({ origin, workspaceId, displayName: "Picker fixture", apps });
+  try {
+    const pinned = workspaceAppEntries().find(
+      (app) => app.workspaceId === workspaceId && app.appId === "catalog-47",
+    )!;
+    togglePinnedApp(pinned);
+    const openApp = vi.fn();
+    const props = panel(BROWSER_SURFACE).props as RightPanelTabsProps;
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TooltipProvider>
+          <WorkspaceAppLauncherProvider value={{ openApp }}>
+            <div className="dark flex h-[240px] w-[280px] flex-col bg-background text-foreground">
+              <RightPanelTabs {...props} surfaces={[]} activeSurfaceId={null}>
+                {null}
+              </RightPanelTabs>
+            </div>
+          </WorkspaceAppLauncherProvider>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const list = screen.container.querySelector<HTMLDivElement>(
+      "[data-right-panel-surface-content] .overflow-y-auto",
+    )!;
+    const rows = () => [...list.querySelectorAll("button:first-child")];
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    expect(list.scrollTop).toBe(0);
+    expect(rows()[0]!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      list.getBoundingClientRect().top,
+    );
+    expect(rows()).toHaveLength(17);
+    expect(rows()[7]!.textContent).toContain("Catalog App 47");
+    list.scrollTop = list.scrollHeight;
+    expect(rows().at(-1)!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      list.getBoundingClientRect().bottom,
+    );
+
+    const search = screen.getByRole("searchbox", { name: "Search apps" });
+    await search.fill(" CATALOG APP ");
+    expect(rows()).toHaveLength(48);
+    expect(rows()[0]!.textContent).toContain("Catalog App 47");
+    expect(list.scrollTop).toBe(0);
+    const bindings = rows().flatMap((row) => {
+      const binding = row.getAttribute("aria-keyshortcuts");
+      expect(row.querySelector("kbd")?.textContent ?? null).toBe(binding);
+      return binding ? [binding] : [];
+    });
+    expect(bindings).toHaveLength(18);
+    expect(new Set(bindings).size).toBe(bindings.length);
+
+    await search.fill("catalog app 46");
+    expect(rows()).toHaveLength(1);
+    await expect.element(screen.getByRole("button", { name: /Catalog App 46/ })).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(openApp).toHaveBeenCalledWith(expect.objectContaining({ appId: "catalog-46" }));
+
+    await search.fill("catalog app");
+    const boundRow = rows()[0]!;
+    const key = boundRow.getAttribute("aria-keyshortcuts")!;
+    await page.elementLocator(boundRow).click();
+    openApp.mockClear();
+    await userEvent.keyboard(key.toLowerCase());
+    expect(openApp).toHaveBeenCalledExactlyOnceWith(pinned);
+  } finally {
+    removeConnectedWorkspace(origin);
+  }
 });
