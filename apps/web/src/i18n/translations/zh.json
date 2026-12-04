@@ -13253,5 +13253,15 @@
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "ed4c3e2517ff9b16": "连接手机"
+  "ed4c3e2517ff9b16": "连接手机",
+  "6a099b8d34174564": "提示词已复制",
+  "333c23e32044c3ca": "粘贴到 Claude 或 ChatGPT 即可连接 Agent-Native。",
+  "d748e301e0ecdc38": "无法复制配置提示词",
+  "e32fbcd8af5fd6f2": "连接到你的智能体",
+  "286b6b466c330a50": "Claude & ChatGPT (MCP)",
+  "f224b09224045fe6": "将配置提示词复制到 Claude 或 ChatGPT，即可连接你的 Agent-Native 工作区并内联打开应用。",
+  "365e975eb7d1e4b7": "复制 Claude / ChatGPT 配置提示词",
+  "32f5a22aa78ece11": "复制 MCP URL",
+  "b96de95f92a8eeeb": "MCP URL",
+  "f2b872e9d1061621": "mcp claude chatgpt 配置 提示词 url 外部智能体 连接 工作区 dispatch"
 }

@@ -262,6 +262,14 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
 
 export const SETTINGS_SEARCH_ITEMS = [
   {
+    id: "connect-to-your-agent",
+    title: msg("Connect to your agent"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("mcp claude chatgpt setup prompt url external agent connect workspace dispatch"),
+    ],
+  },
+  {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
     title: msg("Keep worktrees with local changes"),
