@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   allowsAppViewNavigation,
   decideAppViewRequest,
-  isLoadInFlight,
   WORKSPACE_APP_ORIGIN_WHITELIST,
 } from "./appViewNavigation";
 
@@ -85,9 +84,5 @@ describe("external request decisions", () => {
 
   it("allows same-origin requests", () => {
     expect(decideAppViewRequest({ ...base, url: app + "/home", isTopFrame: true })).toBe("allow");
-  });
-
-  it("reports a load as in flight only between start and finish", () => {
-    expect([0, 0.4, 1].map(isLoadInFlight)).toEqual([false, true, false]);
   });
 });

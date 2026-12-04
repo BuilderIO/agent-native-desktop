@@ -12,11 +12,11 @@ import Animated, {
 import { WebView } from "react-native-webview";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { AppPoster, useAppSnapshot } from "./AppPoster";
+import { NavigationLoadingStrip } from "./NavigationLoadingStrip";
 import { PagerEdgeStrips, useHostedLayerStyle } from "./appPager";
 import { LANDSCAPE_SPLIT_SPRING } from "./LandscapeSplitLayout";
 import {
@@ -51,7 +51,6 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import {
   allowsAppViewNavigation,
   decideAppViewRequest,
-  isLoadInFlight,
   isWorkspaceAppLink,
   WORKSPACE_APP_ORIGIN_WHITELIST,
 } from "./appViewNavigation";
@@ -382,7 +381,7 @@ function HostedPage(props: {
   );
   const notice = failure?.loadId === loadId ? failure.text : null;
   const setNotice = (text: string | null) => setFailure(text === null ? null : { loadId, text });
-  const [loadProgress, setLoadProgress] = useState(0);
+  const [navigationLoadId, setNavigationLoadId] = useState(0);
   const googleInFlight = useRef(false);
   const loggedLoad = useRef(0);
   const loggedStart = useRef(0);
@@ -393,6 +392,7 @@ function HostedPage(props: {
   const { colorScheme } = useControlTheme();
   const sampledBackground = useAppBackgroundColor(baseUrl, colorScheme);
   const loaded = isLoaded(app);
+  const loading = app.failedId < loadId && (!loaded || navigationLoadId === loadId);
   const [paintedLoadId, setPaintedLoadId] = useState(0);
   const painted = paintedLoadId >= loadId;
   const stationary = surface?.split === true || surface?.drawerMode === true;
@@ -546,6 +546,10 @@ function HostedPage(props: {
           }}
           onLoadStart={(event) => {
             nativeBridge.onLoadStart(event);
+            // Android reports history-only changes as starts with loading already false.
+            if (Platform.OS === "ios" || event.nativeEvent.loading) {
+              setNavigationLoadId((current) => Math.max(current, loadId));
+            }
             if (typeof event.nativeEvent.url === "string" && event.nativeEvent.url.length > 0) {
               currentUrl.current = event.nativeEvent.url;
             }
@@ -554,10 +558,16 @@ function HostedPage(props: {
               logLaunch(baseUrl, "load-start", { shown });
             }
           }}
-          onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
           onLoadEnd={(event) => {
             nativeBridge.onLoadEnd();
-            setLoadProgress(0);
+            // iOS also reports history changes through onLoadEnd, even mid-navigation.
+            if (
+              Platform.OS !== "ios" ||
+              !event.nativeEvent.loading ||
+              "code" in event.nativeEvent
+            ) {
+              setNavigationLoadId((current) => (current === loadId ? 0 : current));
+            }
             if (notice === OTHER_SITE) setNotice(null);
             // The session endpoint has set the cookie: forget the token and open the app itself.
             if (isSessionPromoteUrl(app.url)) {
@@ -635,7 +645,7 @@ function HostedPage(props: {
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
       </View>
-      {shown && isLoadInFlight(loadProgress) ? <LoadingStrip progress={loadProgress} /> : null}
+      {shown ? <NavigationLoadingStrip loading={loading} /> : null}
       {notice === null ? (
         <AppPoster
           key={loadId}

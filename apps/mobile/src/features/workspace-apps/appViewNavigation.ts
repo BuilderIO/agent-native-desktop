@@ -48,8 +48,3 @@ export function decideAppViewRequest(input: {
   if (!input.canOpenExternal) return "block";
   return isWorkspaceAppLink(input.url) ? "open-external" : "notice";
 }
-
-/** The page is mid-load: started, not yet finished. */
-export function isLoadInFlight(progress: number): boolean {
-  return progress > 0 && progress < 1;
-}
