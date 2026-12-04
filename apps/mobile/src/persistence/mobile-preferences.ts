@@ -185,6 +185,8 @@ export interface Preferences {
   readonly localBrowserEnabled?: boolean;
   /** On-device Labs override for sending active browser page context to chat (unset means on). */
   readonly localBrowserPageContext?: boolean;
+  /** Recipe selections on this device. */
+  readonly enabledRecipes?: readonly string[];
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
