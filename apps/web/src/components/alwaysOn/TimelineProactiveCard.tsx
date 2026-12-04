@@ -89,6 +89,7 @@ export function TimelineProactiveCard({
           onPrimaryAction={() => {
             openAppCardTarget();
             onAppCardAction?.();
+            timeline.onScrollToEnd?.();
           }}
           onDraftChange={onAppCardDraftChange}
           onExpand={openAppCardTarget}
@@ -146,6 +147,7 @@ export function TimelineProactiveCard({
           send === undefined
             ? undefined
             : (action) => {
+                timeline.onScrollToEnd?.();
                 openTarget();
                 send(action.prompt, timeline.threadRef ?? undefined).catch((cause: unknown) =>
                   toastManager.add({
