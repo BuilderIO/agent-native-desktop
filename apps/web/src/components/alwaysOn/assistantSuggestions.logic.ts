@@ -13,7 +13,7 @@ export interface AssistantSuggestion {
 
 export interface AssistantSuggestionContext {
   readonly connected: ReadonlySet<AssistantService>;
-  /** True until the person sends their first message, so connect-time starters lead. */
+  /** True until the person sends their first message; the welcome card carries the starters then. */
   readonly firstRun: boolean;
   readonly lastUserText: string | null;
   readonly lastAssistantText: string | null;
@@ -35,19 +35,33 @@ const curated = (key: string, prompt: string): AssistantSuggestion => ({
   translated: true,
 });
 
-const MORNING_BRIEF = curated(
-  "morning-brief",
-  msg("Give me a morning brief of today's inbox and calendar"),
-);
-const TRIAGE_INBOX = curated(
-  "triage-inbox",
-  msg("Triage my inbox and draft replies to anything urgent"),
-);
-const FOCUS_TIME = curated(
-  "focus-time",
-  msg("Block off an hour each day this week for focus time"),
-);
-const DECLINE_TUESDAY = curated("decline-tuesday", msg("Decline all meetings on Tuesday"));
+interface StarterSuggestion {
+  readonly key: string;
+  /** Short enough for a card action; `prompt` is what gets sent. */
+  readonly label: string;
+  readonly prompt: string;
+}
+
+const MORNING_BRIEF: StarterSuggestion = {
+  key: "morning-brief",
+  label: msg("Morning brief"),
+  prompt: msg("Give me a morning brief of today's inbox and calendar"),
+};
+const TRIAGE_INBOX: StarterSuggestion = {
+  key: "triage-inbox",
+  label: msg("Triage my inbox"),
+  prompt: msg("Triage my inbox and draft replies to anything urgent"),
+};
+const FOCUS_TIME: StarterSuggestion = {
+  key: "focus-time",
+  label: msg("Block focus time"),
+  prompt: msg("Block off an hour each day this week for focus time"),
+};
+const DECLINE_TUESDAY: StarterSuggestion = {
+  key: "decline-tuesday",
+  label: msg("Decline Tuesday meetings"),
+  prompt: msg("Decline all meetings on Tuesday"),
+};
 
 const FOLLOW_UPS: Readonly<Record<AssistantService, ReadonlyArray<AssistantSuggestion>>> = {
   mail: [
@@ -69,17 +83,21 @@ const TOPIC_PATTERNS: Readonly<Record<AssistantService, RegExp>> = {
 
 const SERVICES: ReadonlyArray<AssistantService> = ["mail", "calendar"];
 
-/** What to suggest right after Gmail or Calendar connects, before the person has asked anything. */
-const starterSuggestions: AssistantSuggestionProvider = ({ connected, firstRun }) => {
-  if (!firstRun) return [];
+/**
+ * What to suggest right after Gmail or Calendar connects. These replace the welcome card's own
+ * actions, which were written before anything was connected, so the chat shows one set.
+ */
+export function starterSuggestions(
+  connected: ReadonlySet<AssistantService>,
+): ReadonlyArray<StarterSuggestion> {
   const mail = connected.has("mail");
   const calendar = connected.has("calendar");
   return [
     ...(mail && calendar ? [MORNING_BRIEF] : []),
     ...(mail ? [TRIAGE_INBOX] : []),
     ...(calendar ? [FOCUS_TIME, DECLINE_TUESDAY] : []),
-  ];
-};
+  ].slice(0, 3);
+}
 
 const predictedSuggestion: AssistantSuggestionProvider = ({ predicted, firstRun }) =>
   firstRun || predicted === null || predicted.trim().length === 0
@@ -110,12 +128,11 @@ const conversationFollowUps: AssistantSuggestionProvider = ({
     }
   }
   return discussed.length === 0 && available.length === 2
-    ? [MORNING_BRIEF, ...interleaved]
+    ? [curated(MORNING_BRIEF.key, MORNING_BRIEF.prompt), ...interleaved]
     : interleaved;
 };
 
 const ASSISTANT_SUGGESTION_PROVIDERS: ReadonlyArray<AssistantSuggestionProvider> = [
-  starterSuggestions,
   predictedSuggestion,
   conversationFollowUps,
 ];
@@ -131,7 +148,7 @@ export function assistantSuggestions(
   resolve: (suggestion: AssistantSuggestion) => string,
   providers: ReadonlyArray<AssistantSuggestionProvider> = ASSISTANT_SUGGESTION_PROVIDERS,
 ): ReadonlyArray<{ readonly key: string; readonly prompt: string }> {
-  const limit = context.firstRun ? 4 : 3;
+  const limit = 3;
   const seen = new Set<string>(
     context.lastUserText === null ? [] : [normalize(context.lastUserText)],
   );

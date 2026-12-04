@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import type { ChatMessage, Thread } from "../../types";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { usePromptSuggestion } from "../chat/usePromptSuggestion";
 import { assistantSuggestions, lastExchange } from "./assistantSuggestions.logic";
 import { connectedServices, useAlwaysOnConnections } from "./useAlwaysOnConnections";
@@ -20,8 +21,8 @@ const subscribeDismissed = (listener: () => void) => {
 const readDismissed = () => dismissedKeys;
 
 /**
- * One-click next prompts above the Assistant's composer: connect-time starters until the person
- * writes, then follow-ups for what was just discussed. Hidden while a turn runs.
+ * One-click follow-ups above the Assistant's composer for what was just discussed. Before the
+ * person's first message the welcome card carries the starters instead. Hidden while a turn runs.
  */
 export function AssistantSuggestionChips({
   environmentId,
@@ -64,36 +65,39 @@ export function AssistantSuggestionChips({
       role="group"
       aria-label={gt("Suggested prompts")}
       data-testid="assistant-suggestion-chips"
-      className="mb-2 flex items-start gap-1 px-1"
+      className="mb-2 flex flex-wrap items-center gap-1.5 px-1"
     >
-      <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-        {chips.map((chip) => (
-          <Button
-            key={chip.key}
-            size="sm-multiline"
-            variant="outline"
-            className="max-w-full"
-            onClick={() => {
-              setSending(true);
-              onSend(chip.prompt)
-                .catch((cause: unknown) =>
-                  toastManager.add({
-                    type: "error",
-                    title: gt("Could not send"),
-                    description: cause instanceof Error ? cause.message : undefined,
-                  }),
-                )
-                .finally(() => setSending(false));
-            }}
+      {chips.map((chip) => (
+        <Tooltip key={chip.key}>
+          <TooltipTrigger
+            render={
+              <Button
+                size="xs"
+                variant="secondary"
+                className="max-w-full min-w-0"
+                onClick={() => {
+                  setSending(true);
+                  onSend(chip.prompt)
+                    .catch((cause: unknown) =>
+                      toastManager.add({
+                        type: "error",
+                        title: gt("Could not send"),
+                        description: cause instanceof Error ? cause.message : undefined,
+                      }),
+                    )
+                    .finally(() => setSending(false));
+                }}
+              />
+            }
           >
-            <span className="wrap-anywhere">{chip.prompt}</span>
-          </Button>
-        ))}
-      </div>
+            <span className="truncate">{chip.prompt}</span>
+          </TooltipTrigger>
+          <TooltipPopup side="top">{chip.prompt}</TooltipPopup>
+        </Tooltip>
+      ))}
       <Button
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost-muted"
-        className="shrink-0"
         aria-label={gt("Dismiss suggestions")}
         onClick={dismiss}
       >

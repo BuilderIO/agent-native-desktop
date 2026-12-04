@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { assistantSuggestions, lastExchange } from "./assistantSuggestions.logic";
+import {
+  assistantSuggestions,
+  lastExchange,
+  starterSuggestions,
+} from "./assistantSuggestions.logic";
 
 const resolve = (suggestion: { readonly prompt: string }) => suggestion.prompt;
 const prompts = (context: Parameters<typeof assistantSuggestions>[0]) =>
@@ -14,21 +18,25 @@ const base = {
 };
 
 describe("assistantSuggestions", () => {
-  it("offers connect-time starters for exactly what is connected before the first message", () => {
-    expect(prompts({ ...base, firstRun: true, connected: new Set(["calendar"]) })).toEqual([
+  it("leaves the first run to the welcome card's starters, which match what is connected", () => {
+    expect(prompts({ ...base, firstRun: true, connected: new Set(["mail", "calendar"]) })).toEqual(
+      [],
+    );
+    expect(starterSuggestions(new Set(["calendar"])).map((starter) => starter.prompt)).toEqual([
       "Block off an hour each day this week for focus time",
       "Decline all meetings on Tuesday",
     ]);
-    expect(prompts({ ...base, firstRun: true, connected: new Set(["mail", "calendar"]) })).toEqual([
+    expect(
+      starterSuggestions(new Set(["mail", "calendar"])).map((starter) => starter.prompt),
+    ).toEqual([
       "Give me a morning brief of today's inbox and calendar",
       "Triage my inbox and draft replies to anything urgent",
       "Block off an hour each day this week for focus time",
-      "Decline all meetings on Tuesday",
     ]);
+    expect(starterSuggestions(new Set())).toEqual([]);
   });
 
   it("offers nothing the agent cannot do when no service is connected", () => {
-    expect(prompts({ ...base, firstRun: true })).toEqual([]);
     expect(prompts({ ...base, lastUserText: "hi" })).toEqual([]);
   });
 
