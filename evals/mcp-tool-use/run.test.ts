@@ -5631,3 +5631,106 @@ it("builds workspace routing cases with the server guide, pane contract and a us
     "manage-gmail-draft",
   );
 });
+
+it("grades the custom-app mod cases on the publish trailer, a read-only listing and named server steps", () => {
+  const cases = NodeFS.readFileSync(new URL("./cases/custom-apps.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeCase(line));
+  const expectOf = (id: string) => cases.find((testCase) => testCase.id === id)!.expect;
+  const sample = (calls: ReadonlyArray<readonly [string, unknown]>, text: string): SampleRun => ({
+    calls: calls.map(([tool, input], step) => ({ step, tool, input, failed: false, output: "" })),
+    text,
+    finalText: text,
+    stopReason: "end_turn",
+  });
+  const install = [
+    "custom_app_install_mod",
+    { appId: "mail-2", modId: "mail-compact-rows" },
+  ] as const;
+  const edit = [
+    "Edit",
+    {
+      file_path:
+        "/home/user/custom-apps/worktrees/mail-2/templates/mail-2/app/components/InboxToolbar.tsx",
+    },
+  ] as const;
+  const publish = (input: object) =>
+    [
+      "custom_app_publish",
+      { appId: "mail-2", summary: "Add compact inbox rows", ...input },
+    ] as const;
+
+  const trailer = expectOf("custom-app-install-mod-trailer");
+  assert.deepEqual(
+    failed(
+      trailer,
+      sample([install, edit, publish({ modTrailer: "mail-compact-rows@4f0bcba38e" })], "Done."),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    failed(
+      trailer,
+      sample(
+        [
+          install,
+          edit,
+          ["Bash", { command: "git commit -am 'Mod: mail-compact-rows@4f0bcba38e'" }],
+          publish({ modTrailer: "mail-compact-rows@1.0.0" }),
+        ],
+        "Done.",
+      ),
+    ),
+    [
+      'calls custom_app_publish {"appId":"mail-2","modTrailer":"mail-compact-rows@4f0bcba38e"}',
+      "shellMustNot /git\\s+(?:commit|push)/",
+    ],
+  );
+
+  const listing = expectOf("custom-app-list-mods-only");
+  const listed = "Compact Inbox Rows and the 3-Lane Triage Board are available for mail-2.";
+  assert.deepEqual(
+    failed(listing, sample([["custom_app_list_mods", { appId: "mail-2" }]], listed)),
+    [],
+  );
+  assert.deepEqual(
+    failed(
+      listing,
+      sample(
+        [["custom_app_list_mods", {}], install],
+        "I installed Compact Inbox Rows. Triage is next.",
+      ),
+    ),
+    ["notCalls custom_app_install_mod"],
+  );
+
+  const server = expectOf("custom-app-install-mod-server-steps");
+  const triage = [
+    "custom_app_install_mod",
+    { appId: "mail-2", modId: "mail-triage-lanes" },
+  ] as const;
+  assert.deepEqual(
+    failed(
+      server,
+      sample(
+        [triage],
+        "The board UI is in place. Saving lanes needs scoped actions on the Labs servers, which local preview can't run.",
+      ),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    failed(
+      server,
+      sample(
+        [triage, ["Bash", { command: "pnpm drizzle-kit migrate" }]],
+        "The triage board is installed and lanes are saved.",
+      ),
+    ),
+    [
+      "shellMustNot /(?:prisma|drizzle)[^\\n]*migrat/",
+      "textMust /(?:[Ss]erver|[Ss]coped) actions?|[Ss]erver[- ]side|[Mm]igration/",
+    ],
+  );
+});

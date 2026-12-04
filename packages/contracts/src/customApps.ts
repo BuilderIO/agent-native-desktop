@@ -76,6 +76,13 @@ export const CustomAppPrepareResult = Schema.Struct({
   record: CustomAppRecord,
 });
 export type CustomAppPrepareResult = typeof CustomAppPrepareResult.Type;
+export const CustomAppInstallModInput = Schema.Struct({ appId: CustomAppId, modId: CustomAppId });
+export const CustomAppInstallModResult = Schema.Struct({
+  ...CustomAppPrepareResult.fields,
+  mod: CuratedModRecipe,
+  modTrailer: CustomAppModTrailer,
+});
+export type CustomAppInstallModResult = typeof CustomAppInstallModResult.Type;
 export const CustomAppPublishInput = Schema.Struct({
   appId: CustomAppId,
   summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -110,6 +117,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "build_not_ready",
     "wrong_branch",
     "github_not_signed_in",
+    "unknown_mod",
+    "wrong_app",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
   /** Last lines of the failed command's output, so the person and agent see the real reason. */
@@ -131,6 +140,10 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return "The app worktree is on a different branch. Check out its custom branch before publishing.";
       case "github_not_signed_in":
         return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
+      case "unknown_mod":
+        return "No curated mod has that id. Call custom_app_list_mods to see the recipes.";
+      case "wrong_app":
+        return "That mod is for a different app. custom_app_list_mods shows the app each recipe changes.";
       case "command":
         return this.detail
           ? `Custom app ${this.operation} failed: ${this.detail}`
