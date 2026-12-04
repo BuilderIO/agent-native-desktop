@@ -12,6 +12,11 @@ describe("matchMods", () => {
     expect(ids("enable Editorial SEO Suite in Docs")).toEqual(["docs-editorial-seo"]);
   });
 
+  it("offers the board and undo by name in chat", () => {
+    expect(ids("enable 3-Lane Triage Board in Mail")).toEqual(["mail-triage-lanes"]);
+    expect(ids("enable Undo One Change in Docs")).toEqual(["content-undo-one-change"]);
+  });
+
   it.each([
     "make my inbox show unread counts per split",
     "make the email list show sender avatars",

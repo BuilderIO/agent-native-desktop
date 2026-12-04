@@ -27,7 +27,7 @@ describe("starterCatalog", () => {
     expect(docsOnly.length).toBeGreaterThan(0);
     expect(docsOnly.every((mod) => mod.appCatalogId === "content-2")).toBe(true);
 
-    const noModApp = filterStarterModsForApps(new Set(["mail-2"]));
+    const noModApp = filterStarterModsForApps(new Set(["calendar-2"]));
     expect(noModApp).toEqual(STARTER_MODS);
   });
 
