@@ -2065,6 +2065,12 @@ code {
   list-style-type: decimal;
 }
 
+/* Without an author color, Chromium paints the inactive selection while an app panel's <webview>
+   keeps keyboard focus, which is near-black on dark themes. */
+[data-timeline-root] ::selection {
+  background-color: Highlight;
+}
+
 /* Spaces a user typed at the start of a line, which Markdown would otherwise drop. pre-wrap, not
    pre, so an indent wider than the bubble wraps instead of pushing the line's text out of view.
    Not selectable, so a selection, a drag or a copy carries the text as it did before. */
