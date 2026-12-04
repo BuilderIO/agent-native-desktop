@@ -13,6 +13,7 @@ export function TimelineProactiveCard(props: {
   readonly appCard?: AppCardSpec | undefined;
   readonly onAppCardAction?: (() => void) | undefined;
   readonly onAppCardDraftChange?: ((value: string) => void) | undefined;
+  readonly onAppCardQuestionAnswer?: ((value: string, note: string) => void) | undefined;
   readonly threadRef: ScopedThreadRef;
   readonly welcomeCard?: boolean | undefined;
   readonly hasInlineApp?: boolean | undefined;
@@ -29,7 +30,12 @@ export function TimelineProactiveCard(props: {
   if (props.appCard !== undefined) {
     return (
       <View className="gap-3">
-        <AppCardView card={props.appCard} editable onDraftChange={props.onAppCardDraftChange} />
+        <AppCardView
+          card={props.appCard}
+          editable
+          onDraftChange={props.onAppCardDraftChange}
+          onQuestionAnswer={props.onAppCardQuestionAnswer}
+        />
         {props.onAppCardAction === undefined ? null : (
           <Button
             label={props.appCard.primaryAction.label}
