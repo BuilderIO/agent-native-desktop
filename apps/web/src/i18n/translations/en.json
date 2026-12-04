@@ -3256,6 +3256,10 @@
   "e0b196715ec7a4a6": "Draft",
   "7da5341136485b8d": "Applied",
   "63f69ea20f8e4418": "Expand",
+  "8121a95bff545515": "Show inline",
+  "58ac488c1d7862e5": "Open in workspace pane",
+  "021057c8474a46d2": "Show inline",
+  "115c69de3202f664": "Open",
   "d25661576338fcf0": "Needs you",
   "9e6ddb0b8b3b4bd8": "{count} items need your attention",
   "e3ae41c04d59d038": "Feed items",
@@ -4059,6 +4063,8 @@
     " tokens"
   ],
   "5e304d3afa0b58f1": "Cut off by a steer",
+  "7ebfc89b37f4d08e": "Applied {name}",
+  "d451b6ac8a4f4247": "Apply existing mod: {name}",
   "60a0764e22592973": "New model",
   "67daabe2b2e6e200": "New",
   "c87cfa43e7dd640d": "Remove from favorites",
@@ -12901,7 +12907,6 @@
   "672a3dae06b39402": "Open on its own page",
   "7755500a4cde5066": "Close the pane",
   "b8dcbc93a2ca1861": "This run no longer lists it.",
-  "115c69de3202f664": "Open",
   "644eafa9048b62df": "{count, plural, =1 {1st try} =2 {2nd try} =3 {3rd try} other {{count}th try}}",
   "e39f89c909df4db0": "Could not resume the run",
   "865f034346b82f47": "Cancel {title}? Its agents stop and the run cannot be resumed.",
@@ -13290,7 +13295,5 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "7ebfc89b37f4d08e": "Applied {name}",
-  "d451b6ac8a4f4247": "Apply existing mod: {name}"
+  "cf8cde4493404d55": "Voice setup"
 }

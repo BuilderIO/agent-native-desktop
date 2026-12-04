@@ -3260,6 +3260,10 @@
   "e0b196715ec7a4a6": "Draft",
   "7da5341136485b8d": "Applied",
   "63f69ea20f8e4418": "Expand",
+  "8121a95bff545515": "内嵌显示",
+  "58ac488c1d7862e5": "在工作区面板中打开",
+  "021057c8474a46d2": "内嵌显示",
+  "115c69de3202f664": "打开",
   "d25661576338fcf0": "等你处理",
   "9e6ddb0b8b3b4bd8": "{count} items need your attention",
   "e3ae41c04d59d038": "Feed items",
@@ -4062,6 +4066,8 @@
     " token"
   ],
   "5e304d3afa0b58f1": "被引导打断",
+  "7ebfc89b37f4d08e": "已应用 {name}",
+  "d451b6ac8a4f4247": "应用现有 Mod：{name}",
   "60a0764e22592973": "新模型",
   "67daabe2b2e6e200": "新",
   "c87cfa43e7dd640d": "取消收藏",
@@ -12916,7 +12922,6 @@
   "672a3dae06b39402": "在单独的页面打开",
   "7755500a4cde5066": "关闭面板",
   "b8dcbc93a2ca1861": "此运行不再列出它。",
-  "115c69de3202f664": "打开",
   "644eafa9048b62df": "{count, plural, =1 {第 1 次尝试} =2 {第 2 次尝试} =3 {第 3 次尝试} other {第 {count} 次尝试}}",
   "e39f89c909df4db0": "无法继续此运行",
   "865f034346b82f47": "要取消 {title} 吗？其智能体将停止，且此运行无法再继续。",
@@ -13301,7 +13306,5 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "7ebfc89b37f4d08e": "已应用 {name}",
-  "d451b6ac8a4f4247": "应用现有 Mod：{name}"
+  "cf8cde4493404d55": "Voice setup"
 }

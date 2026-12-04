@@ -3255,6 +3255,10 @@
   "e0b196715ec7a4a6": "Draft",
   "7da5341136485b8d": "Applied",
   "63f69ea20f8e4418": "Expand",
+  "8121a95bff545515": "인라인으로 표시",
+  "58ac488c1d7862e5": "작업 공간 패널에서 열기",
+  "021057c8474a46d2": "인라인으로 표시",
+  "115c69de3202f664": "열기",
   "d25661576338fcf0": "확인 필요",
   "9e6ddb0b8b3b4bd8": "{count} items need your attention",
   "e3ae41c04d59d038": "Feed items",
@@ -4049,6 +4053,8 @@
     }
   ],
   "5e304d3afa0b58f1": "방향 조정으로 중단됨",
+  "7ebfc89b37f4d08e": "{name} 적용됨",
+  "d451b6ac8a4f4247": "기존 모드 적용: {name}",
   "60a0764e22592973": "새 모델",
   "67daabe2b2e6e200": "신규",
   "c87cfa43e7dd640d": "즐겨찾기에서 제거",
@@ -12847,7 +12853,6 @@
   "672a3dae06b39402": "전용 페이지에서 열기",
   "7755500a4cde5066": "창 닫기",
   "b8dcbc93a2ca1861": "이 실행에 더 이상 포함되지 않습니다.",
-  "115c69de3202f664": "열기",
   "644eafa9048b62df": "{count, plural, =1 {1번째 시도} =2 {2번째 시도} =3 {3번째 시도} other {{count}번째 시도}}",
   "e39f89c909df4db0": "실행을 재개할 수 없습니다",
   "865f034346b82f47": "{title}을(를) 취소할까요? 에이전트가 중지되며 이 실행은 재개할 수 없습니다.",
@@ -13231,7 +13236,5 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "7ebfc89b37f4d08e": "{name} 적용됨",
-  "d451b6ac8a4f4247": "기존 모드 적용: {name}"
+  "cf8cde4493404d55": "Voice setup"
 }
