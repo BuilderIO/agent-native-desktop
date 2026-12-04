@@ -1,5 +1,6 @@
 import type { AlwaysOnBot, AlwaysOnUpsertBotInput, EnvironmentId } from "@t3tools/contracts";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
+import { nextAssistantName } from "@t3tools/shared/assistantName";
 import {
   IconDots,
   IconBrain,
@@ -65,6 +66,21 @@ export function AlwaysOnSidebarSection() {
     if (result._tag !== "Success") return false;
     if (input.id === undefined) void openBot(result.value.bot);
     return true;
+  };
+
+  const createBot = async () => {
+    if (environmentId === null) return;
+    const result = await commands.upsertBot({
+      environmentId,
+      input: {
+        name: nextAssistantName(state?.bots ?? []),
+        icon: "bot",
+        instructions: "",
+        proactive: false,
+        wakes: [],
+      },
+    });
+    if (result._tag === "Success") void openBot(result.value.bot);
   };
 
   const deleteBot = async (bot: AlwaysOnBot) => {
@@ -163,7 +179,7 @@ export function AlwaysOnSidebarSection() {
       {expanded && defaultBot !== null ? (
         <div className="ms-5">
           {activeBot?.isDefault ? (
-            <button type="button" className={ROW_CLASS} onClick={() => setEditor({ bot: null })}>
+            <button type="button" className={ROW_CLASS} onClick={() => void createBot()}>
               <IconPlus aria-hidden="true" className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{gt("New assistant")}</span>
             </button>
