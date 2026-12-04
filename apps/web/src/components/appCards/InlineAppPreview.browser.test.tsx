@@ -19,7 +19,10 @@ it("pops an inline app into the workspace pane and lets the user bring it back",
 
   await expect
     .element(screen.getByTitle("Calendar"))
-    .toHaveAttribute("src", "https://calendar.example/event/1");
+    .toHaveAttribute("src", "https://calendar.example/event/1?embedded=1");
+  await expect
+    .element(screen.getByTitle("Calendar"))
+    .toHaveAttribute("sandbox", "allow-same-origin allow-scripts allow-forms allow-popups");
   await screen.getByRole("button", { name: "Open in workspace pane" }).click();
   expect(onPopOut).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: "Show inline" }).click();
