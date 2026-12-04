@@ -487,12 +487,10 @@ import {
   AlwaysOnError,
   AlwaysOnFeedActionInput,
   AlwaysOnFeedActionResult,
-  AlwaysOnHermesStatus,
   AlwaysOnMemoryDocument,
   AlwaysOnMemoryEditInput,
   AlwaysOnMemoryReadInput,
   AlwaysOnMemoryReadResult,
-  AlwaysOnSetupHermesInput,
   AlwaysOnSkillDeleteInput,
   AlwaysOnSkillDeleteResult,
   AlwaysOnConnectionsInput,
@@ -744,7 +742,6 @@ export const WS_METHODS = {
   alwaysOnEnsureBot: "alwaysOn.ensureBot",
   alwaysOnDeleteBot: "alwaysOn.deleteBot",
   alwaysOnFeedAction: "alwaysOn.feedAction",
-  alwaysOnSetupHermes: "alwaysOn.setupHermes",
   alwaysOnWakeNow: "alwaysOn.wakeNow",
   alwaysOnMemoryRead: "alwaysOn.memory.read",
   alwaysOnMemoryEdit: "alwaysOn.memory.edit",
@@ -2651,12 +2648,6 @@ const WsAlwaysOnFeedActionRpc = Rpc.make(WS_METHODS.alwaysOnFeedAction, {
   error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
 });
 
-const WsAlwaysOnSetupHermesRpc = Rpc.make(WS_METHODS.alwaysOnSetupHermes, {
-  payload: AlwaysOnSetupHermesInput,
-  success: AlwaysOnHermesStatus,
-  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
-});
-
 const alwaysOnError = Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]);
 
 const WsAlwaysOnMemoryReadRpc = Rpc.make(WS_METHODS.alwaysOnMemoryRead, {
@@ -2910,7 +2901,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsAlwaysOnEnsureBotRpc,
   WsAlwaysOnDeleteBotRpc,
   WsAlwaysOnFeedActionRpc,
-  WsAlwaysOnSetupHermesRpc,
   WsAlwaysOnWakeNowRpc,
   WsAlwaysOnMemoryReadRpc,
   WsAlwaysOnMemoryEditRpc,

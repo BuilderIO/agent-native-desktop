@@ -3,12 +3,13 @@ import * as Effect from "effect/Effect";
 
 import * as AlwaysOn from "../../../alwaysOn/AlwaysOnService.ts";
 import * as AlwaysOnSlackWatch from "../../../alwaysOn/slackWatch.ts";
+import * as AgentAwarenessRelay from "../../../relay/AgentAwarenessRelay.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import * as AgentAwarenessRelay from "../../../relay/AgentAwarenessRelay.ts";
 import {
   AlwaysOnToolkit,
+  ASSISTANT_MEMORY_TOOL_NAME,
   NOTIFY_USER_TOOL_NAME,
   SHARE_WITH_USER_TOOL_NAME,
   SLACK_WATCH_READ_TOOL_NAME,
@@ -113,6 +114,27 @@ const handlers = {
             ? "Subscribed channels have no new messages since the last check."
             : `Read ${totalMessages} new message(s) from ${batches.filter((batch) => batch.messages.length > 0).length} channel(s). Do not post to Slack.`,
       };
+    }),
+  ),
+  [ASSISTANT_MEMORY_TOOL_NAME]: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const threadId = scope.thread?.threadId;
+      if (threadId === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Assistant memory is available only in an Assistant chat.",
+        });
+      }
+      const alwaysOn = yield* AlwaysOn.AlwaysOnService;
+      return yield* alwaysOn
+        .manageMemory({ ...input, threadId })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+          ),
+        );
     }),
   ),
   [NOTIFY_USER_TOOL_NAME]: McpToolAccess.writesThreads(

@@ -2485,7 +2485,6 @@ export const layerWsRpc = (
         [WS_METHODS.alwaysOnDeleteBot]: (input) =>
           alwaysOn.deleteBot(input.id).pipe(Effect.as({ id: input.id })),
         [WS_METHODS.alwaysOnFeedAction]: (input) => alwaysOn.feedAction(input),
-        [WS_METHODS.alwaysOnSetupHermes]: (_input) => alwaysOn.setupHermes,
         [WS_METHODS.alwaysOnWakeNow]: (input) => alwaysOn.wakeNow(input),
         [WS_METHODS.alwaysOnMemoryRead]: (_input) => alwaysOn.memoryRead,
         [WS_METHODS.alwaysOnMemoryEdit]: (input) => alwaysOn.memoryEdit(input),
