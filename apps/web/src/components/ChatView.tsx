@@ -3659,8 +3659,10 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!compactComposer && !browserApp && !inlineRightPanelOwnsTitleBar}
-      showTerminalControl={!compactComposer && !browserApp}
+      showThreadPanelControl={
+        !isAlwaysOnThread && !compactComposer && !browserApp && !inlineRightPanelOwnsTitleBar
+      }
+      showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
       showRightPanelControl={!compactComposer && !browserApp}
       onNewChatBesideApp={compactComposer ? startNewChatBesideApp : undefined}
       onCloseChatBesideApp={compactComposer ? toggleWorkspaceAppChat : undefined}
