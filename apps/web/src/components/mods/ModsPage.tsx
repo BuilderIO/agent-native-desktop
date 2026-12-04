@@ -39,6 +39,7 @@ import {
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { changeModStatus, discoverMods, modStatus, type ModState } from "./modState";
+import { RecipePreviewArt } from "./RecipePreviewArt";
 
 const APP_FILTERS = ONBOARDING_APPS.filter(
   (app) => app.tier === "beta" || STARTER_MODS.some((mod) => mod.appCatalogId === app.catalogId),
@@ -212,11 +213,11 @@ export function ModsStore({
             <Toggle value="discover">
               <T>Discover</T>
             </Toggle>
-            <Toggle value="installed">
-              <T>Installed</T>
-            </Toggle>
             <Toggle value="recipes">
               <T>Recipes</T>
+            </Toggle>
+            <Toggle value="installed">
+              <T>Installed</T>
             </Toggle>
           </ToggleGroup>
           {tab === "recipes" ? (
@@ -230,48 +231,51 @@ export function ModsStore({
                   return (
                     <li
                       key={recipe.id}
-                      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs"
+                      className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs"
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-3">
-                          <h2 className="text-sm font-semibold">{m(recipe.title)}</h2>
-                          {enabled ? (
-                            <Badge variant="outline" className="shrink-0">
-                              <T>Enabled</T>
-                            </Badge>
-                          ) : null}
+                      <RecipePreviewArt recipeId={recipe.id} />
+                      <div className="flex flex-1 flex-col gap-4 p-3">
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <h2 className="text-sm font-semibold">{m(recipe.title)}</h2>
+                            {enabled ? (
+                              <Badge variant="outline" className="shrink-0">
+                                <T>Enabled</T>
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-muted-foreground">{m(recipe.apps)}</p>
+                          <p className="text-sm leading-relaxed text-muted-foreground">
+                            {m(recipe.description)}
+                          </p>
                         </div>
-                        <p className="text-xs text-muted-foreground">{m(recipe.apps)}</p>
-                        <p className="text-sm leading-relaxed text-muted-foreground">
-                          {m(recipe.description)}
-                        </p>
-                      </div>
-                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                        <Button
-                          size="sm"
-                          variant={enabled ? "outline" : "default"}
-                          disabled={readOnly}
-                          onClick={() => {
-                            const active = state.enabledStarterMods.filter(
-                              (id) => id !== recipe.id,
-                            );
-                            if (!enabled) active.push(recipe.id);
-                            save({ ...state, enabledStarterMods: active });
-                          }}
-                        >
-                          {enabled ? <CheckIcon /> : null}
-                          {enabled ? <T>Enabled</T> : <T>Enable</T>}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!askAdvisor}
-                          onClick={() => askAdvisor?.(m(recipe.prompt))}
-                        >
-                          <BotIcon />
-                          <T>Ask Advisor</T>
-                          <ArrowUpRightIcon />
-                        </Button>
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                          <Button
+                            size="sm"
+                            variant={enabled ? "outline" : "default"}
+                            disabled={readOnly}
+                            onClick={() => {
+                              const active = state.enabledStarterMods.filter(
+                                (id) => id !== recipe.id,
+                              );
+                              if (!enabled) active.push(recipe.id);
+                              save({ ...state, enabledStarterMods: active });
+                            }}
+                          >
+                            {enabled ? <CheckIcon /> : null}
+                            {enabled ? <T>Enabled</T> : <T>Enable</T>}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={!askAdvisor}
+                            onClick={() => askAdvisor?.(m(recipe.prompt))}
+                          >
+                            <BotIcon />
+                            <T>Ask Advisor</T>
+                            <ArrowUpRightIcon />
+                          </Button>
+                        </div>
                       </div>
                     </li>
                   );
