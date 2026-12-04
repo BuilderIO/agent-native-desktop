@@ -7,6 +7,8 @@ import { AlwaysOnSidebarSection } from "./AlwaysOnSidebarSection";
 const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   state: null as unknown,
+  upsertBot: vi.fn(),
+  openBot: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -20,10 +22,14 @@ vi.mock("../../state/alwaysOn", () => ({
     state: mocks.state,
     error: null,
   }),
-  useAlwaysOnCommands: () => ({ feedAction: vi.fn(), upsertBot: vi.fn(), deleteBot: vi.fn() }),
+  useAlwaysOnCommands: () => ({
+    feedAction: vi.fn(),
+    upsertBot: mocks.upsertBot,
+    deleteBot: vi.fn(),
+  }),
   unreadCountForBot: () => 0,
 }));
-vi.mock("./useOpenAlwaysOnBot", () => ({ useOpenAlwaysOnBot: () => vi.fn() }));
+vi.mock("./useOpenAlwaysOnBot", () => ({ useOpenAlwaysOnBot: () => mocks.openBot }));
 
 const defaultBot = {
   id: "default",
@@ -87,5 +93,40 @@ describe("AlwaysOnSidebarSection", () => {
 
     expect(screen.getByRole("button", { name: "New assistant" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Main assistant" })).toBeInTheDocument();
+  });
+
+  it("creates a uniquely named assistant and opens its chat from one click", async () => {
+    setup();
+    mocks.params = { environmentId: "local", threadId: "juno-thread" };
+    mocks.upsertBot.mockResolvedValue({ _tag: "Success", value: { bot: secondaryBot } });
+    await using screen = await render(<AlwaysOnSidebarSection />, {
+      router: "/threads/local/juno-thread",
+    });
+
+    await screen.getByRole("button", { name: "New assistant" }).click();
+
+    expect(mocks.upsertBot).toHaveBeenCalledTimes(1);
+    const input = mocks.upsertBot.mock.calls[0]?.[0].input;
+    expect(input.name).toMatch(
+      /^(Nova|Atlas|Sage|Milo|Cleo|Juno|Wren|Sora|River|Lumi|Koda|Theo|Iris|Quinn|Aria|Felix)$/,
+    );
+    expect(input.name).not.toBe(defaultBot.name);
+    expect(mocks.openBot).toHaveBeenCalledWith(secondaryBot);
+    expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("keeps the existing edit action available for renaming an assistant", async () => {
+    setup();
+    mocks.state = { bots: [defaultBot, secondaryBot], feed: [], unreadCount: 0 };
+    mocks.params = { environmentId: "local", threadId: "juno-thread" };
+    await using screen = await render(<AlwaysOnSidebarSection />, {
+      router: "/threads/local/juno-thread",
+    });
+
+    await screen.getByRole("button", { name: "Researcher options" }).click();
+    await screen.getByRole("menuitem", { name: "Edit" }).click();
+    const name = screen.getByRole("textbox", { name: "Bot name" });
+    await name.fill("Quinn");
+    expect(name).toHaveValue("Quinn");
   });
 });

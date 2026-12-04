@@ -83,6 +83,10 @@
       "types": "./src/alwaysOnPolicy.ts",
       "import": "./src/alwaysOnPolicy.ts"
     },
+    "./assistantName": {
+      "types": "./src/assistantName.ts",
+      "import": "./src/assistantName.ts"
+    },
     "./git": {
       "types": "./src/git.ts",
       "import": "./src/git.ts"
