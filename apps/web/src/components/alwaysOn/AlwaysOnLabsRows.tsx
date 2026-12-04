@@ -2,9 +2,6 @@ import type { AlwaysOnSlackWatchChannel } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
-import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Switch } from "../ui/switch";
@@ -12,9 +9,6 @@ import { ScopedSwitch } from "../settings/ScopedSwitch";
 import { SettingsRow } from "../settings/settingsLayout";
 import { useSearchableSetting } from "../settings/settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "../settings/useScopedSettings";
-
-const HERMES_INSTALL_COMMAND =
-  "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash";
 
 const Nested = ({ children }: { readonly children: ReactNode }) => (
   <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">{children}</div>
@@ -202,59 +196,8 @@ export function AlwaysOnLabsRows() {
               />
             }
           />
-          <HermesRow />
         </Nested>
       ) : null}
     </SettingsRow>
-  );
-}
-
-function HermesRow() {
-  const gt = useGT();
-  const alwaysOn = useAlwaysOn();
-  const commands = useAlwaysOnCommands();
-  const searchableSetting = useSearchableSetting();
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const hermes = alwaysOn.state?.hermes ?? null;
-  const { environmentId } = alwaysOn;
-  if (hermes === null || environmentId === null) return null;
-  return (
-    <SettingsRow
-      {...searchableSetting("always-on-hermes")}
-      className="px-0 py-2 sm:px-0"
-      description={
-        hermes.installed
-          ? hermes.version === null
-            ? gt("Hermes is installed and runs the always-on bots.")
-            : gt("Hermes {version} is installed and runs the always-on bots.", {
-                version: hermes.version,
-              })
-          : gt(
-              "Bots run on Hermes, which is not installed on this machine. Install it, then check again.",
-            )
-      }
-      status={hermes.installError}
-      control={
-        <div className="flex items-center gap-2">
-          {hermes.installed ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => copyToClipboard(HERMES_INSTALL_COMMAND, undefined)}
-            >
-              {isCopied ? gt("Copied") : gt("Copy install command")}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={hermes.installing}
-            onClick={() => void commands.setupHermes({ environmentId, input: {} })}
-          >
-            {gt("Check again")}
-          </Button>
-        </div>
-      }
-    />
   );
 }

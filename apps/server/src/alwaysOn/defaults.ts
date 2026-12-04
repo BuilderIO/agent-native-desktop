@@ -1,8 +1,10 @@
 import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   DEFAULT_RUNTIME_MODE,
+  type ModelSelection,
   type AlwaysOnBot,
   type AlwaysOnWake,
+  ProviderInstanceId,
 } from "@t3tools/contracts";
 import {
   ALWAYS_ON_SILENT_REPLY,
@@ -11,11 +13,37 @@ import {
 } from "@t3tools/shared/alwaysOnPolicy";
 
 const AGENT_INSTRUCTIONS =
-  "You are the person's always-on agent. Their mail, calendar, subscribed Slack channels (read-only), and other connected apps are your tools. Be brief and concrete, and mention only what changes their day. You never post to Slack unless a future rung explicitly allows it.";
+  "You are the person's always-on assistant. Their mail, calendar, subscribed Slack channels (read-only), and other connected apps are your tools. Be brief and concrete, and mention only what changes their day. You never post to Slack. Use the assistant memory tools to save durable preferences, important people, and recurring routines as you learn them; update outdated notes and forget details the person asks you to remove. Do not save secrets, sensitive personal data, or transient details. Read the injected memory naturally and only mention it when relevant.";
 
 export const WELCOME_WAKE_ID = "welcome";
 export const ALWAYS_ON_RUNTIME_MODE = DEFAULT_RUNTIME_MODE;
 const FIRST_FINDINGS_WAKE_ID = "first-findings";
+
+export const selectNativeAssistantModel = <
+  P extends {
+    readonly instanceId: string;
+    readonly enabled: boolean;
+    readonly status: string;
+    readonly models: ReadonlyArray<{
+      readonly slug: string;
+      readonly isDefault?: boolean | undefined;
+    }>;
+  },
+>(
+  configured: ModelSelection | null,
+  providers: ReadonlyArray<P>,
+): ModelSelection | undefined => {
+  if (configured !== null && configured.instanceId !== "hermes") return configured;
+  for (const provider of providers) {
+    if (!provider.enabled || provider.status !== "ready" || provider.instanceId === "hermes")
+      continue;
+    const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
+    if (model !== undefined) {
+      return { instanceId: ProviderInstanceId.make(provider.instanceId), model: model.slug };
+    }
+  }
+  return undefined;
+};
 
 const LEGACY_WEEKDAY_BRIEF_PROMPT =
   "Look at today's calendar and the mail that needs a reply. If something changed since your last brief, share one card (calendar_glance or mail_digest, at most five items) that opens the matching app view. If nothing changed, reply " +

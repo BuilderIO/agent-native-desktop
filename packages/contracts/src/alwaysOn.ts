@@ -151,34 +151,10 @@ export const AlwaysOnFeedItem = Schema.Struct({
 });
 export type AlwaysOnFeedItem = typeof AlwaysOnFeedItem.Type;
 
-/**
- * What a real prompt to Hermes did. `replying`: it answered. `needsProvider`: it started but has
- * no model provider connected, so every turn fails. `failing`: it did not start or the exchange broke.
- */
-export const AlwaysOnHermesEngine = Schema.Literals(["replying", "needsProvider", "failing"]);
-export type AlwaysOnHermesEngine = typeof AlwaysOnHermesEngine.Type;
-
-export const AlwaysOnHermesStatus = Schema.Struct({
-  installed: Schema.Boolean,
-  version: Schema.NullOr(Schema.String),
-  /** The provider instance the always-on bots use when Hermes is ready. */
-  providerInstanceId: Schema.NullOr(TrimmedNonEmptyString),
-  /** True while an install started from the app is running. */
-  installing: Schema.Boolean,
-  /** The last install failure, if any, in one line. */
-  installError: Schema.NullOr(Schema.String),
-  /** Absent until the first check finishes, and from servers before engine checks. */
-  engine: Schema.optionalKey(AlwaysOnHermesEngine),
-  /** One line from Hermes explaining a non-replying engine. */
-  engineDetail: Schema.optionalKey(Schema.String),
-});
-export type AlwaysOnHermesStatus = typeof AlwaysOnHermesStatus.Type;
-
 export const AlwaysOnState = Schema.Struct({
   bots: Schema.Array(AlwaysOnBot),
   feed: Schema.Array(AlwaysOnFeedItem),
   unreadCount: Schema.Int,
-  hermes: AlwaysOnHermesStatus,
   /** The server's IANA zone, which quiet hours and wake times follow. */
   timeZone: TrimmedNonEmptyString,
 });
@@ -221,9 +197,6 @@ export type AlwaysOnFeedActionInput = typeof AlwaysOnFeedActionInput.Type;
 export const AlwaysOnFeedActionResult = Schema.Struct({ changed: Schema.Int });
 export type AlwaysOnFeedActionResult = typeof AlwaysOnFeedActionResult.Type;
 
-export const AlwaysOnSetupHermesInput = Schema.Struct({});
-export type AlwaysOnSetupHermesInput = typeof AlwaysOnSetupHermesInput.Type;
-
 export const AlwaysOnWakeNowInput = Schema.Struct({
   botId: AlwaysOnBotId,
   wakeId: Schema.optionalKey(TrimmedNonEmptyString),
@@ -233,24 +206,17 @@ export type AlwaysOnWakeNowInput = typeof AlwaysOnWakeNowInput.Type;
 export const AlwaysOnWakeNowResult = Schema.Struct({ threadId: ThreadId });
 export type AlwaysOnWakeNowResult = typeof AlwaysOnWakeNowResult.Type;
 
-/**
- * Hermes keeps the Agent's memory and skills in its own home. These are read and edited in place
- * for the default Agent: there is no app-side copy. `unreadable` is never reported as empty.
- */
-export const AlwaysOnHermesUnavailableReason = Schema.Literals([
-  "notHermes",
-  "notReady",
-  "unreadable",
-]);
-export type AlwaysOnHermesUnavailableReason = typeof AlwaysOnHermesUnavailableReason.Type;
+/** A storage error is distinct from an empty memory document. */
+export const AlwaysOnMemoryUnavailableReason = Schema.Literals(["unreadable"]);
+export type AlwaysOnMemoryUnavailableReason = typeof AlwaysOnMemoryUnavailableReason.Type;
 
 const unavailable = Schema.Struct({
   state: Schema.Literal("unavailable"),
-  reason: AlwaysOnHermesUnavailableReason,
+  reason: AlwaysOnMemoryUnavailableReason,
   detail: Schema.optionalKey(Schema.String),
 });
 
-/** `memory` is MEMORY.md, what the Agent learned. `user` is USER.md, what it knows about the person. */
+/** `memory` is MEMORY.md, what the Assistant learned. `user` is USER.md, what it knows about the person. */
 export const AlwaysOnMemoryTarget = Schema.Literals(["memory", "user"]);
 export type AlwaysOnMemoryTarget = typeof AlwaysOnMemoryTarget.Type;
 
@@ -259,7 +225,7 @@ export const AlwaysOnMemoryDocument = Schema.Struct({
   text: Schema.String,
   /** Opaque. Send it back on edit; a stale one is refused with code `conflict`. */
   revision: Schema.String,
-  /** Hermes truncates beyond this many characters. */
+  /** Maximum supported document length. */
   charLimit: Schema.Int,
 });
 export type AlwaysOnMemoryDocument = typeof AlwaysOnMemoryDocument.Type;
@@ -286,7 +252,7 @@ export type AlwaysOnMemoryEditInput = typeof AlwaysOnMemoryEditInput.Type;
 export const AlwaysOnSkillId = TrimmedNonEmptyString.pipe(Schema.brand("AlwaysOnSkillId"));
 export type AlwaysOnSkillId = typeof AlwaysOnSkillId.Type;
 
-/** `bundled` ships with Hermes: readable, never editable or deletable. */
+/** `bundled` ships with the app: readable, never editable or deletable. */
 export const AlwaysOnSkillSource = Schema.Literals(["bundled", "learned", "imported"]);
 export type AlwaysOnSkillSource = typeof AlwaysOnSkillSource.Type;
 
@@ -349,7 +315,7 @@ export type AlwaysOnConnectionsResult = typeof AlwaysOnConnectionsResult.Type;
 /**
  * Why a memory or skill call did not apply, for clients that act on it. `conflict`: the revision is
  * stale and nothing was written. `refused`: the target cannot be changed, such as a bundled skill.
- * `notFound`: no such skill. `unavailable`: the Agent is not on Hermes or its files cannot be read.
+ * `notFound`: no such skill. `unavailable`: the app-owned files could not be read.
  */
 export const AlwaysOnErrorCode = Schema.Literals([
   "conflict",
