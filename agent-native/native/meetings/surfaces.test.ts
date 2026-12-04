@@ -2974,12 +2974,19 @@ NodeTest.test(
 
 NodeTest.test("the compact recording target hovers with the original's inset rounded fill", () => {
   // The original's pill target paints its hover on `before:inset-[3px] before:rounded-full`; the
-  // measured capture shows a #3c3c3c (white 10%) inner pill, not an edge-to-edge fill.
+  // measured capture shows a #3c3c3c (white 10%) inner pill 2.5 pt inside the outer edge on every
+  // side, not an edge-to-edge fill.
   NodeAssert.match(
     surfaceStyles,
-    /\.recording-pill a::before\{[^}]*inset:3px 1\.5px[^}]*border-radius:9999px/,
+    /\.recording-pill a::before\{[^}]*inset:1\.5px 2\.5px[^}]*border-radius:9999px/,
   );
   NodeAssert.match(surfaceStyles, /\.recording-pill a:hover::before\{background:#ffffff1a\}/);
+  // Its rim is a `--default-border-width` (0.5 px) stroke: one device pixel at 2x. A 0.5 px CSS
+  // border rounds up to a full pixel, so the rim must be an inset shadow, not a border.
+  NodeAssert.match(
+    surfaceStyles,
+    /\.recording-pill\{[^}]*border:0;[^}]*box-shadow:inset 0 0 0 \.5px rgba\(114,114,110,\.95\)/,
+  );
 });
 
 NodeTest.test("notice waits for the meeting launch and ignores duplicate presses", async () => {
