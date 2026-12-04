@@ -15,16 +15,6 @@ export interface OnboardingAppOption {
 
 export type StarterModKind = "ai" | "ui";
 
-export type StarterModPreviewKind =
-  | "mail-priority-inbox"
-  | "mail-split-pane"
-  | "calendar-focus-blocks"
-  | "calendar-meeting-briefs"
-  | "meetings-to-tasks"
-  | "mail-compose-dock"
-  | "slack-priority-feed"
-  | "brain-clips";
-
 export const MOD_PUBLISHER = "Agent-Native";
 export const MOD_COMPATIBILITY = msg("Agent-Native app generation 2");
 
@@ -43,7 +33,6 @@ export interface StarterModOption {
   readonly kind: StarterModKind;
   readonly title: MsgText;
   readonly tagline: MsgText;
-  readonly previewKind: StarterModPreviewKind;
   readonly defaultSelected?: boolean;
 }
 
@@ -152,163 +141,47 @@ export const DEFAULT_SELECTED_APP_IDS: ReadonlyArray<string> = ONBOARDING_APPS.f
 
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   {
-    id: "mail-priority-inbox",
+    id: "docs-editorial-seo",
     featured: true,
     permissions: {
-      data: msg("Inbox messages and sender details"),
-      actions: msg("Rank threads and group newsletters"),
-      triggers: msg("When the inbox refreshes"),
+      data: msg("The open document and its headings"),
+      actions: msg("Check the outline and draft social copy in chat"),
+      triggers: msg("When you use the editorial tools"),
     },
-    appCatalogId: "mail-2",
-    appName: msg("Mail"),
-    appIcon: "mail",
-    kind: "ai",
-    title: msg("Priority Inbox"),
-    tagline: msg("AI ranks urgent human threads first and bundles newsletters out of the way."),
-    previewKind: "mail-priority-inbox",
-    defaultSelected: true,
+    appCatalogId: "content-2",
+    appName: msg("Docs"),
+    appIcon: "file",
+    kind: "ui",
+    title: msg("Editorial SEO Suite"),
+    tagline: msg("Check headings for skipped levels and draft social copy from the open document."),
   },
   {
-    id: "mail-split-pane",
+    id: "mail-triage-lanes",
     permissions: {
-      data: msg("The open message and inbox list"),
-      actions: msg("Change the inbox layout"),
-      triggers: msg("When you open a message"),
+      data: msg("Inbox threads and your lane choices"),
+      actions: msg("Move threads between private lanes"),
+      triggers: msg("When you open Board in Mail"),
     },
     appCatalogId: "mail-2",
     appName: msg("Mail"),
     appIcon: "mail",
     kind: "ui",
-    title: msg("Split Reading Pane"),
-    tagline: msg("Keep your inbox list open on the left while reading an email."),
-    previewKind: "mail-split-pane",
+    title: msg("3-Lane Triage Board"),
+    tagline: msg("Sort inbox threads into Action, Waiting, and Reading."),
   },
   {
-    id: "calendar-focus-blocks",
-    featured: true,
+    id: "content-undo-one-change",
     permissions: {
-      data: msg("Calendar availability and event times"),
-      actions: msg("Create and move focus blocks"),
-      triggers: msg("When meetings change"),
+      data: msg("The open document and its version history"),
+      actions: msg("Revert individual block changes"),
+      triggers: msg("When you choose Undo this change"),
     },
-    appCatalogId: "calendar-2",
-    appName: msg("Calendar"),
-    appIcon: "calendar",
-    kind: "ai",
-    title: msg("Auto Focus Blocks"),
-    tagline: msg("Defends daily deep-work hours and auto-shifts blocks when meetings move."),
-    previewKind: "calendar-focus-blocks",
-    defaultSelected: true,
-  },
-  {
-    id: "calendar-meeting-briefs",
-    permissions: {
-      data: msg("Upcoming events, recent emails, notes, and tasks"),
-      actions: msg("Add a brief to an event"),
-      triggers: msg("Before an upcoming meeting"),
-    },
-    appCatalogId: "calendar-2",
-    appName: msg("Calendar"),
-    appIcon: "calendar",
-    kind: "ai",
-    title: msg("Pre-Meeting Briefs"),
-    tagline: msg("Attaches recent emails, past notes, and open tasks right onto upcoming events."),
-    previewKind: "calendar-meeting-briefs",
-  },
-  {
-    id: "meetings-to-tasks",
-    featured: true,
-    permissions: {
-      data: msg("Meeting notes and identified action items"),
-      actions: msg("Prepare task drafts for approval"),
-      triggers: msg("When you finish a meeting note"),
-    },
-    appCatalogId: "meeting-notes-2",
-    appName: msg("Meetings"),
-    appIcon: "notes",
-    kind: "ai",
-    title: msg("Meetings → Tasks"),
-    tagline: msg("Turns meeting action items into ready-to-approve tasks with owners and dates."),
-    previewKind: "meetings-to-tasks",
-  },
-  {
-    id: "mail-compose-dock",
-    permissions: {
-      data: msg("The draft currently being edited"),
-      actions: msg("Change the compose layout"),
-      triggers: msg("When you start a draft"),
-    },
-    appCatalogId: "mail-2",
-    appName: msg("Mail"),
-    appIcon: "mail",
+    appCatalogId: "content-2",
+    appName: msg("Docs"),
+    appIcon: "file",
     kind: "ui",
-    title: msg("Docked Compose"),
-    tagline: msg("Open new drafts in a compact bottom-right popout over your inbox."),
-    previewKind: "mail-compose-dock",
-  },
-  {
-    id: "slack-priority-feed",
-    permissions: {
-      data: msg("Recent messages and mentions"),
-      actions: msg("Rank messages in the feed"),
-      triggers: msg("When the feed refreshes"),
-    },
-    appCatalogId: "slack-2",
-    appName: msg("Team Chat"),
-    appIcon: "hash",
-    kind: "ai",
-    title: msg("Priority Feed"),
-    tagline: msg("Surface urgent mentions, blockers, and decisions first."),
-    previewKind: "slack-priority-feed",
-    defaultSelected: true,
-  },
-  {
-    id: "brain-clips",
-    appCatalogId: "brain-2",
-    appName: msg("Brain"),
-    appIcon: "brain",
-    kind: "ui",
-    title: msg("Clips in Brain"),
-    tagline: msg("Save selected text to Brain so you can find it again later."),
-    previewKind: "brain-clips",
-    isNew: true,
-    permissions: {
-      data: msg("Text and source links you choose to clip"),
-      actions: msg("Create a saved clip in Brain"),
-      triggers: msg("When you save a clip"),
-    },
-  },
-  {
-    id: "mail-vip-senders",
-    appCatalogId: "mail-2",
-    appName: msg("Mail"),
-    appIcon: "mail",
-    kind: "ai",
-    title: msg("VIP Senders First"),
-    tagline: msg("Bring messages from the people you choose to the top of your inbox."),
-    previewKind: "mail-priority-inbox",
-    isNew: true,
-    permissions: {
-      data: msg("Your VIP list and sender details"),
-      actions: msg("Rank inbox messages from VIPs first"),
-      triggers: msg("When the inbox refreshes"),
-    },
-  },
-  {
-    id: "calendar-focus-autopilot",
-    appCatalogId: "calendar-2",
-    appName: msg("Calendar"),
-    appIcon: "calendar",
-    kind: "ai",
-    title: msg("Focus-Time Autopilot"),
-    tagline: msg("Find longer stretches of free time and protect them with focus blocks."),
-    previewKind: "calendar-focus-blocks",
-    isNew: true,
-    permissions: {
-      data: msg("Calendar availability and focus preferences"),
-      actions: msg("Create focus blocks in open calendar slots"),
-      triggers: msg("When your availability changes"),
-    },
+    title: msg("Undo One Change"),
+    tagline: msg("Undo one saved edit and keep later changes."),
   },
 ];
 

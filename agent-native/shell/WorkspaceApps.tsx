@@ -1,19 +1,15 @@
-import { createAppManifestCache } from "./appCapabilityManifest";
-import { FIRST_PAINT_SCRIPT } from "./firstPaint";
-import { manifestRoutePath } from "./intentRouter";
-import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
-import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
-import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
-import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
-import {
-  searchWorkspaceAppDecks,
-  workspaceAppDecksQuery,
-  workspaceAppInteract,
-  workspaceAppNavigationUrl,
-} from "./workspaceAppInteraction";
-import { claimWorkspaceAppTab } from "./workspaceAppTabClaim";
-import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
+import {
+  isWorkspaceAppApprovalUrl,
+  resolveWorkspaceAppPath,
+  workspaceAppLocationMatches,
+} from "@t3tools/contracts";
+import type {
+  WorkspaceAppPaneInput,
+  WorkspaceAppPaneResult,
+  DesktopBridge,
+  EnvironmentId,
+} from "@t3tools/contracts";
 // @effect-diagnostics globalDate:off - Intent dates follow the desktop browser local timezone.
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import { IconArrowLeft, IconLoader2, IconMessage, IconSettings, IconX } from "@tabler/icons-react";
@@ -32,22 +28,54 @@ import {
   type ReactElement,
   type CSSProperties,
 } from "react";
+
+import { createAppManifestCache } from "./appCapabilityManifest";
+import { AppMark } from "./AppIcon";
+import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
-  isWorkspaceAppApprovalUrl,
-  resolveWorkspaceAppPath,
-  workspaceAppLocationMatches,
-} from "@t3tools/contracts";
+  LABS_ORIGIN,
+  LABS_WORKSPACE_ID,
+  shellAppKey,
+  workspaceRpcAppId,
+  type ShellAppEntry,
+} from "./appProfile";
+import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
+import { appPinKey, getPinnedAppKeys } from "./connectedWorkspaces";
+import { FIRST_PAINT_SCRIPT } from "./firstPaint";
 import {
-  revealWorkspaceAppObject,
-  searchWorkspaceAppContent,
-  workspaceAppObjectUrl,
-} from "./workspaceAppReveal";
+  adoptGuestSurface,
+  applyGuestSurface,
+  cachedGuestSurface,
+  type SurfaceGuest,
+} from "./guestSurface";
+import { ShellIcon } from "./icons";
+import { manifestRoutePath } from "./intentRouter";
+import {
+  classifyAppIntent,
+  isAppsListRequest,
+  isExplicitPaneNavigationRequest,
+} from "./intentRouter";
+import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
+import {
+  useWorkspaceAppEntries,
+  workspaceAppEntries,
+  workspaceAppEntryFor,
+  subscribeWorkspaceApps,
+} from "./useWorkspaceAppEntries";
+import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
+import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
+import {
+  appFocusBlock,
+  createChromeClickArm,
+  keepAppKeyboardFocus,
+} from "./workspaceAppFocus.logic";
+import {
+  searchWorkspaceAppDecks,
+  workspaceAppDecksQuery,
+  workspaceAppInteract,
+  workspaceAppNavigationUrl,
+} from "./workspaceAppInteraction";
 import { attachLivePaneView, type LivePaneSnapshot } from "./workspaceAppLiveView";
-import {
-  workspaceAppScreen,
-  WORKSPACE_APP_SCREEN_LIMIT,
-  WORKSPACE_APP_STALE_WRITE_NOTE,
-} from "./workspaceAppScreen";
 import {
   MAIL_PANE_FALLBACK,
   WORKSPACE_APP_LOAD_WAIT_MS,
@@ -58,49 +86,28 @@ import {
   type PaneSettleOutcome,
   workspaceAppContentRendered,
 } from "./workspaceAppPaneRead";
-import type {
-  WorkspaceAppPaneInput,
-  WorkspaceAppPaneResult,
-  DesktopBridge,
-  EnvironmentId,
-} from "@t3tools/contracts";
-import { shellAppKey, workspaceRpcAppId, type ShellAppEntry } from "./appProfile";
-import { AppMark } from "./AppIcon";
-import { ShellIcon } from "./icons";
 import {
-  classifyAppIntent,
-  isAppsListRequest,
-  isExplicitPaneNavigationRequest,
-} from "./intentRouter";
-import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
-import { syncHostedWorkspaces } from "./workspaceConnection";
+  revealWorkspaceAppObject,
+  searchWorkspaceAppContent,
+  workspaceAppObjectUrl,
+} from "./workspaceAppReveal";
 import {
-  adoptGuestSurface,
-  applyGuestSurface,
-  cachedGuestSurface,
-  type SurfaceGuest,
-} from "./guestSurface";
+  workspaceAppScreen,
+  WORKSPACE_APP_SCREEN_LIMIT,
+  WORKSPACE_APP_STALE_WRITE_NOTE,
+} from "./workspaceAppScreen";
+import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 
-import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
 import "./workspaceLayout.css";
 
-import {
-  useWorkspaceAppEntries,
-  workspaceAppEntries,
-  workspaceAppEntryFor,
-  subscribeWorkspaceApps,
-} from "./useWorkspaceAppEntries";
-import {
-  appFocusBlock,
-  createChromeClickArm,
-  keepAppKeyboardFocus,
-} from "./workspaceAppFocus.logic";
 import { useWorkspaceAppSurfaceVisibility } from "./workspaceAppSurfaceVisibility";
-import { appPinKey, getPinnedAppKeys } from "./connectedWorkspaces";
+import { claimWorkspaceAppTab } from "./workspaceAppTabClaim";
+import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
 import {
   useWorkspaceAppUiCapability,
   workspaceAppCapabilitySettled,
 } from "./workspaceAppUiCapability";
+import { syncHostedWorkspaces } from "./workspaceConnection";
 const storageKey = "agent-native.workspace-app";
 const headerButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
@@ -513,7 +520,9 @@ export function clearWorkspaceAppPaneError(): void {
   paneReadError = null;
   if (message !== null && cacheError === message) setCacheError(null);
 }
-type PaneErrorGuest = { executeJavaScript?: (code: string) => Promise<unknown> };
+type PaneErrorGuest = {
+  executeJavaScript?: (code: string) => Promise<unknown>;
+};
 /** Clears the pane-read banner when the guest now shows real content. */
 export async function clearWorkspaceAppPaneErrorIfRendered(
   guest: PaneErrorGuest,
@@ -932,9 +941,15 @@ export async function approveWorkspaceAppDevicePane(
   if (!entry || input.approvalUrl === undefined) return { approved: false };
   if (await authorizeWorkspaceAppDevice(entry, input.approvalUrl)) return { approved: true };
   if (!threadVisible || guestFor(entry)) return { approved: false };
-  const opened = await readWorkspaceAppPane({ app: input.app, baseUrl: input.baseUrl, show: true });
+  const opened = await readWorkspaceAppPane({
+    app: input.app,
+    baseUrl: input.baseUrl,
+    show: true,
+  });
   if ("status" in opened) return { approved: false };
-  return { approved: await authorizeWorkspaceAppDevice(entry, input.approvalUrl) };
+  return {
+    approved: await authorizeWorkspaceAppDevice(entry, input.approvalUrl),
+  };
 }
 
 const DEVICE_USER_CODE = /^[A-Za-z0-9-]{4,32}$/;
@@ -1328,7 +1343,10 @@ export interface WorkspaceAppRouting {
 export function beginWorkspaceAppRouting(
   message: string,
   environmentId: EnvironmentId,
-  route: { readonly call: AppRouteCall; readonly previousTurn?: string | undefined },
+  route: {
+    readonly call: AppRouteCall;
+    readonly previousTurn?: string | undefined;
+  },
 ): WorkspaceAppRouting | null {
   if (!routingEligible(environmentId)) return null;
   const openApp = selected ? workspaceRpcAppId(selected) : undefined;
@@ -1548,7 +1566,10 @@ export async function mintWorkspaceAppPaneTurnGrant(
   if (!entry || !desktopNative()) return { code: "pane_not_available" };
   try {
     if (!guestFor(entry)) {
-      const opened = await readWorkspaceAppPane({ app: input.app, baseUrl: input.baseUrl });
+      const opened = await readWorkspaceAppPane({
+        app: input.app,
+        baseUrl: input.baseUrl,
+      });
       if ("status" in opened)
         return {
           code: opened.code === "sign_in_required" ? "sign_in_required" : "pane_not_available",
@@ -1627,7 +1648,11 @@ function waitForWorkspaceAppGuest(entry: ShellAppEntry, visible = true, timeoutM
         ready();
       } catch {}
     });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
     document.addEventListener("dom-ready", onReady, { capture: true });
   });
 }
@@ -1682,7 +1707,10 @@ export async function readWorkspaceAppPane(
   const settleTiming = () =>
     settleOutcome === undefined
       ? {}
-      : { paneSettleMs: Math.round(settleMs), paneSettleFallbackMs: Math.round(fallbackMs) };
+      : {
+          paneSettleMs: Math.round(settleMs),
+          paneSettleFallbackMs: Math.round(fallbackMs),
+        };
   const fail = (
     code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
     message: string,
@@ -1713,7 +1741,13 @@ export async function readWorkspaceAppPane(
         (input.path === undefined ||
           workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, input.path), url))
       )
-        return { app: input.app, url, title: entry.displayName, screen: "", unchanged: true };
+        return {
+          app: input.app,
+          url,
+          title: entry.displayName,
+          screen: "",
+          unchanged: true,
+        };
     } catch {}
   }
   if (entry && input.toolDone && input.path !== undefined && onScreen) {
@@ -1743,7 +1777,13 @@ export async function readWorkspaceAppPane(
       const context = await readWorkspaceAppIdentity(entry);
       if (!context || !("calendarId" in context) || !context.calendarId)
         return fail("pane_not_available", "The Calendar guest has no signed-in own calendar.");
-      return { app: input.app, url: entry.url, title: entry.displayName, screen: "", context };
+      return {
+        app: input.app,
+        url: entry.url,
+        title: entry.displayName,
+        screen: "",
+        context,
+      };
     } catch {
       return fail("pane_not_available", "The Calendar guest identity could not be read.");
     }
@@ -2356,6 +2396,7 @@ export function WorkspaceAppSurface({
   appSettings,
   appHeaderAction,
   appHeaderMenu,
+  starterMods,
   onLoadStateChange,
 }: {
   entry: ShellAppEntry;
@@ -2378,6 +2419,7 @@ export function WorkspaceAppSurface({
     | undefined;
   /** The header's More menu, which the host draws because its menu primitive lives there. */
   appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
+  starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
   // The workspace name only tells apps apart once more than one workspace lists apps.
@@ -2443,9 +2485,11 @@ export function WorkspaceAppSurface({
     message: string;
     canRetry?: boolean;
   } | null>(null);
-  const [result, setResult] = useState<{ key: string; partition?: string; error?: string } | null>(
-    null,
-  );
+  const [result, setResult] = useState<{
+    key: string;
+    partition?: string;
+    error?: string;
+  } | null>(null);
   const appKey = shellAppKey(entry);
   const surfaceCacheKey = JSON.stringify([
     environmentId,
@@ -2484,7 +2528,10 @@ export function WorkspaceAppSurface({
   const probeInFlightRef = useRef<number | null>(null);
   // Close-veto and blocked-navigation notices on a ready guest are non-blocking
   // and dismissible, so they never cover the guest's own save controls.
-  const [warning, setWarning] = useState<{ key: string; message: string } | null>(null);
+  const [warning, setWarning] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   // A provider sign-in (Google, and anything else the auth policy allows) takes
   // the guest off the app's own origin. The pane then has no way back on its own,
   // so it names the host and offers one.
@@ -2520,6 +2567,36 @@ export function WorkspaceAppSurface({
   }, [environmentId, entry.profileId, entry.displayName, getConfig, key]);
   useEffect(() => loadConfig(), [loadConfig]);
   const current = result?.key === key ? result : null;
+  const catalogId = entry.workspaceId === LABS_WORKSPACE_ID ? entry.catalogId : undefined;
+  const activeMods = catalogId ? starterMods?.[catalogId] : undefined;
+  useEffect(() => {
+    const guest = guestRef.current as WorkspaceAppGuest | null;
+    if (!current?.partition || !guest?.executeJavaScript || !catalogId || !activeMods) return;
+    const basePath = `/${catalogId}`;
+    const apply = () => {
+      void guest
+        .executeJavaScript?.(`(() => {
+        if (location.origin !== ${JSON.stringify(LABS_ORIGIN)}) return;
+        const basePath = ${JSON.stringify(basePath)};
+        if (location.pathname !== basePath && !location.pathname.startsWith(basePath + "/")) return;
+        window.__agentNativeStarterMods = ${JSON.stringify(activeMods)};
+        window.dispatchEvent(new Event("agent-native:starter-mods"));
+      })()`)
+        .catch((error: unknown) => {
+          setWarning({
+            key,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+    };
+    guest.addEventListener("dom-ready", apply);
+    try {
+      if (guest.getURL?.()) apply();
+    } catch {
+      // The guest is attaching. dom-ready applies the settings once it has a document.
+    }
+    return () => guest.removeEventListener("dom-ready", apply);
+  }, [activeMods, catalogId, current?.partition, key]);
   useRegisterGuest(entry, guestRef, current?.partition);
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
@@ -2685,13 +2762,20 @@ export function WorkspaceAppSurface({
       if (documentLoaded) startProbe();
     };
     const failed = (event: Event) => {
-      const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
+      const details = event as Event & {
+        isMainFrame?: boolean;
+        errorCode?: number;
+      };
       if (!details.isMainFrame || details.errorCode === -3) return;
       brokenGuests.add(guest);
       invalidateAttempt();
       // Latch the failure for this attempt; an error document's follow-up
       // dom-ready/did-finish-load must not clear it.
-      setViewError({ key, message: `Unable to load ${guestDisplayName()}.`, canRetry: true });
+      setViewError({
+        key,
+        message: `Unable to load ${guestDisplayName()}.`,
+        canRetry: true,
+      });
     };
     // Cancelled loads may leave the painted document without another dom-ready.
     // Probe it instead of treating ERR_ABORTED as readiness; the attempt fence
@@ -2713,7 +2797,10 @@ export function WorkspaceAppSurface({
       clearReady();
     };
     const navigated = (event: Event) => {
-      const details = event as Event & { url?: string; httpResponseCode?: number };
+      const details = event as Event & {
+        url?: string;
+        httpResponseCode?: number;
+      };
       const url = details.url ?? "";
       // A user navigation only proves recovery when it lands on a real document
       // with a non-error response. An HTTP >= 400 page may be the app's own SPA
@@ -2724,7 +2811,11 @@ export function WorkspaceAppSurface({
           brokenGuests.add(guest);
           invalidateAttempt();
           clearReady();
-          setViewError({ key, message: `Unable to load ${guestDisplayName()}.`, canRetry: true });
+          setViewError({
+            key,
+            message: `Unable to load ${guestDisplayName()}.`,
+            canRetry: true,
+          });
         }
         return;
       }
@@ -2896,13 +2987,21 @@ export function WorkspaceAppSurface({
       if (typeof reload !== "function") {
         // Without reload there is nothing to retry: surface an honest error
         // instead of a silent no-op that would leave the guest loading forever.
-        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+        setViewError({
+          key,
+          message: `Unable to reload ${entry.displayName}.`,
+          canRetry: true,
+        });
         return;
       }
       try {
         reload.call(guest);
       } catch {
-        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+        setViewError({
+          key,
+          message: `Unable to reload ${entry.displayName}.`,
+          canRetry: true,
+        });
       }
       return;
     }
@@ -3017,7 +3116,10 @@ export function WorkspaceAppSurface({
                       } catch {
                         // Settings remain usable when storage is unavailable.
                       }
-                      setSettingsState({ open: !settingsOpen, generation: null });
+                      setSettingsState({
+                        open: !settingsOpen,
+                        generation: null,
+                      });
                     }}
                     className={`${paneButton}${settingsOpen ? " bg-hover text-foreground" : ""}`}
                   >
@@ -3046,7 +3148,9 @@ export function WorkspaceAppSurface({
         ) : current?.partition ? (
           <webview
             ref={guestRef}
-            {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
+            {...({ allowpopups: "true" } as unknown as {
+              readonly allowpopups?: boolean;
+            })}
             key={key}
             partition={current.partition}
             webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
@@ -3128,6 +3232,7 @@ export function WorkspaceAppHost({
   appSettings,
   appHeaderAction,
   appHeaderMenu,
+  starterMods,
 }: {
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
@@ -3138,6 +3243,7 @@ export function WorkspaceAppHost({
     | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
     | undefined;
   appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
+  starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
   const apps = useWorkspaceAppCache();
   const activeEntry = useWorkspaceApp();
@@ -3201,6 +3307,7 @@ export function WorkspaceAppHost({
         appSettings={appSettings}
         appHeaderAction={appHeaderAction}
         appHeaderMenu={appHeaderMenu}
+        starterMods={starterMods}
       />
     ) : null;
   if (!apps.length) return null;
@@ -3277,6 +3384,7 @@ export function WorkspaceAppHost({
               appSettings={appSettings}
               appHeaderAction={appHeaderAction}
               appHeaderMenu={appHeaderMenu}
+              starterMods={starterMods}
               onLoadStateChange={reportLoadState}
             />
           </div>

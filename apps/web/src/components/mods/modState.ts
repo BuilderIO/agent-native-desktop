@@ -25,3 +25,14 @@ export function changeModStatus(
 export function discoverMods(appId: string): readonly StarterModOption[] {
   return STARTER_MODS.filter((mod) => appId === "all" || mod.appCatalogId === appId);
 }
+
+export function activeStarterModsByApp(
+  state: ModState,
+): Readonly<Record<string, readonly string[]>> {
+  const byApp: Record<string, string[]> = {};
+  for (const mod of STARTER_MODS) {
+    const active = (byApp[mod.appCatalogId] ??= []);
+    if (modStatus(state, mod.id) === "installed") active.push(mod.id);
+  }
+  return byApp;
+}
