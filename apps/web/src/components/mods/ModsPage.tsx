@@ -1,26 +1,15 @@
-import { msg, T, useGT, useMessages } from "gt-react";
-import {
-  ArrowUpRightIcon,
-  BotIcon,
-  CheckIcon,
-  PauseIcon,
-  PlayIcon,
-  PuzzleIcon,
-  Share2Icon,
-} from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { PauseIcon, PlayIcon, PuzzleIcon, Share2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { usePrimarySettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { useHandleNewThread } from "../../hooks/useHandleNewThread";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
   MOD_COMPATIBILITY,
   MOD_PUBLISHER,
-  ONBOARDING_APPS,
   STARTER_MODS,
   type StarterModOption,
 } from "../onboarding/starterCatalog";
@@ -38,60 +27,8 @@ import {
 } from "../ui/dialog";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { changeModStatus, discoverMods, modStatus, type ModState } from "./modState";
-import { RecipePreviewArt } from "./RecipePreviewArt";
-
-const APP_FILTERS = ONBOARDING_APPS.filter(
-  (app) => app.tier === "beta" || STARTER_MODS.some((mod) => mod.appCatalogId === app.catalogId),
-);
-const BRAIN = STARTER_MODS.find((mod) => mod.appCatalogId === "brain-2");
-
-const RECIPES = [
-  {
-    id: "recipe-meeting-notes-to-todos",
-    title: msg("Meeting notes to To-Dos"),
-    apps: msg("Granola, Meeting Notes, Tasks"),
-    description: msg(
-      "After a meeting in Granola or the built-in meeting recorder, Advisor suggests prioritized To-Dos from your notes. Review the card, choose Yes, and open Tasks beside your notes.",
-    ),
-    prompt: msg(
-      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
-    ),
-  },
-  {
-    id: "recipe-slack-requests-to-todos",
-    title: msg("Slack requests to To-Dos"),
-    apps: msg("Slack, Tasks"),
-    description: msg(
-      "Turn requests directed to you into items in a Slack follow-ups list, with a link back to the message. Complete them when you reply that they’re done or mark them off.",
-    ),
-    prompt: msg(
-      "Help me customize the Slack requests to To-Dos recipe. Add requests directed to me to a Slack follow-ups list in Tasks, include a deep link to each Slack message, and complete an item when I reply that it is done or mark it off.",
-    ),
-  },
-  {
-    id: "recipe-vip-mail-slack-alerts",
-    title: msg("VIP Mail & Slack Alerts"),
-    apps: msg("Mail, Slack, Advisor"),
-    description: msg(
-      "Watch incoming Mail and Slack for urgent messages from people and direct mentions, then surface high-priority items in Advisor.",
-    ),
-    prompt: msg(
-      "Help me customize the VIP Mail & Slack Alerts recipe. Monitor incoming Mail and Slack for urgent human messages and direct mentions, and surface high-priority items in Advisor.",
-    ),
-  },
-  {
-    id: "recipe-morning-rollup",
-    title: msg("Morning Rollup"),
-    apps: msg("Slack, Mail, Tasks, Calendar, Advisor"),
-    description: msg(
-      "Every morning, get a crisp rollup of high-priority Slack messages, prioritized emails, and today’s key tasks and meetings.",
-    ),
-    prompt: msg(
-      "Help me customize the Morning Rollup recipe. Every morning, show me a crisp rollup of my high-priority Slack messages, prioritized emails, and today's key tasks and meetings. Ask what time I want it and which Slack channels to include.",
-    ),
-  },
-] as const;
 
 type Status = ReturnType<typeof modStatus>;
 
@@ -100,16 +37,12 @@ export function ModsPage() {
   const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const [saving, setSaving] = useState(false);
 
   return (
     <ModsStore
       state={{ enabledStarterMods, pausedStarterMods }}
       readOnly={environmentId === null || saving}
-      askAdvisor={(prompt) => {
-        if (defaultProjectRef) void handleNewThread(defaultProjectRef, { fresh: true, prompt });
-      }}
       save={(patch) => {
         setSaving(true);
         updateSettings(patch, {
@@ -125,20 +58,17 @@ export function ModsStore({
   state,
   readOnly = false,
   save,
-  askAdvisor,
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
   readonly save: (state: ModState) => void;
-  readonly askAdvisor?: (prompt: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [tab, setTab] = useState<"discover" | "installed" | "recipes">("discover");
-  const [app, setApp] = useState("all");
+  const [tab, setTab] = useState<"discover" | "installed">("discover");
   const [detail, setDetail] = useState<StarterModOption | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const matching = discoverMods(app);
+  const matching = discoverMods("all");
   const featured = matching.filter((mod) => mod.featured);
   const recent = matching.filter((mod) => mod.isNew);
   const other = matching.filter((mod) => !mod.featured && !mod.isNew);
@@ -206,114 +136,18 @@ export function ModsStore({
             aria-label={gt("Mod Store view")}
             value={[tab]}
             onValueChange={([value]) => {
-              if (value === "discover" || value === "installed" || value === "recipes")
-                setTab(value);
+              if (value === "discover" || value === "installed") setTab(value);
             }}
           >
             <Toggle value="discover">
               <T>Discover</T>
             </Toggle>
-            <Toggle value="recipes">
-              <T>Recipes</T>
-            </Toggle>
             <Toggle value="installed">
               <T>Installed</T>
             </Toggle>
           </ToggleGroup>
-          {tab === "recipes" ? (
-            <section className="space-y-3" aria-label={gt("Cross-app recipes")}>
-              <p className="max-w-3xl text-sm text-muted-foreground">
-                <T>Connect your apps with ready-to-customize workflows.</T>
-              </p>
-              <ul className="grid gap-3 lg:grid-cols-2">
-                {RECIPES.map((recipe) => {
-                  const enabled = state.enabledStarterMods.includes(recipe.id);
-                  return (
-                    <li
-                      key={recipe.id}
-                      className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs"
-                    >
-                      <RecipePreviewArt recipeId={recipe.id} />
-                      <div className="flex flex-1 flex-col gap-4 p-3">
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-3">
-                            <h2 className="text-sm font-semibold">{m(recipe.title)}</h2>
-                            {enabled ? (
-                              <Badge variant="outline" className="shrink-0">
-                                <T>Enabled</T>
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <p className="text-xs text-muted-foreground">{m(recipe.apps)}</p>
-                          <p className="text-sm leading-relaxed text-muted-foreground">
-                            {m(recipe.description)}
-                          </p>
-                        </div>
-                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                          <Button
-                            size="sm"
-                            variant={enabled ? "outline" : "default"}
-                            disabled={readOnly}
-                            onClick={() => {
-                              const active = state.enabledStarterMods.filter(
-                                (id) => id !== recipe.id,
-                              );
-                              if (!enabled) active.push(recipe.id);
-                              save({ ...state, enabledStarterMods: active });
-                            }}
-                          >
-                            {enabled ? <CheckIcon /> : null}
-                            {enabled ? <T>Enabled</T> : <T>Enable</T>}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={!askAdvisor}
-                            onClick={() => askAdvisor?.(m(recipe.prompt))}
-                          >
-                            <BotIcon />
-                            <T>Ask Advisor</T>
-                            <ArrowUpRightIcon />
-                          </Button>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              <p className="text-xs text-muted-foreground">
-                <T>
-                  Enabling saves your recipe selection. Automated actions will be available when
-                  recipe support ships.
-                </T>
-              </p>
-            </section>
-          ) : tab === "discover" ? (
+          {tab === "discover" ? (
             <>
-              <ToggleGroup
-                aria-label={gt("Filter mods by app")}
-                variant="default"
-                size="sm"
-                className="max-w-full flex-wrap"
-                value={[app]}
-                onValueChange={([value]) => {
-                  if (value) setApp(value);
-                }}
-              >
-                <Toggle variant="pill" value="all">
-                  <T>All</T>
-                </Toggle>
-                {APP_FILTERS.map((filter) => (
-                  <Toggle variant="pill" key={filter.catalogId} value={filter.catalogId}>
-                    {m(filter.name)}
-                  </Toggle>
-                ))}
-                {BRAIN ? (
-                  <Toggle variant="pill" value={BRAIN.appCatalogId}>
-                    {m(BRAIN.appName)}
-                  </Toggle>
-                ) : null}
-              </ToggleGroup>
               {featured.length > 0 ? (
                 <ListingSection title={gt("Featured")} mods={featured} open={openDetail} />
               ) : null}
@@ -423,7 +257,6 @@ function ListingSection({
             className="flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <ModPreviewArt
-              kind={mod.previewKind}
               appCatalogId={mod.appCatalogId}
               appIcon={mod.appIcon}
               appName={m(mod.appName)}
@@ -466,7 +299,6 @@ function ModDetail({
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
         <ModPreviewArt
-          kind={mod.previewKind}
           appCatalogId={mod.appCatalogId}
           appIcon={mod.appIcon}
           appName={m(mod.appName)}
@@ -511,12 +343,6 @@ function ModDetail({
             </div>
           </dl>
         </section>
-        <p className="text-xs text-muted-foreground">
-          <T>
-            Catalog preview. Install saves your selection. App behavior and permission grants will
-            be available when the mod runtime ships.
-          </T>
-        </p>
       </div>
       <div className="flex flex-wrap justify-end gap-2 border-t px-6 py-4">
         {status === "available" ? (

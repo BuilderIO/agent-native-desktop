@@ -1,11 +1,10 @@
-import { isElectron } from "~/env";
+import { useAtomValue } from "@effect/atom-react";
 import { customAppShareModPrompt } from "@t3tools/client-runtime/custom-app-share-mod";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { useAtomValue } from "@effect/atom-react";
 import {
   CUSTOM_APP_SIGN_IN_PROMPT,
   type CustomAppGithubAuth,
@@ -15,7 +14,7 @@ import {
 import { IconVersions } from "@tabler/icons-react";
 import { msg, T, useGT, Var } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -33,11 +32,14 @@ import {
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useEnvironmentQuery } from "~/state/query";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { isElectron } from "~/env";
+import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { m } from "~/i18n/messages";
 import { ensureLocalApi } from "~/localApi";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
-import { m } from "~/i18n/messages";
+import { useEnvironmentQuery } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
+
 import { customAppMenuState, localPreviewAvailable } from "./customApp.logic";
 import {
   customAppsGithubAuth,
@@ -141,14 +143,21 @@ export function CustomAppMenu({
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [github, setGithub] = useState<CustomAppGithubAuth | null>(null);
+  const [accessUnreadable, setAccessUnreadable] = useState(false);
+  const hasLabsAccess = github?.labsAccess === "allowed";
   const [deviceCode, setDeviceCode] = useState<CustomAppGithubSignIn | null>(null);
   const awaitingSignIn = open && deviceCode !== null && github?.signedIn !== true;
   const refreshGithub = useEffectEvent(async () => {
     const result = await checkGithub({ environmentId, input: {} });
     if (result._tag === "Success") {
+      setAccessUnreadable(result.value.labsAccess === undefined);
       setGithub(result.value);
       if (result.value.signedIn) setDeviceCode(null);
-    } else reportFailure(result);
+    } else {
+      setGithub(null);
+      setAccessUnreadable(true);
+      reportFailure(result);
+    }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls gh until the browser sign-in finishes
   useEffect(() => {
@@ -179,7 +188,7 @@ export function CustomAppMenu({
 
   const changeMode = async (mode: string) => {
     if (unavailable || !record || !canSelect || (mode !== "custom" && mode !== "prod")) return;
-    if (mode === "custom" && selectReason) return;
+    if (mode === "custom" && (!hasLabsAccess || selectReason)) return;
     setBusy(true);
     const result = await select({ environmentId, input: { appId, mode } });
     reportFailure(result);
@@ -233,7 +242,10 @@ export function CustomAppMenu({
     );
     if (!confirmed) return;
     setBusy(true);
-    const result = await revertMod({ environmentId, input: { appId, commitSha } });
+    const result = await revertMod({
+      environmentId,
+      input: { appId, commitSha },
+    });
     reportFailure(result);
     setBusy(false);
     if (result._tag === "Success" && result.value.conflicts.length > 0) {
@@ -251,7 +263,9 @@ export function CustomAppMenu({
   const shareAsMod = () => {
     if (!projectRef) return;
     setOpen(false);
-    void handleNewThread(projectRef, { prompt: customAppShareModPrompt(appName, appId) });
+    void handleNewThread(projectRef, {
+      prompt: customAppShareModPrompt(appName, appId),
+    });
   };
 
   return (
@@ -265,7 +279,10 @@ export function CustomAppMenu({
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
-          if (next) void refreshGithub();
+          if (next) {
+            setGithub(null);
+            void refreshGithub();
+          }
         }}
       >
         <MenuTrigger
@@ -302,14 +319,16 @@ export function CustomAppMenu({
                   </span>
                 </MenuRadioItem>
               </DisabledReason>
-              <DisabledReason reason={selectReason}>
-                <MenuRadioItem value="custom" disabled={unavailable || selectReason !== null}>
-                  <span className="flex items-center justify-between gap-3">
-                    <T>My version</T>
-                    <MenuRadioItemIndicator />
-                  </span>
-                </MenuRadioItem>
-              </DisabledReason>
+              {hasLabsAccess ? (
+                <DisabledReason reason={selectReason}>
+                  <MenuRadioItem value="custom" disabled={unavailable || selectReason !== null}>
+                    <span className="flex items-center justify-between gap-3">
+                      <T>My version</T>
+                      <MenuRadioItemIndicator />
+                    </span>
+                  </MenuRadioItem>
+                </DisabledReason>
+              ) : null}
             </MenuRadioGroup>
           </MenuGroup>
           <MenuSeparator />
@@ -337,7 +356,10 @@ export function CustomAppMenu({
               <MenuSeparator />
             </>
           ) : null}
-          {!record && state.isSuccess ? (
+          {accessUnreadable ? (
+            <MenuGroupLabel>{gt("Could not verify Labs repository access")}</MenuGroupLabel>
+          ) : null}
+          {hasLabsAccess && !record && state.isSuccess ? (
             <MenuItem disabled>
               <T>Ask the AI to change this app</T>
             </MenuItem>
@@ -347,18 +369,22 @@ export function CustomAppMenu({
               <T>Switch to production app</T>
             </MenuItem>
           ) : null}
-          <MenuItem
-            disabled={unavailable || !allowLocal || (record?.localPreview ? !canStop : !canPrepare)}
-            title={
-              !allowLocal
-                ? gt("Local editing requires this desktop’s primary environment")
-                : undefined
-            }
-            onClick={() => void localEditing()}
-          >
-            {record?.localPreview ? gt("Stop local editing") : gt("Prepare local editing")}
-          </MenuItem>
-          {record ? (
+          {hasLabsAccess || record?.localPreview ? (
+            <MenuItem
+              disabled={
+                unavailable || !allowLocal || (record?.localPreview ? !canStop : !canPrepare)
+              }
+              title={
+                !allowLocal
+                  ? gt("Local editing requires this desktop’s primary environment")
+                  : undefined
+              }
+              onClick={() => void localEditing()}
+            >
+              {record?.localPreview ? gt("Stop local editing") : gt("Prepare local editing")}
+            </MenuItem>
+          ) : null}
+          {hasLabsAccess && record ? (
             <>
               <MenuItem
                 disabled={unavailable || !projectRef}
@@ -386,7 +412,7 @@ export function CustomAppMenu({
               </MenuItem>
             </>
           ) : null}
-          {record?.installedMods && record.installedMods.length > 0 ? (
+          {hasLabsAccess && record?.installedMods && record.installedMods.length > 0 ? (
             <MenuGroup>
               <MenuSeparator />
               <MenuGroupLabel>
@@ -408,7 +434,7 @@ export function CustomAppMenu({
               ))}
             </MenuGroup>
           ) : null}
-          {menu.conflicts.length > 0 ? (
+          {hasLabsAccess && menu.conflicts.length > 0 ? (
             <MenuGroup>
               <MenuSeparator />
               <MenuGroupLabel>

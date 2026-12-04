@@ -1,5 +1,4 @@
 import "~/index.css";
-
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -9,13 +8,16 @@ import { ModsStore } from "./ModsPage";
 it("shows onboarding selections in Installed and opens the org sharing dialog", async () => {
   await using screen = await render(
     <ModsStore
-      state={{ enabledStarterMods: ["mail-priority-inbox"], pausedStarterMods: [] }}
+      state={{
+        enabledStarterMods: ["docs-editorial-seo"],
+        pausedStarterMods: [],
+      }}
       save={() => undefined}
     />,
   );
 
   await screen.getByRole("button", { name: "Installed", exact: true }).click();
-  await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
 
   await screen.getByRole("button", { name: "Share your mod" }).click();
@@ -25,7 +27,7 @@ it("shows onboarding selections in Installed and opens the org sharing dialog", 
   await expect.element(dialog).not.toBeInTheDocument();
 });
 
-it("filters Discover listings and presents permissions before installing", async () => {
+it("presents permissions before installing", async () => {
   const calls: string[][] = [];
   await using screen = await render(
     <ModsStore
@@ -34,34 +36,10 @@ it("filters Discover listings and presents permissions before installing", async
     />,
   );
 
-  await screen.getByRole("button", { name: "Brain", exact: true }).click();
-  await expect.element(screen.getByText("Priority Inbox", { exact: true })).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: /Clips in Brain/ }).click();
-  const detail = page.getByRole("dialog", { name: "Clips in Brain" });
+  await screen.getByRole("button", { name: /Editorial SEO Suite/ }).click();
+  const detail = page.getByRole("dialog", { name: "Editorial SEO Suite" });
   await expect.element(detail.getByText("Requested permissions")).toBeVisible();
   expect(calls).toEqual([]);
   await detail.getByRole("button", { name: "Install", exact: true }).click();
-  expect(calls).toEqual([["brain-clips"]]);
-});
-
-it("enables cross-app recipes and sends a customization prompt to Advisor", async () => {
-  const calls: string[][] = [];
-  const prompts: string[] = [];
-  await using screen = await render(
-    <ModsStore
-      state={{ enabledStarterMods: [], pausedStarterMods: [] }}
-      save={(state) => calls.push([...state.enabledStarterMods])}
-      askAdvisor={(prompt) => prompts.push(prompt)}
-    />,
-  );
-
-  await screen.getByRole("button", { name: "Recipes", exact: true }).click();
-  await expect.element(screen.getByText("Meeting notes to To-Dos", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Morning Rollup", { exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Enable", exact: true }).first().click();
-  expect(calls).toEqual([["recipe-meeting-notes-to-todos"]]);
-  await screen.getByRole("button", { name: "Ask Advisor", exact: true }).first().click();
-  expect(prompts).toEqual([
-    "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
-  ]);
+  expect(calls).toEqual([["docs-editorial-seo"]]);
 });

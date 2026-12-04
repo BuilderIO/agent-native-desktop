@@ -1,5 +1,5 @@
-import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
+import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -58,7 +58,6 @@ export function OnboardingModsStep({
               )}
             >
               <ModPreviewArt
-                kind={mod.previewKind}
                 appCatalogId={mod.appCatalogId}
                 appIcon={mod.appIcon}
                 appName={appName}
@@ -114,7 +113,9 @@ export function OnboardingModsStep({
               ? gt("Start chatting")
               : selectedVisibleCount === 1
                 ? gt("Start with 1 mod")
-                : gt("Start with {count} mods", { count: selectedVisibleCount })}
+                : gt("Start with {count} mods", {
+                    count: selectedVisibleCount,
+                  })}
           </Button>
         </div>
       </div>

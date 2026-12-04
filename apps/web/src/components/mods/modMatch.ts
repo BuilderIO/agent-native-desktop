@@ -21,6 +21,9 @@ const CHANGE_REQUEST =
 const CODE_SIGNAL = /```|`[^`]+`|\b[\w-]+\.(?:tsx?|jsx?|json|md|css|py|rs|go)\b|\w\/\w|https?:\/\//;
 
 const APP_TERMS: Record<string, string> = {
+  docs: "content-2",
+  document: "content-2",
+  notion: "content-2",
   mail: "mail-2",
   email: "mail-2",
   inbox: "mail-2",
@@ -91,7 +94,7 @@ const STOPWORDS = new Set(
     "a an the to of in on for with and or my me i we our your it this that these those is are be " +
     "can could would please just also so some any all each every per when while from into onto by " +
     "at as up out over under let lets make add show build create put give change turn want wish " +
-    "need like should new button feature option setting mod way thing app view page tab panel " +
+    "need enable like should new button feature option setting mod way thing app view page tab panel " +
     "auto automatically get have has do does how what there their them they you use keep"
   ).split(" "),
 );
