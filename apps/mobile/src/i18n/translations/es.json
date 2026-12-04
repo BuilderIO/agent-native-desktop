@@ -2216,11 +2216,8 @@
   "e1cb1c8599e84e26": "Crea un código de emparejamiento en {environment}, en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí.",
   "7d6f419f8ab7f779": "Para máquinas de tu red local o tailnet. La máquina conserva sus propias credenciales de proveedores.",
   "36f32bd159bdc0d1": "Escanear código QR",
-  "11fd02455d938901": "Escanea el código de {command} o de los ajustes de Conexiones del escritorio",
   "68b43e17c7e5f4b3": "Iniciar sesión en {product}",
   "bbe65d8eb3dc2af7": "Accede a tus máquinas desde cualquier lugar, sin configurar la red.",
-  "b39cfcc77695cca9": "O introdúcelo",
-  "5aecefdf7630f733": "Toca para escanear",
   "230a7de3117292db": "O usa el relay gestionado",
   "3964b2dac360f07e": "Cerrar entornos",
   "67b5af5bcf55e211": "Esperando a que {environment} apruebe este dispositivo",
@@ -5973,5 +5970,8 @@
   "ad208e3e32c85029": "Ocultar todo",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "f9d495869c7096f8": "Escanea el código QR que aparece en tu escritorio",
+  "729544110a6532f3": "O introduce los datos de conexión manualmente",
+  "f38c5857d03ccbf0": "Escanear código QR del escritorio"
 }

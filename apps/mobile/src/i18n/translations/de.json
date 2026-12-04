@@ -2216,11 +2216,8 @@
   "e1cb1c8599e84e26": "Erstelle auf {environment} einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein.",
   "7d6f419f8ab7f779": "Für Rechner in deinem lokalen Netzwerk oder Tailnet. Der Rechner behält seine eigenen Anbieter-Anmeldedaten.",
   "36f32bd159bdc0d1": "QR-Code scannen",
-  "11fd02455d938901": "Scanne den Code von {command} oder aus den Verbindungseinstellungen am Desktop",
   "68b43e17c7e5f4b3": "Bei {product} anmelden",
   "bbe65d8eb3dc2af7": "Erreiche deine Rechner von überall, ohne Netzwerkeinrichtung.",
-  "b39cfcc77695cca9": "Oder gib ihn ein",
-  "5aecefdf7630f733": "Zum Scannen tippen",
   "230a7de3117292db": "Oder das verwaltete Relay verwenden",
   "3964b2dac360f07e": "Umgebungen schließen",
   "67b5af5bcf55e211": "Warte darauf, dass {environment} dieses Gerät genehmigt",
@@ -5980,5 +5977,8 @@
   "ad208e3e32c85029": "Alle ausblenden",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "f9d495869c7096f8": "Scanne den QR-Code auf deinem Desktop",
+  "729544110a6532f3": "Oder gib die Verbindungsdaten manuell ein",
+  "f38c5857d03ccbf0": "QR-Code vom Desktop scannen"
 }

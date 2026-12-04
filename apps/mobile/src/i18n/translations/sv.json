@@ -2216,11 +2216,8 @@
   "e1cb1c8599e84e26": "Skapa en parkopplingskod på {environment}, i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här.",
   "7d6f419f8ab7f779": "För datorer i ditt lokala nätverk eller tailnet. Datorn behåller sina egna leverantörsuppgifter.",
   "36f32bd159bdc0d1": "Skanna QR-kod",
-  "11fd02455d938901": "Skanna koden från {command} eller inställningen Anslutningar på skrivbordet",
   "68b43e17c7e5f4b3": "Logga in på {product}",
   "bbe65d8eb3dc2af7": "Nå dina datorer var som helst, utan nätverkskonfiguration.",
-  "b39cfcc77695cca9": "Eller ange den",
-  "5aecefdf7630f733": "Tryck för att skanna",
   "230a7de3117292db": "Eller använd det hanterade reläet",
   "3964b2dac360f07e": "Stäng miljöer",
   "67b5af5bcf55e211": "Väntar på att {environment} godkänner den här enheten",
@@ -5979,5 +5976,8 @@
   "ad208e3e32c85029": "Dölj alla",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "f9d495869c7096f8": "Skanna QR-koden som visas på datorn",
+  "729544110a6532f3": "Eller ange anslutningsuppgifterna manuellt",
+  "f38c5857d03ccbf0": "Skanna QR-kod från datorn"
 }
