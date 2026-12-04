@@ -69,7 +69,7 @@ export function AppCardView({
     <article
       aria-label={card.title}
       data-testid="app-card"
-      className={`min-w-0 rounded-2xl border bg-card p-5 text-card-foreground ${selected ? "border-primary/40 shadow-sm" : "border-border"}`}
+      className={`min-w-0 overflow-hidden rounded-2xl border bg-card p-5 text-card-foreground ${selected ? "border-primary/40 shadow-sm" : "border-border"}`}
     >
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground">
@@ -111,7 +111,7 @@ export function AppCardView({
       )}
       {inlinePreview ??
         (card.embedCardUrl !== undefined ? (
-          <InlineAppPreview title={card.title} src={card.embedCardUrl} onPopOut={onExpand} />
+          <InlineAppPreview title={card.title} src={card.embedCardUrl} onPopOut={onExpand} flush />
         ) : null)}
       {card.cardKind === "questions" && card.questions?.[0] ? (
         <div className="mt-4">
