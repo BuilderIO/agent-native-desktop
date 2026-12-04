@@ -23,6 +23,11 @@ describe("hosted app routes", () => {
       ),
     ).toBe(text);
     expect(hostedMessageText(text)).toBe(text);
+    expect(
+      hostedMessageText(
+        'Enhance notes\n<context data-agentkit-context-encoding="entities-v1">\nprivate context\n</context>',
+      ),
+    ).toBe("Enhance notes");
     expect(hostedMessageText("Explain <mobile_app_context>")).toBe("Explain <mobile_app_context>");
   });
   it("opens registered app routes returned by the hosted agent", () => {
