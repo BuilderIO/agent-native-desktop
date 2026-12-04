@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
   sendMessage: vi.fn(async (_input: unknown) => ({ runId: "run-next" })),
   loadThread: vi.fn(async (_threadId: string) => ({})),
   latestDetailProps: null as ThreadDetailScreenProps | null,
+  drawerOpen: false,
 }));
 
 function setHostedThread(next: AgentThreadState | null) {
@@ -109,7 +110,11 @@ vi.mock("../bottom-row/bottomRow", () => ({
   useBottomRowMetrics: () => ({ keyboardOffset: 0 }),
 }));
 vi.mock("../bottom-row/ShellControls", () => ({
-  FloatingIconButton: () => null,
+  FloatingIconButton: (props: { readonly label: string; readonly onPress: () => void }) => (
+    <button type="button" aria-label={props.label} onClick={props.onPress}>
+      {props.label}
+    </button>
+  ),
   WorkspaceRail: () => null,
 }));
 vi.mock("../layout/workspace/useSelectWorkspaceTab", () => ({
@@ -140,7 +145,10 @@ vi.mock("./AgentNativeDrawerContent", () => ({
   AgentNativeDrawerContent: () => null,
 }));
 vi.mock("./ChatSidebar", () => ({
-  ChatSidebar: () => null,
+  ChatSidebar: (props: { readonly open: boolean }) => {
+    harness.drawerOpen = props.open;
+    return <div data-testid="chat-sidebar" data-open={String(props.open)} />;
+  },
 }));
 vi.mock("./NewChatScreen", () => ({
   NewChatScreen: () => <div data-testid="new-chat" />,
@@ -335,6 +343,17 @@ it("renders the native PendingApprovalCard and dispatches Approve on hosted chat
 
   expect(screen.button("Approve")).toBeNull();
   expect(screen.container.textContent).not.toContain("Approval needed");
+});
+
+it("shows the Assistant header sidebar button and opens chats when pressed", () => {
+  using screen = setup(approvalThread());
+  const button = screen.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Show chats"]',
+  );
+
+  expect(button).not.toBeNull();
+  act(() => button?.click());
+  expect(harness.drawerOpen).toBe(true);
 });
 
 it("dispatches Deny and clears loading state on failure so the user can retry", async () => {
