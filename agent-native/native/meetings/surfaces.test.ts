@@ -2928,9 +2928,9 @@ NodeTest.test("surfaces other than the pill and its transcript always reload", a
 });
 
 NodeTest.test(
-  "the compact recording pill matches Granola 34x62 capsule and 3-bar visualizer",
+  "the compact recording pill matches Granola 34x61 capsule and 3-bar visualizer",
   async () => {
-    NodeAssert.match(surfaceStyles, /\.recording-pill\{position:relative;height:62px;width:34px;/);
+    NodeAssert.match(surfaceStyles, /\.recording-pill\{position:relative;height:61px;width:34px;/);
     NodeAssert.match(
       surfaceStyles,
       /\.recording-pill \.pill-note,\.recording-pill \.pill-audio\{display:flex;width:100%;height:30px;/,
@@ -2978,7 +2978,7 @@ NodeTest.test("the compact recording target hovers with the original's inset rou
   // side, not an edge-to-edge fill.
   NodeAssert.match(
     surfaceStyles,
-    /\.recording-pill a::before\{[^}]*inset:1\.5px 2\.5px[^}]*border-radius:9999px/,
+    /\.recording-pill a::before\{[^}]*inset:1\.5px 2\.5px 0[^}]*border-radius:9999px/,
   );
   NodeAssert.match(surfaceStyles, /\.recording-pill a:hover::before\{background:#ffffff1a\}/);
   // Its rim is a `--default-border-width` (0.5 px) stroke: one device pixel at 2x. A 0.5 px CSS
