@@ -71,14 +71,14 @@ export function InlineAppPreview({
           partition={partition}
           {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
           webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
-          className="h-56 w-full bg-background"
+          className="h-72 w-full bg-background"
         />
       ) : (
         <iframe
           title={title}
           src={previewSrc.href}
           sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
-          className="h-56 w-full bg-background"
+          className="h-72 w-full bg-background"
         />
       )}
     </section>
