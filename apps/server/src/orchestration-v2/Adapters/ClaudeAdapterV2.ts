@@ -394,6 +394,7 @@ export const CLAUDE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_PROV
 const CLAUDE_SCRIPT_EXTENSIONS = [".js", ".mjs", ".tsx", ".ts", ".jsx"];
 // The SDK has no control-request deadline; the CLI waits up to 30 s per MCP server.
 const CLAUDE_MCP_REGISTRATION_TIMEOUT = "90 seconds";
+const CLAUDE_MCP_SIGN_IN_GRACE_MS = 10 * 60 * 1_000;
 const CLAUDE_BOOT_TIMEOUT = "5 minutes";
 // Claude can consume a subagent result before the launching turn ends, leaving
 // its notification with no native wake turn to answer the continuation.
@@ -5582,6 +5583,7 @@ interface ClaudeLiveQueryContext {
   receivedInit: boolean;
   // Init listed a server still connecting or needing a sign-in; a result checks which it was.
   checkMcpSignIns: boolean;
+  readonly pendingMcpSignIns: Map<string, { readonly expiresAt: number }>;
   // From system/init; feature-detects control requests such as MCP Apps.
   capabilities: ReadonlySet<string>;
   claudeCodeVersion: string | undefined;
@@ -13973,6 +13975,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             openedPermissionMode: queryOptions.permissionMode,
             receivedInit: false,
             checkMcpSignIns: false,
+            pendingMcpSignIns: new Map(),
             capabilities: new Set(),
             claudeCodeVersion: undefined,
             permissionMode: queryOptions.permissionMode,
@@ -15324,6 +15327,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             yield* applySessionTitle(live.query, live.nativeThreadId, title);
           }),
           mcpSignIn: {
+            hasPendingApproval: Effect.gen(function* () {
+              // Claude owns the browser callback and needs its process alive until approval.
+              const liveQuery = yield* Ref.get(queryContext);
+              if (liveQuery && !liveQuery.stopping && liveQuery.pendingMcpSignIns.size > 0) {
+                const now = yield* Clock.currentTimeMillis;
+                for (const [server, attempt] of liveQuery.pendingMcpSignIns) {
+                  if (attempt.expiresAt > now) return true;
+                  liveQuery.pendingMcpSignIns.delete(server);
+                }
+              }
+              return false;
+            }),
             start: Effect.fn("ClaudeAdapterV2.mcpSignIn.start")(function* ({
               providerThread,
               server,
@@ -15338,6 +15353,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     }),
                 ),
               );
+              if (authorizationUrl === null) {
+                liveQuery.pendingMcpSignIns.delete(server);
+              } else {
+                liveQuery.pendingMcpSignIns.set(server, {
+                  expiresAt: (yield* Clock.currentTimeMillis) + CLAUDE_MCP_SIGN_IN_GRACE_MS,
+                });
+              }
               return { authorizationUrl };
             }),
             complete: Effect.fn("ClaudeAdapterV2.mcpSignIn.complete")(function* ({
@@ -15347,11 +15369,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }) {
               const fail = (detail: string) => new ProviderMcpSignInError({ server, detail });
               const liveQuery = yield* liveQueryForThread(providerThread);
+              const pending = liveQuery.pendingMcpSignIns.get(server);
+              const finish = () => {
+                if (liveQuery.pendingMcpSignIns.get(server) === pending) {
+                  liveQuery.pendingMcpSignIns.delete(server);
+                }
+              };
               const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
                 Effect.mapError(() => fail(`Claude couldn't finish the sign-in to ${server}.`)),
               );
               // A browser on this machine may already have finished it on Claude's own page.
-              if (statuses.find((status) => status.name === server)?.status === "connected") return;
+              if (statuses.find((status) => status.name === server)?.status === "connected") {
+                finish();
+                return;
+              }
               const pasted = yield* Effect.try({
                 try: () => pastedUrl(callbackUrl).toString(),
                 catch: () =>
@@ -15376,6 +15407,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     ),
                   ),
                 );
+              finish();
             }),
           },
           stopTask: Effect.fn("ClaudeAdapterV2.stopTask")(function* ({ providerThread, taskId }) {
