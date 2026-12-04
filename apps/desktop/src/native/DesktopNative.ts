@@ -1,3 +1,4 @@
+import { observeMeetingWindowFocus } from "./MeetingWindowFocus.ts";
 import { createVoiceOverlayActionDispatcher } from "./VoiceOverlayActions.ts";
 import { overlayControlPoints } from "./VoiceOverlayControlPoints.ts";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -52,7 +53,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -1032,37 +1032,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
-  // Watch the primary window's focus for the meeting pill. The window is created by the shell, so
-  // this attaches to whatever window exists and re-attaches if the shell replaces it.
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const main = mainWindow();
-    if (main && !main.isDestroyed()) {
-      main.on("focus", () => {
-        meetingWindowFocused = true;
-        publishMeetingFocus();
-      });
-      main.on("blur", () => {
-        meetingWindowFocused = false;
-        publishMeetingFocus();
-      });
-      break;
-    }
-    yield* Effect.sleep("250 millis");
-  }
   const pendingPaths = new Map<string, string>();
-  // The floating pill belongs to the call, not to the app window: the reference hides it while the
-  // primary window is focused and lets it return when the window loses focus (index.js 166041-166043).
-  let meetingWindowFocused = false;
-  const publishMeetingFocus = () => {
-    try {
-      meeting?.setAppFocused(meetingWindowFocused);
-      if (meetingWindowFocused) void meeting?.recheckViewedReminder().catch(report);
-    } catch (failure) {
-      logMeeting(
-        `main window focus -> meetings failed: ${failure instanceof Error ? failure.message : "unknown"}`,
-      );
-    }
-  };
   const openApp = (
     appId: "calendar" | "voice" | "meeting-notes" | "clips",
     requested: URL,
@@ -2159,13 +2129,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       resolvingBackground = false;
     }
   };
-  // Every step of background resolution is a convenience: none of them is worth the app failing to start
-  // (shell-ux#67). The catch is on the boundary as well as on each step, so a future step added here cannot
-  // reintroduce the abort by throwing.
-  yield* Effect.promise(() => resolveMissingBackground().catch(report));
-  const backgroundResolution = yield* Effect.promise(() =>
-    resolveMissingBackground().catch(report),
-  ).pipe(Effect.repeat(Schedule.spaced("1 second")), Effect.forkScoped);
+  const backgroundResolution = yield* Effect.sleep("1 second").pipe(
+    Effect.andThen(Effect.promise(() => resolveMissingBackground().catch(report))),
+    Effect.forever,
+    Effect.forkScoped,
+  );
   const stopBindings = observeAppSessions((scope, raw) => {
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin].includes(origin))
@@ -2338,6 +2306,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       })
       .catch(report);
   };
+  const stopMeetingWindowFocus = observeMeetingWindowFocus(Electron.app, mainWindow, (focused) => {
+    try {
+      meeting?.setAppFocused(focused);
+      if (focused) void meeting?.recheckViewedReminder().catch(report);
+    } catch (failure) {
+      logMeeting(
+        `main window focus -> meetings failed: ${failure instanceof Error ? failure.message : "unknown"}`,
+      );
+    }
+  });
   Electron.powerMonitor.on("resume", meetingSystemResumed);
   hostReady = true;
   const releaseMeetingDockMenu = meeting.installDockMenu();
@@ -2456,6 +2434,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const closingMeeting = meeting?.dispose().catch(report);
     releaseMeetingDockMenu?.();
     Electron.powerMonitor.removeListener("resume", meetingSystemResumed);
+    stopMeetingWindowFocus();
     backgroundNotes.dispose();
     routes.dispose();
     cancelVoiceActivation();
