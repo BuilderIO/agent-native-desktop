@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   allowsAppViewNavigation,
   decideAppViewRequest,
-  isLoadInFlight,
+  isWorkspaceDocumentLoadEnd,
   WORKSPACE_APP_ORIGIN_WHITELIST,
 } from "./appViewNavigation";
 
@@ -86,8 +86,19 @@ describe("external request decisions", () => {
   it("allows same-origin requests", () => {
     expect(decideAppViewRequest({ ...base, url: app + "/home", isTopFrame: true })).toBe("allow");
   });
+});
 
-  it("reports a load as in flight only between start and finish", () => {
-    expect([0, 0.4, 1].map(isLoadInFlight)).toEqual([false, true, false]);
+describe("workspace document load completion", () => {
+  it("settles a real iOS finish while the WebView still reports loading", () => {
+    expect(isWorkspaceDocumentLoadEnd({ loading: true }, true)).toBe(true);
+  });
+
+  it("ignores iOS history events during document loading", () => {
+    expect(isWorkspaceDocumentLoadEnd({ loading: true, navigationType: "other" }, true)).toBe(
+      false,
+    );
+    expect(isWorkspaceDocumentLoadEnd({ loading: false, navigationType: "other" }, true)).toBe(
+      true,
+    );
   });
 });
