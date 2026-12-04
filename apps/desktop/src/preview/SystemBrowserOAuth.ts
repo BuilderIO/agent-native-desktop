@@ -68,7 +68,7 @@ export function divertGoogleConsent(url: string, webContentsId: number): boolean
       !(redirectUri.protocol === "http:" && redirectUri.hostname === "127.0.0.1"))
   )
     return false;
-  const now = config.now?.() ?? Date.now();
+  const now = config.now?.() ?? performance.now();
   for (const [key, entry] of pending) if (entry.expiresAt <= now) pending.delete(key);
   pending.set(state, {
     webContentsId,
@@ -92,7 +92,7 @@ export function completeSystemBrowserOAuth(link: string): boolean {
   const state = parsed.searchParams.get("state") ?? "";
   const entry = pending.get(state);
   pending.delete(state);
-  if (!entry || entry.expiresAt <= (config.now?.() ?? Date.now())) return true;
+  if (!entry || entry.expiresAt <= (config.now?.() ?? performance.now())) return true;
   const view = webContents.fromId(entry.webContentsId);
   if (!view || view.isDestroyed()) return true;
   const callback = new URL(entry.redirectUri);

@@ -1,8 +1,4 @@
 import { createClerkBridge } from "@clerk/electron";
-import * as NodeChildProcess from "node:child_process";
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
 import * as Context from "effect/Context";
@@ -109,17 +105,6 @@ function createDesktopClerkBridge(stateDir: string, isDevelopment: boolean, user
     },
   });
 }
-
-/** Development only: a fresh Chrome profile, so local OAuth checks never touch a real browser profile. */
-const openInThrowawayChrome = (url: string) =>
-  new Promise<void>((resolve, reject) => {
-    const profile = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "agent-native-oauth-"));
-    NodeChildProcess.execFile(
-      "open",
-      ["-na", "Google Chrome", "--args", `--user-data-dir=${profile}`, url],
-      (error) => (error ? reject(error) : resolve()),
-    );
-  });
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -254,10 +239,7 @@ export const make = Effect.gen(function* () {
       };
       configureSystemBrowserOAuth({
         scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
-        openExternal:
-          environment.isDevelopment && process.env.AGENT_NATIVE_DEV_OAUTH_THROWAWAY_BROWSER === "1"
-            ? openInThrowawayChrome
-            : (url) => runPromise(shell.openExternal(url)),
+        openExternal: (url) => runPromise(shell.openExternal(url)),
       });
       const args = yield* HostProcess.Arguments;
       args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
