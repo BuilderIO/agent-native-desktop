@@ -4,7 +4,7 @@ import {
 } from "@t3tools/shared/alwaysOnPolicy";
 import { resolveWorkspaceAppPath, type AppCardSpec, type ProactiveCard } from "@t3tools/contracts";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { use } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
@@ -14,6 +14,12 @@ import { mcpAppFullscreenSupported } from "../chat/McpAppFrame";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
+import { starterSuggestions } from "./assistantSuggestions.logic";
+import {
+  connectedServices,
+  serviceForLabel,
+  useAlwaysOnConnections,
+} from "./useAlwaysOnConnections";
 import { AppCardView } from "../appCards/AppCardView";
 import { InlineAppPreview } from "../appCards/InlineAppPreview";
 
@@ -34,6 +40,7 @@ export function TimelineProactiveCard({
   readonly hasInlineApp?: boolean | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const timeline = use(TimelineRowCtx);
   const entries = useWorkspaceAppEntries();
   const launcher = useWorkspaceAppLauncher();
@@ -51,6 +58,20 @@ export function TimelineProactiveCard({
     launcher.openApp(entry, card.app.path, timeline.threadRef ?? undefined);
   };
   const send = timeline.onSendAppMessage;
+  const connections = useAlwaysOnConnections(
+    welcomeCard ? (timeline.threadRef?.environmentId ?? null) : null,
+  );
+  const starters = welcomeCard ? starterSuggestions(connectedServices(connections)) : [];
+  const shownCard =
+    starters.length === 0
+      ? card
+      : {
+          ...card,
+          actions: starters.map((starter) => ({
+            label: m(starter.label),
+            prompt: m(starter.prompt),
+          })),
+        };
   if (appCard !== undefined) {
     const appCardEntry =
       resolveOriginAppLabel(entries, appCard.app) ??
@@ -78,7 +99,11 @@ export function TimelineProactiveCard({
   return (
     <div className="px-1 py-0.5">
       <ProactiveCardView
-        card={card}
+        card={shownCard}
+        isConnected={(label) => {
+          const service = serviceForLabel(label);
+          return service !== null && connections?.[service] === "connected";
+        }}
         connectionAction={
           welcomeCard
             ? (label) => {

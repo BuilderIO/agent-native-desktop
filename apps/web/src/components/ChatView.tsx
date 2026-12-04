@@ -16,8 +16,10 @@ import { assistantTextLength, markTurnAssistantText } from "../lib/appRouteTrace
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   ALWAYS_ON_DEFAULT_THREAD_ID,
+  isAlwaysOnThreadId,
   alwaysOnBotDisplayName,
 } from "@t3tools/shared/alwaysOnPolicy";
+import { AssistantSuggestionChips } from "./alwaysOn/AssistantSuggestionChips";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
@@ -1755,6 +1757,7 @@ export default function ChatView(props: ChatViewProps) {
     entry.kind === "message" ? [entry.message] : [],
   );
   const timelineEmpty = timelineEntries.length === 0 && !hasStreamedTimelineRows;
+  const isAlwaysOnThread = activeThread !== undefined && isAlwaysOnThreadId(activeThread.id);
   const assistantChars = assistantTextLength(timelineMessages);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the first streamed assistant text of a send to the client trace, which lives outside React
   useEffect(() => {
@@ -4017,6 +4020,16 @@ export default function ChatView(props: ChatViewProps) {
                                     />
                                   ) : null
                                 }
+                              />
+                            ) : null}
+                            {composerMounted && isServerThread && isAlwaysOnThread ? (
+                              <AssistantSuggestionChips
+                                environmentId={environmentId}
+                                thread={activeThread}
+                                runs={serverProjection?.runs ?? EMPTY_RUNS}
+                                messages={timelineMessages}
+                                running={phase === "running" || phase === "connecting"}
+                                onSend={sendAppMessageStable}
                               />
                             ) : null}
                             {!composerMounted ? null : (
