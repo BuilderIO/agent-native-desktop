@@ -21,6 +21,16 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const branch = "custom/octocat/mail-2";
 const sha = "a".repeat(40);
+const modRevision = "4f0bcba38e";
+const labsManifest = (id: string) => ({
+  id,
+  name: id,
+  tagline: "A labs mod.",
+  app: "mail-2",
+  author: { name: "Labs Author", github: "labs-author" },
+  version: "2.0.0",
+  previewKind: "board",
+});
 const updatedAt = "2026-01-01T00:00:00.000Z";
 const snapshotEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
 const applyEnv = (overrides: Record<string, string | undefined>) => {
@@ -155,7 +165,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (options: { realGit?: 
             }
             break;
           case "log":
-            stdout = local.logOutput;
+            stdout = args.includes("-1") ? `${modRevision}\n` : local.logOutput;
             break;
           case "ls-tree":
             stdout = Object.keys(local.labs).toSorted().join("\n");
@@ -686,6 +696,104 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(yield* apps.listMods()).toEqual({
             mods: [recipe("mail-compact-rows", "1.0.0"), recipe("mail-triage-lanes", "2.0.0")],
           });
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("refuses unknown, misspelled and other apps' mods before forking", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.local.labs = {
+        "mods/mail-triage-lanes/mod.json": encodeJson(labsManifest("mail-triage-lanes")),
+        "mods/mail-triage-lanes/MOD.md": "# mail-triage-lanes\n",
+      };
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const unknown = yield* apps.installMod("mail-2", "mail-zero-inbox").pipe(Effect.flip);
+        expect(unknown.reason).toBe("unknown_mod");
+        expect(unknown.message).toContain("custom_app_list_mods");
+        const invalid = yield* apps.installMod("mail-2", "../mail-triage-lanes").pipe(Effect.flip);
+        expect(invalid.reason).toBe("invalid_input");
+        const wrongApp = yield* apps
+          .installMod("calendar-2", "mail-triage-lanes")
+          .pipe(Effect.flip);
+        expect(wrongApp.reason).toBe("wrong_app");
+        expect(fixture.calls.some((call) => call.args[0] === "worktree")).toBe(false);
+        expect(fixture.calls.some((call) => call.command === "pnpm")).toBe(false);
+        expect(yield* apps.status()).toEqual({ apps: {} });
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("asks for GitHub sign-in before installing a mod", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.auth.signedIn = false;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const error = yield* apps.installMod("mail-2", "mail-triage-lanes").pipe(Effect.flip);
+        expect(error.reason).toBe("github_not_signed_in");
+        expect(fixture.calls.every((call) => call.command === "gh")).toBe(true);
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+    }),
+  );
+
+  it.effect(
+    "installs a labs mod the bundled list lacks on a fresh machine, checked and versioned from one read of labs main before forking",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        expect(BUNDLED_CURATED_MODS.some((mod) => mod.id === "mail-labs-only")).toBe(false);
+        fixture.local.labs = {
+          "mods/mail-labs-only/mod.json": encodeJson(labsManifest("mail-labs-only")),
+          "mods/mail-labs-only/MOD.md": "# mail-labs-only\n",
+        };
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const installed = yield* apps.installMod("mail-2", "mail-labs-only");
+          expect(installed).toMatchObject({
+            path: fixture.path,
+            appPath: fixture.join(fixture.path, "templates", "mail-2"),
+            branch,
+            record: { mode: "custom", localPreview: { url: "http://127.0.0.1:4321/mail-2" } },
+            mod: { id: "mail-labs-only", version: "2.0.0", modMd: "# mail-labs-only\n" },
+            modTrailer: `mail-labs-only@${modRevision}`,
+          });
+          const commands = fixture.calls.map((call) => call.args.join(" "));
+          expect(commands.filter((command) => command.startsWith("ls-tree"))).toEqual([
+            `ls-tree -r --name-only ${sha} mods`,
+          ]);
+          expect(commands.filter((command) => command.startsWith("show "))).toEqual([
+            `show ${sha}:mods/mail-labs-only/mod.json`,
+            `show ${sha}:mods/mail-labs-only/MOD.md`,
+          ]);
+          const log = commands.indexOf(`log -1 --format=%h ${sha} -- mods/mail-labs-only`);
+          expect(log).toBeGreaterThan(-1);
+          expect(log).toBeLessThan(commands.findIndex((command) => command.startsWith("worktree")));
+
+          fixture.local.dirty = true;
+          fixture.local.logOutput = [
+            sha,
+            updatedAt,
+            "custom(mail-2): Add the labs-only mod",
+            `Mod: ${installed.modTrailer}\n`,
+          ].join("\u001f");
+          const published = yield* apps.publish(
+            "mail-2",
+            "Add the labs-only mod",
+            installed.modTrailer,
+          );
+          const commitCall = fixture.calls.find(
+            (call) => call.command === "git" && call.args[0] === "commit",
+          );
+          expect(commitCall?.args[2]).toBe(
+            `custom(mail-2): Add the labs-only mod\n\nMod: mail-labs-only@${modRevision}`,
+          );
+          expect(published.installedMods?.map((mod) => mod.id)).toEqual([
+            `mail-labs-only@${modRevision}`,
+          ]);
         }).pipe(Effect.provide(fixture.layer));
       }),
   );

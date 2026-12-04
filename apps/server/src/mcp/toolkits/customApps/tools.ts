@@ -1,5 +1,9 @@
 import {
   CustomAppInput,
+  CustomAppInstallModInput,
+  CustomAppInstallModResult,
+  CustomAppModsListInput,
+  CustomAppModsListResult,
   CustomAppStatusInput,
   CustomAppStatusResult,
   CustomAppForkResult,
@@ -18,6 +22,8 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 
 const flow =
   "To edit an app, call custom_app_prepare(appId) first. It forks locally if needed, installs the frontend and starts local live preview against live production APIs (nothing is pushed or deployed remotely). Edit files under the returned appPath with your normal file tools (UI/client code only, no database migrations). Changes appear in the pane immediately through HMR. Call custom_app_publish(appId, summary) afterwards to save a local commit on the custom branch. custom_app_stop stops local editing; custom_app_resync merges latest prod locally; custom_app_revert discards the local custom version.";
+const browserOnly =
+  "Local preview runs only the app's browser code against the live Labs servers: recipe steps that need database migrations or new server actions cannot run in it, so tell the user which steps those are instead of faking them.";
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -55,9 +61,21 @@ export const CustomAppsToolkit = Toolkit.make(
   }),
   Tool.make("custom_app_publish", {
     ...shared,
-    description: `Commit local changes on the custom branch using summary (and optional modTrailer like 'mail-triage-lanes@1.0.0' when applying a curated mod recipe). Resolve and stage merge conflicts first. Commits stay local on this desktop and are never pushed remotely. ${flow}`,
+    description: `Commit local changes on the custom branch using summary. After applying a curated mod recipe, pass the exact modTrailer custom_app_install_mod returned so the app lists the mod as installed. Resolve and stage merge conflicts first. Commits stay local on this desktop and are never pushed remotely. ${flow}`,
     parameters: CustomAppPublishInput,
     success: CustomAppRecord,
+  }),
+  Tool.make("custom_app_list_mods", {
+    ...shared,
+    description: `List curated mod recipes from Labs main, or only those for appId. Each recipe's modMd describes a feature for an agent to build into that app. To apply one, call custom_app_install_mod. ${browserOnly}`,
+    parameters: CustomAppModsListInput,
+    success: CustomAppModsListResult,
+  }).annotate(Tool.Readonly, true),
+  Tool.make("custom_app_install_mod", {
+    ...shared,
+    description: `Start applying a curated mod recipe to its app. Prepares the app like custom_app_prepare and returns the recipe (mod.modMd), the worktree path and appPath, and the exact modTrailer. Build what modMd describes under appPath, then call custom_app_publish(appId, summary, modTrailer) with that modTrailer. ${browserOnly}`,
+    parameters: CustomAppInstallModInput,
+    success: CustomAppInstallModResult,
   }),
   Tool.make("custom_app_select", {
     ...shared,
