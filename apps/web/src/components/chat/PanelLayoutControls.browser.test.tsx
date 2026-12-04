@@ -32,6 +32,14 @@ it("renders no right-panel control for the chat pane beside an open app", async 
   expect(screen.container.querySelector('[aria-label*="right panel" i]')).toBeNull();
 });
 
+it("hides thread details and terminal controls when the Assistant header opts out", async () => {
+  await using screen = await render(
+    <PanelLayoutControls {...props()} showThreadPanelControl={false} showTerminalControl={false} />,
+  );
+  expect(screen.container.querySelector('[aria-label*="thread details" i]')).toBeNull();
+  expect(screen.container.querySelector('[aria-label*="terminal" i]')).toBeNull();
+});
+
 it("offers only New chat and Close in the app's chat sidebar", async () => {
   let started = 0;
   let closed = 0;

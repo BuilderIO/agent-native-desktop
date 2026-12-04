@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type ReactElement,
 } from "react";
-import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useLocation, useParams, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -72,6 +72,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { useAlwaysOn } from "../state/alwaysOn";
+import { AssistantCreateButton } from "./alwaysOn/AssistantCreateButton";
 
 function renderWorkspaceAppTooltip(
   label: string,
@@ -347,6 +349,7 @@ function CollapsedAppRail() {
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar, isMobile } = useSidebar();
@@ -357,7 +360,14 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
-
+  const alwaysOn = useAlwaysOn();
+  const params = useParams({ strict: false });
+  const defaultBot = alwaysOn.enabled ? alwaysOn.state?.bots.find((bot) => bot.isDefault) : null;
+  const viewingAssistant =
+    pathname === "/assistant" ||
+    (defaultBot?.threadId != null &&
+      params.threadId === defaultBot.threadId &&
+      params.environmentId === alwaysOn.environmentId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
     // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
@@ -444,6 +454,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
           </TooltipPopup>
         </Tooltip>
       ) : null}
+      <AssistantCreateButton visible={viewingAssistant} />
     </div>
   );
 }
