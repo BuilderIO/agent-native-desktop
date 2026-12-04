@@ -29,6 +29,7 @@ import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentP
 import * as ThreadForkService from "../orchestration-v2/ThreadForkService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -133,6 +134,18 @@ const layerTools = Layer.mergeAll(
   ),
   Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(
+    Layer.succeed(
+      AgentAwarenessRelay.AgentAwarenessRelay,
+      AgentAwarenessRelay.AgentAwarenessRelay.of({
+        publishThread: () => Effect.void,
+        notifyUser: () => Effect.succeed({ status: "disabled", delivered: 0 }),
+        drain: Effect.void,
+        requestCatchUp: () => Effect.void,
+        start: () => Effect.void,
+      }),
+    ),
+  ),
+  Layer.provide(
     Layer.mock(ProjectService.ProjectService)({
       getById: (id) =>
         Effect.succeed(
@@ -199,7 +212,6 @@ const layerTools = Layer.mergeAll(
       Layer.provide(NodeServices.layer),
     ),
   ),
-  Layer.provide(NodeServices.layer),
 );
 
 const mcpClient = McpSchema.McpServerClient.of({

@@ -143,7 +143,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.alwaysOnEnsureBot]: "alwaysOn",
   [WS_METHODS.alwaysOnDeleteBot]: "alwaysOn",
   [WS_METHODS.alwaysOnFeedAction]: "alwaysOn",
-  [WS_METHODS.alwaysOnSetupHermes]: "alwaysOn",
   [WS_METHODS.alwaysOnWakeNow]: "alwaysOn",
   [WS_METHODS.alwaysOnMemoryRead]: "alwaysOn",
   [WS_METHODS.alwaysOnMemoryEdit]: "alwaysOn",

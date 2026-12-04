@@ -101,7 +101,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.alwaysOnEnsureBot]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnDeleteBot]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnFeedAction]: AuthOrchestrationOperateScope,
-  [WS_METHODS.alwaysOnSetupHermes]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnWakeNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnMemoryEdit]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnSkillEdit]: AuthOrchestrationOperateScope,

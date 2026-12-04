@@ -764,8 +764,7 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
-// One instance: the connection owns a loopback proxy, and the always-on agent reads where Hermes
-// can reach it.
+// One instance: the connection owns the loopback proxy used by the Builder provider.
 const layerBuilderGateway = BuilderGatewayService.layer.pipe(
   Layer.provide(Layer.mergeAll(layerServerSettings, ServerSecretStore.layer)),
 );

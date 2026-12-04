@@ -12,6 +12,7 @@ import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as AgentAwarenessRelay from "../../../relay/AgentAwarenessRelay.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   dispatchFailure,
@@ -108,6 +109,26 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
+  t3_notify_user: McpToolAccess.writesThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const threadId = input.threadId ?? scope.thread?.threadId;
+        if (!threadId)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "This tool requires a thread.",
+          });
+        const relay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
+        return yield* relay.notifyUser({
+          threadId,
+          title: input.title,
+          body: input.body,
+          priority: input.priority ?? "high",
+        });
+      }),
+  ),
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;

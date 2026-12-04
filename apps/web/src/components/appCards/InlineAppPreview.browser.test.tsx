@@ -6,7 +6,7 @@ import { InlineAppPreview } from "./InlineAppPreview";
 const shell = vi.hoisted(() => ({ hideWorkspaceApp: vi.fn() }));
 vi.mock("@agent-native/shell", () => shell);
 
-it("pops an inline app into the workspace pane and lets the user bring it back", async () => {
+it("falls back to an iframe with embedded=1 in browser mode", async () => {
   shell.hideWorkspaceApp.mockReset();
   const onPopOut = vi.fn();
   await using screen = await render(
@@ -30,4 +30,32 @@ it("pops an inline app into the workspace pane and lets the user bring it back",
   await expect
     .element(screen.getByRole("button", { name: "Open in workspace pane" }))
     .toBeVisible();
+});
+
+it("uses the workspace app session partition in Electron", async () => {
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  try {
+    await using screen = await render(
+      <InlineAppPreview
+        title="Calendar"
+        src="https://calendar.example/event/1"
+        partition="persist:t3code-preview-agent-native-app-calendar-profile"
+      />,
+    );
+
+    const webview = screen.container.querySelector("webview");
+    expect(webview).not.toBeNull();
+    expect(webview).toHaveAttribute(
+      "partition",
+      "persist:t3code-preview-agent-native-app-calendar-profile",
+    );
+    expect(webview).toHaveAttribute("src", "https://calendar.example/event/1?embedded=1");
+    expect(webview).toHaveAttribute(
+      "webpreferences",
+      "sandbox=yes,contextIsolation=yes,nodeIntegration=no",
+    );
+    expect(webview).toHaveAttribute("allowpopups", "true");
+  } finally {
+    Reflect.deleteProperty(window, "desktopBridge");
+  }
 });
