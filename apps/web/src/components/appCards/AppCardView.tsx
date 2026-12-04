@@ -10,10 +10,11 @@ import {
   IconMessageQuestion,
 } from "@tabler/icons-react";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
+import { InlineAppPreview } from "./InlineAppPreview";
 import { QuestionsAppCard } from "./QuestionsAppCard";
 
 const APP_ICONS = {
@@ -45,6 +46,7 @@ export function AppCardView({
   onPrimaryAction,
   onExpand,
   onQuestionAnswer,
+  inlinePreview,
 }: {
   readonly card: AppCardSpec;
   readonly selected?: boolean;
@@ -53,20 +55,11 @@ export function AppCardView({
   readonly onPrimaryAction?: (() => void) | undefined;
   readonly onExpand?: (() => void) | undefined;
   readonly onQuestionAnswer?: ((value: string, note: string) => void) | undefined;
+  readonly inlinePreview?: ReactNode | undefined;
 }) {
   const gt = useGT();
   const Icon = APP_ICONS[card.cardKind];
   const [draft, setDraft] = useState(() => draftText(card));
-  if (card.embedCardUrl !== undefined) {
-    return (
-      <iframe
-        title={card.title}
-        src={card.embedCardUrl}
-        sandbox="allow-forms allow-scripts"
-        className="min-h-64 w-full rounded-xl border border-border bg-card"
-      />
-    );
-  }
   const completed = card.status === "done" || card.status === "applied";
   const updateDraft = (value: string) => {
     setDraft(value);
@@ -116,6 +109,10 @@ export function AppCardView({
           )}
         </div>
       )}
+      {inlinePreview ??
+        (card.embedCardUrl !== undefined ? (
+          <InlineAppPreview title={card.title} src={card.embedCardUrl} onPopOut={onExpand} />
+        ) : null)}
       {card.cardKind === "questions" && card.questions?.[0] ? (
         <div className="mt-4">
           <QuestionsAppCard

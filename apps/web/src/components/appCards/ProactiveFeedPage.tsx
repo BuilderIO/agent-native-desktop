@@ -1,4 +1,8 @@
-import { ALWAYS_ON_DEFAULT_BOT_ID, type AppCardSpec } from "@t3tools/contracts";
+import {
+  ALWAYS_ON_DEFAULT_BOT_ID,
+  resolveWorkspaceAppPath,
+  type AppCardSpec,
+} from "@t3tools/contracts";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
@@ -42,6 +46,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Textarea } from "../ui/textarea";
 import { AppCardView } from "./AppCardView";
+import { InlineAppPreview } from "./InlineAppPreview";
 
 const APP_KIND_ICONS = {
   mail_reply: IconMail,
@@ -261,6 +266,32 @@ function snoozeTime(label: "Later today" | "Tomorrow" | "Next week"): string {
   return date.toISOString();
 }
 
+function DemoCardPreview({
+  card,
+  entries,
+  launcher,
+}: {
+  readonly card: AppCardSpec;
+  readonly entries: ReturnType<typeof useWorkspaceAppEntries>;
+  readonly launcher: ReturnType<typeof useWorkspaceAppLauncher>;
+}) {
+  if (!launcher || (card.cardKind !== "mail_reply" && card.cardKind !== "meeting_prep")) {
+    return null;
+  }
+  const app =
+    resolveOriginAppLabel(entries, card.app) ??
+    entries.find((candidate) => candidate.displayName === card.app) ??
+    null;
+  if (!app || !isSafeAlwaysOnAppPath(card.expandPath)) return null;
+  return (
+    <InlineAppPreview
+      title={app.displayName}
+      src={resolveWorkspaceAppPath(app.url, card.expandPath)}
+      onPopOut={() => launcher.openApp(app, card.expandPath)}
+    />
+  );
+}
+
 export function ProactiveFeedPage() {
   const { appCardsEnabled, enabled, environmentId, error, state } = useAlwaysOn();
   const entries = useWorkspaceAppEntries();
@@ -274,7 +305,9 @@ export function ProactiveFeedPage() {
         item.status === "delivered",
     ) ?? [];
 
-  if (cards.length === 0 && (!enabled || state !== null)) return <DemoProactiveFeed />;
+  if (cards.length === 0 && (!enabled || state !== null)) {
+    return <DemoProactiveFeed entries={entries} launcher={launcher} />;
+  }
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden">
@@ -320,7 +353,13 @@ export function ProactiveFeedPage() {
   );
 }
 
-function DemoProactiveFeed() {
+function DemoProactiveFeed({
+  entries,
+  launcher,
+}: {
+  readonly entries: ReturnType<typeof useWorkspaceAppEntries>;
+  readonly launcher: ReturnType<typeof useWorkspaceAppLauncher>;
+}) {
   const gt = useGT();
   const { cards, dispatch } = useAppCardFeed();
   const [selectedId, setSelectedId] = useState("mail-reply-1");
@@ -350,6 +389,13 @@ function DemoProactiveFeed() {
   const approve = (id: string) => {
     const card = cards.find((entry) => entry.id === id);
     if (card === undefined) return;
+    const app =
+      resolveOriginAppLabel(entries, card.app) ??
+      entries.find((candidate) => candidate.displayName === card.app) ??
+      null;
+    if (app && launcher && isSafeAlwaysOnAppPath(card.expandPath)) {
+      launcher.openApp(app, card.expandPath);
+    }
     dispatch({
       type: card.primaryAction.kind === "apply" ? "applied" : "done",
       id,
@@ -470,6 +516,9 @@ function DemoProactiveFeed() {
                     onDraftChange={(value) => updateDraft(card.id, value)}
                     onPrimaryAction={() => approve(card.id)}
                     onExpand={() => openReview(card.id)}
+                    inlinePreview={
+                      <DemoCardPreview card={card} entries={entries} launcher={launcher} />
+                    }
                   />
                   {card.status !== "done" && card.status !== "applied" ? (
                     <div className="flex flex-wrap items-center gap-2">

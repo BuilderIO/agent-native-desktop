@@ -3256,6 +3256,10 @@
   "e0b196715ec7a4a6": "Draft",
   "7da5341136485b8d": "Applied",
   "63f69ea20f8e4418": "Expand",
+  "8121a95bff545515": "Mostrar em linha",
+  "58ac488c1d7862e5": "Abrir no painel do espaço de trabalho",
+  "021057c8474a46d2": "Mostrar em linha",
+  "115c69de3202f664": "Abrir",
   "d25661576338fcf0": "Precisam de você",
   "9e6ddb0b8b3b4bd8": "{count} items need your attention",
   "e3ae41c04d59d038": "Feed items",
@@ -4058,6 +4062,8 @@
     " tokens"
   ],
   "5e304d3afa0b58f1": "Interrompido por um redirecionamento",
+  "7ebfc89b37f4d08e": "{name} aplicado",
+  "d451b6ac8a4f4247": "Aplicar mod existente: {name}",
   "60a0764e22592973": "Novo modelo",
   "67daabe2b2e6e200": "Novo",
   "c87cfa43e7dd640d": "Remover dos favoritos",
@@ -12892,7 +12898,6 @@
   "672a3dae06b39402": "Abrir na própria página",
   "7755500a4cde5066": "Fechar o painel",
   "b8dcbc93a2ca1861": "Esta execução não o lista mais.",
-  "115c69de3202f664": "Abrir",
   "644eafa9048b62df": "{count, plural, =1 {1ª tentativa} =2 {2ª tentativa} =3 {3ª tentativa} other {{count}ª tentativa}}",
   "e39f89c909df4db0": "Não foi possível retomar a execução",
   "865f034346b82f47": "Cancelar {title}? Os agentes param e a execução não pode ser retomada.",
@@ -13282,7 +13287,5 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "7ebfc89b37f4d08e": "{name} aplicado",
-  "d451b6ac8a4f4247": "Aplicar mod existente: {name}"
+  "cf8cde4493404d55": "Voice setup"
 }
