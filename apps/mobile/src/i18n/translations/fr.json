@@ -2216,11 +2216,8 @@
   "e1cb1c8599e84e26": "Créez un code d’appairage sur {environment}, dans ses Paramètres → Partage et accès ou avec `t3 auth pairing create`, puis saisissez-le ici.",
   "7d6f419f8ab7f779": "Pour les machines de votre réseau local ou de votre tailnet. La machine garde ses propres identifiants de fournisseur.",
   "36f32bd159bdc0d1": "Scanner un code QR",
-  "11fd02455d938901": "Scannez le code de {command} ou des paramètres Connexions du bureau",
   "68b43e17c7e5f4b3": "Se connecter à {product}",
   "bbe65d8eb3dc2af7": "Accédez à vos machines de partout, sans configuration réseau.",
-  "b39cfcc77695cca9": "Ou saisissez-le",
-  "5aecefdf7630f733": "Touchez pour scanner",
   "230a7de3117292db": "Ou utilisez le relais géré",
   "3964b2dac360f07e": "Fermer les environnements",
   "67b5af5bcf55e211": "En attente de l’approbation de cet appareil par {environment}",
@@ -5973,5 +5970,8 @@
   "ad208e3e32c85029": "Tout masquer",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "f9d495869c7096f8": "Scannez le code QR affiché sur votre ordinateur",
+  "729544110a6532f3": "Ou saisissez les informations de connexion manuellement",
+  "f38c5857d03ccbf0": "Scanner le code QR depuis l’ordinateur"
 }
