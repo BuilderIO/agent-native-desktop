@@ -45,7 +45,7 @@ import {
   type RecordingFinishIntent,
 } from "./meeting-chunk-recording.ts";
 import { MeetingWidgetTranscript } from "./meeting-widget-transcript.ts";
-import type { MeetingAudioLevels } from "./audio-levels.ts";
+import { REMOTE_SILENCE_MS, type MeetingAudioLevels } from "./audio-levels.ts";
 import {
   createMeetingDetection,
   createDetectionHelper,
@@ -104,6 +104,8 @@ export type DesktopMeetingOptions = Omit<
   | "onAudioLevels"
   | "onAudioLevelsCleared"
   | "onSilence"
+  | "onRemoteSilence"
+  | "onCaptureClosed"
   | "onTranscript"
   | "presentTranscribingPolicy"
 > & {
@@ -433,6 +435,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const dismissedSpeakerTags = new Set<string>();
   let recordingJoinUrl: string | undefined;
   let recordingEventId: string | undefined;
+  let recordingEventEnd: number | undefined;
+  // Notes whose capture already stopped this session. An automatic calendar start must never
+  // reopen the microphone on one of them; only an explicit start from the note can.
+  const stoppedNotes = new Set<string>();
+  let captureClosed = false;
   let startingNote: string | undefined;
   let replacingCall:
     | {
@@ -690,9 +697,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     surfaces
       ?.update({
         upcoming,
-        recording,
+        recording: recording && !captureClosed,
         starting: capturePhase === "starting",
-        stopping: capturePhase === "stopping" && !pendingFinish,
+        stopping: capturePhase === "stopping" && !pendingFinish && !captureClosed,
         pendingFinish,
         ...(recording &&
         recordingNote &&
@@ -729,6 +736,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     recordingCall = undefined;
     recordingJoinUrl = undefined;
     recordingEventId = undefined;
+    recordingEventEnd = undefined;
     startingNote = undefined;
     epoch++;
     preferences = defaultMeetingPreferences();
@@ -1216,6 +1224,43 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       mark("stop.requested", { reason: "silence", note: recordingNote });
       void finish(flowOwner, recordingEpoch).catch(report);
     },
+    onCaptureClosed() {
+      if (!flowOwner || !current(flowOwner) || capturePhase !== "stopping") return;
+      options.log?.("meetings: audio capture closed; finishing the note in the background");
+      captureClosed = true;
+      void draw();
+    },
+    onRemoteSilence(id) {
+      const run = flowOwner;
+      const noteId = recordingNote;
+      const liveCall = typeof recordingCall === "string" && activeCalls.has(recordingCall);
+      const virtual = typeof recordingCall === "string" || recordingJoinUrl !== undefined;
+      const scheduled = recordingEventEnd !== undefined && Date.now() < recordingEventEnd;
+      if (
+        !run ||
+        !noteId ||
+        !current(run) ||
+        !canTrackInactivity() ||
+        recordingId !== id ||
+        operations.has("finish") ||
+        !virtual ||
+        liveCall ||
+        scheduled
+      )
+        return;
+      // Detection lost the call (or never saw it) and its slot is over: fail closed with Resume.
+      options.log?.(
+        "meetings: stopping because the call is no longer detected and the other side has been silent for three minutes",
+      );
+      mark("stop.requested", { reason: "no-remote-audio", note: noteId });
+      pendingInactivityStop = {
+        notice: { id: String(recordingEpoch), minutes: Math.round(REMOTE_SILENCE_MS / 60_000) },
+        noteId,
+        owner: run,
+        detection: undefined,
+      };
+      void finish(run, recordingEpoch).catch(report);
+    },
     onRemoteStop(id, reason) {
       if (flowOwner) requestRecordingStop(flowOwner, recordingEpoch, id, reason, "server");
     },
@@ -1304,6 +1349,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       recording = state === "recording" || state === "stopping";
       mark(`recording.${state}`, { note: recordingNote });
       const hadLiveNote = recordingNote !== undefined;
+      const stoppedNote = recordingNote ?? captureNote;
+      if (state !== "stopping") captureClosed = false;
+      else if (stoppedNote) stoppedNotes.add(stoppedNote);
       if (state === "recording") {
         clearOffRecord();
         clearInactivityStop();
@@ -1324,6 +1372,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         recordingCall = undefined;
         recordingJoinUrl = undefined;
         recordingEventId = undefined;
+        recordingEventEnd = undefined;
         clearLive();
         if (
           state !== "error" ||
@@ -2084,6 +2133,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     const version = recordingEpoch;
     clearSleepStop();
     recordingEventId = calendarEventId(meeting);
+    const scheduledEnd = meeting?.scheduledEnd ?? meeting?.scheduled_end;
+    recordingEventEnd = typeof scheduledEnd === "string" ? Date.parse(scheduledEnd) : undefined;
     recordingJoinUrl = joinLink(meeting?.joinUrl ?? meeting?.join_url);
     recordingCall =
       call !== undefined
@@ -3055,6 +3106,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       await finish(capture.run, capture.version);
     },
     isCaptureBusy,
+    hasStoppedCapture: (noteId: string) => stoppedNotes.has(noteId),
     async preferences(): Promise<MeetingPreferences> {
       await authorize();
       return parseMeetingPreferences(preferences);
@@ -3181,6 +3233,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         recordingCall = undefined;
         recordingJoinUrl = undefined;
         recordingEventId = undefined;
+        recordingEventEnd = undefined;
         recordingEpoch++;
         if (offRecord && !offRecord.ready) clearOffRecord();
         clearLive();

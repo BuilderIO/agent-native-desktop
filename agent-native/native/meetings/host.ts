@@ -14,6 +14,59 @@ export class CaptureHelperRpcError extends Error {
   }
 }
 
+const SOCKET_PREFIX = "/tmp/agent-native-capture-";
+const live = new Set<NodeChildProcess.ChildProcess>();
+let swept = false;
+
+/** Our helpers that launchd adopted after their owner died, from `ps -axo pid=,ppid=,uid=,command=`. */
+export function orphanedCaptureHelpers(ps: string, uid: number): number[] {
+  const orphans: number[] = [];
+  for (const line of ps.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (
+      match &&
+      match[2] === "1" &&
+      Number(match[3]) === uid &&
+      /\/agent-native-capture-helper(?:\s|$)/.test(match[4] ?? "")
+    )
+      orphans.push(Number(match[1]));
+  }
+  return orphans;
+}
+
+/**
+ * Builds before the helper exited with its owner leave adopted helpers behind on every crash or
+ * update relaunch, each holding detection and audio devices. Nothing else can ever stop them.
+ */
+export function sweepOrphanedCaptureHelpers(): number[] {
+  if (typeof process.getuid !== "function") return [];
+  const ps = NodeChildProcess.execFileSync("/bin/ps", ["-axo", "pid=,ppid=,uid=,command="], {
+    encoding: "utf8",
+  });
+  const stopped = orphanedCaptureHelpers(ps, process.getuid()).filter((pid) => {
+    try {
+      process.kill(pid, "SIGKILL");
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const cutoff = Date.now() - 60_000;
+  for (const name of NodeFS.readdirSync("/tmp")) {
+    const directory = NodePath.join("/tmp", name);
+    if (!directory.startsWith(SOCKET_PREFIX) || ps.includes(`${directory}/`)) continue;
+    try {
+      if (NodeFS.statSync(directory).mtimeMs < cutoff)
+        NodeFS.rmSync(directory, { recursive: true, force: true });
+    } catch {}
+  }
+  return stopped;
+}
+
+const stopLiveHelpers = () => {
+  for (const child of live) child.kill("SIGKILL");
+};
+
 type HostOptions = {
   spawn?: (socket: string, token: string) => NodeChildProcess.ChildProcess;
   timeoutMs?: number;
@@ -153,9 +206,20 @@ export class CaptureHelperHost extends NodeEvents.EventEmitter {
   }
 
   private async launch(): Promise<void> {
+    if (!swept) {
+      swept = true;
+      process.once("exit", stopLiveHelpers);
+      try {
+        const stopped = sweepOrphanedCaptureHelpers();
+        if (stopped.length)
+          console.warn(`capture: stopped orphaned capture helpers ${stopped.join(", ")}`);
+      } catch (error) {
+        console.warn("capture: orphaned helper sweep failed", error);
+      }
+    }
     NodeFS.mkdirSync(this.userData, { recursive: true, mode: 0o700 });
     // Unix sockets on macOS are limited to 104 bytes; profile paths can be much longer.
-    this.directory = NodeFS.mkdtempSync("/tmp/agent-native-capture-");
+    this.directory = NodeFS.mkdtempSync(SOCKET_PREFIX);
     NodeFS.chmodSync(this.directory, 0o700);
     const socketPath = NodePath.join(this.directory, "rpc.sock");
     const child = (
@@ -171,6 +235,8 @@ export class CaptureHelperHost extends NodeEvents.EventEmitter {
         }))
     )(socketPath, this.token);
     this.child = child;
+    live.add(child);
+    child.once("exit", () => live.delete(child));
     child.stderr?.resume();
     let failure: Error | null = null;
     child.once("error", (error) => {

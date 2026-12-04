@@ -46,3 +46,41 @@ it("stops once after five minutes of observed silence on both sources, resetting
   sample();
   expect(host.listenerCount("capture.audio.levels")).toBe(0);
 });
+
+it("reports three minutes without the other side once, even while the microphone hears speech", () => {
+  const host = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & CaptureHelperHost;
+  const onRemoteSilence = vi.fn();
+  const onSilence = vi.fn();
+  let now = 0;
+  const levels = createMeetingAudioLevels({
+    host,
+    documentId: "note",
+    isCurrent: () => true,
+    onLevels() {},
+    onSilence,
+    onRemoteSilence,
+    scheduler: { now: () => now, setTimeout: vi.fn(), clearTimeout: vi.fn() },
+  });
+  const sample = (system: number, systemEnabled = true) => {
+    now += 1000;
+    host.emit("capture.audio.levels", {
+      recordingId: "recording",
+      microphone: 0.05,
+      system,
+      systemEnabled,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+  };
+  levels.start("recording");
+  for (let i = 0; i < 179; i++) sample(0);
+  sample(0.05);
+  for (let i = 0; i < 179; i++) sample(0, false);
+  expect(onRemoteSilence).not.toHaveBeenCalled();
+  for (let i = 0; i < 181; i++) sample(0);
+  expect(onRemoteSilence).toHaveBeenCalledExactlyOnceWith("recording");
+  for (let i = 0; i < 181; i++) sample(0);
+  expect(onRemoteSilence).toHaveBeenCalledOnce();
+  expect(onSilence).not.toHaveBeenCalled();
+  levels.stop();
+});
