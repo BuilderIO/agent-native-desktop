@@ -155,7 +155,7 @@ function PairMobileQrDialogBody({
     (endpoint) => endpoint.status !== "unavailable" && isQrShareableEndpoint(endpoint),
   );
   const selectedEndpoint = selectPairingEndpoint(shareableEndpoints, defaultAdvertisedEndpointKey);
-  const endpointUrl = primaryEnvironment?.endpointUrl ?? null;
+  const endpointUrl = desktopNetworkAccess.data?.serverExposureState?.endpointUrl ?? null;
 
   const qrPairingUrl = (() => {
     if (!credential) return null;
