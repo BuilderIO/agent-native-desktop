@@ -9,6 +9,23 @@ export const CustomAppModTrailer = Schema.String.check(
   Schema.isMaxLength(120),
 );
 export const CustomAppMode = Schema.Literals(["custom", "prod"]);
+/**
+ * Where a custom app's local preview gets its server: `labs` proxies server requests to labs with
+ * the person's session; `local-server` runs the app's own server with a local database. A new app
+ * starts in `labs`, and a prepare that omits the mode keeps the stored one.
+ */
+export const CustomAppPreviewMode = Schema.Literals(["labs", "local-server"]);
+export type CustomAppPreviewMode = typeof CustomAppPreviewMode.Type;
+export const CustomAppLocalPreview = Schema.Struct({
+  url: Schema.String,
+  mode: CustomAppPreviewMode,
+});
+export type CustomAppLocalPreview = typeof CustomAppLocalPreview.Type;
+/** Running previews the desktop shell may load; a bare URL is an older entry for a labs preview. */
+export const CustomAppLocalPreviewRegistry = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.String, CustomAppLocalPreview]),
+);
 export const CustomAppBuild = Schema.Struct({
   sha: Schema.String,
   state: Schema.Literals(["pending", "success", "failure", "none"]),
@@ -42,10 +59,15 @@ export const CustomAppRecord = Schema.Struct({
   build: CustomAppBuild,
   conflicts: Schema.optionalKey(Schema.Array(Schema.String)),
   localPreview: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
+  previewMode: Schema.optionalKey(CustomAppPreviewMode),
   installedMods: Schema.optionalKey(Schema.Array(InstalledMod)),
 });
 export type CustomAppRecord = typeof CustomAppRecord.Type;
 export const CustomAppInput = Schema.Struct({ appId: CustomAppId });
+export const CustomAppPrepareInput = Schema.Struct({
+  appId: CustomAppId,
+  previewMode: Schema.optionalKey(CustomAppPreviewMode),
+});
 export const CustomAppStatusInput = Schema.Struct({ appId: Schema.optionalKey(CustomAppId) });
 export const CustomAppStatusResult = Schema.Struct({
   apps: Schema.Record(CustomAppId, CustomAppRecord),
