@@ -1,4 +1,5 @@
 import { appNavigationAllowed, LABS_ORIGIN } from "@agent-native/shell/appProfile";
+import type { CustomAppPreviewMode } from "@t3tools/contracts";
 import type { Cookie, CookiesSetDetails, Session } from "electron";
 
 const CUSTOM_ORIGIN = /^https:\/\/c-[0-9a-f]{12}--agent-native-labs-workspace\.netlify\.app$/;
@@ -22,7 +23,7 @@ export async function localAppRequestHeaders(
   browserSession: Pick<Session, "cookies">,
   url: string,
   requestHeaders: Record<string, string>,
-  allows: (url: string) => Promise<boolean>,
+  previewMode: (url: string) => Promise<CustomAppPreviewMode | null>,
 ): Promise<Record<string, string>> {
   const headers = Object.fromEntries(
     Object.entries(requestHeaders).filter(
@@ -30,7 +31,8 @@ export async function localAppRequestHeaders(
         name.toLowerCase() !== "x-agent-native-labs-session" && name.toLowerCase() !== "cookie",
     ),
   );
-  if (!localAppOrigin(url) || !(await allows(url))) return headers;
+  // A local-server preview runs the app's own server and must never see the person's session.
+  if (!localAppOrigin(url) || (await previewMode(url)) !== "labs") return headers;
   const source = new URL(url);
   const cookies = await browserSession.cookies.get({ url: `${LABS_ORIGIN}${source.pathname}` });
   return {
@@ -77,7 +79,7 @@ export async function localAppResponseHeaders(
   browserSession: Pick<Session, "cookies">,
   url: string,
   responseHeaders: Record<string, string[]>,
-  allows: (url: string) => Promise<boolean>,
+  previewMode: (url: string) => Promise<CustomAppPreviewMode | null>,
 ): Promise<Record<string, string[]>> {
   const forwarded = Object.entries(responseHeaders)
     .filter(([name]) => name.toLowerCase() === LABS_SET_COOKIE)
@@ -85,7 +87,8 @@ export async function localAppResponseHeaders(
   const headers = Object.fromEntries(
     Object.entries(responseHeaders).filter(([name]) => name.toLowerCase() !== LABS_SET_COOKIE),
   );
-  if (forwarded.length === 0 || !localAppOrigin(url) || !(await allows(url))) return headers;
+  if (forwarded.length === 0 || !localAppOrigin(url) || (await previewMode(url)) !== "labs")
+    return headers;
   await Promise.all(
     forwarded
       .map(labsSetCookie)
@@ -145,15 +148,15 @@ export function prepareCustomAppRequest(
   appOrigin: string,
   request: { resourceType: string; url: string },
   callback: (response: { cancel: boolean }) => void,
-  allowsLocal: (url: string) => Promise<boolean> = async () => false,
+  localPreviewMode: (url: string) => Promise<CustomAppPreviewMode | null> = async () => null,
 ): boolean {
   if (
     appOrigin === LABS_ORIGIN &&
     (request.resourceType === "mainFrame" || request.resourceType === "subFrame") &&
     localAppOrigin(request.url)
   ) {
-    void allowsLocal(request.url).then(
-      (allowed) => callback({ cancel: !allowed }),
+    void localPreviewMode(request.url).then(
+      (mode) => callback({ cancel: mode === null }),
       () => callback({ cancel: true }),
     );
     return true;

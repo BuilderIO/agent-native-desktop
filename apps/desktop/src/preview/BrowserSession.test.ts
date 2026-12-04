@@ -109,7 +109,7 @@ const layerDialog = Layer.succeed(ElectronDialog.ElectronDialog, {
 const layer = BrowserSession.layer.pipe(
   Layer.provide(
     Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
-      allows: () => Effect.succeed(false),
+      previewMode: () => Effect.succeed(null),
     }),
   ),
   Layer.provide(
@@ -1609,7 +1609,7 @@ describe("BrowserSession", () => {
     const ownLayer = BrowserSession.layer.pipe(
       Layer.provide(
         Layer.succeed(CustomAppLocalSession.CustomAppLocalSession, {
-          allows: () => Effect.succeed(false),
+          previewMode: () => Effect.succeed(null),
         }),
       ),
       Layer.provide(
