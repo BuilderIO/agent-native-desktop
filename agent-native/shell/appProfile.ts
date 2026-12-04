@@ -17,6 +17,8 @@ export interface AppDescriptor {
   readonly source: AppSource;
   readonly icon?: string;
   readonly catalogId?: string;
+  /** One line under the app's name on the home grid; absent when the workspace gives none. */
+  readonly description?: string;
 }
 
 export interface WorkspaceDescriptor {
@@ -44,6 +46,7 @@ export interface ShellAppEntry {
   readonly url: string;
   readonly icon?: string;
   readonly catalogId?: string;
+  readonly description?: string;
 }
 
 export type OriginCheck =
@@ -209,6 +212,7 @@ export function resolveAppEntry(
       url: new URL(path, origin.origin).toString(),
       ...(app.icon ? { icon: app.icon } : {}),
       ...(app.catalogId ? { catalogId: app.catalogId } : {}),
+      ...(app.description ? { description: app.description } : {}),
     },
   };
 }
@@ -337,6 +341,24 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
   ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
 ];
+/** Shown when Dispatch gives a Labs app no description of its own. */
+const KNOWN_LABS_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  "mail-2": "Inbox and replies",
+  "calendar-2": "Meetings and scheduling",
+  "content-2": "Documents and notes",
+  "tasks-2": "Tasks and to-dos",
+  "slack-2": "Channels and messages",
+  "analytics-2": "Dashboards and data",
+  "meeting-notes-2": "Notes and recordings",
+  "voice-2": "Voice to text",
+  clips: "Screen recordings",
+  "decks-2": "Decks and presentations",
+  design: "Screens and prototypes",
+  social: "Posts and scheduling",
+  "brain-2": "Company decisions",
+  "forms-2": "Forms and responses",
+  dispatch: "Chat across your apps",
+};
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",
   "gtm-2": "table",
@@ -357,6 +379,9 @@ const labsApp = (
   displayName,
   ...(icon ? { icon } : {}),
   catalogId,
+  ...(KNOWN_LABS_DESCRIPTIONS[catalogId]
+    ? { description: KNOWN_LABS_DESCRIPTIONS[catalogId] }
+    : {}),
   origin: LABS_ORIGIN,
   startPath: `/${catalogId}`,
   capabilities: ["preview"],
@@ -460,12 +485,16 @@ export function parseWorkspaceDispatchCatalog(
       (isLabs ? KNOWN_ICONS[catalogId] : undefined) ??
       (typeof app.icon === "string" && app.icon.trim() ? app.icon.trim() : undefined) ??
       fallbackAppIconKey(catalogId);
+    const description =
+      (typeof app.description === "string" ? app.description.trim().slice(0, 120) : "") ||
+      (isLabs ? KNOWN_LABS_DESCRIPTIONS[catalogId] : undefined);
     taken.add(appId);
     apps.push({
       appId,
       displayName: name || match?.[2] || catalogId,
       ...(icon ? { icon } : {}),
       catalogId,
+      ...(description ? { description } : {}),
       origin: workspace.origin,
       startPath: `/${catalogId}`,
       capabilities: ["preview"],
@@ -572,7 +601,8 @@ export function validatedConnectedWorkspace(value: unknown): ConnectedWorkspace 
         typeof app.appId !== "string" ||
         typeof app.displayName !== "string" ||
         typeof app.startPath !== "string" ||
-        !Array.isArray(app.capabilities)
+        !Array.isArray(app.capabilities) ||
+        (app.description !== undefined && typeof app.description !== "string")
       )
         return null;
     }

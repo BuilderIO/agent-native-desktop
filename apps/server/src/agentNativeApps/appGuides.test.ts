@@ -36,6 +36,10 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("Read:list-*(no loading note)");
     expect(context.text).toContain("show:app_open {navigate:{…}}");
     expect(context.text).toContain("check:view-screen");
+    // An @-tag only names the app the user means; it does not pick a tool for the agent.
+    expect(context.text).toContain(
+      "Tag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.",
+    );
     expect(context.text).toContain("calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId");
     expect(context.text).toContain("list-events {from,to}");
     expect(context.text).toContain("/week/YYYY/MM/DD");

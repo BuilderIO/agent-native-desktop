@@ -1,7 +1,8 @@
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
-import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { stripAppTags, useWorkspaceAppEntries } from "@agent-native/shell";
+import { UserMessageAppChips } from "./UserMessageAppChips";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { withoutLivePaneAppViews } from "../../lib/appViewContext";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -533,7 +534,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-  const bodyText = withoutLivePaneAppViews(resolvedContext.text, resolvedContext.recordsById);
+  // App tags show as chips above the text, so their names are not repeated in it.
+  const bodyText = stripAppTags(
+    withoutLivePaneAppViews(resolvedContext.text, resolvedContext.recordsById),
+  );
   const previewImages = userImages.filter((image) => image.name.startsWith("preview-annotation-"));
   const revertTurnCount = row.revertTurnCount;
   const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
@@ -1122,6 +1126,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             ) : null}
             {fileCardsOnly || audioOnly ? null : (
               <div onCopyCapture={onBodyCopyCapture}>
+                <UserMessageAppChips text={resolvedContext.text} runId={row.message.runId} />
                 <CollapsibleUserMessageBody
                   text={bodyText}
                   renderContextReference={renderContextReference}

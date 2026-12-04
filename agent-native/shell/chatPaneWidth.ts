@@ -1,4 +1,4 @@
-export const CHAT_PANE_DEFAULT_WIDTH = 380;
+export const CHAT_PANE_DEFAULT_WIDTH = 400;
 export const CHAT_PANE_MIN_WIDTH = 320;
 export const CHAT_PANE_MAX_WIDTH = 640;
 export const APP_PANE_MIN_WIDTH = 420;

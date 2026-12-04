@@ -1,7 +1,7 @@
-import { workspaceAppEntries } from "@agent-native/shell";
+import { getPinnedAppKeys, togglePinnedApp, workspaceAppEntries } from "@agent-native/shell";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
-import { WorkspaceAppsLauncher } from "./WorkspaceAppsCatalog";
+import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
 import "~/index.css";
 
 it("shows app tiles without an open-in-new-tab arrow on hover and opens the app in place", async () => {
@@ -27,4 +27,39 @@ it("keeps Browser out of the Apps launcher", async () => {
   await expect
     .element(screen.getByRole("button", { name: "Browser", exact: true }))
     .not.toBeInTheDocument();
+});
+
+it("shows an app's description under its name and nothing when it has none", async () => {
+  const [mail, ...rest] = workspaceAppEntries();
+  const { description: _description, ...bare } = rest[0]!;
+  await using screen = await render(
+    <WorkspaceAppsLauncher entries={[mail!, bare]} onOpen={() => {}} />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: mail!.displayName, exact: true }))
+    .toHaveAccessibleDescription("Inbox and replies");
+  const bareTile = screen.getByRole("button", { name: bare.displayName, exact: true });
+  await expect.element(bareTile).not.toHaveAccessibleDescription();
+  expect(bareTile.element().textContent).toBe(bare.displayName);
+});
+
+it("moves a pinned app into Pinned, keeps focus on its pin, and empties a fully pinned workspace", async () => {
+  const mail = workspaceAppEntries().find((entry) => entry.appId === "mail")!;
+  const before = getPinnedAppKeys();
+  await using screen = await render(<WorkspaceAppsLauncher entries={[mail]} onOpen={() => {}} />);
+  try {
+    const pin = screen.getByRole("button", { name: "Pin Mail" });
+    await pin.click();
+    const unpin = screen.getByRole("button", { name: "Unpin Mail" });
+    await expect.element(unpin).toHaveAttribute("aria-pressed", "true");
+    await expect.element(unpin).toHaveFocus();
+    expect(
+      unpin.element().closest("[data-workspace-group]")?.getAttribute("data-workspace-group"),
+    ).toBe("pinned");
+    await expect.element(screen.getByText("Every app here is pinned")).toBeVisible();
+    await unpin.click();
+    await expect.element(screen.getByRole("button", { name: "Pin Mail" })).toHaveFocus();
+  } finally {
+    if (getPinnedAppKeys().length !== before.length) togglePinnedApp(mail);
+  }
 });

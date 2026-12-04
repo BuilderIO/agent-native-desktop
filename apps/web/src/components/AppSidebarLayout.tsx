@@ -1,12 +1,5 @@
-import {
-  WorkspaceAppRail,
-  WorkspaceAppTooltipProvider,
-  openWorkspaceApp,
-} from "@agent-native/shell";
-import { openAppWithChat } from "../appChatStore";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
-import { ConnectWorkspaceDialog } from "./WorkspaceAppsCatalog";
+import { WorkspaceAppTooltipProvider, setWorkspaceSettingsHandler } from "@agent-native/shell";
+import { DesktopAppRail } from "./DesktopAppRail";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -50,8 +43,7 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { ModsNavigation } from "./mods/ModsNavigation";
-import { AlwaysOnIntro, AlwaysOnRailButton } from "./alwaysOn/AlwaysOnShell";
+import { AlwaysOnIntro } from "./alwaysOn/AlwaysOnShell";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
@@ -337,7 +329,10 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
         void router.navigate({ to: "/settings" });
     }),
   ];
+  // The Workspaces card scrolls itself to the requested workspace once the route renders it.
+  setWorkspaceSettingsHandler(() => void router.navigate({ to: "/settings/connections" }));
   return () => {
+    setWorkspaceSettingsHandler(null);
     for (const dispose of disposers) dispose();
   };
 }
@@ -348,38 +343,6 @@ function CollapsedAppRail() {
     return null;
   return <DesktopAppRail onExpand={toggleSidebar} />;
 }
-
-function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
-  const router = useRouter();
-  const context = useHandleNewThread();
-  return (
-    <WorkspaceAppRail
-      onExpand={onExpand}
-      onOpen={(entry) =>
-        void openAppWithChat({
-          entry,
-          router,
-          projectRef: resolveThreadActionProjectRef({
-            ...context,
-            activeThread: context.activeThread ?? undefined,
-          }),
-          handleNewThread: context.handleNewThread,
-        })
-      }
-      connectAction={<ConnectWorkspaceDialog onOpen={openWorkspaceApp} />}
-      leadingAction={
-        <>
-          <AlwaysOnRailButton renderTooltip={renderRailTooltip} />
-          <ModsNavigation renderTooltip={renderRailTooltip} />
-        </>
-      }
-      renderTooltip={renderRailTooltip}
-    />
-  );
-}
-
-const renderRailTooltip = (label: string, control: ReactElement) =>
-  renderWorkspaceAppTooltip(label, control, "right");
 
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();

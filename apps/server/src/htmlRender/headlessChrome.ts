@@ -34,6 +34,15 @@ export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowser
   }
 }
 
+export class HtmlRenderPageScriptError extends Schema.TaggedError<
+  HtmlRenderPageScriptError,
+  { readonly brand: unique symbol }
+>()("HtmlRenderPageScriptError", { detail: Schema.String }) {
+  override get message(): string {
+    return `The HTML page threw an uncaught JavaScript error: ${this.detail}`;
+  }
+}
+
 type BrowserFailure = HtmlRenderBrowserError;
 
 export interface ConsoleMessage {
@@ -173,6 +182,7 @@ interface PageEvents {
   loaded: Deferred.Deferred<void, BrowserFailure> | undefined;
   readonly consoleMessages: Array<ConsoleMessage>;
   omittedConsoleMessages: number;
+  firstException?: string;
 }
 
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
@@ -320,13 +330,15 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     }
     const consoleMessage = consoleMessageFromEvent(message.method, message.params);
     if (!consoleMessage) return yield* Effect.void;
+    const text = clipConsoleText(consoleMessage.text.replaceAll(PAGE_URL, PAGE_NAME));
+    if (message.method === "Runtime.exceptionThrown") page.firstException ??= text;
     if (page.consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
       page.omittedConsoleMessages += 1;
       return yield* Effect.void;
     }
     page.consoleMessages.push({
       level: consoleMessage.level,
-      text: clipConsoleText(consoleMessage.text.replaceAll(PAGE_URL, PAGE_NAME)),
+      text,
     });
     return yield* Effect.void;
   });
@@ -541,7 +553,13 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Effect.ignore,
     );
 
-    return { load, screenshot, consoleMessages, close };
+    return {
+      load,
+      screenshot,
+      consoleMessages,
+      firstException: () => events.firstException,
+      close,
+    };
   });
 
   // Each capture opens one page per browser, so this note belongs to that page alone.
@@ -629,7 +647,15 @@ export const measureHtmlHeights = Effect.fn("headlessChrome.measureHtmlHeights")
     (width) =>
       browser.openPage(width, "dark").pipe(
         Effect.flatMap((page) =>
-          page.load(body, input.urlFragment).pipe(Effect.ensuring(page.close)),
+          page.load(body, input.urlFragment).pipe(
+            Effect.flatMap((height) => {
+              const detail = page.firstException();
+              return detail === undefined
+                ? Effect.succeed(height)
+                : Effect.fail(new HtmlRenderPageScriptError({ detail }));
+            }),
+            Effect.ensuring(page.close),
+          ),
         ),
         Effect.map((height) => [width, height] as const),
       ),

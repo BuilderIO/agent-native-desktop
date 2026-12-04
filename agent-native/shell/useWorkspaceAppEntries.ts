@@ -33,6 +33,12 @@ const cacheRows = (workspace: WorkspaceDescriptor) =>
     name: app.displayName,
     ...(app.icon ? { icon: app.icon } : {}),
   }));
+/** The server's rows plus what only this client shows, so a cached launch keeps descriptions. */
+const storedRows = (workspace: WorkspaceDescriptor) =>
+  cacheRows(workspace).map((row, index) => {
+    const description = workspace.apps[index]!.description;
+    return description ? { ...row, description } : row;
+  });
 
 function readCachedCatalog(): WorkspaceDescriptor | null {
   try {
@@ -61,7 +67,7 @@ export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null
   if (!workspace) return null;
   setDesktopCatalog(workspace);
   try {
-    globalThis.localStorage?.setItem(CATALOG_CACHE_KEY, JSON.stringify(cacheRows(workspace)));
+    globalThis.localStorage?.setItem(CATALOG_CACHE_KEY, JSON.stringify(storedRows(workspace)));
   } catch {
     // Storage can be full or blocked; the list still applies for this session.
   }
@@ -191,6 +197,25 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
 }
 export function useWorkspaceAppEntries(): readonly ShellAppEntry[] {
   return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppEntries, () => defaults);
+}
+
+let catalogOrder: { from: readonly ShellAppEntry[] | null; ordered: readonly ShellAppEntry[] } = {
+  from: null,
+  ordered: [],
+};
+/** The same apps in workspace and catalogue order, before pinned apps move to the front. */
+export function workspaceAppCatalogEntries(): readonly ShellAppEntry[] {
+  if (catalogOrder.from !== entries) {
+    const byProfile = new Map(entries.map((entry) => [entry.profileId, entry]));
+    catalogOrder = {
+      from: entries,
+      ordered: baseEntries.flatMap((entry) => byProfile.get(entry.profileId) ?? []),
+    };
+  }
+  return catalogOrder.ordered;
+}
+export function useWorkspaceAppCatalogEntries(): readonly ShellAppEntry[] {
+  return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppCatalogEntries, () => defaults);
 }
 
 let lastConnectedWorkspaces = getConnectedWorkspaces();

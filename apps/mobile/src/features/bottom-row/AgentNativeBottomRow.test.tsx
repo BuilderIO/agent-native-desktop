@@ -433,7 +433,8 @@ it("shows the Apps grid bubble beside the blank-chat composer and opens the shee
   });
   const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Open Mail"]')).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).toBeNull();
 });
 
 it("hides the redundant portrait New chat button when already on a blank new chat and shows it for an active thread", () => {
