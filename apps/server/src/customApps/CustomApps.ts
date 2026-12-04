@@ -9,12 +9,12 @@ import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Path from "effect/Path";
 import {
+  CuratedModRecipe,
   CustomAppError,
   CustomAppId,
   CustomAppPublishInput,
   CustomAppRecord,
   CustomAppRevertModInput,
-  type CuratedModRecipe,
   type CustomAppForkResult,
   type CustomAppGithubAuth,
   type CustomAppGithubSignIn,
@@ -37,6 +37,7 @@ import * as Option from "effect/Option";
 import * as Struct from "effect/Struct";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
@@ -57,7 +58,7 @@ const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
 const decodeAppId = Schema.decodeEffect(CustomAppId);
 const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
 const decodeRevertMod = Schema.decodeEffect(CustomAppRevertModInput);
-const CuratedModDiskManifest = Schema.Struct({
+const CuratedModManifest = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   tagline: Schema.String,
@@ -67,9 +68,17 @@ const CuratedModDiskManifest = Schema.Struct({
     github: Schema.String,
   }),
   version: Schema.String,
-  previewKind: Schema.optionalKey(Schema.String),
+  previewKind: Schema.String,
 });
-const decodeCuratedModManifest = Schema.decodeEffect(Schema.fromJsonString(CuratedModDiskManifest));
+const decodeCuratedModManifest = Schema.decodeEffect(Schema.fromJsonString(CuratedModManifest));
+const modManifestPath = /^mods\/([^/]+)\/mod\.json$/;
+const ModsCatalog = Schema.Struct({
+  revision: Schema.String,
+  mods: Schema.Array(CuratedModRecipe),
+});
+type ModsCatalog = typeof ModsCatalog.Type;
+const decodeModsCatalog = Schema.decodeEffect(Schema.fromJsonString(ModsCatalog));
+const encodeModsCatalog = Schema.encodeEffect(Schema.fromJsonString(ModsCatalog));
 const repository = "https://github.com/BuilderIO/agent-native-labs.git";
 const PROD_BRANCH = "main";
 const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
@@ -107,7 +116,8 @@ export class CustomApps extends Context.Service<
 const make = Effect.gen(function* () {
   const previews = yield* LocalAppPreview.LocalAppPreview;
   const config = yield* ServerConfig.ServerConfig;
-  const { join } = yield* Path.Path;
+  const paths = yield* Path.Path;
+  const { join } = paths;
   const digest = yield* Digest.Digest;
   const fs = yield* FileSystem.FileSystem;
   const runner = yield* ProcessRunner.ProcessRunner;
@@ -115,8 +125,13 @@ const make = Effect.gen(function* () {
   const root = join(config.baseDir, "custom-apps");
   const clone = join(root, "agent-native-labs");
   const statePath = join(root, "state.json");
+  const catalogPath = join(root, "mods-catalog.json");
   const worktree = (appId: string) => join(root, "worktrees", appId);
   const lock = yield* Semaphore.make(1);
+  // git can't update origin/main from two fetches at once, and a listing mid-clone would read an
+  // empty repository, so clones and fetches take turns.
+  const fetchLock = yield* Semaphore.make(1);
+  const catalogLock = yield* Semaphore.make(1);
   const snapshots = yield* SubscriptionRef.make<CustomAppStatusResult>({ apps: {} });
   let state: State = { version: 1, apps: {} };
   let loaded = false;
@@ -257,6 +272,12 @@ const make = Effect.gen(function* () {
     operation: string,
     allowedCodes?: ReadonlyArray<number>,
   ) => run("git", args, cwd, operation, allowedCodes);
+  const fetchProd = () =>
+    git(
+      ["fetch", "origin", `+refs/heads/${PROD_BRANCH}:refs/remotes/origin/${PROD_BRANCH}`],
+      clone,
+      "fetch prod",
+    ).pipe(fetchLock.withPermit);
   const timestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const refreshInstalledMods = Effect.fn("CustomApps.refreshInstalledMods")(function* (
     appId: string,
@@ -375,13 +396,9 @@ const make = Effect.gen(function* () {
         ["clone", "--filter=blob:none", "--no-checkout", repository, clone],
         root,
         "clone repository",
-      );
+      ).pipe(fetchLock.withPermit);
     }
-    yield* git(
-      ["fetch", "origin", `+refs/heads/${PROD_BRANCH}:refs/remotes/origin/${PROD_BRANCH}`],
-      clone,
-      "fetch prod",
-    );
+    yield* fetchProd();
     const existing = recordFor(appId);
     let branch = existing?.branch;
     if (!branch) {
@@ -605,45 +622,79 @@ const make = Effect.gen(function* () {
     yield* refreshInstalledMods(appId);
     return yield* saveLocalCommit(appId, record);
   }, lock.withPermit);
+  // The clone is blobless and never checked out, so recipes are read through git at one labs main
+  // commit. `git show` fetches each blob on first read, so offline a read can fail partway.
+  const readLabsMods = Effect.fn("CustomApps.readLabsMods")(function* (revision: string) {
+    const files = (yield* git(
+      ["ls-tree", "-r", "--name-only", revision, "mods"],
+      clone,
+      "list mod recipes",
+    )).stdout.split("\n");
+    const ids = files.flatMap((file) => {
+      const id = modManifestPath.exec(file)?.[1];
+      return id && files.includes(`mods/${id}/MOD.md`) ? [id] : [];
+    });
+    const show = (file: string) =>
+      git(["show", `${revision}:${file}`], clone, "read mod recipe").pipe(
+        Effect.map((result) => result.stdout),
+      );
+    const recipes = yield* Effect.forEach(ids, (id) =>
+      Effect.gen(function* () {
+        const manifest = yield* decodeCuratedModManifest(yield* show(`mods/${id}/mod.json`)).pipe(
+          Effect.option,
+        );
+        if (Option.isNone(manifest) || manifest.value.id !== id) return [];
+        const { author, ...fields } = manifest.value;
+        const modMd = yield* show(`mods/${id}/MOD.md`);
+        return [
+          {
+            ...fields,
+            authorName: author.name,
+            authorGithub: author.github,
+            modMd,
+          } satisfies CuratedModRecipe,
+        ];
+      }),
+    );
+    return recipes.flat();
+  });
+  // The atomic writer retries Windows rename locks; a save that still fails keeps the old catalog.
+  const saveCatalog = Effect.fn("CustomApps.saveCatalog")(function* (catalog: ModsCatalog) {
+    yield* encodeModsCatalog(catalog).pipe(
+      Effect.flatMap((contents) => writeFileStringAtomically({ filePath: catalogPath, contents })),
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, paths),
+      Effect.catchCause((cause) => Effect.logWarning("Could not save the mods catalog", { cause })),
+    );
+  });
+  // Reads labs main's recipes at one commit and keeps the last complete read, which stands in
+  // whenever a read fails (offline, or a blob not fetched yet). Undefined until the first read.
+  const refreshCatalog = Effect.fn("CustomApps.refreshCatalog")(function* () {
+    const saved = Option.getOrUndefined(
+      yield* fs.readFileString(catalogPath).pipe(Effect.flatMap(decodeModsCatalog), Effect.option),
+    );
+    return yield* Effect.gen(function* () {
+      if (!(yield* io("read", fs.exists(join(clone, ".git"))))) return saved;
+      yield* fetchProd().pipe(Effect.ignore);
+      // `.git` survives an interrupted clone, so the clone is ready only once origin/main resolves.
+      const resolved = yield* git(
+        ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${PROD_BRANCH}`],
+        clone,
+        "read labs main",
+        [0, 1, 128],
+      );
+      const revision = resolved.stdout.trim();
+      if (resolved.code !== 0 || revision === saved?.revision) return saved;
+      const catalog = { revision, mods: yield* readLabsMods(revision) };
+      yield* saveCatalog(catalog);
+      return catalog;
+    }).pipe(Effect.catch((error) => (saved ? Effect.succeed(saved) : Effect.fail(error))));
+  }, catalogLock.withPermit);
   const listMods = Effect.fn("CustomApps.listMods")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
-    const byId = new Map<string, CuratedModRecipe>(
-      BUNDLED_CURATED_MODS.map((recipe) => [recipe.id, recipe]),
-    );
-    const modsDir = join(clone, "mods");
-    const hasDir = yield* fs.exists(modsDir).pipe(Effect.orElseSucceed(() => false));
-    if (hasDir) {
-      const entries = yield* fs
-        .readDirectory(modsDir)
-        .pipe(Effect.orElseSucceed(() => [] as readonly string[]));
-      for (const entry of entries) {
-        const manifestPath = join(modsDir, entry, "mod.json");
-        const recipePath = join(modsDir, entry, "MOD.md");
-        const hasManifest = yield* fs.exists(manifestPath).pipe(Effect.orElseSucceed(() => false));
-        const hasRecipe = yield* fs.exists(recipePath).pipe(Effect.orElseSucceed(() => false));
-        if (!hasManifest || !hasRecipe) continue;
-        const rawManifest = yield* fs
-          .readFileString(manifestPath)
-          .pipe(Effect.orElseSucceed(() => ""));
-        const modMd = yield* fs.readFileString(recipePath).pipe(Effect.orElseSucceed(() => ""));
-        const parsed = yield* decodeCuratedModManifest(rawManifest).pipe(
-          Effect.orElseSucceed(() => null),
-        );
-        if (!parsed || !modMd.trim()) continue;
-        byId.set(parsed.id, {
-          id: parsed.id,
-          name: parsed.name,
-          tagline: parsed.tagline,
-          app: parsed.app,
-          authorName: parsed.author.name,
-          authorGithub: parsed.author.github,
-          version: parsed.version,
-          previewKind: parsed.previewKind ?? parsed.id,
-          modMd,
-        });
-      }
-    }
-    const all = [...byId.values()];
+    const all =
+      (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ??
+      BUNDLED_CURATED_MODS;
     return {
       mods: appId === undefined ? all : all.filter((recipe) => recipe.app === appId),
     };
@@ -712,11 +763,7 @@ const make = Effect.gen(function* () {
     }
     if ((yield* git(["status", "--porcelain"], path, "read worktree status")).stdout.trim())
       return yield* new CustomAppError({ operation: "resync", reason: "dirty" });
-    yield* git(
-      ["fetch", "origin", `+refs/heads/${PROD_BRANCH}:refs/remotes/origin/${PROD_BRANCH}`],
-      clone,
-      "fetch prod",
-    );
+    yield* fetchProd();
     const merged = yield* git(
       ["merge", "--no-edit", `origin/${PROD_BRANCH}`],
       path,
