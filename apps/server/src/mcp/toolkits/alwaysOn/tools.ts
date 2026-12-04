@@ -76,7 +76,7 @@ const AssistantMemoryTool = Tool.make(ASSISTANT_MEMORY_TOOL_NAME, {
 // use it because a plan run is not a wake.
 const ShareWithUserTool = Tool.make(SHARE_WITH_USER_TOOL_NAME, {
   description:
-    "Reach the person from an always-on bot: a card in their feed and a phone alert, within quiet hours and limits. Share only what is worth interrupting for, at most once per wake. `app` shows a live view of a connected app (Calendar, Mail) at a path inside it. `actions` are follow-up prompts the person can tap; each only sends its text to this chat. Returns `delivered`, `held` (alerts later), or `dropped` (duplicate, paused or over a limit: do not retry). Only an always-on bot's chat can call it.",
+    "Reach the person from an always-on bot: a card in their feed and a phone alert, within quiet hours and limits. Share only what is worth interrupting for, at most once per wake. `app` previews a connected app at a path: Calendar `/?inlineCard=1&date=YYYY-MM-DD&focusHour=H` (optional `&eventId=...`, drag/resize); Mail `/?compose=1&to=...&subject=...&body=...`, `/?draft=<draftId>` or `/?replyTo=<threadId>&body=...` (editable, sendable); Slack `/?inlineCard=1&channel=<channelId>&thread=<threadTs>&draft=<draftText>` (editable, sendable). `actions` are follow-up prompts the person can tap; each only sends its text to this chat. Returns `delivered`, `held` (alerts later), or `dropped` (duplicate, paused or over a limit: do not retry). Only an always-on bot's chat can call it.",
   parameters: ProactiveCard,
   success: Schema.Struct({
     status: Schema.Literals(["delivered", "held", "dropped"]),
