@@ -2009,10 +2009,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:always-on:feed-action",
       tag: WS_METHODS.alwaysOnFeedAction,
     }),
-    setupAlwaysOnHermes: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:always-on:setup-hermes",
-      tag: WS_METHODS.alwaysOnSetupHermes,
-    }),
     wakeAlwaysOnBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:always-on:wake-now",
       tag: WS_METHODS.alwaysOnWakeNow,

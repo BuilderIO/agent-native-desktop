@@ -60,9 +60,6 @@ export function useAlwaysOnCommands() {
     feedAction: useAtomCommand(serverEnvironment.alwaysOnFeedAction, {
       label: "always-on feed action",
     }),
-    setupHermes: useAtomCommand(serverEnvironment.setupAlwaysOnHermes, {
-      label: "always-on set up hermes",
-    }),
     wakeNow: useAtomCommand(serverEnvironment.wakeAlwaysOnBot, {
       label: "always-on wake now",
     }),

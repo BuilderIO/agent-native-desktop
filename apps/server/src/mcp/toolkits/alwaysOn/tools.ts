@@ -1,4 +1,9 @@
-import { OrchestratorMcpFailure, ProactiveCard, ThreadId } from "@t3tools/contracts";
+import {
+  AlwaysOnMemoryDocument,
+  OrchestratorMcpFailure,
+  ProactiveCard,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
@@ -41,6 +46,31 @@ const NotifyUserTool = Tool.make(NOTIFY_USER_TOOL_NAME, {
 
 export const SHARE_WITH_USER_TOOL_NAME = "t3_share_with_user";
 export const SLACK_WATCH_READ_TOOL_NAME = "t3_slack_watch_read";
+export const ASSISTANT_MEMORY_TOOL_NAME = "t3_assistant_memory";
+
+const AssistantMemoryTool = Tool.make(ASSISTANT_MEMORY_TOOL_NAME, {
+  description:
+    "Maintain this Assistant's durable local memory. Save a concise preference, person, or routine with action save; use update to replace a document after reviewing it; forget removes the exact matching line. Do not store secrets, sensitive personal data, or transient details. Memory is automatically provided to the Assistant on every turn and wake.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["save", "update", "forget"]),
+    target: Schema.Literals(["memory", "user"]),
+    text: Schema.String,
+  }),
+  success: AlwaysOnMemoryDocument,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    AlwaysOn.AlwaysOnService,
+  ],
+})
+  .annotate(Tool.Title, "Manage Assistant memory")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 // Writes only this bot's feed and a phone alert, so it is no environment write; plan mode may not
 // use it because a plan run is not a wake.
@@ -96,4 +126,9 @@ const SlackWatchReadTool = Tool.make(SLACK_WATCH_READ_TOOL_NAME, {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const AlwaysOnToolkit = Toolkit.make(ShareWithUserTool, SlackWatchReadTool, NotifyUserTool);
+export const AlwaysOnToolkit = Toolkit.make(
+  ShareWithUserTool,
+  SlackWatchReadTool,
+  AssistantMemoryTool,
+  NotifyUserTool,
+);

@@ -143,12 +143,6 @@ describe("BuilderGatewayService", () => {
             yield* fileSystem.readFileString(path.join(stateDir, "builder-pi", "models.json")),
           );
           assert.strictEqual(models.providers.builder.models[0].id, "claude-sonnet-5-5");
-
-          // Hermes reaches the gateway through the same proxy, with the proxy's bearer and never the key.
-          const route = Option.getOrUndefined(yield* service.hermesRoute);
-          assert.strictEqual(route?.model, "claude-sonnet-5-5");
-          assert.isTrue(route?.baseUrl.startsWith("http://127.0.0.1:") ?? false);
-          assert.notInclude(JSON.stringify(route), KEY_MARKER);
         }),
       ),
     ).pipe(Effect.provide(layerTest)),
@@ -183,9 +177,7 @@ describe("BuilderGatewayService", () => {
           yield* connected(returnFromBuilder(callbackOf(authUrl), { "p-key": KEY_MARKER }));
 
           const removed = yield* awaitBuilderInstance(false);
-          assert.isTrue(Option.isSome(yield* service.hermesRoute));
           yield* removed(service.disconnect);
-          assert.isTrue(Option.isNone(yield* service.hermesRoute));
           const secrets = yield* ServerSecretStore.ServerSecretStore;
           assert.isTrue(Option.isNone(yield* secrets.get("builder-private-key")));
         }),

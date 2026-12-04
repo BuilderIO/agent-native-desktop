@@ -1,10 +1,11 @@
-import { ScheduledTaskId } from "@t3tools/contracts";
+import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 
 import {
   ALWAYS_ON_RUNTIME_MODE,
   defaultAgentBot,
+  selectNativeAssistantModel,
   upgradeDefaultWake,
   wakePrompt,
 } from "./defaults.ts";
@@ -37,6 +38,46 @@ it("names the agent Agent and runs only the scheduled wakes on a timer", () => {
 
 it("runs the always-on Agent with full access", () => {
   assert.strictEqual(ALWAYS_ON_RUNTIME_MODE, "full-access");
+  assert.include(
+    bot.instructions,
+    "save durable preferences, important people, and recurring routines",
+  );
+  assert.include(bot.instructions, "update outdated notes and forget details");
+});
+
+it("uses a configured native provider and skips the retired Hermes provider", () => {
+  const providers = [
+    {
+      instanceId: "hermes",
+      enabled: true,
+      status: "ready",
+      models: [{ slug: "hermes-default", isDefault: true }],
+    },
+    {
+      instanceId: "codex",
+      enabled: true,
+      status: "ready",
+      models: [{ slug: "gpt-6", isDefault: true }],
+    },
+  ];
+  assert.deepStrictEqual(selectNativeAssistantModel(null, providers), {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-6",
+  });
+  assert.deepStrictEqual(
+    selectNativeAssistantModel(
+      { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet" },
+      providers,
+    ),
+    { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet" },
+  );
+  assert.strictEqual(
+    selectNativeAssistantModel(
+      { instanceId: ProviderInstanceId.make("hermes"), model: "hermes-default" },
+      providers,
+    )?.instanceId,
+    ProviderInstanceId.make("codex"),
+  );
 });
 
 it("tells every scheduled wake what to answer when there is nothing to say", () => {

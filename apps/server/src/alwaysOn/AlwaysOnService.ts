@@ -9,7 +9,6 @@ import {
   type AlwaysOnBotId,
   type AlwaysOnFeedActionInput,
   type AlwaysOnFeedActionResult,
-  type AlwaysOnHermesStatus,
   type AlwaysOnMemoryDocument,
   type AlwaysOnMemoryEditInput,
   type AlwaysOnMemoryReadResult,
@@ -28,7 +27,6 @@ import {
   type ModelSelection,
   type ProactiveCard,
   type ProjectId,
-  ProviderInstanceId,
   type ScheduledTaskUpsertInput,
   ThreadId,
 } from "@t3tools/contracts";
@@ -38,18 +36,13 @@ import {
   isSafeAlwaysOnAppPath,
   type AlwaysOnDropReason,
 } from "@t3tools/shared/alwaysOnPolicy";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { modelSelectionCommandType } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Semaphore from "effect/Semaphore";
@@ -58,8 +51,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as BuilderGatewayService from "../builderGateway/BuilderGatewayService.ts";
-import { hermesBuilderModelSlug, type BuilderHermesRoute } from "../builderGateway/hermesRoute.ts";
+import { modelSelectionCommandType } from "@t3tools/shared/model";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
@@ -70,62 +62,15 @@ import {
   ALWAYS_ON_RUNTIME_MODE,
   WELCOME_WAKE_ID,
   defaultAgentBot,
+  selectNativeAssistantModel,
   upgradeDefaultWake,
   wakePrompt,
 } from "./defaults.ts";
-import {
-  HERMES_INSTANCE_ID,
-  hermesHomeEnvironment,
-  makeHermesProbe,
-  makeHermesToolsets,
-  registerHermes,
-  type HermesProbe,
-} from "./hermes.ts";
-import { checkHermesEngine, type HermesEngine } from "./hermesEngine.ts";
-import { makeHermesGateway } from "./hermesGateway.ts";
-import { makeHermesHome } from "./hermesHome.ts";
-import { runHermesSmoke } from "./hermesSmoke.ts";
-import { makeHermesUpdateSteps, runHermesUpdate } from "./hermesUpdate.ts";
-import {
-  HERMES_HOME_DIRECTORY,
-  hermesProcessEnvironment,
-  hermesRouteKey,
-} from "./hermesProfile.ts";
+import { makeAssistantHome } from "./assistantHome.ts";
 
 const FEED_LIMIT = 60;
 const RELEASE_POLL_INTERVAL = Duration.seconds(60);
 const MAX_BOTS = 12;
-// A Hermes that cannot answer is checked again soon, because connecting a provider happens outside
-// the app. One that answers is checked rarely: each check is a real prompt.
-const ENGINE_RECHECK_FAILING = Duration.minutes(5);
-const ENGINE_RECHECK_REPLYING = Duration.minutes(60);
-const ENGINE_LOOP_INTERVAL = Duration.minutes(1);
-const HERMES_REGISTERED_MARKER = "always-on-hermes-registered";
-// Stable releases are infrequent, so one look a day is enough. A release that failed its smoke is
-// not retried for a week: each try restarts the Agent's gateway twice.
-const HERMES_UPDATE_INTERVAL = Duration.hours(24);
-const HERMES_UPDATE_RETRY_AFTER_ROLLBACK = Duration.days(7);
-const HERMES_UPDATE_STAMP = "always-on-hermes-update";
-
-interface HermesBlock {
-  readonly reason: "notHermes" | "notReady";
-  readonly detail?: string;
-}
-
-const engineDetail = (engine: HermesEngine) => (engine.state === "replying" ? "" : engine.detail);
-
-interface EngineCheck {
-  readonly key: string;
-  readonly engine: HermesEngine;
-  /** The Builder.io route Hermes's gateway was started under, or null when it answers on its own. */
-  readonly route: BuilderHermesRoute | null;
-  readonly checkedAtMs: number;
-}
-
-/** A new Hermes binary or version, or a Builder.io connection coming, going or changing, is a new engine to check. */
-const engineKey = (probe: HermesProbe, route: BuilderHermesRoute | null) =>
-  `${probe.path ?? ""}|${probe.version ?? ""}|${hermesRouteKey(route)}`;
-
 export type ShareCardResult =
   | { readonly status: "delivered"; readonly itemId: AlwaysOnFeedItemId }
   | { readonly status: "held"; readonly itemId: AlwaysOnFeedItemId; readonly releaseAt: string }
@@ -149,11 +94,16 @@ export class AlwaysOnService extends Context.Service<
     readonly feedAction: (
       input: AlwaysOnFeedActionInput,
     ) => Effect.Effect<AlwaysOnFeedActionResult, AlwaysOnError>;
-    readonly setupHermes: Effect.Effect<AlwaysOnHermesStatus, AlwaysOnError>;
     readonly memoryRead: Effect.Effect<AlwaysOnMemoryReadResult, AlwaysOnError>;
     readonly memoryEdit: (
       input: AlwaysOnMemoryEditInput,
     ) => Effect.Effect<AlwaysOnMemoryDocument, AlwaysOnError>;
+    readonly manageMemory: (input: {
+      readonly threadId: ThreadId;
+      readonly action: "save" | "update" | "forget";
+      readonly target: "memory" | "user";
+      readonly text: string;
+    }) => Effect.Effect<AlwaysOnMemoryDocument, AlwaysOnError>;
     readonly skillList: Effect.Effect<AlwaysOnSkillListResult, AlwaysOnError>;
     readonly skillRead: (
       input: AlwaysOnSkillReadInput,
@@ -196,33 +146,11 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const relay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const random = yield* SecureRandom.SecureRandom;
-  const detectHermes = yield* makeHermesProbe;
-  const applyHermesToolsets = yield* makeHermesToolsets;
   const config = yield* ServerConfig.ServerConfig;
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const userHome = yield* HostProcess.HomeDirectory;
-  const environment = yield* HostProcess.Environment;
-  // The Agent's Hermes is the app's own data root, with its own gateway; see hermesProfile.ts.
-  const appHermesHome = path.join(config.stateDir, HERMES_HOME_DIRECTORY);
-  const hermesEnvironment = (route: BuilderHermesRoute | null) =>
-    hermesProcessEnvironment(environment, appHermesHome, route);
-  const hermesHome = yield* makeHermesHome.pipe(
-    Effect.provideService(HostProcess.Environment, { ...environment, HERMES_HOME: appHermesHome }),
-  );
-  const gateway = makeHermesGateway();
-  let gatewayCommand: string | null = null;
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(async () => {
-      if (gatewayCommand !== null) {
-        await gateway.stop(gatewayCommand, appHermesHome, hermesEnvironment(null));
-      }
-    }),
-  );
-  const builder = yield* BuilderGatewayService.BuilderGatewayService;
-  const currentRoute = Effect.map(builder.hermesRoute, Option.getOrNull);
-  const engineCache = yield* Ref.make<EngineCheck | null>(null);
-  const engineLock = yield* Semaphore.make(1);
+  // Assistant memory and skills stay inside the app's own data directory.
+  const assistantDataDir = path.join(config.stateDir, "always-on");
+  const assistantHome = yield* makeAssistantHome(assistantDataDir);
   const changes = yield* PubSub.sliding<void>(1);
   // One writer for a bot's thread and wake tasks, so a double open never launches twice.
   const lifecycle = yield* Semaphore.make(1);
@@ -234,171 +162,13 @@ const make = Effect.gen(function* () {
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
   const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
 
-  const hermesStatus: Effect.Effect<AlwaysOnHermesStatus, AlwaysOnError> = Effect.gen(function* () {
-    const current = yield* getSettings;
-    const registered = Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID);
-    const probe = yield* detectHermes();
-    const checked = yield* Ref.get(engineCache);
-    const route = yield* currentRoute;
-    const engine =
-      probe.path !== null && checked?.key === engineKey(probe, route) ? checked.engine : null;
-    return {
-      installed: probe.path !== null,
-      version: probe.version,
-      providerInstanceId: registered ? HERMES_INSTANCE_ID : null,
-      installing: false,
-      installError: null,
-      ...(engine === null ? {} : { engine: engine.state }),
-      ...(engine === null || engine.state === "replying" ? {} : { engineDetail: engine.detail }),
-    };
-  });
-
-  const nowMs = Effect.map(DateTime.now, DateTime.toEpochMillis);
-
-  /**
-   * Starts the gateway under the current route, then asks Hermes for a real reply and keeps the
-   * answer. One check at a time. With no Builder.io connection the app starts no gateway of its
-   * own, and Hermes answers only if its data root has a provider.
-   */
-  const checkEngine = (
-    probe: HermesProbe & { readonly path: string },
-    route: BuilderHermesRoute | null,
-  ) =>
-    engineLock.withPermits(1)(
-      Effect.gen(function* () {
-        gatewayCommand = probe.path;
-        const started =
-          route === null
-            ? yield* Effect.promise(async () => {
-                await gateway.stop(probe.path, appHermesHome, hermesEnvironment(null));
-                return null;
-              })
-            : yield* Effect.promise(() =>
-                gateway.ensure({
-                  command: probe.path,
-                  home: appHermesHome,
-                  env: hermesEnvironment(route),
-                  key: hermesRouteKey(route),
-                }),
-              );
-        const engine: HermesEngine =
-          started?.state === "failed"
-            ? { state: "failing", detail: started.detail }
-            : yield* Effect.promise(() =>
-                checkHermesEngine({
-                  command: probe.path,
-                  cwd: userHome,
-                  env: hermesEnvironment(null),
-                  ...(route === null ? {} : { model: hermesBuilderModelSlug(route) }),
-                }),
-              );
-        yield* Ref.set(engineCache, {
-          key: engineKey(probe, route),
-          engine,
-          route: engine.state === "replying" ? route : null,
-          checkedAtMs: yield* nowMs,
-        });
-        yield* notify;
-        return engine;
-      }),
-    );
-
-  const markerPath = path.join(config.stateDir, HERMES_REGISTERED_MARKER);
-
-  /** Registers Hermes as a provider and remembers that, so removing it in Settings sticks. */
-  const registerHermesOnce = Effect.fn("AlwaysOnService.registerHermesOnce")(function* (
-    commandPath: string,
-  ) {
-    // Before Hermes can be chosen, so the Agent's first run is already an assistant, not a coder.
-    const toolsets = yield* applyHermesToolsets(commandPath, hermesEnvironment(null)).pipe(
-      Effect.mapError((cause) => failure("Could not set Hermes up as an assistant.", { cause })),
-    );
-    if (toolsets.state === "unchecked") {
-      return yield* failure(`Could not set Hermes up as an assistant: ${toolsets.detail}`);
-    }
-    yield* registerHermes(settings, commandPath, appHermesHome).pipe(
-      Effect.mapError((cause) => failure("Could not register Hermes.", { cause })),
-    );
-    yield* fs
-      .writeFileString(markerPath, commandPath)
-      .pipe(
-        Effect.catch((cause) => Effect.logWarning("could not record Hermes registration", cause)),
-      );
-    yield* providers
-      .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
-      .pipe(Effect.ignoreCause({ log: true }));
-  });
-
-  /**
-   * Every Hermes session uses the app's data root. An instance registered before the app had its
-   * own Hermes is brought over here, so it never falls back to the person's `~/.hermes`.
-   */
-  const syncHermesEnvironment = Effect.gen(function* () {
-    const instance = (yield* getSettings).providerInstances[HERMES_INSTANCE_ID];
-    if (instance === undefined) return;
-    const wanted = hermesHomeEnvironment(appHermesHome);
-    const existing = instance.environment ?? [];
-    const next = [
-      ...existing.filter((entry) => !wanted.some((own) => own.name === entry.name)),
-      ...wanted,
-    ];
-    const unchanged =
-      next.length === existing.length &&
-      next.every((entry, index) => {
-        const before = existing[index];
-        return before?.name === entry.name && before.value === entry.value;
-      });
-    if (unchanged) return;
-    yield* settings
-      .updateProviderInstance({
-        operation: "upsert",
-        instanceId: HERMES_INSTANCE_ID,
-        instance: { ...instance, environment: next },
-      })
-      .pipe(
-        Effect.mapError((cause) =>
-          failure("Could not point Hermes at the app's own data.", { cause }),
-        ),
-      );
-    yield* providers
-      .refreshInstance(ProviderInstanceId.make(HERMES_INSTANCE_ID))
-      .pipe(Effect.ignoreCause({ log: true }));
-  });
-
-  /** Memory and skills are Hermes's own, so they are only offered while the Agent can run on it. */
-  const hermesGate = Effect.fn("AlwaysOnService.hermesGate")(function* () {
-    const checked = yield* Ref.get(engineCache);
-    if (checked?.engine.state === "replying") return null;
-    const probe = yield* detectHermes();
-    if (probe.path === null) return { reason: "notHermes" } satisfies HermesBlock;
-    return {
-      reason: "notReady",
-      ...(checked === null ? {} : { detail: engineDetail(checked.engine) }),
-    } satisfies HermesBlock;
-  });
-  const requireHermes = Effect.gen(function* () {
-    if ((yield* hermesGate()) !== null) {
-      return yield* new AlwaysOnError({
-        message: "The Agent isn't running on Hermes yet, so it has no memory or skills to show.",
-        code: "unavailable",
-      });
-    }
-  });
-  const unavailableResult = (blocked: HermesBlock) =>
-    ({
-      state: "unavailable",
-      reason: blocked.reason,
-      ...(blocked.detail === undefined ? {} : { detail: blocked.detail }),
-    }) as const;
-
   const state: AlwaysOnService["Service"]["state"] = Effect.gen(function* () {
-    const [bots, feed, unreadCount, hermes] = yield* Effect.all([
+    const [bots, feed, unreadCount] = yield* Effect.all([
       store.listBots,
       store.listFeed(FEED_LIMIT),
       store.unreadCount,
-      hermesStatus,
     ]);
-    return { bots, feed, unreadCount, hermes, timeZone };
+    return { bots, feed, unreadCount, timeZone };
   });
 
   const ensureDefaultBot = Effect.gen(function* () {
@@ -409,109 +179,28 @@ const make = Effect.gen(function* () {
     return bot;
   });
 
-  /** Hermes when it is registered and ready, else the person's default, else any ready provider. */
-  const defaultModel = Effect.fn("AlwaysOnService.defaultModel")(function* (
-    hermesReplies: boolean,
-  ): Effect.fn.Return<ModelSelection, AlwaysOnError> {
+  const defaultModel = Effect.fn("AlwaysOnService.defaultModel")(function* (): Effect.fn.Return<
+    ModelSelection,
+    AlwaysOnError
+  > {
     const available = yield* providers.getProviders;
-    const ready = available.filter((provider) => provider.enabled && provider.status === "ready");
-    // Hermes starts without a model provider and then fails every turn, so ready is not enough.
-    const preferred = hermesReplies
-      ? ready.find((provider) => provider.instanceId === HERMES_INSTANCE_ID)
-      : undefined;
-    // Through Builder.io, Hermes's own default model is one the gateway does not serve.
-    const routed = hermesReplies ? ((yield* Ref.get(engineCache))?.route ?? null) : null;
-    const pick = (provider: (typeof ready)[number] | undefined) => {
-      if (provider === undefined) return undefined;
-      if (routed !== null && provider.instanceId === HERMES_INSTANCE_ID) {
-        return {
-          instanceId: provider.instanceId,
-          model: hermesBuilderModelSlug(routed),
-        } as ModelSelection;
-      }
-      const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
-      return model === undefined
-        ? undefined
-        : ({ instanceId: provider.instanceId, model: model.slug } as ModelSelection);
-    };
-    const fromHermes = pick(preferred);
-    if (fromHermes !== undefined) return fromHermes;
-    const configured = (yield* getSettings).defaultModelSelection;
-    if (configured !== null) return configured;
-    for (const provider of ready) {
-      // Hermes is only ever chosen above, once it has answered.
-      if (provider.instanceId === HERMES_INSTANCE_ID) continue;
-      const selection = pick(provider);
-      if (selection !== undefined) return selection;
-    }
+    const selected = selectNativeAssistantModel(
+      (yield* getSettings).defaultModelSelection,
+      available,
+    );
+    if (selected !== undefined) return selected;
     return yield* failure(
       "No model is ready. Connect a provider in Settings → Providers, then open the Assistant again.",
     );
   });
 
-  const hermesReplying = Effect.map(
-    Ref.get(engineCache),
-    (checked) => checked?.engine.state === "replying",
-  );
-
   const resolveModel = Effect.fn("AlwaysOnService.resolveModel")(function* (
     bot: AlwaysOnBot,
   ): Effect.fn.Return<ModelSelection, AlwaysOnError> {
-    if (bot.modelSelection !== null) return bot.modelSelection;
-    return yield* defaultModel(yield* hermesReplying);
-  });
-
-  const sameModel = (left: ModelSelection, right: ModelSelection) =>
-    left.instanceId === right.instanceId && left.model === right.model;
-
-  /**
-   * An unpinned bot's chat sits on the default it started with, so it moves when Hermes starts or
-   * stops answering. A model picked in the chat is not the default under either verdict and stays.
-   */
-  const followEngine = Effect.fn("AlwaysOnService.followEngine")(function* (bot: AlwaysOnBot) {
-    if (bot.modelSelection !== null || bot.threadId === null) return;
-    const replying = yield* hermesReplying;
-    const target = yield* defaultModel(replying);
-    const previous = yield* Effect.option(defaultModel(!replying));
-    if (Option.isNone(previous) || sameModel(previous.value, target)) return;
-    const shell = yield* threads
-      .getThreadShell(bot.threadId)
-      .pipe(
-        Effect.mapError((cause) =>
-          failure(`Could not read ${bot.name}'s chat.`, { botId: bot.id, cause }),
-        ),
-      );
-    // A run in flight keeps its model; the next pass of the loop moves the chat once it ends.
-    if (shell === null || shell.deletedAt !== null || shell.activeRunId !== null) return;
-    if (!sameModel(shell.modelSelection, previous.value)) return;
-    yield* threads
-      .dispatch({
-        type: modelSelectionCommandType(shell.providerInstanceId, target),
-        threadId: bot.threadId,
-        commandId: CommandId.make(`always-on-follow:${yield* random.uuidV4()}`),
-        modelSelection: target,
-      })
-      .pipe(
-        Effect.mapError((cause) =>
-          failure(`Could not move ${bot.name}'s chat to ${target.model}.`, {
-            botId: bot.id,
-            cause,
-          }),
-        ),
-      );
-    yield* Effect.logInfo("always-on chat followed the engine", {
-      botId: bot.id,
-      from: shell.modelSelection,
-      to: target,
-    });
-  });
-
-  const followEngineAll = Effect.gen(function* () {
-    for (const bot of yield* store.listBots) {
-      yield* followEngine(bot).pipe(
-        Effect.catch((error) => Effect.logWarning("always-on engine follow failed", error)),
-      );
+    if (bot.modelSelection !== null && bot.modelSelection.instanceId !== "hermes") {
+      return bot.modelSelection;
     }
+    return yield* defaultModel();
   });
 
   const wakeTask = (
@@ -630,14 +319,29 @@ const make = Effect.gen(function* () {
         if (bot === null) return yield* failure("That bot no longer exists.", { botId: id });
         const firstOpen = bot.threadId === null;
         const bound = firstOpen ? yield* launchThread(bot) : bot;
-        if (bound.isDefault && !firstOpen && bound.threadId !== null) {
+        if (!firstOpen && bound.threadId !== null) {
           const threadId = bound.threadId;
           const shell = yield* threads
             .getThreadShell(threadId)
             .pipe(
               Effect.mapError((cause) => failure("Could not read the Agent's chat.", { cause })),
             );
-          if (shell !== null && shell.runtimeMode !== ALWAYS_ON_RUNTIME_MODE) {
+          if (shell !== null && shell.modelSelection.instanceId === "hermes") {
+            const modelSelection = yield* resolveModel(bound);
+            yield* threads
+              .dispatch({
+                type: modelSelectionCommandType(shell.providerInstanceId, modelSelection),
+                threadId,
+                commandId: CommandId.make(`always-on-provider:${yield* random.uuidV4()}`),
+                modelSelection,
+              })
+              .pipe(
+                Effect.mapError((cause) =>
+                  failure("Could not move the Assistant to your configured provider.", { cause }),
+                ),
+              );
+          }
+          if (bound.isDefault && shell !== null && shell.runtimeMode !== ALWAYS_ON_RUNTIME_MODE) {
             yield* threads
               .dispatch({
                 type: "thread.runtime-mode.set",
@@ -752,38 +456,51 @@ const make = Effect.gen(function* () {
     return { changed };
   });
 
-  const setupHermes: AlwaysOnService["Service"]["setupHermes"] = Effect.gen(function* () {
-    const probe = yield* detectHermes();
-    if (probe.path === null) {
-      return yield* failure(
-        "Hermes isn't installed on this machine. Install it, then check again.",
-      );
-    }
-    yield* registerHermesOnce(probe.path);
-    yield* checkEngine({ ...probe, path: probe.path }, yield* currentRoute);
-    yield* syncHermesEnvironment;
-    yield* notify;
-    return yield* hermesStatus;
-  });
-
-  const memoryRead: AlwaysOnService["Service"]["memoryRead"] = Effect.flatMap(
-    hermesGate(),
-    (blocked) =>
-      blocked === null ? hermesHome.memoryRead : Effect.succeed(unavailableResult(blocked)),
-  );
+  const memoryRead: AlwaysOnService["Service"]["memoryRead"] = assistantHome.memoryRead;
   const memoryEdit: AlwaysOnService["Service"]["memoryEdit"] = (input) =>
-    requireHermes.pipe(Effect.andThen(hermesHome.memoryEdit(input)));
-  const skillList: AlwaysOnService["Service"]["skillList"] = Effect.flatMap(
-    hermesGate(),
-    (blocked) =>
-      blocked === null ? hermesHome.skillList : Effect.succeed(unavailableResult(blocked)),
-  );
+    assistantHome.memoryEdit(input);
+  const manageMemory: AlwaysOnService["Service"]["manageMemory"] = Effect.fn(
+    "AlwaysOnService.manageMemory",
+  )(function* (input) {
+    const bot = yield* store.botForThread(input.threadId);
+    if (bot === null) return yield* failure("Only an Assistant chat can change its memory.");
+    if (input.text.trim() === "") return yield* failure("Memory entries must contain text.");
+    const memory = yield* assistantHome.memoryReadFor(bot.id);
+    if (memory.state !== "available") {
+      return yield* failure("Assistant memory is unavailable.");
+    }
+    const current = memory.documents.find((document) => document.target === input.target);
+    if (current === undefined) return yield* failure("That memory document does not exist.");
+    const lines = current.text.split("\n");
+    const next =
+      input.action === "update"
+        ? input.text
+        : input.action === "save"
+          ? lines.some(
+              (line) =>
+                line.trim() === input.text.trim() || line.trim() === `- ${input.text.trim()}`,
+            )
+            ? current.text
+            : [current.text.trimEnd(), `- ${input.text}`].filter(Boolean).join("\n")
+          : lines
+              .filter(
+                (line) =>
+                  line.trim() !== input.text.trim() && line.trim() !== `- ${input.text.trim()}`,
+              )
+              .join("\n");
+    return yield* assistantHome.memoryEditFor(bot.id, {
+      target: input.target,
+      revision: current.revision,
+      text: next,
+    });
+  });
+  const skillList: AlwaysOnService["Service"]["skillList"] = assistantHome.skillList;
   const skillRead: AlwaysOnService["Service"]["skillRead"] = (input) =>
-    requireHermes.pipe(Effect.andThen(hermesHome.skillRead(input)));
+    assistantHome.skillRead(input);
   const skillEdit: AlwaysOnService["Service"]["skillEdit"] = (input) =>
-    requireHermes.pipe(Effect.andThen(hermesHome.skillEdit(input)));
+    assistantHome.skillEdit(input);
   const skillDelete: AlwaysOnService["Service"]["skillDelete"] = (input) =>
-    requireHermes.pipe(Effect.andThen(hermesHome.skillDelete(input)));
+    assistantHome.skillDelete(input);
 
   const wakeNow: AlwaysOnService["Service"]["wakeNow"] = Effect.fn("AlwaysOnService.wakeNow")(
     function* (input) {
@@ -909,124 +626,6 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** Hermes is only the Agent's engine when it can answer, so it is registered once it does. */
-  const maintainHermes = Effect.gen(function* () {
-    const probe = yield* detectHermes();
-    if (probe.path === null) return;
-    const withPath = { ...probe, path: probe.path };
-    const checked = yield* Ref.get(engineCache);
-    const route = yield* currentRoute;
-    const age = (yield* nowMs) - (checked?.checkedAtMs ?? 0);
-    // A gateway that died under a routed engine answers nothing, whatever the last check said.
-    const gatewayLost =
-      route !== null && checked?.engine.state === "replying" && gateway.runningKey() === null;
-    const due =
-      checked === null ||
-      gatewayLost ||
-      checked.key !== engineKey(probe, route) ||
-      age >=
-        Duration.toMillis(
-          checked.engine.state === "replying" ? ENGINE_RECHECK_REPLYING : ENGINE_RECHECK_FAILING,
-        );
-    const engine = due ? yield* checkEngine(withPath, route) : checked.engine;
-    yield* syncHermesEnvironment;
-    // The Agent's wakes pick their model when synced, so a changed verdict has to resync them.
-    if (engine.state !== checked?.engine.state) yield* sync;
-    yield* followEngineAll;
-    if (engine.state !== "replying") return;
-    const current = yield* getSettings;
-    if (Object.hasOwn(current.providerInstances, HERMES_INSTANCE_ID)) return;
-    if (yield* fs.exists(markerPath).pipe(Effect.orElseSucceed(() => false))) return;
-    yield* registerHermesOnce(probe.path);
-    yield* syncHermesEnvironment;
-    yield* sync;
-    yield* followEngineAll;
-    yield* notify;
-  });
-
-  const updateStampPath = path.join(config.stateDir, HERMES_UPDATE_STAMP);
-
-  /**
-   * Updates Hermes to the latest stable release once a day, and puts the previous release back if
-   * the updated one cannot reply, call a tool and share a card. Only while the Agent is running on
-   * Hermes through its Builder.io route: the smoke needs that route, and a Hermes that already
-   * fails would make every update look like the cause.
-   */
-  const maintainHermesUpdate = Effect.gen(function* () {
-    if (!(yield* getSettings).alwaysOnAgentEnabled) return;
-    const probe = yield* detectHermes();
-    const route = yield* currentRoute;
-    const checked = yield* Ref.get(engineCache);
-    if (probe.path === null || route === null || checked?.engine.state !== "replying") return;
-    const command = probe.path;
-
-    const stamp = yield* fs.readFileString(updateStampPath).pipe(Effect.option);
-    if (Option.isSome(stamp)) {
-      const [at, last] = stamp.value.trim().split(" ");
-      const wait =
-        last === "rolledBack" ? HERMES_UPDATE_RETRY_AFTER_ROLLBACK : HERMES_UPDATE_INTERVAL;
-      if ((yield* nowMs) - Number(at) < Duration.toMillis(wait)) return;
-    }
-
-    const outcome = yield* engineLock.withPermits(1)(
-      Effect.promise(async () => {
-        const stopGateway = () => gateway.stop(command, appHermesHome, hermesEnvironment(null));
-        return runHermesUpdate(
-          makeHermesUpdateSteps({
-            command,
-            env: hermesEnvironment(null),
-            home: appHermesHome,
-            stopGateway,
-            smoke: async () => {
-              const started = await gateway.ensure({
-                command,
-                home: appHermesHome,
-                env: hermesEnvironment(route),
-                key: hermesRouteKey(route),
-              });
-              if (started.state === "failed") return { ok: false, detail: started.detail };
-              return runHermesSmoke({
-                command,
-                cwd: userHome,
-                env: hermesEnvironment(null),
-                model: hermesBuilderModelSlug(route),
-                timeoutMs: 180_000,
-              });
-            },
-          }),
-        );
-      }),
-    );
-    // A transient failure to check leaves no stamp, so the next pass tries again.
-    if (outcome.state !== "notAttempted") {
-      yield* fs
-        .writeFileString(updateStampPath, `${yield* nowMs} ${outcome.state}`)
-        .pipe(
-          Effect.catch((cause) => Effect.logWarning("could not record Hermes update check", cause)),
-        );
-    }
-    if (outcome.state === "upToDate") return;
-    // The release changed, or the previous one came back: what answers is worth asking again.
-    yield* Ref.set(engineCache, null);
-    if (outcome.state === "updated") {
-      yield* Effect.logInfo("hermes updated", { from: outcome.from, to: outcome.to });
-    } else {
-      yield* Effect.logWarning("hermes update did not stick", outcome);
-    }
-    yield* notify;
-  });
-
-  yield* startup.pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
-  yield* maintainHermesUpdate.pipe(
-    Effect.catch((error) => Effect.logWarning("hermes update check failed", error)),
-    Effect.repeat(Schedule.spaced(Duration.hours(1))),
-    Effect.forkScoped,
-  );
-  yield* maintainHermes.pipe(
-    Effect.catch((error) => Effect.logWarning("hermes check failed", error)),
-    Effect.repeat(Schedule.spaced(ENGINE_LOOP_INTERVAL)),
-    Effect.forkScoped,
-  );
   yield* releaseDue.pipe(
     Effect.catch((error) => Effect.logWarning("always-on release failed", error)),
     Effect.repeat(Schedule.spaced(RELEASE_POLL_INTERVAL)),
@@ -1049,9 +648,7 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  // Providers finish probing after boot, so the first startup often finds none ready. Starting
-  // again as each one becomes ready is what opens the agent's chat, and so its welcome, without a
-  // visit to the tab, and moves wakes onto Hermes once it is ready.
+  // Providers finish probing after boot, so retry startup once one becomes ready.
   yield* providers.streamChanges.pipe(
     Stream.map((all) =>
       all
@@ -1078,9 +675,9 @@ const make = Effect.gen(function* () {
     ensureBot,
     deleteBot,
     feedAction,
-    setupHermes,
     memoryRead,
     memoryEdit,
+    manageMemory,
     skillList,
     skillRead,
     skillEdit,
