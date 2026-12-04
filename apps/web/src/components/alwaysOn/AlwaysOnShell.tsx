@@ -43,8 +43,11 @@ export function AlwaysOnIntro() {
 /** The Agent in the collapsed rail, so it stays one click away with the sidebar closed. */
 export function AlwaysOnRailButton({
   renderTooltip,
+  className,
 }: {
   readonly renderTooltip: (label: string, control: ReactElement) => ReactNode;
+  /** The host rail's button look. */
+  readonly className?: string;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -79,7 +82,10 @@ export function AlwaysOnRailButton({
             to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/labs",
           });
       }}
-      className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]"
+      className={
+        className ??
+        "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]"
+      }
     >
       <IconStarFilled aria-hidden="true" className="size-[17px] text-warning" />
       {unread > 0 ? (

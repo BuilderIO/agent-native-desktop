@@ -1,4 +1,4 @@
-import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { formatAppTag, useWorkspaceAppEntries } from "@agent-native/shell";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -2254,9 +2254,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
-    if (item.type === "model") {
+    if (item.type === "model" || item.type === "app") {
       if (trigger.kind !== "path") return;
-      const replacement = `${formatComposerModelMention(item.instanceId, item.model)} `;
+      const replacement = `${item.type === "app" ? formatAppTag(item.match.entry) : formatComposerModelMention(item.instanceId, item.model)} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,

@@ -1,0 +1,46 @@
+import {
+  AppsLauncher,
+  getConnectedWorkspaces,
+  getPinnedAppKeys,
+  subscribeWorkspacePreferences,
+  togglePinnedApp,
+  type AppsLauncherProps,
+} from "@agent-native/shell";
+import { useGT } from "gt-react";
+import { useSyncExternalStore } from "react";
+
+export function WorkspaceAppsLauncher(
+  props: Omit<AppsLauncherProps, "pins" | "connected" | "onTogglePin" | "labels">,
+) {
+  const gt = useGT();
+  const pins = useSyncExternalStore(
+    subscribeWorkspacePreferences,
+    getPinnedAppKeys,
+    getPinnedAppKeys,
+  );
+  const connected = useSyncExternalStore(
+    subscribeWorkspacePreferences,
+    getConnectedWorkspaces,
+    getConnectedWorkspaces,
+  );
+  return (
+    <AppsLauncher
+      {...props}
+      pins={pins}
+      connected={connected}
+      onTogglePin={togglePinnedApp}
+      labels={{
+        heading: gt("Apps"),
+        pinned: gt("Pinned"),
+        allPinned: gt("Every app here is pinned"),
+        noApps: gt("No apps in this workspace yet"),
+        pin: (entry) => gt("Pin {app}", { app: entry.displayName }),
+        unpin: (entry) => gt("Unpin {app}", { app: entry.displayName }),
+        pinTooltip: gt("Pin", { $context: "verb, pins an app" }),
+        unpinTooltip: gt("Unpin", { $context: "verb, unpins an app" }),
+        manage: (workspace) => gt("Manage {workspace}", { workspace }),
+        manageTooltip: gt("Manage workspace"),
+      }}
+    />
+  );
+}

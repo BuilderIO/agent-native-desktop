@@ -13,6 +13,7 @@ import { AppUpdateSuggestionProvider } from "./AppUpdateSuggestion";
 import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { ModMatchProvider } from "./ModMatchChips";
+import { MessageAppsContext, messageAppsUsed } from "./UserMessageAppChips";
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -69,10 +70,16 @@ export function ThreadTimeline({
       )?.id ?? null)
     : null;
   return (
-    <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
-      <ModMatchProvider latestUserMessageId={latestUserMessageId}>
-        <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
-      </ModMatchProvider>
-    </AppUpdateSuggestionProvider>
+    <MessageAppsContext value={messageAppsUsed(displayedEntries)}>
+      <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
+        <ModMatchProvider latestUserMessageId={latestUserMessageId}>
+          <MessagesTimeline
+            {...timelineProps}
+            syncing={syncing}
+            timelineEntries={displayedEntries}
+          />
+        </ModMatchProvider>
+      </AppUpdateSuggestionProvider>
+    </MessageAppsContext>
   );
 }

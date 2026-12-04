@@ -1,13 +1,15 @@
-import { expect, it } from "vite-plus/test";
-import { setDesktopCatalog } from "./appProfile";
+import { expect, it, vi } from "vite-plus/test";
+import { parseDispatchCatalog, setDesktopCatalog } from "./appProfile";
 import {
   applyDispatchCatalog,
   currentCatalogRows,
   setShowLabsApps,
   setWorkspaceAppUrlOverrides,
+  workspaceAppCatalogEntries,
   workspaceAppEntries,
   workspaceAppEntryFor,
 } from "./useWorkspaceAppEntries";
+import { setPinnedApps } from "./connectedWorkspaces";
 
 it("keeps the full catalog for server sync and restores Labs apps without losing URL overrides", () => {
   const rows = [
@@ -60,5 +62,37 @@ it("uses the resolved app identity when installations share an override URL", ()
     setDesktopCatalog(null);
     setWorkspaceAppUrlOverrides(new Map());
     setShowLabsApps(false);
+  }
+});
+
+it("caches descriptions for the next launch but keeps them out of the server's catalog rows", () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  });
+  try {
+    applyDispatchCatalog([{ path: "/mail-2", name: "Mail", description: "Team inbox" }]);
+    expect(workspaceAppEntries()[0]?.description).toBe("Team inbox");
+    expect(currentCatalogRows()).toEqual([{ path: "/mail-2", name: "Mail", icon: "mail" }]);
+    const cached: unknown = JSON.parse(stored.get("agent-native:dispatch-catalog:v1")!);
+    expect(parseDispatchCatalog(cached)?.apps[0]?.description).toBe("Team inbox");
+  } finally {
+    vi.unstubAllGlobals();
+    setDesktopCatalog(null);
+    setWorkspaceAppUrlOverrides(new Map());
+  }
+});
+
+it("keeps catalogue order for the @ menu while pinned apps lead the main list", () => {
+  setPinnedApps([]);
+  const before = workspaceAppCatalogEntries().map((entry) => entry.profileId);
+  const last = workspaceAppEntries().at(-1)!;
+  try {
+    setPinnedApps([last]);
+    expect(workspaceAppEntries()[0]?.profileId).toBe(last.profileId);
+    expect(workspaceAppCatalogEntries().map((entry) => entry.profileId)).toEqual(before);
+  } finally {
+    setPinnedApps([]);
   }
 });

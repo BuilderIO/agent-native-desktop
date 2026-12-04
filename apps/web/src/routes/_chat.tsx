@@ -1,5 +1,6 @@
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { AppPaneMoreMenu } from "../components/appPane/AppPaneMoreMenu";
 import { CustomAppMenu } from "../components/customApps/CustomAppMenu";
 import { useCustomWorkspaceApps } from "../components/customApps/useCustomWorkspaceApps";
 import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
@@ -29,6 +30,7 @@ import {
   effectiveWorkspaceAppMode,
   showWorkspaceAppBesideChat,
   type ShellAppEntry,
+  type WorkspaceAppHeaderMenu,
 } from "@agent-native/shell";
 import {
   resolveWorkspaceAppPath,
@@ -369,6 +371,7 @@ function ChatRouteLayout() {
               visible={!!visibleWorkspaceApp && !modalOpen}
               appSettings={renderWorkspaceAppSettings}
               appHeaderAction={renderCustomAppMenu}
+              appHeaderMenu={renderAppPaneMenu}
             />
           </div>
         </WorkspaceAppLayout>
@@ -386,6 +389,10 @@ function ChatRouteLayout() {
     </WorkspaceAppLauncherProvider>
   );
 }
+
+const renderAppPaneMenu: WorkspaceAppHeaderMenu = (entry, pane) => (
+  <AppPaneMoreMenu entry={entry} mode={pane.mode} triggerClassName={pane.className} />
+);
 
 const renderCustomAppMenu = (entry: ShellAppEntry, environmentId: EnvironmentId | null) =>
   environmentId && entry.workspaceId === LABS_WORKSPACE_ID && entry.catalogId ? (

@@ -5,10 +5,11 @@ import {
   WorkspaceAppHost,
   WorkspaceAppSurface,
   WorkspaceAppLayout,
-  AppCatalog,
+  SidebarApps,
+  groupWorkspaceApps,
+  type SidebarAppsLabels,
   shellAppKey,
   useWorkspaceApp,
-  useWorkspaceAppEntries,
   currentWorkspaceAppMode,
   openWorkspaceApp,
   reloadWorkspaceApp,
@@ -20,20 +21,10 @@ import {
   selectedWorkspaceAppKey,
   resolveWorkspaceApps,
   coldStartUrl,
-  appPinKey,
-  connectWorkspace,
-  connectedWorkspaceId,
-  getConnectedWorkspaces,
-  getPinnedAppKeys,
   setPinnedApps,
-  removeConnectedWorkspace,
-  workspaceAppEntries,
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
-import { GTProvider } from "gt-react";
-import { ConnectWorkspaceDialog, WorkspaceAppsCatalog } from "../../WorkspaceAppsCatalog";
 
 import { act, fakeTimers, render, stubGlobal } from "../../../../test/render";
 
@@ -343,263 +334,35 @@ it("keeps an existing guest wrapper in place when a warm switch reorders the ret
   expect(closeWorkspaceApp).not.toHaveBeenCalled();
 });
 
+const SIDEBAR_APPS_LABELS: SidebarAppsLabels = {
+  apps: "Apps",
+  pinned: "Pinned",
+  pinnedHint: "Apps you pinned, from any workspace",
+  pin: (entry) => `Pin ${entry.displayName}`,
+  unpin: (entry) => `Unpin ${entry.displayName}`,
+  pinTooltip: "Pin",
+  unpinTooltip: "Unpin",
+  manage: (workspace) => `Manage ${workspace}`,
+  manageTooltip: "Manage workspace",
+  allPinned: "Every app here is pinned",
+  noApps: "No apps in this workspace yet",
+};
+
 function SelectedCatalog() {
   const selected = useWorkspaceApp();
   return (
-    <AppCatalog
-      entries={entries}
+    <SidebarApps
+      groups={groupWorkspaceApps(entries, [], [])}
+      labels={SIDEBAR_APPS_LABELS}
+      isPinned={() => false}
+      onTogglePin={() => undefined}
+      onManageWorkspace={() => undefined}
+      renderTooltip={(_label, control) => control}
       onOpen={(entry) => void openWorkspaceApp(entry, "fullPage")}
       selectedKey={selected ? shellAppKey(selected) : null}
     />
   );
 }
-
-it("shows the app row action only on hover, inside the highlighted row", async () => {
-  await using screen = await render(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      selectedKey={shellAppKey(entries.find((e) => e.displayName === "Mail")!)}
-      renderAction={(entry) => <button type="button" aria-label={`${entry.displayName} menu`} />}
-    />,
-    { router: false },
-  );
-  const row = screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li")!;
-  const other = screen
-    .getByRole("button", { name: "Calendar", exact: true })
-    .element()
-    .closest("li")!;
-  const dots = row.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
-  const otherDots = other.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
-  expect(getComputedStyle(dots).opacity).toBe("0");
-  await screen.getByRole("button", { name: "Mail", exact: true }).hover();
-  await vi.waitFor(() => expect(getComputedStyle(dots).opacity).toBe("1"));
-  expect(getComputedStyle(otherDots).opacity).toBe("0");
-  const r = row.getBoundingClientRect();
-  const d = dots.getBoundingClientRect();
-  expect(d.left).toBeGreaterThanOrEqual(r.left);
-  expect(d.right).toBeLessThanOrEqual(r.right);
-  expect(row.className).toContain("bg-sidebar-row-active");
-});
-
-it("clears Browser selection and highlights the selected workspace app", async () => {
-  const browserRow = (selected: boolean) => (
-    <ul role="list">
-      <li data-slot="app-row" data-selected={selected ? "true" : undefined}>
-        <button type="button" aria-current={selected ? "page" : undefined}>
-          Browser
-        </button>
-      </li>
-    </ul>
-  );
-  const mail = entries.find((entry) => entry.displayName === "Mail")!;
-  await using screen = await render(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      selectedKey="__browser__"
-      trailingRow={browserRow(true)}
-    />,
-    { router: false },
-  );
-  expect(screen.getByRole("button", { name: "Browser" }).element().closest("li")).toHaveAttribute(
-    "data-selected",
-    "true",
-  );
-  await screen.rerender(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      selectedKey={shellAppKey(mail)}
-      trailingRow={browserRow(false)}
-    />,
-  );
-  expect(
-    screen.getByRole("button", { name: "Browser" }).element().closest("li"),
-  ).not.toHaveAttribute("data-selected", "true");
-  expect(
-    screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li"),
-  ).toHaveAttribute("data-selected", "true");
-});
-
-it("scrolls the selected app into view when selection changes", async () => {
-  const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
-  const scrollIntoView = vi.fn();
-  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-    configurable: true,
-    value: scrollIntoView,
-  });
-  using restore = new DisposableStack();
-  restore.defer(() => {
-    if (previous) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
-    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
-  });
-  await using screen = await render(
-    <AppCatalog entries={entries} onOpen={() => undefined} selectedKey={null} />,
-    { router: false },
-  );
-  const mail = entries.find((entry) => entry.displayName === "Mail")!;
-  await screen.rerender(
-    <AppCatalog entries={entries} onOpen={() => undefined} selectedKey={shellAppKey(mail)} />,
-  );
-  await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" }));
-  expect(
-    screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li"),
-  ).toHaveAttribute("data-selected", "true");
-});
-
-it("renders the built-in Browser row after pinned and workspace app rows without workspace labels", async () => {
-  const pinnedEntry = entries[0]!;
-  await using screen = await render(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      isPinned={(entry) => shellAppKey(entry) === shellAppKey(pinnedEntry)}
-      pinnedLabel="Pinned"
-      trailingRow={
-        <ul role="list">
-          <li data-slot="app-row">
-            <button type="button">Browser</button>
-          </li>
-        </ul>
-      }
-    />,
-    { router: false },
-  );
-
-  const browser = screen.getByRole("button", { name: "Browser", exact: true }).element();
-  const rows = [...screen.container.querySelectorAll('[data-slot="app-row"]')];
-  expect(rows.at(-1)).toBe(browser.closest("li"));
-
-  const pinnedRow = screen
-    .getByRole("button", { name: pinnedEntry.displayName, exact: true })
-    .element();
-  expect(pinnedRow.textContent).toBe(pinnedEntry.displayName);
-  expect(pinnedRow.textContent).not.toContain(pinnedEntry.workspaceName);
-});
-
-it("keeps the workspace URL focused and lets a failed host connection retry", async () => {
-  const origin = "https://catalog-dialog.example";
-  let hostAvailable = false;
-  const sync = async () => {
-    if (!hostAvailable) throw new Error("host unavailable");
-  };
-  using _bridge = stubGlobal("desktopBridge", {
-    hostedWorkspaces: {
-      probe: async () => ({
-        name: "Example workspace",
-        url: `${origin}/dispatch/_agent-native/a2a`,
-        capabilities: { connect: {} },
-      }),
-      sync,
-    },
-  });
-  const onOpen = vi.fn();
-  try {
-    await using screen = await render(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectWorkspaceDialog onOpen={onOpen} />
-      </GTProvider>,
-    );
-    await screen.getByRole("button", { name: "Connect workspace" }).click();
-    const input = page.getByRole("textbox", { name: "Workspace URL" });
-    await expect.element(input).toHaveFocus();
-    await input.fill("catalog-dialog.example/some/path");
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not connect this workspace. Try again.");
-    expect(getConnectedWorkspaces().some((workspace) => workspace.origin === origin)).toBe(false);
-    hostAvailable = true;
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    expect(
-      getConnectedWorkspaces().find((workspace) => workspace.origin === origin)?.displayName,
-    ).toBe("Example workspace");
-    expect(onOpen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        workspaceId: connectedWorkspaceId(origin),
-        appId: "dispatch",
-        url: `${origin}/dispatch`,
-      }),
-    );
-  } finally {
-    removeConnectedWorkspace(origin);
-  }
-});
-
-function ConnectedCatalog() {
-  const entries = useWorkspaceAppEntries();
-  return <WorkspaceAppsCatalog entries={entries} onOpen={() => undefined} />;
-}
-
-it("pins apps above workspace groups and keeps a failed disconnect available to retry", async () => {
-  const origin = "https://catalog-pins.example";
-  const workspaceId = connectedWorkspaceId(origin);
-  let allowDisconnect = false;
-  const sync = async (workspaces: readonly { origin: string }[]) => {
-    if (!allowDisconnect && !workspaces.some((workspace) => workspace.origin === origin)) {
-      throw new Error("host unavailable");
-    }
-  };
-  using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync } });
-  connectWorkspace({
-    origin,
-    workspaceId,
-    displayName: "Example workspace",
-    apps: [
-      {
-        appId: "recipes-2",
-        displayName: "Recipes",
-        catalogId: "recipes-2",
-        origin,
-        startPath: "/recipes-2",
-        capabilities: ["preview"],
-        source: "workspace-app",
-      },
-    ],
-  });
-  const recipes = workspaceAppEntries().find((entry) => entry.workspaceId === workspaceId)!;
-  try {
-    await using screen = await render(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectedCatalog />
-      </GTProvider>,
-    );
-    const row = screen
-      .getByRole("button", { name: "Recipes", exact: true })
-      .element()
-      .closest("li")!;
-    await screen.getByRole("button", { name: "Recipes", exact: true }).hover();
-    await page.elementLocator(row).getByRole("button", { name: "Pin app", exact: true }).click();
-    await vi.waitFor(() =>
-      expect(
-        screen.container.querySelector('[data-workspace-group="pinned"] [data-app-id="recipes-2"]'),
-      ).not.toBeNull(),
-    );
-    expect(getPinnedAppKeys()).toContain(appPinKey(recipes));
-    const group = screen.container.querySelector(`[data-workspace-group="${workspaceId}"]`)!;
-    await page.elementLocator(group).getByRole("button", { name: "Workspace menu" }).click();
-    await page.getByRole("menuitem", { name: "Disconnect workspace" }).click();
-    await expect
-      .element(page.getByRole("menuitem", { name: "Disconnect workspace" }))
-      .not.toBeInTheDocument();
-    expect(getConnectedWorkspaces().some((workspace) => workspace.origin === origin)).toBe(true);
-    expect(getPinnedAppKeys()).toContain(appPinKey(recipes));
-    allowDisconnect = true;
-    await page.elementLocator(group).getByRole("button", { name: "Workspace menu" }).click();
-    await page.getByRole("menuitem", { name: "Disconnect workspace" }).click();
-    await vi.waitFor(() =>
-      expect(getConnectedWorkspaces().some((workspace) => workspace.origin === origin)).toBe(false),
-    );
-    expect(getPinnedAppKeys()).not.toContain(appPinKey(recipes));
-    await expect
-      .element(screen.getByRole("button", { name: "Recipes", exact: true }))
-      .not.toBeInTheDocument();
-  } finally {
-    removeConnectedWorkspace(origin);
-  }
-});
 
 it("opens sidebar apps full-page and highlights clicks and host selection changes", async () => {
   installBridge();
@@ -609,7 +372,7 @@ it("opens sidebar apps full-page and highlights clicks and host selection change
   await mail.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(mail.element().closest("li")).toHaveClass("bg-sidebar-row-active");
+  await expect.element(mail).toHaveClass("bg-sidebar-row-active");
   const calendar = screen.getByRole("button", { name: "Calendar", exact: true });
   await calendar.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");

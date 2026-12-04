@@ -35,6 +35,18 @@ const citation: AssistantCitation = {
 };
 
 describe("splitPromptIntoComposerSegments", () => {
+  it("keeps an app tag whole instead of reading its @ as a file mention", () => {
+    expect(splitPromptIntoComposerSegments("[@Team Chat](app:ws-1a2b:chat) any news?")).toEqual([
+      {
+        type: "app",
+        app: "ws-1a2b:chat",
+        name: "Team Chat",
+        source: "[@Team Chat](app:ws-1a2b:chat)",
+      },
+      { type: "text", text: " any news?" },
+    ]);
+  });
+
   it("splits mention tokens followed by whitespace into mention segments", () => {
     expect(splitPromptIntoComposerSegments("Inspect @AGENTS.md please")).toEqual([
       { type: "text", text: "Inspect " },

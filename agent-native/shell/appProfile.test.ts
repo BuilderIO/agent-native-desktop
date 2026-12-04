@@ -460,6 +460,29 @@ describe("Dispatch catalog", () => {
     expect(parseDispatchCatalog({ apps: [dispatch[1]] })?.apps).toHaveLength(1);
   });
 
+  it("carries Dispatch's app descriptions, falling back to the built-in Labs line", () => {
+    const workspace = parseDispatchCatalog(
+      [
+        { name: "Mail", path: "/mail-2", description: "  Your team's inbox  " },
+        { name: "Decks", path: "/decks-2", description: null },
+        { name: "Custom", path: "/custom-app", description: "" },
+        { name: "Other", path: "/other-app", description: 42 },
+      ],
+      true,
+    )!;
+    const { entries } = resolveWorkspaceApps([workspace], DESKTOP_ORIGIN_ALLOWLIST);
+    expect(entries.map(({ appId, description }) => ({ appId, description }))).toEqual([
+      { appId: "mail", description: "Your team's inbox" },
+      { appId: "slides", description: "Decks and presentations" },
+      { appId: "custom-app", description: undefined },
+      { appId: "other-app", description: undefined },
+    ]);
+    expect(entries.filter((entry) => "description" in entry)).toHaveLength(2);
+    expect(DESKTOP_WORKSPACES[0]!.apps.find((app) => app.catalogId === "design")?.description).toBe(
+      "Screens and prototypes",
+    );
+  });
+
   it("never gives two apps the same id", () => {
     const workspace = parseDispatchCatalog(
       [
@@ -527,6 +550,8 @@ describe("connected workspace apps", () => {
     )!;
     expect(workspace.apps.map((app) => app.appId)).toEqual(["mail-2", "fleet-2"]);
     expect(workspace.apps.map((app) => app.origin)).toEqual([origin, origin]);
+    // Built-in Labs descriptions never leak onto another workspace's app of the same path.
+    expect(workspace.apps.map((app) => app.description)).toEqual([undefined, undefined]);
     expect(connectedWorkspaceId(origin)).not.toBe(connectedWorkspaceId("https://other.example"));
     setConnectedDesktopWorkspaces([{ ...workspace, origin }]);
     try {
@@ -537,6 +562,15 @@ describe("connected workspace apps", () => {
       expect(() =>
         setConnectedDesktopWorkspaces([
           { ...workspace, origin, apps: [{ ...workspace.apps[0]!, startPath: "//evil.example" }] },
+        ]),
+      ).toThrow();
+      expect(() =>
+        setConnectedDesktopWorkspaces([
+          {
+            ...workspace,
+            origin,
+            apps: [{ ...workspace.apps[0]!, description: 42 as unknown as string }],
+          },
         ]),
       ).toThrow();
       expect(appOriginForProfile(entries[0]!.profileId)).toBe(origin);
