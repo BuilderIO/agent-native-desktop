@@ -1,4 +1,12 @@
-import type { AppCardSpec } from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_BOT_ID, type AppCardSpec } from "@t3tools/contracts";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
+
+import { resolveOriginAppLabel } from "~/lib/originAppLabel";
+import { useAlwaysOn } from "~/state/alwaysOn";
+import { ProactiveCardView } from "../alwaysOn/ProactiveCardView";
+import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { useAppCardFeed } from "./useAppCardFeed";
 import {
   IconBrandSlack,
@@ -254,6 +262,65 @@ function snoozeTime(label: "Later today" | "Tomorrow" | "Next week"): string {
 }
 
 export function ProactiveFeedPage() {
+  const { appCardsEnabled, enabled, environmentId, error, state } = useAlwaysOn();
+  const entries = useWorkspaceAppEntries();
+  const launcher = useWorkspaceAppLauncher();
+  const threadId = state?.bots.find((bot) => bot.id === ALWAYS_ON_DEFAULT_BOT_ID)?.threadId;
+  const cards =
+    state?.feed.filter(
+      (item) =>
+        item.botId === ALWAYS_ON_DEFAULT_BOT_ID &&
+        item.threadId === threadId &&
+        item.status === "delivered",
+    ) ?? [];
+
+  if (cards.length === 0 && (!enabled || state !== null)) return <DemoProactiveFeed />;
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-6 text-sm font-medium">
+        <IconInbox aria-hidden="true" className="size-4 text-primary" />
+        <T>Proactive feed</T>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both px-6 py-8">
+        <div className="mx-auto max-w-xl space-y-5">
+          <NeedsYouSection />
+          {cards.length === 0 ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {error ?? <T>Waiting for the Assistant feed…</T>}
+            </p>
+          ) : null}
+          {cards.map(({ id, threadId: cardThreadId, card }) => {
+            const app = card.app;
+            const entry =
+              appCardsEnabled && app && isSafeAlwaysOnAppPath(app.path)
+                ? resolveOriginAppLabel(entries, app.appId)
+                : null;
+            return (
+              <ProactiveCardView
+                key={id}
+                card={card}
+                appName={entry?.displayName ?? null}
+                onOpenApp={
+                  entry && app && launcher && environmentId !== null
+                    ? () =>
+                        launcher.openApp(
+                          entry,
+                          app.path,
+                          scopeThreadRef(environmentId, cardThreadId),
+                        )
+                    : undefined
+                }
+              />
+            );
+          })}
+        </div>
+      </div>
+    </SidebarInset>
+  );
+}
+
+function DemoProactiveFeed() {
   const gt = useGT();
   const { cards, dispatch } = useAppCardFeed();
   const [selectedId, setSelectedId] = useState("mail-reply-1");

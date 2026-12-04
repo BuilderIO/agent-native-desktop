@@ -70,6 +70,7 @@ import {
   ALWAYS_ON_RUNTIME_MODE,
   WELCOME_WAKE_ID,
   defaultAgentBot,
+  upgradeDefaultWake,
   wakePrompt,
 } from "./defaults.ts";
 import {
@@ -557,7 +558,8 @@ const make = Effect.gen(function* () {
       bot.proactive;
     const model = yield* resolveModel(bot);
     const wakes: AlwaysOnWake[] = [];
-    for (const wake of bot.wakes) {
+    for (const savedWake of bot.wakes) {
+      const wake = upgradeDefaultWake(bot, savedWake);
       const { task } = yield* scheduledTasks
         .upsert(
           wakeTask(
