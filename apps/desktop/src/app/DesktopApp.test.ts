@@ -14,6 +14,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
@@ -49,6 +50,7 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
+import { makeHarness } from "../updates/updatesTestHarness.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
@@ -89,6 +91,7 @@ interface StubbedDesktop {
   readonly flushRendererHistory?: Effect.Effect<void>;
   readonly tokenRequested?: Deferred.Deferred<void>;
   readonly activationStarted?: Deferred.Deferred<void>;
+  readonly configureUpdates?: DesktopUpdates.DesktopUpdates["Service"]["configure"];
 }
 
 const runStubbedDesktop = (stub: StubbedDesktop) =>
@@ -153,7 +156,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           configure: stub.record("menu"),
         }),
         Effect.provideService(DesktopUpdates.DesktopUpdates, {
-          configure: Effect.void,
+          configure: stub.configureUpdates ?? Effect.void,
         } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
         Effect.provideService(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, {
           register: stub.registerLinuxUrlHandler,
@@ -392,4 +395,35 @@ it.effect(
         "startup left the t3 <dir> control socket closed",
       );
     }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
+);
+
+it.effect("starts the backend and main window while the startup update check is pending", () =>
+  Effect.gen(function* () {
+    const checkStarted = yield* Deferred.make<void>();
+    const releaseCheck = yield* Deferred.make<void>();
+    const windowStarted = yield* Deferred.make<void>();
+    const harness = makeHarness({
+      checkForUpdates: Deferred.succeed(checkStarted, undefined).pipe(
+        Effect.andThen(Deferred.await(releaseCheck)),
+      ),
+    });
+
+    yield* Effect.gen(function* () {
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      const app = yield* runStubbedDesktop({
+        localEnvironmentEnabled: true,
+        environment: {},
+        fileSystem: FileSystem.layerNoop({}),
+        record: (event) => (event === "backend" ? Deferred.await(checkStarted) : Effect.void),
+        windowStarted,
+        registerLinuxUrlHandler: Effect.void,
+        configureUpdates: updates.configure,
+      });
+      yield* TestClock.adjust("15 seconds");
+      yield* Deferred.await(windowStarted);
+      assert.isFalse(yield* Deferred.isDone(releaseCheck));
+      yield* (yield* DesktopShutdown.DesktopShutdown).request;
+      yield* Fiber.join(app);
+    }).pipe(Effect.provide(harness.layer));
+  }).pipe(Effect.provide(Layer.merge(TestClock.layer(), DesktopShutdown.layer))),
 );
