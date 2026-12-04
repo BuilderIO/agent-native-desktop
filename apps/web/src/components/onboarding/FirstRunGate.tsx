@@ -12,7 +12,9 @@ import {
 } from "../../hooks/useSettings";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
+  firstRunProjects,
   isFirstRunWorkspaceProvenanceAuthoritative,
+  isFirstRunWorkspaceThread,
   isFreshFirstRunWorkspace,
   resolveFirstRunDecision,
   resolveHostedFirstRunDecision,
@@ -56,12 +58,15 @@ const workspaceEvidenceLiveAtom = Atom.make((get) => {
 
 // Subscribe only to thread count and the sole thread so populated-workspace shell updates cannot rerender the
 // app root.
-const threadCountAtom = Atom.make(
-  (get) => get(environmentThreadShells.threadShellsAtom).length,
-).pipe(Atom.withLabel("web-onboarding-thread-count"));
+const workspaceThreadsAtom = Atom.make((get) =>
+  get(environmentThreadShells.threadShellsAtom).filter(isFirstRunWorkspaceThread),
+);
+const threadCountAtom = Atom.make((get) => get(workspaceThreadsAtom).length).pipe(
+  Atom.withLabel("web-onboarding-thread-count"),
+);
 
 const soleThreadAtom = Atom.make((get) => {
-  const threads = get(environmentThreadShells.threadShellsAtom);
+  const threads = get(workspaceThreadsAtom);
   return threads.length === 1 ? threads[0]! : null;
 }).pipe(Atom.withLabel("web-onboarding-sole-thread"));
 
@@ -81,7 +86,7 @@ export function FirstRunGate({
   const onboardingCompletedAt = useClientSettings((settings) => settings.onboardingCompletedAt);
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const { isReady: environmentCatalogReady } = useEnvironments();
-  const projects = useProjects();
+  const allProjects = useProjects();
   const threadCount = useAtomValue(threadCountAtom);
   const soleThread = useAtomValue(soleThreadAtom);
   const serverConfig = useAtomValue(primaryServerConfigAtom);
@@ -100,6 +105,12 @@ export function FirstRunGate({
   // The server's sole cwd-bootstrap project/thread still counts as fresh so npx t3 users see onboarding.
   const serverCwd = serverConfig?.cwd ?? null;
   const primaryEnvironmentId = serverConfig?.environment.environmentId ?? null;
+  const projects = firstRunProjects(
+    allProjects,
+    primaryEnvironmentId,
+    serverConfig?.scratchWorkspaceRoot,
+    serverWelcome?.bootstrapProjectId,
+  );
   const workspaceFresh =
     threadCount <= 1 &&
     isFreshFirstRunWorkspace({

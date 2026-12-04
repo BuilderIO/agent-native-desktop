@@ -52,7 +52,7 @@ jobs:
           # mergeable is computed lazily; poll until GitHub has an answer.
           state=null
           for _ in $(seq 1 30); do
-            state=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq '.mergeable')
+            state=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq '.mergeable | tostring')
             [ "$state" != "null" ] && break
             sleep 5
           done

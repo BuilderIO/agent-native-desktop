@@ -5,9 +5,7 @@ import {
   IconX,
   IconChevronDown,
   IconChevronRight,
-  IconPlayerStop,
   IconRotateClockwise,
-  IconMessageCircle,
   IconArrowUp,
   IconVideo,
 } from "@tabler/icons-react";
@@ -36,6 +34,7 @@ type Props = {
   offerAutoStart?: boolean;
   offerElapsedMs?: number;
   transcriptionNotice?: boolean;
+  completionNotice?: boolean;
   policyNotice?: boolean;
   offerStartDisabled?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
@@ -55,12 +54,14 @@ function ActionLink({
   children,
   className = "",
   offerStartDisabled,
+  draggable,
 }: {
   action: Action;
   prefix: string;
   children?: ReactNode;
   className?: string;
   offerStartDisabled?: boolean | undefined;
+  draggable?: boolean | undefined;
 }) {
   const href = prefix + action[0];
   return h(
@@ -69,6 +70,7 @@ function ActionLink({
       href: offerStartDisabled ? undefined : href,
       "data-offer-start": offerStartDisabled === undefined ? undefined : href,
       "aria-disabled": offerStartDisabled || undefined,
+      draggable,
       className,
       title: action[1],
       "aria-label": action[1],
@@ -288,7 +290,9 @@ function TranscriptionNotice(props: Props & { prefix: string }) {
     {
       className: props.policyNotice
         ? "notice-card inactivity-notice policy-notice"
-        : "notice-card inactivity-notice",
+        : props.completionNotice
+          ? "notice-card inactivity-notice completion-notice"
+          : "notice-card inactivity-notice",
       "aria-label": props.title,
     },
     h(
@@ -309,6 +313,7 @@ function TranscriptionNotice(props: Props & { prefix: string }) {
             prefix: props.prefix,
             className:
               (action[0] === "policy-decline" && props.links.length > 1) ||
+              action[0] === "dismiss" ||
               action[0] === "inactivity-dismiss" ||
               action[0] === "inactivity-stop" ||
               action[0] === "off-record-keep" ||
@@ -457,7 +462,6 @@ function MeetingNotice(props: Props & { prefix: string }) {
 function RecordingPill(props: Props & { prefix: string }) {
   const toggle = props.links.find(([id]) => id === "transcript");
   const openNote = props.links.find(([id]) => id === "notes");
-  const finish = props.links.find(([id]) => id === "stop");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
     : props.stopping
@@ -467,7 +471,7 @@ function RecordingPill(props: Props & { prefix: string }) {
         : props.recording
           ? "Transcribing"
           : "Meeting Notes";
-  if (props.kind === "dock" && !props.pendingFinish)
+  if (props.kind === "dock")
     return h(
       "nav",
       {
@@ -489,69 +493,34 @@ function RecordingPill(props: Props & { prefix: string }) {
       openNote
         ? h(
             ActionLink,
-            { action: openNote, prefix: props.prefix, className: "pill-target" },
+            {
+              action: openNote,
+              prefix: props.prefix,
+              className: "pill-target",
+              draggable: false,
+            },
             h("span", { className: "pill-note" }, h(IconNotes, { size: 16, stroke: 1.5 })),
             h(
               "span",
               { className: "pill-audio" },
-              // A stalled capture leaves stale levels in the meter.
-              props.starting || props.stopping || props.transcriptionWarning
+              // Starting, finishing, pendingFinish, or warning states show a subtle 12px spinner
+              // in the bottom slot instead of extra buttons on the pill.
+              props.starting || props.stopping || props.pendingFinish || props.transcriptionWarning
                 ? h("span", { className: "pill-spinner", "aria-hidden": true })
                 : h(
                     "span",
                     { className: "live-meter", "aria-hidden": true },
-                    h(
-                      "span",
-                      { className: "meter-dots" },
-                      ...[0, 1, 2].map((dot) => h("i", { "data-meter-dot": "", key: dot })),
+                    ...[0, 1].map((half) =>
+                      h(
+                        "span",
+                        { className: "meter-half", key: half },
+                        ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+                      ),
                     ),
                   ),
             ),
           )
         : null,
-    );
-  if (props.kind === "dock")
-    return h(
-      "nav",
-      { className: "recording-pill recovery", "aria-label": status },
-      toggle
-        ? h(
-            "div",
-            { className: "pill-open" },
-            openNote
-              ? h(
-                  ActionLink,
-                  { action: openNote, prefix: props.prefix, className: "pill-note" },
-                  h(IconNotes, { size: 16, stroke: 1.5 }),
-                )
-              : null,
-            h(
-              ActionLink,
-              { action: toggle, prefix: props.prefix, className: "pill-transcript" },
-              props.pendingFinish
-                ? h(IconRotateClockwise, { size: 13 })
-                : h("span", { className: "recording-dot", "aria-hidden": true }),
-            ),
-          )
-        : h(
-            ActionLink,
-            { action: props.links[0]!, prefix: props.prefix, className: "pill-open" },
-            h(props.pendingFinish ? IconRotateClockwise : IconNotes, { size: 17 }),
-          ),
-      h(
-        ActionLink,
-        { action: finish ?? props.links[1]!, prefix: props.prefix, className: "pill-action" },
-        h(
-          finish
-            ? props.pendingFinish
-              ? IconRotateClockwise
-              : IconPlayerStop
-            : (finish ?? props.links[1]!)[0] === "notes"
-              ? IconNotes
-              : IconMessageCircle,
-          { size: 13 },
-        ),
-      ),
     );
   if (!props.pendingFinish)
     return h(

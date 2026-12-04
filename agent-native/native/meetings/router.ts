@@ -3,6 +3,8 @@ import * as NodePath from "node:path";
 import type { CaptureRouter } from "./meeting-chunk-recording.ts";
 import type { CaptureHelperHost } from "./host.ts";
 
+export type MicrophoneTarget = { bundleId: string; pid?: number };
+
 export type SpeakerTarget = { bundleId: string; pid: number; windowId: string } & (
   | { platform: "zoom" | "teams" }
   | { platform: "meet"; joinUrl: string; documentId: string }
@@ -14,6 +16,7 @@ export function createMeetingCaptureRouter(
   userData: string,
   sources: { systemAudio: boolean } = { systemAudio: true },
   speakerTarget?: SpeakerTarget,
+  microphoneTarget?: MicrophoneTarget,
 ): CaptureRouter {
   const captureSystem = sources.systemAudio;
   if (typeof captureSystem !== "boolean") throw new Error("Invalid meeting audio source");
@@ -36,6 +39,7 @@ export function createMeetingCaptureRouter(
             outputDir: NodePath.join(userData, "capture-recordings", appDir, id),
             captureSystem,
             chunked: true,
+            ...(microphoneTarget ? { microphoneTarget } : {}),
             ...(captureSystem && speakerTarget ? { speakerTarget } : {}),
           },
           revalidate,

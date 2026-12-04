@@ -1,6 +1,6 @@
 import { AppIconBadge, type ShellAppEntry } from "@agent-native/shell";
 import { T } from "gt-react";
-import { ArrowUpDownIcon } from "lucide-react";
+import { ArrowUpDownIcon, BookmarkIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import type { StarterModPreviewKind } from "./starterCatalog";
@@ -60,6 +60,15 @@ export function ModPreviewArt({
           <MeetingsToTasksPreview />
         ) : kind === "mail-compose-dock" ? (
           <MailComposeDockPreview />
+        ) : kind === "brain-clips" ? (
+          <div className="flex h-full flex-col justify-center gap-2 rounded-xl border bg-background p-3">
+            <div className="flex items-center gap-2 text-xs font-medium">
+              <BookmarkIcon className="size-3" />
+              <T>Saved clips</T>
+            </div>
+            <div className="h-1.5 w-3/4 rounded-full bg-muted" />
+            <div className="h-1.5 w-1/2 rounded-full bg-muted" />
+          </div>
         ) : (
           <SlackPriorityPreview />
         )}
@@ -302,7 +311,7 @@ function MailComposeDockPreview() {
           <span className="text-4xs text-muted-foreground">×</span>
         </div>
         <span className="truncate text-4xs text-muted-foreground">
-          <T>To: team@builder.io</T>
+          <T>To: team@example.com</T>
         </span>
         <div className="mt-1 flex items-center justify-between">
           <span className="text-4xs text-foreground/80">

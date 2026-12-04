@@ -1,0 +1,179 @@
+import "../../index.css";
+
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderAuthState,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
+import { Atom } from "effect/reactivity";
+import { expect, it, vi } from "vite-plus/test";
+
+import { act, render, stubGlobal } from "../../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { SimpleOnboardingPage } from "./SimpleOnboardingPage";
+
+const mocks = vi.hoisted(() => ({
+  providers: () => {},
+  start: vi.fn(),
+  complete: vi.fn(),
+  cancel: vi.fn(),
+}));
+
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    providersIgnoringCheckedAtAtom: (() => mocks.providers()) as never,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      startProviderAuth: mocks.start as never,
+      completeProviderAuth: mocks.complete as never,
+      cancelProviderAuth: mocks.cancel as never,
+    },
+  };
+});
+
+vi.mock(import("../../state/use-atom-command"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: ((command: unknown) => command) as never,
+}));
+
+vi.mock(import("../../state/query"), async (original) => ({
+  ...(await original()),
+  useEnvironmentQuery: (() => ({ data: null, error: null })) as never,
+}));
+
+vi.mock(import("../../hooks/useSettings"), async (original) => ({
+  ...(await original()),
+  useEnvironmentSettings: ((_: EnvironmentId, select: (settings: UnifiedSettings) => unknown) =>
+    select({
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: { driver: ProviderDriverKind.make("codex"), config: { setupMode: "managed" } },
+      },
+    })) as never,
+}));
+
+const environmentId = EnvironmentId.make("local");
+const authorizationUrl = "https://example.com/authorize";
+const callbackUrl = "http://localhost:1455/auth/callback?code=test";
+const codexId = ProviderInstanceId.make("codex");
+const claudeId = ProviderInstanceId.make("claudeAgent");
+
+function provider(id: ProviderInstanceId, driver: string): ServerProvider {
+  return {
+    instanceId: id,
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "warning",
+    auth: { status: "unauthenticated" },
+    checkedAt: "2026-11-25T00:00:00.000Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+    setup: { canAuthenticate: true, canInstall: false },
+  };
+}
+
+function setup() {
+  const codex = provider(codexId, "codex");
+  const claude = provider(claudeId, "claudeAgent");
+  const providers = Atom.make<ReadonlyArray<ServerProvider>>([codex, claude]);
+  mocks.providers = () => providers;
+  mocks.start.mockReset().mockImplementation(async ({ input: { instanceId } }) => ({
+    _tag: "Success",
+    value: {
+      instanceId,
+      flowId: instanceId,
+      phase: "waiting",
+      authorizationUrl: instanceId === codexId ? authorizationUrl : null,
+      expiresAt: null,
+      message: null,
+      interaction: null,
+      credentialOwner: "provider",
+    } satisfies ProviderAuthState,
+  }));
+  mocks.complete.mockReset().mockImplementation(async () => {
+    appAtomRegistry.set(providers, [
+      { ...codex, status: "ready", auth: { status: "authenticated" } },
+      claude,
+    ]);
+    return { _tag: "Success", value: {} };
+  });
+  mocks.cancel.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+
+  const callback = Promise.withResolvers<string>();
+  return {
+    callback,
+    receiveProviderAuthCallback: vi.fn(() => callback.promise),
+    cancelProviderAuthCallback: vi.fn(async () => {}),
+  };
+}
+
+it("preserves pending ChatGPT sign-in across Back and while setting up Claude", async () => {
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+
+  await screen.getByRole("button", { name: "Back" }).click();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+
+  await screen.getByRole("button", { name: "Back" }).click();
+  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+  await act(() => bridge.callback.resolve(callbackUrl));
+  expect(mocks.complete).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: codexId, flowId: codexId, callbackUrl },
+  });
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /ChatGPT plan Connected/ }))
+    .toBeVisible();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
+});
+
+it("cancels only the selected provider when Cancel is clicked", async () => {
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back" }).click();
+  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+
+  expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: claudeId },
+  });
+  expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
+  await act(() => bridge.callback.resolve(callbackUrl));
+  await expect
+    .element(screen.getByRole("button", { name: /ChatGPT plan Connected/ }))
+    .toBeVisible();
+});

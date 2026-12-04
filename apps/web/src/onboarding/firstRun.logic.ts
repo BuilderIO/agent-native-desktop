@@ -1,3 +1,5 @@
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 
 export type FirstRunDecision = "pending" | "app" | "wizard";
@@ -29,6 +31,7 @@ interface FirstRunWorkspaceInput {
     readonly environmentId: string;
     readonly latestRun: unknown;
     readonly latestUserMessageAt: string | null;
+    readonly latestUserAuthoredMessageAt?: string | null;
     readonly runtime: unknown;
   }>;
 }
@@ -68,6 +71,28 @@ export function transitionFirstRunGateState(
   }
 
   return { decision: event.decision, stalled: false };
+}
+
+export function isFirstRunWorkspaceThread(thread: FirstRunWorkspaceInput["threads"][number]) {
+  const userMessageAt =
+    thread.latestUserAuthoredMessageAt === undefined
+      ? thread.latestUserMessageAt
+      : thread.latestUserAuthoredMessageAt;
+  return thread.id !== ALWAYS_ON_DEFAULT_THREAD_ID || userMessageAt !== null;
+}
+
+export function firstRunProjects<Project extends FirstRunWorkspaceInput["projects"][number]>(
+  projects: readonly Project[],
+  primaryEnvironmentId: string | null,
+  scratchWorkspaceRoot: string | undefined,
+  bootstrapProjectId: string | undefined,
+): readonly Project[] {
+  return projects.filter(
+    (project) =>
+      project.environmentId !== primaryEnvironmentId ||
+      project.id === bootstrapProjectId ||
+      !isScratchProject(project, scratchWorkspaceRoot),
+  );
 }
 
 export function isFreshFirstRunWorkspace(input: FirstRunWorkspaceInput): boolean {

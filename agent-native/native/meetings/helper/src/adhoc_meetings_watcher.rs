@@ -106,7 +106,10 @@ const RECONCILE_MAX_PAGES: usize = 5;
 type BrowserProcessKey = (i32, &'static str);
 
 const NATIVE_CALL_APPS: &[(&str, &str, &[&str])] = &[
+    #[cfg(feature = "tauri-host")]
     ("zoom", "Zoom", &["us.zoom.xos", "us.zoom.ZoomClips"]),
+    #[cfg(not(feature = "tauri-host"))]
+    ("zoom", "Zoom", &["us.zoom.xos"]),
     (
         "teams",
         "Microsoft Teams",
@@ -596,6 +599,7 @@ struct DetectionEpisode {
     id: Option<u64>,
     ended_at: Option<Instant>,
     abstained: bool,
+    zoom_call_host: Option<u32>,
 }
 
 #[cfg(not(feature = "tauri-host"))]
@@ -765,6 +769,7 @@ impl BrowserEpisode {
                 event["speakerDocumentId"] = serde_json::json!(document.to_string());
             }
         }
+        event["browserPid"] = serde_json::json!(pid);
         set_episode(&mut event, kind, id);
         event
     }
@@ -789,8 +794,47 @@ pub(crate) struct DetectionEngine {
     browsers: HashMap<BrowserProcessKey, BrowserEpisode>,
 }
 
+#[cfg(all(not(feature = "tauri-host"), test))]
+#[test]
+fn zoom_entry_requires_call_evidence_when_the_window_is_readable() {
+    assert_eq!(native_entry_evidence(Some(true), true, Some(false)), (Some(false), false));
+    assert_eq!(native_entry_evidence(Some(true), true, Some(true)), (Some(true), true));
+    assert_eq!(native_entry_evidence(Some(true), false, None), (Some(true), false));
+}
+
+#[cfg(not(feature = "tauri-host"))]
+fn native_entry_evidence(
+    mic: Option<bool>,
+    frontmost: bool,
+    meeting_window: Option<bool>,
+) -> (Option<bool>, bool) {
+    match meeting_window {
+        Some(false) => (Some(false), false),
+        Some(true) | None => (mic, frontmost),
+    }
+}
+
+#[cfg(all(target_os = "macos", not(feature = "tauri-host")))]
+fn zoom_capture_host() -> Result<Option<u32>, ()> {
+    let output = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-x", "CptHost"])
+        .output()
+        .map_err(|_| ())?;
+    match output.status.code() {
+        Some(0) => std::str::from_utf8(&output.stdout)
+            .map_err(|_| ())?
+            .trim()
+            .parse()
+            .map(Some)
+            .map_err(|_| ()),
+        Some(1) => Ok(None),
+        _ => Err(()),
+    }
+}
+
 #[cfg(not(feature = "tauri-host"))]
 impl DetectionEngine {
+    #[cfg(test)]
     pub(crate) fn observe_native(
         &mut self,
         now: Instant,
@@ -798,11 +842,35 @@ impl DetectionEngine {
         mic: Option<bool>,
         frontmost: bool,
     ) -> Option<serde_json::Value> {
-        let (kind, id) = self
-            .native
-            .entry(platform)
-            .or_default()
-            .observe(now, mic, frontmost)?;
+        self.observe_native_with_zoom_host(now, platform, mic, frontmost, Err(()))
+    }
+
+    fn observe_native_with_zoom_host(
+        &mut self,
+        now: Instant,
+        platform: &'static str,
+        mic: Option<bool>,
+        frontmost: bool,
+        zoom_host: Result<Option<u32>, ()>,
+    ) -> Option<serde_json::Value> {
+        let episode = self.native.entry(platform).or_default();
+        let (kind, id) = match (episode.zoom_call_host, zoom_host) {
+            (Some(expected), Ok(Some(pid))) if expected == pid => return None,
+            (Some(_), Ok(_)) => {
+                let id = episode.id?;
+                *episode = DetectionEpisode::default();
+                ("ended", id)
+            }
+            _ => {
+                let event = episode.observe(now, mic, frontmost);
+                if episode.id.is_some() && episode.ended_at.is_none() && !episode.abstained {
+                    episode.zoom_call_host = zoom_host.ok().flatten().or(episode.zoom_call_host);
+                } else {
+                    episode.zoom_call_host = None;
+                }
+                event?
+            }
+        };
         let mut event = detection_event(platform, DetectionEvidence::Strong, None);
         set_episode(&mut event, kind, id);
         Some(event)
@@ -845,7 +913,7 @@ impl DetectionEngine {
     pub(crate) fn sample(&mut self, now: Instant) -> Vec<serde_json::Value> {
         use crate::accessibility::macos::{
             active_window_context_with_pid_impl, bundle_id_for_pid, focused_document_for_pid,
-            focused_speaker_window,
+            focused_speaker_window, zoom_in_meeting,
         };
         use crate::call_activity::{is_meet_pwa, MicrophoneSnapshot};
 
@@ -858,8 +926,30 @@ impl DetectionEngine {
         let mut events = Vec::new();
         for &(platform, _, bundles) in NATIVE_CALL_APPS {
             let mic = snapshot.microphone_for(bundles);
+            let frontmost = front_platform == Some(platform);
+            let needs_entry_evidence = self.native.get(platform).is_none_or(|episode| {
+                episode.id.is_none() || episode.ended_at.is_some() || episode.abstained
+            });
+            let zoom_state = if platform == "zoom" && frontmost && needs_entry_evidence && mic != Some(false) {
+                pid.and_then(zoom_in_meeting)
+            } else {
+                None
+            };
+            let (mic, frontmost) = native_entry_evidence(mic, frontmost, zoom_state);
+            let zoom_host = if platform == "zoom"
+                && (mic == Some(true)
+                    || frontmost
+                    || self
+                        .native
+                        .get(platform)
+                        .is_some_and(|episode| episode.zoom_call_host.is_some()))
+            {
+                zoom_capture_host()
+            } else {
+                Err(())
+            };
             if let Some(mut event) =
-                self.observe_native(now, platform, mic, front_platform == Some(platform))
+                self.observe_native_with_zoom_host(now, platform, mic, frontmost, zoom_host)
             {
                 event["bundleId"] = serde_json::json!(bundles[0]);
                 if let Some((pid, window)) = pid
@@ -2903,6 +2993,33 @@ mod engine_end_tests {
             .observe_native(now + Duration::from_secs(7), "call", Some(false), true)
             .unwrap();
         assert_eq!(ended["type"], "ended");
+    }
+
+    #[test]
+    fn zoom_episode_survives_audio_disconnect_until_its_capture_host_exits() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        let mut observe = |seconds, mic, host| {
+            engine.observe_native_with_zoom_host(
+                now + Duration::from_secs(seconds),
+                "zoom",
+                mic,
+                false,
+                Ok(host),
+            )
+        };
+        assert!(observe(0, Some(false), Some(42)).is_none());
+        assert!(observe(1, Some(true), Some(42)).is_none());
+        let detected = observe(4, Some(true), Some(42)).unwrap();
+        assert!(observe(5, Some(false), Some(42)).is_none());
+        assert!(observe(60, Some(false), Some(42)).is_none());
+        assert!(observe(61, Some(true), Some(42)).is_none());
+        let ended = observe(62, Some(false), None).unwrap();
+        assert_eq!(ended["type"], "ended");
+        assert_eq!(ended["episodeId"], detected["episodeId"]);
+        assert!(observe(63, Some(true), Some(43)).is_none());
+        let next = observe(66, Some(true), Some(43)).unwrap();
+        assert_ne!(next["episodeId"], detected["episodeId"]);
     }
 
     #[test]

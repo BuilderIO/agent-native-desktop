@@ -68,3 +68,26 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("passes the call microphone target for microphone-only recording", async () => {
+  const target = { bundleId: "com.google.chrome", pid: 123 };
+  const host = {
+    async request(method: string, params: Record<string, unknown>) {
+      NodeAssert.equal(method, "capture.audio.start");
+      NodeAssert.equal(params.captureSystem, false);
+      NodeAssert.deepEqual(params.microphoneTarget, target);
+      NodeAssert.equal(params.speakerTarget, undefined);
+      return { handles: { microphone: "/fixture/microphone" } };
+    },
+  } as unknown as CaptureHelperHost;
+  const router = createMeetingCaptureRouter(
+    host,
+    "/fixture",
+    { systemAudio: false },
+    undefined,
+    target,
+  );
+  await router.call({ id: "notes" }, "capture.audio@1", "start", {
+    recordingId: "00000000-0000-4000-8000-000000000004",
+  });
+});

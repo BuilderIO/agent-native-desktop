@@ -244,6 +244,7 @@ pub(crate) fn start(
     chunked: bool,
     event: Event,
     speaker_target: Option<SpeakerTarget>,
+    microphone_target: Option<crate::meeting_microphone::Target>,
 ) -> Result<Capture, String> {
     if !macos::supports_sck_microphone_capture() {
         return Err("Microphone and system capture requires macOS 15 or later".into());
@@ -251,6 +252,8 @@ pub(crate) fn start(
     if crate::capture_stop::pending_capture_stop_workers() > 0 {
         return Err("previous capture is still stopping".into());
     }
+    let microphone_id = crate::meeting_microphone::read(microphone_target.as_ref(), None)
+        .ok_or_else(|| "No non-Bluetooth microphone is available".to_string())?;
     let output_dir =
         fs::canonicalize(output_dir).map_err(|e| format!("invalid recording directory: {e}"))?;
     let suffix = format!(
@@ -369,15 +372,18 @@ pub(crate) fn start(
         } else {
             None
         };
-        let stream = macos::start_raw_sck_audio_capture(
+        let mut stream = macos::start_raw_sck_audio_capture(
             capture_system,
-            None,
+            Some(microphone_id.clone()),
             system_forwarder,
             Some(Arc::new(move |samples| {
                 mic_producer.publish_microphone(samples, 48_000.0)
             })),
             on_level,
         )?;
+        if let Some(target) = microphone_target {
+            stream.follow_meeting_microphone(target, microphone_id, capture_system);
+        }
         spawn_stall_watch(stream.stalls(), stall_event);
         let speaker_monitor = speaker_target
             .zip(system.clone())

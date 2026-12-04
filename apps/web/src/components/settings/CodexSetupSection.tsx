@@ -663,7 +663,7 @@ function ManagedCodexSetup({
     auth?.phase === "waiting" && requestedAccountEmail ? (
       gt("Continue as {email} on OpenAI.", { email: requestedAccountEmail })
     ) : (
-      (auth?.message ?? gt("Finish signing in in your browser."))
+      (auth?.message ?? gt("Complete sign-in in your browser."))
     )
   ) : authenticated ? (
     provider?.auth.email?.trim() ? (
