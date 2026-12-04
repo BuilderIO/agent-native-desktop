@@ -50,9 +50,11 @@ const EMPTY_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
 
 function PairMobileQrDialogBody({
   onClose,
+  onRefresh,
   onOpenSharingSettings,
 }: {
   readonly onClose: () => void;
+  readonly onRefresh: () => void;
   readonly onOpenSharingSettings?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -75,7 +77,6 @@ function PairMobileQrDialogBody({
   const [isCreating, setIsCreating] = useState(true);
   const [createError, setCreateError] = useState<string | null>(null);
   const [isEnablingNetwork, setIsEnablingNetwork] = useState(false);
-  const [generation, setGeneration] = useState(0);
 
   const { copyToClipboard } = useCopyToClipboard<string>({
     onError: (error) => {
@@ -142,13 +143,9 @@ function PairMobileQrDialogBody({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [createPairingCredential, environmentId, generation, gt]);
+  }, [createPairingCredential, environmentId, gt]);
 
-  const handleRefreshCredential = () => {
-    setIsCreating(true);
-    setCreateError(null);
-    setGeneration((current) => current + 1);
-  };
+  const handleRefreshCredential = onRefresh;
 
   const endpoints = desktopNetworkAccess.data?.advertisedEndpoints ?? EMPTY_ENDPOINTS;
   const shareableEndpoints = endpoints.filter(
@@ -199,9 +196,8 @@ function PairMobileQrDialogBody({
           description: error instanceof Error ? error.message : String(error),
         }),
       );
-    } finally {
-      setIsEnablingNetwork(false);
     }
+    setIsEnablingNetwork(false);
   };
 
   return (
@@ -345,11 +341,14 @@ export function PairMobileQrDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly onOpenSharingSettings?: () => void;
 }) {
+  const [refreshKey, setRefreshKey] = useState(0);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open ? (
         <PairMobileQrDialogBody
+          key={refreshKey}
           onClose={() => onOpenChange(false)}
+          onRefresh={() => setRefreshKey((current) => current + 1)}
           onOpenSharingSettings={onOpenSharingSettings}
         />
       ) : null}
