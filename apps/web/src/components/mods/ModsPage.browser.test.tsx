@@ -1,16 +1,20 @@
 import "~/index.css";
 
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ModsStore } from "./ModsPage";
 
-it("shows onboarding selections in Installed and opens the org sharing dialog", async () => {
+it("submits an email to the Mod sharing waitlist", async () => {
+  using fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
   await using screen = await render(
     <ModsStore
       state={{ enabledStarterMods: ["mail-priority-inbox"], pausedStarterMods: [] }}
       save={() => undefined}
+      signedInEmail="signed-in@example.com"
     />,
   );
 
@@ -19,10 +23,19 @@ it("shows onboarding selections in Installed and opens the org sharing dialog", 
   await expect.element(screen.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
 
   await screen.getByRole("button", { name: "Share your mod" }).click();
-  const dialog = page.getByRole("dialog", { name: "Coming soon: org sharing" });
+  const dialog = page.getByRole("dialog", { name: "Mod sharing coming soon" });
   await expect.element(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await expect.element(dialog).not.toBeInTheDocument();
+  const input = dialog.getByRole("textbox", { name: "Email address" });
+  await expect.element(input).toHaveValue("signed-in@example.com");
+  await dialog.getByRole("button", { name: "Join waitlist" }).click();
+  await expect.element(dialog.getByRole("status")).toHaveTextContent("You're on the list");
+  expect(fetchSpy).toHaveBeenCalledWith(
+    "/api/mod-sharing-waitlist",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ email: "signed-in@example.com" }),
+    }),
+  );
 });
 
 it("filters Discover listings and presents permissions before installing", async () => {
