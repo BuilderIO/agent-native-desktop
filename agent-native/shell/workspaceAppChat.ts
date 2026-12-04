@@ -107,6 +107,9 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
     },
   };
   window.addEventListener("message", receive);
+  // Tells the app's shared chat UI that this pane's chat is the desktop's, so it renders none of its own.
+  window.document.documentElement.setAttribute("data-agent-native-host-chat", "desktop");
+  window.dispatchEvent(new Event("agentNative.hostChatChange"));
 }
 
 function readRequest(raw: Record<string, unknown>): WorkspaceAppChatRequest {
