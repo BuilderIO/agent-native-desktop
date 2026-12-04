@@ -743,6 +743,8 @@ export interface ProviderAdapterV2McpApps {
  * usually a localhost page that may sit on another machine, and finishes here.
  */
 export interface ProviderAdapterV2McpSignIn {
+  /** Keeps the session alive during the browser handoff until the approval window expires. */
+  readonly hasPendingApproval?: Effect.Effect<boolean>;
   readonly start: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;

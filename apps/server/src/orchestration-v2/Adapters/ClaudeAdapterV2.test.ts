@@ -3928,7 +3928,15 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ClaudeAdapterV2.ClaudeAgentSdkQuerySession,
       "mcpServerStatus" | "readMcpResource" | "callMcpTool"
     > &
-      Partial<Pick<ClaudeAdapterV2.ClaudeAgentSdkQuerySession, "listPermissionRules">>;
+      Partial<
+        Pick<
+          ClaudeAdapterV2.ClaudeAgentSdkQuerySession,
+          | "listPermissionRules"
+          | "mcpAuthenticate"
+          | "mcpSubmitOAuthCallbackUrl"
+          | "reconnectMcpServer"
+        >
+      >;
     readonly environment?: NodeJS.ProcessEnv;
     readonly onSessionInit?: (cwd: string) => Effect.Effect<void>;
     readonly subagentLaunchToolUseId?: string;
@@ -4068,9 +4076,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   mcpServerStatus: options?.mcp?.mcpServerStatus ?? Effect.succeed([]),
                   readMcpResource: () => Effect.die("unexpected MCP resource read"),
                   callMcpTool: () => Effect.die("unexpected MCP tool call"),
-                  mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
-                  mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
-                  reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+                  mcpAuthenticate:
+                    options?.mcp?.mcpAuthenticate ?? (() => Effect.die("unexpected MCP sign-in")),
+                  mcpSubmitOAuthCallbackUrl:
+                    options?.mcp?.mcpSubmitOAuthCallbackUrl ??
+                    (() => Effect.die("unexpected MCP sign-in")),
+                  reconnectMcpServer:
+                    options?.mcp?.reconnectMcpServer ??
+                    (() => Effect.die("unexpected MCP reconnect")),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
                   stopTask: options?.stopTask ?? (() => Effect.void),
                   interrupt: Effect.void,
@@ -4114,9 +4127,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   (() => Effect.die("unexpected MCP resource read")),
                 callMcpTool:
                   options?.mcp?.callMcpTool ?? (() => Effect.die("unexpected MCP tool call")),
-                mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
-                mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
-                reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+                mcpAuthenticate:
+                  options?.mcp?.mcpAuthenticate ?? (() => Effect.die("unexpected MCP sign-in")),
+                mcpSubmitOAuthCallbackUrl:
+                  options?.mcp?.mcpSubmitOAuthCallbackUrl ??
+                  (() => Effect.die("unexpected MCP sign-in")),
+                reconnectMcpServer:
+                  options?.mcp?.reconnectMcpServer ??
+                  (() => Effect.die("unexpected MCP reconnect")),
                 listPermissionRules: options?.mcp?.listPermissionRules ?? Effect.succeed([]),
                 stopTask: options?.stopTask ?? (() => Effect.void),
                 interrupt: options?.interrupt ?? Effect.void,
@@ -7551,6 +7569,86 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           : [],
       );
       assert.deepEqual(signIns, ["linear"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("keeps Claude alive while a plugin MCP sign-in is in progress", () =>
+    Effect.gen(function* () {
+      const server = "plugin:agent-native-visual-plans:plan";
+      const authorizationUrl = "https://example.test/authorize";
+      const submitted: Array<string> = [];
+      const harness = yield* makeWakeHarnessWithOptions({
+        mcp: {
+          mcpServerStatus: Effect.succeed([{ name: server, status: "needs-auth" }]),
+          mcpAuthenticate: (name) =>
+            Effect.sync(() => {
+              assert.equal(name, server);
+              return authorizationUrl;
+            }),
+          mcpSubmitOAuthCallbackUrl: ({ callbackUrl }) =>
+            Effect.sync(() => {
+              submitted.push(callbackUrl);
+            }),
+          reconnectMcpServer: () => Effect.void,
+          readMcpResource: () => Effect.die("unexpected MCP resource read"),
+          callMcpTool: () => Effect.die("unexpected MCP tool call"),
+        },
+      });
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("plugin-mcp-sign-in"),
+          text: "Plan the sprint",
+          attachments: [],
+        }),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "init",
+          uuid: "plugin-mcp-sign-in-init",
+          session_id: WAKE_NATIVE_SESSION,
+          mcp_servers: [{ name: server, status: "needs-auth" }],
+        }),
+      );
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: "plugin-mcp-sign-in-result", result: "Planned" }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const providerThread = harness.events.findLast(
+        (event) => event.type === "provider_thread.updated",
+      )!.providerThread;
+      const signIn = harness.runtime.mcpSignIn!;
+      const pending = signIn.hasPendingApproval!;
+      const input = { providerThread, server };
+      assert.isFalse(yield* pending);
+      assert.deepEqual(yield* signIn.start(input), { authorizationUrl });
+      yield* TestClock.adjust("2 minutes");
+      assert.isTrue(yield* pending);
+
+      const invalid = yield* Effect.exit(signIn.complete({ ...input, callbackUrl: "http://[" }));
+      assert.isTrue(Exit.isFailure(invalid));
+      assert.isTrue(yield* pending);
+      const callbackUrl = "http://localhost:1234/callback?code=synthetic";
+      yield* signIn.complete({ ...input, callbackUrl });
+      assert.deepEqual(submitted, [callbackUrl]);
+      assert.isFalse(yield* pending);
+
+      yield* signIn.start(input);
+      yield* TestClock.adjust("10 minutes");
+      assert.isFalse(yield* pending);
     }).pipe(
       Effect.scoped,
       Effect.provide(
