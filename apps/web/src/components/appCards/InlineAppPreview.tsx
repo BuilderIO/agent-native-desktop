@@ -16,9 +16,11 @@ export function InlineAppPreview({
 }) {
   const gt = useGT();
   const [poppedOut, setPoppedOut] = useState(false);
+  const previewSrc = new URL(src, window.location.href);
+  previewSrc.searchParams.set("embedded", "1");
 
   return (
-    <section className="mt-4 overflow-hidden rounded-xl border border-border bg-muted/30">
+    <section className="mt-4 overflow-hidden rounded-xl border border-border bg-background [color-scheme:dark]">
       <div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
         <span className="truncate text-xs font-medium text-muted-foreground">{title}</span>
         {poppedOut ? (
@@ -52,9 +54,9 @@ export function InlineAppPreview({
       </div>
       <iframe
         title={title}
-        src={src}
-        sandbox="allow-forms allow-scripts"
-        className="h-56 w-full bg-card"
+        src={previewSrc.href}
+        sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+        className="h-56 w-full bg-background [color-scheme:dark]"
       />
     </section>
   );
