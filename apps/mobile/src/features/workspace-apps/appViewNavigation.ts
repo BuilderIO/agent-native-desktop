@@ -48,3 +48,12 @@ export function decideAppViewRequest(input: {
   if (!input.canOpenExternal) return "block";
   return isWorkspaceAppLink(input.url) ? "open-external" : "notice";
 }
+
+// WKWebView can still report loading at didFinishNavigation. Only the iOS history shim
+// adds navigationType to onLoadEnd, and its events must not interrupt a document load.
+export function isWorkspaceDocumentLoadEnd(
+  event: { readonly loading: boolean; readonly navigationType?: string },
+  ios: boolean,
+): boolean {
+  return !ios || !event.loading || event.navigationType === undefined;
+}

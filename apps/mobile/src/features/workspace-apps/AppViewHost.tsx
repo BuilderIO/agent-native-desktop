@@ -51,6 +51,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import {
   allowsAppViewNavigation,
   decideAppViewRequest,
+  isWorkspaceDocumentLoadEnd,
   isWorkspaceAppLink,
   WORKSPACE_APP_ORIGIN_WHITELIST,
 } from "./appViewNavigation";
@@ -560,12 +561,7 @@ function HostedPage(props: {
           }}
           onLoadEnd={(event) => {
             nativeBridge.onLoadEnd();
-            // iOS also reports history changes through onLoadEnd, even mid-navigation.
-            if (
-              Platform.OS !== "ios" ||
-              !event.nativeEvent.loading ||
-              "code" in event.nativeEvent
-            ) {
+            if (isWorkspaceDocumentLoadEnd(event.nativeEvent, Platform.OS === "ios")) {
               setNavigationLoadId((current) => (current === loadId ? 0 : current));
             }
             if (notice === OTHER_SITE) setNotice(null);
