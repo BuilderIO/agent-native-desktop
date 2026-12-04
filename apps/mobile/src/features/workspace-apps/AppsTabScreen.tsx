@@ -1,6 +1,14 @@
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
+import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { saveMobilePreferences, mobilePreferencesAtom } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { ListToggleRow } from "../../components/ui/ListToggleRow";
+import { SettingsSection } from "../settings/components/SettingsSection";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import {
   Platform,
   Pressable,
@@ -9,7 +17,7 @@ import {
   useWindowDimensions,
   type TextInputInstance,
 } from "react-native";
-import { T, useGT, Var } from "gt-react-native";
+import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -120,6 +128,11 @@ export function AppsTabScreen() {
   const searchRef = useRef<TextInputInstance>(null);
   const [query, setQuery] = useState("");
   const [connectOpen, setConnectOpen] = useState(false);
+  const [showRecipes, setShowRecipes] = useState(false);
+
+  if (showRecipes) {
+    return <MobileRecipesScreen onBack={() => setShowRecipes(false)} />;
+  }
 
   const open = (app: CatalogApp) => {
     beginLaunch(app.baseUrl);
@@ -172,6 +185,27 @@ export function AppsTabScreen() {
           className="gap-5"
           style={wideGrid ? { width: "100%", maxWidth: 560, alignSelf: "center" } : undefined}
         >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Open Recipes")}
+            onPress={() => setShowRecipes(true)}
+            className="flex-row items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 active:opacity-80"
+          >
+            <View className="gap-0.5">
+              <Text className="text-sm font-t3-bold text-foreground">
+                <T>Recipes</T>
+              </Text>
+              <Text className="text-xs text-foreground-muted">
+                <T>Ready-to-customize workflows</T>
+              </Text>
+            </View>
+            <SymbolView
+              name="chevron.right"
+              size={13}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          </Pressable>
           <View className="flex-row items-center gap-2">
             <SearchField
               autoFocus={false}
@@ -350,5 +384,124 @@ export function AppsTabScreen() {
         />
       ) : null}
     </>
+  );
+}
+
+const MOBILE_RECIPES = [
+  {
+    id: "recipe-meeting-notes-to-todos",
+    title: msg("Meeting notes to To-Dos"),
+    apps: msg("Granola or Meeting Notes · Tasks"),
+    description: msg(
+      "After a meeting, suggest prioritized To-Dos from your notes. Review the suggestions before adding them to Tasks.",
+    ),
+    prompt: msg(
+      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes.",
+    ),
+  },
+  {
+    id: "recipe-slack-requests-to-todos",
+    title: msg("Slack requests to To-Dos"),
+    apps: msg("Slack · Tasks"),
+    description: msg(
+      "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
+    ),
+    prompt: msg(
+      "Help me customize the Slack requests to To-Dos recipe. Add requests directed to me to a Slack follow-ups list in Tasks, include a deep link to each Slack message, and complete an item when I reply that it is done or mark it off.",
+    ),
+  },
+  {
+    id: "recipe-vip-mail-slack-alerts",
+    title: msg("VIP Mail & Slack Alerts"),
+    apps: msg("Mail · Slack · Advisor"),
+    description: msg(
+      "Surface urgent messages from important people and direct mentions in Advisor.",
+    ),
+    prompt: msg(
+      "Help me customize the VIP Mail & Slack Alerts recipe. Monitor incoming Mail and Slack for urgent human messages and direct mentions, and surface high-priority items in Advisor.",
+    ),
+  },
+  {
+    id: "recipe-morning-rollup",
+    title: msg("Morning Rollup"),
+    apps: msg("Slack · Mail · Tasks · Calendar"),
+    description: msg(
+      "Start the day with high-priority Slack messages, prioritized emails, and today’s key tasks and meetings.",
+    ),
+    prompt: msg(
+      "Help me customize the Morning Rollup recipe. Each morning, summarize my high-priority Slack messages, prioritized emails, and today's key tasks and meetings in one concise rollup.",
+    ),
+  },
+] as const;
+
+function MobileRecipesScreen(props: { readonly onBack: () => void }) {
+  const gt = useGT();
+  const m = useMessages();
+  const navigation = useNavigation();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const enabled = AsyncResult.isSuccess(preferences)
+    ? (preferences.value.enabledRecipes ?? [])
+    : [];
+  return (
+    <ScreenScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerClassName="gap-4 px-5 pb-32 pt-4"
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt("Back to Apps")}
+        onPress={props.onBack}
+        className="self-start rounded-full bg-subtle px-3 py-2"
+      >
+        <Text className="text-sm font-t3-medium text-foreground">
+          <T>Back to Apps</T>
+        </Text>
+      </Pressable>
+      <View className="gap-1">
+        <Text className="text-2xl font-t3-bold text-foreground">
+          <T>Recipes</T>
+        </Text>
+        <Text className="text-sm leading-normal text-foreground-muted">
+          <T>Connect your apps with ready-to-customize workflows.</T>
+        </Text>
+      </View>
+      <SettingsSection title={gt("Built-in recipes")}>
+        {MOBILE_RECIPES.map((recipe) => (
+          <View
+            key={recipe.id}
+            className="gap-2 border-b border-border-subtle px-1 py-3 last:border-b-0"
+          >
+            <ListToggleRow
+              label={m(recipe.title)}
+              description={m(recipe.description)}
+              icon="point.3.connected.trianglepath.dotted"
+              value={enabled.includes(recipe.id)}
+              disabled={!AsyncResult.isSuccess(preferences) || preferences.waiting}
+              onValueChange={(value) => {
+                const next = value
+                  ? [...enabled, recipe.id]
+                  : enabled.filter((id) => id !== recipe.id);
+                void savePreferences({ enabledRecipes: next });
+              }}
+            />
+            <Text className="px-3 text-xs text-foreground-muted">{m(recipe.apps)}</Text>
+            <Button
+              label={gt("Ask Advisor")}
+              icon="robot"
+              size="compact"
+              tone="secondary"
+              onPress={() => navigation.navigate("NewTaskProject", { prompt: m(recipe.prompt) })}
+            />
+          </View>
+        ))}
+      </SettingsSection>
+      <Text className="text-xs leading-normal text-foreground-muted">
+        <T>
+          Enabling saves your recipe selection on this device. Automated actions will be available
+          when recipe support ships.
+        </T>
+      </Text>
+    </ScreenScrollView>
   );
 }
