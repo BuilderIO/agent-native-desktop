@@ -8,12 +8,26 @@ import {
   IconClock,
   IconInbox,
   IconMail,
+  IconMessageQuestion,
   IconPencil,
   IconRobot,
   IconSquareRoundedCheck,
 } from "@tabler/icons-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import type {
+  EnvironmentId,
+  ProviderApprovalDecision,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { threadEnvironment } from "~/state/threads";
+import { needsYouRequestsAtom } from "~/state/threads";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { QuestionsAppCard } from "./QuestionsAppCard";
+import { recordAnswerLatency } from "./answerLatency";
+import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 
 import { SidebarInset } from "../ui/sidebar";
 import { Button } from "../ui/button";
@@ -27,7 +41,177 @@ const APP_KIND_ICONS = {
   meeting_prep: IconCalendarEvent,
   task_diff: IconSquareRoundedCheck,
   automation_suggestion: IconRobot,
+  questions: IconMessageQuestion,
 } as const;
+
+function NeedsYouApproval({
+  environmentId,
+  threadId,
+  approval,
+  onAnswered,
+  onFailed,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly approval: import("@t3tools/client-runtime/state/thread-requests").ThreadPendingApproval;
+  readonly onAnswered: () => void;
+  readonly onFailed: () => void;
+}) {
+  const respond = useOrchestrationCommand(threadEnvironment.respondToApproval, {
+    reportFailure: false,
+  });
+  const [busy, setBusy] = useState(false);
+  const submit = async (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => {
+    if (busy || approval.responseCapability !== "live") return;
+    setBusy(true);
+    onAnswered();
+    const result = await respond({ environmentId, input: { threadId, requestId, decision } });
+    if (result._tag === "Failure") {
+      setBusy(false);
+      onFailed();
+    } else recordAnswerLatency(approval.createdAt);
+  };
+  return (
+    <article className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{approval.appName ?? approval.requestKind}</p>
+        <p className="text-sm text-muted-foreground">{approval.detail ?? approval.reason}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <ComposerPendingApprovalActions
+          presentation="inline"
+          requestId={approval.requestId}
+          isResponding={busy}
+          canRespond={approval.responseCapability === "live"}
+          options={approval.options}
+          onRespondToApproval={submit}
+        />
+      </div>
+    </article>
+  );
+}
+
+function NeedsYouQuestion({
+  environmentId,
+  threadId,
+  request,
+  onAnswered,
+  onFailed,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly request: import("@t3tools/client-runtime/state/thread-requests").ThreadPendingUserInput;
+  readonly onAnswered: () => void;
+  readonly onFailed: () => void;
+}) {
+  const respond = useOrchestrationCommand(threadEnvironment.respondToUserInput, {
+    reportFailure: false,
+  });
+  const [busy, setBusy] = useState(false);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const question = request.questions[questionIndex];
+  if (!question || request.responseCapability !== "live") return null;
+  return (
+    <article className="rounded-lg border bg-card px-4 py-3">
+      <QuestionsAppCard
+        key={question.id}
+        prompt={question.question}
+        options={question.options.map((option) => ({
+          label: option.label,
+          value: option.value ?? option.label,
+        }))}
+        allowNote={question.allowCustomAnswer !== false || question.options.length === 0}
+        submitting={busy}
+        onSubmit={async (value, note) => {
+          const answer = note.trim() ? `${value}\n\n${note.trim()}` : value;
+          const nextAnswers = { ...answers, [question.id]: answer };
+          if (questionIndex + 1 < request.questions.length) {
+            setAnswers(nextAnswers);
+            setQuestionIndex(questionIndex + 1);
+            return;
+          }
+          setBusy(true);
+          onAnswered();
+          const result = await respond({
+            environmentId,
+            input: { threadId, requestId: request.requestId, answers: nextAnswers },
+          });
+          if (result._tag === "Failure") {
+            setBusy(false);
+            onFailed();
+          } else recordAnswerLatency(request.createdAt);
+        }}
+      />
+    </article>
+  );
+}
+
+function NeedsYouSection() {
+  const gt = useGT();
+  const requests = useAtomValue(needsYouRequestsAtom);
+  const [optimistic, setOptimistic] = useState<ReadonlySet<string>>(() => new Set());
+  const visible = requests
+    .flatMap((entry) => [
+      ...entry.pending.approvals
+        .filter((item) => item.responseCapability === "live")
+        .map((item) => ({ kind: "approval" as const, entry, item })),
+      ...entry.pending.userInputs
+        .filter((item) => item.responseCapability === "live")
+        .map((item) => ({ kind: "question" as const, entry, item })),
+    ])
+    .filter(
+      ({ entry, item }) =>
+        !optimistic.has(`${entry.environmentId}:${entry.threadId}:${item.requestId}`),
+    );
+  if (visible.length === 0) return null;
+  return (
+    <section aria-labelledby="needs-you-heading" className="space-y-3">
+      <h2 id="needs-you-heading" className="text-lg font-semibold">
+        {gt("Needs you")}
+      </h2>
+      <div className="space-y-2">
+        {visible.map(({ kind, entry, item }) => {
+          const key = `${entry.environmentId}:${entry.threadId}:${item.requestId}`;
+          return (
+            <div key={key} className="space-y-1">
+              <p className="text-xs text-muted-foreground">{entry.title}</p>
+              {kind === "approval" ? (
+                <NeedsYouApproval
+                  environmentId={entry.environmentId}
+                  threadId={entry.threadId}
+                  approval={item}
+                  onAnswered={() => setOptimistic((current) => new Set(current).add(key))}
+                  onFailed={() =>
+                    setOptimistic((current) => {
+                      const next = new Set(current);
+                      next.delete(key);
+                      return next;
+                    })
+                  }
+                />
+              ) : (
+                <NeedsYouQuestion
+                  environmentId={entry.environmentId}
+                  threadId={entry.threadId}
+                  request={item}
+                  onAnswered={() => setOptimistic((current) => new Set(current).add(key))}
+                  onFailed={() =>
+                    setOptimistic((current) => {
+                      const next = new Set(current);
+                      next.delete(key);
+                      return next;
+                    })
+                  }
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 function readDraft(card: AppCardSpec): string {
   if (typeof card.draftPayload !== "object" || card.draftPayload === null) return "";
@@ -192,6 +376,7 @@ export function ProactiveFeedPage() {
           </aside>
           <main className="min-h-0 overflow-y-auto scrollbar-gutter-both px-8 py-8">
             <div className="mx-auto max-w-2xl space-y-5">
+              <NeedsYouSection />
               <div className="flex items-end justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-semibold">

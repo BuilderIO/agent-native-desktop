@@ -11,6 +11,7 @@ export const AppCardKind = Schema.Literals([
   "meeting_prep",
   "task_diff",
   "automation_suggestion",
+  "questions",
 ]);
 export type AppCardKind = typeof AppCardKind.Type;
 
@@ -19,6 +20,19 @@ export const AppCardPrimaryAction = Schema.Struct({
   kind: Schema.Literals(["send", "post_reply", "apply"]),
 });
 export type AppCardPrimaryAction = typeof AppCardPrimaryAction.Type;
+
+export const AppCardQuestion = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  prompt: TrimmedNonEmptyString,
+  options: Schema.Array(
+    Schema.Struct({
+      label: TrimmedNonEmptyString,
+      value: TrimmedNonEmptyString,
+    }),
+  ),
+  allowNote: Schema.Boolean,
+});
+export type AppCardQuestion = typeof AppCardQuestion.Type;
 
 /** Shared card data. App-owned embed URLs point to that app's own /_cards/<kind> route. */
 export const AppCardSpec = Schema.Struct({
@@ -33,5 +47,6 @@ export const AppCardSpec = Schema.Struct({
   primaryAction: AppCardPrimaryAction,
   expandPath: TrimmedNonEmptyString,
   embedCardUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  questions: Schema.optionalKey(Schema.Array(AppCardQuestion)),
 });
 export type AppCardSpec = typeof AppCardSpec.Type;

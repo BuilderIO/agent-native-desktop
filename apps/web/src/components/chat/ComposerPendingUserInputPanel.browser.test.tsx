@@ -102,6 +102,7 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
           onToggleOption={onToggleOption}
           onAdvance={vi.fn()}
           onDismiss={vi.fn()}
+          onSubmitAnswer={vi.fn()}
         />
       </>,
     );

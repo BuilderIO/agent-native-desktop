@@ -14,6 +14,7 @@ import { cn } from "~/lib/utils";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { QuestionsAppCard } from "../appCards/QuestionsAppCard";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -26,6 +27,7 @@ interface PendingUserInputPanelProps {
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  onSubmitAnswer: (answer: string) => void;
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -39,6 +41,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onToggleOption,
   onAdvance,
   onDismiss,
+  onSubmitAnswer,
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
@@ -57,6 +60,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
+      onSubmitAnswer={onSubmitAnswer}
     />
   );
 });
@@ -72,6 +76,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption,
   onAdvance,
   onDismiss,
+  onSubmitAnswer,
 }: {
   prompt: PendingUserInput;
   cwd: string | undefined;
@@ -83,6 +88,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  onSubmitAnswer: (answer: string) => void;
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
@@ -182,6 +188,29 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   if (!activeQuestion) {
     return null;
+  }
+
+  if (
+    prompt.questions.length === 1 &&
+    activeQuestion.options.length > 0 &&
+    !activeQuestion.multiSelect &&
+    answers[activeQuestion.id]?.attachmentCount === 0
+  ) {
+    return (
+      <QuestionsAppCard
+        prompt={activeQuestion.question}
+        options={activeQuestion.options.map((option) => ({
+          label: option.label,
+          value: option.value ?? option.label,
+        }))}
+        allowNote={activeQuestion.allowCustomAnswer !== false}
+        disabled={responseDisabled}
+        submitting={isResponding}
+        onSubmit={(value, note) =>
+          onSubmitAnswer(note.trim() ? `${value}\n\n${note.trim()}` : value)
+        }
+      />
+    );
   }
 
   const promptDirection = markdownProseDirection(

@@ -1,4 +1,5 @@
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
+import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
@@ -46,6 +47,24 @@ export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
 });
+
+export const needsYouRequestsAtom = Atom.make((get) => {
+  const requests: Array<{
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly title: string;
+    readonly pending: PendingThreadRequests;
+  }> = [];
+  for (const thread of get(environmentThreadShells.threadShellsAtom)) {
+    if (!thread.hasPendingApprovals && !thread.hasPendingUserInput) continue;
+    const { environmentId, id: threadId } = thread;
+    const pending = get(environmentThreadDetails.pendingRequestsAtom({ environmentId, threadId }));
+    if (pending === null || (pending.approvals.length === 0 && pending.userInputs.length === 0))
+      continue;
+    requests.push({ environmentId, threadId, title: thread.title, pending });
+  }
+  return requests;
+}).pipe(Atom.withLabel("web-needs-you-requests"));
 
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(
   Atom.withLabel("web-environment-thread:empty"),

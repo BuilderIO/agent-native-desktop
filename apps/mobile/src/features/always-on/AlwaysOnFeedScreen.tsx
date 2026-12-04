@@ -99,7 +99,13 @@ export function AlwaysOnFeedScreen() {
               </Pressable>
             </View>
           </View>
-          <AppCardView key={card.id} card={card} editable={editing} onDraftChange={updateDraft} />
+          <AppCardView
+            key={card.id}
+            card={card}
+            editable={editing}
+            onDraftChange={updateDraft}
+            onQuestionAnswer={() => finish("done")}
+          />
           {card.status === "done" || card.status === "applied" ? (
             <View className="flex-row items-center justify-center gap-2 rounded-xl bg-subtle p-3">
               <IconCheck size={16} color="currentColor" />

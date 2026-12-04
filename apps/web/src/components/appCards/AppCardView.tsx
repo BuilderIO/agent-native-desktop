@@ -7,12 +7,14 @@ import {
   IconMail,
   IconRobot,
   IconSquareRoundedCheck,
+  IconMessageQuestion,
 } from "@tabler/icons-react";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
+import { QuestionsAppCard } from "./QuestionsAppCard";
 
 const APP_ICONS = {
   mail_reply: IconMail,
@@ -20,6 +22,7 @@ const APP_ICONS = {
   meeting_prep: IconCalendarEvent,
   task_diff: IconSquareRoundedCheck,
   automation_suggestion: IconRobot,
+  questions: IconMessageQuestion,
 } as const;
 
 function draftText(card: AppCardSpec): string {
@@ -41,6 +44,7 @@ export function AppCardView({
   onDraftChange,
   onPrimaryAction,
   onExpand,
+  onQuestionAnswer,
 }: {
   readonly card: AppCardSpec;
   readonly selected?: boolean;
@@ -48,6 +52,7 @@ export function AppCardView({
   readonly onDraftChange?: ((value: string) => void) | undefined;
   readonly onPrimaryAction?: (() => void) | undefined;
   readonly onExpand?: (() => void) | undefined;
+  readonly onQuestionAnswer?: ((value: string, note: string) => void) | undefined;
 }) {
   const gt = useGT();
   const Icon = APP_ICONS[card.cardKind];
@@ -95,20 +100,33 @@ export function AppCardView({
         </div>
         <IconRobot aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </div>
-      <div className="mt-5 rounded-xl bg-muted/50 p-4">
-        <p className="text-sm leading-6 text-muted-foreground">{contextText(card)}</p>
-        {editable ? (
-          <Textarea
-            aria-label={gt("Draft")}
-            value={draft}
-            onChange={(event) => updateDraft(event.target.value)}
-            rows={4}
-            className="mt-3"
+      {card.cardKind === "questions" ? null : (
+        <div className="mt-5 rounded-xl bg-muted/50 p-4">
+          <p className="text-sm leading-6 text-muted-foreground">{contextText(card)}</p>
+          {editable ? (
+            <Textarea
+              aria-label={gt("Draft")}
+              value={draft}
+              onChange={(event) => updateDraft(event.target.value)}
+              rows={4}
+              className="mt-3"
+            />
+          ) : (
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{draft}</p>
+          )}
+        </div>
+      )}
+      {card.cardKind === "questions" && card.questions?.[0] ? (
+        <div className="mt-4">
+          <QuestionsAppCard
+            prompt={card.questions[0].prompt}
+            options={card.questions[0].options}
+            allowNote={card.questions[0].allowNote}
+            disabled={completed}
+            onSubmit={(value, note) => onQuestionAnswer?.(value, note)}
           />
-        ) : (
-          <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{draft}</p>
-        )}
-      </div>
+        </div>
+      ) : null}
       {completed ? (
         <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
           <IconCheck aria-hidden="true" className="size-4" />
@@ -116,7 +134,7 @@ export function AppCardView({
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {onPrimaryAction === undefined ? null : (
+          {onPrimaryAction === undefined || card.cardKind === "questions" ? null : (
             <Button size="sm" onClick={onPrimaryAction}>
               {card.primaryAction.label}
             </Button>
