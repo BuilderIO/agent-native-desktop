@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AlwaysOnFeedPage } from "../components/alwaysOn/AlwaysOnFeedPage";
+import { ProactiveFeedPage } from "../components/appCards/ProactiveFeedPage";
 
 export const Route = createFileRoute("/_chat/assistant")({
-  component: AlwaysOnFeedPage,
+  component: ProactiveFeedPage,
 });
