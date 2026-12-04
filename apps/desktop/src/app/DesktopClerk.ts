@@ -1,4 +1,8 @@
 import { createClerkBridge } from "@clerk/electron";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
 import * as Context from "effect/Context";
@@ -23,6 +27,10 @@ import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { openClerkTokenStorage } from "./ClerkTokenStore.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import {
+  completeSystemBrowserOAuth,
+  configureSystemBrowserOAuth,
+} from "../preview/SystemBrowserOAuth.ts";
 
 declare const __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
@@ -101,6 +109,17 @@ function createDesktopClerkBridge(stateDir: string, isDevelopment: boolean, user
     },
   });
 }
+
+/** Development only: a fresh Chrome profile, so local OAuth checks never touch a real browser profile. */
+const openInThrowawayChrome = (url: string) =>
+  new Promise<void>((resolve, reject) => {
+    const profile = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "agent-native-oauth-"));
+    NodeChildProcess.execFile(
+      "open",
+      ["-na", "Google Chrome", "--args", `--user-data-dir=${profile}`, url],
+      (error) => (error ? reject(error) : resolve()),
+    );
+  });
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -233,6 +252,13 @@ export const make = Effect.gen(function* () {
         void runPromise(webLinks.receive(value));
         return true;
       };
+      configureSystemBrowserOAuth({
+        scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
+        openExternal:
+          environment.isDevelopment && process.env.AGENT_NATIVE_DEV_OAUTH_THROWAWAY_BROWSER === "1"
+            ? openInThrowawayChrome
+            : (url) => runPromise(shell.openExternal(url)),
+      });
       const args = yield* HostProcess.Arguments;
       args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
       const openWebLink = (url: string) => {
@@ -241,6 +267,7 @@ export const make = Effect.gen(function* () {
         return true;
       };
       handleOpenUrl = (url) =>
+        completeSystemBrowserOAuth(url) ||
         startProviderAuthHandoff(url) ||
         resumeProviderAuth(url) ||
         openWebLink(url) ||
@@ -255,7 +282,10 @@ export const make = Effect.gen(function* () {
         if (
           argv?.some(
             (value) =>
-              startProviderAuthHandoff(value) || resumeProviderAuth(value) || openAppLink(value),
+              completeSystemBrowserOAuth(value) ||
+              startProviderAuthHandoff(value) ||
+              resumeProviderAuth(value) ||
+              openAppLink(value),
           )
         )
           return;
