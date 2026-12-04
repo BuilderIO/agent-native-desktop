@@ -55,6 +55,10 @@
       "types": "./src/workflows.ts",
       "default": "./src/workflows.ts"
     },
+    "./app-card-feed": {
+      "types": "./src/appCardFeed.ts",
+      "default": "./src/appCardFeed.ts"
+    },
     "./locales": {
       "types": "./src/locales.ts",
       "default": "./src/locales.ts"
