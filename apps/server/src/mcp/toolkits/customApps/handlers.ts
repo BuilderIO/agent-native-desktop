@@ -13,8 +13,8 @@ const failure = (error: CustomAppError) =>
         : error.message,
   });
 export const layer = McpToolAccess.toLayer(CustomAppsToolkit, {
-  custom_app_prepare: McpToolAccess.writesEnvironment(({ appId }) =>
-    Effect.flatMap(CustomApps.CustomApps, (apps) => apps.prepare(appId)).pipe(
+  custom_app_prepare: McpToolAccess.writesEnvironment(({ appId, previewMode }) =>
+    Effect.flatMap(CustomApps.CustomApps, (apps) => apps.prepare(appId, previewMode)).pipe(
       Effect.mapError(failure),
     ),
   ),

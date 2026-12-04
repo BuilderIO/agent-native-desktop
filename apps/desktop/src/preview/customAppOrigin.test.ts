@@ -47,24 +47,27 @@ describe("custom app origins", () => {
     expect(customAppNavigationAllowed("https://example.com", LABS_ORIGIN)).toBe(false);
   });
 
-  it("forwards the guest Labs session only to a registered app preview without storing local cookies", async () => {
+  it("forwards the guest Labs session only to a registered labs preview without storing local cookies", async () => {
     const get = vi.fn().mockResolvedValue([cookie]);
     const set = vi.fn();
     const browserSession = { cookies: { get, set } } as unknown as Pick<Session, "cookies">;
     const headers = { Cookie: "other=identity", "x-agent-native-labs-session": "forged" };
     const url = "http://127.0.0.1:4321/mail-2/_agent-native/session";
-    expect(await localAppRequestHeaders(browserSession, url, headers, async () => false)).toEqual(
+    expect(await localAppRequestHeaders(browserSession, url, headers, async () => null)).toEqual(
       {},
     );
+    expect(
+      await localAppRequestHeaders(browserSession, url, headers, async () => "local-server"),
+    ).toEqual({});
     expect(get).not.toHaveBeenCalled();
-    expect(await localAppRequestHeaders(browserSession, url, headers, async () => true)).toEqual({
+    expect(await localAppRequestHeaders(browserSession, url, headers, async () => "labs")).toEqual({
       "x-agent-native-labs-session": `${cookie.name}=${cookie.value}`,
     });
     expect(get).toHaveBeenCalledWith({ url: LABS_ORIGIN + "/mail-2/_agent-native/session" });
     expect(set).not.toHaveBeenCalled();
   });
 
-  it("stores only the Labs UI capability a registered preview forwards", async () => {
+  it("stores only the Labs UI capability a registered labs preview forwards", async () => {
     const set = vi.fn().mockResolvedValue(undefined);
     const browserSession = { cookies: { get: vi.fn(), set } } as unknown as Pick<
       Session,
@@ -78,13 +81,17 @@ describe("custom app origins", () => {
         "an_sid=forged; Path=/",
       ],
     };
-    expect(await localAppResponseHeaders(browserSession, url, headers, async () => false)).toEqual({
-      "Content-Type": ["application/json"],
-    });
+    for (const mode of [null, "local-server"] as const) {
+      expect(await localAppResponseHeaders(browserSession, url, headers, async () => mode)).toEqual(
+        { "Content-Type": ["application/json"] },
+      );
+    }
     expect(set).not.toHaveBeenCalled();
-    expect(await localAppResponseHeaders(browserSession, url, headers, async () => true)).toEqual({
-      "Content-Type": ["application/json"],
-    });
+    expect(await localAppResponseHeaders(browserSession, url, headers, async () => "labs")).toEqual(
+      {
+        "Content-Type": ["application/json"],
+      },
+    );
     expect(set).toHaveBeenCalledTimes(1);
     expect(set).toHaveBeenCalledWith({
       url: LABS_ORIGIN,
@@ -95,6 +102,26 @@ describe("custom app origins", () => {
       secure: true,
       sameSite: "lax",
     });
+  });
+
+  it("loads a registered local preview of either mode in the Labs pane", async () => {
+    const browserSession = { cookies: { get: vi.fn(), set: vi.fn() } } as unknown as Pick<
+      Session,
+      "cookies"
+    >;
+    const load = (mode: "labs" | "local-server" | null) =>
+      new Promise<{ cancel: boolean }>((resolve) => {
+        prepareCustomAppRequest(
+          browserSession,
+          LABS_ORIGIN,
+          { resourceType: "mainFrame", url: "http://127.0.0.1:4321/mail-2" },
+          resolve,
+          async () => mode,
+        );
+      });
+    expect(await load("labs")).toEqual({ cancel: false });
+    expect(await load("local-server")).toEqual({ cancel: false });
+    expect(await load(null)).toEqual({ cancel: true });
   });
 
   it("preserves cookie attributes while removing the source domain", () => {

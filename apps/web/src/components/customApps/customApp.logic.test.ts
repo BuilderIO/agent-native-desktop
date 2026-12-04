@@ -45,6 +45,10 @@ describe("custom app selection (local-only)", () => {
       rowStatus: null,
     });
 
+    expect(customAppMenuState({ ...record, previewMode: "local-server" }).status).toBe(
+      "My version · running a local server",
+    );
+
     const saved: CustomAppRecord = { ...baseRecord, mode: "prod" };
     expect(customAppMenuState(saved)).toMatchObject({
       status: "My version · saved locally",

@@ -1,5 +1,6 @@
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
+import { localServerRunner } from "./localServerRunner.ts";
 import {
   BUNDLED_CURATED_MODS,
   buildCustomCommitMessage,
@@ -13,6 +14,7 @@ import {
   CustomAppError,
   CustomAppId,
   CustomAppInstallModInput,
+  CustomAppLocalPreviewRegistry,
   CustomAppPublishInput,
   CustomAppRecord,
   CustomAppRevertModInput,
@@ -22,6 +24,7 @@ import {
   type CustomAppInstallModResult,
   type CustomAppModsListResult,
   type CustomAppPrepareResult,
+  type CustomAppPreviewMode,
   type CustomAppResyncResult,
   type CustomAppRevertModResult,
   type CustomAppRevertResult,
@@ -55,7 +58,7 @@ const State = Schema.Struct({
 });
 type State = typeof State.Type;
 const encodePreviewRegistry = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+  Schema.fromJsonString(CustomAppLocalPreviewRegistry),
 );
 const decodeState = Schema.decodeEffect(Schema.fromJsonString(State));
 const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
@@ -98,12 +101,23 @@ const SHARE_CHECKOUT = [
 const SHARE_READY = ["mods", "scripts/sync-starter-catalog.ts"];
 const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
 const tokenVariables = ["GH_TOKEN", "GITHUB_TOKEN"] as const;
+// Every variable core's runtime and migration resolvers read without an app prefix; the runner
+// pins prefixed ones. Values already in the environment win over every .env loader.
+const databaseVariables = [
+  "DATABASE_URL",
+  "DATABASE_URL_UNPOOLED",
+  "NETLIFY_DATABASE_URL",
+  "NETLIFY_DATABASE_URL_UNPOOLED",
+] as const;
 
 export class CustomApps extends Context.Service<
   CustomApps,
   {
     readonly status: (appId?: string) => Effect.Effect<CustomAppStatusResult, CustomAppError>;
-    readonly prepare: (appId: string) => Effect.Effect<CustomAppPrepareResult, CustomAppError>;
+    readonly prepare: (
+      appId: string,
+      previewMode?: CustomAppPreviewMode,
+    ) => Effect.Effect<CustomAppPrepareResult, CustomAppError>;
     readonly stop: (appId: string) => Effect.Effect<CustomAppRecord, CustomAppError>;
     readonly fork: (appId: string) => Effect.Effect<CustomAppForkResult, CustomAppError>;
     readonly githubAuth: Effect.Effect<CustomAppGithubAuth, CustomAppError>;
@@ -149,6 +163,7 @@ const make = Effect.gen(function* () {
   const worktree = (appId: string) => join(root, "worktrees", appId);
   const shareWorktree = (appId: string) => join(root, "shares", appId);
   const shareBranch = (customBranch: string) => `mod/${customBranch.replace(/^custom\//, "")}`;
+  const localServerData = (appId: string) => join(root, "local-server", appId);
   const lock = yield* Semaphore.make(1);
   // git can't update origin/main from two fetches at once, and a listing mid-clone would read an
   // empty repository, so clones and fetches take turns.
@@ -165,7 +180,10 @@ const make = Effect.gen(function* () {
     apps: Object.fromEntries(
       Object.entries(value.apps).map(([id, { autoSelect: _, ...record }]) => {
         const installedMods = installedModsByApp.get(id);
-        const previewUrl = previews.urls().get(id);
+        const preview = previews.running().get(id);
+        // During a mode switch, the shell's registry lags the new runner until the record is saved.
+        const previewUrl =
+          preview?.mode === (record.previewMode ?? "labs") ? preview.url : undefined;
         return [
           id,
           {
@@ -194,7 +212,7 @@ const make = Effect.gen(function* () {
       "write preview registry",
       fs.writeFileString(
         join(root, "local-previews.json.tmp"),
-        yield* encodePreviewRegistry(Object.fromEntries(previews.urls())).pipe(Effect.orDie),
+        yield* encodePreviewRegistry(Object.fromEntries(previews.running())).pipe(Effect.orDie),
       ),
     );
     yield* io(
@@ -202,6 +220,12 @@ const make = Effect.gen(function* () {
       fs.rename(join(root, "local-previews.json.tmp"), join(root, "local-previews.json")),
     );
     yield* SubscriptionRef.set(snapshots, snapshot(state));
+  });
+  // Unregister the old preview before a new runner can take its port, so no stale labs entry
+  // covers a local-server listener.
+  const unregisterPreview = Effect.fn("CustomApps.unregisterPreview")(function* (appId: string) {
+    yield* previews.stop(appId);
+    yield* emit();
   });
   const save = Effect.fn("CustomApps.save")(function* (apps: State["apps"]) {
     const next: State = { version: 1, apps };
@@ -528,8 +552,9 @@ const make = Effect.gen(function* () {
     appId: string,
     path: string,
     appPath: string,
+    previewMode: CustomAppPreviewMode,
   ) {
-    if (previews.urls().has(appId)) return;
+    if (previews.running().get(appId)?.mode === previewMode) return;
     const pinPath = join(path, "PUBLIC_PIN");
     const pin = (yield* io("read public pin", fs.exists(pinPath)))
       ? (yield* io("read public pin", fs.readFileString(pinPath))).trim()
@@ -603,6 +628,23 @@ const make = Effect.gen(function* () {
       );
       yield* io("write dependency marker", fs.writeFileString(marker, stamp));
     }
+    if (previewMode === "local-server") {
+      const runnerPath = join(root, "local-server-preview.mjs");
+      yield* io("write preview runner", fs.writeFileString(runnerPath, localServerRunner));
+      const database = join(localServerData(appId), "pglite");
+      yield* io("create local database", fs.makeDirectory(database, { recursive: true }));
+      // The desktop strips cookies from preview requests, so sign in with core's loopback-only
+      // AUTH_DISABLED dev identity instead of a session or the desktop's SSO record. No keys or
+      // labs data reach this server.
+      yield* unregisterPreview(appId);
+      yield* previews.start(appId, appPath, runnerPath, "local-server", {
+        NODE_ENV: "development",
+        AUTH_DISABLED: "1",
+        AGENT_NATIVE_DISABLE_DESKTOP_SSO_FALLBACK: "1",
+        ...Object.fromEntries(databaseVariables.map((name) => [name, `pglite:${database}`])),
+      });
+      return;
+    }
     const runnerPath = join(root, "local-preview.mjs");
     yield* io("write preview runner", fs.writeFileString(runnerPath, localPreviewRunner));
     const exclude = (yield* git(
@@ -614,7 +656,8 @@ const make = Effect.gen(function* () {
       "exclude preview config",
       fs.writeFileString(exclude, "\n.agent-native-local.vite.mjs\n", { flag: "a" }),
     );
-    yield* previews.start(appId, appPath, runnerPath);
+    yield* unregisterPreview(appId);
+    yield* previews.start(appId, appPath, runnerPath, "labs");
   });
   const saveLocalCommit = Effect.fn("CustomApps.saveLocalCommit")(function* (
     appId: string,
@@ -626,7 +669,7 @@ const make = Effect.gen(function* () {
       ...rest,
       url: "",
       autoSelect: true,
-      mode: previews.urls().has(appId) ? ("custom" as const) : record.mode,
+      mode: previews.running().has(appId) ? ("custom" as const) : record.mode,
       conflicts: [],
       build: { sha, state: "success" as const, updatedAt: yield* timestamp },
     };
@@ -792,7 +835,8 @@ const make = Effect.gen(function* () {
   }, lock.withPermit);
   const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
     const record = yield* requireRecord(appId);
-    if (mode === "custom" && !previews.urls().has(appId)) {
+    const previewMode = record.previewMode ?? "labs";
+    if (mode === "custom" && previews.running().get(appId)?.mode !== previewMode) {
       if (record.build.state !== "success") {
         return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
       }
@@ -800,7 +844,7 @@ const make = Effect.gen(function* () {
       if (!(yield* io("read", fs.exists(path)))) {
         return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
       }
-      yield* ensureLocalPreviewUnlocked(appId, path, join(path, "templates", appId));
+      yield* ensureLocalPreviewUnlocked(appId, path, join(path, "templates", appId), previewMode);
     }
     yield* save({ ...state.apps, [appId]: { ...record, mode, autoSelect: mode === "custom" } });
     yield* emit();
@@ -928,6 +972,10 @@ const make = Effect.gen(function* () {
       "remove dependency marker",
       fs.remove(join(root, `${appId}.dependencies`), { force: true }),
     );
+    yield* io(
+      "remove local server data",
+      fs.remove(localServerData(appId), { recursive: true, force: true }),
+    );
     yield* emit();
     if (record) {
       yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
@@ -953,12 +1001,32 @@ const make = Effect.gen(function* () {
       ),
     );
   }, lock.withPermit);
-  const prepare = Effect.fn("CustomApps.prepare")(function* (appId: string) {
+  const prepare = Effect.fn("CustomApps.prepare")(function* (
+    appId: string,
+    requestedMode?: CustomAppPreviewMode,
+  ) {
     const result = yield* forkUnlocked(appId);
-    yield* ensureLocalPreviewUnlocked(appId, result.path, result.appPath);
-    const record = yield* requireRecord(appId);
-    yield* refreshInstalledMods(appId);
-    yield* save({ ...state.apps, [appId]: { ...record, mode: "custom" } });
+    const previewMode = requestedMode ?? recordFor(appId)?.previewMode ?? "labs";
+    yield* Effect.gen(function* () {
+      yield* ensureLocalPreviewUnlocked(appId, result.path, result.appPath, previewMode);
+      const { previewMode: _, ...record } = yield* requireRecord(appId);
+      yield* refreshInstalledMods(appId);
+      yield* save({
+        ...state.apps,
+        [appId]: {
+          ...record,
+          mode: "custom",
+          ...(previewMode === "local-server" ? { previewMode } : {}),
+        },
+      });
+    }).pipe(
+      // Never leave a runner whose server differs from the mode the saved record names.
+      Effect.onError(() =>
+        previews.running().get(appId)?.mode === (recordFor(appId)?.previewMode ?? "labs")
+          ? Effect.void
+          : previews.stop(appId),
+      ),
+    );
     yield* emit();
     return { ...result, record: snapshot(state).apps[appId]! };
   }, lock.withPermit);
@@ -1059,7 +1127,16 @@ const make = Effect.gen(function* () {
   }, lock.withPermit);
   yield* emit();
   yield* previews.changes.pipe(
-    Stream.runForEach(() => emit().pipe(lock.withPermit)),
+    Stream.runForEach(() =>
+      emit().pipe(
+        lock.withPermit,
+        // One failed write must not end this subscription; the next change writes again.
+        Effect.catchTags({
+          CustomAppError: (error) =>
+            Effect.logWarning("Failed to write the local preview registry", error),
+        }),
+      ),
+    ),
     Effect.forkIn(scope),
   );
   yield* Effect.addFinalizer(() =>

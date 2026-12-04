@@ -1,4 +1,5 @@
 import * as LocalAppPreview from "./LocalAppPreview.ts";
+import type { CustomAppLocalPreview } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -7,6 +8,7 @@ import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Queue from "effect/Queue";
@@ -16,6 +18,8 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as CustomApps from "./CustomApps.ts";
 import { BUNDLED_CURATED_MODS } from "./modTrailers.ts";
+import { localPreviewRunner } from "./localPreviewRunner.ts";
+import { localServerRunner } from "./localServerRunner.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -213,20 +217,43 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (options: { realGit?: 
       };
     }, Effect.orDie),
   });
-  const urls = new Map<string, string>();
+  const running = new Map<string, CustomAppLocalPreview>();
+  const starts: Array<{
+    appPath: string;
+    runnerPath: string;
+    mode: CustomAppLocalPreview["mode"];
+    env: Readonly<Record<string, string>> | undefined;
+  }> = [];
   const previewEvents = yield* Queue.unbounded<string>();
+  // The registry file as each start began, and a gate that holds a started runner before ready.
+  const registryAtStart: string[] = [];
+  const startGate = {
+    gate: undefined as Deferred.Deferred<void> | undefined,
+    started: yield* Deferred.make<void>(),
+  };
   const previews = Layer.succeed(LocalAppPreview.LocalAppPreview, {
-    start: (appId) =>
-      Effect.sync(() => {
+    start: (appId, appPath, runnerPath, mode, env) =>
+      Effect.gen(function* () {
+        starts.push({ appPath, runnerPath, mode, env });
+        registryAtStart.push(
+          yield* fs
+            .readFileString(`${root}/local-previews.json`)
+            .pipe(Effect.orElseSucceed(() => "")),
+        );
         const url = `http://127.0.0.1:4321/${appId}`;
-        urls.set(appId, url);
+        running.set(appId, { url, mode });
+        const gate = startGate.gate;
+        if (gate) {
+          yield* Deferred.succeed(startGate.started, undefined);
+          yield* Deferred.await(gate);
+        }
         return url;
       }),
     stop: (appId) =>
       Effect.sync(() => {
-        urls.delete(appId);
+        running.delete(appId);
       }),
-    urls: () => urls,
+    running: () => running,
     changes: Stream.fromQueue(previewEvents),
   });
   const layer = CustomApps.layer.pipe(
@@ -234,7 +261,30 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (options: { realGit?: 
     Layer.provide(runner),
     Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
   );
-  return { layer, base, root, path, join, calls, local, fs, urls, previewEvents, auth, install };
+  const stored = Effect.map(
+    fs.readFileString(`${root}/state.json`),
+    (text) => JSON.parse(text).apps["mail-2"],
+  );
+  const registry = Effect.map(fs.readFileString(`${root}/local-previews.json`), JSON.parse);
+  return {
+    layer,
+    base,
+    root,
+    path,
+    join,
+    calls,
+    local,
+    fs,
+    running,
+    starts,
+    stored,
+    registry,
+    previewEvents,
+    registryAtStart,
+    startGate,
+    auth,
+    install,
+  };
 });
 
 // A labs remote for realGit tests: a bare repository that serves blobless clones, and a work
@@ -338,7 +388,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(stopped).not.toHaveProperty("localPreview");
           yield* apps.prepare("mail-2");
           yield* apps.revert("mail-2");
-          expect(fixture.urls.size).toBe(0);
+          expect(fixture.running.size).toBe(0);
           expect((yield* apps.status()).apps).toEqual({});
           yield* apps.prepare("mail-2");
           expect(
@@ -352,6 +402,178 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           false,
         );
       }),
+  );
+
+  it.effect("starts the labs proxy runner with no extra environment by default", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const prepared = yield* apps.prepare("mail-2");
+        expect(prepared.record).not.toHaveProperty("previewMode");
+        expect(fixture.starts).toEqual([
+          {
+            appPath: `${fixture.path}/templates/mail-2`,
+            runnerPath: `${fixture.root}/local-preview.mjs`,
+            mode: "labs",
+            env: undefined,
+          },
+        ]);
+        expect(yield* fixture.registry).toEqual({
+          "mail-2": { url: "http://127.0.0.1:4321/mail-2", mode: "labs" },
+        });
+        expect(yield* fixture.fs.readFileString(`${fixture.root}/local-preview.mjs`)).toBe(
+          localPreviewRunner,
+        );
+        expect(yield* fixture.fs.exists(`${fixture.root}/local-server`)).toBe(false);
+        expect(
+          JSON.parse(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)).apps["mail-2"],
+        ).not.toHaveProperty("previewMode");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect(
+    "runs the app's own server on a per-app local database, keeps the mode and builds once per install",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const database = `${fixture.root}/local-server/mail-2/pglite`;
+        const localStart = {
+          appPath: `${fixture.path}/templates/mail-2`,
+          runnerPath: `${fixture.root}/local-server-preview.mjs`,
+          mode: "local-server",
+          env: {
+            NODE_ENV: "development",
+            AUTH_DISABLED: "1",
+            AGENT_NATIVE_DISABLE_DESKTOP_SSO_FALLBACK: "1",
+            DATABASE_URL: `pglite:${database}`,
+            DATABASE_URL_UNPOOLED: `pglite:${database}`,
+            NETLIFY_DATABASE_URL: `pglite:${database}`,
+            NETLIFY_DATABASE_URL_UNPOOLED: `pglite:${database}`,
+          },
+        };
+        const url = "http://127.0.0.1:4321/mail-2";
+        const pnpmRuns = (step: string) =>
+          fixture.calls.filter((call) => call.command === "pnpm" && call.args.includes(step));
+        const storedMode = Effect.map(fixture.stored, (record) => record.previewMode);
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const prepared = yield* apps.prepare("mail-2", "local-server");
+          expect(prepared.record).toMatchObject({
+            mode: "custom",
+            previewMode: "local-server",
+            localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+          });
+          expect(fixture.starts).toEqual([localStart]);
+          expect(yield* fixture.fs.readFileString(localStart.runnerPath)).toBe(localServerRunner);
+          expect(yield* fixture.fs.exists(database)).toBe(true);
+          expect(yield* storedMode).toBe("local-server");
+          expect(yield* fixture.registry).toEqual({ "mail-2": { url, mode: "local-server" } });
+
+          yield* apps.prepare("mail-2");
+          expect(fixture.starts).toHaveLength(1);
+          yield* apps.prepare("mail-2", "labs");
+          expect(fixture.starts.at(-1)).toMatchObject({
+            runnerPath: `${fixture.root}/local-preview.mjs`,
+            mode: "labs",
+            env: undefined,
+          });
+          expect(JSON.parse(fixture.registryAtStart.at(-1)!)).toEqual({});
+          expect(yield* storedMode).toBeUndefined();
+          expect(yield* fixture.registry).toEqual({ "mail-2": { url, mode: "labs" } });
+          fixture.startGate.gate = yield* Deferred.make<void>();
+          const switching = yield* apps.prepare("mail-2", "local-server").pipe(Effect.forkChild);
+          yield* Deferred.await(fixture.startGate.started);
+          expect(JSON.parse(fixture.registryAtStart.at(-1)!)).toEqual({});
+          expect((yield* apps.status("mail-2")).apps["mail-2"]).not.toHaveProperty("localPreview");
+          yield* Deferred.succeed(fixture.startGate.gate, undefined);
+          fixture.startGate.gate = undefined;
+          expect((yield* Fiber.join(switching)).record.localPreview).toEqual({ url });
+          expect(fixture.starts.at(-1)).toEqual(localStart);
+          expect(fixture.starts).toHaveLength(3);
+          expect(pnpmRuns("install")).toHaveLength(1);
+          expect(pnpmRuns("build")).toHaveLength(1);
+
+          yield* apps.publish("mail-2", "Add a server action");
+          yield* apps.stop("mail-2");
+          yield* apps.select("mail-2", "custom");
+          expect(fixture.starts.at(-1)).toEqual(localStart);
+          expect(pnpmRuns("build")).toHaveLength(1);
+
+          yield* apps.revert("mail-2");
+          expect(yield* fixture.fs.exists(`${fixture.root}/local-server/mail-2`)).toBe(false);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect(
+    "stops a switched runner when its mode cannot be saved and restarts the stored mode, also cold",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const localServer = {
+          runnerPath: `${fixture.root}/local-server-preview.mjs`,
+          mode: "local-server",
+        };
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.prepare("mail-2", "local-server");
+          yield* apps.publish("mail-2", "Add a server action");
+          yield* fixture.fs.makeDirectory(`${fixture.root}/state.json.tmp`);
+          const failed = yield* apps.prepare("mail-2", "labs").pipe(Effect.flip);
+          expect(failed).toMatchObject({ operation: "write", reason: "io" });
+          expect(fixture.starts.at(-1)?.mode).toBe("labs");
+          expect(fixture.running.has("mail-2")).toBe(false);
+          expect((yield* fixture.stored).previewMode).toBe("local-server");
+          yield* fixture.fs.remove(`${fixture.root}/state.json.tmp`, { recursive: true });
+          yield* apps.prepare("mail-2");
+          expect(fixture.starts.at(-1)).toMatchObject(localServer);
+        }).pipe(Effect.provide(fixture.layer));
+        fixture.running.clear();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const selected = yield* apps.select("mail-2", "custom");
+          expect(selected).toMatchObject({ mode: "custom", previewMode: "local-server" });
+          expect(fixture.starts.at(-1)).toMatchObject(localServer);
+          expect(yield* fixture.registry).toEqual({
+            "mail-2": { url: "http://127.0.0.1:4321/mail-2", mode: "local-server" },
+          });
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("keeps writing preview exits to the registry after a failed write", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const warnings = yield* Queue.unbounded<unknown>();
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") Queue.offerUnsafe(warnings, message);
+      });
+      const blocker = `${fixture.root}/local-previews.json.tmp`;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.prepare("mail-2");
+        yield* fixture.fs.makeDirectory(blocker);
+        yield* Queue.offer(fixture.previewEvents, "mail-2");
+        yield* Queue.take(warnings);
+        yield* fixture.fs.remove(blocker, { recursive: true });
+        fixture.running.delete("mail-2");
+        const exited = yield* apps.changes.pipe(
+          Stream.filter((status) => !status.apps["mail-2"]?.localPreview),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Queue.offer(fixture.previewEvents, "mail-2");
+        yield* Fiber.join(exited);
+        expect(yield* fixture.registry).toEqual({});
+      }).pipe(
+        // The registry subscriber is forked while the layer builds, so it logs through this logger.
+        Effect.provide(
+          fixture.layer.pipe(Layer.provide(Logger.layer([logger], { mergeWithExisting: false }))),
+        ),
+      );
+    }),
   );
 
   it.effect(

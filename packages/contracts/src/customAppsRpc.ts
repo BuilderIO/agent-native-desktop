@@ -10,6 +10,7 @@ import {
   CustomAppModsListInput,
   CustomAppModsListResult,
   CustomAppPublishInput,
+  CustomAppPrepareInput,
   CustomAppPrepareResult,
   CustomAppRecord,
   CustomAppResyncResult,
@@ -24,7 +25,7 @@ import {
 const error = Schema.Union([CustomAppError, EnvironmentAuthorizationError]);
 export const customAppsRpcs = [
   Rpc.make(methods.customAppsPrepare, {
-    payload: CustomAppInput,
+    payload: CustomAppPrepareInput,
     success: CustomAppPrepareResult,
     error,
   }),

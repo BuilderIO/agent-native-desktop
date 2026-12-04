@@ -5,7 +5,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { CustomAppError } from "@t3tools/contracts";
+import {
+  CustomAppError,
+  type CustomAppLocalPreview,
+  type CustomAppPreviewMode,
+} from "@t3tools/contracts";
 
 export class LocalAppPreview extends Context.Service<
   LocalAppPreview,
@@ -14,18 +18,23 @@ export class LocalAppPreview extends Context.Service<
       appId: string,
       appPath: string,
       runnerPath: string,
+      mode: CustomAppPreviewMode,
+      env?: Readonly<Record<string, string>>,
     ) => Effect.Effect<string, CustomAppError>;
     readonly stop: (appId: string) => Effect.Effect<void>;
-    readonly urls: () => ReadonlyMap<string, string>;
+    readonly running: () => ReadonlyMap<string, CustomAppLocalPreview>;
     readonly changes: Stream.Stream<string>;
   }
 >()("t3/customApps/LocalAppPreview") {}
 
 const make = Effect.gen(function* () {
-  const processes = new Map<
-    string,
-    { child: NodeChildProcess.ChildProcess; url?: string; closed: Promise<void> }
-  >();
+  type Entry = {
+    child: NodeChildProcess.ChildProcess;
+    mode: CustomAppPreviewMode;
+    url?: string;
+    closed: Promise<void>;
+  };
+  const processes = new Map<string, Entry>();
   const changes = yield* Queue.unbounded<string>();
   const stop = Effect.fn("LocalAppPreview.stop")(function* (appId: string) {
     const entry = processes.get(appId);
@@ -47,29 +56,33 @@ const make = Effect.gen(function* () {
     appId: string,
     appPath: string,
     runnerPath: string,
+    mode: CustomAppPreviewMode,
+    extraEnv: Readonly<Record<string, string>> = {},
   ) {
-    const running = processes.get(appId)?.url;
-    if (running) return running;
+    const running = processes.get(appId);
+    if (running?.url && running.mode === mode) return running.url;
+    if (running) yield* stop(appId);
+    let failure: string | undefined;
     const url = yield* Effect.tryPromise({
       try: () =>
         new Promise<string>((resolve, reject) => {
-          // Only toolchain/OS settings reach the client process; provider and database secrets do not.
-          const env = Object.fromEntries(
-            ["PATH", "HOME", "TMPDIR", "SystemRoot", "ELECTRON_RUN_AS_NODE"].flatMap((key) =>
-              process.env[key] ? [[key, process.env[key]!]] : [],
+          // Only toolchain/OS settings and the caller's own values reach the preview process;
+          // provider and database secrets from the server environment do not.
+          const env = {
+            ...Object.fromEntries(
+              ["PATH", "HOME", "TMPDIR", "SystemRoot", "ELECTRON_RUN_AS_NODE"].flatMap((key) =>
+                process.env[key] ? [[key, process.env[key]!]] : [],
+              ),
             ),
-          );
+            ...extraEnv,
+          };
           const child = NodeChildProcess.spawn(process.execPath, [runnerPath, appPath, appId], {
             cwd: appPath,
             env,
             stdio: ["ignore", "pipe", "ignore", "ipc"],
           });
           const closed = new Promise<void>((done) => child.once("close", () => done()));
-          const entry: {
-            child: NodeChildProcess.ChildProcess;
-            url?: string;
-            closed: Promise<void>;
-          } = { child, closed };
+          const entry: Entry = { child, mode, closed };
           processes.set(appId, entry);
           let buffer = "";
           const timeout = setTimeout(() => {
@@ -88,6 +101,8 @@ const make = Effect.gen(function* () {
             for (let newline; (newline = buffer.indexOf("\n")) >= 0;) {
               const line = buffer.slice(0, newline);
               buffer = buffer.slice(newline + 1);
+              if (line.startsWith("LOCAL_PREVIEW_ERROR "))
+                failure = line.slice("LOCAL_PREVIEW_ERROR ".length).slice(0, 400);
               if (!line.startsWith("LOCAL_PREVIEW ")) continue;
               const candidate = line.slice("LOCAL_PREVIEW ".length);
               if (!new RegExp(`^http://127\\.0\\.0\\.1:[0-9]+/${appId}$`).test(candidate)) continue;
@@ -99,16 +114,23 @@ const make = Effect.gen(function* () {
           });
         }),
       catch: (cause) =>
-        new CustomAppError({ operation: "start local preview", reason: "command", cause }),
+        new CustomAppError({
+          operation: "start local preview",
+          reason: "command",
+          cause,
+          ...(failure ? { detail: failure } : {}),
+        }),
     }).pipe(Effect.onError(() => stop(appId)));
     return url;
   });
   return LocalAppPreview.of({
     start,
     stop,
-    urls: () =>
+    running: () =>
       new Map(
-        [...processes].flatMap(([id, entry]) => (entry.url ? [[id, entry.url] as const] : [])),
+        [...processes].flatMap(([id, { url, mode }]) =>
+          url ? [[id, { url, mode }] as const] : [],
+        ),
       ),
     changes: Stream.fromQueue(changes),
   });
