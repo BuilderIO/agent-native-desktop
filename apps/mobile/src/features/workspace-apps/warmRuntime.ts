@@ -22,8 +22,8 @@ export const appViewPool = createAppViewPool({
     lastAppUrlStore.resolveInitialUrl(baseUrl, requestedUrl),
 });
 
-// Wait out the app's own start-up work before loading anything extra.
-const IDLE_DELAY_MS = 1500;
+// Yield the first frame, then mount the pinned apps as soon as session and catalog hydration finish.
+const IDLE_DELAY_MS = 1;
 
 // The marker lives with the pictures: if the system clears the cache folder, both are primed again.
 const markerFile = async () => {
@@ -87,12 +87,8 @@ async function warmNow(reason: string) {
   });
   if (__DEV__) console.debug(`[launch] warm-up ${reason}: depth=${depth} primedAt=${primedAt}`);
   appViewPool.reset();
-  const { pins, urls } = workspaceAppWarmOrder(
-    getPhoneApps(),
-    pinnedAppsStore.getPinnedIds(),
-    liveCap,
-  );
-  if (!appViewPool.start(urls, depth, pins)) return;
+  const { pins } = workspaceAppWarmOrder(getPhoneApps(), pinnedAppsStore.getPinnedIds(), liveCap);
+  if (!appViewPool.start(pins, depth, pins)) return;
   logHosted("warm-up started");
   if (depth === "all") {
     // Record the prime once the walk finishes, so an interrupted first run tries again.

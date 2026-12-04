@@ -33,7 +33,6 @@ import {
 } from "../agent-native-chat/chatBackend";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
-import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
 import { AppTile } from "./AppsHomeSection";
@@ -43,10 +42,10 @@ import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 import { beginLaunch } from "./launchTimings";
 import {
   getReadyApps,
-  LOCAL_BROWSER_APP_ID,
   splitPinnedWorkspaceApps,
   useReadyApps,
   useWorkspaceAppGroups,
+  withoutLocalBrowser,
   type CatalogApp,
 } from "./mobileApps";
 import { openAppsStore, pinnedAppsStore, useOpenAppIds, usePinnedAppIds } from "./pinnedAppsStore";
@@ -118,10 +117,7 @@ export function AppsTabScreen() {
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
   const groups = useWorkspaceAppGroups();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
-  const visibleReadyApps = browserEnabled
-    ? readyApps
-    : readyApps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const visibleReadyApps = withoutLocalBrowser(readyApps);
   const { width: windowWidth } = useWindowDimensions();
   const wideGrid = windowWidth >= 600;
   const tileWidth = wideGrid ? "20%" : "25%";
@@ -154,9 +150,7 @@ export function AppsTabScreen() {
   const trimmed = query.trim().toLowerCase();
   const visibleGroups = groups
     .map((group) => {
-      const enabledApps = browserEnabled
-        ? group.apps
-        : group.apps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+      const enabledApps = withoutLocalBrowser(group.apps);
       return {
         ...group,
         apps:
