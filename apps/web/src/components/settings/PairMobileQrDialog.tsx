@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { CopyIcon, QrCodeIcon, RefreshCwIcon, WifiIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
 import { m as resolveMessage } from "~/i18n/messages";
@@ -75,7 +75,7 @@ function PairMobileQrDialogBody({
   const [isCreating, setIsCreating] = useState(true);
   const [createError, setCreateError] = useState<string | null>(null);
   const [isEnablingNetwork, setIsEnablingNetwork] = useState(false);
-  const requestIdRef = useRef(0);
+  const [generation, setGeneration] = useState(0);
 
   const { copyToClipboard } = useCopyToClipboard<string>({
     onError: (error) => {
@@ -89,65 +89,65 @@ function PairMobileQrDialogBody({
     },
   });
 
-  const runCreateCredential = async () => {
-    const requestId = ++requestIdRef.current;
-    if (environmentId === null) {
-      setCreateError(gt("No active desktop environment found."));
-      setIsCreating(false);
-      return;
-    }
-    if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) {
-      setCreateError(gt("This session does not have permission to create pairing codes."));
-      setIsCreating(false);
-      return;
-    }
-    const scopes = AuthStandardClientScopes.filter((scope) =>
-      readEnvironmentScope(environmentId, scope),
-    );
-    if (scopes.length === 0) {
-      setCreateError(gt("No delegatable permissions available for pairing."));
-      setIsCreating(false);
-      return;
-    }
-
-    const result = await createPairingCredential({
-      environmentId,
-      input: { label: gt("Mobile"), scopes },
-    });
-    if (requestId !== requestIdRef.current) return;
-    if (result._tag === "Success") {
-      setCredential(result.value.credential);
-      setCreateError(null);
-    } else if (!isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      setCreateError(
-        error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to create pairing QR code."),
-      );
-    }
-    setIsCreating(false);
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests a fresh one-time pairing credential from the desktop server when the modal mounts
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests a fresh one-time pairing credential from the desktop server when the modal mounts or refreshes
   useEffect(() => {
-    let active = true;
+    let cancelled = false;
     const timer = setTimeout(() => {
-      if (active) {
-        void runCreateCredential();
-      }
+      void (async () => {
+        if (environmentId === null) {
+          if (!cancelled) {
+            setCreateError(gt("No active desktop environment found."));
+            setIsCreating(false);
+          }
+          return;
+        }
+        if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) {
+          if (!cancelled) {
+            setCreateError(gt("This session does not have permission to create pairing codes."));
+            setIsCreating(false);
+          }
+          return;
+        }
+        const scopes = AuthStandardClientScopes.filter((scope) =>
+          readEnvironmentScope(environmentId, scope),
+        );
+        if (scopes.length === 0) {
+          if (!cancelled) {
+            setCreateError(gt("No delegatable permissions available for pairing."));
+            setIsCreating(false);
+          }
+          return;
+        }
+
+        const result = await createPairingCredential({
+          environmentId,
+          input: { label: gt("Mobile"), scopes },
+        });
+        if (cancelled) return;
+        if (result._tag === "Success") {
+          setCredential(result.value.credential);
+          setCreateError(null);
+        } else if (!isAtomCommandInterrupted(result)) {
+          const error = squashAtomCommandFailure(result);
+          setCreateError(
+            error instanceof Error
+              ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+              : gt("Failed to create pairing QR code."),
+          );
+        }
+        setIsCreating(false);
+      })();
     }, 0);
     return () => {
-      active = false;
+      cancelled = true;
       clearTimeout(timer);
-      requestIdRef.current += 1;
     };
-  }, [runCreateCredential]);
+  }, [createPairingCredential, environmentId, generation, gt]);
 
   const handleRefreshCredential = () => {
     setIsCreating(true);
     setCreateError(null);
-    void runCreateCredential();
+    setGeneration((current) => current + 1);
   };
 
   const endpoints = desktopNetworkAccess.data?.advertisedEndpoints ?? EMPTY_ENDPOINTS;
