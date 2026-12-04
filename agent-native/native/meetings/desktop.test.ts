@@ -150,6 +150,7 @@ function fixture(
   const openReveals: boolean[] = [];
   const calls: string[] = [],
     notices: string[] = [],
+    completedCalls: Array<() => void> = [],
     noticeBodies: (string | undefined)[] = [],
     noticeCalendars: (boolean | undefined)[] = [],
     noticeCallTitles: (string | undefined)[] = [],
@@ -318,6 +319,9 @@ function fixture(
           notices.push("end");
         },
         showTranscribingPolicy: async (decision, signal) => policyHook?.(decision, signal) ?? false,
+        showCallEnded: async (openNote) => {
+          completedCalls.push(openNote);
+        },
         showReminder: async () => {},
         showQuickChat: async () => {},
         showHotCorner: async () => {},
@@ -385,6 +389,7 @@ function fixture(
       surfaceLevelHook = hook;
     },
     notices,
+    completedCalls,
     noticeIdentities,
     autoStartOffers,
     noticePhases,
@@ -1900,9 +1905,14 @@ NodeTest.test(
     t.mock.timers.tick(999);
     await tick();
     NodeAssert.equal(f.calls.includes("stop"), false);
+    NodeAssert.equal(f.completedCalls.length, 0);
     t.mock.timers.tick(1);
     await tick();
     NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    NodeAssert.equal(f.completedCalls.length, 1);
+    f.completedCalls[0]!();
+    await tick();
+    NodeAssert.ok(f.calls.includes("open:qa-recording"));
     NodeAssert.equal(f.desktop.recordingState().recording, false);
     await f.desktop.dispose();
   },

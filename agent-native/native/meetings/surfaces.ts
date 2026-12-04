@@ -27,6 +27,7 @@ export interface SurfaceWindow {
     options: { visibleOnFullScreen: boolean; skipTransformProcessType: boolean },
   ): void;
   setBounds(bounds: { x: number; y: number; width: number; height: number }): void;
+  once?(event: "ready-to-show", listener: () => void): void;
   showInactive(): void;
   hide(): void;
   loadURL(url: string): Promise<unknown>;
@@ -250,6 +251,7 @@ export interface MeetingSurfaces {
   ): Promise<boolean>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
+  showCallEnded?(openNote: () => void): Promise<void>;
   enableHotCorner(enabled: boolean): void;
   sampleCorner(point: { x: number; y: number }): Promise<void>;
   showQuickChat(): Promise<void>;
@@ -295,6 +297,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       optimisticRecording
     );
   let noticeToken = 0;
+  let openFinishedNote: (() => void) | undefined;
+  let finishNoticePaint: (() => void) | undefined;
   let launchPending: number | undefined;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -437,6 +441,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
+    openFinishedNote = undefined;
+    finishNoticePaint?.();
+    finishNoticePaint = undefined;
     const respond = policyResponse;
     policyResponse = undefined;
     respond?.(false);
@@ -629,6 +636,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
+    "open-finished-note": () => {
+      const open = openFinishedNote;
+      hide("notice");
+      open?.();
+    },
     settings: () => {
       closeOffer("dismissed");
       void options.actions.openNotificationSettings();
@@ -1269,6 +1281,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         // A fresh document always draws the menu closed, at card height.
         if (kind === "notice") noticeMenuOpen = false;
         const w = getWindow(kind);
+        const completion = kind === "notice" && !!openFinishedNote;
         const recordingId = kind === "dock" ? lastState?.offRecordRecordingId : undefined;
         const [width, height] =
           kind === "offer" && noticeMenuOpen
@@ -1292,7 +1305,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           actions: new Set(
             kind === "quick" && options.actions.submitQuickChat
               ? ["chat"]
-              : kind === "notice" && !transcriptionNotice && !policyResponse
+              : kind === "notice" && !completion && !transcriptionNotice && !policyResponse
                 ? [...links.map(([id]) => id), ...noticeMenuActionIds(), "menu"]
                 : [
                     ...links.map(([id]) => id),
@@ -1379,7 +1392,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 offerStartDisabled: startBlocked(),
                 noticePhase,
                 noticeBody,
-                transcriptionNotice: kind === "notice" && !!(transcriptionNotice || policyResponse),
+                transcriptionNotice:
+                  completion || (kind === "notice" && !!(transcriptionNotice || policyResponse)),
+                completionNotice: completion,
                 policyNotice: kind === "notice" && !!policyResponse,
                 noticeCalendar,
                 noticeAppIcon,
@@ -1417,9 +1432,19 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                   return;
               }
               if (!patched) {
+                const paint = completion && w.once ? Promise.withResolvers<void>() : undefined;
+                if (paint) {
+                  finishNoticePaint = paint.resolve;
+                  w.once?.("ready-to-show", paint.resolve);
+                }
                 await w.loadURL(
                   `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface(surfaceProps))}`,
                 );
+                if (paint) {
+                  await paint.promise;
+                  if (finishNoticePaint === paint.resolve) finishNoticePaint = undefined;
+                  if (!openFinishedNote || versions.get(kind) !== version || !current()) return;
+                }
                 transcriptLoadedFresh = kind === "transcript";
               }
               shownDocument.set(w, `${kind}:${version}`);
@@ -2312,6 +2337,28 @@ ${confirmation}`
         ["notes", "Open Notes"],
         ["dismiss", "Dismiss notification"],
       ]);
+    },
+    async showCallEnded(openNote) {
+      if (!current() || options.backgroundProof || transcriptionNotice || policyResponse) return;
+      clearNativeNotice();
+      // Electron emits ready-to-show only on the first paint of a window.
+      const old = windows.get("notice");
+      if (old && !old.isDestroyed()) old.destroy();
+      openFinishedNote = openNote;
+      noticePhase = "started";
+      const token = noticeToken;
+      try {
+        await render("notice", "Meeting ended", [
+          ["open-finished-note", "Open note"],
+          ["dismiss", "Dismiss"],
+        ]);
+      } catch (error) {
+        if (token === noticeToken) hide("notice");
+        throw error;
+      }
+      if (!current() || token !== noticeToken) return;
+      noticeExpiry = setTimeout(() => hide("notice"), 10_000);
+      noticeExpiry.unref();
     },
     showEndPrompt(title) {
       if (transcriptionNotice || policyResponse) return Promise.resolve();

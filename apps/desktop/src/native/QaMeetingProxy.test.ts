@@ -115,6 +115,12 @@ it("only hosted Meeting Notes requests reach loopback and session ownership is u
   const backToNotes = await handler(new Request(hosted + "?from=note"));
   NodeAssert.equal(backToNotes.status, 308);
   NodeAssert.equal(backToNotes.headers.get("location"), hosted + "/?from=note");
+  const root = new URL("/", hosted);
+  const cachedNoteBack = await handler(new Request(new URL("/?from=cached-note", hosted)));
+  NodeAssert.equal(cachedNoteBack.status, 308);
+  NodeAssert.equal(cachedNoteBack.headers.get("location"), hosted + "/?from=cached-note");
+  NodeAssert.equal((await handler(new Request(root, { method: "POST" }))).status, 403);
+  NodeAssert.equal((await handler(new Request("https://other.invalid/"))).status, 403);
   NodeAssert.equal(forwarded, 1);
   proxy.dispose();
   NodeAssert.equal(removed, true);

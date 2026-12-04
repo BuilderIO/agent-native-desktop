@@ -44,7 +44,13 @@ function fixture(
     closedIdentities: (DetectionNotice | undefined)[] = [],
     windows: FakeWindow[] = [],
     optionsSeen: SurfaceWindowOptions[] = [];
+  const noticeLoaded = Promise.withResolvers<FakeWindow>();
   class FakeWindow implements SurfaceWindow {
+    readyToShow?: () => void;
+    once(event: "ready-to-show", listener: () => void) {
+      NodeAssert.equal(event, "ready-to-show");
+      this.readyToShow = listener;
+    }
     listener?: (e: { preventDefault(): void }, url: string) => void;
     shown = 0;
     hidden = 0;
@@ -123,6 +129,7 @@ function fixture(
       if (this.failLoad) throw new Error("Load failed");
       this.loads.push(url);
       this.onLoad?.();
+      if (this.readyToShow) noticeLoaded.resolve(this);
       await this.gate;
     }
     isDestroyed() {
@@ -263,6 +270,7 @@ function fixture(
     calls,
     windows,
     optionsSeen,
+    noticeLoaded: noticeLoaded.promise,
     menu: () => menu,
     title: () => title,
     revokeOwner: () => {
@@ -303,6 +311,40 @@ NodeTest.test("shows no floating meeting widget while idle", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: false });
   NodeAssert.equal(f.windows.length, 0);
+});
+
+NodeTest.test("call-end notice waits for paint and expires after it is shown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  let opened = 0;
+  const showing = f.surfaces.showCallEnded(() => opened++);
+  const card = await f.noticeLoaded;
+  NodeAssert.equal(card.shown, 0);
+  t.mock.timers.tick(20_000);
+  await f.surfaces.update({ upcoming: [], recording: false });
+  NodeAssert.equal(card.hidden, 0);
+  NodeAssert.match(decodeURIComponent(card.loads[0]!), /class="[^"]*completion-notice[^"]*"/);
+  NodeAssert.match(surfaceStyles, /\.notice-card\.completion-notice\{animation:none\}/);
+  card.readyToShow?.();
+  await showing;
+  NodeAssert.equal(card.shown, 1);
+  t.mock.timers.tick(9_999);
+  NodeAssert.equal(card.hidden, 0);
+  card.navigate(card.action("open-finished-note"));
+  NodeAssert.equal(opened, 1);
+  NodeAssert.equal(card.hidden, 1);
+  f.surfaces.dispose();
+
+  const second = fixture();
+  const showingAgain = second.surfaces.showCallEnded(() => opened++);
+  const expiring = await second.noticeLoaded;
+  expiring.readyToShow?.();
+  await showingAgain;
+  t.mock.timers.tick(10_000);
+  NodeAssert.equal(expiring.hidden, 1);
+  expiring.navigate(expiring.action("open-finished-note"));
+  NodeAssert.equal(opened, 1);
+  second.surfaces.dispose();
 });
 
 NodeTest.test("transcript is a separate panel and idle clears every call surface", async () => {
