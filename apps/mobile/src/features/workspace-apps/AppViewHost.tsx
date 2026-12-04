@@ -386,6 +386,7 @@ function HostedPage(props: {
   const googleInFlight = useRef(false);
   const loggedLoad = useRef(0);
   const loggedStart = useRef(0);
+  const currentUrl = useRef(app.url);
   const shotRef = useRef<ViewInstance>(null);
   const snap = useAppSnapshotCapture(baseUrl, shotRef, shown);
   const poster = useAppSnapshot(baseUrl);
@@ -539,11 +540,15 @@ function HostedPage(props: {
           source={{ uri: app.url }}
           onNavigationStateChange={(navState) => {
             if (typeof navState.url === "string" && navState.url.length > 0) {
+              currentUrl.current = navState.url;
               lastAppUrlStore.record(baseUrl, navState.url);
             }
           }}
           onLoadStart={(event) => {
             nativeBridge.onLoadStart(event);
+            if (typeof event.nativeEvent.url === "string" && event.nativeEvent.url.length > 0) {
+              currentUrl.current = event.nativeEvent.url;
+            }
             if (loggedStart.current !== loadId) {
               loggedStart.current = loadId;
               logLaunch(baseUrl, "load-start", { shown });
@@ -560,6 +565,7 @@ function HostedPage(props: {
               return;
             }
             if (typeof event.nativeEvent.url === "string" && event.nativeEvent.url.length > 0) {
+              currentUrl.current = event.nativeEvent.url;
               lastAppUrlStore.record(baseUrl, event.nativeEvent.url);
             }
             pool.loaded(baseUrl, loadId);
@@ -579,10 +585,13 @@ function HostedPage(props: {
           // WKWebView blanks a page whose process was killed or whose load failed; load it again.
           onContentProcessDidTerminate={() => pool.reload(baseUrl, app.url)}
           onError={() => {
+            if (isLoaded(app)) return;
             pool.failed(baseUrl, loadId);
             setNotice(LOAD_FAILED);
           }}
-          onHttpError={() => {
+          onHttpError={(event) => {
+            const url = event.nativeEvent.url;
+            if (isLoaded(app) || !url || url !== currentUrl.current) return;
             pool.failed(baseUrl, loadId);
             setNotice(LOAD_FAILED);
           }}

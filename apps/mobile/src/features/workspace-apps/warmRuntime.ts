@@ -147,7 +147,7 @@ export function onAgentNativeSignedOut() {
   void writePrimedAt(null);
 }
 
-/** Starts warming after launch, releases the pages not on screen when the app backgrounds or memory runs low. */
+/** Starts warming after launch and releases pages only when iOS reports memory pressure. */
 export function installWorkspaceAppWarmUp(): () => void {
   hydration ??= Promise.all([
     connectedWorkspacesStore.hydrate().then(() => pinnedAppsStore.hydrate()),
@@ -158,8 +158,6 @@ export function installWorkspaceAppWarmUp(): () => void {
   const state = AppState.addEventListener("change", (next) => {
     if (next === "background") {
       cancelWarmUp();
-      appViewPool.release();
-      logHosted("released on background");
     } else if (next === "active") requestWarmUp("foreground");
   });
   const memory = AppState.addEventListener("memoryWarning", () => {
