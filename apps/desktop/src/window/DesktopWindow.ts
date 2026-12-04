@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
 import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
+import { trackEditTarget } from "./EditTarget.ts";
 import { msg } from "gt-i18n";
 
 import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
@@ -814,8 +815,10 @@ export const make = Effect.gen(function* () {
       });
     };
     installContextMenu(window, window.webContents);
+    trackEditTarget(window.webContents, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents, true);
+      trackEditTarget(window.webContents, contents);
       if (isRegisteredAppSession(contents.session)) {
         registerWorkspaceGuest(contents, window);
         forwardWorkspaceAppShortcuts(
