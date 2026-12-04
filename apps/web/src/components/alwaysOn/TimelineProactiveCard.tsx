@@ -5,7 +5,7 @@ import {
 import { resolveWorkspaceAppPath, type AppCardSpec, type ProactiveCard } from "@t3tools/contracts";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
-import { use } from "react";
+import { use, useEffect, useState } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -46,6 +46,39 @@ export function TimelineProactiveCard({
   const launcher = useWorkspaceAppLauncher();
   const appCardsEnabled = usePrimarySettings((settings) => settings.alwaysOnAppCardsEnabled);
   const entry = card.app === undefined ? null : resolveOriginAppLabel(entries, card.app.appId);
+  const appCardEntry = appCard
+    ? (resolveOriginAppLabel(entries, appCard.app) ??
+      entries.find((candidate) => candidate.displayName === appCard.app) ??
+      null)
+    : null;
+  const previewEntry = appCard === undefined ? entry : appCardEntry;
+  const environmentId = timeline.threadRef?.environmentId;
+  const partitionKey =
+    window.desktopBridge && environmentId && previewEntry
+      ? `${environmentId}:${previewEntry.profileId}`
+      : null;
+  const [previewConfig, setPreviewConfig] = useState<{ key: string; partition: string } | null>(
+    null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the desktop-owned session partition for this app and environment while mounted.
+  useEffect(() => {
+    if (!partitionKey || !environmentId || !previewEntry) return;
+    let cancelled = false;
+    void window.desktopBridge?.preview
+      ?.getPreviewConfig(environmentId, previewEntry.profileId)
+      .then(
+        ({ partition }) => {
+          if (!cancelled) setPreviewConfig({ key: partitionKey, partition });
+        },
+        () => {
+          if (!cancelled) setPreviewConfig(null);
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [partitionKey, environmentId, previewEntry]);
+  const partition = previewConfig?.key === partitionKey ? previewConfig.partition : undefined;
   const canOpen =
     appCardsEnabled &&
     !(hasInlineApp && mcpAppFullscreenSupported) &&
@@ -73,10 +106,6 @@ export function TimelineProactiveCard({
           })),
         };
   if (appCard !== undefined) {
-    const appCardEntry =
-      resolveOriginAppLabel(entries, appCard.app) ??
-      entries.find((candidate) => candidate.displayName === appCard.app) ??
-      null;
     const openAppCardTarget = () => {
       if (!appCardEntry || !launcher || !isSafeAlwaysOnAppPath(appCard.expandPath)) return;
       launcher.openApp(appCardEntry, appCard.expandPath, timeline.threadRef ?? undefined);
@@ -93,6 +122,7 @@ export function TimelineProactiveCard({
           }}
           onDraftChange={onAppCardDraftChange}
           onExpand={openAppCardTarget}
+          partition={partition}
         />
       </div>
     );
@@ -140,6 +170,7 @@ export function TimelineProactiveCard({
               title={entry.displayName}
               src={resolveWorkspaceAppPath(entry.url, card.app.path)}
               onPopOut={openTarget}
+              partition={partition}
             />
           ) : undefined
         }
