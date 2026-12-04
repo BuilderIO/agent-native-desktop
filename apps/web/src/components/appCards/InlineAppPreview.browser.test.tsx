@@ -32,6 +32,16 @@ it("falls back to an iframe with embedded=1 in browser mode", async () => {
     .toBeVisible();
 });
 
+it("leaves data URLs untouched", async () => {
+  await using screen = await render(
+    <InlineAppPreview title="Preview" src="data:text/html,%3Ctitle%3EPreview%3C/title%3E" />,
+  );
+
+  await expect
+    .element(screen.getByTitle("Preview"))
+    .toHaveAttribute("src", "data:text/html,%3Ctitle%3EPreview%3C/title%3E");
+});
+
 it("uses the workspace app session partition in Electron", async () => {
   Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
   try {

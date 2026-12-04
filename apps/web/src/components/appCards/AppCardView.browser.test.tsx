@@ -26,5 +26,6 @@ it("keeps the inline preview inside the card's single outer border", async () =>
   expect(appCard.className).toContain("border");
   expect(preview?.tagName).toBe("SECTION");
   expect(preview?.className).not.toContain("border");
-  expect(preview?.className).toContain("-mx-5");
+  expect(preview?.className).toContain("overflow-hidden");
+  expect(preview?.className).not.toContain("-mx-");
 });
