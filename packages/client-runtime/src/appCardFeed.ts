@@ -1,5 +1,21 @@
 import type { AppCardSpec } from "@t3tools/contracts";
 
+export function appCardPayloadText(card: AppCardSpec, key: "draft" | "context" | "avatarUrl") {
+  if (typeof card.draftPayload !== "object" || card.draftPayload === null) return "";
+  const value = (card.draftPayload as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : "";
+}
+
+export function slackCardAvatarUrl(card: AppCardSpec): string | null {
+  if (card.cardKind !== "slack_reply") return null;
+  try {
+    const url = new URL(appCardPayloadText(card, "avatarUrl"));
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Synthetic cards used by the first-run feed and replaceable by a live feed adapter. */
 // oxlint-disable t3code/no-untranslated-copy -- synthetic message contents are authored as user content, not app chrome.
 export const DEMO_APP_CARDS: ReadonlyArray<AppCardSpec> = [
