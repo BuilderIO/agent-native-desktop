@@ -36,7 +36,6 @@ export function AppCardView({
   onExpand,
   onQuestionAnswer,
   inlinePreview,
-  partition,
 }: {
   readonly card: AppCardSpec;
   readonly selected?: boolean;
@@ -46,7 +45,6 @@ export function AppCardView({
   readonly onExpand?: (() => void) | undefined;
   readonly onQuestionAnswer?: ((value: string, note: string) => void) | undefined;
   readonly inlinePreview?: ReactNode | undefined;
-  readonly partition?: string | undefined;
 }) {
   const gt = useGT();
   const Icon = APP_ICONS[card.cardKind];
@@ -54,13 +52,7 @@ export function AppCardView({
   const preview =
     inlinePreview ??
     (card.embedCardUrl ? (
-      <InlineAppPreview
-        title={card.title}
-        src={card.embedCardUrl}
-        onPopOut={onExpand}
-        flush
-        partition={partition}
-      />
+      <InlineAppPreview title={card.title} src={card.embedCardUrl} onPopOut={onExpand} flush />
     ) : null);
   const liveSlack = card.cardKind === "slack_reply" && preview !== null;
   const avatarUrl = slackCardAvatarUrl(card);

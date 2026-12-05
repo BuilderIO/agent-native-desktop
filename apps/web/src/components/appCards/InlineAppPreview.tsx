@@ -1,29 +1,34 @@
-import { hideWorkspaceApp } from "@agent-native/shell";
+import { hideWorkspaceApp, type ShellAppEntry } from "@agent-native/shell";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { inlineCardPreviewUrl } from "@t3tools/shared/alwaysOnPolicy";
 import { IconAppWindow, IconArrowUpRight, IconPictureInPicture } from "@tabler/icons-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
+import {
+  usePreviewWebviewSession,
+  type PreviewWebviewSession,
+} from "../../browser/previewWebviewConfigState";
 import { Button } from "../ui/button";
+import { Skeleton } from "../ui/skeleton";
 
 export function InlineAppPreview({
   title,
   src,
   onPopOut,
   flush = false,
-  partition,
+  session,
 }: {
   readonly title: string;
   readonly src: string;
   readonly onPopOut?: (() => void) | undefined;
   readonly flush?: boolean | undefined;
-  readonly partition?: string | undefined;
+  /** The desktop app's signed-in session for this app. Without one, the page loads in a sandboxed iframe. */
+  readonly session?: PreviewWebviewSession | undefined;
 }) {
   const gt = useGT();
   const [poppedOut, setPoppedOut] = useState(false);
-  const previewSrc = new URL(src, window.location.href);
-  if (previewSrc.protocol === "http:" || previewSrc.protocol === "https:") {
-    previewSrc.searchParams.set("embedded", "1");
-  }
+  const previewSrc = inlineCardPreviewUrl(new URL(src, window.location.href).href);
 
   return (
     <section
@@ -63,12 +68,18 @@ export function InlineAppPreview({
           </Button>
         )}
       </div>
-      {window.desktopBridge && partition ? (
+      {window.desktopBridge && session?.status === "loading" ? (
+        <Skeleton aria-label={title} shape="block" className="h-72 w-full" />
+      ) : window.desktopBridge && session?.status === "failed" ? (
+        <p role="alert" className="grid h-72 place-items-center px-4 text-sm text-muted-foreground">
+          <T>Could not load this preview. Open it in the app instead.</T>
+        </p>
+      ) : window.desktopBridge && session?.status === "ready" ? (
         <webview
-          key={partition}
+          key={session.partition}
           aria-label={title}
-          src={previewSrc.href}
-          partition={partition}
+          src={previewSrc}
+          partition={session.partition}
           {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
           webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
           className="h-72 w-full bg-background"
@@ -76,11 +87,66 @@ export function InlineAppPreview({
       ) : (
         <iframe
           title={title}
-          src={previewSrc.href}
+          src={previewSrc}
           sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
           className="h-72 w-full bg-background"
         />
       )}
     </section>
+  );
+}
+
+/** A card's app page, inline: on desktop, signed in through the desktop app's session for that app. */
+export function CardAppPreview({
+  entry,
+  src,
+  environmentId,
+  onPopOut,
+  flush,
+}: {
+  readonly entry: ShellAppEntry;
+  readonly src: string;
+  readonly environmentId: EnvironmentId | null | undefined;
+  readonly onPopOut?: (() => void) | undefined;
+  readonly flush?: boolean | undefined;
+}) {
+  if (!window.desktopBridge || !environmentId) {
+    return (
+      <InlineAppPreview title={entry.displayName} src={src} onPopOut={onPopOut} flush={flush} />
+    );
+  }
+  return (
+    <DesktopCardAppPreview
+      entry={entry}
+      src={src}
+      environmentId={environmentId}
+      onPopOut={onPopOut}
+      flush={flush}
+    />
+  );
+}
+
+function DesktopCardAppPreview({
+  entry,
+  src,
+  environmentId,
+  onPopOut,
+  flush,
+}: {
+  readonly entry: ShellAppEntry;
+  readonly src: string;
+  readonly environmentId: EnvironmentId;
+  readonly onPopOut?: (() => void) | undefined;
+  readonly flush?: boolean | undefined;
+}) {
+  const session = usePreviewWebviewSession(environmentId, entry.profileId);
+  return (
+    <InlineAppPreview
+      title={entry.displayName}
+      src={src}
+      onPopOut={onPopOut}
+      flush={flush}
+      session={session}
+    />
   );
 }

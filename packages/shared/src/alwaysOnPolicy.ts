@@ -329,11 +329,22 @@ export function isSafeAlwaysOnAppPath(path: string): boolean {
   );
 }
 
-export function slackThreadPreviewPath(path: string): string | null {
-  if (!isSafeAlwaysOnAppPath(path)) return null;
+export function isSlackThreadPath(path: string): boolean {
+  if (!isSafeAlwaysOnAppPath(path)) return false;
   const target = new URL(path, "https://app.invalid");
-  if (!target.searchParams.get("channel") || !target.searchParams.get("thread")) return null;
+  return Boolean(target.searchParams.get("channel") && target.searchParams.get("thread"));
+}
+
+/**
+ * The URL an inline card loads: the app's own page at the card's path, marked as a card.
+ * `embedded=1` drops the app's chrome and `inlineCard=1` asks for its card layout. `agentSidebar=closed` keeps the app's own agent chat shut:
+ * the host owns chat, and an open app chat also reads a card's `?thread=` as its own deep link.
+ */
+export function inlineCardPreviewUrl(url: string): string {
+  const target = new URL(url);
+  if (target.protocol !== "http:" && target.protocol !== "https:") return url;
   target.searchParams.set("embedded", "1");
   target.searchParams.set("inlineCard", "1");
-  return target.pathname + target.search + target.hash;
+  target.searchParams.set("agentSidebar", "closed");
+  return target.href;
 }

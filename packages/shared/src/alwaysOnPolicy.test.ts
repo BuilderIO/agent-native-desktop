@@ -5,6 +5,8 @@ import {
   ALWAYS_ON_DEDUPE_WINDOW_MS,
   decideAlwaysOnDelivery,
   gateAlwaysOnAlert,
+  inlineCardPreviewUrl,
+  isSlackThreadPath,
   isInQuietHours,
   isSafeAlwaysOnAppPath,
   nextQuietHoursEndMs,
@@ -301,4 +303,25 @@ it("accepts only plain in-app paths for a card's app view", () => {
   ]) {
     assert.isFalse(isSafeAlwaysOnAppPath(path), JSON.stringify(path));
   }
+});
+
+it("loads a card's app page as a card, with the app's own chat closed", () => {
+  const url = new URL(
+    inlineCardPreviewUrl(
+      "https://labs.example.test/slack-2/?channel=c1&thread=t1&draft=Yes%2C%202pm",
+    ),
+  );
+  assert.strictEqual(url.pathname, "/slack-2/");
+  assert.strictEqual(url.searchParams.get("thread"), "t1");
+  assert.strictEqual(url.searchParams.get("draft"), "Yes, 2pm");
+  assert.strictEqual(url.searchParams.get("embedded"), "1");
+  assert.strictEqual(url.searchParams.get("inlineCard"), "1");
+  assert.strictEqual(url.searchParams.get("agentSidebar"), "closed");
+  assert.strictEqual(inlineCardPreviewUrl("about:blank"), "about:blank");
+});
+
+it("treats only a Slack path naming a channel and thread as a live thread", () => {
+  assert.isTrue(isSlackThreadPath("/?channel=c1&thread=t1"));
+  assert.isFalse(isSlackThreadPath("/?channel=c1"));
+  assert.isFalse(isSlackThreadPath("//evil.test/?channel=c1&thread=t1"));
 });
