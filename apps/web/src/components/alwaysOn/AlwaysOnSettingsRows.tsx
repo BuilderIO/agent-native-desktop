@@ -14,8 +14,7 @@ const Nested = ({ children }: { readonly children: ReactNode }) => (
   <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">{children}</div>
 );
 
-/** Labs controls for the always-on assistant: the switch, what it may do, and how loud it is. */
-export function AlwaysOnLabsRows() {
+export function AlwaysOnSettingsRows() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();

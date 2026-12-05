@@ -22,6 +22,12 @@ import {
   type SettingsSearchItem,
 } from "./settingsSearch";
 
+it("routes Assistant controls to Threads settings", () => {
+  const entries = SETTINGS_SEARCH_ITEMS.filter((item) => item.id.startsWith("always-on-"));
+  expect(entries.length).toBeGreaterThan(0);
+  expect(entries.every((item) => item.to === "/settings/threads")).toBe(true);
+});
+
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
     id: "word-wrap",

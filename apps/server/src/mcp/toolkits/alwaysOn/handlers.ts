@@ -87,7 +87,8 @@ const handlers = {
         return {
           rung: "read_only" as const,
           channels: [],
-          message: "No Slack channels subscribed. Add channels in Settings → Labs → Assistant.",
+          message:
+            "No Slack channels subscribed. Add channels in Settings → Threads → Always-on assistant.",
         };
       }
       const slackWatch = yield* AlwaysOnSlackWatch.AlwaysOnSlackWatch;

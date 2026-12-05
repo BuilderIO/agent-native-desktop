@@ -1550,11 +1550,11 @@ export const ServerSettings = Schema.Struct({
   pausedStarterMods: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
-  /** Labs: the Assistant chat and your own bots in the sidebar. Off hides them; their threads stay. */
+  /** The Assistant chat and your own bots in the sidebar. Off hides them; their threads stay. */
   alwaysOnAgentEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Labs: bots wake on their schedule and share cards. Off keeps them reply-only. */
+  /** Bots wake on their schedule and share cards. Off keeps them reply-only. */
   alwaysOnProactiveEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Labs: cards open the real Mail or Calendar view beside the chat. Off shows text cards only. */
+  /** Cards open the real Mail or Calendar view beside the chat. Off shows text cards only. */
   alwaysOnAppCardsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   alwaysOn: AlwaysOnSettings.pipe(
     Schema.withDecodingDefault(
