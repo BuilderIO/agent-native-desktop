@@ -8,6 +8,7 @@ import {
   inlineCardPreviewUrl,
   isSlackThreadPath,
   previewsAppInline,
+  isContentPagePath,
   isInQuietHours,
   isSafeAlwaysOnAppPath,
   nextQuietHoursEndMs,
@@ -327,6 +328,13 @@ it("treats only a Slack path naming a channel and thread as a live thread", () =
   assert.isFalse(isSlackThreadPath("//evil.test/?channel=c1&thread=t1"));
 });
 
+it("treats only a single Docs page path as a page card", () => {
+  assert.isTrue(isContentPagePath("/page/p1"));
+  assert.isFalse(isContentPagePath("/page/"));
+  assert.isFalse(isContentPagePath("/notion/n1"));
+  assert.isFalse(isContentPagePath("//evil.test/page/p1"));
+});
+
 it("previews inline only the cards whose app page has a card layout", () => {
   const app = (path: string) => ({ appId: "app", path });
   assert.isTrue(previewsAppInline({ kind: "calendar_glance", app: app("/?date=2026-12-07") }));
@@ -335,4 +343,11 @@ it("previews inline only the cards whose app page has a card layout", () => {
   assert.isFalse(previewsAppInline({ kind: "slack_watch", app: app("/?channel=c1") }));
   assert.isFalse(previewsAppInline({ kind: "task_rollup", app: app("/today") }));
   assert.isFalse(previewsAppInline({ kind: "calendar_glance" }));
+  const docs = (path: string) => ({ appId: "content", path });
+  assert.isTrue(previewsAppInline({ kind: "app_view", app: docs("/page/p1") }));
+  assert.isTrue(previewsAppInline({ kind: "app_view", app: docs("/page/p1?focus=b2") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: docs("/notion/n1") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: docs("/database/d1") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: docs("/page/p1/history") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: app("/page/p1") }));
 });
