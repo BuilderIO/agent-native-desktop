@@ -92,7 +92,7 @@ const RELEASE_ASSETS = {
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "T3 Code Dev",
+    appName: repoEnv.T3CODE_BRAND === "agent-native" ? "Agent-Native Dev" : "T3 Code Dev",
     scheme: "t3code-dev",
     iosBundleIdentifier: "com.t3tools.t3code.dev",
     androidPackage: "com.t3tools.t3code.dev",
@@ -100,7 +100,7 @@ const VARIANT_CONFIG = {
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "T3 Code Preview",
+    appName: repoEnv.T3CODE_BRAND === "agent-native" ? "Agent-Native" : "T3 Code Preview",
     scheme: "t3code-preview",
     iosBundleIdentifier: "com.t3tools.t3code.preview",
     androidPackage: "com.t3tools.t3code.preview",
@@ -108,7 +108,7 @@ const VARIANT_CONFIG = {
     assets: repoEnv.T3CODE_BRAND === "agent-native" ? AGENT_NATIVE_ASSETS : PREVIEW_ASSETS,
   },
   production: {
-    appName: "T3 Code",
+    appName: repoEnv.T3CODE_BRAND === "agent-native" ? "Agent-Native" : "T3 Code",
     scheme: "t3code",
     iosBundleIdentifier: "com.t3tools.t3code",
     androidPackage: "com.t3tools.t3code",
