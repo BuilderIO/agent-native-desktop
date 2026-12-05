@@ -96,6 +96,7 @@ it("loads the live Slack thread in the card and places overflow at the end", asy
       draft: "Thanks",
       embedded: "1",
       inlineCard: "1",
+      agentSidebar: "closed",
     });
     const overflow = host.querySelector('button[aria-label="More actions"]');
     expect(overflow?.parentElement?.parentElement?.style.marginLeft).toBe("auto");

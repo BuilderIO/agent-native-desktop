@@ -1,0 +1,64 @@
+import type { DesktopPreviewBridge, EnvironmentId } from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+
+import { render } from "../../../test/render";
+
+const mocks = vi.hoisted(() => ({
+  hideWorkspaceApp: vi.fn(),
+  getPreviewConfig: vi.fn<DesktopPreviewBridge["getPreviewConfig"]>(),
+}));
+
+vi.mock("@agent-native/shell", () => ({ hideWorkspaceApp: mocks.hideWorkspaceApp }));
+
+vi.mock(import("~/components/preview/previewBridge"), async (original) => ({
+  ...(await original()),
+  previewBridge: { getPreviewConfig: mocks.getPreviewConfig } as never,
+}));
+
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+
+import { CardAppPreview } from "./InlineAppPreview";
+
+async function renderCard(profileId: string) {
+  return render(
+    <AppAtomRegistryProvider>
+      <CardAppPreview
+        entry={{ displayName: "Calendar", url: "https://calendar.example/", profileId } as never}
+        src="https://calendar.example/?date=2026-12-07"
+        environmentId={"local" as EnvironmentId}
+      />
+    </AppAtomRegistryProvider>,
+  );
+}
+
+it("loads the card in the app's desktop session once the session resolves", async () => {
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  mocks.getPreviewConfig.mockResolvedValue({ partition: "persist:calendar-qa" } as never);
+  try {
+    await using screen = await renderCard("calendar-qa");
+
+    await expect.poll(() => screen.container.querySelector("webview")).not.toBeNull();
+    const webview = screen.container.querySelector("webview")!;
+    expect(mocks.getPreviewConfig).toHaveBeenCalledWith("local", "calendar-qa", false);
+    expect(webview).toHaveAttribute("partition", "persist:calendar-qa");
+    expect(webview).toHaveAttribute(
+      "src",
+      "https://calendar.example/?date=2026-12-07&embedded=1&inlineCard=1&agentSidebar=closed",
+    );
+  } finally {
+    Reflect.deleteProperty(window, "desktopBridge");
+  }
+});
+
+it("says the preview failed instead of loading it signed out", async () => {
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  mocks.getPreviewConfig.mockRejectedValue(new Error("no session"));
+  try {
+    await using screen = await renderCard("calendar-broken");
+
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    expect(screen.container.querySelector("webview, iframe")).toBeNull();
+  } finally {
+    Reflect.deleteProperty(window, "desktopBridge");
+  }
+});
