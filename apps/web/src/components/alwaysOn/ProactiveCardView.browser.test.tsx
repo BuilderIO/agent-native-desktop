@@ -1,3 +1,4 @@
+import "../../index.css";
 import type { ProactiveCard } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -36,7 +37,12 @@ it("keeps the time badge, avoids duplicate open actions, and puts extra actions 
   expect(
     [...root.querySelectorAll("button")].map((button) => button.textContent?.trim()),
   ).not.toContain("Open Calendar");
-  await screen.getByRole("button", { name: "More actions" }).click();
+  const overflow = screen.getByRole("button", { name: "More actions" });
+  expect(overflow.element()).toHaveClass("ml-auto");
+  expect(overflow.element().getBoundingClientRect().right).toBe(
+    overflow.element().parentElement?.getBoundingClientRect().right,
+  );
+  await overflow.click();
   await screen.getByRole("menuitem", { name: "Find another time" }).click();
   expect(onAction).toHaveBeenCalledWith(card.actions?.[2]);
 });

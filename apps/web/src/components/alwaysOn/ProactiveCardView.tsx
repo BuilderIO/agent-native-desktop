@@ -24,6 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/menu";
+import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const KIND_ICONS: Readonly<Record<ProactiveCardKind, Icon>> = {
@@ -109,6 +110,12 @@ export function ProactiveCardView({
       {card.details !== undefined && card.details.length > 0 ? (
         <dl className="mt-3 grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-sm leading-5">
           {card.details.map((detail) => {
+            if (
+              inlinePreview &&
+              card.kind === "slack_watch" &&
+              detail.label.toLowerCase() === "draft reply"
+            )
+              return null;
             const connected = isConnected?.(detail.label) === true;
             const connect = connected ? undefined : connectionAction?.(detail.label);
             return (
@@ -120,6 +127,9 @@ export function ProactiveCardView({
                       <IconCircleCheck aria-hidden="true" className="size-4 text-success" />
                       {gt("Connected")}
                     </span>
+                  ) : card.kind === "slack_watch" &&
+                    detail.label.toLowerCase() === "draft reply" ? (
+                    <Textarea aria-label={gt("Draft")} defaultValue={detail.value} rows={3} />
                   ) : (
                     <span className="wrap-anywhere">{detail.value}</span>
                   )}
@@ -169,6 +179,7 @@ export function ProactiveCardView({
               <DropdownMenuTrigger
                 render={<Button size="icon-sm" variant="ghost-muted" />}
                 aria-label={gt("More actions")}
+                className="ml-auto shrink-0"
               >
                 <IconDots aria-hidden="true" />
               </DropdownMenuTrigger>

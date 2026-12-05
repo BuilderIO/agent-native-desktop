@@ -1,11 +1,12 @@
 import type { ProactiveCard, ProactiveCardAction } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Menu } from "../../components/ui/Menu";
 import { PROACTIVE_CARD_SYMBOLS } from "./alwaysOnSymbols";
 
 /**
@@ -18,6 +19,7 @@ export function ProactiveCardView(props: {
   readonly appName: string | null;
   readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
   readonly metadata?: ReactNode;
+  readonly inlinePreview?: ReactNode;
   readonly onOpenApp?: (() => void) | undefined;
   readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
 }) {
@@ -26,6 +28,7 @@ export function ProactiveCardView(props: {
   const showOpen =
     card.app !== undefined && props.appName !== null && props.onOpenApp !== undefined;
   const actions = props.onAction === undefined ? [] : (card.actions ?? []);
+  const overflow = actions.slice(2);
   return (
     <View
       accessibilityLabel={card.title}
@@ -57,12 +60,25 @@ export function ProactiveCardView(props: {
       {card.details !== undefined && card.details.length > 0 ? (
         <View className="gap-2.5 border-t border-border-subtle pt-3">
           {card.details.map((detail) => {
+            const isSlackDraft =
+              card.kind === "slack_watch" && detail.label.toLowerCase() === "draft reply";
+            if (props.inlinePreview && isSlackDraft) return null;
             const connect = props.connectionAction?.(detail.label);
             return (
               <View key={`${detail.label}:${detail.value}`} className="flex-row items-center gap-2">
                 <View className="min-w-0 flex-1 gap-0.5">
                   <Text className="font-t3-medium text-sm text-foreground">{detail.label}</Text>
-                  <Text className="text-sm text-foreground-secondary">{detail.value}</Text>
+                  {isSlackDraft ? (
+                    <TextInput
+                      accessibilityLabel={gt("Draft")}
+                      defaultValue={detail.value}
+                      multiline
+                      textAlignVertical="top"
+                      className="min-h-20 rounded-xl border border-border bg-card p-3 text-sm text-foreground"
+                    />
+                  ) : (
+                    <Text className="text-sm text-foreground-secondary">{detail.value}</Text>
+                  )}
                 </View>
                 {connect === undefined ? null : (
                   <Button
@@ -78,6 +94,7 @@ export function ProactiveCardView(props: {
           })}
         </View>
       ) : null}
+      {props.inlinePreview}
       {showOpen || actions.length > 0 ? (
         <View className="flex-row flex-wrap gap-2">
           {showOpen ? (
@@ -88,7 +105,7 @@ export function ProactiveCardView(props: {
               onPress={props.onOpenApp}
             />
           ) : null}
-          {actions.map((action) => (
+          {actions.slice(0, 2).map((action) => (
             <Button
               key={action.label}
               tone="secondary"
@@ -97,6 +114,26 @@ export function ProactiveCardView(props: {
               onPress={() => props.onAction?.(action)}
             />
           ))}
+          {overflow.length > 0 ? (
+            <View style={{ marginLeft: "auto" }}>
+              <Menu
+                title={gt("More actions")}
+                actions={overflow.map((action) => ({ id: action.label, title: action.label }))}
+                onPressAction={({ nativeEvent }) => {
+                  const action = overflow.find((action) => action.label === nativeEvent.event);
+                  if (action) props.onAction?.(action);
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("More actions")}
+                  className="size-11 items-center justify-center rounded-full active:bg-subtle"
+                >
+                  <SymbolView name="ellipsis" size={18} tintColorClassName="accent-icon-muted" />
+                </Pressable>
+              </Menu>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
