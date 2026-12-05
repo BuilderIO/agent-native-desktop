@@ -330,6 +330,11 @@ export function isSafeAlwaysOnAppPath(path: string): boolean {
   );
 }
 
+export function isContentPagePath(path: string): boolean {
+  if (!isSafeAlwaysOnAppPath(path)) return false;
+  return /^\/page\/[^/]+\/?$/.test(new URL(path, "https://app.invalid").pathname);
+}
+
 export function isSlackThreadPath(path: string): boolean {
   if (!isSafeAlwaysOnAppPath(path)) return false;
   const target = new URL(path, "https://app.invalid");
@@ -340,6 +345,9 @@ export function isSlackThreadPath(path: string): boolean {
 export function previewsAppInline(card: Pick<ProactiveCard, "kind" | "app">): boolean {
   if (card.app === undefined || !isSafeAlwaysOnAppPath(card.app.path)) return false;
   if (card.kind === "slack_watch") return isSlackThreadPath(card.app.path);
+  if (card.kind === "app_view") {
+    return card.app.appId === "content" && isContentPagePath(card.app.path);
+  }
   return card.kind === "calendar_glance" || card.kind === "mail_digest";
 }
 
