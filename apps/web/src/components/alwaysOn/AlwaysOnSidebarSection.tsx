@@ -17,7 +17,7 @@ import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 const ROW_CLASS =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 pointer-coarse:pe-10 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground";
 
-/** The bots, each a long-running chat, above the thread list. Hidden when Labs turns the assistant off. */
+/** The bots, each a long-running chat, above the thread list. */
 export function AlwaysOnSidebarSection() {
   const gt = useGT();
   const navigate = useNavigate();

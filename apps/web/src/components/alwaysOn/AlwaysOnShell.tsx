@@ -79,7 +79,7 @@ export function AlwaysOnRailButton({
         if (bot !== undefined) void openBot(bot);
         else
           void navigate({
-            to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/labs",
+            to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/threads",
           });
       }}
       className={
