@@ -114,31 +114,31 @@ function ConnectBotPicker({
   const connect = async (id?: AlwaysOnBotId) => {
     if (environmentId === null || pending) return;
     setPending(true);
-    try {
-      const result =
-        id === undefined
-          ? await upsertBot({
-              environmentId,
-              input: {
-                name: name.trim(),
-                icon: "bot",
-                instructions: "",
-                proactive: false,
-                wakes: [],
-                allowTeammateMentions,
-                connectApp: app,
-              },
-            })
-          : await configureBotConnection({
-              environmentId,
-              input: { id, connection: { app, connected: true }, allowTeammateMentions },
-            });
-      if (result._tag === "Success") {
-        await navigate({ to: "/settings/connections", hash: "local-assistants", replace: true });
-      }
-    } finally {
-      setPending(false);
-    }
+    const connection =
+      id === undefined
+        ? upsertBot({
+            environmentId,
+            input: {
+              name: name.trim(),
+              icon: "bot",
+              instructions: "",
+              proactive: false,
+              wakes: [],
+              allowTeammateMentions,
+              connectApp: app,
+            },
+          })
+        : configureBotConnection({
+            environmentId,
+            input: { id, connection: { app, connected: true }, allowTeammateMentions },
+          });
+    await connection
+      .then(async (result) => {
+        if (result._tag === "Success") {
+          await navigate({ to: "/settings/connections", hash: "local-assistants", replace: true });
+        }
+      })
+      .finally(() => setPending(false));
   };
 
   return (

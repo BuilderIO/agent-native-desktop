@@ -115,11 +115,9 @@ function AssistantConnectionCard({
   const handle = bot.handle ?? deriveAlwaysOnBotHandle(bot.name);
   const setConnection = async (input: Omit<AlwaysOnBotConnectionInput, "id">) => {
     setPending(true);
-    try {
-      await commands.configureBotConnection({ environmentId, input: { id: bot.id, ...input } });
-    } finally {
-      setPending(false);
-    }
+    await commands
+      .configureBotConnection({ environmentId, input: { id: bot.id, ...input } })
+      .finally(() => setPending(false));
   };
   const remove = async () => {
     if (
