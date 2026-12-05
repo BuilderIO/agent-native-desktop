@@ -1,5 +1,9 @@
 import { type AppCardSpec, type ProactiveCard, type ScopedThreadRef } from "@t3tools/contracts";
-import { alwaysOnConnectionDestination, isSlackThreadPath } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  alwaysOnConnectionDestination,
+  isSlackThreadPath,
+  previewsAppInline,
+} from "@t3tools/shared/alwaysOnPolicy";
 
 import { useReadyApps } from "../workspace-apps/mobileApps";
 import { openAlwaysOnApp, openCardApp, resolveCardAppUrl } from "./openCardApp";
@@ -29,7 +33,7 @@ export function TimelineProactiveCard(props: {
     props.appCardsEnabled && !props.hasInlineApp && resolveCardAppUrl(card) !== null
       ? app?.name
       : undefined;
-  const previewUrl = appName ? resolveCardAppUrl(card) : null;
+  const previewUrl = appName && previewsAppInline(card) ? resolveCardAppUrl(card) : null;
   if (appCard !== undefined) {
     const slackApp =
       appCard.cardKind === "slack_reply" && isSlackThreadPath(appCard.expandPath)

@@ -7,6 +7,7 @@ import {
   gateAlwaysOnAlert,
   inlineCardPreviewUrl,
   isSlackThreadPath,
+  previewsAppInline,
   isInQuietHours,
   isSafeAlwaysOnAppPath,
   nextQuietHoursEndMs,
@@ -324,4 +325,14 @@ it("treats only a Slack path naming a channel and thread as a live thread", () =
   assert.isTrue(isSlackThreadPath("/?channel=c1&thread=t1"));
   assert.isFalse(isSlackThreadPath("/?channel=c1"));
   assert.isFalse(isSlackThreadPath("//evil.test/?channel=c1&thread=t1"));
+});
+
+it("previews inline only the cards whose app page has a card layout", () => {
+  const app = (path: string) => ({ appId: "app", path });
+  assert.isTrue(previewsAppInline({ kind: "calendar_glance", app: app("/?date=2026-12-07") }));
+  assert.isTrue(previewsAppInline({ kind: "mail_digest", app: app("/") }));
+  assert.isTrue(previewsAppInline({ kind: "slack_watch", app: app("/?channel=c1&thread=t1") }));
+  assert.isFalse(previewsAppInline({ kind: "slack_watch", app: app("/?channel=c1") }));
+  assert.isFalse(previewsAppInline({ kind: "task_rollup", app: app("/today") }));
+  assert.isFalse(previewsAppInline({ kind: "calendar_glance" }));
 });

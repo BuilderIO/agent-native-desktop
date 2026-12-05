@@ -2,6 +2,7 @@ import {
   alwaysOnConnectionDestination,
   isSafeAlwaysOnAppPath,
   isSlackThreadPath,
+  previewsAppInline,
 } from "@t3tools/shared/alwaysOnPolicy";
 import { resolveWorkspaceAppPath, type AppCardSpec, type ProactiveCard } from "@t3tools/contracts";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
@@ -153,7 +154,7 @@ export function TimelineProactiveCard({
         appName={canOpen ? entry.displayName : null}
         onOpenApp={canOpen ? openTarget : undefined}
         inlinePreview={
-          canOpen && card.app ? (
+          canOpen && card.app && previewsAppInline(card) ? (
             <CardAppPreview
               entry={entry}
               src={resolveWorkspaceAppPath(entry.url, card.app.path)}

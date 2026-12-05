@@ -2,6 +2,7 @@ import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   type AlwaysOnFrequency,
   type AlwaysOnSettings,
+  type ProactiveCard,
   type ProactiveUrgency,
 } from "@t3tools/contracts";
 
@@ -333,6 +334,13 @@ export function isSlackThreadPath(path: string): boolean {
   if (!isSafeAlwaysOnAppPath(path)) return false;
   const target = new URL(path, "https://app.invalid");
   return Boolean(target.searchParams.get("channel") && target.searchParams.get("thread"));
+}
+
+/** Cards whose app page has an inline card layout; other cards only offer to open the app. */
+export function previewsAppInline(card: Pick<ProactiveCard, "kind" | "app">): boolean {
+  if (card.app === undefined || !isSafeAlwaysOnAppPath(card.app.path)) return false;
+  if (card.kind === "slack_watch") return isSlackThreadPath(card.app.path);
+  return card.kind === "calendar_glance" || card.kind === "mail_digest";
 }
 
 /**

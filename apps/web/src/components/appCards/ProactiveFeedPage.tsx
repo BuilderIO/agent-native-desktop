@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
+import { isSafeAlwaysOnAppPath, previewsAppInline } from "@t3tools/shared/alwaysOnPolicy";
 
 import { resolveOriginAppLabel } from "~/lib/originAppLabel";
 import { useAlwaysOn } from "~/state/alwaysOn";
@@ -341,7 +341,7 @@ export function ProactiveFeedPage() {
                 appName={entry?.displayName ?? null}
                 onOpenApp={openApp}
                 inlinePreview={
-                  entry && app ? (
+                  entry && app && previewsAppInline(card) ? (
                     <CardAppPreview
                       entry={entry}
                       src={resolveWorkspaceAppPath(entry.url, app.path)}
