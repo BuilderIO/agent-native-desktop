@@ -9,6 +9,7 @@ const reactTests = [
   "src/features/browser/local/LocalBrowserChrome.test.tsx",
   "src/features/browser/local/LocalBrowserScreen.test.tsx",
   "src/features/threads/LinkedThreadSheet.test.tsx",
+  "src/features/threads/ThreadHeader.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",
   "src/features/threads/git/GitBranchesSheet.test.tsx",

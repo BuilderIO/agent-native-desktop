@@ -18,6 +18,7 @@ const harness = vi.hoisted(() => ({
   loadThread: vi.fn(async (_threadId: string) => ({})),
   latestDetailProps: null as ThreadDetailScreenProps | null,
   drawerOpen: false,
+  controlsShown: false,
 }));
 
 function setHostedThread(next: AgentThreadState | null) {
@@ -36,7 +37,30 @@ vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
   useSelectWorkspaceDetail: () => () => {},
 }));
 vi.mock("../settings/settings-navigation", () => ({ openSettings: () => {} }));
-vi.mock("../always-on/AlwaysOnDrawerEntry", () => ({ AlwaysOnDrawerEntry: () => null }));
+vi.mock("../always-on/AlwaysOnDrawerEntry", () => ({
+  AlwaysOnDrawerEntry: (props: {
+    readonly onOpenThread: (thread: { environmentId: string; threadId: string }) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() =>
+        props.onOpenThread({ environmentId: "agent-native", threadId: "assistant-thread" })
+      }
+    >
+      Assistant
+    </button>
+  ),
+}));
+vi.mock("../always-on/AlwaysOnControlsSheet", () => ({
+  AlwaysOnControlsSheet: () => {
+    harness.controlsShown = true;
+    return <div data-testid="assistant-controls" />;
+  },
+}));
+vi.mock("../../state/alwaysOn", () => ({
+  defaultAlwaysOnBot: () => ({ threadId: "assistant-thread" }),
+  useAlwaysOn: () => ({ environmentId: "agent-native", state: {} }),
+}));
 
 vi.mock("expo-haptics", () => ({
   selectionAsync: vi.fn(async () => {}),
@@ -142,12 +166,18 @@ vi.mock("../workspace-apps/WorkspaceAppCompanion", () => ({
   WorkspaceAppCompanion: () => null,
 }));
 vi.mock("./AgentNativeDrawerContent", () => ({
-  AgentNativeDrawerContent: () => null,
+  AgentNativeDrawerContent: (props: { readonly pinnedEntry?: ReactNode }) => (
+    <>{props.pinnedEntry}</>
+  ),
 }));
 vi.mock("./ChatSidebar", () => ({
-  ChatSidebar: (props: { readonly open: boolean }) => {
+  ChatSidebar: (props: { readonly open: boolean; readonly children?: ReactNode }) => {
     harness.drawerOpen = props.open;
-    return <div data-testid="chat-sidebar" data-open={String(props.open)} />;
+    return (
+      <div data-testid="chat-sidebar" data-open={String(props.open)}>
+        {props.children}
+      </div>
+    );
   },
 }));
 vi.mock("./NewChatScreen", () => ({
@@ -255,6 +285,7 @@ function setup(initialThread: AgentThreadState) {
   harness.draftText = "";
   harness.listeners.clear();
   harness.latestDetailProps = null;
+  harness.controlsShown = false;
   harness.resolveApproval = vi.fn(async () => {});
   harness.sendMessage = vi.fn(async () => ({ runId: "run-next" }));
   harness.loadThread = vi.fn(async () => ({}));
@@ -354,6 +385,26 @@ it("shows the Assistant header sidebar button and opens chats when pressed", () 
   expect(button).not.toBeNull();
   act(() => button?.click());
   expect(harness.drawerOpen).toBe(true);
+});
+
+it("opens Assistant inside the Agent Native chat shell and shows its controls", () => {
+  using screen = setup(approvalThread());
+  act(() =>
+    screen.container.querySelector<HTMLButtonElement>('button[aria-label="Show chats"]')?.click(),
+  );
+  expect(harness.drawerOpen).toBe(true);
+  act(() => screen.button("Assistant")?.click());
+
+  expect(harness.loadThread).toHaveBeenCalledWith("assistant-thread");
+  expect(harness.drawerOpen).toBe(false);
+  const assistantOptions = screen.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Assistant options"]',
+  );
+  expect(assistantOptions).not.toBeNull();
+  expect(screen.container.querySelector('[data-testid="thread-detail"]')).not.toBeNull();
+  act(() => assistantOptions?.click());
+  expect(harness.controlsShown).toBe(true);
+  expect(screen.container.querySelector('[data-testid="assistant-controls"]')).not.toBeNull();
 });
 
 it("dispatches Deny and clears loading state on failure so the user can retry", async () => {
