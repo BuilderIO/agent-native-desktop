@@ -14,6 +14,9 @@ import {
   parseTimeOfDayMinutes,
   type AlwaysOnDeliveryInput,
   alwaysOnBotDisplayName,
+  alwaysOnCardPattern,
+  alwaysOnRepeatableAction,
+  canGraduateAlwaysOnPattern,
   alwaysOnFriendlyName,
 } from "./alwaysOnPolicy.ts";
 
@@ -335,4 +338,61 @@ it("previews inline only the cards whose app page has a card layout", () => {
   assert.isFalse(previewsAppInline({ kind: "slack_watch", app: app("/?channel=c1") }));
   assert.isFalse(previewsAppInline({ kind: "task_rollup", app: app("/today") }));
   assert.isFalse(previewsAppInline({ kind: "calendar_glance" }));
+});
+
+it("offers graduation at three consecutive acceptances and keeps an active rule out of offers", () => {
+  assert.isFalse(canGraduateAlwaysOnPattern(0, false));
+  assert.isFalse(canGraduateAlwaysOnPattern(1, false));
+  assert.isFalse(canGraduateAlwaysOnPattern(2, false));
+  assert.isTrue(canGraduateAlwaysOnPattern(3, false));
+  assert.isFalse(canGraduateAlwaysOnPattern(3, true));
+});
+
+it("matches a Slack channel across threads and separates channel and bot boundaries", () => {
+  const card = {
+    kind: "slack_watch",
+    title: "Mention",
+    summary: "",
+    urgency: "normal",
+    actions: [{ label: "Draft", prompt: "Draft a reply" }],
+  } as const;
+  const inChannel = (path: string) => ({ ...card, app: { appId: "slack", path } });
+  const first = inChannel("/?channel=CENG&thread=1&draft=hello");
+  const pattern = alwaysOnCardPattern("bot", first);
+  assert.deepStrictEqual(pattern, {
+    key: "bot:slack_watch:slack:channelId:CENG",
+    label: "slack · CENG",
+  });
+  assert.deepStrictEqual(pattern, alwaysOnCardPattern("bot", inChannel("/?thread=2&channel=CENG")));
+  assert.notStrictEqual(
+    pattern.key,
+    alwaysOnCardPattern("bot", inChannel("/?channel=CPRODUCT")).key,
+  );
+  assert.notStrictEqual(pattern.key, alwaysOnCardPattern("other-bot", first).key);
+  assert.isUndefined(alwaysOnRepeatableAction(first, "Draft"));
+});
+
+it("ignores transient paths and matches exactly one approved action label", () => {
+  const card = {
+    kind: "mail_digest",
+    title: "Follow up",
+    summary: "",
+    urgency: "normal",
+    app: { appId: "mail", path: "/?replyTo=123" },
+    actions: [{ label: "Draft reply", prompt: "Draft a reply to message 123" }],
+  } as const;
+  assert.strictEqual(alwaysOnCardPattern("bot", card).key, "bot:mail_digest:mail");
+  assert.strictEqual(
+    alwaysOnCardPattern("bot", { ...card, app: { ...card.app, path: "/?to=ada%40Example.com" } })
+      .key,
+    "bot:mail_digest:mail:senderDomain:example.com",
+  );
+  assert.strictEqual(alwaysOnRepeatableAction(card, "Draft reply"), 0);
+  assert.isUndefined(alwaysOnRepeatableAction(card, "Send reply"));
+  assert.isUndefined(
+    alwaysOnRepeatableAction(
+      { ...card, actions: [...card.actions, ...card.actions] },
+      "Draft reply",
+    ),
+  );
 });

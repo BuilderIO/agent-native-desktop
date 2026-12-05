@@ -44,5 +44,5 @@ it("keeps the time badge, avoids duplicate open actions, and puts extra actions 
   );
   await overflow.click();
   await screen.getByRole("menuitem", { name: "Find another time" }).click();
-  expect(onAction).toHaveBeenCalledWith(card.actions?.[2]);
+  expect(onAction).toHaveBeenCalledWith(card.actions?.[2], 2);
 });

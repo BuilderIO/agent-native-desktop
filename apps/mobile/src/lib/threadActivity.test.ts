@@ -84,7 +84,7 @@ it("keeps a shared card visible with tool work hidden", () => {
     type: "dynamic_tool",
     toolName: "t3_share_with_user",
     input: card,
-    output: { status: "delivered" },
+    output: { shareStatus: "delivered", shareItemId: "card-shared" },
   };
   const feed = buildThreadFeed([projected(item, 0)]);
   const visible = deriveThreadFeedPresentation(
@@ -100,7 +100,7 @@ it("keeps a shared card visible with tool work hidden", () => {
       revealedMessageId: null,
     },
   );
-  expect(visible).toMatchObject([{ type: "proactive-card", card }]);
+  expect(visible).toMatchObject([{ type: "proactive-card", card, feedItemId: "card-shared" }]);
 });
 
 it("keeps an MCP app call's tool activity beside its app card", () => {

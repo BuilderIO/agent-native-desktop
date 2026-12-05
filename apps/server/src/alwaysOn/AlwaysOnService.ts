@@ -24,6 +24,7 @@ import {
   type AlwaysOnWakeNowInput,
   type AlwaysOnWakeNowResult,
   CommandId,
+  MessageId,
   type ModelSelection,
   type ProactiveCard,
   type ProjectId,
@@ -49,6 +50,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
@@ -57,7 +59,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { AlwaysOnStore } from "./AlwaysOnStore.ts";
+import { AlwaysOnStore, type NewFeedItem } from "./AlwaysOnStore.ts";
 import {
   ALWAYS_ON_RUNTIME_MODE,
   WELCOME_WAKE_ID,
@@ -72,7 +74,11 @@ const FEED_LIMIT = 60;
 const RELEASE_POLL_INTERVAL = Duration.seconds(60);
 const MAX_BOTS = 12;
 export type ShareCardResult =
-  | { readonly status: "delivered"; readonly itemId: AlwaysOnFeedItemId }
+  | {
+      readonly status: "delivered";
+      readonly itemId: AlwaysOnFeedItemId;
+      readonly autoHandled?: true;
+    }
   | { readonly status: "held"; readonly itemId: AlwaysOnFeedItemId; readonly releaseAt: string }
   | {
       readonly status: "dropped";
@@ -154,6 +160,7 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.sliding<void>(1);
   // One writer for a bot's thread and wake tasks, so a double open never launches twice.
   const lifecycle = yield* Semaphore.make(1);
+  const feedWriter = yield* Semaphore.make(1);
 
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const getSettings = settings.getSettings.pipe(
@@ -163,12 +170,13 @@ const make = Effect.gen(function* () {
   const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
 
   const state: AlwaysOnService["Service"]["state"] = Effect.gen(function* () {
-    const [bots, feed, unreadCount] = yield* Effect.all([
+    const [bots, feed, unreadCount, autoHandlePatterns] = yield* Effect.all([
       store.listBots,
       store.listFeed(FEED_LIMIT),
       store.unreadCount,
+      store.autoHandlePatterns,
     ]);
-    return { bots, feed, unreadCount, timeZone };
+    return { bots, feed, unreadCount, timeZone, autoHandlePatterns };
   });
 
   const ensureDefaultBot = Effect.gen(function* () {
@@ -440,55 +448,109 @@ const make = Effect.gen(function* () {
               ),
             );
         }
-        yield* store.deleteBot(id);
+        yield* feedWriter.withPermit(store.deleteBot(id));
         yield* notify;
       }),
     );
 
-  const feedAction: AlwaysOnService["Service"]["feedAction"] = Effect.fn(
-    "AlwaysOnService.feedAction",
+  const sendCardAction = Effect.fn("AlwaysOnService.sendCardAction")(function* (
+    item: Pick<NewFeedItem, "id" | "threadId" | "card">,
+    index: number,
+    autonomous: boolean,
+  ) {
+    const text = item.card.actions?.[index]?.prompt;
+    if (text === undefined || isProviderSignOutPrompt({ text, attachments: [] })) {
+      return yield* failure("This card action cannot be run.");
+    }
+    const thread = yield* threads
+      .getThreadShell(item.threadId)
+      .pipe(Effect.mapError((cause) => failure("Could not read the Assistant chat.", { cause })));
+    if (thread === null) return yield* failure("The Assistant chat is unavailable.");
+    // A retry after a lost response reuses the same durable dispatch.
+    const dispatchId = `always-on-card:${item.id}`;
+    yield* threads
+      .sendToThread({
+        projectId: thread.projectId,
+        threadId: item.threadId,
+        commandId: CommandId.make(dispatchId),
+        messageId: MessageId.make(dispatchId),
+        text,
+        attachments: [],
+        mode: "queue",
+        createdBy: autonomous ? "system" : "user",
+        creationSource: "server",
+      })
+      .pipe(Effect.mapError((cause) => failure("Could not run the card action.", { cause })));
+  });
+
+  const mutateFeed: AlwaysOnService["Service"]["feedAction"] = Effect.fn(
+    "AlwaysOnService.mutateFeed",
   )(function* (input) {
     const scope = { itemId: input.itemId, botId: input.botId };
-    const item =
-      input.action === "dismiss" && input.itemId !== undefined
-        ? (yield* store.listFeed(FEED_LIMIT)).find((entry) => entry.id === input.itemId)
-        : undefined;
     const at = yield* nowIso;
-    const changed =
-      input.action === "read" ? yield* store.markRead(scope, at) : yield* store.dismiss(scope, at);
-    if (changed > 0 && input.action === "dismiss" && input.itemId !== undefined) {
-      if (item !== undefined) {
-        const memory = yield* assistantHome.memoryReadFor(item.botId);
-        if (memory.state === "available") {
-          const preferences = memory.documents.find((document) => document.target === "memory");
-          if (preferences !== undefined) {
-            const note = `- Dismissed ${item.card.kind}: ${item.card.title}`;
-            const lines = preferences.text.split("\n");
-            const sectionIndex = lines.indexOf("## Preferences");
-            const before = sectionIndex < 0 ? lines : lines.slice(0, sectionIndex);
-            const learned = (sectionIndex < 0 ? [] : lines.slice(sectionIndex + 1)).filter(
-              (line) => !line.startsWith("- Dismissed "),
-            );
-            const next = [
-              ...before.filter((line) => line.trim() !== ""),
-              "## Preferences",
-              ...learned.slice(-3),
-              note,
-            ].join("\n");
-            if (next.length <= preferences.charLimit) {
-              yield* assistantHome.memoryEditFor(item.botId, {
-                target: "memory",
-                revision: preferences.revision,
-                text: next,
-              });
-            }
+    if (input.action === "read") return { changed: yield* store.markRead(scope, at) };
+    if (input.action === "revoke") {
+      if (input.patternKey === undefined) return yield* failure("Choose a pattern to revoke.");
+      return { changed: yield* store.revokePattern(input.patternKey) };
+    }
+
+    const item =
+      input.itemId === undefined
+        ? null
+        : yield* store.getFeedItem({ ...scope, itemId: input.itemId });
+    if (input.action !== "dismiss") {
+      if (item === null || item.status !== "delivered") return { changed: 0 };
+      if (input.action === "accept") {
+        if (item.acceptedActionIndex !== undefined) return { changed: 0 };
+        if (input.actionIndex === undefined) return yield* failure("Choose an action to accept.");
+        yield* sendCardAction(item, input.actionIndex, false);
+        return { changed: yield* store.acceptCard(item, input.actionIndex, at, false) };
+      }
+      return { changed: yield* store.changePattern(item, input.action) };
+    }
+
+    const changed = yield* store.dismiss(scope, at);
+    if (changed > 0) yield* notify;
+    if (changed > 0 && item !== null && !item.autoHandled) {
+      const memory = yield* assistantHome.memoryReadFor(item.botId);
+      if (memory.state === "available") {
+        const preferences = memory.documents.find((document) => document.target === "memory");
+        if (preferences !== undefined) {
+          const note = `- Dismissed ${item.card.kind}: ${item.card.title}`;
+          const lines = preferences.text.split("\n");
+          const sectionIndex = lines.indexOf("## Preferences");
+          const before = sectionIndex < 0 ? lines : lines.slice(0, sectionIndex);
+          const learned = (sectionIndex < 0 ? [] : lines.slice(sectionIndex + 1)).filter(
+            (line) => !line.startsWith("- Dismissed "),
+          );
+          const next = [
+            ...before.filter((line) => line.trim() !== ""),
+            "## Preferences",
+            ...learned.slice(-3),
+            note,
+          ].join("\n");
+          if (next.length <= preferences.charLimit) {
+            yield* assistantHome.memoryEditFor(item.botId, {
+              target: "memory",
+              revision: preferences.revision,
+              text: next,
+            });
           }
         }
       }
     }
-    if (changed > 0) yield* notify;
     return { changed };
   });
+
+  const feedAction: AlwaysOnService["Service"]["feedAction"] = (input) =>
+    feedWriter.withPermit(
+      mutateFeed(input).pipe(
+        Effect.tap(({ changed }) =>
+          changed > 0 && input.action !== "dismiss" ? notify : Effect.void,
+        ),
+        Effect.uninterruptible,
+      ),
+    );
 
   const memoryRead: AlwaysOnService["Service"]["memoryRead"] = assistantHome.memoryRead;
   const memoryEdit: AlwaysOnService["Service"]["memoryEdit"] = (input) =>
@@ -600,15 +662,28 @@ const make = Effect.gen(function* () {
       }
       const itemId = AlwaysOnFeedItemId.make(`card-${yield* random.uuidV4()}`);
       const held = decision.action === "hold";
-      yield* store.insertCard({
+      const item = {
         id: itemId,
         botId: bot.id,
         threadId: input.threadId,
         card,
         status: held ? "held" : "delivered",
         createdAtMs: nowMs,
-        releaseAtMs: held ? decision.releaseAtMs : null,
-      });
+        releaseAtMs: decision.action === "hold" ? decision.releaseAtMs : null,
+      } satisfies NewFeedItem;
+      yield* store.insertCard(item);
+      const index = yield* store.autonomousAction(bot.id, card);
+      if (index !== undefined) {
+        const sent = yield* sendCardAction(item, index, true).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+        if (sent) {
+          yield* store.acceptCard(item, index, isoAt(nowMs), true);
+          yield* notify;
+          return { status: "delivered", itemId, autoHandled: true } as const;
+        }
+      }
       yield* notify;
       return held
         ? ({
@@ -618,12 +693,18 @@ const make = Effect.gen(function* () {
           } as const)
         : ({ status: "delivered", itemId } as const);
     },
+    (effect) => feedWriter.withPermit(effect.pipe(Effect.uninterruptible)),
   );
 
   const releaseDue = Effect.gen(function* () {
-    const due = yield* store.heldDue((yield* DateTime.now).epochMilliseconds);
+    const due = yield* feedWriter.withPermit(
+      Effect.gen(function* () {
+        const due = yield* store.heldDue((yield* DateTime.now).epochMilliseconds);
+        yield* store.releaseHeld(due.map((item) => item.id));
+        return due;
+      }),
+    );
     if (due.length === 0) return;
-    yield* store.releaseHeld(due.map((item) => item.id));
     for (const threadId of new Set(due.map((item) => item.threadId))) {
       yield* relay.publishThread(threadId);
     }

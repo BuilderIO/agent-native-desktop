@@ -1747,6 +1747,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "proactive-card" ? (
         <TimelineProactiveCard
           card={row.card}
+          feedItemId={row.feedItemId}
           welcomeCard={row.welcomeCard}
           hasInlineApp={row.hasInlineApp}
         />

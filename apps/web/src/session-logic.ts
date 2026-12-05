@@ -2,6 +2,7 @@ import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
+  type AlwaysOnFeedItemId,
   type AssetResource,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ThreadProjection,
@@ -32,6 +33,7 @@ import {
 import {
   contextCompactionLabel,
   proactiveCardFromToolItem,
+  proactiveFeedItemIdFromToolItem,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -141,6 +143,7 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly card: ProactiveCard;
+      readonly feedItemId?: AlwaysOnFeedItemId;
       readonly welcomeCard?: boolean;
       readonly hasInlineApp?: boolean;
     }
@@ -721,13 +724,15 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     }
 
     const proactiveCard = item.type === "dynamic_tool" ? proactiveCardFromToolItem(item) : null;
-    if (proactiveCard !== null) {
+    if (proactiveCard !== null && item.type === "dynamic_tool") {
+      const feedItemId = proactiveFeedItemIdFromToolItem(item);
       entries.push({
         id: item.id,
         kind: "proactive-card",
         createdAt,
         runId: item.runId,
         card: proactiveCard,
+        ...(feedItemId === undefined ? {} : { feedItemId }),
         ...attemptMetadata,
       });
       continue;

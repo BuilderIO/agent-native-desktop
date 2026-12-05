@@ -28,6 +28,7 @@ import {
   workEntryDisplayIndicatesToolFailure,
   liveActivityToolStatus,
   proactiveCardFromToolItem,
+  proactiveFeedItemIdFromToolItem,
   workEntryAppTool,
   toolGroupAction,
   resolveWorkEntryToolPresentation,
@@ -47,6 +48,7 @@ import {
 } from "@t3tools/shared/t3McpToolPresentation";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
+  AlwaysOnFeedItemId,
   ChatAttachment,
   MessageId,
   OrchestrationV2Actor,
@@ -199,6 +201,7 @@ type RawThreadFeedEntry =
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly card: ProactiveCard;
+      readonly feedItemId?: AlwaysOnFeedItemId;
       readonly welcomeCard?: boolean;
       readonly hasInlineApp?: boolean;
     }
@@ -2660,13 +2663,15 @@ export function buildThreadFeed(
       continue;
     }
     const card = item.type === "dynamic_tool" ? proactiveCardFromToolItem(item) : null;
-    if (card !== null) {
+    if (card !== null && item.type === "dynamic_tool") {
+      const feedItemId = proactiveFeedItemIdFromToolItem(item);
       const entry: RawThreadFeedEntry = {
         type: "proactive-card",
         id: `proactive-card:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
         createdAt,
         runId: item.runId,
         card,
+        ...(feedItemId === undefined ? {} : { feedItemId }),
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);

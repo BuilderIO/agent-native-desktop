@@ -4,18 +4,26 @@ import {
   isSlackThreadPath,
   previewsAppInline,
 } from "@t3tools/shared/alwaysOnPolicy";
-import { resolveWorkspaceAppPath, type AppCardSpec, type ProactiveCard } from "@t3tools/contracts";
+import {
+  resolveWorkspaceAppPath,
+  type AlwaysOnFeedItemId,
+  type AppCardSpec,
+  type ProactiveCard,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
-import { use } from "react";
+import { type ComponentProps, use } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { useAlwaysOnStateForEnvironment } from "../../state/alwaysOn";
 import { toastManager } from "../ui/toast";
 import { mcpAppFullscreenSupported } from "../chat/McpAppFrame";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
+import { FeedProactiveCardView } from "./FeedProactiveCardView";
 import { starterSuggestions } from "./assistantSuggestions.logic";
 import {
   connectedServices,
@@ -28,6 +36,7 @@ import { CardAppPreview } from "../appCards/InlineAppPreview";
 /** A card a bot shared, in the chat that shared it. Actions and the app open from here. */
 export function TimelineProactiveCard({
   card,
+  feedItemId,
   appCard,
   onAppCardAction,
   onAppCardDraftChange,
@@ -35,6 +44,7 @@ export function TimelineProactiveCard({
   hasInlineApp,
 }: {
   readonly card: ProactiveCard;
+  readonly feedItemId?: AlwaysOnFeedItemId | undefined;
   readonly appCard?: AppCardSpec | undefined;
   readonly onAppCardAction?: (() => void) | undefined;
   readonly onAppCardDraftChange?: ((value: string) => void) | undefined;
@@ -119,7 +129,13 @@ export function TimelineProactiveCard({
   }
   return (
     <div className="px-1 py-0.5">
-      <ProactiveCardView
+      <TimelineFeedCard
+        feedItemId={welcomeCard ? undefined : feedItemId}
+        threadRef={timeline.threadRef}
+        onAccepted={() => {
+          openTarget();
+          timeline.onScrollToEnd?.();
+        }}
         card={shownCard}
         reason={shownCard.reason}
         isConnected={(label) => {
@@ -180,5 +196,41 @@ export function TimelineProactiveCard({
         }
       />
     </div>
+  );
+}
+
+function TimelineFeedCard({
+  feedItemId,
+  threadRef,
+  onAccepted,
+  card,
+  onAction,
+  ...props
+}: ComponentProps<typeof ProactiveCardView> & {
+  readonly feedItemId: AlwaysOnFeedItemId | undefined;
+  readonly threadRef: ScopedThreadRef | null;
+  readonly onAccepted: () => void;
+}) {
+  const environmentId = feedItemId === undefined ? null : (threadRef?.environmentId ?? null);
+  const { data, error } = useAlwaysOnStateForEnvironment(environmentId);
+  if (environmentId === null) {
+    return <ProactiveCardView {...props} card={card} onAction={onAction} />;
+  }
+  const rules = data?.autoHandlePatterns;
+  const item = data?.feed.find(
+    (candidate) => candidate.id === feedItemId && candidate.threadId === threadRef?.threadId,
+  );
+  if (rules === undefined || item === undefined) {
+    const legacy = data !== null && rules === undefined && error === null;
+    return <ProactiveCardView {...props} card={card} onAction={legacy ? onAction : undefined} />;
+  }
+  return (
+    <FeedProactiveCardView
+      {...props}
+      item={item}
+      environmentId={environmentId}
+      ruleActive={rules.some((rule) => rule.key === item.pattern?.key)}
+      onAccepted={onAccepted}
+    />
   );
 }

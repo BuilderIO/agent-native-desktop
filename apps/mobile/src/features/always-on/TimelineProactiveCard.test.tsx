@@ -1,4 +1,11 @@
-import { EnvironmentId, ThreadId, type ProactiveCard } from "@t3tools/contracts";
+import {
+  ALWAYS_ON_DEFAULT_BOT_ID,
+  AlwaysOnFeedItemId,
+  EnvironmentId,
+  ThreadId,
+  type AlwaysOnFeedItem,
+  type ProactiveCard,
+} from "@t3tools/contracts";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -40,8 +47,18 @@ vi.mock("../../components/ui/AppText", () => ({
   AppTextInput: ({ value }: { value: string }) => <textarea defaultValue={value} />,
 }));
 vi.mock("../../components/ui/Button", () => ({
-  Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <button onClick={onPress}>{label}</button>
+  Button: ({
+    label,
+    onPress,
+    disabled,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => (
+    <button disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
   ),
 }));
 vi.mock("../../components/ui/Menu", () => ({
@@ -134,6 +151,91 @@ it("preserves the avatar URL and draft when a Slack card has no live thread", as
     });
     expect(host.querySelector("img")?.src).toBe(avatarUrl);
     expect(host.querySelector("textarea")?.value).toBe("First draft");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("only offers graduation for the eligible accepted card and makes the receipt reversible", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const threadRef = {
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("advisor"),
+  };
+  const card: ProactiveCard = {
+    kind: "task_rollup",
+    title: "Follow-up tasks",
+    summary: "Turn meeting notes into tasks.",
+    urgency: "normal",
+    actions: [{ label: "Add tasks", prompt: "Add these tasks to my list." }],
+  };
+  const item: AlwaysOnFeedItem = {
+    id: AlwaysOnFeedItemId.make("card-3"),
+    botId: ALWAYS_ON_DEFAULT_BOT_ID,
+    threadId: threadRef.threadId,
+    card,
+    status: "delivered",
+    createdAt: "2026-12-01T12:00:00Z",
+    releaseAt: null,
+    readAt: null,
+    pattern: { key: "task_rollup:tasks", label: "Add tasks from meeting notes" },
+  };
+  const onFeedAction = vi.fn(async () => undefined);
+  const render = async (feedItem: AlwaysOnFeedItem, canRevokeAutoHandle = false) => {
+    await act(async () => {
+      root.render(
+        <TimelineProactiveCard
+          card={card}
+          threadRef={threadRef}
+          appCardsEnabled
+          feedItem={feedItem}
+          canGraduate
+          canRevokeAutoHandle={canRevokeAutoHandle}
+          onFeedAction={onFeedAction}
+        />,
+      );
+    });
+  };
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((candidate) => candidate.textContent === label);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await render(item);
+    expect(button("Auto-handle similar")).toBeUndefined();
+    await act(async () => button("Add tasks")?.click());
+    expect(onFeedAction).toHaveBeenLastCalledWith({
+      action: "accept",
+      itemId: item.id,
+      actionIndex: 0,
+    });
+
+    const accepted = { ...item, acceptedActionIndex: 0 };
+    const eligible = { ...accepted, canGraduateToAutonomous: true };
+    await render(eligible);
+    expect(button("Add tasks")).toBeUndefined();
+    expect(button("Auto-handle similar")).toBeDefined();
+    await act(async () => button("Auto-handle similar")?.click());
+    expect(onFeedAction).toHaveBeenLastCalledWith({ action: "graduate", itemId: item.id });
+    await render(accepted);
+    expect(button("Auto-handle similar")).toBeUndefined();
+
+    await render(eligible);
+    await act(async () => button("Not now")?.click());
+    expect(onFeedAction).toHaveBeenLastCalledWith({ action: "decline", itemId: item.id });
+    await render(accepted);
+    expect(button("Auto-handle similar")).toBeUndefined();
+
+    await render({ ...accepted, autoHandled: true }, true);
+    expect(host.textContent).toContain("Auto-handled");
+    await act(async () => button("Ask me next time")?.click());
+    expect(onFeedAction).toHaveBeenLastCalledWith({
+      action: "revoke",
+      patternKey: item.pattern?.key,
+    });
+    await render({ ...accepted, autoHandled: true });
+    expect(button("Ask me next time")).toBeUndefined();
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();
