@@ -1,12 +1,22 @@
-import type { AlwaysOnSlackWatchChannel } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import type {
+  AlwaysOnCardPattern,
+  AlwaysOnSlackWatchChannel,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
+import { useAlwaysOnStateForEnvironment } from "../../state/alwaysOn";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "../settings/ScopedSwitch";
 import { SettingsRow } from "../settings/settingsLayout";
+import { useSettingsScope } from "../settings/SettingsScopeContext";
 import { useSearchableSetting } from "../settings/settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "../settings/useScopedSettings";
 
@@ -57,9 +67,7 @@ export function AlwaysOnSettingsRows() {
           <SettingsRow
             {...searchableSetting("always-on-app-cards")}
             className="px-0 py-2 sm:px-0"
-            description={gt(
-              "Open Calendar, Mail, and other apps beside the chat from a card. Sending or deleting still asks you first.",
-            )}
+            description={gt("Open Calendar, Mail, and other apps beside the chat from a card.")}
             control={
               <Switch
                 checked={settings.alwaysOnAppCardsEnabled}
@@ -197,6 +205,63 @@ export function AlwaysOnSettingsRows() {
           />
         </Nested>
       ) : null}
+      <AlwaysOnRulesRows />
     </SettingsRow>
+  );
+}
+
+function AlwaysOnRulesRows() {
+  const gt = useGT();
+  const { target } = useSettingsScope();
+  const environmentId = target?.environmentId ?? null;
+  const { data } = useAlwaysOnStateForEnvironment(environmentId);
+  const rules = data?.autoHandlePatterns ?? [];
+  if (environmentId === null || rules.length === 0) return null;
+  return (
+    <Nested>
+      <h4 className="pt-2 text-sm font-medium">{gt("Auto-handled patterns")}</h4>
+      {rules.map((rule) => (
+        <AlwaysOnRuleRow key={rule.key} environmentId={environmentId} rule={rule} />
+      ))}
+    </Nested>
+  );
+}
+
+function AlwaysOnRuleRow({
+  environmentId,
+  rule,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly rule: AlwaysOnCardPattern;
+}) {
+  const gt = useGT();
+  const input = { action: "revoke", patternKey: rule.key } as const;
+  const canRevoke = useAtomValue(
+    serverEnvironment.alwaysOnFeedAction.permissionAtom(environmentId, input),
+  );
+  const feedAction = useAtomCommand(serverEnvironment.alwaysOnFeedAction);
+  const [pending, setPending] = useState(false);
+  const revoke = async () => {
+    if (pending) return;
+    setPending(true);
+    await feedAction({ environmentId, input });
+    setPending(false);
+  };
+  return (
+    <SettingsRow
+      className="px-0 py-2 sm:px-0"
+      title={rule.label}
+      control={
+        <Button
+          size="sm-multiline"
+          variant="outline"
+          aria-label={gt("Ask first for {pattern}", { pattern: rule.label })}
+          disabled={!canRevoke || pending}
+          onClick={() => void revoke()}
+        >
+          {gt("Ask first")}
+        </Button>
+      }
+    />
   );
 }

@@ -20,8 +20,11 @@ export function ProactiveCardView(props: {
   readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
   readonly metadata?: ReactNode;
   readonly inlinePreview?: ReactNode;
+  readonly actionFooter?: ReactNode;
+  readonly trailingAction?: ReactNode;
+  readonly actionsDisabled?: boolean | undefined;
   readonly onOpenApp?: (() => void) | undefined;
-  readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
+  readonly onAction?: ((action: ProactiveCardAction, index: number) => void) | undefined;
 }) {
   const { card } = props;
   const gt = useGT();
@@ -105,23 +108,30 @@ export function ProactiveCardView(props: {
               onPress={props.onOpenApp}
             />
           ) : null}
-          {actions.slice(0, 2).map((action) => (
+          {actions.slice(0, 2).map((action, index) => (
             <Button
               key={action.label}
               tone="secondary"
               size="compact"
               label={action.label}
-              onPress={() => props.onAction?.(action)}
+              disabled={props.actionsDisabled}
+              onPress={() => props.onAction?.(action, index)}
             />
           ))}
+          {props.trailingAction}
           {overflow.length > 0 ? (
             <View style={{ marginLeft: "auto" }}>
               <Menu
                 title={gt("More actions")}
-                actions={overflow.map((action) => ({ id: action.label, title: action.label }))}
+                actions={overflow.map((action, index) => ({
+                  id: String(index),
+                  title: action.label,
+                  attributes: { disabled: props.actionsDisabled === true },
+                }))}
                 onPressAction={({ nativeEvent }) => {
-                  const action = overflow.find((action) => action.label === nativeEvent.event);
-                  if (action) props.onAction?.(action);
+                  const index = Number(nativeEvent.event);
+                  const action = overflow[index];
+                  if (action && !props.actionsDisabled) props.onAction?.(action, index + 2);
                 }}
               >
                 <Pressable
@@ -136,6 +146,7 @@ export function ProactiveCardView(props: {
           ) : null}
         </View>
       ) : null}
+      {props.actionFooter}
     </View>
   );
 }

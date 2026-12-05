@@ -34,6 +34,8 @@ export interface FeedRow {
   readonly release_at: string | null;
   readonly release_at_ms: number | null;
   readonly read_at: string | null;
+  readonly accepted_action_index: number | null;
+  readonly auto_handled: number;
 }
 
 const WakesJson = Schema.fromJsonString(Schema.Array(AlwaysOnWake));
@@ -77,5 +79,9 @@ export const decodeFeedRow = Effect.fn("alwaysOn.decodeFeedRow")(function* (row:
     createdAt: row.created_at,
     releaseAt: row.release_at,
     readAt: row.read_at,
+    ...(row.accepted_action_index == null
+      ? {}
+      : { acceptedActionIndex: row.accepted_action_index }),
+    ...(row.auto_handled === 1 ? { autoHandled: true } : {}),
   });
 });

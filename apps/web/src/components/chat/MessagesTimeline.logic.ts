@@ -57,6 +57,7 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  type AlwaysOnFeedItemId,
   type MessageId,
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
@@ -698,6 +699,7 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       card: ProactiveCard;
+      feedItemId?: AlwaysOnFeedItemId | undefined;
       welcomeCard?: boolean | undefined;
       hasInlineApp?: boolean | undefined;
     }
@@ -2261,6 +2263,7 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         card: timelineEntry.card,
+        feedItemId: timelineEntry.feedItemId,
         welcomeCard: timelineEntry.welcomeCard,
         hasInlineApp: timelineEntry.hasInlineApp,
       });

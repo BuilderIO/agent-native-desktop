@@ -72,6 +72,7 @@ interface CompactToolOutput {
   unlinkedCount?: number;
   sentMessage?: string;
   shareStatus?: "delivered" | "held";
+  shareItemId?: string;
 }
 
 function readResult(value: unknown, budget: ResultReadBudget, depth = 0): ResultEnvelope {
@@ -247,7 +248,11 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     }
     // A compact output is compacted again on the client, so its own key has to read back too.
     const shareStatus = data.shareStatus ?? data.status;
-    if (shareStatus === "delivered" || shareStatus === "held") output.shareStatus = shareStatus;
+    if (shareStatus === "delivered" || shareStatus === "held") {
+      output.shareStatus = shareStatus;
+      const shareItemId = boundedId(data.shareItemId ?? data.itemId);
+      if (shareItemId !== undefined) output.shareItemId = shareItemId;
+    }
     const htmlRender = readHtmlRenderReference(data.htmlRender);
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
     const mcpApp = readMcpAppReference(data[MCP_APP_OUTPUT_KEY]);

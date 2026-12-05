@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/Button";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import * as Dialog from "../../components/ui/Dialog";
 import { TimelineProactiveCard } from "../always-on/TimelineProactiveCard";
+import { LiveTimelineProactiveCard } from "../always-on/LiveProactiveCard";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
@@ -2125,16 +2126,21 @@ function renderFeedEntry(
   }
 
   if (entry.type === "proactive-card") {
+    const cardProps = {
+      card: entry.card,
+      welcomeCard: entry.welcomeCard,
+      hasInlineApp: entry.hasInlineApp,
+      threadRef: scopeThreadRef(props.environmentId, props.threadId),
+      appCardsEnabled: props.proactiveAppCardsEnabled === true,
+      onSendPrompt: props.onSendProactiveCardPrompt,
+    };
     return (
       <View className="mb-2 px-1">
-        <TimelineProactiveCard
-          card={entry.card}
-          welcomeCard={entry.welcomeCard}
-          hasInlineApp={entry.hasInlineApp}
-          threadRef={scopeThreadRef(props.environmentId, props.threadId)}
-          appCardsEnabled={props.proactiveAppCardsEnabled === true}
-          onSendPrompt={props.onSendProactiveCardPrompt}
-        />
+        {entry.feedItemId === undefined ? (
+          <TimelineProactiveCard {...cardProps} />
+        ) : (
+          <LiveTimelineProactiveCard {...cardProps} feedItemId={entry.feedItemId} />
+        )}
       </View>
     );
   }

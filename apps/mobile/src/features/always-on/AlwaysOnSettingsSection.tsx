@@ -1,17 +1,22 @@
+import { useAtomValue } from "@effect/atom-react";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import {
   AuthSettingsWriteScope,
   isManagedSettingPath,
+  type AlwaysOnCardPattern,
   type AlwaysOnFrequency,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { Button } from "../../components/ui/Button";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
+import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -238,9 +243,65 @@ export function AlwaysOnSettingsSection() {
                 ))}
               </SettingsSection>
             ) : null}
+            <AutonomousPatternsSection environmentId={environment.environmentId} />
           </View>
         );
       })}
     </View>
+  );
+}
+
+function AutonomousPatternsSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { data } = useEnvironmentQuery(
+    serverEnvironment.alwaysOnLive({ environmentId, input: {} }),
+  );
+  const rules = data?.autoHandlePatterns;
+  if (rules === undefined || rules.length === 0) return null;
+  return (
+    <SettingsSection title={gt("Auto-handled patterns")}>
+      {rules.map((rule) => (
+        <AutonomousPatternRow key={rule.key} rule={rule} environmentId={environmentId} />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function AutonomousPatternRow({
+  rule,
+  environmentId,
+}: {
+  readonly rule: AlwaysOnCardPattern;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+  const input = { action: "revoke", patternKey: rule.key } as const;
+  const canRevoke = useAtomValue(
+    serverEnvironment.alwaysOnFeedAction.permissionAtom(environmentId, input),
+  );
+  const feedAction = useAtomCommand(serverEnvironment.alwaysOnFeedAction);
+  const revoke = async () => {
+    if (pending) return;
+    setPending(true);
+    await feedAction({ environmentId, input });
+    setPending(false);
+  };
+  return (
+    <ListRowLayout
+      label={rule.label}
+      accessory={
+        canRevoke ? (
+          <Button
+            label={gt("Ask first")}
+            accessibilityLabel={gt("Ask first for {pattern}", { pattern: rule.label })}
+            tone="text"
+            size="compact"
+            loading={pending}
+            onPress={() => void revoke()}
+          />
+        ) : undefined
+      }
+    />
   );
 }

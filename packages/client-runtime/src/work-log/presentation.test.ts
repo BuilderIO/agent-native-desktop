@@ -6,6 +6,7 @@ import * as DateTime from "effect/DateTime";
 
 import {
   proactiveCardFromToolItem,
+  proactiveFeedItemIdFromToolItem,
   resolveWorkEntryToolPresentation,
   toolItemForDisplay,
   summarizeToolGroup,
@@ -359,14 +360,18 @@ describe("proactiveCardFromToolItem", () => {
     expect(proactiveCardFromToolItem(item({ toolName: "t3_thread_list" }))).toBeNull();
   });
 
-  it("reads the output the wire carries, which keeps only the share status", () => {
+  it("keeps the share status and item id across tool output compaction", () => {
     const wire = compactDynamicToolOutput({
       status: "delivered",
       itemId: "abc",
       message: "Shared.",
     });
-    expect(wire).toEqual({ shareStatus: "delivered" });
+    expect(wire).toEqual({ shareStatus: "delivered", shareItemId: "abc" });
     expect(proactiveCardFromToolItem(item({ output: wire }))).not.toBeNull();
+    expect(proactiveFeedItemIdFromToolItem(item({ output: wire }))).toBe("abc");
+    expect(
+      proactiveFeedItemIdFromToolItem(item({ output: { status: "dropped", itemId: "abc" } })),
+    ).toBeUndefined();
     expect(proactiveCardFromToolItem(item({ output: { shareStatus: "held" } }))).not.toBeNull();
     expect(proactiveCardFromToolItem(item({ output: {} }))).toBeNull();
   });

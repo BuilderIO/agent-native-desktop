@@ -139,6 +139,12 @@ export type ProactiveCard = typeof ProactiveCard.Type;
 export const AlwaysOnFeedStatus = Schema.Literals(["delivered", "held", "dismissed"]);
 export type AlwaysOnFeedStatus = typeof AlwaysOnFeedStatus.Type;
 
+const AlwaysOnCardPattern = Schema.Struct({
+  key: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+});
+export type AlwaysOnCardPattern = typeof AlwaysOnCardPattern.Type;
+
 export const AlwaysOnFeedItem = Schema.Struct({
   id: AlwaysOnFeedItemId,
   botId: AlwaysOnBotId,
@@ -149,12 +155,17 @@ export const AlwaysOnFeedItem = Schema.Struct({
   /** While held in quiet hours: when the card is released. */
   releaseAt: Schema.NullOr(IsoDateTime),
   readAt: Schema.NullOr(IsoDateTime),
+  pattern: Schema.optionalKey(AlwaysOnCardPattern),
+  acceptedActionIndex: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  canGraduateToAutonomous: Schema.optionalKey(Schema.Boolean),
+  autoHandled: Schema.optionalKey(Schema.Boolean),
 });
 export type AlwaysOnFeedItem = typeof AlwaysOnFeedItem.Type;
 
 export const AlwaysOnState = Schema.Struct({
   bots: Schema.Array(AlwaysOnBot),
   feed: Schema.Array(AlwaysOnFeedItem),
+  autoHandlePatterns: Schema.optionalKey(Schema.Array(AlwaysOnCardPattern)),
   unreadCount: Schema.Int,
   /** The server's IANA zone, which quiet hours and wake times follow. */
   timeZone: TrimmedNonEmptyString,
@@ -188,10 +199,12 @@ export const AlwaysOnDeleteBotResult = Schema.Struct({ id: AlwaysOnBotId });
 export type AlwaysOnDeleteBotResult = typeof AlwaysOnDeleteBotResult.Type;
 
 export const AlwaysOnFeedActionInput = Schema.Struct({
-  /** Omitted: every item in scope. */
+  /** For read and dismiss, omitting this targets every item in scope. */
   itemId: Schema.optionalKey(AlwaysOnFeedItemId),
   botId: Schema.optionalKey(AlwaysOnBotId),
-  action: Schema.Literals(["read", "dismiss"]),
+  action: Schema.Literals(["read", "dismiss", "accept", "graduate", "decline", "revoke"]),
+  actionIndex: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  patternKey: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(768))),
 });
 export type AlwaysOnFeedActionInput = typeof AlwaysOnFeedActionInput.Type;
 

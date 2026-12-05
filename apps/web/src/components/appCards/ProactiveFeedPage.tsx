@@ -9,6 +9,7 @@ import { isSafeAlwaysOnAppPath, previewsAppInline } from "@t3tools/shared/always
 
 import { resolveOriginAppLabel } from "~/lib/originAppLabel";
 import { useAlwaysOn } from "~/state/alwaysOn";
+import { FeedProactiveCardView } from "../alwaysOn/FeedProactiveCardView";
 import { ProactiveCardView } from "../alwaysOn/ProactiveCardView";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { useAppCardFeed } from "./useAppCardFeed";
@@ -323,7 +324,8 @@ export function ProactiveFeedPage() {
               {error ?? <T>Waiting for the Assistant feed…</T>}
             </p>
           ) : null}
-          {cards.map(({ id, threadId: cardThreadId, card }) => {
+          {cards.map((item) => {
+            const { id, threadId: cardThreadId, card } = item;
             const app = card.app;
             const entry =
               appCardsEnabled && app && isSafeAlwaysOnAppPath(app.path)
@@ -334,23 +336,30 @@ export function ProactiveFeedPage() {
                 ? () =>
                     launcher.openApp(entry, app.path, scopeThreadRef(environmentId, cardThreadId))
                 : undefined;
-            return (
-              <ProactiveCardView
+            const cardProps = {
+              appName: entry?.displayName ?? null,
+              onOpenApp: openApp,
+              inlinePreview:
+                entry && app && previewsAppInline(card) ? (
+                  <CardAppPreview
+                    entry={entry}
+                    src={resolveWorkspaceAppPath(entry.url, app.path)}
+                    environmentId={environmentId}
+                    onPopOut={openApp}
+                  />
+                ) : undefined,
+            };
+            return environmentId !== null && state?.autoHandlePatterns !== undefined ? (
+              <FeedProactiveCardView
                 key={id}
-                card={card}
-                appName={entry?.displayName ?? null}
-                onOpenApp={openApp}
-                inlinePreview={
-                  entry && app && previewsAppInline(card) ? (
-                    <CardAppPreview
-                      entry={entry}
-                      src={resolveWorkspaceAppPath(entry.url, app.path)}
-                      environmentId={environmentId}
-                      onPopOut={openApp}
-                    />
-                  ) : undefined
-                }
+                {...cardProps}
+                item={item}
+                environmentId={environmentId}
+                onAccepted={openApp}
+                ruleActive={state.autoHandlePatterns.some((rule) => rule.key === item.pattern?.key)}
               />
+            ) : (
+              <ProactiveCardView key={id} {...cardProps} card={card} />
             );
           })}
         </div>
