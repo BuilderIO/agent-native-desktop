@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isSafeAlwaysOnAppPath, slackThreadPreviewPath } from "@t3tools/shared/alwaysOnPolicy";
+import { isSafeAlwaysOnAppPath, previewsAppInline } from "@t3tools/shared/alwaysOnPolicy";
 
 import { resolveOriginAppLabel } from "~/lib/originAppLabel";
 import { useAlwaysOn } from "~/state/alwaysOn";
@@ -46,7 +46,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Textarea } from "../ui/textarea";
 import { AppCardView } from "./AppCardView";
-import { InlineAppPreview } from "./InlineAppPreview";
+import { CardAppPreview, InlineAppPreview } from "./InlineAppPreview";
 
 const APP_KIND_ICONS = {
   mail_reply: IconMail,
@@ -334,8 +334,6 @@ export function ProactiveFeedPage() {
                 ? () =>
                     launcher.openApp(entry, app.path, scopeThreadRef(environmentId, cardThreadId))
                 : undefined;
-            const previewPath =
-              card.kind === "slack_watch" && app ? slackThreadPreviewPath(app.path) : null;
             return (
               <ProactiveCardView
                 key={id}
@@ -343,10 +341,11 @@ export function ProactiveFeedPage() {
                 appName={entry?.displayName ?? null}
                 onOpenApp={openApp}
                 inlinePreview={
-                  entry && previewPath ? (
-                    <InlineAppPreview
-                      title={entry.displayName}
-                      src={resolveWorkspaceAppPath(entry.url, previewPath)}
+                  entry && app && previewsAppInline(card) ? (
+                    <CardAppPreview
+                      entry={entry}
+                      src={resolveWorkspaceAppPath(entry.url, app.path)}
+                      environmentId={environmentId}
                       onPopOut={openApp}
                     />
                   ) : undefined

@@ -1,6 +1,7 @@
 import { appCardPayloadText, slackCardAvatarUrl } from "@t3tools/client-runtime/app-card-feed";
 import { Image } from "expo-image";
 import type { AppCardSpec } from "@t3tools/contracts";
+import { inlineCardPreviewUrl } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react-native";
 import { lazy, Suspense, useState } from "react";
 import { View } from "react-native";
@@ -18,7 +19,7 @@ export function InlineAppPreview({ src }: { readonly src: string }) {
     <View className="h-80 overflow-hidden rounded-2xl border border-border">
       <Suspense fallback={<View className="flex-1 bg-card" />}>
         <LazyWebView
-          source={{ uri: src }}
+          source={{ uri: inlineCardPreviewUrl(src) }}
           originWhitelist={["https://*", "http://*"]}
           sharedCookiesEnabled
         />

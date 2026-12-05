@@ -92,6 +92,7 @@ it("embeds Slack's thread and prefilled composer and opens the app from the card
     draft: "Thanks & confirmed",
     embedded: "1",
     inlineCard: "1",
+    agentSidebar: "closed",
   });
   await screen.getByRole("button", { name: "Open in workspace pane" }).click();
   expect(openApp).toHaveBeenCalledWith(
