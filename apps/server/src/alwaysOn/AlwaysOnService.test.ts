@@ -149,3 +149,99 @@ it.effect(
       );
     }),
 );
+
+it.effect("stores assistant registrations and routes each accepted mention once", () =>
+  Effect.gen(function* () {
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagement.ThreadManagementSendInput>>([]);
+    const dependencies = Layer.mergeAll(
+      storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-bot-connections-" }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+        streamChanges: Stream.empty,
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: () => Effect.succeed(shell),
+        hasReceipt: (id) =>
+          Ref.get(sends).pipe(Effect.map((all) => all.some((send) => send.commandId === id))),
+        sendToThread: (input) =>
+          Ref.update(sends, (all) => [...all, input]).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+    );
+    yield* Effect.gen(function* () {
+      const store = yield* AlwaysOnStore;
+      const assistants = yield* AlwaysOnService;
+      const input = {
+        name: "Stévie",
+        icon: "bot",
+        color: "violet",
+        instructions: "Summarize the request.",
+        proactive: false,
+        wakes: [],
+      } as const;
+      const [bot, other] = yield* Effect.all(
+        [assistants.upsertBot({ ...input, connectApp: "slack" }), assistants.upsertBot(input)],
+        { concurrency: 2 },
+      );
+      assert.sameMembers([bot.handle, other.handle], ["stevie", "stevie-2"]);
+      assert.isTrue(bot.allowTeammateMentions);
+      assert.deepEqual(bot.connectedApps, ["slack"]);
+      assert.strictEqual((yield* store.getBot(bot.id))?.color, "violet");
+
+      const threadId = ThreadId.make("always-on-" + bot.id);
+      yield* store.bindBotThread({ id: bot.id, threadId, projectId: shell.projectId });
+      yield* assistants.upsertBot({ ...input, id: bot.id, name: "Stevie Renamed" });
+      const mention = {
+        app: "slack",
+        handle: bot.handle!,
+        deliveryId: "message-1",
+        sender: "Jamie",
+        text: "@stevie Can you summarize this?",
+      } as const;
+      const notConnected = yield* Effect.flip(
+        assistants.receiveMention({ ...mention, app: "notion" }),
+      );
+      assert.strictEqual(notConnected.code, "notFound");
+
+      const results = yield* Effect.all(
+        [assistants.receiveMention(mention), assistants.receiveMention(mention)],
+        { concurrency: 2 },
+      );
+      assert.deepEqual(results, [threadId, threadId]);
+      const sent = yield* Ref.get(sends);
+      assert.lengthOf(sent, 1);
+      assert.include(sent[0], { threadId, createdBy: "system", mode: "queue" });
+      assert.include(sent[0]?.text, mention.text);
+      assert.include(sent[0]?.text, input.instructions);
+
+      const disabled = yield* assistants.configureBotConnection({
+        id: bot.id,
+        allowTeammateMentions: false,
+      });
+      assert.isFalse(disabled.allowTeammateMentions);
+      assert.strictEqual((yield* Effect.flip(assistants.receiveMention(mention))).code, "notFound");
+      const disconnected = yield* assistants.configureBotConnection({
+        id: bot.id,
+        allowTeammateMentions: true,
+        connection: { app: "slack", connected: false },
+      });
+      assert.deepEqual(disconnected.connectedApps, []);
+      assert.strictEqual((yield* Effect.flip(assistants.receiveMention(mention))).code, "notFound");
+      yield* assistants.deleteBot(bot.id);
+      assert.isNull(yield* store.getBot(bot.id));
+      assert.lengthOf(yield* Ref.get(sends), 1);
+    }).pipe(
+      Effect.provide(
+        layer.pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+  }),
+);

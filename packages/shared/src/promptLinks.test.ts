@@ -5,6 +5,7 @@ import {
   buildNewThreadLink,
   parseNewThreadLink,
   parseThreadLinkPrompt,
+  assistantConnectAppPath,
   promptLinkAppPath,
   promptLinkDeepLink,
   sanitizeLinkedPrompt,
@@ -153,4 +154,13 @@ describe("link round trips", () => {
       URL.canParse = canParse;
     }
   });
+});
+
+it("recognizes only native assistant connect handoffs", () => {
+  const path = "/connect-bot?app=slack&slug=stevie&name=Stevie";
+  expect(assistantConnectAppPath(`t3code://app${path}`)).toBe(path);
+  expect(assistantConnectAppPath(`t3code-dev://app${path}`)).toBe(path);
+  expect(assistantConnectAppPath(`t3code://other${path}`)).toBeNull();
+  expect(assistantConnectAppPath(`t3code://someone@app${path}`)).toBeNull();
+  expect(assistantConnectAppPath(`https://app${path}`)).toBeNull();
 });

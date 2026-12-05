@@ -112,3 +112,9 @@ rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 ```
 
 WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).
+
+### Workspace app assistant handoffs
+
+Workspace apps can open `t3code://app/connect-bot?app=slack&slug=stevie&name=Stevie` in Desktop. The supported app identifiers are `slack`, `notion`, and `mail`. The link provides a suggested name. Desktop assigns the unique handle when the user creates or connects an assistant.
+
+The Desktop server persists registrations. `GET /api/assistants` lists them for a session with orchestration read access. An authorized server-side connector can deliver a mention with `POST /api/assistants/mentions` using `app`, `handle`, `deliveryId`, `sender`, and `text`. Keep the delivery ID stable across retries. Delivery requires both access write and orchestration operate permissions because it can start a turn on the local machine. Keep those credentials on the trusted connector and authorize the workspace sender there before forwarding a mention.

@@ -209,6 +209,20 @@ export function buildNewThreadLink(input: {
 const APP_SCHEME = /^t3code(?:-[a-z]+)?:$/;
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
+export function assistantConnectAppPath(value: string): string | null {
+  const url = parseUrl(value);
+  if (
+    !url ||
+    !APP_SCHEME.test(url.protocol) ||
+    url.host !== "app" ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/connect-bot"
+  )
+    return null;
+  return `/connect-bot${url.search}`;
+}
+
 export function promptLinkAppPath(
   value: string,
   hostedAppUrl: string = DEFAULT_HOSTED_APP_URL,

@@ -49,3 +49,9 @@ t3 service install
 Wake times only fire while the computer is awake. **Stay awake on power** in **Settings → Labs** keeps the machine awake while it is plugged in and an agent has wake times, so overnight wakes fire; on battery it lets the machine sleep. **Keep awake while agents work** in **Settings → Background activity** separately holds the machine awake during a run, then lets it sleep again. Closing a laptop lid still sleeps it.
 
 Phone alerts arrive without the app open; the app does not need a connection to the machine. Without T3 Connect, cards still appear in the feed whenever you open the app.
+
+## Local assistants and app connections
+
+Open **Settings → Environments → Local assistants** to create or edit an assistant, choose its color, and connect Slack, Notion, or Mail. Desktop derives a unique `@handle` from the assistant's name and keeps that handle when the name changes. **Open bot thread** opens the assistant's dedicated chat. Turn off **Allow teammates to @mention** to pause mention delivery across its connected apps, or select an individual app to disconnect it.
+
+A workspace app that supports Desktop assistant connections can open the connect picker so you can choose an assistant or create one.

@@ -1993,6 +1993,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
     }),
+    configureAlwaysOnBotConnection: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:always-on:configure-bot-connection",
+      tag: WS_METHODS.alwaysOnConfigureBotConnection,
+    }),
     upsertAlwaysOnBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:always-on:upsert-bot",
       tag: WS_METHODS.alwaysOnUpsertBot,

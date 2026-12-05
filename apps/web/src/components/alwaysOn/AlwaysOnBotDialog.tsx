@@ -1,7 +1,9 @@
 import {
   ALWAYS_ON_BOT_INSTRUCTIONS_MAX,
   ALWAYS_ON_BOT_NAME_MAX,
+  deriveAlwaysOnBotHandle,
   type AlwaysOnBot,
+  type AlwaysOnBotColor,
   type AlwaysOnBotIcon,
   type AlwaysOnUpsertBotInput,
   type AlwaysOnWake,
@@ -10,7 +12,7 @@ import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import { randomUUID } from "../../lib/utils";
+import { cn, randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -23,6 +25,7 @@ import {
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
+import { BOT_COLORS } from "./botAppearance";
 import { AlwaysOnBotGlyph, ALWAYS_ON_ICON_KEYS } from "./alwaysOnIcons";
 
 const WEEKDAYS_ONLY: ReadonlyArray<number> = [1, 2, 3, 4, 5];
@@ -37,6 +40,7 @@ function toInput(draft: BotDraft): AlwaysOnUpsertBotInput {
     ...(draft.id === undefined ? {} : { id: draft.id }),
     name: draft.name.trim(),
     icon: draft.icon,
+    color: draft.color,
     instructions: draft.instructions.trim(),
     proactive: draft.proactive,
     wakes: draft.wakes,
@@ -47,6 +51,7 @@ interface BotDraft {
   readonly id: AlwaysOnBot["id"] | undefined;
   readonly name: string;
   readonly icon: AlwaysOnBotIcon;
+  readonly color: AlwaysOnBotColor;
   readonly instructions: string;
   readonly proactive: boolean;
   readonly wakes: ReadonlyArray<AlwaysOnWake>;
@@ -54,11 +59,20 @@ interface BotDraft {
 
 function draftFor(bot: AlwaysOnBot | null): BotDraft {
   return bot === null
-    ? { id: undefined, name: "", icon: "bot", instructions: "", proactive: true, wakes: [] }
+    ? {
+        id: undefined,
+        name: "",
+        icon: "bot",
+        color: "blue",
+        instructions: "",
+        proactive: true,
+        wakes: [],
+      }
     : {
         id: bot.id,
         name: bot.name,
         icon: bot.icon,
+        color: bot.color ?? "blue",
         instructions: bot.instructions,
         proactive: bot.proactive,
         wakes: bot.wakes,
@@ -161,6 +175,26 @@ function AlwaysOnBotForm({
               value={draft.name}
               onChange={(event) => patch({ name: event.target.value })}
             />
+            {draft.name.trim() ? (
+              <span className="shrink-0 text-sm text-muted-foreground">
+                @{bot?.handle ?? deriveAlwaysOnBotHandle(draft.name)}
+              </span>
+            ) : null}
+          </div>
+          <div role="group" aria-label={gt("Assistant color")} className="flex flex-wrap gap-1">
+            {Object.entries(BOT_COLORS).map(([color, className]) => (
+              <Button
+                key={color}
+                type="button"
+                size="icon-sm"
+                variant={draft.color === color ? "secondary" : "ghost"}
+                aria-pressed={draft.color === color}
+                aria-label={gt("{color} swatch", { color })}
+                onClick={() => patch({ color: color as AlwaysOnBotColor })}
+              >
+                <span aria-hidden className={cn("size-3.5 rounded-full", className)} />
+              </Button>
+            ))}
           </div>
           <div role="radiogroup" aria-label={gt("Icon")} className="flex flex-wrap gap-1">
             {ALWAYS_ON_ICON_KEYS.map((icon) => (

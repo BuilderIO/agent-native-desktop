@@ -1,5 +1,6 @@
 import {
   AlwaysOnBot,
+  AlwaysOnBotApp,
   AlwaysOnFeedItem,
   AlwaysOnWake,
   ModelSelection,
@@ -10,6 +11,10 @@ import * as Schema from "effect/Schema";
 
 export interface BotRow {
   readonly id: string;
+  readonly handle: string | null;
+  readonly color: string;
+  readonly allow_teammate_mentions: number;
+  readonly connected_apps: string;
   readonly name: string;
   readonly icon: string;
   readonly is_default: number;
@@ -42,6 +47,10 @@ const WakesJson = Schema.fromJsonString(Schema.Array(AlwaysOnWake));
 const ModelJson = Schema.fromJsonString(ModelSelection);
 const CardJson = Schema.fromJsonString(ProactiveCard);
 
+const decodeConnectedApps = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(AlwaysOnBotApp)),
+);
+
 const decodeBot = Schema.decodeUnknownEffect(AlwaysOnBot);
 const decodeFeedItem = Schema.decodeUnknownEffect(AlwaysOnFeedItem);
 const decodeWakes = Schema.decodeUnknownEffect(WakesJson);
@@ -54,6 +63,10 @@ export const decodeBotRow = Effect.fn("alwaysOn.decodeBotRow")(function* (row: B
     row.model_selection === null ? null : yield* decodeModel(row.model_selection);
   return yield* decodeBot({
     id: row.id,
+    ...(row.handle === null ? {} : { handle: row.handle }),
+    color: row.color,
+    allowTeammateMentions: row.allow_teammate_mentions === 1,
+    connectedApps: yield* decodeConnectedApps(row.connected_apps),
     name: row.name,
     icon: row.icon,
     isDefault: row.is_default === 1,

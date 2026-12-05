@@ -1616,6 +1616,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
+    id: "local-assistants",
+    title: msg("Local assistants"),
+    to: "/settings/connections",
+    targetId: "local-assistants",
+    searchTerms: ["bot", "slack", "notion", "mail", "mention"],
+    secondary: true,
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",

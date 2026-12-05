@@ -1,6 +1,6 @@
 import type { AlwaysOnBot, AlwaysOnUpsertBotInput } from "@t3tools/contracts";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
-import { IconDots, IconPencil, IconRobot, IconTrash } from "@tabler/icons-react";
+import { IconDots, IconLink, IconPencil, IconRobot, IconTrash } from "@tabler/icons-react";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
@@ -133,6 +133,14 @@ export function AlwaysOnSidebarSection() {
                     <IconDots aria-hidden="true" />
                   </MenuTrigger>
                   <MenuPopup align="end">
+                    <MenuItem
+                      onClick={() =>
+                        void navigate({ to: "/settings/connections", hash: "local-assistants" })
+                      }
+                    >
+                      <IconLink aria-hidden="true" />
+                      {gt("Manage app connections")}
+                    </MenuItem>
                     <MenuItem onClick={() => setEditor({ bot })}>
                       <IconPencil aria-hidden="true" />
                       {gt("Edit")}
