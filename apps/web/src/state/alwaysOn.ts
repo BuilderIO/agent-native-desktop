@@ -7,6 +7,13 @@ import { usePrimaryEnvironment } from "./environments";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
 
+export function useAlwaysOnStateForEnvironment(environmentId: EnvironmentId | null) {
+  return useEnvironmentQuery(
+    environmentId === null ? null : serverEnvironment.alwaysOnLive({ environmentId, input: {} }),
+    useMessages(),
+  );
+}
+
 export interface AlwaysOnView {
   readonly environmentId: EnvironmentId | null;
   /** The setting for the whole assistant; everything else hides when it is off. */
@@ -29,11 +36,8 @@ export function useAlwaysOn(): AlwaysOnView {
     environment !== null &&
     environment.connection.phase === "connected" &&
     environment.serverConfig !== null;
-  const query = useEnvironmentQuery(
-    enabled && connected
-      ? serverEnvironment.alwaysOnLive({ environmentId: environment.environmentId, input: {} })
-      : null,
-    useMessages(),
+  const query = useAlwaysOnStateForEnvironment(
+    enabled && connected ? environment.environmentId : null,
   );
   return {
     environmentId: environment?.environmentId ?? null,

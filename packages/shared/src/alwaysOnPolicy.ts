@@ -364,3 +364,40 @@ export function inlineCardPreviewUrl(url: string): string {
   target.searchParams.set("agentSidebar", "closed");
   return target.href;
 }
+
+/** Stable target identity only. Message IDs, drafts, and card titles vary between repeats. */
+export function alwaysOnCardPattern(botId: string, card: ProactiveCard) {
+  const appId = card.app?.appId ?? card.kind;
+  const path = card.app?.path;
+  const params =
+    path !== undefined && isSafeAlwaysOnAppPath(path)
+      ? new URL(path, "https://app.invalid").searchParams
+      : new URLSearchParams();
+  const mailDomain =
+    appId === "mail" ? /^[^@,;\s]+@([a-z\d.-]+)$/i.exec(params.get("to") ?? "")?.[1] : undefined;
+  const scopes = [
+    ["channelId", params.get("channelId") ?? params.get("channel")],
+    ["senderDomain", (params.get("senderDomain") ?? mailDomain)?.toLowerCase()],
+    ["calendarId", params.get("calendarId")],
+    ["ruleId", params.get("ruleId")],
+  ].flatMap(([name, value]) =>
+    name && value && /^[A-Za-z0-9@.#_+-]{1,160}$/.test(value) ? [[name, value]] : [],
+  );
+  return {
+    key: [botId, card.kind, appId, ...scopes.flat()].map(encodeURIComponent).join(":"),
+    label: [appId, ...scopes.map(([, value]) => value)].join(" · "),
+  };
+}
+
+export function canGraduateAlwaysOnPattern(acceptCount: number, graduated: boolean): boolean {
+  return acceptCount >= 3 && !graduated;
+}
+
+/** Slack watch is a read-only subscription. Ambiguous labels cannot name a repeatable action. */
+export function alwaysOnRepeatableAction(card: ProactiveCard, label: string): number | undefined {
+  if (card.kind === "slack_watch" || card.app?.appId === "slack") return undefined;
+  const index = card.actions?.findIndex((action) => action.label === label) ?? -1;
+  return index >= 0 && card.actions?.findLastIndex((action) => action.label === label) === index
+    ? index
+    : undefined;
+}

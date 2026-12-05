@@ -16,6 +16,8 @@ Agents run on [Hermes](https://github.com/NousResearch/hermes-agent) on the mach
 
 An agent shares a **card** with a summary, details, and actions. On desktop, select the agent to reveal **Updates** under its sidebar row. On the phone, open the agent's chat and choose **Updates** from its settings button. A prompt button sends its prompt into that agent's chat, where you can read the answer before anything happens.
 
+After you accept the same kind of card action three times in a row, the agent can offer **Auto-handle similar**. Choose it to let that agent queue the same follow-up for future matching cards. Dismissing a card or choosing **Not now** resets its streak. An **Auto-handled** receipt shows that the agent queued the follow-up. Select **Ask me next time** on the receipt or remove the rule in **Always-on assistant** settings to review future cards yourself. Slack watch stays draft-only.
+
 A finding can include a chart or an app preview directly in the conversation. On desktop, choose **Open in right panel** to see it beside the chat. On your phone, open the preview full screen and close it to return to the conversation.
 
 A card can link to an app view, such as today's calendar or an inbox filtered to what needs attention. On desktop it opens beside the chat. A new card can open its view while you're in that agent's chat, and closing the pane stops it opening automatically for the rest of the session. On the phone the view opens in the chat's app pane, so you can return to the conversation. Turn off **App cards** in the Assistant settings to hide app views from cards.

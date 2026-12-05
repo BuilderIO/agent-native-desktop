@@ -39,7 +39,9 @@ const handlers = {
           return {
             status: "delivered" as const,
             itemId: result.itemId,
-            message: "Shared. The card is in their feed and their phone was alerted.",
+            message: result.autoHandled
+              ? "The user's auto-handle rule queued this card's follow-up. A receipt is in their feed."
+              : "Shared. The card is in their feed and their phone was alerted.",
           };
         case "held":
           return {

@@ -124,6 +124,7 @@ import Migration0113 from "./Migrations/113_ScheduledTaskOrigin.ts";
 import Migration0114 from "./Migrations/114_ScheduledTaskOriginApp.ts";
 import Migration0115 from "./Migrations/115_BrowserMemory.ts";
 import Migration0116 from "./Migrations/116_AlwaysOnSlackCursors.ts";
+import Migration0117 from "./Migrations/117_AlwaysOnCardPatterns.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -243,6 +244,7 @@ const migrationEntries = [
   [114, "ScheduledTaskOriginApp", Migration0114],
   [115, "BrowserMemory", Migration0115],
   [116, "AlwaysOnSlackCursors", Migration0116],
+  [117, "AlwaysOnCardPatterns", Migration0117],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

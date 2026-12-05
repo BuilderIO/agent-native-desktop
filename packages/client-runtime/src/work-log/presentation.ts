@@ -1,4 +1,5 @@
 import {
+  AlwaysOnFeedItemId,
   isOrchestrationV2WorkActive,
   isToolLifecycleItemType,
   type AssetResource,
@@ -177,6 +178,7 @@ function workEntryToolOutput(
 }
 
 const decodeProactiveCard = Schema.decodeUnknownOption(ProactiveCard);
+const decodeProactiveFeedItemId = Schema.decodeUnknownOption(AlwaysOnFeedItemId);
 
 /**
  * The card an always-on bot shared, for the timeline to show as a card. Null for any other call,
@@ -194,6 +196,22 @@ export function proactiveCardFromToolItem(item: {
   if (output === undefined || output.isError || output.shareStatus === undefined) return null;
   const card = decodeProactiveCard(t3ToolResultData(item.input) ?? item.input);
   return card._tag === "Some" ? card.value : null;
+}
+
+export function proactiveFeedItemIdFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly input?: unknown;
+  readonly output?: unknown;
+  readonly status: string;
+}): AlwaysOnFeedItemId | undefined {
+  const definition = resolveT3McpToolDefinition(item.toolName, item.input);
+  if (definition?.summaryAction !== "share-with-user" || item.status !== "completed") {
+    return undefined;
+  }
+  const output = compactDynamicToolOutput(item.output);
+  if (output?.isError || output?.shareItemId === undefined) return undefined;
+  const id = decodeProactiveFeedItemId(output.shareItemId);
+  return id._tag === "Some" ? id.value : undefined;
 }
 
 export function workEntryAppTool(entry: WorkLogPresentationEntry) {

@@ -51,12 +51,15 @@ export function ProactiveCardView({
   metadata,
   inlinePreview,
   reason,
+  footer,
+  actionPending = false,
+  onDismiss,
 }: {
   readonly card: ProactiveCard;
   /** The app's name when it is in this build's catalog; null hides the open button. */
   readonly appName: string | null;
   readonly onOpenApp?: (() => void) | undefined;
-  readonly onAction?: ((action: ProactiveCardAction) => void) | undefined;
+  readonly onAction?: ((action: ProactiveCardAction, index: number) => void) | undefined;
   readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
   /** Live link state for a service row, which outranks what the agent wrote when it shared the card. */
   readonly isConnected?: ((label: string) => boolean) | undefined;
@@ -64,6 +67,9 @@ export function ProactiveCardView({
   readonly metadata?: ReactNode;
   readonly inlinePreview?: ReactNode;
   readonly reason?: string | undefined;
+  readonly footer?: ReactNode;
+  readonly actionPending?: boolean;
+  readonly onDismiss?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const Glyph = KIND_ICONS[card.kind];
@@ -150,7 +156,7 @@ export function ProactiveCardView({
         </dl>
       ) : null}
       {inlinePreview}
-      {(!inlinePreview && showOpen) || actions.length > 0 ? (
+      {(!inlinePreview && showOpen) || actions.length > 0 || onDismiss ? (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {!inlinePreview && showOpen ? (
             <Button
@@ -168,32 +174,41 @@ export function ProactiveCardView({
               key={action.label}
               size="sm-multiline"
               variant={index === 0 ? "secondary" : "ghost-muted"}
-              onClick={() => onAction?.(action)}
+              disabled={actionPending}
+              onClick={() => onAction?.(action, index)}
               className="max-w-full"
             >
               <span className="wrap-anywhere">{action.label}</span>
             </Button>
           ))}
-          {actions.length > 2 ? (
+          {actions.length > 2 || onDismiss ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={<Button size="icon-sm" variant="ghost-muted" />}
                 aria-label={gt("More actions")}
                 className="ml-auto shrink-0"
+                disabled={actionPending}
               >
                 <IconDots aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {actions.slice(2).map((action) => (
-                  <DropdownMenuItem key={action.label} onClick={() => onAction?.(action)}>
+                {actions.slice(2).map((action, index) => (
+                  <DropdownMenuItem
+                    key={action.label}
+                    onClick={() => onAction?.(action, index + 2)}
+                  >
                     {action.label}
                   </DropdownMenuItem>
                 ))}
+                {onDismiss ? (
+                  <DropdownMenuItem onClick={onDismiss}>{gt("Dismiss card")}</DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
         </div>
       ) : null}
+      {footer}
     </section>
   );
 }
