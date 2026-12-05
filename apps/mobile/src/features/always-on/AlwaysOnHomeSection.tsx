@@ -126,7 +126,7 @@ export function AlwaysOnHomeSection(props: {
         note={
           canTurnOn
             ? gt("Off on {label}", { label: status.label })
-            : gt("Off on {label}. Turn it on in Settings, Labs.", { label: status.label })
+            : gt("Off on {label}. Turn it on in Settings, General.", { label: status.label })
         }
         actionLabel={canTurnOn ? gt("Turn on") : undefined}
         onPress={() =>
@@ -137,7 +137,7 @@ export function AlwaysOnHomeSection(props: {
               })
             : Dialog.alert(
                 gt("Agent is off"),
-                gt("Turn it on in Settings, Labs, on {label}.", { label: status.label }),
+                gt("Turn it on in Settings, General, on {label}.", { label: status.label }),
               )
         }
       />

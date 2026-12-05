@@ -23,7 +23,6 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
-import { AlwaysOnLabsSection } from "../always-on/AlwaysOnLabsSection";
 import { ComputerUsePermissionsRow } from "./components/ComputerUsePermissionsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { BrowserMemoryRows } from "./components/BrowserMemoryRows";
@@ -50,7 +49,6 @@ export function SettingsLabsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        <AlwaysOnLabsSection />
         <MachineBetaSection
           title={gt("Linked environments")}
           icon="link"

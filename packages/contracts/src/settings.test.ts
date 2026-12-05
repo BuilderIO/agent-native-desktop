@@ -41,6 +41,19 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
+
+describe("Assistant settings", () => {
+  it("enables Assistant when settings omit it, including on existing servers", () => {
+    expect(decodeServerSettings({}).alwaysOnAgentEnabled).toBe(true);
+    expect(decodeServerSettings({ alwaysOnProactiveEnabled: false }).alwaysOnAgentEnabled).toBe(
+      true,
+    );
+  });
+
+  it("honors an explicit opt-out", () => {
+    expect(decodeServerSettings({ alwaysOnAgentEnabled: false }).alwaysOnAgentEnabled).toBe(false);
+  });
+});
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 it("drops theme defaults from a client's settings patch", () => {

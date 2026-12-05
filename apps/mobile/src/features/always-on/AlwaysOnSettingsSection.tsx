@@ -113,8 +113,7 @@ function FrequencyRow(props: {
   );
 }
 
-/** Labs controls for the always-on assistant, one group per connected machine that runs it. */
-export function AlwaysOnLabsSection() {
+export function AlwaysOnSettingsSection() {
   const gt = useGT();
   const { environments } = useEnvironments();
   const supported = environments.filter(

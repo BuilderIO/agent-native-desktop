@@ -9,7 +9,7 @@ import { serverEnvironment } from "./server";
 
 export interface AlwaysOnView {
   readonly environmentId: EnvironmentId | null;
-  /** The Labs switch for the whole assistant; everything else hides when it is off. */
+  /** The setting for the whole assistant; everything else hides when it is off. */
   readonly enabled: boolean;
   readonly proactiveEnabled: boolean;
   readonly appCardsEnabled: boolean;
