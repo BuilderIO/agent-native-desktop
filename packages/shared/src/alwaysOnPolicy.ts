@@ -328,3 +328,12 @@ export function isSafeAlwaysOnAppPath(path: string): boolean {
     !/[\u0000- \u007f]/.test(path)
   );
 }
+
+export function slackThreadPreviewPath(path: string): string | null {
+  if (!isSafeAlwaysOnAppPath(path)) return null;
+  const target = new URL(path, "https://app.invalid");
+  if (!target.searchParams.get("channel") || !target.searchParams.get("thread")) return null;
+  target.searchParams.set("embedded", "1");
+  target.searchParams.set("inlineCard", "1");
+  return target.pathname + target.search + target.hash;
+}

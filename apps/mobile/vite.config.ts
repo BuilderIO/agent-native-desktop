@@ -4,6 +4,7 @@ import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
 const reactTests = [
+  "src/features/always-on/TimelineProactiveCard.test.tsx",
   "src/features/workspace-apps/AppPoster.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/browser/local/LocalBrowserChrome.test.tsx",

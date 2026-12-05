@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
+import { isSafeAlwaysOnAppPath, slackThreadPreviewPath } from "@t3tools/shared/alwaysOnPolicy";
 
 import { resolveOriginAppLabel } from "~/lib/originAppLabel";
 import { useAlwaysOn } from "~/state/alwaysOn";
@@ -329,20 +329,27 @@ export function ProactiveFeedPage() {
               appCardsEnabled && app && isSafeAlwaysOnAppPath(app.path)
                 ? resolveOriginAppLabel(entries, app.appId)
                 : null;
+            const openApp =
+              entry && app && launcher && environmentId !== null
+                ? () =>
+                    launcher.openApp(entry, app.path, scopeThreadRef(environmentId, cardThreadId))
+                : undefined;
+            const previewPath =
+              card.kind === "slack_watch" && app ? slackThreadPreviewPath(app.path) : null;
             return (
               <ProactiveCardView
                 key={id}
                 card={card}
                 appName={entry?.displayName ?? null}
-                onOpenApp={
-                  entry && app && launcher && environmentId !== null
-                    ? () =>
-                        launcher.openApp(
-                          entry,
-                          app.path,
-                          scopeThreadRef(environmentId, cardThreadId),
-                        )
-                    : undefined
+                onOpenApp={openApp}
+                inlinePreview={
+                  entry && previewPath ? (
+                    <InlineAppPreview
+                      title={entry.displayName}
+                      src={resolveWorkspaceAppPath(entry.url, previewPath)}
+                      onPopOut={openApp}
+                    />
+                  ) : undefined
                 }
               />
             );

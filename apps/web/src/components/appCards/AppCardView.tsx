@@ -1,3 +1,4 @@
+import { appCardPayloadText, slackCardAvatarUrl } from "@t3tools/client-runtime/app-card-feed";
 import type { AppCardSpec } from "@t3tools/contracts";
 import {
   IconArrowUpRight,
@@ -26,18 +27,6 @@ const APP_ICONS = {
   questions: IconMessageQuestion,
 } as const;
 
-function draftText(card: AppCardSpec): string {
-  if (typeof card.draftPayload !== "object" || card.draftPayload === null) return "";
-  const draft = (card.draftPayload as { draft?: unknown }).draft;
-  return typeof draft === "string" ? draft : "";
-}
-
-function contextText(card: AppCardSpec): string {
-  if (typeof card.draftPayload !== "object" || card.draftPayload === null) return "";
-  const context = (card.draftPayload as { context?: unknown }).context;
-  return typeof context === "string" ? context : "";
-}
-
 export function AppCardView({
   card,
   selected = false,
@@ -61,7 +50,20 @@ export function AppCardView({
 }) {
   const gt = useGT();
   const Icon = APP_ICONS[card.cardKind];
-  const [draft, setDraft] = useState(() => draftText(card));
+  const [draft, setDraft] = useState(() => appCardPayloadText(card, "draft"));
+  const preview =
+    inlinePreview ??
+    (card.embedCardUrl ? (
+      <InlineAppPreview
+        title={card.title}
+        src={card.embedCardUrl}
+        onPopOut={onExpand}
+        flush
+        partition={partition}
+      />
+    ) : null);
+  const liveSlack = card.cardKind === "slack_reply" && preview !== null;
+  const avatarUrl = slackCardAvatarUrl(card);
   const completed = card.status === "done" || card.status === "applied";
   const updateDraft = (value: string) => {
     setDraft(value);
@@ -75,7 +77,11 @@ export function AppCardView({
     >
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground">
-          <Icon aria-hidden="true" className="size-[18px]" />
+          {avatarUrl ? (
+            <img alt="" src={avatarUrl} className="size-full rounded-xl object-cover" />
+          ) : (
+            <Icon aria-hidden="true" className="size-[18px]" />
+          )}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -95,10 +101,12 @@ export function AppCardView({
         </div>
         <IconRobot aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </div>
-      {card.cardKind === "questions" ? null : (
+      {card.cardKind === "questions" || liveSlack ? null : (
         <div className="mt-5 rounded-xl bg-muted/50 p-4">
-          <p className="text-sm leading-6 text-muted-foreground">{contextText(card)}</p>
-          {editable ? (
+          <p className="text-sm leading-6 text-muted-foreground">
+            {appCardPayloadText(card, "context")}
+          </p>
+          {(editable || card.cardKind === "slack_reply") && !completed ? (
             <Textarea
               aria-label={gt("Draft")}
               value={draft}
@@ -111,16 +119,7 @@ export function AppCardView({
           )}
         </div>
       )}
-      {inlinePreview ??
-        (card.embedCardUrl !== undefined ? (
-          <InlineAppPreview
-            title={card.title}
-            src={card.embedCardUrl}
-            onPopOut={onExpand}
-            flush
-            partition={partition}
-          />
-        ) : null)}
+      {preview}
       {card.cardKind === "questions" && card.questions?.[0] ? (
         <div className="mt-4">
           <QuestionsAppCard
@@ -144,7 +143,7 @@ export function AppCardView({
               {card.primaryAction.label}
             </Button>
           )}
-          {onExpand === undefined ? null : (
+          {onExpand === undefined || liveSlack ? null : (
             <Button size="sm" variant="ghost" onClick={onExpand}>
               {gt("Expand")}
               <IconArrowUpRight aria-hidden="true" />

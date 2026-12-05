@@ -1,3 +1,5 @@
+import { appCardPayloadText, slackCardAvatarUrl } from "@t3tools/client-runtime/app-card-feed";
+import { Image } from "expo-image";
 import type { AppCardSpec } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { lazy, Suspense, useState } from "react";
@@ -11,6 +13,20 @@ const LazyWebView = lazy(() =>
   import("react-native-webview").then((mod) => ({ default: mod.WebView })),
 );
 
+export function InlineAppPreview({ src }: { readonly src: string }) {
+  return (
+    <View className="h-80 overflow-hidden rounded-2xl border border-border">
+      <Suspense fallback={<View className="flex-1 bg-card" />}>
+        <LazyWebView
+          source={{ uri: src }}
+          originWhitelist={["https://*", "http://*"]}
+          sharedCookiesEnabled
+        />
+      </Suspense>
+    </View>
+  );
+}
+
 const ICONS = {
   mail_reply: "envelope",
   slack_reply: "bubble.left",
@@ -19,12 +35,6 @@ const ICONS = {
   automation_suggestion: "bolt.circle",
   questions: "questionmark.bubble",
 } as const;
-
-function payloadString(card: AppCardSpec, key: "draft" | "context") {
-  if (typeof card.draftPayload !== "object" || card.draftPayload === null) return "";
-  const value = (card.draftPayload as Record<string, unknown>)[key];
-  return typeof value === "string" ? value : "";
-}
 
 export function AppCardView(props: {
   readonly card: AppCardSpec;
@@ -36,29 +46,30 @@ export function AppCardView(props: {
   const { card } = props;
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [answerNote, setAnswerNote] = useState("");
-  if (card.embedCardUrl !== undefined) {
-    return (
-      <View className="h-80 overflow-hidden rounded-2xl border border-border">
-        <Suspense fallback={<View className="flex-1 bg-card" />}>
-          <LazyWebView
-            source={{ uri: card.embedCardUrl }}
-            originWhitelist={["https://*", "http://*"]}
-          />
-        </Suspense>
-      </View>
-    );
+  const [draft, setDraft] = useState(() => appCardPayloadText(card, "draft"));
+  const avatarUrl = slackCardAvatarUrl(card);
+  const liveSlack = card.cardKind === "slack_reply" && card.embedCardUrl !== undefined;
+  if (card.embedCardUrl !== undefined && !liveSlack) {
+    return <InlineAppPreview src={card.embedCardUrl} />;
   }
   const completed = card.status === "done" || card.status === "applied";
   return (
     <View className="gap-4 rounded-2xl border border-border bg-card p-4">
       <View className="flex-row items-start gap-3">
         <View className="size-10 items-center justify-center rounded-xl bg-subtle">
-          <SymbolView
-            name={ICONS[card.cardKind] as AppSymbolName}
-            size={18}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
+          {avatarUrl ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              style={{ width: 40, height: 40, borderRadius: 12 }}
+            />
+          ) : (
+            <SymbolView
+              name={ICONS[card.cardKind] as AppSymbolName}
+              size={18}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          )}
         </View>
         <View className="min-w-0 flex-1 gap-1">
           <View className="flex-row items-center gap-2">
@@ -77,7 +88,9 @@ export function AppCardView(props: {
           <Text className="text-xs text-foreground-muted">{card.subtitle}</Text>
         </View>
       </View>
-      {card.cardKind === "questions" ? (
+      {liveSlack && card.embedCardUrl ? (
+        <InlineAppPreview src={card.embedCardUrl} />
+      ) : card.cardKind === "questions" ? (
         <View className="gap-3 rounded-xl bg-screen p-4">
           {card.questions?.map((question) => (
             <View key={question.id} className="gap-3">
@@ -115,20 +128,23 @@ export function AppCardView(props: {
       ) : (
         <View className="gap-3 rounded-xl bg-screen p-4">
           <Text className="text-sm leading-5 text-foreground-secondary">
-            {payloadString(card, "context")}
+            {appCardPayloadText(card, "context")}
           </Text>
-          {props.editable ? (
+          {(props.editable || card.cardKind === "slack_reply") && !completed ? (
             <TextInput
               accessibilityLabel={gt("Draft")}
               multiline
               textAlignVertical="top"
-              value={payloadString(card, "draft")}
-              onChangeText={props.onDraftChange}
+              value={props.onDraftChange ? appCardPayloadText(card, "draft") : draft}
+              onChangeText={(value) => {
+                setDraft(value);
+                props.onDraftChange?.(value);
+              }}
               className="min-h-36 rounded-xl border border-border bg-card p-3 text-sm text-foreground"
             />
           ) : (
             <Text className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-              {payloadString(card, "draft")}
+              {appCardPayloadText(card, "draft")}
             </Text>
           )}
         </View>

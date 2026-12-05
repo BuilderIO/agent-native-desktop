@@ -1,6 +1,7 @@
 import {
   alwaysOnConnectionDestination,
   isSafeAlwaysOnAppPath,
+  slackThreadPreviewPath,
 } from "@t3tools/shared/alwaysOnPolicy";
 import { resolveWorkspaceAppPath, type AppCardSpec, type ProactiveCard } from "@t3tools/contracts";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
@@ -90,6 +91,8 @@ export function TimelineProactiveCard({
     if (!canOpen || !entry || !launcher || !card.app) return;
     launcher.openApp(entry, card.app.path, timeline.threadRef ?? undefined);
   };
+  const slackPreviewPath =
+    card.kind === "slack_watch" && card.app ? slackThreadPreviewPath(card.app.path) : null;
   const send = timeline.onSendAppMessage;
   const connections = useAlwaysOnConnections(
     welcomeCard ? (timeline.threadRef?.environmentId ?? null) : null,
@@ -106,6 +109,8 @@ export function TimelineProactiveCard({
           })),
         };
   if (appCard !== undefined) {
+    const previewPath =
+      appCard.cardKind === "slack_reply" ? slackThreadPreviewPath(appCard.expandPath) : null;
     const openAppCardTarget = () => {
       if (!appCardEntry || !launcher || !isSafeAlwaysOnAppPath(appCard.expandPath)) return;
       launcher.openApp(appCardEntry, appCard.expandPath, timeline.threadRef ?? undefined);
@@ -123,6 +128,17 @@ export function TimelineProactiveCard({
           onDraftChange={onAppCardDraftChange}
           onExpand={openAppCardTarget}
           partition={partition}
+          inlinePreview={
+            previewPath && appCardEntry && !appCard.embedCardUrl ? (
+              <InlineAppPreview
+                title={appCardEntry.displayName}
+                src={resolveWorkspaceAppPath(appCardEntry.url, previewPath)}
+                onPopOut={openAppCardTarget}
+                partition={partition}
+                flush
+              />
+            ) : undefined
+          }
         />
       </div>
     );
@@ -166,10 +182,10 @@ export function TimelineProactiveCard({
         inlinePreview={
           canOpen &&
           card.app &&
-          (card.kind === "calendar_glance" || card.kind === "mail_digest") ? (
+          (slackPreviewPath || card.kind === "calendar_glance" || card.kind === "mail_digest") ? (
             <InlineAppPreview
               title={entry.displayName}
-              src={resolveWorkspaceAppPath(entry.url, card.app.path)}
+              src={resolveWorkspaceAppPath(entry.url, slackPreviewPath ?? card.app.path)}
               onPopOut={openTarget}
               partition={partition}
             />
