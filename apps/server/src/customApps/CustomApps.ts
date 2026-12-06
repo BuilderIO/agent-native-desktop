@@ -100,6 +100,9 @@ const SHARE_CHECKOUT = [
 ];
 // A share worktree is ready to draft in once these are checked out.
 const SHARE_READY = ["mods", "scripts/sync-starter-catalog.ts"];
+// Labs code outside templates/ that apps import: content-2's specs import fleet/v2/flows, so its
+// type check fails without it.
+const APP_SHARED_CHECKOUT = ["fleet/v2/flows"];
 const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
 const tokenVariables = ["GH_TOKEN", "GITHUB_TOKEN"] as const;
 // Every variable core's runtime and migration resolvers read without an app prefix; the runner
@@ -564,11 +567,22 @@ const make = Effect.gen(function* () {
       );
       // The full tree is ~50k files; the agent only edits this app, so check out just it.
       yield* git(
-        ["sparse-checkout", "set", "--cone", `templates/${appId}`],
+        ["sparse-checkout", "set", "--cone", `templates/${appId}`, ...APP_SHARED_CHECKOUT],
         path,
         "limit checkout",
       );
       yield* git(["checkout", branch], path, "check out app");
+    } else {
+      // Worktrees made before a folder joined APP_SHARED_CHECKOUT get it here. Only a type check
+      // needs it, so a worktree git won't update (mid-merge, say) still opens.
+      const missing = yield* Effect.filter(APP_SHARED_CHECKOUT, (folder) =>
+        io("read", fs.exists(join(path, folder))).pipe(Effect.map((exists) => !exists)),
+      );
+      if (missing.length > 0) {
+        yield* git(["sparse-checkout", "add", ...missing], path, "add shared checkout").pipe(
+          Effect.catch((error) => Effect.logWarning("Couldn't add the shared checkout", { error })),
+        );
+      }
     }
     // Custom branches made before --no-track have labs main as their upstream.
     const upstream = yield* git(
