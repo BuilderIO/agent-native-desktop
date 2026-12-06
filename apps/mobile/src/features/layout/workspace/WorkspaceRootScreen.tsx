@@ -56,6 +56,7 @@ import {
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
+import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useBottomRowEnabled, useBottomRowHeight } from "../../bottom-row/bottomRow";
 import { useActiveAppBackgroundColor } from "../../workspace-apps/appViewSurface";
 
@@ -120,9 +121,10 @@ function WorkspaceRootContent() {
       (nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none"));
   const width = columnMetrics?.width ?? windowWidth;
   const insets = useSafeAreaInsets();
+  const { colorScheme } = useControlTheme();
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
-  const appBackgroundColor = useActiveAppBackgroundColor();
+  const appBackgroundColor = useActiveAppBackgroundColor(colorScheme);
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
   const activeAgentNativeThread = useActiveAgentNativeThread();

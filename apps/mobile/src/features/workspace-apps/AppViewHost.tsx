@@ -125,6 +125,35 @@ function refreshWorkspaceCatalogFromWebView(
     });
 }
 
+function buildSyncThemeScript(appearance: "light" | "dark"): string {
+  const isDark = appearance === "dark";
+  const encodedTheme = JSON.stringify(appearance);
+  return `(function () {
+  try {
+    var root = document.documentElement;
+    if (!root) return false;
+    var theme = ${encodedTheme};
+    var isDark = ${isDark ? "true" : "false"};
+    root.classList.toggle("dark", isDark);
+    root.classList.toggle("light", !isDark);
+    root.setAttribute("data-theme", theme);
+    root.style.colorScheme = theme;
+    var message = { type: "agent-native-theme-update", theme: theme, isDark: isDark };
+    window.dispatchEvent(new CustomEvent("agent-native:theme-change", { detail: message }));
+    return true;
+  } catch (e) {
+    return false;
+  }
+})()`;
+}
+
+function syncHostedPageTheme(
+  evaluate: (expression: string) => Promise<unknown>,
+  appearance: "light" | "dark",
+) {
+  void evaluate(buildSyncThemeScript(appearance)).catch(() => {});
+}
+
 function sampleAppBackground(
   baseUrl: string,
   evaluate: (expression: string) => Promise<unknown>,
@@ -256,6 +285,19 @@ export function AppViewHost() {
           }}
         />
       ) : null}
+      {bleedEdges && layer.bottom > 0 ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: layer.bottom,
+            backgroundColor: activeBackground,
+          }}
+        />
+      ) : null}
       {bleedEdges && leftBleed > 0 ? (
         <View
           pointerEvents="none"
@@ -310,6 +352,7 @@ function NativeBrowserSurface(props: {
   const shotRef = useRef<ViewInstance>(null);
   const guestRef = useRef<PaneGuest>({ evaluate: async () => null });
   const snap = useAppSnapshotCapture(LOCAL_BROWSER_APP_URL, shotRef, shown);
+  const { colorScheme } = useControlTheme();
   const style = useHostedLayerStyle(surface?.key ?? null, stationary);
   const isSplit = surface?.split === true;
   const targetLeft = props.layer.left ?? 0;
@@ -350,7 +393,9 @@ function NativeBrowserSurface(props: {
       <View ref={shotRef} collapsable={false} className="flex-1">
         <LocalBrowserScreen
           embedded
-          onPageColorChange={(color) => setAppBackgroundColor(LOCAL_BROWSER_APP_URL, color)}
+          onPageColorChange={(color) =>
+            setAppBackgroundColor(LOCAL_BROWSER_APP_URL, color, colorScheme)
+          }
           onRegisterGuest={(guest) => {
             guestRef.current = guest;
           }}
@@ -449,18 +494,19 @@ function HostedPage(props: {
     left: animatedLeft.value,
   }));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-samples the hosted page background when shown or when system appearance flips
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the host appearance and re-samples the hosted page background when shown or when system appearance flips
   useEffect(() => {
     if (!loaded || !shown) return;
+    syncHostedPageTheme(evaluator.evaluate, colorScheme);
     sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
-    const settleTimer = setTimeout(
-      () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
-      THEME_SETTLE_MS,
-    );
-    const hydrateTimer = setTimeout(
-      () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
-      THEME_HYDRATE_MS,
-    );
+    const settleTimer = setTimeout(() => {
+      syncHostedPageTheme(evaluator.evaluate, colorScheme);
+      sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+    }, THEME_SETTLE_MS);
+    const hydrateTimer = setTimeout(() => {
+      syncHostedPageTheme(evaluator.evaluate, colorScheme);
+      sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+    }, THEME_HYDRATE_MS);
     return () => {
       clearTimeout(settleTimer);
       clearTimeout(hydrateTimer);
@@ -576,12 +622,13 @@ function HostedPage(props: {
             }
             pool.loaded(baseUrl, loadId);
             snap.pageLoaded(event.nativeEvent.url);
+            syncHostedPageTheme(evaluator.evaluate, colorScheme);
             sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
             refreshWorkspaceCatalogFromWebView(origin, event.nativeEvent.url, evaluator.evaluate);
-            setTimeout(
-              () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
-              THEME_SETTLE_MS,
-            );
+            setTimeout(() => {
+              syncHostedPageTheme(evaluator.evaluate, colorScheme);
+              sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+            }, THEME_SETTLE_MS);
             if (loggedLoad.current !== loadId) {
               loggedLoad.current = loadId;
               logLaunch(baseUrl, "loaded", { shown, poster: poster !== null });
