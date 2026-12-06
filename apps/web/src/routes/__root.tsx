@@ -167,7 +167,6 @@ function RootRouteBranch() {
     pathname === "/pair" ||
     pathname === "/connect" ||
     pathname === "/connect-agent" ||
-    pathname === "/connect-bot" ||
     pathname === "/approve-agent"
   ) {
     return <Outlet />;

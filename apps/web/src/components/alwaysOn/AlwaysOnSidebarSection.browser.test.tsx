@@ -110,7 +110,7 @@ describe("AlwaysOnSidebarSection", () => {
 
     await screen.getByRole("button", { name: "Researcher options" }).click();
     await screen.getByRole("menuitem", { name: "Edit" }).click();
-    const name = screen.getByRole("textbox", { name: "Bot name" });
+    const name = screen.getByRole("textbox", { name: "Assistant name" });
     await name.fill("Quinn");
     expect(name).toHaveValue("Quinn");
   });

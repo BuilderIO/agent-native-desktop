@@ -1,6 +1,7 @@
 import {
   ALWAYS_ON_BOT_INSTRUCTIONS_MAX,
   ALWAYS_ON_BOT_NAME_MAX,
+  AlwaysOnBotHandle,
   deriveAlwaysOnBotHandle,
   type AlwaysOnBot,
   type AlwaysOnBotColor,
@@ -9,6 +10,7 @@ import {
   type AlwaysOnWake,
 } from "@t3tools/contracts";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
@@ -23,6 +25,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { BOT_COLORS } from "./botAppearance";
@@ -30,6 +33,7 @@ import { AlwaysOnBotGlyph, ALWAYS_ON_ICON_KEYS } from "./alwaysOnIcons";
 
 const WEEKDAYS_ONLY: ReadonlyArray<number> = [1, 2, 3, 4, 5];
 const MAX_WAKES = 8;
+const isBotHandle = Schema.is(AlwaysOnBotHandle);
 
 function isWeekdaysOnly(wake: AlwaysOnWake): boolean {
   return wake.weekdays !== undefined && wake.weekdays.length > 0;
@@ -37,8 +41,9 @@ function isWeekdaysOnly(wake: AlwaysOnWake): boolean {
 
 function toInput(draft: BotDraft): AlwaysOnUpsertBotInput {
   return {
-    ...(draft.id === undefined ? {} : { id: draft.id }),
+    ...(draft.id === undefined ? { allowTeammateMentions: false } : { id: draft.id }),
     name: draft.name.trim(),
+    ...(draft.handle.trim() === "" ? {} : { handle: draft.handle.trim() }),
     icon: draft.icon,
     color: draft.color,
     instructions: draft.instructions.trim(),
@@ -50,6 +55,7 @@ function toInput(draft: BotDraft): AlwaysOnUpsertBotInput {
 interface BotDraft {
   readonly id: AlwaysOnBot["id"] | undefined;
   readonly name: string;
+  readonly handle: string;
   readonly icon: AlwaysOnBotIcon;
   readonly color: AlwaysOnBotColor;
   readonly instructions: string;
@@ -62,6 +68,7 @@ function draftFor(bot: AlwaysOnBot | null): BotDraft {
     ? {
         id: undefined,
         name: "",
+        handle: "",
         icon: "bot",
         color: "blue",
         instructions: "",
@@ -71,6 +78,7 @@ function draftFor(bot: AlwaysOnBot | null): BotDraft {
     : {
         id: bot.id,
         name: bot.name,
+        handle: bot.handle ?? "",
         icon: bot.icon,
         color: bot.color ?? "blue",
         instructions: bot.instructions,
@@ -127,9 +135,10 @@ function AlwaysOnBotForm({
     patch({
       wakes: draft.wakes.map((wake) => (wake.id === id ? { ...wake, ...next } : wake)),
     });
-  const canSave = draft.wakes.every(
-    (wake) => wake.title.trim().length > 0 && wake.prompt.trim().length > 0,
-  );
+  const handleValid = draft.handle.trim() === "" || isBotHandle(draft.handle.trim());
+  const canSave =
+    handleValid &&
+    draft.wakes.every((wake) => wake.title.trim().length > 0 && wake.prompt.trim().length > 0);
   const addWake = () =>
     patch({
       wakes: [
@@ -165,22 +174,36 @@ function AlwaysOnBotForm({
       </DialogHeader>
       <DialogPanel>
         <div className="space-y-4">
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 items-center gap-2">
             <Input
               id={nameId}
               autoFocus={bot === null}
               maxLength={ALWAYS_ON_BOT_NAME_MAX}
               placeholder={gt("Name")}
-              aria-label={gt("Bot name")}
+              aria-label={gt("Assistant name")}
               value={draft.name}
               onChange={(event) => patch({ name: event.target.value })}
             />
-            {draft.name.trim() ? (
-              <span className="shrink-0 text-sm text-muted-foreground">
-                @{bot?.handle ?? deriveAlwaysOnBotHandle(draft.name)}
-              </span>
-            ) : null}
+            <InputGroup>
+              <InputGroupAddon aria-hidden>@</InputGroupAddon>
+              <InputGroupInput
+                aria-label={gt("Assistant handle")}
+                aria-invalid={!handleValid}
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={48}
+                placeholder={bot?.handle ?? deriveAlwaysOnBotHandle(draft.name)}
+                value={draft.handle}
+                onChange={(event) => patch({ handle: event.target.value.replace(/^@/, "") })}
+              />
+            </InputGroup>
           </div>
+          {handleValid ? null : (
+            <p className="text-sm text-destructive-foreground">
+              {gt("Start with a letter or number. Use lowercase letters, numbers, and hyphens.")}
+            </p>
+          )}
           <div role="group" aria-label={gt("Assistant color")} className="flex flex-wrap gap-1">
             {Object.entries(BOT_COLORS).map(([color, className]) => (
               <Button
@@ -216,7 +239,9 @@ function AlwaysOnBotForm({
             id={instructionsId}
             maxLength={ALWAYS_ON_BOT_INSTRUCTIONS_MAX}
             className="max-h-48 overflow-y-auto"
-            placeholder={gt("What should this bot watch for, and how should it speak to you?")}
+            placeholder={gt(
+              "What should this assistant watch for, and how should it speak to you?",
+            )}
             aria-label={gt("Instructions")}
             value={draft.instructions}
             onChange={(event) => patch({ instructions: event.target.value })}

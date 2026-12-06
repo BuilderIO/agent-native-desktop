@@ -133,6 +133,7 @@ export const defaultAgentBot = (nowIso: string): AlwaysOnBot => ({
   name: "Assistant",
   icon: "bot",
   isDefault: true,
+  allowTeammateMentions: false,
   instructions: AGENT_INSTRUCTIONS,
   proactive: true,
   wakes: DEFAULT_WAKES,

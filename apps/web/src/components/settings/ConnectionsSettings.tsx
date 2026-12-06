@@ -44,7 +44,6 @@ import {
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { AssistantConnectionsSettings } from "../alwaysOn/AssistantConnectionsSettings";
 import { WorkspacesSettings } from "./WorkspacesSettings";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
@@ -1837,7 +1836,6 @@ function ConnectionsSettingsContent({
 
   return (
     <SettingsPageContainer>
-      <AssistantConnectionsSettings />
       {desktopBridge ? <WorkspacesSettings /> : null}
       {desktopBridge ? (
         <SettingsSection id="this-app" title={gt("This app")}>

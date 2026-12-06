@@ -65,7 +65,8 @@ export const decodeBotRow = Effect.fn("alwaysOn.decodeBotRow")(function* (row: B
     id: row.id,
     ...(row.handle === null ? {} : { handle: row.handle }),
     color: row.color,
-    allowTeammateMentions: row.allow_teammate_mentions === 1,
+    // Preview databases seeded unregistered assistants with sharing enabled.
+    allowTeammateMentions: row.handle !== null && row.allow_teammate_mentions === 1,
     connectedApps: yield* decodeConnectedApps(row.connected_apps),
     name: row.name,
     icon: row.icon,

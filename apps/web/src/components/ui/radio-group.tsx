@@ -3,10 +3,18 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 
 import { cn } from "~/lib/utils";
 
-function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
+function RadioGroup({
+  className,
+  variant = "spaced",
+  ...props
+}: RadioGroupPrimitive.Props & { variant?: "spaced" | "rows" }) {
   return (
     <RadioGroupPrimitive
-      className={cn("flex flex-col gap-3", className)}
+      className={cn(
+        "flex flex-col",
+        variant === "rows" ? "divide-y divide-border/50" : "gap-3",
+        className,
+      )}
       data-slot="radio-group"
       {...props}
     />

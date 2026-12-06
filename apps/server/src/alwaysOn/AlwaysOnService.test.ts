@@ -189,32 +189,58 @@ it.effect("stores assistant registrations and routes each accepted mention once"
         { concurrency: 2 },
       );
       assert.sameMembers([bot.handle, other.handle], ["stevie", "stevie-2"]);
-      assert.isTrue(bot.allowTeammateMentions);
+      assert.isFalse(bot.allowTeammateMentions);
+      assert.isFalse(other.allowTeammateMentions);
       assert.deepEqual(bot.connectedApps, ["slack"]);
       assert.strictEqual((yield* store.getBot(bot.id))?.color, "violet");
 
       const threadId = ThreadId.make("always-on-" + bot.id);
       yield* store.bindBotThread({ id: bot.id, threadId, projectId: shell.projectId });
-      yield* assistants.upsertBot({ ...input, id: bot.id, name: "Stevie Renamed" });
+      const duplicate = yield* Effect.flip(
+        assistants.upsertBot({ ...input, id: bot.id, handle: other.handle! }),
+      );
+      assert.strictEqual(duplicate.code, "refused");
+      const edited = yield* assistants.upsertBot({
+        ...input,
+        id: bot.id,
+        name: "Stevie Renamed",
+        handle: "stevie-renamed",
+      });
+      assert.strictEqual(edited.handle, "stevie-renamed");
+      assert.isFalse(edited.allowTeammateMentions);
       const mention = {
         app: "slack",
-        handle: bot.handle!,
+        handle: edited.handle!,
         deliveryId: "message-1",
         sender: "Jamie",
-        text: "@stevie Can you summarize this?",
+        text: "@stevie-renamed Can you summarize this?",
       } as const;
+      assert.strictEqual((yield* Effect.flip(assistants.receiveMention(mention))).code, "notFound");
+      const ownerMention = { ...mention, senderIsOwner: true };
+      assert.strictEqual(yield* assistants.receiveMention(ownerMention), threadId);
+      const shared = yield* assistants.configureBotConnection({
+        id: bot.id,
+        allowTeammateMentions: true,
+        connection: { app: "mail", connected: true },
+      });
+      assert.isTrue(shared.allowTeammateMentions);
       const notConnected = yield* Effect.flip(
         assistants.receiveMention({ ...mention, app: "notion" }),
       );
       assert.strictEqual(notConnected.code, "notFound");
+      const teammateMail = yield* Effect.flip(
+        assistants.receiveMention({ ...mention, app: "mail" }),
+      );
+      assert.strictEqual(teammateMail.code, "notFound");
 
+      const teammate = { ...mention, deliveryId: "message-2" };
       const results = yield* Effect.all(
-        [assistants.receiveMention(mention), assistants.receiveMention(mention)],
+        [assistants.receiveMention(teammate), assistants.receiveMention(teammate)],
         { concurrency: 2 },
       );
       assert.deepEqual(results, [threadId, threadId]);
       const sent = yield* Ref.get(sends);
-      assert.lengthOf(sent, 1);
+      assert.lengthOf(sent, 2);
       assert.include(sent[0], { threadId, createdBy: "system", mode: "queue" });
       assert.include(sent[0]?.text, mention.text);
       assert.include(sent[0]?.text, input.instructions);
@@ -230,11 +256,15 @@ it.effect("stores assistant registrations and routes each accepted mention once"
         allowTeammateMentions: true,
         connection: { app: "slack", connected: false },
       });
-      assert.deepEqual(disconnected.connectedApps, []);
+      assert.deepEqual(disconnected.connectedApps, ["mail"]);
+      assert.strictEqual(
+        (yield* Effect.flip(assistants.receiveMention(ownerMention))).code,
+        "notFound",
+      );
       assert.strictEqual((yield* Effect.flip(assistants.receiveMention(mention))).code, "notFound");
       yield* assistants.deleteBot(bot.id);
       assert.isNull(yield* store.getBot(bot.id));
-      assert.lengthOf(yield* Ref.get(sends), 1);
+      assert.lengthOf(yield* Ref.get(sends), 2);
     }).pipe(
       Effect.provide(
         layer.pipe(

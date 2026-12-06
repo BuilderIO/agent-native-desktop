@@ -26,6 +26,7 @@ const mention = {
   handle: "stevie",
   deliveryId: "message-1",
   sender: "Jamie",
+  senderIsOwner: true,
   text: "@stevie Can you summarize this?",
 };
 

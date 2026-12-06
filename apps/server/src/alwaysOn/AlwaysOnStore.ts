@@ -169,7 +169,7 @@ const make = Effect.gen(function* () {
           ${bot.id}, ${bot.name}, ${bot.icon}, ${bot.isDefault ? 1 : 0}, ${bot.instructions},
           ${bot.proactive ? 1 : 0}, ${wakes}, ${bot.threadId}, ${bot.projectId}, ${model},
           ${bot.createdAt}, ${bot.updatedAt}, ${bot.handle ?? null}, ${bot.color ?? "blue"},
-          ${bot.allowTeammateMentions === false ? 0 : 1}, ${connectedApps}
+          ${bot.allowTeammateMentions === true ? 1 : 0}, ${connectedApps}
         )
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name, icon = excluded.icon, instructions = excluded.instructions,

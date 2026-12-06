@@ -236,10 +236,13 @@ export function SettingsSection({
       {...sectionProps}
       ref={targetRef}
       tabIndex={sectionProps.id ? -1 : sectionProps.tabIndex}
-      className={cn(!hideTitle && "space-y-2.5", className)}
+      className={cn((!hideTitle || headerAction) && "space-y-2.5", className)}
     >
       {hideTitle ? (
-        <h2 className="sr-only">{title}</h2>
+        <>
+          <h2 className="sr-only">{title}</h2>
+          {headerAction ? <div className="flex justify-end">{headerAction}</div> : null}
+        </>
       ) : (
         <div
           data-settings-scroll-target

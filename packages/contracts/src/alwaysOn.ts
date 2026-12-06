@@ -203,6 +203,7 @@ export const AlwaysOnUpsertBotInput = Schema.Struct({
   color: Schema.optionalKey(AlwaysOnBotColor),
   allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
   connectApp: Schema.optionalKey(AlwaysOnBotApp),
+  handle: Schema.optionalKey(AlwaysOnBotHandle),
   /** Omitted: create a new bot. */
   id: Schema.optionalKey(AlwaysOnBotId),
   name: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_BOT_NAME_MAX)),
@@ -225,6 +226,8 @@ export const AlwaysOnBotMentionInput = Schema.Struct({
   handle: AlwaysOnBotHandle,
   deliveryId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,160}$/)),
   sender: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  /** Set only by a trusted connector after verifying the workspace sender is the owner. */
+  senderIsOwner: Schema.optionalKey(Schema.Boolean),
   text: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
 });
 export type AlwaysOnBotMentionInput = typeof AlwaysOnBotMentionInput.Type;

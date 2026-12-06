@@ -76,9 +76,13 @@ export function AlwaysOnSidebarSection() {
           className={ROW_CLASS}
           disabled={alwaysOn.enabled && environmentId !== null && alwaysOn.error === null}
           onClick={() =>
-            void navigate({
-              to: environmentId === null ? "/settings/connections" : "/settings/labs",
-            })
+            void (environmentId === null
+              ? navigate({ to: "/settings/connections" })
+              : navigate({
+                  to: "/settings/threads",
+                  search: { machine: environmentId },
+                  hash: "always-on-agent",
+                }))
           }
         >
           <IconRobot aria-hidden="true" className="size-4 shrink-0" />
@@ -133,13 +137,9 @@ export function AlwaysOnSidebarSection() {
                     <IconDots aria-hidden="true" />
                   </MenuTrigger>
                   <MenuPopup align="end">
-                    <MenuItem
-                      onClick={() =>
-                        void navigate({ to: "/settings/connections", hash: "local-assistants" })
-                      }
-                    >
+                    <MenuItem onClick={() => void navigate({ to: "/settings/assistants" })}>
                       <IconLink aria-hidden="true" />
-                      {gt("Manage app connections")}
+                      {gt("Assistant settings")}
                     </MenuItem>
                     <MenuItem onClick={() => setEditor({ bot })}>
                       <IconPencil aria-hidden="true" />
