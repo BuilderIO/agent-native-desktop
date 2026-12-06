@@ -3,13 +3,16 @@ import {
   ALWAYS_ON_BOT_NAME_MAX,
   AlwaysOnBotHandle,
   deriveAlwaysOnBotHandle,
+  isConsumerExternalProvider,
   type AlwaysOnBot,
   type AlwaysOnBotColor,
+  type AlwaysOnExternalProvider,
   type AlwaysOnUpsertBotInput,
   type AlwaysOnWake,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -25,7 +28,7 @@ import {
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Textarea } from "../ui/textarea";
-import { BOT_COLORS } from "./botAppearance";
+import { BOT_COLORS, BotAvatar, randomAvatarSeed } from "./botAppearance";
 
 const isBotHandle = Schema.is(AlwaysOnBotHandle);
 
@@ -36,6 +39,8 @@ function toInput(draft: BotDraft): AlwaysOnUpsertBotInput {
     ...(draft.handle.trim() === "" ? {} : { handle: draft.handle.trim() }),
     icon: draft.icon,
     color: draft.color,
+    avatarSeed: draft.avatarSeed,
+    ...(draft.externalProvider === undefined ? {} : { externalProvider: draft.externalProvider }),
     instructions: draft.instructions.trim(),
     proactive: draft.proactive,
     wakes: draft.wakes,
@@ -48,6 +53,8 @@ interface BotDraft {
   readonly handle: string;
   readonly icon: AlwaysOnBot["icon"];
   readonly color: AlwaysOnBotColor;
+  readonly avatarSeed: string;
+  readonly externalProvider: AlwaysOnExternalProvider | undefined;
   readonly instructions: string;
   readonly proactive: boolean;
   readonly wakes: ReadonlyArray<AlwaysOnWake>;
@@ -61,6 +68,8 @@ function draftFor(bot: AlwaysOnBot | null): BotDraft {
         handle: "",
         icon: "bot",
         color: "blue",
+        avatarSeed: randomAvatarSeed(),
+        externalProvider: undefined,
         instructions: "",
         proactive: true,
         wakes: [],
@@ -71,6 +80,8 @@ function draftFor(bot: AlwaysOnBot | null): BotDraft {
         handle: bot.handle ?? "",
         icon: bot.icon,
         color: bot.color ?? "blue",
+        avatarSeed: bot.avatarSeed ?? bot.id,
+        externalProvider: bot.externalProvider,
         instructions: bot.instructions,
         proactive: bot.proactive,
         wakes: bot.wakes,
@@ -169,30 +180,55 @@ function AlwaysOnBotForm({
               {gt("Start with a letter or number. Use lowercase letters, numbers, and hyphens.")}
             </p>
           )}
-          <div role="group" aria-label={gt("Assistant color")} className="flex flex-wrap gap-1">
-            {Object.entries(BOT_COLORS).map(([color, className]) => (
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <BotAvatar
+                bot={{
+                  icon: draft.icon,
+                  color: draft.color,
+                  avatarSeed: draft.avatarSeed,
+                  ...(draft.externalProvider === undefined
+                    ? {}
+                    : { externalProvider: draft.externalProvider }),
+                }}
+              />
               <Button
-                key={color}
                 type="button"
-                size="icon-sm"
-                variant={draft.color === color ? "secondary" : "ghost"}
-                aria-pressed={draft.color === color}
-                aria-label={gt("{color} swatch", { color })}
-                onClick={() => patch({ color: color as AlwaysOnBotColor })}
+                size="sm"
+                variant="outline"
+                onClick={() => patch({ avatarSeed: randomAvatarSeed() })}
               >
-                <span aria-hidden className={cn("size-3.5 rounded-full", className)} />
+                <RefreshCwIcon aria-hidden className="size-3.5" />
+                {gt("Shuffle")}
               </Button>
-            ))}
+            </div>
+            <div role="group" aria-label={gt("Assistant color")} className="flex flex-wrap gap-1">
+              {Object.entries(BOT_COLORS).map(([color, className]) => (
+                <Button
+                  key={color}
+                  type="button"
+                  size="icon-sm"
+                  variant={draft.color === color ? "secondary" : "ghost"}
+                  aria-pressed={draft.color === color}
+                  aria-label={gt("{color} swatch", { color })}
+                  onClick={() => patch({ color: color as AlwaysOnBotColor })}
+                >
+                  <span aria-hidden className={cn("size-3.5 rounded-full", className)} />
+                </Button>
+              ))}
+            </div>
           </div>
-          <Textarea
-            id={instructionsId}
-            maxLength={ALWAYS_ON_BOT_INSTRUCTIONS_MAX}
-            className="max-h-48 overflow-y-auto"
-            placeholder={gt("Instructions (optional)")}
-            aria-label={gt("Instructions")}
-            value={draft.instructions}
-            onChange={(event) => patch({ instructions: event.target.value })}
-          />
+          {isConsumerExternalProvider(draft.externalProvider) ? null : (
+            <Textarea
+              id={instructionsId}
+              maxLength={ALWAYS_ON_BOT_INSTRUCTIONS_MAX}
+              className="max-h-48 overflow-y-auto"
+              placeholder={gt("Instructions (optional)")}
+              aria-label={gt("Instructions")}
+              value={draft.instructions}
+              onChange={(event) => patch({ instructions: event.target.value })}
+            />
+          )}
         </div>
       </DialogPanel>
       <DialogFooter>

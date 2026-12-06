@@ -6,6 +6,7 @@ import {
   AlwaysOnError,
   AlwaysOnFeedItemId,
   deriveAlwaysOnBotHandle,
+  isConsumerExternalProvider,
   AlwaysOnBotMentionInput,
   type AlwaysOnBot,
   type AlwaysOnBotId,
@@ -67,6 +68,7 @@ import {
   ALWAYS_ON_RUNTIME_MODE,
   WELCOME_WAKE_ID,
   defaultAgentBot,
+  selectExternalAssistantModel,
   selectNativeAssistantModel,
   upgradeDefaultWake,
   wakePrompt,
@@ -225,6 +227,11 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<ModelSelection, AlwaysOnError> {
     if (bot.modelSelection !== null && bot.modelSelection.instanceId !== "hermes") {
       return bot.modelSelection;
+    }
+    if (bot.externalProvider !== undefined) {
+      const available = yield* providers.getProviders;
+      const matched = selectExternalAssistantModel(bot.externalProvider, available);
+      if (matched !== undefined) return matched;
     }
     return yield* defaultModel();
   });
@@ -470,9 +477,12 @@ const make = Effect.gen(function* () {
           });
         }
         if (input.name === undefined && existing !== null) {
+          const allowTeammateMentions = isConsumerExternalProvider(existing.externalProvider)
+            ? false
+            : input.allowTeammateMentions;
           const bot = {
             ...existing,
-            allowTeammateMentions: input.allowTeammateMentions,
+            allowTeammateMentions,
             updatedAt: now,
           };
           yield* store.saveBot(bot);
@@ -525,6 +535,12 @@ const make = Effect.gen(function* () {
               ),
             );
         }
+        const externalProvider = input.externalProvider ?? existing?.externalProvider;
+        const avatarSeed =
+          input.avatarSeed ?? existing?.avatarSeed ?? (yield* random.uuidV4()).slice(0, 12);
+        const allowTeammateMentions = isConsumerExternalProvider(externalProvider)
+          ? false
+          : (input.allowTeammateMentions ?? existing?.allowTeammateMentions ?? false);
         const bot: AlwaysOnBot = {
           id: existing?.id ?? (`bot-${(yield* random.uuidV4()).slice(0, 8)}` as AlwaysOnBotId),
           name,
@@ -532,8 +548,9 @@ const make = Effect.gen(function* () {
           isDefault: existing?.isDefault ?? false,
           handle: input.handle ?? existing?.handle ?? (yield* availableHandle(name, existing?.id)),
           color: input.color ?? existing?.color ?? "blue",
-          allowTeammateMentions:
-            input.allowTeammateMentions ?? existing?.allowTeammateMentions ?? false,
+          avatarSeed,
+          ...(externalProvider === undefined ? {} : { externalProvider }),
+          allowTeammateMentions,
           instructions: input.instructions,
           proactive: input.proactive,
           wakes,
