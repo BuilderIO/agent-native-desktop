@@ -158,17 +158,21 @@ const make = Effect.gen(function* () {
       yield* sql`
         INSERT INTO always_on_bots (
           id, name, icon, is_default, instructions, proactive, wakes,
-          thread_id, project_id, model_selection, created_at, updated_at
+          thread_id, project_id, model_selection, created_at, updated_at,
+          handle, color, allow_teammate_mentions
         ) VALUES (
           ${bot.id}, ${bot.name}, ${bot.icon}, ${bot.isDefault ? 1 : 0}, ${bot.instructions},
           ${bot.proactive ? 1 : 0}, ${wakes}, ${bot.threadId}, ${bot.projectId}, ${model},
-          ${bot.createdAt}, ${bot.updatedAt}
+          ${bot.createdAt}, ${bot.updatedAt}, ${bot.handle ?? null}, ${bot.color ?? "blue"},
+          ${bot.allowTeammateMentions === true ? 1 : 0}
         )
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name, icon = excluded.icon, instructions = excluded.instructions,
           proactive = excluded.proactive, wakes = excluded.wakes,
           thread_id = excluded.thread_id, project_id = excluded.project_id,
-          model_selection = excluded.model_selection, updated_at = excluded.updated_at`;
+          model_selection = excluded.model_selection, updated_at = excluded.updated_at,
+          handle = excluded.handle, color = excluded.color,
+          allow_teammate_mentions = excluded.allow_teammate_mentions`;
     },
     (effect) => Effect.mapError(effect, fail),
   );
