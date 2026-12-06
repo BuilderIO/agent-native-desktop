@@ -22,7 +22,7 @@ import * as AlwaysOn from "./AlwaysOnService.ts";
 import { layer } from "./http.ts";
 
 const mention = {
-  app: "slack",
+  app: "workspace-chat",
   handle: "stevie",
   deliveryId: "message-1",
   sender: "Jamie",
@@ -77,7 +77,7 @@ it("authorizes app mention ingestion before handing it to the assistant", async 
     expect(receiveMention).not.toHaveBeenCalled();
 
     scopes.add(AuthAccessWriteScope);
-    expect((await deliver({ ...mention, app: "unsupported" })).status).toBe(400);
+    expect((await deliver({ ...mention, app: "invalid/app" })).status).toBe(400);
     expect(receiveMention).not.toHaveBeenCalled();
 
     const delivered = await deliver(mention);

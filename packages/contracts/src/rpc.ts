@@ -480,7 +480,6 @@ import {
   WorkflowRunsSubscribeInput,
 } from "./workflow.ts";
 import {
-  AlwaysOnBotConnectionInput,
   AlwaysOnBotResult,
   AlwaysOnDeleteBotInput,
   AlwaysOnDeleteBotResult,
@@ -739,7 +738,6 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   alwaysOnSubscribe: "alwaysOn.subscribe",
-  alwaysOnConfigureBotConnection: "alwaysOn.configureBotConnection",
   alwaysOnUpsertBot: "alwaysOn.upsertBot",
   alwaysOnEnsureBot: "alwaysOn.ensureBot",
   alwaysOnDeleteBot: "alwaysOn.deleteBot",
@@ -2626,12 +2624,6 @@ const WsAlwaysOnSubscribeRpc = Rpc.make(WS_METHODS.alwaysOnSubscribe, {
   stream: true,
 });
 
-const WsAlwaysOnConfigureBotConnectionRpc = Rpc.make(WS_METHODS.alwaysOnConfigureBotConnection, {
-  payload: AlwaysOnBotConnectionInput,
-  success: AlwaysOnBotResult,
-  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
-});
-
 const WsAlwaysOnUpsertBotRpc = Rpc.make(WS_METHODS.alwaysOnUpsertBot, {
   payload: AlwaysOnUpsertBotInput,
   success: AlwaysOnBotResult,
@@ -2905,7 +2897,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsAlwaysOnSubscribeRpc,
-  WsAlwaysOnConfigureBotConnectionRpc,
   WsAlwaysOnUpsertBotRpc,
   WsAlwaysOnEnsureBotRpc,
   WsAlwaysOnDeleteBotRpc,

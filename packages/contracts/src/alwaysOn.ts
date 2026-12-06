@@ -38,9 +38,6 @@ export const AlwaysOnBotIcon = Schema.Literals([
 ]);
 export type AlwaysOnBotIcon = typeof AlwaysOnBotIcon.Type;
 
-export const AlwaysOnBotApp = Schema.Literals(["slack", "notion", "mail"]);
-export type AlwaysOnBotApp = typeof AlwaysOnBotApp.Type;
-
 export const AlwaysOnBotColor = Schema.Literals(["blue", "green", "amber", "violet", "pink"]);
 export type AlwaysOnBotColor = typeof AlwaysOnBotColor.Type;
 
@@ -79,7 +76,7 @@ export const AlwaysOnWake = Schema.Struct({
   ),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_BOT_INSTRUCTIONS_MAX)),
   enabled: Schema.Boolean,
-  /** Runs only when started, by the app or a finished connection, never at `timeOfDay`. */
+  /** Runs only when started, by the app, never at `timeOfDay`. */
   manual: Schema.optionalKey(Schema.Boolean),
   /** Set by the server once the wake exists as a scheduled task. */
   scheduledTaskId: Schema.optionalKey(Schema.NullOr(ScheduledTaskId)),
@@ -94,7 +91,6 @@ export const AlwaysOnBot = Schema.Struct({
   handle: Schema.optionalKey(AlwaysOnBotHandle),
   color: Schema.optionalKey(AlwaysOnBotColor),
   allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
-  connectedApps: Schema.optionalKey(Schema.Array(AlwaysOnBotApp)),
   /** Standing instructions: who the bot is for and what it watches. Sent with every wake. */
   instructions: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_BOT_INSTRUCTIONS_MAX)),
   /** False pauses this bot's wakes and proactive cards; chatting with it still works. */
@@ -199,10 +195,9 @@ export type AlwaysOnState = typeof AlwaysOnState.Type;
 export const AlwaysOnSubscribeInput = Schema.Struct({});
 export type AlwaysOnSubscribeInput = typeof AlwaysOnSubscribeInput.Type;
 
-export const AlwaysOnUpsertBotInput = Schema.Struct({
+const AlwaysOnBotProfileInput = Schema.Struct({
   color: Schema.optionalKey(AlwaysOnBotColor),
   allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
-  connectApp: Schema.optionalKey(AlwaysOnBotApp),
   handle: Schema.optionalKey(AlwaysOnBotHandle),
   /** Omitted: create a new bot. */
   id: Schema.optionalKey(AlwaysOnBotId),
@@ -212,17 +207,18 @@ export const AlwaysOnUpsertBotInput = Schema.Struct({
   proactive: Schema.Boolean,
   wakes: Schema.Array(AlwaysOnWake),
 });
+export const AlwaysOnUpsertBotInput = Schema.Union([
+  AlwaysOnBotProfileInput,
+  Schema.Struct({
+    id: AlwaysOnBotId,
+    allowTeammateMentions: Schema.Boolean,
+    name: Schema.optionalKey(Schema.Never),
+  }),
+]);
 export type AlwaysOnUpsertBotInput = typeof AlwaysOnUpsertBotInput.Type;
 
-export const AlwaysOnBotConnectionInput = Schema.Struct({
-  id: AlwaysOnBotId,
-  connection: Schema.optionalKey(Schema.Struct({ app: AlwaysOnBotApp, connected: Schema.Boolean })),
-  allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
-});
-export type AlwaysOnBotConnectionInput = typeof AlwaysOnBotConnectionInput.Type;
-
 export const AlwaysOnBotMentionInput = Schema.Struct({
-  app: AlwaysOnBotApp,
+  app: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/)),
   handle: AlwaysOnBotHandle,
   deliveryId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,160}$/)),
   sender: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),

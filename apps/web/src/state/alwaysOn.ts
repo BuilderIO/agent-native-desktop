@@ -55,9 +55,6 @@ export function useAlwaysOnCommands() {
     ensureBot: useAtomCommand(serverEnvironment.ensureAlwaysOnBot, {
       label: "always-on ensure bot",
     }),
-    configureBotConnection: useAtomCommand(serverEnvironment.configureAlwaysOnBotConnection, {
-      label: "always-on configure bot connection",
-    }),
     upsertBot: useAtomCommand(serverEnvironment.upsertAlwaysOnBot, {
       label: "always-on save bot",
     }),

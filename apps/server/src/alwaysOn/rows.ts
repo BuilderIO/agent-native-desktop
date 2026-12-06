@@ -1,6 +1,5 @@
 import {
   AlwaysOnBot,
-  AlwaysOnBotApp,
   AlwaysOnFeedItem,
   AlwaysOnWake,
   ModelSelection,
@@ -14,7 +13,6 @@ export interface BotRow {
   readonly handle: string | null;
   readonly color: string;
   readonly allow_teammate_mentions: number;
-  readonly connected_apps: string;
   readonly name: string;
   readonly icon: string;
   readonly is_default: number;
@@ -47,10 +45,6 @@ const WakesJson = Schema.fromJsonString(Schema.Array(AlwaysOnWake));
 const ModelJson = Schema.fromJsonString(ModelSelection);
 const CardJson = Schema.fromJsonString(ProactiveCard);
 
-const decodeConnectedApps = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Array(AlwaysOnBotApp)),
-);
-
 const decodeBot = Schema.decodeUnknownEffect(AlwaysOnBot);
 const decodeFeedItem = Schema.decodeUnknownEffect(AlwaysOnFeedItem);
 const decodeWakes = Schema.decodeUnknownEffect(WakesJson);
@@ -67,7 +61,6 @@ export const decodeBotRow = Effect.fn("alwaysOn.decodeBotRow")(function* (row: B
     color: row.color,
     // Preview databases seeded unregistered assistants with sharing enabled.
     allowTeammateMentions: row.handle !== null && row.allow_teammate_mentions === 1,
-    connectedApps: yield* decodeConnectedApps(row.connected_apps),
     name: row.name,
     icon: row.icon,
     isDefault: row.is_default === 1,

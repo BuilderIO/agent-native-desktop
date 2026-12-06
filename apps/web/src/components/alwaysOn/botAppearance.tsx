@@ -1,16 +1,7 @@
-import type { AlwaysOnBot, AlwaysOnBotApp, AlwaysOnBotColor } from "@t3tools/contracts";
-import { HashIcon, MailIcon, NotebookTextIcon } from "lucide-react";
+import type { AlwaysOnBot, AlwaysOnBotColor } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
 import { AlwaysOnBotGlyph } from "./alwaysOnIcons";
-
-export const BOT_APPS = {
-  slack: { name: "Slack", icon: HashIcon },
-  notion: { name: "Notion", icon: NotebookTextIcon },
-  mail: { name: "Mail", icon: MailIcon },
-} as const;
-
-export const BOT_APP_IDS: readonly AlwaysOnBotApp[] = ["slack", "notion", "mail"];
 
 export const BOT_COLORS = {
   blue: "bg-blue-500",

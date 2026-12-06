@@ -22,8 +22,6 @@ const ALWAYS_ON_ICONS: Readonly<Record<AlwaysOnBotIcon, Icon>> = {
   terminal: IconTerminal2,
 };
 
-export const ALWAYS_ON_ICON_KEYS = Object.keys(ALWAYS_ON_ICONS) as ReadonlyArray<AlwaysOnBotIcon>;
-
 export function AlwaysOnBotGlyph({
   icon,
   className,

@@ -113,8 +113,8 @@ rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 
 WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).
 
-### Workspace app assistant handoffs
+### Workspace app assistant mentions
 
-Workspace apps can open `t3code://app/connect-bot?app=slack&slug=stevie&name=Stevie` in Desktop. The supported app identifiers are `slack`, `notion`, and `mail`. The link opens Settings → Assistants and can suggest a name for a new assistant. Desktop generates a unique handle by default.
+`GET /api/assistants` lists assistants and their handles for a session with orchestration read access. An authorized server-side connector can deliver a mention with `POST /api/assistants/mentions` using `app`, `handle`, `deliveryId`, `sender`, and `text`. Use a stable app identifier and keep the delivery ID stable across retries.
 
-The Desktop server persists registrations. `GET /api/assistants` lists them for a session with orchestration read access. An authorized server-side connector can deliver a mention with `POST /api/assistants/mentions` using `app`, `handle`, `deliveryId`, `sender`, and `text`. Keep the delivery ID stable across retries. Delivery requires both access write and orchestration operate permissions because it can start a turn on the local machine. Keep those credentials on the trusted connector and authorize the workspace sender there before forwarding a mention. Set `senderIsOwner: true` only after verifying the sender against the owner’s workspace identity. Only the owner can mention private assistants or send a mention through Mail.
+Delivery requires both access write and orchestration operate permissions because it can start a turn on the local machine. Keep those credentials on the trusted connector and authorize the workspace sender before forwarding a mention. Set `senderIsOwner: true` only after verifying the sender against the owner’s workspace identity. Private assistants accept mentions only from their owner. Shared assistants also accept mentions from teammates in shared spaces.

@@ -2478,8 +2478,6 @@ export const layerWsRpc = (
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.alwaysOnSubscribe]: (_input) => alwaysOn.subscribe,
-        [WS_METHODS.alwaysOnConfigureBotConnection]: (input) =>
-          alwaysOn.configureBotConnection(input).pipe(Effect.map((bot) => ({ bot }))),
         [WS_METHODS.alwaysOnUpsertBot]: (input) =>
           alwaysOn.upsertBot(input).pipe(Effect.map((bot) => ({ bot }))),
         [WS_METHODS.alwaysOnEnsureBot]: (input) =>

@@ -3,12 +3,10 @@
 // tasks bound to that thread, so runs, approvals and push all reuse what threads already have.
 import {
   ALWAYS_ON_DEFAULT_BOT_ID,
-  AlwaysOnBotApp,
   AlwaysOnError,
   AlwaysOnFeedItemId,
   deriveAlwaysOnBotHandle,
-  type AlwaysOnBotConnectionInput,
-  type AlwaysOnBotMentionInput,
+  AlwaysOnBotMentionInput,
   type AlwaysOnBot,
   type AlwaysOnBotId,
   type AlwaysOnFeedActionInput,
@@ -80,7 +78,11 @@ const RELEASE_POLL_INTERVAL = Duration.seconds(60);
 const MAX_BOTS = 12;
 const encodeMentionContent = Schema.encodeEffect(
   Schema.fromJsonString(
-    Schema.Struct({ app: AlwaysOnBotApp, sender: Schema.String, text: Schema.String }),
+    Schema.Struct({
+      app: AlwaysOnBotMentionInput.fields.app,
+      sender: Schema.String,
+      text: Schema.String,
+    }),
   ),
 );
 export type ShareCardResult =
@@ -105,9 +107,6 @@ export class AlwaysOnService extends Context.Service<
       input: AlwaysOnUpsertBotInput,
     ) => Effect.Effect<AlwaysOnBot, AlwaysOnError>;
     readonly listBots: Effect.Effect<ReadonlyArray<AlwaysOnBot>, AlwaysOnError>;
-    readonly configureBotConnection: (
-      input: AlwaysOnBotConnectionInput,
-    ) => Effect.Effect<AlwaysOnBot, AlwaysOnError>;
     readonly receiveMention: (
       input: AlwaysOnBotMentionInput,
     ) => Effect.Effect<ThreadId, AlwaysOnError>;
@@ -203,6 +202,8 @@ const make = Effect.gen(function* () {
     yield* store.saveBot(bot);
     return bot;
   });
+
+  if ((yield* getSettings).alwaysOnAgentEnabled) yield* ensureDefaultBot;
 
   const defaultModel = Effect.fn("AlwaysOnService.defaultModel")(function* (): Effect.fn.Return<
     ModelSelection,
@@ -398,33 +399,12 @@ const make = Effect.gen(function* () {
     return handle;
   });
 
-  const configureBotConnection: AlwaysOnService["Service"]["configureBotConnection"] = Effect.fn(
-    "AlwaysOnService.configureBotConnection",
-  )(
-    function* (input) {
-      const bot = yield* store.getBot(input.id);
-      if (bot === null)
-        return yield* new AlwaysOnError({
-          message: "That bot no longer exists.",
-          botId: input.id,
-          code: "notFound",
-        });
-      const apps = new Set(bot.connectedApps);
-      if (input.connection?.connected === true) apps.add(input.connection.app);
-      if (input.connection?.connected === false) apps.delete(input.connection.app);
-      const updated = {
-        ...bot,
-        handle: bot.handle ?? (yield* availableHandle(bot.name, bot.id)),
-        connectedApps: [...apps],
-        allowTeammateMentions: input.allowTeammateMentions ?? bot.allowTeammateMentions ?? false,
-        updatedAt: yield* nowIso,
-      };
-      yield* store.saveBot(updated);
-      yield* notify;
-      return updated;
-    },
-    (effect) => lifecycle.withPermit(effect),
-  );
+  for (const bot of yield* store.listBots) {
+    if (bot.handle === undefined) {
+      const name = bot.isDefault ? "Assistant" : bot.name;
+      yield* store.saveBot({ ...bot, handle: yield* availableHandle(name, bot.id) });
+    }
+  }
 
   const receiveMention: AlwaysOnService["Service"]["receiveMention"] = Effect.fn(
     "AlwaysOnService.receiveMention",
@@ -436,9 +416,7 @@ const make = Effect.gen(function* () {
       if (
         !current.alwaysOnAgentEnabled ||
         bot === undefined ||
-        (input.senderIsOwner !== true &&
-          (bot.allowTeammateMentions !== true || input.app === "mail")) ||
-        !bot.connectedApps?.includes(input.app)
+        (input.senderIsOwner !== true && bot.allowTeammateMentions !== true)
       ) {
         return yield* new AlwaysOnError({
           message: "That assistant is unavailable for mentions.",
@@ -491,6 +469,17 @@ const make = Effect.gen(function* () {
             code: "notFound",
           });
         }
+        if (input.name === undefined && existing !== null) {
+          const bot = {
+            ...existing,
+            allowTeammateMentions: input.allowTeammateMentions,
+            updatedAt: now,
+          };
+          yield* store.saveBot(bot);
+          yield* notify;
+          return bot;
+        }
+        if (input.name === undefined) return yield* failure("That bot no longer exists.");
         const currentBots = existing === null ? yield* store.listBots : [];
         if (currentBots.length >= MAX_BOTS) {
           return yield* new AlwaysOnError({
@@ -545,12 +534,6 @@ const make = Effect.gen(function* () {
           color: input.color ?? existing?.color ?? "blue",
           allowTeammateMentions:
             input.allowTeammateMentions ?? existing?.allowTeammateMentions ?? false,
-          connectedApps: [
-            ...new Set([
-              ...(existing?.connectedApps ?? []),
-              ...(input.connectApp === undefined ? [] : [input.connectApp]),
-            ]),
-          ],
           instructions: input.instructions,
           proactive: input.proactive,
           wakes,
@@ -929,7 +912,6 @@ const make = Effect.gen(function* () {
     subscribe,
     upsertBot,
     listBots: store.listBots,
-    configureBotConnection,
     receiveMention,
     ensureBot,
     deleteBot,

@@ -272,7 +272,7 @@ describe("DesktopClerk", () => {
     const received: string[] = [];
     const first = "t3code://new?prompt=first";
     const second = "t3code://threads/env-1/thread-1";
-    const later = "t3code://app/connect-bot?app=slack&slug=stevie&name=Stevie";
+    const later = "t3code://new?prompt=later";
     const launchPair = "t3code://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc";
     const delivered = Promise.withResolvers<void>();
     const electronApp = {

@@ -139,7 +139,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workflowsSaveDefinition]: "workflows",
   [WS_METHODS.workflowsDeleteDefinition]: "workflows",
   [WS_METHODS.alwaysOnSubscribe]: "alwaysOn",
-  [WS_METHODS.alwaysOnConfigureBotConnection]: "alwaysOn",
   [WS_METHODS.alwaysOnUpsertBot]: "alwaysOn",
   [WS_METHODS.alwaysOnEnsureBot]: "alwaysOn",
   [WS_METHODS.alwaysOnDeleteBot]: "alwaysOn",

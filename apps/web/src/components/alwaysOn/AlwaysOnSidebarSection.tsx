@@ -1,16 +1,13 @@
-import type { AlwaysOnBot, AlwaysOnUpsertBotInput } from "@t3tools/contracts";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
-import { IconDots, IconLink, IconPencil, IconRobot, IconTrash } from "@tabler/icons-react";
+import { IconDots, IconRobot, IconSettings } from "@tabler/icons-react";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
-import { requestConfirmDialog } from "../../confirmDialog";
 import { cn } from "../../lib/utils";
 import { unreadCountForBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { AlwaysOnBotDialog } from "./AlwaysOnBotDialog";
 import { AlwaysOnBotGlyph } from "./alwaysOnIcons";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
@@ -25,7 +22,6 @@ export function AlwaysOnSidebarSection() {
   const commands = useAlwaysOnCommands();
   const params = useParams({ strict: false });
   const pathname = useLocation({ select: (location) => location.pathname });
-  const [editor, setEditor] = useState<{ readonly bot: AlwaysOnBot | null } | null>(null);
   const { environmentId, state } = alwaysOn;
   const openBot = useOpenAlwaysOnBot(environmentId);
 
@@ -48,24 +44,6 @@ export function AlwaysOnSidebarSection() {
   const defaultBot = alwaysOn.enabled ? (state?.bots.find((bot) => bot.isDefault) ?? null) : null;
   const expanded = activeBot !== null || pathname === "/assistant";
   const bots = defaultBot === null ? [] : expanded ? (state?.bots ?? []) : [defaultBot];
-
-  const saveBot = async (input: AlwaysOnUpsertBotInput) => {
-    if (environmentId === null) return false;
-    const result = await commands.upsertBot({ environmentId, input });
-    if (result._tag !== "Success") return false;
-    if (input.id === undefined) void openBot(result.value.bot);
-    return true;
-  };
-
-  const deleteBot = async (bot: AlwaysOnBot) => {
-    if (environmentId === null) return;
-    const confirmed = await requestConfirmDialog(
-      `${gt('Delete "{name}"?', { name: bot.name })}\n${gt("Its chat stays in your threads; its wake times stop.")}`,
-      { variant: "destructive" },
-    );
-    if (confirmed !== true) return;
-    await commands.deleteBot({ environmentId, input: { id: bot.id } });
-  };
 
   const unreadTotal = state?.unreadCount ?? 0;
   return (
@@ -138,19 +116,9 @@ export function AlwaysOnSidebarSection() {
                   </MenuTrigger>
                   <MenuPopup align="end">
                     <MenuItem onClick={() => void navigate({ to: "/settings/assistants" })}>
-                      <IconLink aria-hidden="true" />
-                      {gt("Assistant settings")}
+                      <IconSettings aria-hidden="true" />
+                      {gt("Manage assistants")}
                     </MenuItem>
-                    <MenuItem onClick={() => setEditor({ bot })}>
-                      <IconPencil aria-hidden="true" />
-                      {gt("Edit")}
-                    </MenuItem>
-                    {bot.isDefault ? null : (
-                      <MenuItem variant="destructive" onClick={() => void deleteBot(bot)}>
-                        <IconTrash aria-hidden="true" />
-                        {gt("Delete")}
-                      </MenuItem>
-                    )}
                   </MenuPopup>
                 </Menu>
               </span>
@@ -158,14 +126,6 @@ export function AlwaysOnSidebarSection() {
           );
         })
       )}
-      <AlwaysOnBotDialog
-        open={editor !== null}
-        bot={editor?.bot ?? null}
-        onOpenChange={(open) => {
-          if (!open) setEditor(null);
-        }}
-        onSave={saveBot}
-      />
     </div>
   );
 }

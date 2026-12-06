@@ -1,7 +1,6 @@
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
@@ -74,7 +73,6 @@ import {
 } from "./speech.ts";
 import {
   AlwaysOnBot,
-  AlwaysOnBotConnectionInput,
   AlwaysOnBotId,
   AlwaysOnBotMentionInput,
   AlwaysOnBotResult,
@@ -1140,14 +1138,6 @@ export class EnvironmentAssistantsHttpApi extends HttpApiGroup.make("assistants"
       ...assistantEndpoint,
       params: assistantParams,
       success: assistantParams,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.patch("configure", "/api/assistants/:id/connection", {
-      ...assistantEndpoint,
-      params: assistantParams,
-      payload: AlwaysOnBotConnectionInput.mapFields(Struct.omit(["id"])),
-      success: AlwaysOnBotResult,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

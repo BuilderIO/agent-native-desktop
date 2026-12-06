@@ -64,15 +64,6 @@ export const layer = HttpApiBuilder.group(
         }),
       )
       .handle(
-        "configure",
-        Effect.fn("environment.assistants.configure")(function* ({ params, payload }) {
-          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
-          return {
-            bot: yield* mapError(assistants.configureBotConnection({ ...params, ...payload })),
-          };
-        }),
-      )
-      .handle(
         "mention",
         Effect.fn("environment.assistants.mention")(function* ({ payload }) {
           yield* requireEnvironmentScope(AuthAccessWriteScope);

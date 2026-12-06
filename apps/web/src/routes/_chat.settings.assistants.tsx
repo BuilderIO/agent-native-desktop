@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AssistantConnectionsSettings } from "../components/alwaysOn/AssistantConnectionsSettings";
+import { AssistantsSettings } from "../components/alwaysOn/AssistantsSettings";
 
 export const Route = createFileRoute("/_chat/settings/assistants")({
-  component: AssistantConnectionsSettings,
+  component: AssistantsSettings,
 });

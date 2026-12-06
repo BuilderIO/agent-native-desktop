@@ -1627,7 +1627,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Assistants"),
     to: "/settings/assistants",
     assistantsOnly: true,
-    searchTerms: ["bot", "slack", "notion", "mail", "mention"],
+    searchTerms: ["bot", "mention", "sharing", "handle"],
   },
   {
     id: "remote-environments",

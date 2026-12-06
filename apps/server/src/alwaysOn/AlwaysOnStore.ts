@@ -1,7 +1,6 @@
 // Bots and the proactive feed. Pacing decisions live in @t3tools/shared/alwaysOnPolicy; this only
 // reads and writes rows, so every caller sees the same window of recent cards.
 import {
-  AlwaysOnBotApp,
   AlwaysOnError,
   AlwaysOnWake,
   type AlwaysOnBot,
@@ -119,9 +118,6 @@ export class AlwaysOnStore extends Context.Service<
 
 const storageError = (message: string) => (cause: unknown) => new AlwaysOnError({ message, cause });
 
-const encodeConnectedApps = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Array(AlwaysOnBotApp)),
-);
 const encodeWakes = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(AlwaysOnWake)));
 const encodeModel = Schema.encodeEffect(Schema.NullOr(Schema.fromJsonString(ModelSelection)));
 const encodeCard = Schema.encodeEffect(Schema.fromJsonString(ProactiveCard));
@@ -158,18 +154,17 @@ const make = Effect.gen(function* () {
   const saveBot: AlwaysOnStore["Service"]["saveBot"] = Effect.fn("AlwaysOnStore.saveBot")(
     function* (bot) {
       const wakes = yield* encodeWakes(bot.wakes);
-      const connectedApps = yield* encodeConnectedApps(bot.connectedApps ?? []);
       const model = yield* encodeModel(bot.modelSelection);
       yield* sql`
         INSERT INTO always_on_bots (
           id, name, icon, is_default, instructions, proactive, wakes,
           thread_id, project_id, model_selection, created_at, updated_at,
-          handle, color, allow_teammate_mentions, connected_apps
+          handle, color, allow_teammate_mentions
         ) VALUES (
           ${bot.id}, ${bot.name}, ${bot.icon}, ${bot.isDefault ? 1 : 0}, ${bot.instructions},
           ${bot.proactive ? 1 : 0}, ${wakes}, ${bot.threadId}, ${bot.projectId}, ${model},
           ${bot.createdAt}, ${bot.updatedAt}, ${bot.handle ?? null}, ${bot.color ?? "blue"},
-          ${bot.allowTeammateMentions === true ? 1 : 0}, ${connectedApps}
+          ${bot.allowTeammateMentions === true ? 1 : 0}
         )
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name, icon = excluded.icon, instructions = excluded.instructions,
@@ -177,8 +172,7 @@ const make = Effect.gen(function* () {
           thread_id = excluded.thread_id, project_id = excluded.project_id,
           model_selection = excluded.model_selection, updated_at = excluded.updated_at,
           handle = excluded.handle, color = excluded.color,
-          allow_teammate_mentions = excluded.allow_teammate_mentions,
-          connected_apps = excluded.connected_apps`;
+          allow_teammate_mentions = excluded.allow_teammate_mentions`;
     },
     (effect) => Effect.mapError(effect, fail),
   );
