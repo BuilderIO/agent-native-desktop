@@ -171,11 +171,11 @@ export function WorkspaceNativeTabs(props: {
     layout.usesSplitView &&
     workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen, hostedChat) &&
     !panes.primarySidebarVisible;
-  const { colors } = useControlTheme();
+  const { colors, colorScheme } = useControlTheme();
   const selectedTab = workspace.state.selectedTab;
   // The pencil starts a server chat; Agent Native has its own New chat control.
   const bottomRow = useBottomRowEnabled();
-  const appBackgroundColor = useActiveAppBackgroundColor();
+  const appBackgroundColor = useActiveAppBackgroundColor(colorScheme);
   const hasAppSurface = useAppSurface() !== null;
   const appVisible = hostedChat && selectedTab === "threads" && !workspace.settingsOpen;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- this host stays live while inactive native tabs freeze, so it owns hosted-page visibility
