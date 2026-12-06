@@ -895,6 +895,41 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       }),
   );
 
+  it.effect("checks out fleet/v2/flows beside the app, in new and older worktrees", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const { fs, join } = fixture;
+      const labs = yield* makeLabs(fixture.base, fixture.root);
+      yield* labs.write("templates/mail-2/app.tsx", "export const app = 1;\n");
+      yield* labs.write("fleet/v2/flows/content-2-fixture-label.mts", "export {};\n");
+      yield* labs.write("fleet/v2/runs/log.md", "fleet notes\n");
+      yield* labs.commit("Add mail and fleet flows");
+      yield* labs.git(
+        fixture.base,
+        "clone",
+        "--filter=blob:none",
+        "--no-checkout",
+        labs.url,
+        labs.clone,
+      );
+      const flows = join(fixture.path, "fleet", "v2", "flows", "content-2-fixture-label.mts");
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.fork("mail-2");
+        expect(yield* fs.exists(flows)).toBe(true);
+        expect(yield* fs.exists(join(fixture.path, "fleet", "v2", "runs"))).toBe(false);
+
+        // A worktree forked before fleet/v2/flows joined the checkout.
+        yield* labs.git(fixture.path, "sparse-checkout", "set", "--cone", "templates/mail-2");
+        expect(yield* fs.exists(flows)).toBe(false);
+        yield* apps.fork("mail-2");
+        expect(yield* fs.exists(flows)).toBe(true);
+        expect(yield* fs.exists(join(fixture.path, "templates", "mail-2", "app.tsx"))).toBe(true);
+        expect(yield* fs.exists(join(fixture.path, "fleet", "v2", "runs"))).toBe(false);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("keeps a share draft that's detached or changes during revert", () =>
     Effect.gen(function* () {
       const fixture = yield* setup({ realGit: true });
