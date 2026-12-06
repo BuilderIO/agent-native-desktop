@@ -128,6 +128,7 @@ function refreshWorkspaceCatalogFromWebView(
 function buildSyncThemeScript(appearance: "light" | "dark"): string {
   const isDark = appearance === "dark";
   const encodedTheme = JSON.stringify(appearance);
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- injected WebView JS snippet, not user-facing copy
   return `(function () {
   try {
     var root = document.documentElement;
