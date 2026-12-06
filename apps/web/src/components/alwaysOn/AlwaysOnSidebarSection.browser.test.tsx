@@ -7,7 +7,6 @@ import { AlwaysOnSidebarSection } from "./AlwaysOnSidebarSection";
 const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   state: null as unknown,
-  upsertBot: vi.fn(),
   openBot: vi.fn(),
 }));
 
@@ -24,8 +23,6 @@ vi.mock("../../state/alwaysOn", () => ({
   }),
   useAlwaysOnCommands: () => ({
     feedAction: vi.fn(),
-    upsertBot: mocks.upsertBot,
-    deleteBot: vi.fn(),
   }),
   unreadCountForBot: () => 0,
 }));
@@ -100,7 +97,7 @@ describe("AlwaysOnSidebarSection", () => {
     expect(screen.getByRole("button", { name: "Main assistant" })).toBeInTheDocument();
   });
 
-  it("keeps the existing edit action available for renaming an assistant", async () => {
+  it("links directly to assistant management from the options menu", async () => {
     setup();
     mocks.state = { bots: [defaultBot, secondaryBot], feed: [], unreadCount: 0 };
     mocks.params = { environmentId: "local", threadId: "juno-thread" };
@@ -109,9 +106,7 @@ describe("AlwaysOnSidebarSection", () => {
     });
 
     await screen.getByRole("button", { name: "Researcher options" }).click();
-    await screen.getByRole("menuitem", { name: "Edit" }).click();
-    const name = screen.getByRole("textbox", { name: "Bot name" });
-    await name.fill("Quinn");
-    expect(name).toHaveValue("Quinn");
+    expect(screen.getByRole("menuitem", { name: "Manage assistants" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem").elements()).toHaveLength(1);
   });
 });

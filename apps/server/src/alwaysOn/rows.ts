@@ -10,6 +10,9 @@ import * as Schema from "effect/Schema";
 
 export interface BotRow {
   readonly id: string;
+  readonly handle: string | null;
+  readonly color: string;
+  readonly allow_teammate_mentions: number;
   readonly name: string;
   readonly icon: string;
   readonly is_default: number;
@@ -54,6 +57,10 @@ export const decodeBotRow = Effect.fn("alwaysOn.decodeBotRow")(function* (row: B
     row.model_selection === null ? null : yield* decodeModel(row.model_selection);
   return yield* decodeBot({
     id: row.id,
+    ...(row.handle === null ? {} : { handle: row.handle }),
+    color: row.color,
+    // Preview databases seeded unregistered assistants with sharing enabled.
+    allowTeammateMentions: row.handle !== null && row.allow_teammate_mentions === 1,
     name: row.name,
     icon: row.icon,
     isDefault: row.is_default === 1,

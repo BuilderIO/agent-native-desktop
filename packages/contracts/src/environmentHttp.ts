@@ -71,6 +71,13 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
+import {
+  AlwaysOnBot,
+  AlwaysOnBotId,
+  AlwaysOnBotMentionInput,
+  AlwaysOnBotResult,
+  AlwaysOnUpsertBotInput,
+} from "./alwaysOn.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -273,7 +280,10 @@ export class EnvironmentInternalError extends Schema.TaggedError<EnvironmentInte
   }
 }
 
-export const EnvironmentResourceNotFoundReason = Schema.Literals(["thread_not_found"]);
+export const EnvironmentResourceNotFoundReason = Schema.Literals([
+  "thread_not_found",
+  "assistant_not_found",
+]);
 export type EnvironmentResourceNotFoundReason = typeof EnvironmentResourceNotFoundReason.Type;
 
 export class EnvironmentResourceNotFoundError extends Schema.TaggedError<EnvironmentResourceNotFoundError>()(
@@ -1100,6 +1110,44 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
+const assistantErrors = [
+  EnvironmentScopeRequiredError,
+  EnvironmentRequestInvalidError,
+  EnvironmentResourceNotFoundError,
+  EnvironmentInternalError,
+] as const;
+const assistantEndpoint = { headers: OptionalBearerHeaders, error: assistantErrors };
+const assistantParams = Schema.Struct({ id: AlwaysOnBotId });
+
+export class EnvironmentAssistantsHttpApi extends HttpApiGroup.make("assistants")
+  .add(
+    HttpApiEndpoint.get("list", "/api/assistants", {
+      ...assistantEndpoint,
+      success: Schema.Struct({ bots: Schema.Array(AlwaysOnBot) }),
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("save", "/api/assistants", {
+      ...assistantEndpoint,
+      payload: AlwaysOnUpsertBotInput,
+      success: AlwaysOnBotResult,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/api/assistants/:id", {
+      ...assistantEndpoint,
+      params: assistantParams,
+      success: assistantParams,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("mention", "/api/assistants/mentions", {
+      ...assistantEndpoint,
+      payload: AlwaysOnBotMentionInput,
+      success: Schema.Struct({ threadId: ThreadId }),
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1108,6 +1156,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
+  .add(EnvironmentAssistantsHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi) {}

@@ -2,9 +2,11 @@
 
 The always-on agent is a long-running chat pinned at the top of the sidebar, above your threads, plus any extra agents you create yourself. It says hello when you first open it, can look at your mail and calendar on its own, and shares a card in the sidebar and on your phone only when something matters. It is on by default. Turn it off in **Settings → Threads → Always-on assistant** on desktop and web, or **Settings → General → Always-on assistant** on mobile; with it off, T3 Code starts on the ordinary new-chat screen and nothing runs on its own.
 
-## Agents and wake times
+## Assistants and wake times
 
-The starred agent is your default. Open it and choose **New agent** to create another. In the desktop agent editor, give it an icon and add wake times under **Share updates on its own**. Each wake has a time, a title, instructions, and a daily or weekday schedule. An agent with no wake times only answers when you open its chat.
+Open **Settings → Agents → Assistants** on desktop to rename your default assistant or create another. Edit an assistant to set its name, handle, color, and optional instructions. Renaming an assistant keeps its handle unless you edit the handle too. Choose **Open thread** to go to its chat.
+
+Workspace apps that support assistant mentions use the same `@handle`. Assistants start private, so only you can mention them. Turn on **Shared** to let teammates mention an assistant in shared spaces.
 
 The default agent starts with a weekday brief at 08:00 and two weekday watches (midday and afternoon) for a new mail thread that needs a reply or a new calendar conflict. When a wake finds nothing worth your attention, it leaves no message, no card, and no alert. Only a wake that shared a card, said something, or failed shows up in the chat.
 

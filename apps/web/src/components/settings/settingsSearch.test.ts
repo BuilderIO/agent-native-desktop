@@ -77,7 +77,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("shows the Secrets page in nav and search only when an environment enables secret providers", () => {
+  it("shows Secrets and Assistants in nav and search when enabled", () => {
     const availability = {
       hasCloudPublicConfig: false,
       hasEnvironment: true,
@@ -87,16 +87,28 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     };
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "1password",
-        filterAvailableSettingsSearchItems({
-          ...availability,
-          hasSecretProvidersEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
+      const navPaths = settingsNavGroups(enabled, enabled).flatMap((group) => group.paths);
+      const items = filterAvailableSettingsSearchItems({
+        ...availability,
+        hasSecretProvidersEnvironment: enabled,
+        assistantsEnabled: enabled,
+      });
       expect(navPaths.includes("/settings/secrets")).toBe(enabled);
-      expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
+      expect(navPaths.includes("/settings/assistants")).toBe(enabled);
+      expect(
+        searchSettings("1password", items).some((item) => item.to === "/settings/secrets"),
+      ).toBe(enabled);
+      expect(
+        searchSettings("assistants", items).some((item) => item.to === "/settings/assistants"),
+      ).toBe(enabled);
+      if (enabled) {
+        const index = navPaths.indexOf("/settings/assistants");
+        expect(navPaths.slice(index - 1, index + 2)).toEqual([
+          "/settings/providers",
+          "/settings/assistants",
+          "/settings/threads",
+        ]);
+      }
     }
   });
 
