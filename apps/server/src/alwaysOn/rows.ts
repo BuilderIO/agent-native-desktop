@@ -1,7 +1,9 @@
 import {
   AlwaysOnBot,
+  AlwaysOnExternalProvider,
   AlwaysOnFeedItem,
   AlwaysOnWake,
+  isConsumerExternalProvider,
   ModelSelection,
   ProactiveCard,
 } from "@t3tools/contracts";
@@ -12,6 +14,8 @@ export interface BotRow {
   readonly id: string;
   readonly handle: string | null;
   readonly color: string;
+  readonly avatar_seed: string | null;
+  readonly external_provider: string | null;
   readonly allow_teammate_mentions: number;
   readonly name: string;
   readonly icon: string;
@@ -46,6 +50,7 @@ const ModelJson = Schema.fromJsonString(ModelSelection);
 const CardJson = Schema.fromJsonString(ProactiveCard);
 
 const decodeBot = Schema.decodeUnknownEffect(AlwaysOnBot);
+const decodeExternalProvider = Schema.decodeUnknownEffect(AlwaysOnExternalProvider);
 const decodeFeedItem = Schema.decodeUnknownEffect(AlwaysOnFeedItem);
 const decodeWakes = Schema.decodeUnknownEffect(WakesJson);
 const decodeModel = Schema.decodeUnknownEffect(ModelJson);
@@ -55,12 +60,21 @@ export const decodeBotRow = Effect.fn("alwaysOn.decodeBotRow")(function* (row: B
   const wakes = yield* decodeWakes(row.wakes);
   const modelSelection =
     row.model_selection === null ? null : yield* decodeModel(row.model_selection);
+  const externalProvider =
+    row.external_provider === null
+      ? undefined
+      : yield* decodeExternalProvider(row.external_provider);
   return yield* decodeBot({
     id: row.id,
     ...(row.handle === null ? {} : { handle: row.handle }),
     color: row.color,
-    // Preview databases seeded unregistered assistants with sharing enabled.
-    allowTeammateMentions: row.handle !== null && row.allow_teammate_mentions === 1,
+    ...(row.avatar_seed === null ? {} : { avatarSeed: row.avatar_seed }),
+    ...(externalProvider === undefined ? {} : { externalProvider }),
+    // Preview databases seeded unregistered assistants with sharing enabled; consumer external bots stay private.
+    allowTeammateMentions:
+      row.handle !== null &&
+      row.allow_teammate_mentions === 1 &&
+      !isConsumerExternalProvider(externalProvider),
     name: row.name,
     icon: row.icon,
     isDefault: row.is_default === 1,

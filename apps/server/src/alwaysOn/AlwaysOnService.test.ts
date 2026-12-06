@@ -249,6 +249,44 @@ it.effect("routes assistant mentions across apps according to the sharing settin
       yield* assistants.deleteBot(bot.id);
       assert.isNull(yield* store.getBot(bot.id));
       assert.lengthOf(yield* Ref.get(sends), 4);
+
+      const chatgpt = yield* assistants.upsertBot({
+        name: "ChatGPT",
+        handle: "chatgpt",
+        icon: "bot",
+        color: "green",
+        externalProvider: "chatgpt",
+        allowTeammateMentions: true,
+        instructions: "",
+        proactive: false,
+        wakes: [],
+      });
+      assert.strictEqual(chatgpt.externalProvider, "chatgpt");
+      assert.isString(chatgpt.avatarSeed);
+      assert.isFalse(chatgpt.allowTeammateMentions);
+      const stillPrivate = yield* assistants.upsertBot({
+        id: chatgpt.id,
+        allowTeammateMentions: true,
+      });
+      assert.isFalse(stillPrivate.allowTeammateMentions);
+
+      const claudeCode = yield* assistants.upsertBot({
+        name: "Claude Code",
+        handle: "claude-code",
+        icon: "bot",
+        color: "amber",
+        externalProvider: "claude-code",
+        allowTeammateMentions: false,
+        instructions: "",
+        proactive: false,
+        wakes: [],
+      });
+      assert.strictEqual(claudeCode.externalProvider, "claude-code");
+      const sharedHarness = yield* assistants.upsertBot({
+        id: claudeCode.id,
+        allowTeammateMentions: true,
+      });
+      assert.isTrue(sharedHarness.allowTeammateMentions);
     }).pipe(
       Effect.provide(
         layer.pipe(
