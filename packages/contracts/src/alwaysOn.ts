@@ -41,6 +41,113 @@ export type AlwaysOnBotIcon = typeof AlwaysOnBotIcon.Type;
 export const AlwaysOnBotColor = Schema.Literals(["blue", "green", "amber", "violet", "pink"]);
 export type AlwaysOnBotColor = typeof AlwaysOnBotColor.Type;
 
+export const AlwaysOnExternalProvider = Schema.Literals([
+  "claude-code",
+  "codex",
+  "claude",
+  "chatgpt",
+  "grok-bot",
+  "muse",
+]);
+export type AlwaysOnExternalProvider = typeof AlwaysOnExternalProvider.Type;
+
+export interface AlwaysOnExternalProviderSpec {
+  readonly id: AlwaysOnExternalProvider;
+  readonly label: string;
+  readonly defaultName: string;
+  readonly defaultHandle: string;
+  readonly color: AlwaysOnBotColor;
+  readonly kind: "harness" | "mcp";
+  readonly badge: string;
+  readonly launchUrl: string | null;
+  readonly connectorsUrl: string | null;
+}
+
+export const EXTERNAL_ASSISTANT_PROVIDERS: ReadonlyArray<AlwaysOnExternalProviderSpec> = [
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    defaultName: "Claude Code",
+    defaultHandle: "claude-code",
+    color: "amber",
+    kind: "harness",
+    badge: "CC",
+    launchUrl: null,
+    connectorsUrl: null,
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    defaultName: "Codex",
+    defaultHandle: "codex",
+    color: "blue",
+    kind: "harness",
+    badge: "CX",
+    launchUrl: null,
+    connectorsUrl: null,
+  },
+  {
+    id: "claude",
+    label: "Claude / Duet",
+    defaultName: "Claude",
+    defaultHandle: "claude",
+    color: "amber",
+    kind: "mcp",
+    badge: "C",
+    launchUrl: "https://claude.ai/new",
+    connectorsUrl: "https://claude.ai/settings/connectors",
+  },
+  {
+    id: "chatgpt",
+    label: "ChatGPT",
+    defaultName: "ChatGPT",
+    defaultHandle: "chatgpt",
+    color: "green",
+    kind: "mcp",
+    badge: "G",
+    launchUrl: "https://chatgpt.com/",
+    connectorsUrl: "https://chatgpt.com/#settings/Connectors",
+  },
+  {
+    id: "grok-bot",
+    label: "Grok Bot",
+    defaultName: "Grok",
+    defaultHandle: "grok",
+    color: "violet",
+    kind: "mcp",
+    badge: "X",
+    launchUrl: "https://grok.com/",
+    connectorsUrl: "https://grok.com/settings/connectors",
+  },
+  {
+    id: "muse",
+    label: "Muse",
+    defaultName: "Muse",
+    defaultHandle: "muse",
+    color: "pink",
+    kind: "mcp",
+    badge: "M",
+    launchUrl: "https://muse.meta.com/",
+    connectorsUrl: "https://muse.meta.com/settings/connectors",
+  },
+];
+
+export function getExternalAssistantProvider(
+  provider: AlwaysOnExternalProvider | undefined,
+): AlwaysOnExternalProviderSpec | undefined {
+  return provider === undefined
+    ? undefined
+    : EXTERNAL_ASSISTANT_PROVIDERS.find((entry) => entry.id === provider);
+}
+
+export function isConsumerExternalProvider(
+  provider: AlwaysOnExternalProvider | undefined,
+): boolean {
+  return getExternalAssistantProvider(provider)?.kind === "mcp";
+}
+
+export const AlwaysOnBotAvatarSeed = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
 export const AlwaysOnBotHandle = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/));
 
 export function deriveAlwaysOnBotHandle(name: string): string {
@@ -90,6 +197,8 @@ export const AlwaysOnBot = Schema.Struct({
   isDefault: Schema.Boolean,
   handle: Schema.optionalKey(AlwaysOnBotHandle),
   color: Schema.optionalKey(AlwaysOnBotColor),
+  avatarSeed: Schema.optionalKey(AlwaysOnBotAvatarSeed),
+  externalProvider: Schema.optionalKey(AlwaysOnExternalProvider),
   allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
   /** Standing instructions: who the bot is for and what it watches. Sent with every wake. */
   instructions: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_BOT_INSTRUCTIONS_MAX)),
@@ -197,6 +306,8 @@ export type AlwaysOnSubscribeInput = typeof AlwaysOnSubscribeInput.Type;
 
 const AlwaysOnBotProfileInput = Schema.Struct({
   color: Schema.optionalKey(AlwaysOnBotColor),
+  avatarSeed: Schema.optionalKey(AlwaysOnBotAvatarSeed),
+  externalProvider: Schema.optionalKey(AlwaysOnExternalProvider),
   allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
   handle: Schema.optionalKey(AlwaysOnBotHandle),
   /** Omitted: create a new bot. */
