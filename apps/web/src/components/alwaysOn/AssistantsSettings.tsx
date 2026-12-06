@@ -98,16 +98,8 @@ export function AssistantsSettings() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editor, setEditor] = useState<{ bot: AlwaysOnBot | null } | null>(null);
   const canSave = useAtomValue(serverEnvironment.upsertAlwaysOnBot.permissionAtom(environmentId));
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const workspaces = useConnectedWorkspaces();
   const mcpUrl = resolveAgentNativeMcpUrl(workspaces);
-
-  const detectedHarnesses = new Set<"claude-code" | "codex">();
-  for (const provider of providers ?? []) {
-    if (provider.status !== "ready") continue;
-    if (provider.driver === "claudeAgent") detectedHarnesses.add("claude-code");
-    if (provider.driver === "codex") detectedHarnesses.add("codex");
-  }
 
   const { copyToClipboard: copyMcpUrl } = useCopyToClipboard({
     timeout: 1500,
@@ -197,14 +189,16 @@ export function AssistantsSettings() {
           ))
         )}
       </SettingsSection>
-      <AddAssistantDialog
-        open={pickerOpen}
-        existingBots={state?.bots ?? []}
-        detectedHarnesses={detectedHarnesses}
-        onOpenChange={setPickerOpen}
-        onCreateLocal={() => setEditor({ bot: null })}
-        onQuickAddExternal={quickAddExternal}
-      />
+      {environmentId === null ? null : (
+        <AddAssistantPicker
+          open={pickerOpen}
+          environmentId={environmentId}
+          existingBots={state?.bots ?? []}
+          onOpenChange={setPickerOpen}
+          onCreateLocal={() => setEditor({ bot: null })}
+          onQuickAddExternal={quickAddExternal}
+        />
+      )}
       {editor ? (
         <AlwaysOnBotDialog
           open
@@ -216,6 +210,43 @@ export function AssistantsSettings() {
         />
       ) : null}
     </SettingsPageContainer>
+  );
+}
+
+function AddAssistantPicker({
+  open,
+  environmentId,
+  existingBots,
+  onOpenChange,
+  onCreateLocal,
+  onQuickAddExternal,
+}: {
+  readonly open: boolean;
+  readonly environmentId: EnvironmentId;
+  readonly existingBots: ReadonlyArray<AlwaysOnBot>;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onCreateLocal: () => void;
+  readonly onQuickAddExternal: (
+    spec: AlwaysOnExternalProviderSpec,
+    input: AlwaysOnUpsertBotInput,
+  ) => Promise<boolean>;
+}) {
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const detectedHarnesses = new Set<"claude-code" | "codex">();
+  for (const provider of providers ?? []) {
+    if (provider.status !== "ready") continue;
+    if (provider.driver === "claudeAgent") detectedHarnesses.add("claude-code");
+    if (provider.driver === "codex") detectedHarnesses.add("codex");
+  }
+  return (
+    <AddAssistantDialog
+      open={open}
+      existingBots={existingBots}
+      detectedHarnesses={detectedHarnesses}
+      onOpenChange={onOpenChange}
+      onCreateLocal={onCreateLocal}
+      onQuickAddExternal={onQuickAddExternal}
+    />
   );
 }
 

@@ -187,7 +187,9 @@ function AlwaysOnBotForm({
                   icon: draft.icon,
                   color: draft.color,
                   avatarSeed: draft.avatarSeed,
-                  externalProvider: draft.externalProvider,
+                  ...(draft.externalProvider === undefined
+                    ? {}
+                    : { externalProvider: draft.externalProvider }),
                 }}
               />
               <Button

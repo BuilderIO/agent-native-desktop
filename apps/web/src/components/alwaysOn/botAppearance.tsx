@@ -48,10 +48,7 @@ function critterIndexForSeed(seed: string): number {
 }
 
 export function randomAvatarSeed(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID().slice(0, 12);
-  }
-  return Math.random().toString(36).slice(2, 14);
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function CritterIllustration({ index }: { readonly index: number }) {
