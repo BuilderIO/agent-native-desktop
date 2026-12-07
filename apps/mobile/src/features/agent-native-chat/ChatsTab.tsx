@@ -1,4 +1,3 @@
-import { useAlwaysOnIntro } from "../always-on/useAlwaysOnIntro";
 import { HomeRouteScreen } from "../home/HomeRouteScreen";
 import { AgentNativeChatScreen } from "./AgentNativeChatScreen";
 import { useChatBackend, usesPhoneChatShell } from "./chatBackend";
@@ -9,6 +8,5 @@ export function ChatsTab() {
 }
 
 function SwitchableChatsTab() {
-  useAlwaysOnIntro();
   return useChatBackend() === "agent-native" ? <AgentNativeChatScreen /> : <HomeRouteScreen />;
 }
