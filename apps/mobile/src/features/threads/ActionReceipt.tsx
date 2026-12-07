@@ -37,6 +37,10 @@ export function ActionReceiptRow(props: ActionReceiptProps) {
   );
 }
 
+function formatUndoError(cause: unknown, fallback: string): string {
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+}
+
 function UndoPill(
   props: ActionReceiptProps & {
     readonly undo: NonNullable<ReceiptSource["receipt"]["undo"]>;
@@ -54,20 +58,29 @@ function UndoPill(
   const run = async () => {
     setPhase("running");
     setError(null);
+    const fallbackError = gt("Could not undo");
+    let failure: unknown = null;
     try {
-      if ("prompt" in undo) await props.onSendPrompt(undo.prompt);
-      else {
+      if ("prompt" in undo) {
+        await props.onSendPrompt(undo.prompt);
+      } else {
         const result = await undoReceipt({
           environmentId: props.environmentId,
           input: props.target,
         });
-        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+        if (result._tag === "Failure") {
+          failure = squashAtomCommandFailure(result);
+        }
       }
-      setPhase("done");
     } catch (cause) {
-      setPhase("idle");
-      setError((cause instanceof Error && cause.message) || gt("Could not undo"));
+      failure = cause;
     }
+    if (failure !== null) {
+      setPhase("idle");
+      setError(formatUndoError(failure, fallbackError));
+      return;
+    }
+    setPhase("done");
   };
   const asks = "prompt" in undo;
   const done = phase === "done" || props.undone;
