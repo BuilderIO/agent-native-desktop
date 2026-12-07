@@ -93,50 +93,60 @@ export function OnboardingAppsStep({
     );
   }
 
+  const appStatuses = APPS.map((app) => ({
+    ...app,
+    status: query.error
+      ? "unknown"
+      : (query.data?.[app.key] ?? (query.isPending ? "checking" : "unknown")),
+  }));
+  const connectedCount = appStatuses.filter(
+    ({ status }) => status === "connected" || status === "syncing",
+  ).length;
+
   return (
     <div className="mt-6 flex flex-col gap-4">
       <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-        {APPS.map(({ key, catalogId }) => {
+        {appStatuses.map(({ key, catalogId, status }) => {
           const entry = entries.find((candidate) => candidate.catalogId === catalogId);
-          const status = query.error
-            ? "unknown"
-            : (query.data?.[key] ?? (query.isPending ? "syncing" : "unknown"));
           const canRetry = status === "unknown" || status === "reconnect";
           return (
             <li key={key} className="flex min-h-16 items-center gap-3 px-3 py-2.5">
               {entry ? <AppIconBadge entry={entry} size="md" /> : null}
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-foreground">{names[key]}</div>
-                <div
-                  className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
-                  role="status"
-                >
-                  {status === "connected" ? (
-                    <>
-                      <CheckCircle2Icon className="size-3.5" aria-hidden="true" />
-                      <T>Connected</T>
-                    </>
-                  ) : status === "syncing" ? (
-                    <>
-                      <Spinner size="sm" />
-                      <T>Syncing</T>
-                    </>
-                  ) : status === "reconnect" ? (
-                    <T>Connection expired</T>
-                  ) : status === "unknown" ? (
-                    <T>Could not check connection</T>
-                  ) : (
-                    <T>Not connected</T>
-                  )}
-                  {key === "slack" ? (
-                    <span>
-                      <span aria-hidden="true">· </span>
+                {canRetry || key === "slack" ? (
+                  <p className="text-xs text-muted-foreground">
+                    {status === "reconnect" ? (
+                      <T>Connection expired</T>
+                    ) : status === "unknown" ? (
+                      <T>Could not check connection</T>
+                    ) : (
                       <T>Alpha, your Slack admin may need to approve</T>
-                    </span>
-                  ) : null}
-                </div>
+                    )}
+                  </p>
+                ) : null}
               </div>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <div className="flex shrink-0 items-center justify-end gap-2">
+                {status === "connected" || status === "syncing" ? (
+                  <span
+                    className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                    role="status"
+                  >
+                    {status === "connected" ? (
+                      <>
+                        <CheckCircle2Icon className="size-3.5" aria-hidden="true" />
+                        <T>Connected</T>
+                      </>
+                    ) : (
+                      <>
+                        <Spinner size="sm" aria-hidden="true" />
+                        <T>Syncing</T>
+                      </>
+                    )}
+                  </span>
+                ) : status === "checking" ? (
+                  <Spinner size="sm" tone="muted" />
+                ) : null}
                 {entry && (status === "not_connected" || canRetry) ? (
                   <Button
                     size="sm"
@@ -172,7 +182,12 @@ export function OnboardingAppsStep({
           <ArrowLeftIcon className="size-3.5" />
           <T>Back</T>
         </Button>
-        <Button size="lg" variant="contrast" disabled={busy} onClick={onContinue}>
+        <Button
+          size="lg"
+          variant={connectedCount >= 3 ? "default" : "outline"}
+          disabled={busy || connectedCount === 0}
+          onClick={onContinue}
+        >
           <T>Open workspace</T>
         </Button>
       </div>

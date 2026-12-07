@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   providers: () => {},
   connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
   refreshConnections: vi.fn(),
+  connectionsPending: false,
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock(import("../../state/query"), async (original) => ({
     data: mocks.connectionData,
     error: null,
     refresh: mocks.refreshConnections,
+    isPending: mocks.connectionsPending,
   })) as never,
 }));
 
@@ -88,6 +90,7 @@ function provider(id: ProviderInstanceId, driver: string): ServerProvider {
 
 function setup() {
   mocks.connectionData = null;
+  mocks.connectionsPending = false;
   mocks.refreshConnections.mockReset();
   const codex = provider(codexId, "codex");
   const claude = provider(claudeId, "claudeAgent");
@@ -206,8 +209,9 @@ it("keeps app readiness separate from agent setup", async () => {
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
   const row = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
-  await expect.element(row("Gmail").getByText("Connected", { exact: true })).toBeVisible();
+  await expect.element(row("Gmail").getByRole("status")).toHaveTextContent("Connected");
   await expect.element(row("Google Calendar").getByText("Syncing")).toBeVisible();
+  await expect.element(row("Notion").getByText("Could not check connection")).toBeVisible();
   await row("Notion").getByRole("button", { name: "Connect" }).click();
   expect(open).toHaveBeenCalledWith(
     expect.stringContaining("/content-2"),
@@ -217,12 +221,57 @@ it("keeps app readiness separate from agent setup", async () => {
   await row("Notion").getByRole("button", { name: "Retry" }).click();
   expect(mocks.refreshConnections).toHaveBeenCalled();
   await expect
-    .element(row("Slack").getByRole("status"))
-    .toHaveTextContent("Not connected· Alpha, your Slack admin may need to approve");
+    .element(row("Slack").getByText("Alpha, your Slack admin may need to approve"))
+    .toBeVisible();
+  await expect.element(row("Slack").getByRole("button", { name: "Connect" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Open workspace" }))
+    .toHaveClass("border-input");
   await expect
     .element(screen.getByText("Connect your agent to get the morning brief"))
     .not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Open workspace" }).click();
   expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+});
+
+it("requires an app connection and promotes the workspace action at three apps", async () => {
+  setup();
+  mocks.connectionsPending = true;
+  const renderPage = () => (
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>
+  );
+  await using screen = await render(renderPage());
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  const workspace = screen.getByRole("button", { name: "Open workspace" });
+  await expect.element(workspace).toBeDisabled();
+
+  mocks.connectionsPending = false;
+  const disconnected = {
+    mail: "not_connected",
+    calendar: "not_connected",
+    content: "not_connected",
+    slack: "not_connected",
+  } as const;
+  mocks.connectionData = disconnected;
+  await screen.rerender(renderPage());
+  await expect.element(workspace).toBeDisabled();
+
+  mocks.connectionData = { ...disconnected, mail: "syncing" };
+  await screen.rerender(renderPage());
+  await expect.element(workspace).toBeEnabled();
+  await expect.element(workspace).toHaveClass("border-input");
+
+  mocks.connectionData = {
+    ...disconnected,
+    mail: "syncing",
+    calendar: "connected",
+    content: "connected",
+  };
+  await screen.rerender(renderPage());
+  await expect.element(workspace).toBeEnabled();
+  await expect.element(workspace).toHaveClass("bg-primary");
 });
