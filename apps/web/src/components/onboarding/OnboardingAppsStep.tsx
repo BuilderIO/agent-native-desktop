@@ -33,13 +33,11 @@ function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
 
 export function OnboardingAppsStep({
   environmentId,
-  agentReady,
   busy,
   onBack,
   onContinue,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly agentReady: boolean;
   readonly busy: boolean;
   readonly onBack: () => void;
   readonly onContinue: () => void;
@@ -50,10 +48,10 @@ export function OnboardingAppsStep({
   const [openError, setOpenError] = useState(false);
   const entries = resolveWorkspaceApps(desktopWorkspaces(true), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const names = {
-    mail: gt("Gmail / Mail"),
+    mail: gt("Gmail"),
     calendar: gt("Google Calendar"),
-    content: gt("Notion / Docs"),
-    slack: gt("Slack / Team Chat"),
+    content: gt("Notion"),
+    slack: gt("Slack"),
   };
 
   function connect(entry: ShellAppEntry) {
@@ -103,18 +101,14 @@ export function OnboardingAppsStep({
           const status = query.error
             ? "unknown"
             : (query.data?.[key] ?? (query.isPending ? "syncing" : "unknown"));
+          const canRetry = status === "unknown" || status === "reconnect";
           return (
             <li key={key} className="flex min-h-16 items-center gap-3 px-3 py-2.5">
               {entry ? <AppIconBadge entry={entry} size="md" /> : null}
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-foreground">{names[key]}</div>
-                {key === "slack" ? (
-                  <p className="text-xs text-muted-foreground">
-                    <T>Alpha integration. Workspace admin approval may be required.</T>
-                  </p>
-                ) : null}
                 <div
-                  className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                  className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
                   role="status"
                 >
                   {status === "connected" ? (
@@ -134,25 +128,36 @@ export function OnboardingAppsStep({
                   ) : (
                     <T>Not connected</T>
                   )}
+                  {key === "slack" ? (
+                    <span>
+                      <span aria-hidden="true">· </span>
+                      <T>Alpha, your Slack admin may need to approve</T>
+                    </span>
+                  ) : null}
                 </div>
               </div>
-              {status === "not_connected" && entry ? (
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => connect(entry)}>
-                  <T>Connect</T>
-                </Button>
-              ) : status === "unknown" || status === "reconnect" ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || (status === "unknown" && query.isPending)}
-                  onClick={() => {
-                    if (status === "reconnect" && entry) connect(entry);
-                    else query.refresh();
-                  }}
-                >
-                  <T>Retry</T>
-                </Button>
-              ) : null}
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                {entry && (status === "not_connected" || canRetry) ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => connect(entry)}
+                  >
+                    <T>Connect</T>
+                  </Button>
+                ) : null}
+                {canRetry ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || query.isPending}
+                    onClick={query.refresh}
+                  >
+                    <T>Retry</T>
+                  </Button>
+                ) : null}
+              </div>
             </li>
           );
         })}
@@ -162,18 +167,6 @@ export function OnboardingAppsStep({
           <T>Could not open the app. Please try again.</T>
         </p>
       ) : null}
-      <div className="flex min-h-14 items-center gap-3 rounded-xl border border-border px-3 py-2.5">
-        <p className="flex-1 text-sm text-foreground">
-          {agentReady ? <T>Agent connected</T> : <T>Connect your agent to get the morning brief</T>}
-        </p>
-        {agentReady ? (
-          <CheckCircle2Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-        ) : (
-          <Button size="sm" variant="outline" disabled={busy} onClick={onBack}>
-            <T>Connect agent</T>
-          </Button>
-        )}
-      </div>
       <div className="flex items-center justify-between gap-3">
         <Button size="sm" variant="ghost-muted" disabled={busy} onClick={onBack}>
           <ArrowLeftIcon className="size-3.5" />

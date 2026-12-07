@@ -1,10 +1,15 @@
 import { ALWAYS_ON_DEFAULT_BOT_ID, resolveWorkspaceAppPath } from "@t3tools/contracts";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isSafeAlwaysOnAppPath, previewsAppInline } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  isSafeAlwaysOnAppPath,
+  previewsAppInline,
+  selectNativeAssistantModel,
+} from "@t3tools/shared/alwaysOnPolicy";
 
 import { resolveOriginAppLabel } from "~/lib/originAppLabel";
 import { useAlwaysOn } from "~/state/alwaysOn";
+import { useEnvironmentProviders } from "~/state/environments";
 import { FeedProactiveCardView } from "../alwaysOn/FeedProactiveCardView";
 import { ProactiveCardView } from "../alwaysOn/ProactiveCardView";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
@@ -199,6 +204,10 @@ function NeedsYouSection() {
 
 export function ProactiveFeedPage() {
   const { appCardsEnabled, enabled, environmentId, error, state } = useAlwaysOn();
+  const providersByEnvironment = useEnvironmentProviders();
+  const providers = environmentId === null ? undefined : providersByEnvironment.get(environmentId);
+  const needsAgent =
+    enabled && providers !== undefined && selectNativeAssistantModel(null, providers) === undefined;
   const entries = useWorkspaceAppEntries();
   const launcher = useWorkspaceAppLauncher();
   const threadId = state?.bots.find((bot) => bot.id === ALWAYS_ON_DEFAULT_BOT_ID)?.threadId;
@@ -224,6 +233,8 @@ export function ProactiveFeedPage() {
               {error ??
                 (enabled && state === null ? (
                   <T>Waiting for the Assistant feed…</T>
+                ) : needsAgent ? (
+                  <T>Connect your agent to get the morning brief</T>
                 ) : (
                   <T>No assistant updates yet.</T>
                 ))}

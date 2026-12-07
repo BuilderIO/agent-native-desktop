@@ -186,8 +186,10 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
     .toBeVisible();
 });
 
-it("shows app readiness and offers agent setup before opening the workspace", async () => {
+it("keeps app readiness separate from agent setup", async () => {
   setup();
+  const open = vi.fn();
+  using _open = stubGlobal("open", open);
   mocks.connectionData = {
     mail: "connected",
     calendar: "syncing",
@@ -204,23 +206,23 @@ it("shows app readiness and offers agent setup before opening the workspace", as
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
   const row = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
-  await expect.element(row("Gmail / Mail").getByText("Connected", { exact: true })).toBeVisible();
+  await expect.element(row("Gmail").getByText("Connected", { exact: true })).toBeVisible();
   await expect.element(row("Google Calendar").getByText("Syncing")).toBeVisible();
-  await row("Notion / Docs").getByRole("button", { name: "Retry" }).click();
+  await row("Notion").getByRole("button", { name: "Connect" }).click();
+  expect(open).toHaveBeenCalledWith(
+    expect.stringContaining("/content-2"),
+    "_blank",
+    "noopener,noreferrer",
+  );
+  await row("Notion").getByRole("button", { name: "Retry" }).click();
   expect(mocks.refreshConnections).toHaveBeenCalled();
-  await expect.element(row("Slack / Team Chat").getByText("Not connected")).toBeVisible();
   await expect
-    .element(row("Slack / Team Chat").getByText(/Workspace admin approval/))
-    .toBeVisible();
+    .element(row("Slack").getByRole("status"))
+    .toHaveTextContent("Not connected· Alpha, your Slack admin may need to approve");
   await expect
     .element(screen.getByText("Connect your agent to get the morning brief"))
-    .toBeVisible();
-  await screen.getByRole("button", { name: "Connect agent" }).click();
-  await expect
-    .element(screen.getByRole("heading", { name: "Connect your AI accounts" }))
-    .toBeVisible();
+    .not.toBeInTheDocument();
 
-  await screen.getByRole("button", { name: "Skip for now" }).click();
   await screen.getByRole("button", { name: "Open workspace" }).click();
   expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
 });

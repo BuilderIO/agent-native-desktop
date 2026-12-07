@@ -1,6 +1,7 @@
 import {
   AlwaysOnBotId,
   AlwaysOnFeedItemId,
+  EnvironmentId,
   ThreadId,
   type AlwaysOnFeedItem,
 } from "@t3tools/contracts";
@@ -9,7 +10,10 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { ProactiveFeedPage } from "./ProactiveFeedPage";
 
-const fixtures = vi.hoisted(() => ({ feed: [] as AlwaysOnFeedItem[] }));
+const fixtures = vi.hoisted(() => ({
+  feed: [] as AlwaysOnFeedItem[],
+  environmentId: null as EnvironmentId | null,
+}));
 const botId = AlwaysOnBotId.make("assistant");
 const threadId = ThreadId.make("always-on-assistant");
 
@@ -17,13 +21,28 @@ vi.mock("~/state/alwaysOn", () => ({
   useAlwaysOn: () => ({
     enabled: true,
     appCardsEnabled: false,
-    environmentId: null,
+    environmentId: fixtures.environmentId,
     state: { bots: [{ id: botId, threadId }], feed: fixtures.feed },
   }),
 }));
 
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  useEnvironmentProviders: () => new Map([[EnvironmentId.make("local"), []]]),
+}));
+
+it("shows the morning brief prompt in an empty feed when no agent is ready", async () => {
+  fixtures.feed = [];
+  fixtures.environmentId = EnvironmentId.make("local");
+  await using screen = await render(<ProactiveFeedPage />);
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Connect your agent to get the morning brief");
+});
+
 it("shows an empty feed until the Assistant delivers calendar and task cards", async () => {
   fixtures.feed = [];
+  fixtures.environmentId = null;
   await using screen = await render(<ProactiveFeedPage />);
   await expect.element(screen.getByRole("status")).toHaveTextContent("No assistant updates yet.");
   await expect.element(screen.getByText("Demo cards", { exact: true })).not.toBeInTheDocument();

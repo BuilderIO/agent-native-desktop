@@ -12,7 +12,6 @@ import {
   type ProviderInstanceConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { selectNativeAssistantModel } from "@t3tools/shared/alwaysOnPolicy";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -214,14 +213,6 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude, builder];
   const firstConnected = summaries.find((item) => item.status === "connected");
 
-  const agentReady =
-    selectNativeAssistantModel(
-      null,
-      providers.filter(
-        (provider) => provider.driver === "codex" || provider.driver === "claudeAgent",
-      ),
-    ) !== undefined;
-
   const completeAll = async () => {
     if (finishing) return;
     setFinishing(true);
@@ -304,7 +295,6 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
             ) : stage === "apps" ? (
               <OnboardingAppsStep
                 environmentId={environmentId}
-                agentReady={agentReady}
                 busy={finishing}
                 onBack={() => setStage("plan")}
                 onContinue={() => void completeAll()}
