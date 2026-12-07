@@ -1,3 +1,4 @@
+import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -275,6 +276,12 @@ const run = <A, E>(
         ),
         Layer.provide(layerApps),
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
+        Layer.provide(
+          Layer.mock(ActionReceipts.ActionReceipts)({
+            record: (entry, { label }) =>
+              Effect.succeed({ appId: entry.app, label, undo: { id: "recorded" } }),
+          }),
+        ),
         Layer.provide(layerBroker),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
         Layer.provide(NodeServices.layer),
@@ -2572,6 +2579,7 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
   const callWithResult = (
     actionResult: { isError: boolean; text: string; structured?: unknown },
     suggest?: { label: string; prompt: string },
+    tool = "list-events",
   ) =>
     run(
       [],
@@ -2580,7 +2588,7 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
           return callResult(
             yield* call("agent_native_app_call", {
               app: "calendar",
-              tool: "list-events",
+              tool,
               arguments: {},
               ...(suggest === undefined ? {} : { suggest }),
             }),
@@ -2592,7 +2600,7 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
         describe: () =>
           Effect.succeed({
             instructions: "Calendar",
-            tools: [{ name: "list-events", description: "List events" }],
+            tools: [{ name: tool, description: tool }],
           }),
         call: () => Effect.succeed(actionResult),
       },
@@ -2708,6 +2716,28 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
         },
       });
       expect(invalid.suggest).toBeUndefined();
+    }),
+  );
+
+  it.effect("passes on a successful write's receipt, recorded for the app that was called", () =>
+    Effect.gen(function* () {
+      const structured = {
+        receipt: { appId: "mail", label: "Updated 3 events", undo: { action: "undo-move" } },
+      };
+      const text = JSON.stringify(structured);
+      const receiptFrom = (
+        result: Parameters<typeof callWithResult>[0],
+        tool = "move-events-in-bulk",
+      ) => callWithResult(result, undefined, tool).pipe(Effect.map(({ receipt }) => receipt));
+      const recorded = { appId: "calendar", label: "Updated 3 events", undo: { id: "recorded" } };
+      expect(yield* receiptFrom({ isError: false, text: "ok", structured })).toEqual(recorded);
+      expect(yield* receiptFrom({ isError: false, text })).toEqual(recorded);
+      expect(yield* receiptFrom({ isError: true, text: "failed", structured })).toBeUndefined();
+      expect(
+        yield* receiptFrom({ isError: false, text: "ok", structured: { receipt: { label: " " } } }),
+      ).toBeUndefined();
+      // What a read returns can be text someone else wrote.
+      expect(yield* receiptFrom({ isError: false, text }, "list-events")).toBeUndefined();
     }),
   );
 });

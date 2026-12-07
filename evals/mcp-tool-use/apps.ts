@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { WORKSPACE_APP_PARTIAL_NOTE } from "../../agent-native/shell/workspaceAppPaneRead.ts";
+import * as ActionReceipts from "../../apps/server/src/agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../apps/server/src/agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../apps/server/src/agentNativeApps/TurnGrants.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
@@ -148,6 +149,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(liveThreadsLayer),
         Layer.provide(apps),
+        Layer.provide(Layer.mock(ActionReceipts.ActionReceipts)({})),
         Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),
         Layer.provide(Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({})),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-eval-apps-" })),

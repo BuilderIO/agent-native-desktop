@@ -102,6 +102,8 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ActionReceipts from "./agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "./agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "./agentNativeApps/TurnGrants.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -1018,8 +1020,18 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
-  // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-  Layer.provide(PeerLinkRequests.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
+      PeerLinkRequests.layer,
+      // App changes a chat can undo: recorded from /mcp, undone over WebSocket.
+      ActionReceipts.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+        ),
+      ),
+    ),
+  ),
   Layer.provide(AgentNativeApps.layer),
   Layer.provide(CustomApps.layer.pipe(Layer.provide(LocalAppPreview.layer))),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.

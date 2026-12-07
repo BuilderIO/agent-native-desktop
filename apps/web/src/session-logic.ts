@@ -31,6 +31,10 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
+  actionReceiptFromToolItem,
+  type ReceiptSource,
+} from "@t3tools/client-runtime/work-log/action-receipt";
+import {
   contextCompactionLabel,
   proactiveCardFromToolItem,
   proactiveFeedItemIdFromToolItem,
@@ -150,6 +154,12 @@ export type TimelineEntry = (
       /** The message entry that introduces the card, which stays in view with it. */
       readonly leadId?: string;
     }
+  | ({
+      readonly id: string;
+      readonly kind: "action-receipt";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+    } & ReceiptSource)
   | {
       readonly id: string;
       readonly kind: "mcp-app";
@@ -803,6 +813,17 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         itemId: row.sourceItemId,
         revision: turnItemDetailRevision(item),
         mcpApp,
+        ...attemptMetadata,
+      });
+    }
+    const receipt = item.type === "dynamic_tool" ? actionReceiptFromToolItem(item) : undefined;
+    if (receipt !== undefined) {
+      entries.push({
+        id: `action-receipt:${item.id}`,
+        kind: "action-receipt",
+        createdAt,
+        runId: item.runId,
+        ...receipt,
         ...attemptMetadata,
       });
     }

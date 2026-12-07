@@ -1,3 +1,4 @@
+import * as ActionReceipts from "./ActionReceipts.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -1245,6 +1246,7 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
             Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provideMerge(appListLayer),
             Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),
+            Layer.provide(Layer.mock(ActionReceipts.ActionReceipts)({})),
             Layer.provide(brokerLayer),
             Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-matrix-" })),
             Layer.provide(NodeServices.layer),

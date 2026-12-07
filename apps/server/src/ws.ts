@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
+import * as ActionReceipts from "./agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "./agentNativeApps/AgentNativeApps.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -1652,6 +1653,7 @@ export const layerWsRpc = (
       const fleetBoardBridge = yield* FleetBoardBridge.FleetBoardBridge;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
       const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
+      const actionReceipts = yield* ActionReceipts.ActionReceipts;
       const customApps = yield* CustomApps.CustomApps;
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
@@ -2922,6 +2924,10 @@ export const layerWsRpc = (
               agentNativeApps.decideActionApproval(input, environmentId),
             ),
           ),
+        [WS_METHODS.actionReceiptUndo]: (input) =>
+          serverEnvironment.getEnvironmentId.pipe(
+            Effect.flatMap((environmentId) => actionReceipts.undo(input, environmentId)),
+          ),
         [WS_METHODS.peerLinksSubscribeThread]: (input) => peerThreadRelay.subscribe(input),
         [WS_METHODS.peerLinksThreadHistoryPage]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
@@ -3925,6 +3931,7 @@ export const layer = Layer.unwrap(
     const fleetBoardBridge = yield* FleetBoardBridge.FleetBoardBridge;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
+    const actionReceipts = yield* ActionReceipts.ActionReceipts;
     const customApps = yield* CustomApps.CustomApps;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
@@ -4039,6 +4046,7 @@ export const layer = Layer.unwrap(
                 Layer.provide(Layer.succeed(FleetBoardBridge.FleetBoardBridge, fleetBoardBridge)),
                 Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
                 Layer.provide(Layer.succeed(AgentNativeApps.AgentNativeApps, agentNativeApps)),
+                Layer.provide(Layer.succeed(ActionReceipts.ActionReceipts, actionReceipts)),
                 Layer.provide(Layer.succeed(CustomApps.CustomApps, customApps)),
                 Layer.provide(
                   Layer.succeed(PreviewAutomationBroker.PreviewAutomationBroker, previewBroker),

@@ -1,4 +1,5 @@
 import {
+  ActionReceipt,
   AppUpdateSuggestion,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -75,8 +76,10 @@ interface CompactToolOutput {
   shareStatus?: "delivered" | "held";
   shareItemId?: string;
   workflowCards?: typeof WorkflowCards.Type;
+  receipt?: ActionReceipt;
 }
 
+const decodeActionReceipt = Schema.decodeUnknownOption(ActionReceipt);
 const decodeWorkflowCards = Schema.decodeUnknownOption(WorkflowCards);
 
 function readResult(value: unknown, budget: ResultReadBudget, depth = 0): ResultEnvelope {
@@ -223,6 +226,8 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     // A failed, pending, or schema-only call offers nothing to act on, so it shows no chip.
     if (data.status !== "error" && data.status !== "needs_approval") {
       if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
+      const receipt = decodeActionReceipt(data.receipt);
+      if (receipt._tag === "Some" && !result.failed) output.receipt = receipt.value;
       const appView =
         readCompactAppView(data.appView) ??
         readCompactAppView(data.pane) ??

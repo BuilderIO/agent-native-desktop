@@ -2,6 +2,9 @@ import { CUSTOM_APPS_WS_METHODS } from "./customApps.ts";
 import { customAppsRpcs } from "./customAppsRpc.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
+  ActionReceiptUndoError,
+  ActionReceiptUndoInput,
+  ActionReceiptUndoResult,
   AppActionApprovalListInput,
   AppCatalogSetInput,
   AppConnectInput,
@@ -680,6 +683,7 @@ export const WS_METHODS = {
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   appActionApprovalsList: "appActionApproval.list",
   appActionApprovalDecide: "appActionApproval.decide",
+  actionReceiptUndo: "actionReceipt.undo",
   appIntentRoute: "appIntent.route",
   appCatalogSet: "appCatalog.set",
   appConnect: "appConnection.connect",
@@ -1077,6 +1081,12 @@ const WsAppActionApprovalsListRpc = Rpc.make(WS_METHODS.appActionApprovalsList, 
 const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide, {
   payload: AppActionApprovalDecisionInput,
   error: Schema.Union([AppActionApprovalError, EnvironmentAuthorizationError]),
+});
+
+const WsActionReceiptUndoRpc = Rpc.make(WS_METHODS.actionReceiptUndo, {
+  payload: ActionReceiptUndoInput,
+  success: ActionReceiptUndoResult,
+  error: Schema.Union([ActionReceiptUndoError, EnvironmentAuthorizationError]),
 });
 
 const WsAppIntentRouteRpc = Rpc.make(WS_METHODS.appIntentRoute, {
@@ -2845,6 +2855,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateSettingsRpc,
   WsAppActionApprovalsListRpc,
   WsAppActionApprovalDecideRpc,
+  WsActionReceiptUndoRpc,
   WsAppIntentRouteRpc,
   WsAppCatalogSetRpc,
   WsAppConnectRpc,

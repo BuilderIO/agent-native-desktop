@@ -1487,6 +1487,21 @@ describe("HTML renders in the timeline", () => {
     expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "mcp-app", "message"]);
   });
 
+  it("keeps an app action's receipt in view through the turn fold", () => {
+    const receipt = { appId: "calendar", label: "Updated 3 events" };
+    const call = renderCall("completed", { structuredContent: { status: "ok", receipt } });
+    const entries = turn(
+      call.type === "dynamic_tool"
+        ? { ...call, toolName: "mcp__t3-code__agent_native_app_call" }
+        : call,
+    );
+    expect(entries.find((entry) => entry.kind === "action-receipt")).toMatchObject({
+      runId,
+      receipt,
+    });
+    expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "action-receipt", "message"]);
+  });
+
   it("keeps an MCP app call's tool row and output beside its app card", () => {
     const mcpApp = {
       attachmentId: "render-thread-app-html",

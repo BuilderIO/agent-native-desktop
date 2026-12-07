@@ -1628,6 +1628,11 @@ function ThreadDetailBody(
                             )
                         : undefined
                     }
+                    onSendUndoPrompt={
+                      props.canOperateThread && !isProviderSubagent && appMessageTarget !== null
+                        ? (prompt) => handleSendAppMessage(prompt, appMessageTarget)
+                        : undefined
+                    }
                     pendingHandoff={props.pendingHandoff}
                     statusLines={statusLines}
                     worktreeSetup={props.worktreeSetup}
