@@ -1,3 +1,4 @@
+import { groupActionReceipts } from "@t3tools/client-runtime/work-log/action-receipt";
 import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 import { hideAlwaysOnWakeNoise } from "../components/alwaysOn/hideWakeNoise";
@@ -19,6 +20,22 @@ function sameInput(left: TimelineEntriesInput, right: TimelineEntriesInput): boo
   );
 }
 
+const presentedEntries = new WeakMap<
+  TimelineEntriesProjection["entries"],
+  TimelineEntriesProjection["entries"]
+>();
+
+function presentEntries(projection: TimelineEntriesProjection) {
+  const entries = hideAlwaysOnWakeNoise(projection.entries);
+  const cached = presentedEntries.get(entries);
+  if (cached !== undefined) return cached;
+  const grouped = groupActionReceipts(entries, (entry) =>
+    entry.kind === "action-receipt" ? entry : null,
+  );
+  presentedEntries.set(entries, grouped);
+  return grouped;
+}
+
 export function useIncrementalTimelineEntries(
   threadKey: string | null,
   timelineInput: TimelineEntriesInput,
@@ -34,12 +51,12 @@ export function useIncrementalTimelineEntries(
   }));
   const reusable = state.threadKey === threadKey && state.locale === locale;
   if (reusable && sameInput(state.projection.input, input)) {
-    return hideAlwaysOnWakeNoise(state.projection.entries);
+    return presentEntries(state.projection);
   }
   const projection = deriveTimelineEntriesFromVisibleTurnItemsWithState(
     input,
     reusable ? state.projection : null,
   );
   setState({ threadKey, locale, projection });
-  return hideAlwaysOnWakeNoise(projection.entries);
+  return presentEntries(projection);
 }
