@@ -2,8 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   type ActionReceipt,
   EnvironmentId,
-  type OrchestrationV2DomainEvent,
+  EventId,
   type OrchestrationV2TurnItem,
+  ProjectId,
+  ProviderInstanceId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -13,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ActionReceipts from "./ActionReceipts.ts";
@@ -31,19 +34,16 @@ const moveBack = {
 };
 const ok: AgentNativeApps.GatedAppToolCallResult = { isError: false, text: "Moved back" };
 
-/** One thread holding one app call, whose item is whatever the event sink last wrote. */
+/** One thread holding one app call, in the real event and projection stores. */
 function harness() {
   const state = {
-    item: null as OrchestrationV2TurnItem | null,
     entry: calendar,
     result: ok,
     calls: [] as Array<{ app: string; tool: string; args: unknown }>,
-    events: [] as Array<OrchestrationV2DomainEvent>,
   };
   const layer = ActionReceipts.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        SqlitePersistence.layerMemory,
         IdAllocator.layer,
         Layer.mock(AgentNativeApps.AgentNativeApps)({
           lastTools: () => undefined,
@@ -59,46 +59,94 @@ function harness() {
               return state.result;
             }),
         }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getTurnItem: () => Effect.sync(() => state.item),
-        }),
-        Layer.mock(EventSink.EventSinkV2)({
-          write: ({ events }) =>
-            Effect.sync(() => {
-              for (const event of events) {
-                state.events.push(event);
-                if (event.type === "turn-item.updated") state.item = event.payload;
-              }
-              return [];
-            }),
-        }),
       ),
     ),
+    Layer.provideMerge(EventSink.layer),
+    Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+    Layer.provide(SqlitePersistence.layerMemory),
   );
-  const show = (receipt: ActionReceipt) => {
-    state.item = {
-      id: target.itemId,
-      threadId: target.threadId,
-      runId: null,
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 0,
-      status: "completed",
-      title: null,
-      startedAt: null,
-      completedAt: null,
-      updatedAt: DateTime.makeUnsafe(0),
-      type: "dynamic_tool",
-      toolName: "mcp__t3-code__agent_native_app_call",
-      input: {},
-      output: { structuredContent: { status: "ok", receipt } },
-    };
-  };
-  return { state, layer, show };
+  return { state, layer };
 }
+
+let showCount = 0;
+const show = Effect.fn("show")(function* (receipt: ActionReceipt) {
+  const sink = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  showCount += 1;
+  const { threadId } = target;
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  const item: OrchestrationV2TurnItem = {
+    id: target.itemId,
+    threadId,
+    runId: null,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "completed",
+    title: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: now,
+    type: "dynamic_tool",
+    toolName: "mcp__t3-code__agent_native_app_call",
+    input: {},
+    output: { structuredContent: { status: "ok", receipt } },
+  };
+  yield* sink.write({
+    events: [
+      {
+        id: EventId.make(`thread-created-${showCount}`),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: threadId,
+          projectId: ProjectId.make("project"),
+          title: "Calendar",
+          createdBy: "user",
+          creationSource: "web",
+          providerInstanceId,
+          modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          deletedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          snoozedUntil: null,
+          snoozedAt: null,
+          lastVisitedAt: null,
+        },
+      },
+      {
+        id: EventId.make(`item-${showCount}`),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: item,
+      },
+    ],
+  });
+});
+
+/** What a client opening the thread afresh is sent. */
+const undoneAfterReload = Effect.gen(function* () {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const { projection } = yield* store.getThreadSnapshotWindow(target.threadId, { rowLimit: 10 });
+  return projection.turnItems.map(
+    (item) => item.type === "dynamic_tool" && item.receiptUndone === true,
+  );
+});
 
 const undoFailure = (receipts: ActionReceipts.ActionReceipts["Service"]) =>
   receipts.undo(target, environmentId).pipe(
@@ -108,28 +156,27 @@ const undoFailure = (receipts: ActionReceipts.ActionReceipts["Service"]) =>
 
 describe("ActionReceipts", () => {
   it.effect("runs the recorded action once and saves Undone on the call", () => {
-    const { state, layer, show } = harness();
+    const { state, layer } = harness();
     return Effect.gen(function* () {
       const receipts = yield* ActionReceipts.ActionReceipts;
       const receipt = yield* receipts.record(calendar, moveBack);
       assert.notInclude(JSON.stringify(receipt), "update-events");
-      show(receipt);
+      yield* show(receipt);
       const done = { app: "calendar", appUrl: calendar.url, action: "update-events" };
       assert.deepEqual(yield* receipts.undo(target, environmentId), done);
       assert.deepEqual(yield* receipts.undo(target, environmentId), done);
       assert.deepEqual(state.calls, [
         { app: "calendar", tool: "update-events", args: { start: "09:00" } },
       ]);
-      assert.lengthOf(state.events, 1);
-      assert.isTrue(state.item?.type === "dynamic_tool" && state.item.receiptUndone);
+      assert.deepEqual(yield* undoneAfterReload, [true]);
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("returns the app's own error and can be tried again", () => {
-    const { state, layer, show } = harness();
+    const { state, layer } = harness();
     return Effect.gen(function* () {
       const receipts = yield* ActionReceipts.ActionReceipts;
-      show(yield* receipts.record(calendar, moveBack));
+      yield* show(yield* receipts.record(calendar, moveBack));
       state.result = { isError: true, text: "The event was deleted." };
       assert.equal(yield* undoFailure(receipts), "The event was deleted.");
       state.result = {
@@ -138,23 +185,23 @@ describe("ActionReceipts", () => {
         actionApproval: { id: "gate" as never, expiresAt: 1, arguments: {} },
       };
       assert.include(yield* undoFailure(receipts), "needs your approval");
-      assert.lengthOf(state.events, 0);
+      assert.deepEqual(yield* undoneAfterReload, [false]);
       state.result = ok;
       yield* receipts.undo(target, environmentId);
-      assert.lengthOf(state.events, 1);
+      assert.deepEqual(yield* undoneAfterReload, [true]);
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("never calls an app the receipt was not recorded for", () => {
-    const { state, layer, show } = harness();
+    const { state, layer } = harness();
     return Effect.gen(function* () {
       const receipts = yield* ActionReceipts.ActionReceipts;
       const receipt = yield* receipts.record(calendar, moveBack);
-      show({ ...receipt, appId: "mail" });
+      yield* show({ ...receipt, appId: "mail" });
       assert.include(yield* undoFailure(receipts), "can no longer be undone");
-      show({ ...receipt, undo: { id: "made-up" } });
+      yield* show({ ...receipt, undo: { id: "made-up" } });
       assert.include(yield* undoFailure(receipts), "can no longer be undone");
-      show(receipt);
+      yield* show(receipt);
       state.entry = { ...calendar, url: "https://other.example.invalid" };
       assert.include(yield* undoFailure(receipts), "no longer connected");
       assert.lengthOf(state.calls, 0);
