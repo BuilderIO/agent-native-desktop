@@ -1689,6 +1689,21 @@ describe("DesktopWindow", () => {
 
           assert.deepEqual(webPreferences.additionalArguments, expected);
           assert.isTrue(webPreferences.contextIsolation);
+
+          const appPreload = (src: string) => {
+            const preferences: Electron.WebPreferences = { preload: "/page-chosen.cjs" };
+            willAttachWebview({ preventDefault: () => {} }, preferences, {
+              partition: "persist:t3code-preview-agent-native-app-mail",
+              src,
+            });
+            return preferences.preload;
+          };
+          assert.match(
+            appPreload("https://mail.example.test/?compose=1&inline=1") ?? "",
+            /inline-app-preload\.cjs$/,
+          );
+          assert.isUndefined(appPreload("https://mail.example.test/?compose=1"));
+          assert.isUndefined(appPreload("not a url"));
         }).pipe(Effect.provide(layer));
       }),
   );

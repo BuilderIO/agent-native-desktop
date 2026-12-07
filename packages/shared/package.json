@@ -187,6 +187,10 @@
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
     },
+    "./inlineApp": {
+      "types": "./src/inlineApp.ts",
+      "import": "./src/inlineApp.ts"
+    },
     "./favicon": {
       "types": "./src/favicon.ts",
       "import": "./src/favicon.ts"

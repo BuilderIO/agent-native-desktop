@@ -10,7 +10,7 @@ const message = (role: string, text: string): ThreadFeedEntry =>
     type: "message",
     id: `m${(counter += 1)}`,
     createdAt: "2026-11-30T08:00:00.000Z",
-    message: { role, text },
+    message: { id: `m${counter}`, role, text },
   }) as unknown as ThreadFeedEntry;
 const other = (type: string, extra: Record<string, unknown> = {}): ThreadFeedEntry =>
   ({
@@ -47,6 +47,22 @@ describe("hideAlwaysOnWakeNoise", () => {
   it("hides a run still streaming toward the silent token", () => {
     const hello = message("user", "hi");
     expect(hideAlwaysOnWakeNoise([hello, wake(), message("assistant", "[SIL")])).toEqual([hello]);
+  });
+
+  it("links a card to the sentence that introduces it, and drops a silent reply after it", () => {
+    const lead = message("assistant", "Two meetings overlap this morning:");
+    const shared = other("proactive-card", { runId: null, card: {} });
+    const [first, second, ...rest] = hideAlwaysOnWakeNoise([
+      wake(),
+      lead,
+      shared,
+      message("assistant", "[SILENT]"),
+    ]);
+    expect([first, rest]).toEqual([lead, []]);
+    expect(second).toMatchObject({
+      id: shared.id,
+      leadId: lead.type === "message" && lead.message.id,
+    });
   });
 
   it("keeps a run that said something or failed, minus the prompt", () => {

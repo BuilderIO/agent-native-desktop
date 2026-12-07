@@ -36,6 +36,7 @@ export function AppCardView({
   onExpand,
   onQuestionAnswer,
   inlinePreview,
+  hasLead = false,
 }: {
   readonly card: AppCardSpec;
   readonly selected?: boolean;
@@ -45,22 +46,57 @@ export function AppCardView({
   readonly onExpand?: (() => void) | undefined;
   readonly onQuestionAnswer?: ((value: string, note: string) => void) | undefined;
   readonly inlinePreview?: ReactNode | undefined;
+  /** The agent's own message already introduces the card. */
+  readonly hasLead?: boolean | undefined;
 }) {
   const gt = useGT();
   const Icon = APP_ICONS[card.cardKind];
   const [draft, setDraft] = useState(() => appCardPayloadText(card, "draft"));
   const preview =
     inlinePreview ??
-    (card.embedCardUrl ? (
-      <InlineAppPreview title={card.title} src={card.embedCardUrl} onPopOut={onExpand} flush />
-    ) : null);
-  const liveSlack = card.cardKind === "slack_reply" && preview !== null;
+    (card.embedCardUrl ? <InlineAppPreview title={card.title} src={card.embedCardUrl} /> : null);
+  // The embedded app shows its own draft, so the card adds no copy of it and no box around it.
+  const liveApp =
+    preview !== null &&
+    card.cardKind !== "questions" &&
+    (card.cardKind === "slack_reply" || card.embedCardUrl !== undefined);
   const avatarUrl = slackCardAvatarUrl(card);
   const completed = card.status === "done" || card.status === "applied";
   const updateDraft = (value: string) => {
     setDraft(value);
     onDraftChange?.(value);
   };
+  const doneLabel = completed ? (
+    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <IconCheck aria-hidden="true" className="size-4" />
+      {card.status === "done" ? gt("Done") : gt("Applied")}
+    </div>
+  ) : null;
+  if (liveApp) {
+    return (
+      <article aria-label={card.title} data-testid="app-card" className="min-w-0 space-y-2">
+        {hasLead ? null : (
+          <p className="text-sm leading-relaxed text-pretty">{card.subtitle || card.title}</p>
+        )}
+        {preview}
+        {doneLabel ?? (
+          <div className="flex flex-wrap gap-1.5">
+            {onExpand === undefined ? null : (
+              <Button size="sm-pill" variant="secondary" onClick={onExpand}>
+                {gt("Open {app}", { app: card.app })}
+                <IconArrowUpRight aria-hidden="true" />
+              </Button>
+            )}
+            {onPrimaryAction === undefined ? null : (
+              <Button size="sm-pill" variant="secondary" onClick={onPrimaryAction}>
+                {card.primaryAction.label}
+              </Button>
+            )}
+          </div>
+        )}
+      </article>
+    );
+  }
   return (
     <article
       aria-label={card.title}
@@ -93,7 +129,7 @@ export function AppCardView({
         </div>
         <IconRobot aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </div>
-      {card.cardKind === "questions" || liveSlack ? null : (
+      {card.cardKind === "questions" ? null : (
         <div className="mt-5 rounded-xl bg-muted/50 p-4">
           <p className="text-sm leading-6 text-muted-foreground">
             {appCardPayloadText(card, "context")}
@@ -111,7 +147,7 @@ export function AppCardView({
           )}
         </div>
       )}
-      {preview}
+      {preview ? <div className="mt-4 empty:hidden">{preview}</div> : null}
       {card.cardKind === "questions" && card.questions?.[0] ? (
         <div className="mt-4">
           <QuestionsAppCard
@@ -124,10 +160,7 @@ export function AppCardView({
         </div>
       ) : null}
       {completed ? (
-        <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-          <IconCheck aria-hidden="true" className="size-4" />
-          {card.status === "done" ? gt("Done") : gt("Applied")}
-        </div>
+        <div className="mt-4">{doneLabel}</div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {onPrimaryAction === undefined || card.cardKind === "questions" ? null : (
@@ -135,7 +168,7 @@ export function AppCardView({
               {card.primaryAction.label}
             </Button>
           )}
-          {onExpand === undefined || liveSlack ? null : (
+          {onExpand === undefined ? null : (
             <Button size="sm" variant="ghost" onClick={onExpand}>
               {gt("Expand")}
               <IconArrowUpRight aria-hidden="true" />

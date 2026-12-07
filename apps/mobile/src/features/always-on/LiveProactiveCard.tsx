@@ -8,12 +8,15 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { TimelineProactiveCard, type TimelineProactiveCardProps } from "./TimelineProactiveCard";
 
 export function LiveProactiveCard(
-  props: Pick<TimelineProactiveCardProps, "threadRef" | "appCardsEnabled" | "hasInlineApp"> & {
+  props: Pick<
+    TimelineProactiveCardProps,
+    "threadRef" | "appCardsEnabled" | "hasInlineApp" | "hasLead"
+  > & {
     readonly item: AlwaysOnFeedItem;
     readonly rules: AlwaysOnState["autoHandlePatterns"];
   },
 ) {
-  const { item, rules, threadRef, appCardsEnabled, hasInlineApp } = props;
+  const { item, rules, threadRef, appCardsEnabled, hasInlineApp, hasLead } = props;
   const { environmentId } = threadRef;
   const canOperate = useAtomValue(
     serverEnvironment.alwaysOnFeedAction.permissionAtom(environmentId, { action: "accept" }),
@@ -32,6 +35,7 @@ export function LiveProactiveCard(
       threadRef={threadRef}
       appCardsEnabled={appCardsEnabled}
       hasInlineApp={hasInlineApp}
+      hasLead={hasLead}
       canGraduate={canGraduate}
       canRevokeAutoHandle={canRevoke && rules?.some((rule) => rule.key === item.pattern?.key)}
       onFeedAction={

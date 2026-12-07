@@ -205,6 +205,8 @@ type RawThreadFeedEntry =
       readonly feedItemId?: AlwaysOnFeedItemId;
       readonly welcomeCard?: boolean;
       readonly hasInlineApp?: boolean;
+      /** The message that introduces the card, which stays in view with it. */
+      readonly leadId?: MessageId;
     }
   | {
       readonly type: "sent-message";
@@ -1225,9 +1227,10 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     : null;
 }
 
-function finalAnswerIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<MessageId> {
+function retainedReplyIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<MessageId> {
   const ids = new Set<MessageId>();
   for (const entry of feed) {
+    if (entry.type === "proactive-card" && entry.leadId !== undefined) ids.add(entry.leadId);
     if (
       entry.type === "message" &&
       entry.message.role === "assistant" &&
@@ -1248,7 +1251,7 @@ function deriveThreadFeedRunFolds(
   resolve: MessageResolver,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
-  const retainedAnswerIds = finalAnswerIds(feed);
+  const retainedAnswerIds = retainedReplyIds(feed);
   const interruptedRunIds = new Set<RunId>();
   const failedRunIds = new Set(feedFailedRunIds);
   const promptIndexByRunId = new Map<RunId, number>();
@@ -1658,7 +1661,7 @@ function zenAnswerMessageIds(
 ): ReadonlySet<MessageId> {
   const replies: Array<{ readonly message: ThreadFeedMessage; readonly index: number }> = [];
   const lastReplyByResponse = new Map<string, MessageId>();
-  const keptAnswers = new Set(finalAnswerIds(feed));
+  const keptAnswers = new Set(retainedReplyIds(feed));
   let userMessages = 0;
   let awaitingReply = false;
   let candidate: MessageId | null = null;

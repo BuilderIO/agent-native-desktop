@@ -51,6 +51,8 @@ export function ProactiveCardView({
   className,
   metadata,
   inlinePreview,
+  chromeless: chromelessProp,
+  hasLead = false,
   reason,
   footer,
   actionPending = false,
@@ -67,6 +69,10 @@ export function ProactiveCardView({
   readonly className?: string;
   readonly metadata?: ReactNode;
   readonly inlinePreview?: ReactNode;
+  /** The app speaks for the card, so it drops its box, title and badge. */
+  readonly chromeless?: boolean | undefined;
+  /** The agent's own message already introduces the card. */
+  readonly hasLead?: boolean | undefined;
   readonly reason?: string | undefined;
   readonly footer?: ReactNode;
   readonly actionPending?: boolean;
@@ -74,6 +80,7 @@ export function ProactiveCardView({
 }) {
   const gt = useGT();
   const workflow = isWorkflowSuggestion(card.dedupeKey);
+  const chromeless = chromelessProp ?? inlinePreview !== undefined;
   const Glyph = KIND_ICONS[card.kind];
   const showOpen = card.app !== undefined && appName !== null && onOpenApp !== undefined;
   const actions = onAction === undefined ? [] : (card.actions ?? []);
@@ -82,41 +89,58 @@ export function ProactiveCardView({
       aria-label={card.title}
       data-testid="proactive-card"
       className={cn(
-        "min-w-0 max-w-xl overflow-hidden rounded-xl border border-border bg-card p-3.5 text-card-foreground",
+        "min-w-0",
+        !chromeless &&
+          "max-w-xl overflow-hidden rounded-xl border border-border bg-card p-3.5 text-card-foreground",
         className,
       )}
     >
       {metadata}
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="min-w-0 text-sm leading-5 font-semibold text-pretty">{card.title}</h3>
-        {reason ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={<Button size="icon-sm" variant="ghost-muted" />}
-              aria-label={gt("Why this was surfaced")}
-              className="-mt-1 -mr-1"
-            >
-              <IconInfoCircle aria-hidden="true" className="size-4" />
-            </TooltipTrigger>
-            <TooltipPopup>{gt("Surfaced because: {reason}", { reason })}</TooltipPopup>
-          </Tooltip>
-        ) : null}
-        {card.urgency === "time_sensitive" ? (
-          <Badge variant="warning" size="sm" className="shrink-0">
-            {gt("Time-sensitive")}
-          </Badge>
-        ) : card.kind !== "note" ? (
-          <Glyph aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        ) : null}
-      </div>
-      {card.summary.length > 0 ? (
-        <p className="mt-1 text-sm leading-5 text-pretty text-muted-foreground">{card.summary}</p>
-      ) : null}
-      {card.reason !== undefined ? (
-        <p className="mt-1 text-xs leading-4 text-muted-foreground">{card.reason}</p>
-      ) : null}
+      {chromeless ? (
+        hasLead ? null : (
+          <p className="mb-2 text-sm leading-relaxed text-pretty">{card.summary || card.title}</p>
+        )
+      ) : (
+        <>
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="min-w-0 text-sm leading-5 font-semibold text-pretty">{card.title}</h3>
+            {reason ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={<Button size="icon-sm" variant="ghost-muted" />}
+                  aria-label={gt("Why this was surfaced")}
+                  className="-mt-1 -mr-1"
+                >
+                  <IconInfoCircle aria-hidden="true" className="size-4" />
+                </TooltipTrigger>
+                <TooltipPopup>{gt("Surfaced because: {reason}", { reason })}</TooltipPopup>
+              </Tooltip>
+            ) : null}
+            {card.urgency === "time_sensitive" ? (
+              <Badge variant="warning" size="sm" className="shrink-0">
+                {gt("Time-sensitive")}
+              </Badge>
+            ) : card.kind !== "note" ? (
+              <Glyph aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            ) : null}
+          </div>
+          {card.summary.length > 0 ? (
+            <p className="mt-1 text-sm leading-5 text-pretty text-muted-foreground">
+              {card.summary}
+            </p>
+          ) : null}
+          {card.reason !== undefined ? (
+            <p className="mt-1 text-xs leading-4 text-muted-foreground">{card.reason}</p>
+          ) : null}
+        </>
+      )}
       {card.details !== undefined && card.details.length > 0 ? (
-        <dl className="mt-3 grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-sm leading-5">
+        <dl
+          className={cn(
+            "grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm leading-5",
+            chromeless ? "mb-2" : "mt-3 border-t border-border pt-3",
+          )}
+        >
           {card.details.map((detail) => {
             if (
               inlinePreview &&
@@ -158,11 +182,11 @@ export function ProactiveCardView({
         </dl>
       ) : null}
       {inlinePreview}
-      {(!inlinePreview && showOpen) || actions.length > 0 || onDismiss ? (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {!inlinePreview && showOpen ? (
+      {showOpen || actions.length > 0 || onDismiss ? (
+        <div className={cn("flex flex-wrap gap-1.5", chromeless ? "mt-2" : "mt-3")}>
+          {showOpen ? (
             <Button
-              size="sm-multiline"
+              size={chromeless ? "sm-pill" : "sm-multiline"}
               variant="secondary"
               onClick={onOpenApp}
               className="max-w-full"
@@ -174,13 +198,13 @@ export function ProactiveCardView({
           {actions.slice(0, actions.length > 2 ? 2 : actions.length).map((action, index) => (
             <Button
               key={action.label}
-              size="sm-multiline"
-              variant={index === 0 ? "secondary" : "ghost-muted"}
+              size={chromeless ? "sm-pill" : "sm-multiline"}
+              variant={chromeless || index === 0 ? "secondary" : "ghost-muted"}
               disabled={actionPending}
               onClick={() => onAction?.(action, index)}
               className="max-w-full"
             >
-              <span className="wrap-anywhere">
+              <span className={chromeless ? "truncate" : "wrap-anywhere"}>
                 {workflow
                   ? action.label === "Create Filter"
                     ? gt("Create Filter")
@@ -202,7 +226,9 @@ export function ProactiveCardView({
           {actions.length > 2 || (onDismiss && !workflow) ? (
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<Button size="icon-sm" variant="ghost-muted" />}
+                render={
+                  <Button size={chromeless ? "icon-sm-pill" : "icon-sm"} variant="ghost-muted" />
+                }
                 aria-label={gt("More actions")}
                 className="ml-auto shrink-0"
                 disabled={actionPending}

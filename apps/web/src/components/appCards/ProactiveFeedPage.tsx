@@ -288,7 +288,6 @@ function DemoCardPreview({
     <InlineAppPreview
       title={app.displayName}
       src={resolveWorkspaceAppPath(app.url, card.expandPath)}
-      onPopOut={() => launcher.openApp(app, card.expandPath)}
     />
   );
 }
@@ -345,7 +344,7 @@ export function ProactiveFeedPage() {
                     entry={entry}
                     src={resolveWorkspaceAppPath(entry.url, app.path)}
                     environmentId={environmentId}
-                    onPopOut={openApp}
+                    height={card.height}
                   />
                 ) : undefined,
             };

@@ -147,6 +147,8 @@ export type TimelineEntry = (
       readonly feedItemId?: AlwaysOnFeedItemId;
       readonly welcomeCard?: boolean;
       readonly hasInlineApp?: boolean;
+      /** The message entry that introduces the card, which stays in view with it. */
+      readonly leadId?: string;
     }
   | {
       readonly id: string;
