@@ -1,73 +1,101 @@
-import type { ReceiptUndo } from "@t3tools/client-runtime/work-log/action-receipt";
-import type { ActionReceipt } from "@t3tools/contracts";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { ReceiptSource } from "@t3tools/client-runtime/work-log/action-receipt";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { createContext, use, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
 import { useAllApps } from "../workspace-apps/mobileApps";
 
-/** Where each run's Undo shows, by feed entry id. */
-export const ReceiptUndosContext = createContext<ReadonlyMap<string, ReceiptUndo>>(new Map());
+interface ActionReceiptProps extends ReceiptSource {
+  readonly environmentId: EnvironmentId;
+  /** Sends a request to the agent. Unset where this person cannot operate the thread. */
+  readonly onSendPrompt: ((prompt: string) => Promise<void>) | undefined;
+}
 
-/** What an app action changed, as one compact line. */
-export function ActionReceiptChip({ receipt }: { readonly receipt: ActionReceipt }) {
+/** What an app action changed, and its Undo. */
+export function ActionReceiptRow(props: ActionReceiptProps) {
+  const { receipt, onSendPrompt } = props;
   const app = useAllApps().find((entry) => entry.app === receipt.appId);
   return (
-    <View className="max-w-full flex-row items-center gap-2 self-start rounded-xl border border-border bg-card px-3 py-1.5">
-      <AppGlyph icon={app?.icon} size={16} />
-      <Text numberOfLines={1} className="min-w-0 shrink text-sm text-foreground-secondary">
-        {receipt.label}
-      </Text>
+    <View className="mb-2 flex-row flex-wrap items-center gap-2 px-1">
+      <View className="max-w-full flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5">
+        <AppGlyph icon={app?.icon} size={16} />
+        <Text numberOfLines={1} className="min-w-0 shrink text-sm text-foreground-secondary">
+          {receipt.label}
+        </Text>
+      </View>
+      {receipt.undo === undefined || onSendPrompt === undefined ? null : (
+        <UndoPill {...props} undo={receipt.undo} onSendPrompt={onSendPrompt} />
+      )}
     </View>
   );
 }
 
-export function ActionUndo(props: {
-  readonly entryId: string;
-  readonly onUndo: ((prompt: string) => Promise<void>) | undefined;
-}) {
-  const undo = use(ReceiptUndosContext).get(props.entryId);
-  const { onUndo } = props;
-  if (undo === undefined || onUndo === undefined) return null;
-  return (
-    <UndoPill key={`${undo.state}:${undo.prompt}`} undo={undo} onUndo={() => onUndo(undo.prompt)} />
-  );
-}
-
-function UndoPill(props: { readonly undo: ReceiptUndo; readonly onUndo: () => Promise<void> }) {
+function UndoPill(
+  props: ActionReceiptProps & {
+    readonly undo: NonNullable<ReceiptSource["receipt"]["undo"]>;
+    readonly onSendPrompt: (prompt: string) => Promise<void>;
+  },
+) {
   const gt = useGT();
   const { undo } = props;
-  // "sent" holds until the request shows up in the chat, which can wait behind a running turn.
-  const [phase, setPhase] = useState<"idle" | "sending" | "sent">("idle");
+  const undoReceipt = useAtomCommand(serverEnvironment.undoActionReceipt, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [phase, setPhase] = useState<"idle" | "running" | "done">("idle");
+  const [error, setError] = useState<string | null>(null);
   const run = async () => {
-    setPhase("sending");
+    setPhase("running");
+    setError(null);
     try {
-      await props.onUndo();
-      setPhase("sent");
+      if ("prompt" in undo) await props.onSendPrompt(undo.prompt);
+      else {
+        const result = await undoReceipt({
+          environmentId: props.environmentId,
+          input: props.target,
+        });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      }
+      setPhase("done");
     } catch (cause) {
       setPhase("idle");
-      Dialog.alert(gt("Could not undo"), cause instanceof Error ? cause.message : undefined);
+      setError((cause instanceof Error && cause.message) || gt("Could not undo"));
     }
   };
-  const undone = undo.state === "undone";
+  const asks = "prompt" in undo;
+  const done = phase === "done" || props.undone;
+  // The agent may not manage a request, so only the app's own inverse action reads "Undone".
+  const label = asks
+    ? done
+      ? gt("Asked to undo")
+      : (undo.label ?? gt("Ask to undo"))
+    : done
+      ? gt("Undone", { $context: "a change was reversed" })
+      : (undo.label ?? gt("Undo"));
   return (
-    <View className="mt-2">
+    <>
       <Button
         tone="secondary"
         size="compact"
-        icon={undone ? "checkmark" : "arrow.uturn.backward"}
-        label={
-          undone ? gt("Undone", { $context: "a change was reversed" }) : (undo.label ?? gt("Undo"))
-        }
-        accessibilityHint={undo.prompt}
-        loading={phase === "sending"}
-        disabled={undone || phase === "sent" || undo.state === "requested"}
+        icon={done ? "checkmark" : asks ? "bubble.left" : "arrow.uturn.backward"}
+        label={label}
+        accessibilityHint={asks ? undo.prompt : undefined}
+        loading={phase === "running"}
+        disabled={done}
         onPress={() => void run()}
       />
-    </View>
+      {error === null ? null : (
+        <Text accessibilityRole="alert" className="text-sm text-foreground-secondary">
+          {error}
+        </Text>
+      )}
+    </>
   );
 }

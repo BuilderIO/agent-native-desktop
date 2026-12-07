@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
+import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import { appGuideHasDataTools, appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
@@ -1453,16 +1454,22 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         settleFallbackMs: pane?.paneSettleFallbackMs,
         success: !result.isError,
       });
-      const receipt = result.isError
-        ? Option.none()
-        : decodeAppActionReceipt(asRecord(result.structured ?? parseJson(result.text))?.receipt);
+      const receipt =
+        result.isError || !isWrite
+          ? Option.none()
+          : decodeAppActionReceipt(asRecord(result.structured ?? parseJson(result.text))?.receipt);
       return {
         ...(paneContext === undefined ? {} : { paneContext }),
         status: result.isError ? ("error" as const) : ("ok" as const),
         text: result.text,
         ...(Option.isNone(receipt)
           ? {}
-          : { receipt: { ...receipt.value, appId: state.entry.app } }),
+          : {
+              receipt: yield* (yield* ActionReceipts.ActionReceipts).record(
+                state.entry,
+                receipt.value,
+              ),
+            }),
         ...(pane === undefined ? {} : { pane }),
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };

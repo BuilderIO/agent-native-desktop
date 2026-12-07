@@ -1,3 +1,4 @@
+import type { ReceiptSource } from "@t3tools/client-runtime/work-log/action-receipt";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -62,7 +63,6 @@ import {
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
-  type ActionReceipt,
   type ProactiveCard,
   type RunAttemptId,
   type RuntimeRequestId,
@@ -706,12 +706,11 @@ type MessagesTimelineRowContent =
       hasInlineApp?: boolean | undefined;
       leadId?: string | undefined;
     }
-  | {
+  | ({
       kind: "action-receipt";
       id: string;
       createdAt: string;
-      receipt: ActionReceipt;
-    }
+    } & ReceiptSource)
   | {
       kind: "mcp-app";
       id: string;
@@ -2289,6 +2288,8 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         receipt: timelineEntry.receipt,
+        target: timelineEntry.target,
+        undone: timelineEntry.undone,
       });
       continue;
     }
@@ -2918,7 +2919,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "action-receipt": {
       const br = b as typeof a;
-      return a.createdAt === br.createdAt && Equal.equals(a.receipt, br.receipt);
+      return (
+        a.createdAt === br.createdAt &&
+        a.undone === br.undone &&
+        Equal.equals(a.receipt, br.receipt)
+      );
     }
 
     case "mcp-app": {

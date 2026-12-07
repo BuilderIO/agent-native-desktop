@@ -11,7 +11,6 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2TurnItem,
-  type ActionReceipt,
   type ProactiveCard,
   type RunId,
   type ToolActivitySurface,
@@ -31,7 +30,10 @@ import {
   mcpAppFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
-import { actionReceiptFromToolItem } from "@t3tools/client-runtime/work-log/action-receipt";
+import {
+  actionReceiptFromToolItem,
+  type ReceiptSource,
+} from "@t3tools/client-runtime/work-log/action-receipt";
 import {
   contextCompactionLabel,
   proactiveCardFromToolItem,
@@ -152,13 +154,12 @@ export type TimelineEntry = (
       /** The message entry that introduces the card, which stays in view with it. */
       readonly leadId?: string;
     }
-  | {
+  | ({
       readonly id: string;
       readonly kind: "action-receipt";
       readonly createdAt: string;
       readonly runId: RunId | null;
-      readonly receipt: ActionReceipt;
-    }
+    } & ReceiptSource)
   | {
       readonly id: string;
       readonly kind: "mcp-app";
@@ -822,7 +823,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         kind: "action-receipt",
         createdAt,
         runId: item.runId,
-        receipt,
+        ...receipt,
         ...attemptMetadata,
       });
     }

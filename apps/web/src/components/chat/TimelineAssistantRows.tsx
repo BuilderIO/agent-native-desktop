@@ -1,4 +1,3 @@
-import { ActionUndo } from "./ActionReceipt";
 import { AppUpdateSuggestion } from "./AppUpdateSuggestion";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId, type TurnItemId } from "@t3tools/contracts";
@@ -72,7 +71,6 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
-        <ActionUndo entryId={row.message.id} />
         <AppUpdateSuggestion messageId={row.message.id} />
         {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">

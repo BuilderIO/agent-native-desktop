@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 
 const TURN_GRANT_APPS = [
   { app: "calendar", basePath: "/calendar-2" },
@@ -96,27 +96,56 @@ export type AppUpdateSuggestion = typeof AppUpdateSuggestion.Type;
 
 const receiptText = (max: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(max));
 
-/**
- * What an app action changed, returned by the app as `receipt` in its result. `undo.prompt` is the
- * request a tap on Undo sends into the chat, so reversing a change passes the same approvals as
- * making it.
- */
+const undoLabel = { label: Schema.optionalKey(receiptText(24)) };
+/** For an app with no inverse action: a tap sends this request to the agent. */
+const UndoPrompt = Schema.Struct({ prompt: receiptText(400), ...undoLabel });
+
+/** What an app action changed, returned by the app as `receipt` in its result. */
 export const AppActionReceipt = Schema.Struct({
   label: receiptText(60),
   undo: Schema.optionalKey(
-    Schema.Struct({
-      label: Schema.optionalKey(receiptText(24)),
-      prompt: receiptText(400),
-    }),
+    Schema.Union([
+      /** The app's own inverse action. A tap runs it directly, with no agent turn. */
+      Schema.Struct({
+        action: receiptText(200),
+        args: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+        ...undoLabel,
+      }),
+      UndoPrompt,
+    ]),
   ),
 });
+export type AppActionReceipt = typeof AppActionReceipt.Type;
 
-/** The receipt as chats carry it. The server sets `appId`, so an app cannot sign as another. */
+/**
+ * The receipt as chats carry it. The server sets `appId` and keeps the inverse call under `undo.id`,
+ * so neither a transcript nor a client can choose which app action an Undo runs.
+ */
 export const ActionReceipt = Schema.Struct({
   appId: receiptText(80),
-  ...AppActionReceipt.fields,
+  label: AppActionReceipt.fields.label,
+  undo: Schema.optionalKey(
+    Schema.Union([Schema.Struct({ id: receiptText(80), ...undoLabel }), UndoPrompt]),
+  ),
 });
 export type ActionReceipt = typeof ActionReceipt.Type;
+
+/** The tool call that left the receipt, in the thread that stores it. */
+export const ActionReceiptUndoInput = Schema.Struct({ threadId: ThreadId, itemId: TurnItemId });
+export type ActionReceiptUndoInput = typeof ActionReceiptUndoInput.Type;
+
+/** What ran, so a client showing the app can refresh it. */
+export const ActionReceiptUndoResult = Schema.Struct({
+  app: Schema.String,
+  appUrl: Schema.String,
+  action: Schema.String,
+});
+export type ActionReceiptUndoResult = typeof ActionReceiptUndoResult.Type;
+
+export class ActionReceiptUndoError extends Schema.TaggedError<ActionReceiptUndoError>()(
+  "ActionReceiptUndoError",
+  { message: Schema.String },
+) {}
 
 export const AppActionApprovalId = TrimmedNonEmptyString.pipe(Schema.brand("AppActionApprovalId"));
 export type AppActionApprovalId = typeof AppActionApprovalId.Type;

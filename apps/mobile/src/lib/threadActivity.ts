@@ -3,7 +3,10 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
-import { actionReceiptFromToolItem } from "@t3tools/client-runtime/work-log/action-receipt";
+import {
+  actionReceiptFromToolItem,
+  type ReceiptSource,
+} from "@t3tools/client-runtime/work-log/action-receipt";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -62,7 +65,6 @@ import type {
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItem,
   OrchestrationV2UserMessageInputIntent,
-  ActionReceipt,
   ProactiveCard,
   RunAttemptId,
   ScheduledTaskId,
@@ -217,13 +219,12 @@ type RawThreadFeedEntry =
       readonly runId: RunId | null;
       readonly text: string;
     }
-  | {
+  | ({
       readonly type: "action-receipt";
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId | null;
-      readonly receipt: ActionReceipt;
-    }
+    } & ReceiptSource)
   | {
       readonly type: "mcp-app";
       readonly id: string;
@@ -2788,7 +2789,7 @@ export function buildThreadFeed(
         id: `action-receipt:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
         createdAt,
         runId: item.runId,
-        receipt,
+        ...receipt,
       });
     }
     projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });

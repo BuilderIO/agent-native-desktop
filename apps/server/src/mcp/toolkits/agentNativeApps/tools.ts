@@ -3,6 +3,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -27,6 +28,7 @@ const shared = {
   failureMode: "return" as const,
   dependencies: [
     TurnGrants.TurnGrants,
+    ActionReceipts.ActionReceipts,
     AgentNativeApps.AgentNativeApps,
     McpInvocationContext.McpInvocationContext,
     PreviewAutomationBroker.PreviewAutomationBroker,
