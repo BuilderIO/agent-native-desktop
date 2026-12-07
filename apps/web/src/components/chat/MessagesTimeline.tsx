@@ -1755,9 +1755,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           hasLead={row.leadId !== undefined}
         />
       ) : null}
-      {row.kind === "action-receipt" ? (
-        <ActionReceiptRow receipt={row.receipt} target={row.target} undone={row.undone} />
-      ) : null}
+      {row.kind === "action-receipt" ? <ActionReceiptRow {...row} /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}

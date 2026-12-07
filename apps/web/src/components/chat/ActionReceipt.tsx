@@ -5,9 +5,20 @@ import {
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ReceiptSource } from "@t3tools/client-runtime/work-log/action-receipt";
-import { IconApps, IconArrowBackUp, IconCheck, IconMessage } from "@tabler/icons-react";
-import { useGT } from "gt-react";
+import {
+  actionReceiptGroupCopy,
+  undoActionReceipts,
+  type ReceiptRow,
+  type ReceiptSource,
+} from "@t3tools/client-runtime/work-log/action-receipt";
+import {
+  IconApps,
+  IconArrowBackUp,
+  IconCheck,
+  IconChevronDown,
+  IconMessage,
+} from "@tabler/icons-react";
+import { useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
@@ -19,27 +30,62 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 /** What an app action changed, and its Undo. */
-export function ActionReceiptRow(props: ReceiptSource) {
-  const { receipt } = props;
+export function ActionReceiptRow(props: ReceiptRow) {
+  const resolve = useMessages();
+  const { receipt, additionalReceipts } = props;
+  const sources = [props, ...(additionalReceipts ?? [])];
   const entry = resolveOriginAppLabel(useWorkspaceAppEntries(), receipt.appId);
+  const group =
+    additionalReceipts === undefined
+      ? undefined
+      : actionReceiptGroupCopy(sources, entry?.displayName, resolve);
   const { canOperateThread } = use(TimelineRowCtx);
+  const [expanded, setExpanded] = useState(false);
+  const icon = entry ? (
+    <AppIcon entry={entry} size={15} className="shrink-0" />
+  ) : (
+    <IconApps aria-hidden="true" size={15} className="shrink-0" />
+  );
   return (
     <div className="flex flex-wrap items-center gap-2 px-1 py-0.5">
-      <span
-        data-testid="action-receipt"
-        className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-sm text-muted-foreground"
-      >
-        {entry ? (
-          <AppIcon entry={entry} size={15} className="shrink-0" />
-        ) : (
-          <IconApps aria-hidden="true" size={15} className="shrink-0" />
-        )}
-        <span className="truncate">{receipt.label}</span>
-      </span>
+      {group === undefined ? (
+        <span
+          data-testid="action-receipt"
+          className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-sm text-muted-foreground"
+        >
+          {icon}
+          <span className="truncate">{receipt.label}</span>
+        </span>
+      ) : (
+        <Button
+          data-testid="action-receipt"
+          size="sm"
+          variant="outline"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {icon}
+          <span className="truncate">{group.label}</span>
+          <IconChevronDown aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
+        </Button>
+      )}
       {receipt.undo === undefined || !canOperateThread ? null : "prompt" in receipt.undo ? (
         <AskToUndo undo={receipt.undo} />
       ) : (
-        <InstantUndo label={receipt.undo.label} target={props.target} undone={props.undone} />
+        <InstantUndo
+          label={additionalReceipts === undefined ? receipt.undo.label : undefined}
+          sources={sources}
+        />
+      )}
+      {canOperateThread && group?.undoNotice !== undefined && (
+        <p className="basis-full text-sm text-muted-foreground">{group.undoNotice}</p>
+      )}
+      {expanded && additionalReceipts !== undefined && (
+        <ul className="basis-full list-disc space-y-1 pl-6 text-sm text-muted-foreground">
+          {sources.map((source) => (
+            <li key={source.target.itemId}>{source.receipt.label}</li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -74,12 +120,10 @@ function UndoError({ error }: { readonly error: string | null }) {
 /** Runs the app's own inverse action. It reads "Undone" only once the app reported success. */
 function InstantUndo({
   label,
-  target,
-  undone,
+  sources,
 }: {
   readonly label: string | undefined;
-  readonly target: ReceiptSource["target"];
-  readonly undone: boolean;
+  readonly sources: ReadonlyArray<ReceiptSource>;
 }) {
   const gt = useGT();
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
@@ -87,24 +131,50 @@ function InstantUndo({
     reportFailure: false,
     reportDefect: false,
   });
-  const { phase, error, run } = usePillAction(async () => {
-    const result = await undoReceipt({ environmentId: activeThreadEnvironmentId, input: target });
-    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-    const { app, appUrl, action } = result.value;
-    if (peekWorkspaceAppView()?.appId === app)
-      void readWorkspaceAppPane({ app, baseUrl: appUrl, toolDone: action });
-  });
-  const done = undone || phase === "done";
+  const [running, setRunning] = useState(false);
+  const [undone, setUndone] = useState<ReadonlyArray<ReceiptSource["target"]["itemId"]>>([]);
+  const [failures, setFailures] = useState<
+    Awaited<ReturnType<typeof undoActionReceipts>>["failures"]
+  >([]);
+  const pending = sources.filter(
+    (source) => !source.undone && !undone.includes(source.target.itemId),
+  );
+  const done = pending.length === 0;
+  const run = async () => {
+    setRunning(true);
+    setFailures([]);
+    const result = await undoActionReceipts(
+      pending,
+      async (target) => {
+        const outcome = await undoReceipt({
+          environmentId: activeThreadEnvironmentId,
+          input: target,
+        });
+        if (outcome._tag === "Failure") throw squashAtomCommandFailure(outcome);
+        const { app, appUrl, action } = outcome.value;
+        if (peekWorkspaceAppView()?.appId === app)
+          void readWorkspaceAppPane({ app, baseUrl: appUrl, toolDone: action });
+        return null;
+      },
+      gt("Could not undo"),
+    );
+    setUndone((saved) => [...saved, ...result.undone]);
+    setFailures(result.failures);
+    setRunning(false);
+  };
+  const errors = failures.filter(({ source }) =>
+    pending.some((item) => item.target.itemId === source.target.itemId),
+  );
   return (
     <>
       <Button
         size="sm-pill"
         variant="outline"
-        disabled={done || phase === "running"}
-        aria-busy={phase === "running"}
+        disabled={done || running}
+        aria-busy={running}
         onClick={() => void run()}
       >
-        {phase === "running" ? (
+        {running ? (
           <Spinner />
         ) : done ? (
           <IconCheck aria-hidden="true" />
@@ -113,7 +183,25 @@ function InstantUndo({
         )}
         {done ? gt("Undone", { $context: "a change was reversed" }) : (label ?? gt("Undo"))}
       </Button>
-      <UndoError error={error} />
+      {errors.length > 0 && (
+        <div role="alert" className="basis-full space-y-1 text-sm text-muted-foreground">
+          {sources.length > 1 && (
+            <p>
+              {gt("Could not undo {failed} of {total} changes", {
+                failed: errors.length,
+                total: sources.length,
+              })}
+            </p>
+          )}
+          {errors.map(({ source, error }) => (
+            <p key={source.target.itemId}>
+              {sources.length > 1
+                ? gt("{change}: {error}", { change: source.receipt.label, error })
+                : error}
+            </p>
+          ))}
+        </div>
+      )}
     </>
   );
 }

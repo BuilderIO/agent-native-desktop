@@ -5,7 +5,8 @@ import type {
 import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
 import {
   actionReceiptFromToolItem,
-  type ReceiptSource,
+  groupActionReceipts,
+  type ReceiptRow,
 } from "@t3tools/client-runtime/work-log/action-receipt";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
@@ -224,7 +225,7 @@ type RawThreadFeedEntry =
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId | null;
-    } & ReceiptSource)
+    } & ReceiptRow)
   | {
       readonly type: "mcp-app";
       readonly id: string;
@@ -2864,5 +2865,5 @@ export function buildThreadFeed(
             restarts,
           };
   }
-  return feed;
+  return groupActionReceipts(feed, (entry) => (entry.type === "action-receipt" ? entry : null));
 }

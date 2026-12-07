@@ -32,7 +32,7 @@ import {
 } from "@t3tools/shared/toolOutput";
 import {
   actionReceiptFromToolItem,
-  type ReceiptSource,
+  type ReceiptRow,
 } from "@t3tools/client-runtime/work-log/action-receipt";
 import {
   contextCompactionLabel,
@@ -159,7 +159,7 @@ export type TimelineEntry = (
       readonly kind: "action-receipt";
       readonly createdAt: string;
       readonly runId: RunId | null;
-    } & ReceiptSource)
+    } & ReceiptRow)
   | {
       readonly id: string;
       readonly kind: "mcp-app";
