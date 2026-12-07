@@ -702,6 +702,7 @@ type MessagesTimelineRowContent =
       feedItemId?: AlwaysOnFeedItemId | undefined;
       welcomeCard?: boolean | undefined;
       hasInlineApp?: boolean | undefined;
+      leadId?: string | undefined;
     }
   | {
       kind: "mcp-app";
@@ -822,6 +823,8 @@ function retainedAssistantReplyEntryIds(
       entry.projectedItem.item.phase === "final_answer"
     )
       replyEntryIds.add(entry.id);
+    if (entry.kind === "proactive-card" && entry.leadId !== undefined)
+      replyEntryIds.add(entry.leadId);
 
     if (
       entry.attempt?.status !== "superseded" ||
@@ -2266,6 +2269,7 @@ export function deriveMessagesTimelineRows(
         feedItemId: timelineEntry.feedItemId,
         welcomeCard: timelineEntry.welcomeCard,
         hasInlineApp: timelineEntry.hasInlineApp,
+        leadId: timelineEntry.leadId,
       });
       continue;
     }
@@ -2888,6 +2892,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bp.createdAt &&
         a.welcomeCard === bp.welcomeCard &&
         a.hasInlineApp === bp.hasInlineApp &&
+        a.leadId === bp.leadId &&
         JSON.stringify(a.card) === JSON.stringify(bp.card)
       );
     }

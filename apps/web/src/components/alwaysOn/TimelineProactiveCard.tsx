@@ -42,6 +42,7 @@ export function TimelineProactiveCard({
   onAppCardDraftChange,
   welcomeCard,
   hasInlineApp,
+  hasLead,
 }: {
   readonly card: ProactiveCard;
   readonly feedItemId?: AlwaysOnFeedItemId | undefined;
@@ -50,6 +51,7 @@ export function TimelineProactiveCard({
   readonly onAppCardDraftChange?: ((value: string) => void) | undefined;
   readonly welcomeCard?: boolean | undefined;
   readonly hasInlineApp?: boolean | undefined;
+  readonly hasLead?: boolean | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -104,6 +106,7 @@ export function TimelineProactiveCard({
       <div className="px-1 py-0.5">
         <AppCardView
           card={appCard}
+          hasLead={hasLead}
           editable
           onPrimaryAction={() => {
             openAppCardTarget();
@@ -114,13 +117,7 @@ export function TimelineProactiveCard({
           onExpand={openAppCardTarget}
           inlinePreview={
             previewSrc && appCardEntry ? (
-              <CardAppPreview
-                entry={appCardEntry}
-                src={previewSrc}
-                environmentId={environmentId}
-                onPopOut={openAppCardTarget}
-                flush
-              />
+              <CardAppPreview entry={appCardEntry} src={previewSrc} environmentId={environmentId} />
             ) : undefined
           }
         />
@@ -137,6 +134,8 @@ export function TimelineProactiveCard({
           timeline.onScrollToEnd?.();
         }}
         card={shownCard}
+        chromeless={hasInlineApp || undefined}
+        hasLead={hasLead}
         reason={shownCard.reason}
         isConnected={(label) => {
           const service = serviceForLabel(label);
@@ -175,7 +174,7 @@ export function TimelineProactiveCard({
               entry={entry}
               src={resolveWorkspaceAppPath(entry.url, card.app.path)}
               environmentId={environmentId}
-              onPopOut={openTarget}
+              height={card.height}
             />
           ) : undefined
         }

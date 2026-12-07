@@ -21,6 +21,50 @@ const isRealUserMessage = (entry: ThreadFeedEntry): boolean =>
 const isSilentText = (text: string): boolean =>
   ALWAYS_ON_SILENT_REPLY.startsWith(text.trim().toUpperCase());
 
+const isSilentReply = (entry: ThreadFeedEntry): boolean =>
+  entry.type === "message" &&
+  entry.message.role === "assistant" &&
+  isSilentText(entry.message.text);
+
+const isReasoning = (entry: ThreadFeedEntry): boolean =>
+  entry.type === "activity-group" &&
+  entry.activities.every((activity) => activity.workEntry.itemType === "reasoning");
+
+type CardEntry = Extract<ThreadFeedEntry, { readonly type: "proactive-card" }>;
+
+/** The sentence the agent wrote right before sharing the card, which introduces it in place of its summary. */
+const cardLead = (shown: ReadonlyArray<ThreadFeedEntry>, index: number, card: CardEntry) => {
+  let before = index - 1;
+  while (before >= 0 && isReasoning(shown[before]!)) before -= 1;
+  const entry = shown[before];
+  return entry?.type === "message" &&
+    entry.message.role === "assistant" &&
+    !isSilentReply(entry) &&
+    (entry.message.runId ?? null) === card.runId
+    ? entry.message.id
+    : undefined;
+};
+
+// A card whose facts did not change keeps its identity, so its row and the rows before it are reused.
+const marked = new WeakMap<CardEntry, CardEntry>();
+const markCard = (
+  entry: CardEntry,
+  facts: Pick<CardEntry, "welcomeCard" | "hasInlineApp" | "leadId">,
+): CardEntry => {
+  if (!facts.welcomeCard && !facts.hasInlineApp && facts.leadId === undefined) return entry;
+  const previous = marked.get(entry);
+  if (
+    previous !== undefined &&
+    previous.welcomeCard === facts.welcomeCard &&
+    previous.hasInlineApp === facts.hasInlineApp &&
+    previous.leadId === facts.leadId
+  )
+    return previous;
+  const next = { ...entry, ...facts };
+  marked.set(entry, next);
+  return next;
+};
+
 const showsSomething = (entry: ThreadFeedEntry): boolean => {
   switch (entry.type) {
     case "message":
@@ -67,7 +111,8 @@ export function hideAlwaysOnWakeNoise(
       end += 1;
     }
     const run = feed.slice(index + 1, end);
-    if (!run.some(showsSomething)) for (const entry of run) hidden.add(entry);
+    const silent = !run.some(showsSomething);
+    for (const entry of run) if (silent || isSilentReply(entry)) hidden.add(entry);
     if (prompt.type === "message" && isAlwaysOnWelcomePrompt(prompt.message.text)) {
       for (const entry of run) {
         if (entry.type === "proactive-card" && entry.card.kind === "note") welcomeCards.add(entry);
@@ -75,20 +120,24 @@ export function hideAlwaysOnWakeNoise(
     }
     index = end - 1;
   }
-  const result = feed
-    .filter((entry) => !hidden.has(entry))
-    .map((entry) => {
-      if (entry.type !== "proactive-card") return entry;
-      const welcomeCard = welcomeCards.has(entry);
-      const appId = entry.card.app?.appId;
-      const hasInlineApp =
-        appId !== undefined &&
-        entry.runId !== null &&
-        inlineServersByRun
-          .get(entry.runId)
-          ?.some((server) => alwaysOnInlineAppMatches(appId, server)) === true;
-      return welcomeCard || hasInlineApp ? { ...entry, welcomeCard, hasInlineApp } : entry;
+  const shown = feed.filter((entry) => !hidden.has(entry));
+  const result = shown.map((entry, index) => {
+    if (entry.type !== "proactive-card") return entry;
+    const welcomeCard = welcomeCards.has(entry);
+    const appId = entry.card.app?.appId;
+    const hasInlineApp =
+      appId !== undefined &&
+      entry.runId !== null &&
+      inlineServersByRun
+        .get(entry.runId)
+        ?.some((server) => alwaysOnInlineAppMatches(appId, server)) === true;
+    const leadId = cardLead(shown, index, entry);
+    return markCard(entry, {
+      welcomeCard,
+      hasInlineApp,
+      ...(leadId === undefined ? {} : { leadId }),
     });
+  });
   filtered.set(feed, result);
   return result;
 }

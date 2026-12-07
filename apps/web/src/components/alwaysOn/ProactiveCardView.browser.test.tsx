@@ -10,6 +10,7 @@ const card: ProactiveCard = {
   title: "Your afternoon",
   summary: "Two meetings need a little attention.",
   urgency: "time_sensitive",
+  app: { appId: "calendar", path: "/?date=2026-12-07" },
   actions: [
     { label: "Review schedule", prompt: "Review schedule" },
     { label: "Draft an update", prompt: "Draft an update" },
@@ -17,32 +18,41 @@ const card: ProactiveCard = {
   ],
 };
 
-it("keeps the time badge, avoids duplicate open actions, and puts extra actions in a menu", async () => {
+it("shows an app preview with only a lead sentence and its actions", async () => {
   const onAction = vi.fn();
-  await using screen = await render(
+  const onOpenApp = vi.fn();
+  const view = (hasLead: boolean) => (
     <ProactiveCardView
       card={card}
       appName="Calendar"
-      onOpenApp={vi.fn()}
+      onOpenApp={onOpenApp}
       onAction={onAction}
       inlinePreview={<div data-testid="inline-preview" />}
+      hasLead={hasLead}
       reason="Your next meeting is soon."
-    />,
+    />
   );
+  await using screen = await render(view(false));
 
   const root = screen.getByTestId("proactive-card").element();
-  expect(root.className).toContain("overflow-hidden");
-  await expect.element(screen.getByText("Time-sensitive")).toBeVisible();
+  expect(getComputedStyle(root).borderTopWidth).toBe("0px");
   expect(screen.getByTestId("inline-preview").element()).toBeInTheDocument();
-  expect(
-    [...root.querySelectorAll("button")].map((button) => button.textContent?.trim()),
-  ).not.toContain("Open Calendar");
-  const overflow = screen.getByRole("button", { name: "More actions" });
-  expect(overflow.element()).toHaveClass("ml-auto");
-  expect(overflow.element().getBoundingClientRect().right).toBe(
-    overflow.element().parentElement?.getBoundingClientRect().right,
-  );
-  await overflow.click();
+  await expect.element(screen.getByText(card.summary)).toBeVisible();
+  await expect.element(screen.getByText(card.title)).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Time-sensitive")).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Open Calendar" }).click();
+  expect(onOpenApp).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "More actions" }).click();
   await screen.getByRole("menuitem", { name: "Find another time" }).click();
   expect(onAction).toHaveBeenCalledWith(card.actions?.[2], 2);
+
+  await screen.rerender(view(true));
+  await expect.element(screen.getByText(card.summary)).not.toBeInTheDocument();
+});
+
+it("keeps the box, title and time badge on a card without an app preview", async () => {
+  await using screen = await render(<ProactiveCardView card={card} appName={null} />);
+  await expect.element(screen.getByText(card.title)).toBeVisible();
+  await expect.element(screen.getByText("Time-sensitive")).toBeVisible();
 });

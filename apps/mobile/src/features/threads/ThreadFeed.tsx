@@ -2130,6 +2130,7 @@ function renderFeedEntry(
       card: entry.card,
       welcomeCard: entry.welcomeCard,
       hasInlineApp: entry.hasInlineApp,
+      hasLead: entry.leadId !== undefined,
       threadRef: scopeThreadRef(props.environmentId, props.threadId),
       appCardsEnabled: props.proactiveAppCardsEnabled === true,
       onSendPrompt: props.onSendProactiveCardPrompt,

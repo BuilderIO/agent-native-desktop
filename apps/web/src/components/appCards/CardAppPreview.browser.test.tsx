@@ -4,11 +4,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 
 const mocks = vi.hoisted(() => ({
-  hideWorkspaceApp: vi.fn(),
   getPreviewConfig: vi.fn<DesktopPreviewBridge["getPreviewConfig"]>(),
 }));
-
-vi.mock("@agent-native/shell", () => ({ hideWorkspaceApp: mocks.hideWorkspaceApp }));
 
 vi.mock(import("~/components/preview/previewBridge"), async (original) => ({
   ...(await original()),
@@ -43,7 +40,7 @@ it("loads the card in the app's desktop session once the session resolves", asyn
     expect(webview).toHaveAttribute("partition", "persist:calendar-qa");
     expect(webview).toHaveAttribute(
       "src",
-      "https://calendar.example/?date=2026-12-07&embedded=1&inlineCard=1&agentSidebar=closed",
+      "https://calendar.example/?date=2026-12-07&embedded=1&inline=1&inlineCard=1&agentSidebar=closed",
     );
   } finally {
     Reflect.deleteProperty(window, "desktopBridge");

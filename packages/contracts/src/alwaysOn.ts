@@ -256,6 +256,13 @@ export const ProactiveCard = Schema.Struct({
     Schema.Array(ProactiveCardDetail).check(Schema.isMaxLength(ALWAYS_ON_CARD_DETAILS_MAX)),
   ),
   app: Schema.optionalKey(ProactiveCardApp),
+  /** Clients clamp it, so a card that asks for too much still arrives. */
+  height: Schema.optionalKey(
+    Schema.Finite.annotate({
+      description:
+        "Starting height of the inline app preview in px, 160 to 560 (default 300). The app resizes it to fit when it can.",
+    }),
+  ),
   actions: Schema.optionalKey(
     Schema.Array(ProactiveCardAction).check(Schema.isMaxLength(ALWAYS_ON_CARD_ACTIONS_MAX)),
   ),

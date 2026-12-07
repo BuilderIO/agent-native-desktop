@@ -1,5 +1,5 @@
 import type { AppCardSpec } from "@t3tools/contracts";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { AppCardView } from "./AppCardView";
@@ -18,14 +18,17 @@ const card: AppCardSpec = {
   embedCardUrl: "https://calendar.example/meeting/1",
 };
 
-it("keeps the inline preview inside the card's single outer border", async () => {
-  await using screen = await render(<AppCardView card={card} />);
+it("shows an app's own card with its actions and no box or second draft", async () => {
+  const onExpand = vi.fn();
+  await using screen = await render(
+    <AppCardView card={card} onExpand={onExpand} onPrimaryAction={vi.fn()} />,
+  );
 
   const appCard = screen.getByTestId("app-card").element();
-  const preview = screen.getByTitle("Meeting prep").element().parentElement;
-  expect(appCard.className).toContain("border");
-  expect(preview?.tagName).toBe("SECTION");
-  expect(preview?.className).not.toContain("border");
-  expect(preview?.className).toContain("overflow-hidden");
-  expect(preview?.className).not.toContain("-mx-");
+  expect(appCard.className).not.toContain("border");
+  expect(appCard.querySelector("h2, textarea")).toBeNull();
+  await expect.element(screen.getByText("A quick overview")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Review conflict" })).toBeVisible();
+  await screen.getByRole("button", { name: "Open Calendar" }).click();
+  expect(onExpand).toHaveBeenCalledOnce();
 });
