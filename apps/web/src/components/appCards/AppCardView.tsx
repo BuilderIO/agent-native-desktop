@@ -62,6 +62,8 @@ export function AppCardView({
     (card.cardKind === "slack_reply" || card.embedCardUrl !== undefined);
   const avatarUrl = slackCardAvatarUrl(card);
   const completed = card.status === "done" || card.status === "applied";
+  const primaryActionLabel = card.primaryAction.label.trim();
+  const primaryActionDuplicatesOpen = /^(?:open|review)\b/i.test(primaryActionLabel);
   const updateDraft = (value: string) => {
     setDraft(value);
     onDraftChange?.(value);
@@ -87,7 +89,7 @@ export function AppCardView({
                 <IconArrowUpRight aria-hidden="true" />
               </Button>
             )}
-            {onPrimaryAction === undefined ? null : (
+            {onPrimaryAction === undefined || primaryActionDuplicatesOpen ? null : (
               <Button size="sm-pill" variant="secondary" onClick={onPrimaryAction}>
                 {card.primaryAction.label}
               </Button>

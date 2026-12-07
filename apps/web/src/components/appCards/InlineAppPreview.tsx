@@ -59,7 +59,7 @@ export function InlineAppPreview({
 
   return (
     <div
-      className="min-w-0 overflow-hidden rounded-xl border border-border/40 [color-scheme:normal]"
+      className="min-w-0 overflow-hidden rounded-2xl border border-border [color-scheme:normal]"
       style={{ height: reported ?? clampInlineAppHeight(height) }}
     >
       {window.desktopBridge && session?.status === "loading" ? (

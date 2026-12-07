@@ -18,17 +18,34 @@ const card: AppCardSpec = {
   embedCardUrl: "https://calendar.example/meeting/1",
 };
 
-it("shows an app's own card with its actions and no box or second draft", async () => {
+it("shows one open pill when the primary action only reviews the live app", async () => {
   const onExpand = vi.fn();
   await using screen = await render(
-    <AppCardView card={card} onExpand={onExpand} onPrimaryAction={vi.fn()} />,
+    <AppCardView
+      card={{ ...card, primaryAction: { label: "Review calendar", kind: "send" } }}
+      onExpand={onExpand}
+      onPrimaryAction={vi.fn()}
+    />,
   );
 
   const appCard = screen.getByTestId("app-card").element();
   expect(appCard.className).not.toContain("border");
   expect(appCard.querySelector("h2, textarea")).toBeNull();
   await expect.element(screen.getByText("A quick overview")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Review conflict" })).toBeVisible();
+  expect(appCard.querySelectorAll("button")).toHaveLength(1);
   await screen.getByRole("button", { name: "Open Calendar" }).click();
   expect(onExpand).toHaveBeenCalledOnce();
+});
+
+it("keeps a real action alongside opening the live app", async () => {
+  await using screen = await render(
+    <AppCardView
+      card={{ ...card, primaryAction: { label: "Send reply", kind: "send" } }}
+      onExpand={vi.fn()}
+      onPrimaryAction={vi.fn()}
+    />,
+  );
+
+  await expect.element(screen.getByRole("button", { name: "Send reply" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Open Calendar" })).toBeVisible();
 });
