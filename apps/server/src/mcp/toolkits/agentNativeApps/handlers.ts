@@ -1,4 +1,5 @@
 import {
+  AppActionReceipt,
   AppUpdateSuggestion,
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
@@ -107,6 +108,7 @@ const resultWriteId = (value: unknown) =>
     ? value.writeId
     : undefined;
 
+const decodeAppActionReceipt = Schema.decodeUnknownOption(AppActionReceipt);
 const decodeAppUpdateSuggestion = Schema.decodeUnknownOption(AppUpdateSuggestion);
 const APP_UPDATE_LABEL_MAX = 60;
 const APP_UPDATE_PROMPT_MAX = 300;
@@ -1451,10 +1453,16 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         settleFallbackMs: pane?.paneSettleFallbackMs,
         success: !result.isError,
       });
+      const receipt = result.isError
+        ? Option.none()
+        : decodeAppActionReceipt(asRecord(result.structured ?? parseJson(result.text))?.receipt);
       return {
         ...(paneContext === undefined ? {} : { paneContext }),
         status: result.isError ? ("error" as const) : ("ok" as const),
         text: result.text,
+        ...(Option.isNone(receipt)
+          ? {}
+          : { receipt: { ...receipt.value, appId: state.entry.app } }),
         ...(pane === undefined ? {} : { pane }),
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };

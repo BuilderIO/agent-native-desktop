@@ -2710,4 +2710,27 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
       expect(invalid.suggest).toBeUndefined();
     }),
   );
+
+  it.effect("passes on a successful action's receipt, signed with the app that was called", () =>
+    Effect.gen(function* () {
+      const receipt = {
+        label: "Updated 3 events",
+        undo: { prompt: "Move the 3 events back to their old times." },
+      };
+      const structured = { receipt: { ...receipt, appId: "mail" } };
+      const signed = { ...receipt, appId: "calendar" };
+      expect((yield* callWithResult({ isError: false, text: "ok", structured })).receipt).toEqual(
+        signed,
+      );
+      expect(
+        (yield* callWithResult({ isError: false, text: JSON.stringify(structured) })).receipt,
+      ).toEqual(signed);
+      for (const result of [
+        { isError: true, text: "failed", structured },
+        { isError: false, text: "ok", structured: { receipt: { label: " " } } },
+      ]) {
+        expect((yield* callWithResult(result)).receipt).toBeUndefined();
+      }
+    }),
+  );
 });

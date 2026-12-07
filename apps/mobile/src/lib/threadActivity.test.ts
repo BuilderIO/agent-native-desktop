@@ -105,6 +105,28 @@ it("keeps a shared card visible with tool work hidden", () => {
   expect(visible).toMatchObject([{ type: "proactive-card", card, feedItemId: "card-shared" }]);
 });
 
+it("keeps an app action's receipt visible with tool work hidden", () => {
+  const receipt = { appId: "calendar", label: "Updated 3 events" };
+  const item: OrchestrationV2TurnItem = {
+    ...base("app-call", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "mcp__t3-code__agent_native_app_call",
+    input: {},
+    output: { structuredContent: { status: "ok", receipt } },
+  };
+  const visible = deriveThreadFeedPresentation(
+    buildThreadFeed([projected(item, 0)]),
+    null,
+    new Set(),
+    new Set(),
+    null,
+    false,
+    undefined,
+    { toolCallVisibility: "zen", revealedMessageId: null },
+  );
+  expect(visible).toMatchObject([{ type: "action-receipt", receipt }]);
+});
+
 it("keeps a card's lead sentence in view once its run settles", () => {
   const at = "2026-12-07T08:00:00.000Z";
   const reply = (text: string, ordinal: number) =>

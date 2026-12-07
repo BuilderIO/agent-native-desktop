@@ -62,6 +62,7 @@ import {
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
+  type ActionReceipt,
   type ProactiveCard,
   type RunAttemptId,
   type RuntimeRequestId,
@@ -97,7 +98,8 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     entry.kind === "html-render" ||
     entry.kind === "mcp-app" ||
     entry.kind === "sent-message" ||
-    entry.kind === "proactive-card"
+    entry.kind === "proactive-card" ||
+    entry.kind === "action-receipt"
   ) {
     return entry.runId;
   }
@@ -705,6 +707,12 @@ type MessagesTimelineRowContent =
       leadId?: string | undefined;
     }
   | {
+      kind: "action-receipt";
+      id: string;
+      createdAt: string;
+      receipt: ActionReceipt;
+    }
+  | {
       kind: "mcp-app";
       id: string;
       createdAt: string;
@@ -891,6 +899,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
       entry.kind === "proactive-card" ||
+      entry.kind === "action-receipt" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -2274,6 +2283,16 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "action-receipt") {
+      nextRows.push({
+        kind: "action-receipt",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        receipt: timelineEntry.receipt,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -2895,6 +2914,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.leadId === bp.leadId &&
         JSON.stringify(a.card) === JSON.stringify(bp.card)
       );
+    }
+
+    case "action-receipt": {
+      const br = b as typeof a;
+      return a.createdAt === br.createdAt && Equal.equals(a.receipt, br.receipt);
     }
 
     case "mcp-app": {

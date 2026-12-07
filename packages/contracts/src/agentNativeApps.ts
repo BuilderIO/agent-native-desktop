@@ -94,6 +94,30 @@ export const AppUpdateSuggestion = Schema.Struct({
 });
 export type AppUpdateSuggestion = typeof AppUpdateSuggestion.Type;
 
+const receiptText = (max: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(max));
+
+/**
+ * What an app action changed, returned by the app as `receipt` in its result. `undo.prompt` is the
+ * request a tap on Undo sends into the chat, so reversing a change passes the same approvals as
+ * making it.
+ */
+export const AppActionReceipt = Schema.Struct({
+  label: receiptText(60),
+  undo: Schema.optionalKey(
+    Schema.Struct({
+      label: Schema.optionalKey(receiptText(24)),
+      prompt: receiptText(400),
+    }),
+  ),
+});
+
+/** The receipt as chats carry it. The server sets `appId`, so an app cannot sign as another. */
+export const ActionReceipt = Schema.Struct({
+  appId: receiptText(80),
+  ...AppActionReceipt.fields,
+});
+export type ActionReceipt = typeof ActionReceipt.Type;
+
 export const AppActionApprovalId = TrimmedNonEmptyString.pipe(Schema.brand("AppActionApprovalId"));
 export type AppActionApprovalId = typeof AppActionApprovalId.Type;
 

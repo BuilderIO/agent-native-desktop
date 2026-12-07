@@ -9,6 +9,8 @@ import {
   resolveThreadSwitchTimeline,
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
+import { ReceiptUndosContext } from "./ActionReceipt";
+import { timelineReceiptUndos } from "./ActionReceipt.logic";
 import { AppUpdateSuggestionProvider } from "./AppUpdateSuggestion";
 import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
@@ -73,11 +75,15 @@ export function ThreadTimeline({
     <MessageAppsContext value={messageAppsUsed(displayedEntries)}>
       <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
         <ModMatchProvider latestUserMessageId={latestUserMessageId}>
-          <MessagesTimeline
-            {...timelineProps}
-            syncing={syncing}
-            timelineEntries={displayedEntries}
-          />
+          <ReceiptUndosContext
+            value={timelineReceiptUndos(displayedEntries, timelineProps.latestRun)}
+          >
+            <MessagesTimeline
+              {...timelineProps}
+              syncing={syncing}
+              timelineEntries={displayedEntries}
+            />
+          </ReceiptUndosContext>
         </ModMatchProvider>
       </AppUpdateSuggestionProvider>
     </MessageAppsContext>

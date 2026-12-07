@@ -1,4 +1,4 @@
-import { AppUpdateSuggestion, WorkspaceAppPaneResult } from "@t3tools/contracts";
+import { ActionReceipt, AppUpdateSuggestion, WorkspaceAppPaneResult } from "@t3tools/contracts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -165,6 +165,7 @@ const AppCallTool = Tool.make("agent_native_app_call", {
         status: Schema.Literals(["ok", "error"]),
         text: Schema.String,
         structured: Schema.optional(Schema.Unknown),
+        receipt: Schema.optionalKey(ActionReceipt),
         pane: Schema.optional(
           Schema.Union(
             WorkspaceAppPaneResult.members.map((member) =>
