@@ -6,7 +6,6 @@ import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 
 it.each([
-  "chat.new",
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
   "sidebar.toggle",
@@ -99,6 +98,45 @@ it.each([
   });
   expect(event.preventDefault).not.toHaveBeenCalled();
   expect(owner.webContents.focus).not.toHaveBeenCalled();
+  expect(owner.webContents.send).not.toHaveBeenCalled();
+});
+
+it("leaves Cmd+N with the focused app page", () => {
+  const guest = new NodeEvents.EventEmitter();
+  const owner = {
+    isDestroyed: () => false,
+    webContents: { focus: vi.fn(), send: vi.fn() },
+  };
+  const chatNew: PreviewForwardedShortcut = {
+    command: "chat.new",
+    shortcut: {
+      key: "n",
+      modKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    },
+  };
+  forwardWorkspaceAppShortcuts(
+    guest as unknown as WebContents,
+    owner as unknown as BrowserWindow,
+    () => [chatNew],
+    "darwin",
+  );
+  const event = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "n",
+    code: "KeyN",
+    meta: true,
+    control: false,
+    shift: false,
+    alt: false,
+    isComposing: false,
+    isAutoRepeat: false,
+  });
+  expect(event.preventDefault).not.toHaveBeenCalled();
   expect(owner.webContents.send).not.toHaveBeenCalled();
 });
 

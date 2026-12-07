@@ -5,6 +5,7 @@ import {
   DesktopPreviewAnnotationVoiceEventSchema,
   DesktopPreviewRecordingInputSchema,
   DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
+  WORKSPACE_APP_SHELL_COMMANDS,
 } from "@t3tools/contracts";
 import type {
   DesktopPreviewAnnotationTheme,
@@ -1567,6 +1568,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         syncMenuShortcuts(window.webContents, input);
       });
     };
+    const appShellCommands: ReadonlySet<string> = new Set(WORKSPACE_APP_SHELL_COMMANDS);
     const findForwardedShortcut = (keys: Parameters<typeof matchesKeybindingShortcut>[0]) =>
       !(
         hostPlatform !== "darwin" &&
@@ -1577,7 +1579,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       forwardedShortcuts.find(
         ({ command, shortcut }) =>
           // A preview tab reloads itself on this chord; the command is for the workspace app pane.
-          command !== "workspaceApp.reload" &&
+          (isRegisteredAppSession(wc.session)
+            ? appShellCommands.has(command)
+            : command !== "workspaceApp.reload") &&
           matchesKeybindingShortcut(
             keys,
             shortcut,
