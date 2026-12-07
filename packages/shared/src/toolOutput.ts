@@ -18,6 +18,7 @@ import {
   type McpAppReference,
 } from "./mcpApp.ts";
 import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { WorkflowCards } from "./workflowDiscovery.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
@@ -73,7 +74,10 @@ interface CompactToolOutput {
   sentMessage?: string;
   shareStatus?: "delivered" | "held";
   shareItemId?: string;
+  workflowCards?: typeof WorkflowCards.Type;
 }
+
+const decodeWorkflowCards = Schema.decodeUnknownOption(WorkflowCards);
 
 function readResult(value: unknown, budget: ResultReadBudget, depth = 0): ResultEnvelope {
   if (depth > MAX_ENVELOPE_DEPTH || budget.remainingNodes-- <= 0) {
@@ -252,6 +256,10 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
       output.shareStatus = shareStatus;
       const shareItemId = boundedId(data.shareItemId ?? data.itemId);
       if (shareItemId !== undefined) output.shareItemId = shareItemId;
+    }
+    if (data.workflowCards !== undefined && !result.failed) {
+      const cards = decodeWorkflowCards(data.workflowCards);
+      if (cards._tag === "Some") output.workflowCards = cards.value;
     }
     const htmlRender = readHtmlRenderReference(data.htmlRender);
     if (htmlRender !== undefined) output.htmlRender = htmlRender;

@@ -5,6 +5,11 @@ import {
   alwaysOnInlineAppMatches,
 } from "@t3tools/shared/alwaysOnPolicy";
 
+import {
+  WEEKLY_WORKFLOW_DISCOVERY_TITLE,
+  isWorkflowSuggestion,
+} from "@t3tools/shared/workflowDiscovery";
+
 import type { ThreadFeedEntry } from "../../lib/threadActivity";
 
 const filtered = new WeakMap<ReadonlyArray<ThreadFeedEntry>, ReadonlyArray<ThreadFeedEntry>>();
@@ -67,10 +72,27 @@ export function hideAlwaysOnWakeNoise(
       end += 1;
     }
     const run = feed.slice(index + 1, end);
-    if (!run.some(showsSomething)) for (const entry of run) hidden.add(entry);
+    const weeklyDiscovery =
+      prompt.type === "message" &&
+      prompt.message.text.startsWith(
+        `${ALWAYS_ON_WAKE_MARKER} ${WEEKLY_WORKFLOW_DISCOVERY_TITLE}.`,
+      );
+    if (weeklyDiscovery) {
+      for (const entry of run) {
+        if (entry.type !== "proactive-card" || !isWorkflowSuggestion(entry.card.dedupeKey))
+          hidden.add(entry);
+      }
+    } else if (!run.some(showsSomething)) {
+      for (const entry of run) hidden.add(entry);
+    }
     if (prompt.type === "message" && isAlwaysOnWelcomePrompt(prompt.message.text)) {
       for (const entry of run) {
-        if (entry.type === "proactive-card" && entry.card.kind === "note") welcomeCards.add(entry);
+        if (
+          entry.type === "proactive-card" &&
+          entry.card.kind === "note" &&
+          !isWorkflowSuggestion(entry.card.dedupeKey)
+        )
+          welcomeCards.add(entry);
       }
     }
     index = end - 1;

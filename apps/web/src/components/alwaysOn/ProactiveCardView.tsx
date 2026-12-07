@@ -12,6 +12,7 @@ import {
   IconSquareRoundedCheck,
   type Icon,
 } from "@tabler/icons-react";
+import { isWorkflowSuggestion } from "@t3tools/shared/workflowDiscovery";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -72,6 +73,7 @@ export function ProactiveCardView({
   readonly onDismiss?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const workflow = isWorkflowSuggestion(card.dedupeKey);
   const Glyph = KIND_ICONS[card.kind];
   const showOpen = card.app !== undefined && appName !== null && onOpenApp !== undefined;
   const actions = onAction === undefined ? [] : (card.actions ?? []);
@@ -178,10 +180,26 @@ export function ProactiveCardView({
               onClick={() => onAction?.(action, index)}
               className="max-w-full"
             >
-              <span className="wrap-anywhere">{action.label}</span>
+              <span className="wrap-anywhere">
+                {workflow
+                  ? action.label === "Create Filter"
+                    ? gt("Create Filter")
+                    : gt("Turn into Routine")
+                  : action.label}
+              </span>
             </Button>
           ))}
-          {actions.length > 2 || onDismiss ? (
+          {workflow && onDismiss ? (
+            <Button
+              size="sm-multiline"
+              variant="ghost-muted"
+              disabled={actionPending}
+              onClick={onDismiss}
+            >
+              {gt("Dismiss card")}
+            </Button>
+          ) : null}
+          {actions.length > 2 || (onDismiss && !workflow) ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={<Button size="icon-sm" variant="ghost-muted" />}

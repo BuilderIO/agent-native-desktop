@@ -5,9 +5,10 @@ import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { McpServer } from "effect/ai";
+import { McpSchema, McpServer } from "effect/ai";
 
 import { AssetSigner } from "../assets/AssetSigner.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
@@ -21,6 +22,7 @@ import * as TurnGrants from "../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
+import { mainAssistantOnly } from "../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import { BrowserApprovals } from "../preview/BrowserApprovals.ts";
@@ -179,19 +181,24 @@ it.effect("only request_secret and send_to_user ask Claude Code to load them up 
 it.effect("agent context matches the committed budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
-    const measured = {
-      claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
-      codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
-      // The model sees these fields. outputSchema and annotations are protocol metadata.
-      mcpToolListJsonBytes: utf8Bytes(
+    const assistantOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
+      Context.getOrUndefined(annotations, McpSchema.EnabledWhen) === mainAssistantOnly;
+    const measureTools = (tools: typeof mcp.tools) =>
+      utf8Bytes(
         JSON.stringify(
-          mcp.tools.map(({ tool }) => ({
+          tools.map(({ tool }) => ({
             name: tool.name,
             description: tool.description,
             inputSchema: tool.inputSchema,
           })),
         ),
-      ),
+      );
+    const measured = {
+      claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
+      codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
+      // The model sees these fields. outputSchema and annotations are protocol metadata.
+      mcpToolListJsonBytes: measureTools(mcp.tools.filter((entry) => !assistantOnly(entry))),
+      mcpAssistantToolListJsonBytes: measureTools(mcp.tools),
     };
 
     expect(

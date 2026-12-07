@@ -58,6 +58,30 @@ describe("hideAlwaysOnWakeNoise", () => {
     );
   });
 
+  it("keeps workflow proposals actionable at welcome and hides the weekly discovery transcript", () => {
+    const proposal = other("proactive-card", {
+      card: { kind: "note", dedupeKey: "workflow-discovery:invoices" },
+    });
+    const welcome = message(
+      "user",
+      `${ALWAYS_ON_WAKE_MARKER} Welcome. The person did not write this message.`,
+    );
+    expect(hideAlwaysOnWakeNoise([welcome, proposal])).toEqual([proposal]);
+
+    const weekly = message(
+      "user",
+      `${ALWAYS_ON_WAKE_MARKER} Weekly workflow discovery. The person did not write this message.`,
+    );
+    expect(
+      hideAlwaysOnWakeNoise([
+        weekly,
+        other("activity-group"),
+        proposal,
+        message("assistant", "[SILENT]"),
+      ]),
+    ).toEqual([proposal]);
+  });
+
   it("stops a run at the next message from the person", () => {
     const question = message("user", "what is on today?");
     const answer = message("assistant", "Two meetings.");

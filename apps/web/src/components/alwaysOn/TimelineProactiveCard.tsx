@@ -1,5 +1,6 @@
 import {
   alwaysOnConnectionDestination,
+  ALWAYS_ON_DEFAULT_THREAD_ID,
   isSafeAlwaysOnAppPath,
   isSlackThreadPath,
   previewsAppInline,
@@ -24,6 +25,7 @@ import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
 import { FeedProactiveCardView } from "./FeedProactiveCardView";
+import { isWorkflowSuggestion } from "@t3tools/shared/workflowDiscovery";
 import { starterSuggestions } from "./assistantSuggestions.logic";
 import {
   connectedServices,
@@ -79,7 +81,12 @@ export function TimelineProactiveCard({
   const connections = useAlwaysOnConnections(
     welcomeCard ? (timeline.threadRef?.environmentId ?? null) : null,
   );
-  const starters = welcomeCard ? starterSuggestions(connectedServices(connections)) : [];
+  const starters = welcomeCard
+    ? starterSuggestions(
+        connectedServices(connections),
+        timeline.threadRef?.threadId === ALWAYS_ON_DEFAULT_THREAD_ID,
+      )
+    : [];
   const shownCard =
     starters.length === 0
       ? card
@@ -220,6 +227,7 @@ function TimelineFeedCard({
   const item = data?.feed.find(
     (candidate) => candidate.id === feedItemId && candidate.threadId === threadRef?.threadId,
   );
+  if (item === undefined && data != null && isWorkflowSuggestion(card.dedupeKey)) return null;
   if (rules === undefined || item === undefined) {
     const legacy = data !== null && rules === undefined && error === null;
     return <ProactiveCardView {...props} card={card} onAction={legacy ? onAction : undefined} />;
