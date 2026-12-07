@@ -1,10 +1,10 @@
 import type { AgentThreadState } from "@agent-native/agentkit";
 import { stripAgentKitContext } from "@t3tools/client-runtime/user-message";
 
+import { appLinkTarget } from "../workspace-apps/appLink";
 import { companionKey, getCompanion } from "../workspace-apps/companionStore";
 import { getAppViewControls } from "../workspace-apps/appViewSurface";
 import { WORKSPACE_APP_SCREEN_LIMIT } from "../workspace-apps/guestScript";
-import { getPhoneApps } from "../workspace-apps/mobileApps";
 import { createThreadPaneHost } from "../workspace-apps/paneRegistry";
 
 export function hostedAppTarget(result: unknown) {
@@ -12,16 +12,8 @@ export function hostedAppTarget(result: unknown) {
     const value: unknown = typeof result === "string" ? JSON.parse(result) : result;
     if (!value || typeof value !== "object" || !("url" in value) || typeof value.url !== "string")
       return null;
-    const url = new URL(value.url);
-    const app = getPhoneApps().find((candidate) => {
-      const base = new URL(candidate.baseUrl);
-      const basePath = base.pathname.replace(/\/+$/, "");
-      return (
-        url.origin === base.origin &&
-        (url.pathname === basePath || url.pathname.startsWith(`${basePath}/`))
-      );
-    });
-    return app ? { ...app, url: url.href, wholeApp: false } : null;
+    const target = appLinkTarget(value.url);
+    return target && { ...target, wholeApp: false };
   } catch {
     return null;
   }

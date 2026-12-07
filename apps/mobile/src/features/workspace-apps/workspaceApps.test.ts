@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { openAppLink } from "./appLink";
 import { closeCompanion, getCompanion, setCompanionMode, showCompanion } from "./companionStore";
+import { getPhoneApps } from "./mobileApps";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { runPaneRequest, type PaneGuest, type PaneHost } from "./paneRequest";
 import { createWebViewEvaluator } from "./webViewEvaluator";
@@ -135,6 +137,60 @@ describe("thread pane host", () => {
     );
     unregister();
     closeCompanion(key);
+  });
+});
+
+describe("links tapped in chat", () => {
+  const key = "env\u0000links";
+  const mail = getPhoneApps().find((app) => app.app === "mail")!;
+
+  it("opens a closed app on the link's page", () => {
+    expect(openAppLink(key, "/mail-2/home?thread=1&account=a")).toBe(true);
+    expect(getCompanion(key)).toMatchObject({
+      app: "mail",
+      mode: "app",
+      url: `${mail.baseUrl}/home?thread=1&account=a`,
+    });
+    closeCompanion(key);
+  });
+
+  it.each([
+    ["home?account=a", "home?account=b"],
+    ["home?cv=1", "home?cv=2"],
+    ["home?thread=1", "home"],
+  ])("moves an open app from /%s to /%s in place", async (from, to) => {
+    const evaluate = vi.fn(async (_script: string) => `${mail.baseUrl}/${from}`);
+    const unregister = registerGuest(key, { evaluate });
+    const { loadId } = showCompanion(key, { ...mail, url: mail.baseUrl });
+    reportLoaded(key, loadId);
+    setCompanionMode(key, "chat");
+    expect(openAppLink(key, `${mail.baseUrl}/${to}`)).toBe(true);
+    await vi.waitFor(() => expect(getCompanion(key)!.mode).toBe("app"));
+    expect(evaluate.mock.lastCall![0]).toContain(
+      `target = ${JSON.stringify(`${mail.baseUrl}/${to}`)}`,
+    );
+    expect(getCompanion(key)!.loadId).toBe(loadId);
+    unregister();
+    closeCompanion(key);
+  });
+
+  it("loads the page when the open app cannot be moved", async () => {
+    const unregister = registerGuest(key, { evaluate: () => Promise.reject(new Error("gone")) });
+    const { loadId } = showCompanion(key, { ...mail, url: mail.baseUrl });
+    reportLoaded(key, loadId);
+    setCompanionMode(key, "chat");
+    openAppLink(key, `${mail.baseUrl}/thread/1`);
+    await vi.waitFor(() =>
+      expect(getCompanion(key)).toMatchObject({ mode: "app", url: `${mail.baseUrl}/thread/1` }),
+    );
+    expect(getCompanion(key)!.loadId).toBeGreaterThan(loadId);
+    unregister();
+    closeCompanion(key);
+  });
+
+  it("leaves other links to the browser", () => {
+    expect(openAppLink(key, "https://example.com/mail-2/home")).toBe(false);
+    expect(getCompanion(key)).toBeNull();
   });
 });
 

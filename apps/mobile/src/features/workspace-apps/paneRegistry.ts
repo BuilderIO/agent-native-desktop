@@ -1,10 +1,6 @@
-import {
-  closeCompanion,
-  getCompanion,
-  setCompanionMode,
-  showCompanion,
-  type Companion,
-} from "./companionStore";
+import { sameWorkspaceAppView, workspaceAppDestination } from "@t3tools/contracts";
+
+import { closeCompanion, getCompanion, setCompanionMode, showCompanion } from "./companionStore";
 import type { PaneGuest, PaneHost } from "./paneRequest";
 
 interface MountedGuest {
@@ -50,20 +46,14 @@ const waitForLoad = (key: string, loadId: number, timeoutMs: number) =>
     check();
   });
 
-const sameLocation = (companion: Companion, href: string, wanted: string, wholeApp: boolean) => {
-  try {
-    const current = new URL(href);
-    const target = new URL(wanted);
-    const mount = new URL(companion.baseUrl).pathname.replace(/\/$/, "");
-    if (current.origin !== target.origin) return false;
-    if (wholeApp) return current.pathname === mount || current.pathname.startsWith(`${mount}/`);
-    return (
-      current.pathname.replace(/\/$/, "") === target.pathname.replace(/\/$/, "") &&
-      [...target.searchParams].every(([name, value]) => current.searchParams.get(name) === value)
-    );
-  } catch {
-    return false;
-  }
+const insideApp = (baseUrl: string, href: string) => {
+  const base = new URL(baseUrl);
+  const page = new URL(href);
+  const mount = base.pathname.replace(/\/$/, "");
+  return (
+    page.origin === base.origin &&
+    (page.pathname === mount || page.pathname.startsWith(`${mount}/`))
+  );
 };
 
 /** A thread's pane host: what the host connection drives when the agent asks to show or read the app. */
@@ -87,9 +77,10 @@ export function createThreadPaneHost(
       const entry = guests.get(key);
       if (current?.baseUrl === baseUrl && entry && entry.loadedId >= current.loadId) {
         const href = String(await entry.guest.evaluate("location.href"));
-        if (!sameLocation(current, href, url, wholeApp)) {
+        const destination = workspaceAppDestination(href, url);
+        if (wholeApp ? !insideApp(baseUrl, href) : !sameWorkspaceAppView(href, destination)) {
           await entry.guest.evaluate(
-            `(async () => { var target = ${JSON.stringify(url)}; if (new URL(target).pathname.endsWith("/_agent-native/open")) target = (await fetch(target)).url; history.pushState(null, "", target); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
+            `(async () => { var target = ${JSON.stringify(destination)}; if (new URL(target).pathname.endsWith("/_agent-native/open")) target = (await fetch(target)).url; history.pushState(null, "", target); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
           );
         }
         setCompanionMode(key, "app");
