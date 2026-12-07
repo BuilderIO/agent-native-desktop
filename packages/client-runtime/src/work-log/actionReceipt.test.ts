@@ -67,6 +67,16 @@ describe("receiptUndosByEntryId", () => {
     ]);
   });
 
+  it("offers no Undo for a receipt outside a run", () => {
+    const runless: ReceiptTimelineFact = {
+      type: "receipt",
+      id: "runless",
+      runId: null,
+      receipt: receipt("Move them back"),
+    };
+    expect(receiptUndosByEntryId([runless], null).size).toBe(0);
+  });
+
   it("is undone only when the run that answers the request completes", () => {
     const state = (facts: ReceiptTimelineFact[], latestRun: ReturnType<typeof run> | null) =>
       receiptUndosByEntryId([...changed, done, ...facts], latestRun).get("done")?.state;

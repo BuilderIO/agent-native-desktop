@@ -60,11 +60,12 @@ export function receiptUndosByEntryId(
   latestRun: { readonly runId: string; readonly status: OrchestrationV2RunStatus } | null,
 ): ReadonlyMap<string, ReceiptUndo> {
   const runs = new Map<
-    string | null,
+    string,
     { anchorId: string; receipts: ActionReceipt[]; lastReceipt: number }
   >();
   facts.forEach((fact, index) => {
-    if (fact.type === "user") return;
+    // Without a run, unrelated turns would share one Undo.
+    if (fact.type === "user" || fact.runId === null) return;
     const run = runs.get(fact.runId);
     if (fact.type === "reply") {
       if (run !== undefined) run.anchorId = fact.id;
