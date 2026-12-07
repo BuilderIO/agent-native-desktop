@@ -52,7 +52,7 @@ const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 // Keeps the app pane at its 768px desktop breakpoint with the chat pane open,
 // even when the navigation sidebar is expanded.
 export const MIN_MAIN_WINDOW_SIZE = {
-  width: 1000,
+  width: 1140,
   height: 600,
 } as const;
 const MIN_RESTORABLE_WINDOW_SIZE = { width: 400, height: 360 } as const;
