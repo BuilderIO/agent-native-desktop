@@ -8,7 +8,7 @@ import {
 } from "@agent-native/shell";
 import type { AlwaysOnConnectionsResult, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, CheckCircle2Icon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "../../env";
@@ -17,6 +17,7 @@ import { useAssistantConnectionQuery } from "../alwaysOn/useAlwaysOnConnections"
 import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const APPS = [
   { key: "mail", catalogId: "mail-2" },
@@ -109,6 +110,7 @@ export function OnboardingAppsStep({
         {appStatuses.map(({ key, catalogId, status }) => {
           const entry = entries.find((candidate) => candidate.catalogId === catalogId);
           const canRetry = status === "unknown" || status === "reconnect";
+          const connectedLabel = status === "connected" ? gt("Connected") : gt("Connecting");
           return (
             <li key={key} className="flex min-h-16 items-center gap-3 px-3 py-2.5">
               {entry ? <AppIconBadge entry={entry} size="md" /> : null}
@@ -128,22 +130,16 @@ export function OnboardingAppsStep({
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2">
                 {status === "connected" || status === "syncing" ? (
-                  <span
-                    className="flex items-center gap-1.5 text-xs text-muted-foreground"
-                    role="status"
-                  >
-                    {status === "connected" ? (
-                      <>
-                        <CheckCircle2Icon className="size-3.5" aria-hidden="true" />
-                        <T>Connected</T>
-                      </>
-                    ) : (
-                      <>
-                        <Spinner size="sm" aria-hidden="true" />
-                        <T>Syncing</T>
-                      </>
-                    )}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger render={<span role="status" aria-label={connectedLabel} />}>
+                      {status === "connected" ? (
+                        <CheckIcon className="size-4 text-success-foreground" aria-hidden="true" />
+                      ) : (
+                        <Spinner size="md" tone="muted" aria-hidden="true" />
+                      )}
+                    </TooltipTrigger>
+                    <TooltipPopup>{connectedLabel}</TooltipPopup>
+                  </Tooltip>
                 ) : status === "checking" ? (
                   <Spinner size="sm" tone="muted" />
                 ) : null}

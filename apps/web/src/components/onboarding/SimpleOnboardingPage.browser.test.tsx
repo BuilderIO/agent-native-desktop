@@ -209,8 +209,16 @@ it("keeps app readiness separate from agent setup", async () => {
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
   const row = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
-  await expect.element(row("Gmail").getByRole("status")).toHaveTextContent("Connected");
-  await expect.element(row("Google Calendar").getByText("Syncing")).toBeVisible();
+  await expect.element(row("Gmail").getByRole("status", { name: "Connected" })).toBeVisible();
+  await expect
+    .element(row("Google Calendar").getByRole("status", { name: "Connecting" }))
+    .toBeVisible();
+  await expect
+    .element(row("Gmail").getByText("Connected", { exact: true }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(row("Google Calendar").getByText("Syncing", { exact: true }))
+    .not.toBeInTheDocument();
   await expect.element(row("Notion").getByText("Could not check connection")).toBeVisible();
   await row("Notion").getByRole("button", { name: "Connect" }).click();
   expect(open).toHaveBeenCalledWith(
