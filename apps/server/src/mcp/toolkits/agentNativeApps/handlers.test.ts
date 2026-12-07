@@ -2602,7 +2602,6 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
             instructions: "Calendar",
             tools: [{ name: tool, description: tool }],
           }),
-        markRead: () => true,
         call: () => Effect.succeed(actionResult),
       },
     );

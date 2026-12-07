@@ -47,7 +47,10 @@ export class ActionReceipts extends Context.Service<
       entry: AgentNativeApps.AgentNativeAppEntry,
       receipt: AppActionReceipt,
     ) => Effect.Effect<ActionReceipt>;
-    /** Runs a recorded inverse call. It succeeds only when the app reported success. */
+    /**
+     * Runs a recorded inverse call. It succeeds only when the app reported success.
+     * Inverse actions must be idempotent: if `undone_at` is not saved after one succeeds, a second tap runs it again.
+     */
     readonly undo: (
       input: ActionReceiptUndoInput,
       environmentId: EnvironmentId,
