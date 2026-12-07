@@ -41,6 +41,11 @@ import {
   type AlwaysOnDropReason,
 } from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
+import {
+  isWorkflowSuggestion,
+  WEEKLY_WORKFLOW_CARD_PREFIX,
+  WORKFLOW_CARD_PREFIX,
+} from "@t3tools/shared/workflowDiscovery";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -71,9 +76,15 @@ import {
   selectExternalAssistantModel,
   selectNativeAssistantModel,
   upgradeDefaultWake,
+  upgradeWorkflowDiscoveryWakes,
   wakePrompt,
 } from "./defaults.ts";
 import { makeAssistantHome } from "./assistantHome.ts";
+import {
+  WORKFLOW_DAY_MS,
+  workflowSuggestionCard,
+  type WorkflowSuggestion,
+} from "./workflowDiscovery.ts";
 
 const FEED_LIMIT = 60;
 const RELEASE_POLL_INTERVAL = Duration.seconds(60);
@@ -146,6 +157,14 @@ export class AlwaysOnService extends Context.Service<
       readonly threadId: ThreadId;
       readonly card: ProactiveCard;
     }) => Effect.Effect<ShareCardResult, AlwaysOnError>;
+    readonly shareWorkflowSuggestions: (input: {
+      readonly threadId: ThreadId;
+      readonly mode: "initial" | "weekly" | "requested";
+      readonly suggestions: ReadonlyArray<WorkflowSuggestion>;
+    }) => Effect.Effect<
+      ReadonlyArray<{ readonly itemId: AlwaysOnFeedItemId; readonly card: ProactiveCard }>,
+      AlwaysOnError
+    >;
     /** Brings stored wakes in line with the bots and the Labs switches. */
     readonly sync: Effect.Effect<void, AlwaysOnError>;
   }
@@ -280,7 +299,7 @@ const make = Effect.gen(function* () {
       bot.proactive;
     const model = yield* resolveModel(bot);
     const wakes: AlwaysOnWake[] = [];
-    for (const savedWake of bot.wakes) {
+    for (const savedWake of upgradeWorkflowDiscoveryWakes(bot)) {
       const wake = upgradeDefaultWake(bot, savedWake);
       const { task } = yield* scheduledTasks
         .upsert(
@@ -652,7 +671,12 @@ const make = Effect.gen(function* () {
 
     const changed = yield* store.dismiss(scope, at);
     if (changed > 0) yield* notify;
-    if (changed > 0 && item !== null && !item.autoHandled) {
+    if (
+      changed > 0 &&
+      item !== null &&
+      !item.autoHandled &&
+      !isWorkflowSuggestion(item.card.dedupeKey)
+    ) {
       const memory = yield* assistantHome.memoryReadFor(item.botId);
       if (memory.state === "available") {
         const preferences = memory.documents.find((document) => document.target === "memory");
@@ -773,6 +797,9 @@ const make = Effect.gen(function* () {
         return yield* failure(`${bot.name} is paused, so it can't share cards.`, { botId: bot.id });
       }
       const { card } = input;
+      if (isWorkflowSuggestion(card.dedupeKey)) {
+        return yield* failure("Share workflow suggestions with t3_share_workflow_suggestions.");
+      }
       if (card.app !== undefined) {
         if (!current.alwaysOnAppCardsEnabled) {
           return yield* failure("App views in cards are turned off in Settings → Labs.", {
@@ -836,6 +863,70 @@ const make = Effect.gen(function* () {
     },
     (effect) => feedWriter.withPermit(effect.pipe(Effect.uninterruptible)),
   );
+
+  const shareWorkflowSuggestions: AlwaysOnService["Service"]["shareWorkflowSuggestions"] =
+    Effect.fn("AlwaysOnService.shareWorkflowSuggestions")(
+      function* ({ threadId, mode, suggestions }) {
+        const current = yield* getSettings;
+        const bot = yield* store.botForThread(threadId);
+        if (!current.alwaysOnAgentEnabled || bot?.isDefault !== true) {
+          return yield* failure("Workflow discovery is available in the main Assistant chat.");
+        }
+        if (
+          mode !== "requested" &&
+          (!current.alwaysOnProactiveEnabled ||
+            !bot.proactive ||
+            current.alwaysOn.frequency === "none")
+        )
+          return [];
+
+        const weekly = mode === "weekly";
+        const nowMs = (yield* DateTime.now).epochMilliseconds;
+        const sinceMs = nowMs - 7 * WORKFLOW_DAY_MS;
+        const keys = suggestions.flatMap(({ key }) => [
+          WORKFLOW_CARD_PREFIX + key,
+          WEEKLY_WORKFLOW_CARD_PREFIX + key,
+        ]);
+        const history = yield* store.workflowHistory(bot.id, sinceMs, keys);
+        if (
+          weekly &&
+          history.some(
+            ({ key, createdAtMs }) =>
+              key.startsWith(WEEKLY_WORKFLOW_CARD_PREFIX) && createdAtMs >= sinceMs,
+          )
+        )
+          return [];
+
+        const seen = new Set(history.map(({ key }) => key));
+        const items: NewFeedItem[] = [];
+        for (const suggestion of suggestions) {
+          if (items.length >= (weekly ? 1 : 3)) break;
+          if (
+            seen.has(WORKFLOW_CARD_PREFIX + suggestion.key) ||
+            seen.has(WEEKLY_WORKFLOW_CARD_PREFIX + suggestion.key)
+          )
+            continue;
+          const card = workflowSuggestionCard(suggestion, nowMs, weekly);
+          if (card === null) continue;
+          seen.add(WORKFLOW_CARD_PREFIX + suggestion.key);
+          items.push({
+            id: AlwaysOnFeedItemId.make(`card-${yield* random.uuidV4()}`),
+            botId: bot.id,
+            threadId,
+            card,
+            status: "delivered",
+            createdAtMs: nowMs,
+            releaseAtMs: null,
+          });
+        }
+        if (items.length > 0) {
+          yield* store.insertWorkflowCards(items);
+          yield* notify;
+        }
+        return items.map(({ id, card }) => ({ itemId: id, card }));
+      },
+      (effect) => feedWriter.withPermit(effect.pipe(Effect.uninterruptible)),
+    );
 
   const releaseDue = Effect.gen(function* () {
     const due = yield* feedWriter.withPermit(
@@ -942,6 +1033,7 @@ const make = Effect.gen(function* () {
     skillDelete,
     wakeNow,
     shareCard,
+    shareWorkflowSuggestions,
     sync,
   });
 });

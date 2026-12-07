@@ -32,6 +32,7 @@ it("names the agent Agent and runs only the scheduled wakes on a timer", () => {
     "inbox-watch-midday",
     "inbox-watch-afternoon",
     "slack-channel-watch",
+    "weekly-workflow-discovery",
   ]);
   assert.isTrue(bot.wakes.every((wake) => wake.manual === true || wake.weekdays !== undefined));
 });

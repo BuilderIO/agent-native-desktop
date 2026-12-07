@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { LOCAL_BROWSER_APP_ID, type CatalogApp } from "../workspace-apps/mobileApps";
-import { orderAppsWithPinnedFirst, selectRotatingStarters } from "./newChatHelpers";
+import {
+  NEW_CHAT_STARTERS,
+  orderAppsWithPinnedFirst,
+  selectRotatingStarters,
+} from "./newChatHelpers";
 
 const app = (id: string, name: string): CatalogApp => ({
   app: id,
@@ -12,6 +16,14 @@ const app = (id: string, name: string): CatalogApp => ({
 });
 
 describe("selectRotatingStarters", () => {
+  it("includes workflow discovery in the rotation only when the Assistant is available", () => {
+    const visible = (available: boolean) =>
+      NEW_CHAT_STARTERS.flatMap((_, offset) =>
+        selectRotatingStarters(offset, available).map(({ id }) => id),
+      );
+    expect(visible(true)).toContain("workflow-discovery");
+    expect(visible(false)).not.toContain("workflow-discovery");
+  });
   it("returns 3 distinct suggestions and rotates across offsets", () => {
     const first = selectRotatingStarters(0);
     const second = selectRotatingStarters(3);

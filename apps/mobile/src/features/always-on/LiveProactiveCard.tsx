@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { isWorkflowSuggestion } from "@t3tools/shared/workflowDiscovery";
 import type { AlwaysOnFeedItem, AlwaysOnFeedItemId, AlwaysOnState } from "@t3tools/contracts";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -59,6 +60,8 @@ export function LiveTimelineProactiveCard(
   if (welcomeCard || (state !== null && state.autoHandlePatterns === undefined)) {
     return <TimelineProactiveCard {...props} />;
   }
+  if (item === undefined && state != null && isWorkflowSuggestion(props.card.dedupeKey))
+    return null;
   if (item === undefined || state?.autoHandlePatterns === undefined) {
     return <TimelineProactiveCard {...props} onSendPrompt={undefined} />;
   }

@@ -26,6 +26,7 @@ let starterRotationCursor = 0;
 /** Contextual start canvas above the unified bottom composer - never mounts a second input. */
 export function NewChatScreen(props: {
   readonly bottomInset: number;
+  readonly onDiscoverWorkflows?: (() => void) | undefined;
   readonly onSend: (text: string) => void;
   readonly onOpenApp?: (app: CatalogApp) => void;
   readonly onOpenAllApps?: () => void;
@@ -49,7 +50,10 @@ export function NewChatScreen(props: {
       (starterRotationCursor + VISIBLE_STARTER_COUNT) % NEW_CHAT_STARTERS.length;
     return slot;
   });
-  const visibleStarters = useMemo(() => selectRotatingStarters(rotationOffset), [rotationOffset]);
+  const visibleStarters = selectRotatingStarters(
+    rotationOffset,
+    props.onDiscoverWorkflows !== undefined,
+  );
 
   return (
     <Animated.View
@@ -84,7 +88,9 @@ export function NewChatScreen(props: {
                 accessibilityLabel={m(starter.title)}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => {});
-                  if (starter.sendImmediately) {
+                  if (starter.id === "workflow-discovery") {
+                    props.onDiscoverWorkflows?.();
+                  } else if (starter.sendImmediately) {
                     props.onSend(starter.prompt);
                   } else {
                     setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, starter.prompt);

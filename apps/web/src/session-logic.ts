@@ -34,6 +34,7 @@ import {
   contextCompactionLabel,
   proactiveCardFromToolItem,
   proactiveFeedItemIdFromToolItem,
+  workflowCardsFromToolItem,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -725,6 +726,22 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
+    const workflowCards =
+      item.type === "dynamic_tool" ? workflowCardsFromToolItem(item) : undefined;
+    if (workflowCards !== undefined) {
+      for (const { card, itemId } of workflowCards) {
+        entries.push({
+          id: itemId,
+          kind: "proactive-card",
+          createdAt,
+          runId: item.runId,
+          card,
+          feedItemId: itemId,
+          ...attemptMetadata,
+        });
+      }
+      continue;
+    }
     const proactiveCard = item.type === "dynamic_tool" ? proactiveCardFromToolItem(item) : null;
     if (proactiveCard !== null && item.type === "dynamic_tool") {
       const feedItemId = proactiveFeedItemIdFromToolItem(item);

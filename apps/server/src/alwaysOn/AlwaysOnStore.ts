@@ -21,6 +21,11 @@ import {
   type AlwaysOnAlertCard,
   type AlwaysOnRecentCard,
 } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  isWorkflowSuggestion,
+  WEEKLY_WORKFLOW_CARD_PREFIX,
+  WORKFLOW_CARD_PREFIX,
+} from "@t3tools/shared/workflowDiscovery";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -71,6 +76,17 @@ export class AlwaysOnStore extends Context.Service<
       readonly projectId: ProjectId;
     }) => Effect.Effect<void, AlwaysOnError>;
     readonly insertCard: (item: NewFeedItem) => Effect.Effect<void, AlwaysOnError>;
+    readonly insertWorkflowCards: (
+      items: ReadonlyArray<NewFeedItem>,
+    ) => Effect.Effect<void, AlwaysOnError>;
+    readonly workflowHistory: (
+      botId: AlwaysOnBotId,
+      sinceMs: number,
+      keys: ReadonlyArray<string>,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly key: string; readonly createdAtMs: number }>,
+      AlwaysOnError
+    >;
     /** Cards accepted in the last day, for the pacing windows. Dismissed cards still count. */
     readonly recentCards: (
       nowMs: number,
@@ -215,9 +231,32 @@ const make = Effect.gen(function* () {
     (effect) => Effect.mapError(effect, fail),
   );
 
+  const insertWorkflowCards: AlwaysOnStore["Service"]["insertWorkflowCards"] = (items) =>
+    Effect.forEach(items, insertCard, { discard: true }).pipe(
+      sql.withTransaction,
+      Effect.mapError(fail),
+    );
+
+  const workflowHistory: AlwaysOnStore["Service"]["workflowHistory"] = (botId, sinceMs, keys) =>
+    sql<{ readonly dedupe_key: string; readonly created_at_ms: number }>`
+      SELECT dedupe_key, created_at_ms FROM always_on_feed WHERE bot_id = ${botId} AND (
+        ${sql.in("dedupe_key", keys)} OR
+        (created_at_ms >= ${sinceMs} AND (
+          dedupe_key LIKE ${WORKFLOW_CARD_PREFIX + "%"} OR
+          dedupe_key LIKE ${WEEKLY_WORKFLOW_CARD_PREFIX + "%"}
+        ))
+      )`.pipe(
+      Effect.map((rows) =>
+        rows.map((row) => ({ key: row.dedupe_key, createdAtMs: row.created_at_ms })),
+      ),
+      Effect.mapError(fail),
+    );
+
   const recentCards: AlwaysOnStore["Service"]["recentCards"] = (nowMs) =>
     sql<{ readonly created_at_ms: number; readonly dedupe_key: string | null }>`
-      SELECT created_at_ms, dedupe_key FROM always_on_feed WHERE created_at_ms > ${nowMs - WEEK_MS}`.pipe(
+      SELECT created_at_ms, dedupe_key FROM always_on_feed WHERE created_at_ms > ${nowMs - WEEK_MS}
+      AND (dedupe_key IS NULL OR (dedupe_key NOT LIKE ${WORKFLOW_CARD_PREFIX + "%"}
+        AND dedupe_key NOT LIKE ${WEEKLY_WORKFLOW_CARD_PREFIX + "%"}))`.pipe(
       Effect.map((rows) =>
         rows.map((row) => ({ createdAtMs: row.created_at_ms, dedupeKey: row.dedupe_key })),
       ),
@@ -299,7 +338,7 @@ const make = Effect.gen(function* () {
             release_at = NULL, release_at_ms = NULL
         WHERE id = ${item.id} AND status != 'dismissed' AND accepted_action_index IS NULL
         RETURNING id`;
-      if (changed.length > 0 && !autonomous) {
+      if (changed.length > 0 && !autonomous && !isWorkflowSuggestion(item.card.dedupeKey)) {
         const pattern = alwaysOnCardPattern(item.botId, item.card);
         yield* sql`INSERT INTO always_on_card_patterns
           (key, bot_id, label, action_label, accept_count, last_accepted_id)
@@ -407,6 +446,8 @@ const make = Effect.gen(function* () {
       if (bot === undefined) return null;
       const rows = yield* sql<FeedRow>`SELECT * FROM always_on_feed
         WHERE thread_id = ${threadId} AND status IN ('delivered', 'held') AND auto_handled = 0
+        AND (dedupe_key IS NULL OR (dedupe_key NOT LIKE ${WORKFLOW_CARD_PREFIX + "%"}
+          AND dedupe_key NOT LIKE ${WEEKLY_WORKFLOW_CARD_PREFIX + "%"}))
         ORDER BY created_at_ms DESC LIMIT 20`;
       return yield* Effect.forEach(rows, (row) =>
         decodeFeedRow(row).pipe(
@@ -431,6 +472,8 @@ const make = Effect.gen(function* () {
     deleteBot,
     bindBotThread,
     insertCard,
+    insertWorkflowCards,
+    workflowHistory,
     recentCards,
     listFeed,
     getFeedItem,
