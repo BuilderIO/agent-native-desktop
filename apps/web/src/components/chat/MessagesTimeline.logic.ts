@@ -1,3 +1,4 @@
+import type { ReceiptSource } from "@t3tools/client-runtime/work-log/action-receipt";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -97,7 +98,8 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     entry.kind === "html-render" ||
     entry.kind === "mcp-app" ||
     entry.kind === "sent-message" ||
-    entry.kind === "proactive-card"
+    entry.kind === "proactive-card" ||
+    entry.kind === "action-receipt"
   ) {
     return entry.runId;
   }
@@ -704,6 +706,11 @@ type MessagesTimelineRowContent =
       hasInlineApp?: boolean | undefined;
       leadId?: string | undefined;
     }
+  | ({
+      kind: "action-receipt";
+      id: string;
+      createdAt: string;
+    } & ReceiptSource)
   | {
       kind: "mcp-app";
       id: string;
@@ -891,6 +898,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
       entry.kind === "proactive-card" ||
+      entry.kind === "action-receipt" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -2274,6 +2282,18 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "action-receipt") {
+      nextRows.push({
+        kind: "action-receipt",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        receipt: timelineEntry.receipt,
+        target: timelineEntry.target,
+        undone: timelineEntry.undone,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -2894,6 +2914,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.hasInlineApp === bp.hasInlineApp &&
         a.leadId === bp.leadId &&
         JSON.stringify(a.card) === JSON.stringify(bp.card)
+      );
+    }
+
+    case "action-receipt": {
+      const br = b as typeof a;
+      return (
+        a.createdAt === br.createdAt &&
+        a.undone === br.undone &&
+        Equal.equals(a.receipt, br.receipt)
       );
     }
 

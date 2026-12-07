@@ -3,6 +3,10 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
+import {
+  actionReceiptFromToolItem,
+  type ReceiptSource,
+} from "@t3tools/client-runtime/work-log/action-receipt";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -215,6 +219,12 @@ type RawThreadFeedEntry =
       readonly runId: RunId | null;
       readonly text: string;
     }
+  | ({
+      readonly type: "action-receipt";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+    } & ReceiptSource)
   | {
       readonly type: "mcp-app";
       readonly id: string;
@@ -1222,6 +1232,7 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     entry.type === "html-render" ||
     entry.type === "proactive-card" ||
     entry.type === "sent-message" ||
+    entry.type === "action-receipt" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
     : null;
@@ -1530,6 +1541,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
     entry.type === "html-render" ||
     entry.type === "proactive-card" ||
     entry.type === "sent-message" ||
+    entry.type === "action-receipt" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
@@ -2768,6 +2780,16 @@ export function buildThreadFeed(
         itemId: row.sourceItemId,
         revision: turnItemDetailRevision(item),
         app,
+      });
+    }
+    const receipt = item.type === "dynamic_tool" ? actionReceiptFromToolItem(item) : undefined;
+    if (receipt) {
+      rowEntries.push({
+        type: "action-receipt",
+        id: `action-receipt:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        createdAt,
+        runId: item.runId,
+        ...receipt,
       });
     }
     projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });

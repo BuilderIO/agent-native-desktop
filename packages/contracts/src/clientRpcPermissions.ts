@@ -129,6 +129,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.fleetBoardDisconnect]: AuthSettingsWriteScope,
   [WS_METHODS.fleetBoardUpdatePreferences]: AuthSettingsWriteScope,
   [WS_METHODS.appActionApprovalDecide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.actionReceiptUndo]: AuthOrchestrationOperateScope,
   // A link lets every agent here reach the other environment: Settings' bar.
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,

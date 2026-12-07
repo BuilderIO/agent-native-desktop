@@ -11,6 +11,7 @@ import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitation
 import { Button } from "../../components/ui/Button";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import * as Dialog from "../../components/ui/Dialog";
+import { ActionReceiptRow } from "./ActionReceipt";
 import { TimelineProactiveCard } from "../always-on/TimelineProactiveCard";
 import { LiveTimelineProactiveCard } from "../always-on/LiveProactiveCard";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
@@ -388,6 +389,7 @@ export interface ThreadFeedProps {
   readonly hideEmptyPlaceholder?: boolean;
   readonly proactiveAppCardsEnabled?: boolean;
   readonly onSendProactiveCardPrompt?: ((prompt: string) => void) | undefined;
+  readonly onSendUndoPrompt?: ((prompt: string) => Promise<void>) | undefined;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly preparingWorktree?: boolean;
@@ -1985,6 +1987,7 @@ function renderFeedEntry(
     | "worktreeSetup"
     | "proactiveAppCardsEnabled"
     | "onSendProactiveCardPrompt"
+    | "onSendUndoPrompt"
   > & {
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
@@ -2145,6 +2148,18 @@ function renderFeedEntry(
           <LiveTimelineProactiveCard {...cardProps} feedItemId={entry.feedItemId} />
         )}
       </View>
+    );
+  }
+
+  if (entry.type === "action-receipt") {
+    return (
+      <ActionReceiptRow
+        receipt={entry.receipt}
+        target={entry.target}
+        undone={entry.undone}
+        environmentId={props.environmentId}
+        onSendPrompt={props.onSendUndoPrompt}
+      />
     );
   }
 
@@ -4279,6 +4294,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           {renderFeedEntry(info, {
             proactiveAppCardsEnabled: props.proactiveAppCardsEnabled === true,
             onSendProactiveCardPrompt: props.onSendProactiveCardPrompt,
+            onSendUndoPrompt: props.onSendUndoPrompt,
             m,
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,

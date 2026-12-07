@@ -21,7 +21,7 @@ const suggestion = {
     },
     {
       date: "2026-12-04",
-      source: "chat:invoice-summary-2",
+      source: "https://www.example.com/invoices/2",
       evidence: "Manually grouped vendor invoices",
     },
   ],
@@ -30,10 +30,10 @@ const suggestion = {
 it("builds a valid card with evidence and the action for each proposal kind", () => {
   const routine = workflowSuggestionCard(suggestion, nowMs, false);
   assert.isTrue(isCard(routine));
-  assert.deepStrictEqual(
-    routine?.details?.map(({ label }) => label),
-    ["2026-11-27", "2026-12-04"],
-  );
+  assert.deepStrictEqual(routine?.details, [
+    { label: "2026-11-27", value: "Manually grouped vendor invoices (Chat)" },
+    { label: "2026-12-04", value: "Manually grouped vendor invoices (example.com)" },
+  ]);
   assert.strictEqual(routine?.actions?.[0]?.label, "Turn into Routine");
 
   const filter = workflowSuggestionCard({ ...suggestion, kind: "filter" }, nowMs, true);

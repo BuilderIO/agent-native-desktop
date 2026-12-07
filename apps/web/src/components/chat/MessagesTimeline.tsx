@@ -135,6 +135,7 @@ import {
   McpAppTimelineRow,
 } from "./TimelineAssistantRows";
 import { TimelineProactiveCard } from "../alwaysOn/TimelineProactiveCard";
+import { ActionReceiptRow } from "./ActionReceipt";
 import { V2EventTimelineRow } from "./TimelineV2EventRow";
 import { startTimelinePositionRestore } from "./useTimelinePositionRestore";
 import {
@@ -1693,6 +1694,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "html-render" ||
                   row.kind === "sent-message" ||
                   row.kind === "proactive-card" ||
+                  row.kind === "action-receipt" ||
                   row.kind === "mcp-app" ||
                   row.kind === "viewed-images"
                 ? "pb-2"
@@ -1752,6 +1754,9 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           hasInlineApp={row.hasInlineApp}
           hasLead={row.leadId !== undefined}
         />
+      ) : null}
+      {row.kind === "action-receipt" ? (
+        <ActionReceiptRow receipt={row.receipt} target={row.target} undone={row.undone} />
       ) : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}

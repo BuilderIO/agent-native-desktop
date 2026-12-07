@@ -1,3 +1,4 @@
+import * as ActionReceipts from "./ActionReceipts.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { McpSchema, McpServer } from "effect/ai";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
@@ -635,6 +636,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
                     }),
                 }),
               ),
+              Layer.provide(Layer.mock(ActionReceipts.ActionReceipts)({})),
               Layer.provide(Layer.succeedContext(f.context)),
               Layer.provide(
                 Layer.mock(AgentNativeApps.AgentNativeApps)({

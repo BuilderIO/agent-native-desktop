@@ -1,3 +1,4 @@
+import * as ActionReceipts from "../agentNativeApps/ActionReceipts.ts";
 import * as CustomApps from "../customApps/CustomApps.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -70,6 +71,7 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
   Layer.mock(TurnGrants.TurnGrants)({}),
+  Layer.mock(ActionReceipts.ActionReceipts)({}),
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),

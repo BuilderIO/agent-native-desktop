@@ -78,6 +78,7 @@ const showsSomething = (entry: ThreadFeedEntry): boolean => {
     case "proactive-card":
     case "sent-message":
     case "mcp-app":
+    case "action-receipt":
       return true;
     case "work-toggle":
       return entry.hasFailure;

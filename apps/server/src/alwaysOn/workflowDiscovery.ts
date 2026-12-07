@@ -26,6 +26,21 @@ export const WorkflowSuggestion = Schema.Struct({
 });
 export type WorkflowSuggestion = typeof WorkflowSuggestion.Type;
 
+const SOURCE_LABELS: Readonly<Record<string, string>> = {
+  mail: "Mail",
+  calendar: "Calendar",
+  slack: "Slack",
+  content: "Docs",
+  chat: "Chat",
+  skill: "Skill",
+  memory: "Memory",
+};
+
+/** Where an example came from, without the record id or URL that only tells examples apart. */
+const sourceLabel = (source: string) =>
+  SOURCE_LABELS[source.slice(0, source.indexOf(":"))] ??
+  (URL.canParse(source) ? new URL(source).hostname.replace(/^www\./, "") : "Web");
+
 export const WORKFLOW_DAY_MS = 24 * 60 * 60 * 1000;
 
 export function workflowSuggestionCard(
@@ -57,7 +72,7 @@ export function workflowSuggestionCard(
     reason: "10/10",
     details: suggestion.examples.map(({ date, source, evidence }) => ({
       label: date,
-      value: `${evidence} (${source})`,
+      value: `${evidence} (${sourceLabel(source)})`,
     })),
     actions: [
       {
