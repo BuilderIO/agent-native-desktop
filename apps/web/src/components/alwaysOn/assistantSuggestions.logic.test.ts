@@ -25,7 +25,6 @@ describe("assistantSuggestions", () => {
     expect(starterSuggestions(new Set(["calendar"])).map((starter) => starter.prompt)).toEqual([
       "Find workflows to automate",
       "Block off an hour each day this week for focus time",
-      "Decline all meetings on Tuesday",
     ]);
     expect(
       starterSuggestions(new Set(["mail", "calendar"])).map((starter) => starter.prompt),
@@ -37,6 +36,17 @@ describe("assistantSuggestions", () => {
     expect(starterSuggestions(new Set()).map((starter) => starter.prompt)).toEqual([
       "Find workflows to automate",
     ]);
+  });
+
+  it("keeps the read-only suggestion for meetings the user could skip", () => {
+    expect(
+      prompts({
+        ...base,
+        connected: new Set(["calendar"]),
+        lastUserText: "What meetings do I have?",
+        workflowDiscoveryAvailable: false,
+      }),
+    ).toContain("Which meetings this week could I skip?");
   });
 
   it("offers discovery without requiring Mail or Calendar", () => {

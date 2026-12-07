@@ -55,7 +55,7 @@ const readAccounts = (value: unknown, key: string): AlwaysOnServiceConnection =>
   );
 };
 
-const ONBOARDING_PROBES = {
+const PROBES = {
   mail: {
     app: "mail",
     tool: "get-mail-connection-state",
@@ -78,50 +78,14 @@ const ONBOARDING_PROBES = {
   },
 } as const;
 
-/**
- * Read-only tools that answer "is Google linked here". Mail falls back to local labels when Gmail
- * is not linked, and those are never Gmail's system labels, so a system label proves Gmail.
- */
-const PROBES = {
-  mail: {
-    app: "mail",
-    tool: "list-labels",
-    read: (value: unknown): AlwaysOnServiceConnection => {
-      const labels = arrayField(value, "labels");
-      if (labels === undefined) return "unknown";
-      return labels.some(
-        (label) =>
-          typeof label === "object" &&
-          label !== null &&
-          (label as Record<string, unknown>).type === "system",
-      )
-        ? "connected"
-        : "not_connected";
-    },
-  },
-  calendar: {
-    app: "calendar",
-    tool: "list-google-calendars",
-    read: (value: unknown): AlwaysOnServiceConnection => {
-      const calendars = arrayField(value, "calendars");
-      if (calendars === undefined) return "unknown";
-      return calendars.length > 0 ? "connected" : "not_connected";
-    },
-  },
-} as const;
-
 const probe = Effect.fn("AlwaysOn.probeConnection")(
-  function* (environmentId: string, service: keyof typeof ONBOARDING_PROBES, onboarding: boolean) {
+  function* (environmentId: string, service: keyof typeof PROBES) {
     const apps = yield* AgentNativeApps.AgentNativeApps;
-    const { app, tool, read } =
-      !onboarding && (service === "mail" || service === "calendar")
-        ? PROBES[service]
-        : ONBOARDING_PROBES[service];
+    const { app, tool, read } = PROBES[service];
     const entry = apps.find(app);
     if (entry === undefined) return "unknown" as const;
     const connection = yield* apps.storedConnection(entry);
-    if (Option.isNone(connection))
-      return onboarding ? ("not_connected" as const) : ("unknown" as const);
+    if (Option.isNone(connection)) return "not_connected" as const;
     const result = yield* apps.call(
       entry,
       connection.value,
@@ -156,17 +120,17 @@ export const readAlwaysOnConnections = Effect.fn("AlwaysOn.readConnections")(fun
   if (onboarding) {
     const { mail, calendar, content, slack } = yield* Effect.all(
       {
-        mail: probe(environmentId, "mail", true),
-        calendar: probe(environmentId, "calendar", true),
-        content: probe(environmentId, "content", true),
-        slack: probe(environmentId, "slack", true),
+        mail: probe(environmentId, "mail"),
+        calendar: probe(environmentId, "calendar"),
+        content: probe(environmentId, "content"),
+        slack: probe(environmentId, "slack"),
       },
       { concurrency: 4 },
     );
     return { mail, calendar, content, slack } satisfies AlwaysOnConnectionsResult;
   }
   const [mail, calendar] = yield* Effect.all(
-    [probe(environmentId, "mail", false), probe(environmentId, "calendar", false)],
+    [probe(environmentId, "mail"), probe(environmentId, "calendar")],
     { concurrency: 2 },
   );
   return { mail, calendar } satisfies AlwaysOnConnectionsResult;

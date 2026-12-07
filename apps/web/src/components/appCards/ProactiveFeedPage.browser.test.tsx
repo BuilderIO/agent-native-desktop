@@ -22,10 +22,11 @@ vi.mock("~/state/alwaysOn", () => ({
   }),
 }));
 
-it("replaces sample drafts when the Assistant delivers calendar and task cards", async () => {
+it("shows an empty feed until the Assistant delivers calendar and task cards", async () => {
   fixtures.feed = [];
   await using screen = await render(<ProactiveFeedPage />);
-  await expect.element(screen.getByText("Demo cards", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("No assistant updates yet.");
+  await expect.element(screen.getByText("Demo cards", { exact: true })).not.toBeInTheDocument();
 
   const calendar: AlwaysOnFeedItem = {
     id: AlwaysOnFeedItemId.make("calendar-1"),
@@ -71,6 +72,6 @@ it("replaces sample drafts when the Assistant delivers calendar and task cards",
   const tasks = screen.getByRole("region", { name: "Friday tasks" });
   await expect.element(tasks.getByText("Overdue")).toBeVisible();
   await expect.element(tasks.getByText("Send feedback and update the brief")).toBeVisible();
-  await expect.element(screen.getByText("Demo cards", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("No assistant updates yet.")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Held calendar")).not.toBeInTheDocument();
 });

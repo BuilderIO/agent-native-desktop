@@ -58,11 +58,6 @@ const FOCUS_TIME: StarterSuggestion = {
   label: msg("Block focus time"),
   prompt: msg("Block off an hour each day this week for focus time"),
 };
-const DECLINE_TUESDAY: StarterSuggestion = {
-  key: "decline-tuesday",
-  label: msg("Decline Tuesday meetings"),
-  prompt: msg("Decline all meetings on Tuesday"),
-};
 
 const WORKFLOW_DISCOVERY: StarterSuggestion = {
   key: "workflow-discovery",
@@ -104,7 +99,7 @@ export function starterSuggestions(
     ...(workflowDiscoveryAvailable ? [WORKFLOW_DISCOVERY] : []),
     ...(mail && calendar ? [MORNING_BRIEF] : []),
     ...(mail ? [TRIAGE_INBOX] : []),
-    ...(calendar ? [FOCUS_TIME, DECLINE_TUESDAY] : []),
+    ...(calendar ? [FOCUS_TIME] : []),
   ].slice(0, 3);
 }
 
