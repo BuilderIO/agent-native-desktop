@@ -39,6 +39,7 @@ import {
   decideAlwaysOnDelivery,
   isSafeAlwaysOnAppPath,
   type AlwaysOnDropReason,
+  selectNativeAssistantModel,
 } from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
 import {
@@ -74,7 +75,6 @@ import {
   WELCOME_WAKE_ID,
   defaultAgentBot,
   selectExternalAssistantModel,
-  selectNativeAssistantModel,
   upgradeDefaultWake,
   upgradeWorkflowDiscoveryWakes,
   wakePrompt,

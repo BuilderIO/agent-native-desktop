@@ -2,6 +2,8 @@ import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   type AlwaysOnFrequency,
   type AlwaysOnSettings,
+  type ModelSelection,
+  ProviderInstanceId,
   type ProactiveCard,
   type ProactiveUrgency,
 } from "@t3tools/contracts";
@@ -402,3 +404,29 @@ export function alwaysOnRepeatableAction(card: ProactiveCard, label: string): nu
     ? index
     : undefined;
 }
+
+export const selectNativeAssistantModel = <
+  P extends {
+    readonly instanceId: string;
+    readonly enabled: boolean;
+    readonly status: string;
+    readonly models: ReadonlyArray<{
+      readonly slug: string;
+      readonly isDefault?: boolean | undefined;
+    }>;
+  },
+>(
+  configured: ModelSelection | null,
+  providers: ReadonlyArray<P>,
+): ModelSelection | undefined => {
+  if (configured !== null && configured.instanceId !== "hermes") return configured;
+  for (const provider of providers) {
+    if (!provider.enabled || provider.status !== "ready" || provider.instanceId === "hermes")
+      continue;
+    const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
+    if (model !== undefined) {
+      return { instanceId: ProviderInstanceId.make(provider.instanceId), model: model.slug };
+    }
+  }
+  return undefined;
+};

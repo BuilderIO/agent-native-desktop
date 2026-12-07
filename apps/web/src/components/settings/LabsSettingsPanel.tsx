@@ -43,7 +43,6 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         {isElectron ? <ShowLabsAppsRow /> : null}
-        <AppsAndModsOnboardingRow />
         {isElectron ? <AiBrowserRow /> : null}
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
@@ -80,42 +79,6 @@ function ShowLabsAppsRow() {
           onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
           aria-label={gt("Show Labs apps")}
         />
-      }
-    />
-  );
-}
-
-function AppsAndModsOnboardingRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("apps-mods-onboarding")}
-      settingKeys={["enableAppsAndModsOnboarding"]}
-      description={gt("Show the Pick Apps and Starter Mods steps during first-run setup.")}
-      control={
-        <div className="flex items-center gap-3">
-          {settings.enableAppsAndModsOnboarding ? (
-            <Button
-              size="sm"
-              variant="outline"
-              render={<Link to="/welcome" search={{ appsAndMods: "1" }} />}
-            >
-              <T>Preview</T>
-            </Button>
-          ) : null}
-          <ScopedSwitch
-            settingKeys={["enableAppsAndModsOnboarding"]}
-            checked={settings.enableAppsAndModsOnboarding}
-            onCheckedChange={(checked) =>
-              updateSettings({ enableAppsAndModsOnboarding: Boolean(checked) })
-            }
-            aria-label={gt("Apps and mods onboarding")}
-          />
-        </div>
       }
     />
   );
