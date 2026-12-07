@@ -1,45 +1,29 @@
 import * as Haptics from "expo-haptics";
-import { Keyboard, Pressable, View, useWindowDimensions } from "react-native";
+import { useMemo, useState } from "react";
+import { Keyboard, Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RowPressable } from "../../components/ui/RowPressable";
-import { useDeviceType } from "../../native/native-layout-metrics";
 import { setComposerDraftText } from "../../state/use-composer-drafts";
 import { AGENT_NATIVE_DRAFT_KEY } from "../bottom-row/bottomRow";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
-import { LOCAL_BROWSER_APP_ID, type CatalogApp } from "../workspace-apps/mobileApps";
+import { useReadyApps, type CatalogApp } from "../workspace-apps/mobileApps";
 import { useOpenAppIds, usePinnedApps } from "../workspace-apps/pinnedAppsStore";
+import {
+  NEW_CHAT_STARTERS,
+  VISIBLE_STARTER_COUNT,
+  orderAppsWithPinnedFirst,
+  selectRotatingStarters,
+} from "./newChatHelpers";
 
-const STARTERS = [
-  {
-    icon: "mail",
-    title: msg("Triage priority emails"),
-    subtitle: msg("Unread messages and draft replies"),
-    prompt: "Summarize my unread emails and flag anything urgent.",
-    sendImmediately: true,
-  },
-  {
-    icon: "calendar",
-    title: msg("Prep today's schedule"),
-    subtitle: msg("Upcoming meetings and action items"),
-    prompt: "What's on my calendar today and what should I prepare?",
-    sendImmediately: true,
-  },
-  {
-    icon: "checklist",
-    title: msg("Capture a task"),
-    subtitle: msg("Start a quick draft in the composer"),
-    prompt: "Draft a task: ",
-    sendImmediately: false,
-  },
-] as const;
+let starterRotationCursor = 0;
 
-/** Contextual start canvas above the unified bottom composer — never mounts a second input. */
+/** Contextual start canvas above the unified bottom composer - never mounts a second input. */
 export function NewChatScreen(props: {
   readonly bottomInset: number;
   readonly onSend: (text: string) => void;
@@ -49,15 +33,23 @@ export function NewChatScreen(props: {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
-  const deviceType = useDeviceType();
-  const isWide = deviceType === "duo-unfolded" || deviceType === "pad" || windowWidth >= 600;
   const { enabled: browserEnabled } = useAiBrowserFlags();
   const allPinned = usePinnedApps();
-  const pinned = browserEnabled
-    ? allPinned
-    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const readyApps = useReadyApps();
+  const apps = useMemo(
+    () => orderAppsWithPinnedFirst(allPinned, readyApps, browserEnabled),
+    [allPinned, readyApps, browserEnabled],
+  );
   const openIds = useOpenAppIds();
+  const [rotationOffset] = useState(() => {
+    const slot =
+      (Math.floor(Date.now() / (1000 * 60 * 30)) + starterRotationCursor) %
+      NEW_CHAT_STARTERS.length;
+    starterRotationCursor =
+      (starterRotationCursor + VISIBLE_STARTER_COUNT) % NEW_CHAT_STARTERS.length;
+    return slot;
+  });
+  const visibleStarters = useMemo(() => selectRotatingStarters(rotationOffset), [rotationOffset]);
 
   return (
     <Animated.View
@@ -76,18 +68,18 @@ export function NewChatScreen(props: {
           paddingHorizontal: 20,
         }}
       >
-        <View className="gap-5" style={{ width: "100%", maxWidth: 480, alignSelf: "center" }}>
+        <View className="gap-5" style={{ width: "100%", maxWidth: 520, alignSelf: "center" }}>
           <Text
             className="text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
           >
-            <T>What can I help with?</T>
+            <T>What should we do today?</T>
           </Text>
 
           <View className="overflow-hidden rounded-2xl border border-border bg-card">
-            {STARTERS.map((starter, index) => (
+            {visibleStarters.map((starter, index) => (
               <RowPressable
-                key={starter.icon}
+                key={starter.id}
                 accessibilityRole="button"
                 accessibilityLabel={m(starter.title)}
                 onPress={() => {
@@ -123,9 +115,18 @@ export function NewChatScreen(props: {
             ))}
           </View>
 
-          {!isWide && props.onOpenApp ? (
-            <View className="flex-row items-start justify-center gap-3 pt-1">
-              {pinned.slice(0, 4).map((app) => {
+          {props.onOpenApp && apps.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                gap: 14,
+                paddingHorizontal: 2,
+                paddingVertical: 4,
+              }}
+            >
+              {apps.map((app) => {
                 const warm = openIds.includes(app.app);
                 return (
                   <Pressable
@@ -136,15 +137,18 @@ export function NewChatScreen(props: {
                       void Haptics.selectionAsync().catch(() => {});
                       props.onOpenApp?.(app);
                     }}
-                    className="w-15 items-center gap-1.5 active:opacity-70"
+                    className="w-[74px] items-center gap-2 active:opacity-70"
                   >
-                    <View className="size-12 items-center justify-center rounded-2xl border border-border bg-card">
-                      <AppGlyph icon={app.icon} size={20} variant="badge" badgeSize={34} />
+                    <View className="size-16 items-center justify-center rounded-2xl border border-border bg-card">
+                      <AppGlyph icon={app.icon} size={28} variant="badge" badgeSize={46} />
                       {warm ? (
                         <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
                       ) : null}
                     </View>
-                    <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
+                    <Text
+                      className="text-xs font-t3-medium text-foreground-muted"
+                      numberOfLines={1}
+                    >
                       {app.name}
                     </Text>
                   </Pressable>
@@ -158,22 +162,22 @@ export function NewChatScreen(props: {
                     void Haptics.selectionAsync().catch(() => {});
                     props.onOpenAllApps?.();
                   }}
-                  className="w-15 items-center gap-1.5 active:opacity-70"
+                  className="w-[74px] items-center gap-2 active:opacity-70"
                 >
-                  <View className="size-12 items-center justify-center rounded-2xl border border-border bg-card">
+                  <View className="size-16 items-center justify-center rounded-2xl border border-border bg-card">
                     <SymbolView
                       name="square.grid.2x2"
-                      size={18}
+                      size={24}
                       tintColorClassName="accent-icon-muted"
                       type="monochrome"
                     />
                   </View>
-                  <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
+                  <Text className="text-xs font-t3-medium text-foreground-muted" numberOfLines={1}>
                     <T>All</T>
                   </Text>
                 </Pressable>
               ) : null}
-            </View>
+            </ScrollView>
           ) : null}
         </View>
       </Pressable>
