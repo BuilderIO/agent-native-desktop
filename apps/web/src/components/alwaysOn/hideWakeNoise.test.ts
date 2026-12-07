@@ -76,6 +76,15 @@ describe("hideAlwaysOnWakeNoise", () => {
     expect(hideAlwaysOnWakeNoise([welcome, note])).toEqual([
       { ...note, welcomeCard: true, hasInlineApp: false },
     ]);
+    const proposal = {
+      ...note,
+      id: "proposal",
+      card: { ...note.card, dedupeKey: "workflow-discovery:invoices" },
+    };
+    expect(hideAlwaysOnWakeNoise([welcome, note, proposal])).toEqual([
+      { ...note, welcomeCard: true, hasInlineApp: false },
+      proposal,
+    ]);
     expect(hideAlwaysOnWakeNoise([wake(), note])).toEqual([note]);
   });
 

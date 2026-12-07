@@ -5,6 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { WORKFLOW_DISCOVERY_WAKE_ID } from "@t3tools/shared/workflowDiscovery";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useCallback, useState } from "react";
@@ -47,7 +48,7 @@ import { appViewPool } from "../workspace-apps/warmRuntime";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
 import { AlwaysOnDrawerEntry } from "../always-on/AlwaysOnDrawerEntry";
 import { AlwaysOnControlsSheet } from "../always-on/AlwaysOnControlsSheet";
-import { defaultAlwaysOnBot, useAlwaysOn } from "../../state/alwaysOn";
+import { defaultAlwaysOnBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
 import { AgentNativeDrawerContent } from "./AgentNativeDrawerContent";
 import { ChatSidebar } from "./ChatSidebar";
 import { openServerChats } from "./openServerChats";
@@ -216,6 +217,27 @@ export function AgentNativeChatScreen() {
   const chat = useAgentNativeChat();
   const alwaysOn = useAlwaysOn();
   const alwaysOnBot = alwaysOn.state === null ? null : defaultAlwaysOnBot(alwaysOn.state);
+  const { wakeNow } = useAlwaysOnCommands();
+  const assistantEnvironmentId = alwaysOn.environmentId;
+  const discoverWorkflows =
+    alwaysOnBot?.isDefault === true &&
+    assistantEnvironmentId !== null &&
+    alwaysOnBot.wakes.some(({ id }) => id === WORKFLOW_DISCOVERY_WAKE_ID)
+      ? async () => {
+          const result = await wakeNow({
+            environmentId: assistantEnvironmentId,
+            input: { botId: alwaysOnBot.id, wakeId: WORKFLOW_DISCOVERY_WAKE_ID },
+          });
+          if (result._tag !== "Success") return;
+          const { threadId } = result.value;
+          if (assistantEnvironmentId === ENVIRONMENT_ID) chat.openThread(String(threadId));
+          else
+            selectDetail({
+              name: "Thread",
+              params: { environmentId: String(assistantEnvironmentId), threadId: String(threadId) },
+            });
+        }
+      : undefined;
   const isAlwaysOnThread =
     alwaysOn.environmentId === ENVIRONMENT_ID && alwaysOnBot?.threadId === chat.threadId;
   const [assistantControlsOpen, setAssistantControlsOpen] = useState(false);
@@ -389,6 +411,7 @@ export function AgentNativeChatScreen() {
         {newChatScreen ? (
           <>
             <NewChatScreen
+              onDiscoverWorkflows={discoverWorkflows}
               bottomInset={keyboardVisible ? 0 : bottomRowHeight + 24}
               onSend={(text) => {
                 clearComposerDraftContent(DRAFT_KEY);

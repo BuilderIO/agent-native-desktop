@@ -66,6 +66,8 @@ it.effect("round-trips a bot with its wakes and finds it by thread", () =>
         "slack-channel-watch",
         "welcome",
         "first-findings",
+        "workflow-discovery",
+        "weekly-workflow-discovery",
       ],
     );
     assert.strictEqual((yield* store.botForThread(THREAD))?.id, ALWAYS_ON_DEFAULT_BOT_ID);

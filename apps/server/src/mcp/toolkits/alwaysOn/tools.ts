@@ -4,11 +4,16 @@ import {
   ProactiveCard,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME,
+  WorkflowCards,
+} from "@t3tools/shared/workflowDiscovery";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as AlwaysOn from "../../../alwaysOn/AlwaysOnService.ts";
 import * as AlwaysOnSlackWatch from "../../../alwaysOn/slackWatch.ts";
+import { WorkflowSuggestion } from "../../../alwaysOn/workflowDiscovery.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -47,6 +52,34 @@ const NotifyUserTool = Tool.make(NOTIFY_USER_TOOL_NAME, {
 export const SHARE_WITH_USER_TOOL_NAME = "t3_share_with_user";
 export const SLACK_WATCH_READ_TOOL_NAME = "t3_slack_watch_read";
 export const ASSISTANT_MEMORY_TOOL_NAME = "t3_assistant_memory";
+export { SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME };
+
+const ShareWorkflowSuggestionsTool = Tool.make(SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME, {
+  description:
+    "Share read-only workflow discovery proposals in the main Assistant chat. Use initial for the welcome pass, weekly for the scheduled weekly pass, and requested for a person who asks. Call once per pass with up to three ranked 10/10 candidates (one for weekly), each with two distinct dated source records from the last 30 days. The person can tap the card to enable its proposed routine or inbox filter, or dismiss it. Never enable a proposal from discovery itself. An empty result means there was nothing eligible to show.",
+  parameters: Schema.Struct({
+    mode: Schema.Literals(["initial", "weekly", "requested"]),
+    suggestions: Schema.Array(WorkflowSuggestion).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(3),
+    ),
+  }),
+  success: Schema.Struct({
+    workflowCards: WorkflowCards,
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    AlwaysOn.AlwaysOnService,
+  ],
+})
+  .annotate(Tool.Title, "Share workflow suggestions")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.mainAssistantOnly);
 
 const AssistantMemoryTool = Tool.make(ASSISTANT_MEMORY_TOOL_NAME, {
   description:
@@ -128,6 +161,7 @@ const SlackWatchReadTool = Tool.make(SLACK_WATCH_READ_TOOL_NAME, {
 
 export const AlwaysOnToolkit = Toolkit.make(
   ShareWithUserTool,
+  ShareWorkflowSuggestionsTool,
   SlackWatchReadTool,
   AssistantMemoryTool,
   NotifyUserTool,

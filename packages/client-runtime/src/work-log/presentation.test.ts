@@ -6,6 +6,7 @@ import * as DateTime from "effect/DateTime";
 
 import {
   proactiveCardFromToolItem,
+  workflowCardsFromToolItem,
   proactiveFeedItemIdFromToolItem,
   resolveWorkEntryToolPresentation,
   toolItemForDisplay,
@@ -374,6 +375,22 @@ describe("proactiveCardFromToolItem", () => {
     ).toBeUndefined();
     expect(proactiveCardFromToolItem(item({ output: { shareStatus: "held" } }))).not.toBeNull();
     expect(proactiveCardFromToolItem(item({ output: {} }))).toBeNull();
+  });
+
+  it("keeps all discovery cards and feed IDs after tool output compaction", () => {
+    const workflowCards = ["card-1", "card-2", "card-3"].map((itemId) => ({ itemId, card: input }));
+    const output = compactDynamicToolOutput({
+      content: [{ type: "text", text: JSON.stringify({ workflowCards }) }],
+    });
+    expect(
+      workflowCardsFromToolItem(
+        item({
+          toolName: "t3-code.t3_share_workflow_suggestions",
+          output,
+        }),
+      ),
+    ).toEqual(workflowCards);
+    expect(workflowCardsFromToolItem(item({ output }))).toBeUndefined();
   });
 
   it("reads the result an MCP envelope wraps", () => {

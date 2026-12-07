@@ -1,4 +1,5 @@
 import type { ProactiveCard, ProactiveCardAction } from "@t3tools/contracts";
+import { isWorkflowSuggestion } from "@t3tools/shared/workflowDiscovery";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -32,6 +33,7 @@ export function ProactiveCardView(props: {
 }) {
   const { card } = props;
   const gt = useGT();
+  const workflow = isWorkflowSuggestion(card.dedupeKey);
   const showOpen =
     card.app !== undefined && props.appName !== null && props.onOpenApp !== undefined;
   const actions = props.onAction === undefined ? [] : (card.actions ?? []);
@@ -127,7 +129,13 @@ export function ProactiveCardView(props: {
               key={action.label}
               tone="secondary"
               size="compact"
-              label={action.label}
+              label={
+                workflow
+                  ? action.label === "Create Filter"
+                    ? gt("Create Filter")
+                    : gt("Turn into Routine")
+                  : action.label
+              }
               disabled={props.actionsDisabled}
               onPress={() => props.onAction?.(action, index)}
             />

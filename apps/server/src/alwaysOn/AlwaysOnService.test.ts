@@ -297,3 +297,76 @@ it.effect("routes assistant mentions across apps according to the sharing settin
     );
   }),
 );
+
+it.effect(
+  "shares up to three onboarding proposals, keeps weekly discovery quiet, and remembers dismissals",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const settings = yield* Ref.make({ ...DEFAULT_SERVER_SETTINGS, alwaysOnAgentEnabled: false });
+      const dependencies = Layer.mergeAll(
+        storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-workflow-discovery-" }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Ref.get(settings),
+          streamChanges: Stream.empty,
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({}),
+        Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+        Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+        Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+      );
+      yield* Effect.gen(function* () {
+        const store = yield* AlwaysOnStore;
+        const assistant = yield* AlwaysOnService;
+        yield* store.saveBot({
+          ...defaultAgentBot(DateTime.formatIso(DateTime.makeUnsafe(NOW))),
+          threadId: THREAD,
+          projectId: shell.projectId,
+        });
+        yield* Ref.update(settings, (current) => ({ ...current, alwaysOnAgentEnabled: true }));
+        const candidate = {
+          title: "Summarize vendor invoices",
+          proposal: "Each Friday, group new vendor invoices and report the totals.",
+          kind: "routine",
+          score: 10,
+          examples: [
+            {
+              date: "2026-11-25",
+              source: "chat:invoices-1",
+              evidence: "Manually summarized invoices",
+            },
+            {
+              date: "2026-11-27",
+              source: "chat:invoices-2",
+              evidence: "Manually summarized invoices",
+            },
+          ],
+        } as const;
+        const suggest = (mode: "initial" | "weekly" | "requested", keys: ReadonlyArray<string>) =>
+          assistant.shareWorkflowSuggestions({
+            threadId: THREAD,
+            mode,
+            suggestions: keys.map((key) => ({ ...candidate, key })),
+          });
+        const initial = yield* suggest("initial", ["invoices", "reports", "follow-ups"]);
+        assert.lengthOf(initial, 3);
+        yield* assistant.feedAction({ action: "dismiss", itemId: initial[0]!.itemId });
+        const weekly = yield* suggest("weekly", ["invoices", "statements", "reminders"]);
+        assert.lengthOf(weekly, 1);
+        assert.strictEqual(weekly[0]?.card.dedupeKey, "workflow-discovery-weekly:statements");
+        assert.deepStrictEqual(yield* suggest("weekly", ["reminders"]), []);
+        assert.deepStrictEqual(yield* store.alertCardsForThread(THREAD), []);
+        assert.deepStrictEqual(yield* suggest("requested", ["statements", "invoices"]), []);
+      }).pipe(
+        Effect.provide(
+          layer.pipe(
+            Layer.provideMerge(dependencies),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    }),
+);

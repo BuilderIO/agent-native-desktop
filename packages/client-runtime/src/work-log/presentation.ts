@@ -14,6 +14,7 @@ import {
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   resolveT3McpSummaryAction,
+  resolveT3McpToolId,
   resolveT3McpToolDefinition,
   type T3McpToolDefinition,
   type T3McpToolSummaryAction,
@@ -25,6 +26,10 @@ import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { classifyToolActivity } from "@t3tools/shared/toolActivity";
 import { compactDynamicToolOutput, toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
+import {
+  SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME,
+  type WorkflowCards,
+} from "@t3tools/shared/workflowDiscovery";
 import * as Schema from "effect/Schema";
 import { describeAppTool } from "../appActionApproval.ts";
 
@@ -179,6 +184,21 @@ function workEntryToolOutput(
 
 const decodeProactiveCard = Schema.decodeUnknownOption(ProactiveCard);
 const decodeProactiveFeedItemId = Schema.decodeUnknownOption(AlwaysOnFeedItemId);
+
+export function workflowCardsFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly input?: unknown;
+  readonly output?: unknown;
+  readonly status: string;
+}): typeof WorkflowCards.Type | undefined {
+  if (
+    item.status !== "completed" ||
+    resolveT3McpToolId(item.toolName) !== SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME
+  ) {
+    return undefined;
+  }
+  return compactDynamicToolOutput(item.output)?.workflowCards;
+}
 
 /**
  * The card an always-on bot shared, for the timeline to show as a card. Null for any other call,

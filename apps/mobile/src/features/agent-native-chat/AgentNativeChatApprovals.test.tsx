@@ -60,6 +60,7 @@ vi.mock("../always-on/AlwaysOnControlsSheet", () => ({
 vi.mock("../../state/alwaysOn", () => ({
   defaultAlwaysOnBot: () => ({ threadId: "assistant-thread" }),
   useAlwaysOn: () => ({ environmentId: "agent-native", state: {} }),
+  useAlwaysOnCommands: () => ({ wakeNow: vi.fn(async () => ({ ok: true })) }),
 }));
 
 vi.mock("expo-haptics", () => ({

@@ -12,10 +12,33 @@ import {
   ASSISTANT_MEMORY_TOOL_NAME,
   NOTIFY_USER_TOOL_NAME,
   SHARE_WITH_USER_TOOL_NAME,
+  SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME,
   SLACK_WATCH_READ_TOOL_NAME,
 } from "./tools.ts";
 
 const handlers = {
+  [SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME]: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const threadId = scope.thread?.threadId;
+      if (threadId === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Workflow discovery is available in the main Assistant chat.",
+        });
+      }
+      const alwaysOn = yield* AlwaysOn.AlwaysOnService;
+      const workflowCards = yield* alwaysOn
+        .shareWorkflowSuggestions({ ...input, threadId })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+          ),
+        );
+      return { workflowCards };
+    }),
+  ),
   [SHARE_WITH_USER_TOOL_NAME]: McpToolAccess.actsAsCaller((card) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

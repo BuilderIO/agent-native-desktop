@@ -45,6 +45,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
+import { WORKFLOW_DISCOVERY_PROMPT } from "@t3tools/shared/workflowDiscovery";
 import { assistantMemoryContext } from "../alwaysOn/assistantHome.ts";
 import {
   makeRestoreMissingWorktree,
@@ -2227,7 +2229,18 @@ export const layer: Layer.Layer<
                     { target: "memory", text: documents[1] ?? "" },
                   ]);
                 });
-          const context = [delivery.context, sideChatContext, restartNote, assistantMemory]
+          const workflowDiscovery =
+            projection.thread.id === ALWAYS_ON_DEFAULT_THREAD_ID && !compact && !slashCommand
+              ? "Follow this discovery procedure only when the person asks for workflow suggestions or a discovery wake assigns it. Use mode requested, offer at most three suggestions, and briefly say if none qualify. For a scheduled discovery pass use the mode and limit specified by the wake.\n" +
+                WORKFLOW_DISCOVERY_PROMPT
+              : "";
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            assistantMemory,
+            workflowDiscovery,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;

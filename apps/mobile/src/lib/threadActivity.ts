@@ -29,6 +29,7 @@ import {
   liveActivityToolStatus,
   proactiveCardFromToolItem,
   proactiveFeedItemIdFromToolItem,
+  workflowCardsFromToolItem,
   workEntryAppTool,
   toolGroupAction,
   resolveWorkEntryToolPresentation,
@@ -2663,6 +2664,22 @@ export function buildThreadFeed(
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);
       entryRows.push(index);
+      continue;
+    }
+    const workflowCards =
+      item.type === "dynamic_tool" ? workflowCardsFromToolItem(item) : undefined;
+    if (workflowCards !== undefined) {
+      const cards = workflowCards.map(({ card, itemId }): RawThreadFeedEntry => ({
+        type: "proactive-card",
+        id: itemId,
+        createdAt,
+        runId: item.runId,
+        card,
+        feedItemId: itemId,
+      }));
+      projectedEntriesCache.set(row, { attemptId, locale, entries: cards });
+      entries.push(...cards);
+      entryRows.push(...cards.map(() => index));
       continue;
     }
     const card = item.type === "dynamic_tool" ? proactiveCardFromToolItem(item) : null;

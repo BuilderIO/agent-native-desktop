@@ -1,8 +1,17 @@
+import { WORKFLOW_DISCOVERY_REQUEST } from "@t3tools/shared/workflowDiscovery";
 import { msg } from "gt-react-native";
 
 import { LOCAL_BROWSER_APP_ID, type CatalogApp } from "../workspace-apps/mobileApps";
 
 export const NEW_CHAT_STARTERS = [
+  {
+    id: "workflow-discovery",
+    icon: "checklist",
+    title: msg("Find workflows to automate"),
+    subtitle: msg("Find repeated work from the last 30 days"),
+    prompt: WORKFLOW_DISCOVERY_REQUEST,
+    sendImmediately: true,
+  },
   {
     id: "triage-mail",
     icon: "mail",
@@ -80,12 +89,14 @@ export const NEW_CHAT_STARTERS = [
 
 export const VISIBLE_STARTER_COUNT = 3;
 
-export function selectRotatingStarters(offset: number) {
-  const start =
-    ((offset % NEW_CHAT_STARTERS.length) + NEW_CHAT_STARTERS.length) % NEW_CHAT_STARTERS.length;
+export function selectRotatingStarters(offset: number, discoveryAvailable = true) {
+  const starters = discoveryAvailable
+    ? NEW_CHAT_STARTERS
+    : NEW_CHAT_STARTERS.filter(({ id }) => id !== "workflow-discovery");
+  const start = ((offset % starters.length) + starters.length) % starters.length;
   return Array.from(
     { length: VISIBLE_STARTER_COUNT },
-    (_, index) => NEW_CHAT_STARTERS[(start + index) % NEW_CHAT_STARTERS.length]!,
+    (_, index) => starters[(start + index) % starters.length]!,
   );
 }
 
