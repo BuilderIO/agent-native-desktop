@@ -188,8 +188,27 @@ describe("links tapped in chat", () => {
     closeCompanion(key);
   });
 
-  it("leaves other links to the browser", () => {
-    expect(openAppLink(key, "https://example.com/mail-2/home")).toBe(false);
+  it("keeps an open item when the agent, not a tap, asks for the page under it", async () => {
+    const evaluate = vi.fn(async (_script: string) => `${mail.baseUrl}/home?thread=1`);
+    const unregister = registerGuest(key, { evaluate });
+    reportLoaded(key, showCompanion(key, { ...mail, url: mail.baseUrl }).loadId);
+    await createThreadPaneHost(key).show({
+      ...mail,
+      url: `${mail.baseUrl}/home`,
+      wholeApp: false,
+    });
+    expect(evaluate).toHaveBeenCalledExactlyOnceWith("location.href");
+    unregister();
+    closeCompanion(key);
+  });
+
+  it.each([
+    "https://example.com/mail-2/home",
+    "/design/LICENSE",
+    "/design/notes.md",
+    "/mail-2/src/index.ts:12",
+  ])("leaves %s to the browser or file viewer", (href) => {
+    expect(openAppLink(key, href)).toBe(false);
     expect(getCompanion(key)).toBeNull();
   });
 });

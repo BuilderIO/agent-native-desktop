@@ -20,6 +20,8 @@ export interface PaneHost {
     readonly url: string;
     /** No path was asked for: anywhere inside the app counts as already there. */
     readonly wholeApp: boolean;
+    /** The person chose this page: an item or view open on top of it is not already there. */
+    readonly exact?: boolean;
   }) => Promise<PaneGuest | null>;
   /** The loaded page for this app, without changing what is shown. */
   readonly mounted: (baseUrl: string) => PaneGuest | null;

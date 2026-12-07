@@ -108,7 +108,7 @@ function openRoutePath(search: URLSearchParams, mount: string): string | null {
 /**
  * The installed app a link points into, and its page there. Accepts the app's own URLs and the
  * framework's `/_agent-native/open?app=<id>&to=<path>`. App tools return both without an origin
- * (`/mail-2/home?thread=1`); such a path that names a file is a file on the host instead.
+ * (`/mail-2/home?thread=1`), so a caller that also opens host files must rule those out first.
  */
 export function matchWorkspaceAppLink<App>(
   href: string,
@@ -120,7 +120,6 @@ export function matchWorkspaceAppLink<App>(
   try {
     const link = new URL(href, "https://app.invalid");
     if (link.username || link.password) return null;
-    if (relative && /\.[a-z\d]+(?::\d+)*$/i.test(link.pathname)) return null;
     const named = link.pathname === OPEN_ROUTE ? link.searchParams.get("app") : null;
     let best: { app: App; url: string; mount: string; rank: number } | undefined;
     for (const app of apps) {

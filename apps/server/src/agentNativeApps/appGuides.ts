@@ -131,9 +131,6 @@ export function buildAppGuideContext(
       identities.push(`${app} cached pane identity: ${JSON.stringify(identity)}`);
     }
   }
-  const linkLine =
-    "Link emails,events,messages,docs you name to their exact URL;clicks open beside chat.";
-  if (withinBudget(linkLine)) sections.push(linkLine);
   if (disconnected.length > 0) {
     const disconnectedLine = `Not connected:${disconnected.map(({ name }) => name).join(",")}. Show my apps:grid opens beside chat itself;answer from the lists in one line,no tool,never say it cannot open.`;
     if (
@@ -149,6 +146,9 @@ export function buildAppGuideContext(
     )
       sections.push(identity);
   }
+  const linkLine =
+    "Link emails,events,messages,docs you name to their exact URL;clicks open beside chat.";
+  if (withinBudget(linkLine)) sections.push(linkLine);
   sections.push("</workspace_apps>");
   return { text: sections.join("\n"), deliveredTools };
 }

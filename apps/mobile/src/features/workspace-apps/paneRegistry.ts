@@ -1,4 +1,8 @@
-import { sameWorkspaceAppView, workspaceAppDestination } from "@t3tools/contracts";
+import {
+  sameWorkspaceAppView,
+  workspaceAppDestination,
+  workspaceAppLocationMatches,
+} from "@t3tools/contracts";
 
 import { closeCompanion, getCompanion, setCompanionMode, showCompanion } from "./companionStore";
 import type { PaneGuest, PaneHost } from "./paneRequest";
@@ -72,13 +76,18 @@ export function createThreadPaneHost(
         ? entry.guest
         : null;
     },
-    show: async ({ app, name, baseUrl, url, wholeApp }) => {
+    show: async ({ app, name, baseUrl, url, wholeApp, exact }) => {
       const current = getCompanion(key);
       const entry = guests.get(key);
       if (current?.baseUrl === baseUrl && entry && entry.loadedId >= current.loadId) {
         const href = String(await entry.guest.evaluate("location.href"));
         const destination = workspaceAppDestination(href, url);
-        if (wholeApp ? !insideApp(baseUrl, href) : !sameWorkspaceAppView(href, destination)) {
+        const there = wholeApp
+          ? insideApp(baseUrl, href)
+          : exact
+            ? sameWorkspaceAppView(href, destination)
+            : workspaceAppLocationMatches(url, href);
+        if (!there) {
           await entry.guest.evaluate(
             `(async () => { var target = ${JSON.stringify(destination)}; if (new URL(target).pathname.endsWith("/_agent-native/open")) target = (await fetch(target)).url; history.pushState(null, "", target); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
           );

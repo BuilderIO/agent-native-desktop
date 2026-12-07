@@ -150,7 +150,6 @@ describe("workspace app links", () => {
     "/_agent-native/open?app=mail&to=/_agent-native/sign-out",
     `${labs}/mail-2/_agent-native/sign-in`,
     `${labs}/mail-2/api/export`,
-    "/mail-2/src/index.ts:12",
     "/Users/me/mail-2",
     "mailto:me@example.com",
     "#section",
