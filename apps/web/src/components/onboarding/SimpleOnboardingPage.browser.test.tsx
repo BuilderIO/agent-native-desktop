@@ -17,6 +17,8 @@ import { SimpleOnboardingPage } from "./SimpleOnboardingPage";
 
 const mocks = vi.hoisted(() => ({
   providers: () => {},
+  connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
+  refreshConnections: vi.fn(),
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -43,7 +45,11 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: (() => ({ data: null, error: null })) as never,
+  useEnvironmentQuery: (() => ({
+    data: mocks.connectionData,
+    error: null,
+    refresh: mocks.refreshConnections,
+  })) as never,
 }));
 
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
@@ -81,6 +87,8 @@ function provider(id: ProviderInstanceId, driver: string): ServerProvider {
 }
 
 function setup() {
+  mocks.connectionData = null;
+  mocks.refreshConnections.mockReset();
   const codex = provider(codexId, "codex");
   const claude = provider(claudeId, "claudeAgent");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([codex, claude]);
@@ -176,4 +184,43 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
   await expect
     .element(screen.getByRole("button", { name: /ChatGPT plan Connected/ }))
     .toBeVisible();
+});
+
+it("shows app readiness and offers agent setup before opening the workspace", async () => {
+  setup();
+  mocks.connectionData = {
+    mail: "connected",
+    calendar: "syncing",
+    content: "unknown",
+    slack: "not_connected",
+  };
+  const onDone = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  const row = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
+  await expect.element(row("Gmail / Mail").getByText("Connected", { exact: true })).toBeVisible();
+  await expect.element(row("Google Calendar").getByText("Syncing")).toBeVisible();
+  await row("Notion / Docs").getByRole("button", { name: "Retry" }).click();
+  expect(mocks.refreshConnections).toHaveBeenCalled();
+  await expect.element(row("Slack / Team Chat").getByText("Not connected")).toBeVisible();
+  await expect
+    .element(row("Slack / Team Chat").getByText(/Workspace admin approval/))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("Connect your agent to get the morning brief"))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Connect agent" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Connect your AI accounts" }))
+    .toBeVisible();
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Open workspace" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
 });

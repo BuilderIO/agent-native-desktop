@@ -474,15 +474,25 @@ export const AlwaysOnSkillDeleteResult = Schema.Struct({ id: AlwaysOnSkillId });
 export type AlwaysOnSkillDeleteResult = typeof AlwaysOnSkillDeleteResult.Type;
 
 /** Whether the Google account behind Gmail or Calendar is linked; `unknown` when the app could not say. */
-export const AlwaysOnServiceConnection = Schema.Literals(["connected", "not_connected", "unknown"]);
+export const AlwaysOnServiceConnection = Schema.Literals([
+  "connected",
+  "not_connected",
+  "syncing",
+  "reconnect",
+  "unknown",
+]);
 export type AlwaysOnServiceConnection = typeof AlwaysOnServiceConnection.Type;
 
-export const AlwaysOnConnectionsInput = Schema.Struct({});
+export const AlwaysOnConnectionsInput = Schema.Struct({
+  includeOnboardingApps: Schema.optionalKey(Schema.Boolean),
+});
 export type AlwaysOnConnectionsInput = typeof AlwaysOnConnectionsInput.Type;
 
 export const AlwaysOnConnectionsResult = Schema.Struct({
   mail: AlwaysOnServiceConnection,
   calendar: AlwaysOnServiceConnection,
+  content: Schema.optionalKey(AlwaysOnServiceConnection),
+  slack: Schema.optionalKey(AlwaysOnServiceConnection),
 });
 export type AlwaysOnConnectionsResult = typeof AlwaysOnConnectionsResult.Type;
 

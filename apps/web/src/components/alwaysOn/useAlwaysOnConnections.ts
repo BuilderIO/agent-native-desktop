@@ -13,12 +13,26 @@ const RECHECK_MS = 10_000;
 export function useAlwaysOnConnections(
   environmentId: EnvironmentId | null,
 ): AlwaysOnConnectionsResult | null {
-  const { data, refresh } = useEnvironmentQuery(
+  return useAssistantConnectionQuery(environmentId).data;
+}
+
+export function useAssistantConnectionQuery(
+  environmentId: EnvironmentId | null,
+  onboarding = false,
+) {
+  const query = useEnvironmentQuery(
     environmentId === null
       ? null
-      : serverEnvironment.alwaysOnConnections({ environmentId, input: {} }),
+      : serverEnvironment.alwaysOnConnections({
+          environmentId,
+          input: onboarding ? { includeOnboardingApps: true } : {},
+        }),
   );
-  const settled = data?.mail === "connected" && data.calendar === "connected";
+  const { data, refresh } = query;
+  const settled =
+    data?.mail === "connected" &&
+    data.calendar === "connected" &&
+    (!onboarding || (data.content === "connected" && data.slack === "connected"));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls a remote app the client cannot subscribe to
   useEffect(() => {
     if (environmentId === null || settled) return;
@@ -32,7 +46,7 @@ export function useAlwaysOnConnections(
       window.removeEventListener("focus", recheck);
     };
   }, [environmentId, settled, refresh]);
-  return data;
+  return query;
 }
 
 export function connectedServices(
