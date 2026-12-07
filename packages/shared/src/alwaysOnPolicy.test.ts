@@ -320,6 +320,7 @@ it("loads a card's app page as a card, with the app's own chat closed", () => {
   assert.strictEqual(url.searchParams.get("thread"), "t1");
   assert.strictEqual(url.searchParams.get("draft"), "Yes, 2pm");
   assert.strictEqual(url.searchParams.get("embedded"), "1");
+  assert.strictEqual(url.searchParams.get("inline"), "1");
   assert.strictEqual(url.searchParams.get("inlineCard"), "1");
   assert.strictEqual(url.searchParams.get("agentSidebar"), "closed");
   assert.strictEqual(inlineCardPreviewUrl("about:blank"), "about:blank");

@@ -30,6 +30,7 @@ export interface TimelineProactiveCardProps {
   readonly threadRef: ScopedThreadRef;
   readonly welcomeCard?: boolean | undefined;
   readonly hasInlineApp?: boolean | undefined;
+  readonly hasLead?: boolean | undefined;
   readonly appCardsEnabled: boolean;
   readonly onSendPrompt?: ((prompt: string) => void) | undefined;
   readonly feedItem?: AlwaysOnFeedItem | undefined;
@@ -69,31 +70,36 @@ export function TimelineProactiveCard(props: TimelineProactiveCardProps) {
         : undefined;
     const destination = slackApp ? { appId: slackApp.app, path: appCard.expandPath } : undefined;
     const embedUrl = destination ? resolveCardAppUrl({ ...card, app: destination }) : null;
+    const liveApp = embedUrl !== null || appCard.embedCardUrl !== undefined;
     return (
-      <View className="gap-3">
+      <View className={liveApp ? "gap-2" : "gap-3"}>
         <AppCardView
           card={
             embedUrl && !appCard.embedCardUrl ? { ...appCard, embedCardUrl: embedUrl } : appCard
           }
           editable
+          hasLead={props.hasLead}
           onDraftChange={props.onAppCardDraftChange}
           onQuestionAnswer={props.onAppCardQuestionAnswer}
         />
-        {destination && (embedUrl || appCard.embedCardUrl) ? (
-          <Button
-            label={gt("Open {app}", { app: appCard.app })}
-            size="compact"
-            onPress={() => openAlwaysOnApp(destination, props.threadRef)}
-          />
-        ) : null}
-        {props.onAppCardAction === undefined ? null : (
-          <Button
-            label={appCard.primaryAction.label}
-            tone="primary"
-            fullWidth
-            onPress={props.onAppCardAction}
-          />
-        )}
+        <View className="flex-row flex-wrap gap-2">
+          {destination && liveApp ? (
+            <Button
+              label={gt("Open {app}", { app: appCard.app })}
+              size="compact"
+              onPress={() => openAlwaysOnApp(destination, props.threadRef)}
+            />
+          ) : null}
+          {props.onAppCardAction === undefined ? null : (
+            <Button
+              label={appCard.primaryAction.label}
+              tone={liveApp ? "secondary" : "primary"}
+              size={liveApp ? "compact" : "default"}
+              fullWidth={!liveApp}
+              onPress={props.onAppCardAction}
+            />
+          )}
+        </View>
       </View>
     );
   }
@@ -125,7 +131,11 @@ export function TimelineProactiveCard(props: TimelineProactiveCardProps) {
   return (
     <ProactiveCardView
       card={card}
-      inlinePreview={previewUrl ? <InlineAppPreview src={previewUrl} /> : undefined}
+      inlinePreview={
+        previewUrl ? <InlineAppPreview src={previewUrl} height={card.height} /> : undefined
+      }
+      chromeless={previewUrl !== null || props.hasInlineApp === true}
+      hasLead={props.hasLead}
       connectionAction={
         props.welcomeCard
           ? (label) => {
@@ -159,7 +169,7 @@ export function TimelineProactiveCard(props: TimelineProactiveCardProps) {
       }
       actionFooter={
         graduation ? (
-          <View className="gap-1 border-t border-border-subtle pt-2">
+          <View className={previewUrl ? "gap-1" : "gap-1 border-t border-border-subtle pt-2"}>
             {feedItem?.pattern === undefined ? null : (
               <Text className="text-xs text-foreground-muted">{feedItem.pattern.label}</Text>
             )}

@@ -117,6 +117,7 @@
         "src/preview-pip-preload.ts!",
         "src/mac-permission-preload.ts!",
         "src/meeting-recording-preload.ts!",
+        "src/inline-app-preload.ts!",
         "src/native/display-capture-preload.ts!",
         "src/native/floating-pointer-preload.ts!",
         "src/preview/Annotation.css!",

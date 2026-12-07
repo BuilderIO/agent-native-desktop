@@ -195,6 +195,18 @@ export default defineConfig({
       entry: ["src/meeting-recording-preload.ts"],
     },
     {
+      // Sandboxed preloads must be self-contained, without shared runtime chunks.
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/inline-app-preload.ts"],
+      deps: {
+        alwaysBundle: (id) => id === "@t3tools/shared/inlineApp",
+      },
+    },
+    {
       format: "cjs",
       outDir: "dist-electron",
       dts: false,

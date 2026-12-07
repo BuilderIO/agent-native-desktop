@@ -680,6 +680,14 @@ export const make = Effect.gen(function* () {
             /preload\.cjs$/,
             "meeting-recording-preload.cjs",
           );
+        else if (
+          typeof params.src === "string" &&
+          URL.parse(params.src)?.searchParams.get("inline") === "1"
+        )
+          webPreferences.preload = environment.preloadPath.replace(
+            /preload\.cjs$/,
+            "inline-app-preload.cjs",
+          );
       }
       webPreferences.disableHtmlFullscreenWindowResize = true;
       if (!appPartition && previewPasskeys.bridgeEnabled) {

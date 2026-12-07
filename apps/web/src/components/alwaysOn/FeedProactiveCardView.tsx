@@ -4,6 +4,7 @@ import { IconCircleCheck } from "@tabler/icons-react";
 import { useGT } from "gt-react";
 import { type ComponentProps, useState } from "react";
 
+import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -113,7 +114,12 @@ export function FeedProactiveCardContent({
       onDismiss={canAccept ? () => void run({ action: "dismiss", itemId: item.id }) : undefined}
       footer={
         canAct && canManageRules && item.canGraduateToAutonomous && pattern && !ruleActive ? (
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2">
+          <div
+            className={cn(
+              "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1",
+              props.inlinePreview === undefined && "border-t border-border pt-2",
+            )}
+          >
             <p className="min-w-0 flex-1 basis-28 text-xs wrap-anywhere text-muted-foreground">
               {pattern.label}
             </p>

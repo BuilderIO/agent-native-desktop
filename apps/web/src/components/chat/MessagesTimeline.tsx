@@ -1750,6 +1750,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           feedItemId={row.feedItemId}
           welcomeCard={row.welcomeCard}
           hasInlineApp={row.hasInlineApp}
+          hasLead={row.leadId !== undefined}
         />
       ) : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
