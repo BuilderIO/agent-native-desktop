@@ -2492,9 +2492,11 @@ export const layerWsRpc = (
         [WS_METHODS.alwaysOnSkillRead]: (input) => alwaysOn.skillRead(input),
         [WS_METHODS.alwaysOnSkillEdit]: (input) => alwaysOn.skillEdit(input),
         [WS_METHODS.alwaysOnSkillDelete]: (input) => alwaysOn.skillDelete(input),
-        [WS_METHODS.alwaysOnConnections]: (_input) =>
+        [WS_METHODS.alwaysOnConnections]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
-            Effect.flatMap((environmentId) => readAlwaysOnConnections(environmentId)),
+            Effect.flatMap((environmentId) =>
+              readAlwaysOnConnections(environmentId, input.includeOnboardingApps),
+            ),
             Effect.provideService(AgentNativeApps.AgentNativeApps, agentNativeApps),
           ),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>

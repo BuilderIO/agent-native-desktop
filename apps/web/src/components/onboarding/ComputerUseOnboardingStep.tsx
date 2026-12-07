@@ -7,7 +7,7 @@ import { useComputerUsePermissions } from "../computerUse/useComputerUsePermissi
 import { Button } from "../ui/button";
 
 /**
- * Optional last step of first run. Either button ends it for good, so a skip is never asked
+ * Optional permission setup during first run. Either button ends it for good, so a skip is never asked
  * again; the same permissions stay reachable from Settings and the chat suggestion.
  */
 export function ComputerUseOnboardingStep({
@@ -33,7 +33,7 @@ export function ComputerUseOnboardingStep({
       <div className="mt-2 flex items-center justify-end gap-2 pt-1">
         {permissions.ready ? (
           <Button size="lg" variant="contrast" disabled={busy} onClick={leave}>
-            <T>Start chatting</T>
+            <T>Continue</T>
           </Button>
         ) : (
           <Button size="xs" variant="ghost-subtle" disabled={busy} onClick={leave}>

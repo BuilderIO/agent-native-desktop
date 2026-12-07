@@ -12,7 +12,7 @@ The default agent starts with a weekday brief at 08:00 and two weekday watches (
 
 An agent's chat stays in your thread list if you delete the agent, but its wake times stop.
 
-Agents run on [Hermes](https://github.com/NousResearch/hermes-agent) on the machine that hosts T3 Code. Open **Settings → Labs** to check that Hermes is installed. If it is not, **Copy install command** copies the installer; read the script before you run it, then choose **Check again**.
+The always-on assistant runs on your connected Claude or ChatGPT agent on the machine that hosts T3 Code. Connect an agent during setup to receive the morning brief.
 
 ## Cards and app views
 

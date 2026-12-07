@@ -1,3 +1,4 @@
+import { selectNativeAssistantModel } from "@t3tools/shared/alwaysOnPolicy";
 import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
@@ -5,7 +6,6 @@ import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/a
 import {
   ALWAYS_ON_RUNTIME_MODE,
   defaultAgentBot,
-  selectNativeAssistantModel,
   upgradeDefaultWake,
   wakePrompt,
 } from "./defaults.ts";
