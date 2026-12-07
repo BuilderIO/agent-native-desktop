@@ -36,6 +36,26 @@ function bindings(command: KeybindingCommand, when = "!editableFocus") {
   return compileResolvedKeybindingsConfig([{ key: "mod+k", command, when }]);
 }
 
+it.each([
+  { focused: "embedded app content", insideApp: true, header: false, command: null },
+  { focused: "chat composer", insideApp: false, header: false, command: "commandPalette.toggle" },
+  { focused: "app pane header", insideApp: true, header: true, command: "commandPalette.toggle" },
+])("routes Cmd+K with focus in $focused", ({ insideApp, header, command }) => {
+  using _focus = setupFocus();
+  class FocusTarget extends EventTarget {
+    closest(selector: string) {
+      return (selector === "[data-workspace-app]" ? insideApp : header) ? this : null;
+    }
+  }
+  vi.stubGlobal("Element", FocusTarget);
+  const event = { ...keydown(new FocusTarget()), ctrlKey: false, metaKey: true };
+  expect(
+    resolveShortcutCommand(event, bindings("commandPalette.toggle", "true"), {
+      platform: "MacIntel",
+    }),
+  ).toBe(command);
+});
+
 describe("editable shortcut conditions", () => {
   it.each(["commandPalette.toggle", "sidebar.toggle", "thread.next", "thread.jump.1"] as const)(
     "honors !editableFocus for %s without a caller-provided focus context",

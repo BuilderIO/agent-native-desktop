@@ -131,7 +131,6 @@ export function installCommandPaletteCommands(
     },
   );
 
-  // A key pressed inside an app page never reaches this window; desktop forwards the chord as a menu action.
   const disposeMenuAction = registerMenuAction("commandPalette.toggle", () => {
     const mode = overlayModeForCommand("commandPalette.toggle");
     if (mode !== null && isCommandPaletteMounted())

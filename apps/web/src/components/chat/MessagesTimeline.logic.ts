@@ -1,4 +1,4 @@
-import type { ReceiptSource } from "@t3tools/client-runtime/work-log/action-receipt";
+import type { ReceiptRow } from "@t3tools/client-runtime/work-log/action-receipt";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -710,7 +710,7 @@ type MessagesTimelineRowContent =
       kind: "action-receipt";
       id: string;
       createdAt: string;
-    } & ReceiptSource)
+    } & ReceiptRow)
   | {
       kind: "mcp-app";
       id: string;
@@ -2290,6 +2290,12 @@ export function deriveMessagesTimelineRows(
         receipt: timelineEntry.receipt,
         target: timelineEntry.target,
         undone: timelineEntry.undone,
+        ...(timelineEntry.calendarChange === undefined
+          ? {}
+          : { calendarChange: timelineEntry.calendarChange }),
+        ...(timelineEntry.additionalReceipts === undefined
+          ? {}
+          : { additionalReceipts: timelineEntry.additionalReceipts }),
       });
       continue;
     }
@@ -2922,6 +2928,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.createdAt === br.createdAt &&
         a.undone === br.undone &&
+        a.calendarChange === br.calendarChange &&
+        Equal.equals(a.additionalReceipts, br.additionalReceipts) &&
         Equal.equals(a.receipt, br.receipt)
       );
     }

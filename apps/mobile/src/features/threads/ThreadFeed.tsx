@@ -2154,9 +2154,7 @@ function renderFeedEntry(
   if (entry.type === "action-receipt") {
     return (
       <ActionReceiptRow
-        receipt={entry.receipt}
-        target={entry.target}
-        undone={entry.undone}
+        {...entry}
         environmentId={props.environmentId}
         onSendPrompt={props.onSendUndoPrompt}
       />
