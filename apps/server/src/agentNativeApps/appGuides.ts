@@ -146,6 +146,9 @@ export function buildAppGuideContext(
     )
       sections.push(identity);
   }
+  const linkLine =
+    "Link emails,events,messages,docs you name to their exact URL;clicks open beside chat.";
+  if (withinBudget(linkLine)) sections.push(linkLine);
   sections.push("</workspace_apps>");
   return { text: sections.join("\n"), deliveredTools };
 }

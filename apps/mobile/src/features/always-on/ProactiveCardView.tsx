@@ -20,6 +20,10 @@ export function ProactiveCardView(props: {
   readonly connectionAction?: ((label: string) => (() => void) | undefined) | undefined;
   readonly metadata?: ReactNode;
   readonly inlinePreview?: ReactNode;
+  /** The app speaks for the card, so it drops its box, title and badge. */
+  readonly chromeless?: boolean | undefined;
+  /** The agent's own message already introduces the card. */
+  readonly hasLead?: boolean | undefined;
   readonly actionFooter?: ReactNode;
   readonly trailingAction?: ReactNode;
   readonly actionsDisabled?: boolean | undefined;
@@ -35,33 +39,43 @@ export function ProactiveCardView(props: {
   return (
     <View
       accessibilityLabel={card.title}
-      className="gap-3 rounded-2xl border border-border bg-card p-4"
+      className={props.chromeless ? "gap-2" : "gap-3 rounded-2xl border border-border bg-card p-4"}
     >
       {props.metadata}
-      <View className="flex-row items-start justify-between gap-2">
-        <Text className="min-w-0 flex-1 font-t3-semibold text-base text-foreground">
-          {card.title}
-        </Text>
-        {card.urgency === "time_sensitive" ? (
-          <View className="rounded-md bg-warning px-2 py-0.5">
-            <Text className="font-t3-medium text-2xs text-warning-foreground">
-              {gt("Time-sensitive")}
+      {props.chromeless ? (
+        props.hasLead ? null : (
+          <Text className="text-base text-foreground">{card.summary || card.title}</Text>
+        )
+      ) : (
+        <>
+          <View className="flex-row items-start justify-between gap-2">
+            <Text className="min-w-0 flex-1 font-t3-semibold text-base text-foreground">
+              {card.title}
             </Text>
+            {card.urgency === "time_sensitive" ? (
+              <View className="rounded-md bg-warning px-2 py-0.5">
+                <Text className="font-t3-medium text-2xs text-warning-foreground">
+                  {gt("Time-sensitive")}
+                </Text>
+              </View>
+            ) : card.kind !== "note" ? (
+              <SymbolView
+                name={PROACTIVE_CARD_SYMBOLS[card.kind]}
+                size={16}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            ) : null}
           </View>
-        ) : card.kind !== "note" ? (
-          <SymbolView
-            name={PROACTIVE_CARD_SYMBOLS[card.kind]}
-            size={16}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-        ) : null}
-      </View>
-      {card.summary.length > 0 ? (
-        <Text className="text-sm text-foreground-secondary">{card.summary}</Text>
-      ) : null}
+          {card.summary.length > 0 ? (
+            <Text className="text-sm text-foreground-secondary">{card.summary}</Text>
+          ) : null}
+        </>
+      )}
       {card.details !== undefined && card.details.length > 0 ? (
-        <View className="gap-2.5 border-t border-border-subtle pt-3">
+        <View
+          className={props.chromeless ? "gap-2.5" : "gap-2.5 border-t border-border-subtle pt-3"}
+        >
           {card.details.map((detail) => {
             const isSlackDraft =
               card.kind === "slack_watch" && detail.label.toLowerCase() === "draft reply";

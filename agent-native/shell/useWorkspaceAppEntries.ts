@@ -153,6 +153,10 @@ let stop: (() => void) | undefined;
 export function workspaceAppEntries(): readonly ShellAppEntry[] {
   return entries;
 }
+/** Every address an app answers links at: where its pane runs now, then its original deployment. */
+export function workspaceAppLinkEntries(): readonly ShellAppEntry[] {
+  return [...entries, ...baseEntries];
+}
 export function subscribeWorkspaceApps(listener: () => void): () => void {
   listeners.add(listener);
   const bridge = (

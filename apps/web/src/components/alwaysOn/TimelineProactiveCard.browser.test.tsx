@@ -91,10 +91,11 @@ it("embeds Slack's thread and prefilled composer and opens the app from the card
     thread: "123.456",
     draft: "Thanks & confirmed",
     embedded: "1",
+    inline: "1",
     inlineCard: "1",
     agentSidebar: "closed",
   });
-  await screen.getByRole("button", { name: "Open in workspace pane" }).click();
+  await screen.getByRole("button", { name: "Open Slack" }).click();
   expect(openApp).toHaveBeenCalledWith(
     expect.objectContaining({ appId: "team-chat" }),
     path,

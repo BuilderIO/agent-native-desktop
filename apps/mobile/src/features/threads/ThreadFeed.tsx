@@ -15,6 +15,8 @@ import { TimelineProactiveCard } from "../always-on/TimelineProactiveCard";
 import { LiveTimelineProactiveCard } from "../always-on/LiveProactiveCard";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { openAppLink } from "../workspace-apps/appLink";
+import { companionKey } from "../workspace-apps/companionStore";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import {
@@ -2130,6 +2132,7 @@ function renderFeedEntry(
       card: entry.card,
       welcomeCard: entry.welcomeCard,
       hasInlineApp: entry.hasInlineApp,
+      hasLead: entry.leadId !== undefined,
       threadRef: scopeThreadRef(props.environmentId, props.threadId),
       appCardsEnabled: props.proactiveAppCardsEnabled === true,
       onSendPrompt: props.onSendProactiveCardPrompt,
@@ -3416,6 +3419,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (skill) {
       const instructionsPath = enrichedSkillInstructionsPath(skill);
       if (instructionsPath) openSkillInstructions(instructionsPath);
+      return;
+    }
+    if (!imageEmbed && openAppLink(companionKey(props.environmentId, props.threadId), href)) {
+      void Haptics.selectionAsync();
       return;
     }
     // Safari would open the phone's own localhost, so these open on the device by default.

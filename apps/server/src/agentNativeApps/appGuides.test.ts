@@ -30,7 +30,9 @@ describe("workspace app guides", () => {
       { app: "product-analytics", name: "Product Analytics" },
     ]);
     expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3072);
-    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
+    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2144);
+    for (const { text } of [context, allApps])
+      expect(text).toContain("Link emails,events,messages,docs you name to their exact URL");
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
     expect(context.text).toContain("Read:list-*(no loading note)");

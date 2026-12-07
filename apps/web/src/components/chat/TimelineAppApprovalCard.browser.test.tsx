@@ -50,6 +50,7 @@ const tasksApp = vi.hoisted(() => ({
 }));
 vi.mock("../../../../../agent-native/shell/useWorkspaceAppEntries", () => ({
   workspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
+  workspaceAppLinkEntries: () => [mailApp, tasksApp, calendarApp],
   workspaceAppEntryFor: (baseUrl: string) =>
     [mailApp, tasksApp, calendarApp].find((app) => app.url === baseUrl),
   subscribeWorkspaceApps: () => () => {},

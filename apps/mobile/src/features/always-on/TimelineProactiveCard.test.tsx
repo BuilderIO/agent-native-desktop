@@ -112,6 +112,7 @@ it("loads the live Slack thread in the card and places overflow at the end", asy
       thread: "123.456",
       draft: "Thanks",
       embedded: "1",
+      inline: "1",
       inlineCard: "1",
       agentSidebar: "closed",
     });
