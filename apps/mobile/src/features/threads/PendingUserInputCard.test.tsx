@@ -68,6 +68,7 @@ vi.mock("@react-navigation/native", () => ({
   }),
 }));
 
+import { companionKey, closeCompanion, getCompanion } from "../workspace-apps/companionStore";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 
 function setup(questionMarkdown: string) {
@@ -139,4 +140,23 @@ it("opens a workspace file link in a question in the thread's file viewer", asyn
       { environmentId: "env-1", threadId: "thread-1", path: ["docs", "probe.md"], line: "12" },
     ],
   ]);
+});
+
+it("opens a workspace app link in the thread's app and any other link in the browser", async () => {
+  using screen = setup(
+    "Reply to [Budget](/mail-2/home?thread=1&account=a) or read [Docs](https://example.com/docs)?",
+  );
+  const key = companionKey("env-1", "thread-1");
+
+  await screen.pressLink("Budget");
+  expect(harness.openedUrls).toEqual([]);
+  expect(getCompanion(key)).toMatchObject({
+    app: "mail",
+    url: "https://labs.agent-native.com/mail-2/home?thread=1&account=a",
+  });
+  closeCompanion(key);
+
+  await screen.pressLink("Docs");
+  expect(harness.openedUrls).toEqual(["https://example.com/docs"]);
+  expect(getCompanion(key)).toBeNull();
 });

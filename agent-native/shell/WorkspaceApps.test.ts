@@ -1326,6 +1326,58 @@ it("keeps same-view opens idle, refines in place, and fences a superseded naviga
   expect(executeJavaScript).toHaveBeenCalledTimes(1);
 });
 
+describe("links clicked in chat", () => {
+  const mountGuest = (entry: { workspaceId: string; appId: string }, url: string) => {
+    const executeJavaScript = vi.fn(async (_script: string) => "ack");
+    const loadURL = vi.fn(async () => undefined);
+    const guest = { getURL: () => url, executeJavaScript, loadURL };
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+    });
+    return { executeJavaScript, loadURL };
+  };
+
+  it.each([
+    ["account", "account=a", "account=b"],
+    ["cv", "cv=1", "cv=2"],
+    ["thread", "thread=1", "thread=2"],
+    ["selected", "", "selected=1"],
+    ["date", "date=2026-12-07", "date=2026-12-08"],
+  ])("moves an open app to another %s without reloading it", async (_key, from, to) => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+    const guest = mountGuest(entry, `${entry.url}/home?${from}`);
+    expect(app.openWorkspaceAppLink(`${entry.url}/home?${to}`)).toBe(true);
+    await vi.waitFor(() => expect(guest.executeJavaScript).toHaveBeenCalledOnce());
+    const script = guest.executeJavaScript.mock.calls[0]![0];
+    expect(script).toContain("history.pushState");
+    expect(script).toContain(to);
+    expect(guest.loadURL).not.toHaveBeenCalled();
+    expect(app.selectedWorkspaceAppKey()).toBe(shellAppKey(entry));
+  });
+
+  it("loads an open link that only the app's server can resolve", async () => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+    const guest = mountGuest(entry, `${entry.url}/home`);
+    const link = `${entry.url}/_agent-native/open?view=inbox&threadId=1`;
+    expect(app.openWorkspaceAppLink(link)).toBe(true);
+    await vi.waitFor(() => expect(guest.loadURL).toHaveBeenCalledWith(link));
+    expect(guest.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  it("leaves other links, and every link without a desktop pane, to the browser", async () => {
+    const desktop = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    expect(desktop.openWorkspaceAppLink("https://example.com/mail-2/home")).toBe(false);
+    expect(desktop.selectedWorkspaceAppKey()).toBeNull();
+    const browser = await setup();
+    const entry = browser.entries.find((candidate) => candidate.appId === "mail")!;
+    expect(browser.openWorkspaceAppLink(`${entry.url}/home`)).toBe(false);
+  });
+});
+
 it("routes only available apps in the pane's environment and preserves full-window layouts", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const { EnvironmentId } = await import("@t3tools/contracts");

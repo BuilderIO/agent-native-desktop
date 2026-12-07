@@ -25,6 +25,8 @@ import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { openAppLink } from "../workspace-apps/appLink";
+import { companionKey } from "../workspace-apps/companionStore";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import {
   fileRoutePathSegments,
@@ -90,6 +92,7 @@ function QuestionText(props: {
   const navigation = useNavigation();
   const openPullRequest = useOpenPullRequest();
   const openLink = (href: string) => {
+    if (openAppLink(companionKey(props.environmentId, props.threadId), href)) return;
     const link = resolveMarkdownLinkPresentation(href);
     if (link.kind !== "file") {
       void openPullRequest(href);

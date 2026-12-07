@@ -1,7 +1,10 @@
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 import {
   isWorkspaceAppApprovalUrl,
+  matchWorkspaceAppLink,
   resolveWorkspaceAppPath,
+  sameWorkspaceAppView,
+  workspaceAppDestination,
   workspaceAppLocationMatches,
 } from "@t3tools/contracts";
 import type {
@@ -60,6 +63,7 @@ import {
   useWorkspaceAppEntries,
   workspaceAppEntries,
   workspaceAppEntryFor,
+  workspaceAppLinkEntries,
   subscribeWorkspaceApps,
 } from "./useWorkspaceAppEntries";
 import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
@@ -1207,18 +1211,6 @@ function inDocumentNavigation(href: string): string {
   return `history.pushState(null, "", ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent("popstate"));`;
 }
 
-function sameAppView(left: string, right: string): boolean {
-  const canonical = (value: string) => {
-    const url = new URL(value);
-    url.pathname = url.pathname.replace(/\/$/, "");
-    url.searchParams.delete("account");
-    url.searchParams.delete("agentSidebar");
-    url.searchParams.sort();
-    return url.href;
-  };
-  return canonical(left) === canonical(right);
-}
-
 const KEYWORD_PRE_OPEN_KEY = "agentNative.keywordPreOpen";
 
 /** The keyword guess is an instant stand-in while the hosted route is in flight; "off" retires it. */
@@ -1444,7 +1436,8 @@ export async function showWorkspaceAppBesideChat(
   }
   let target: string | undefined;
   try {
-    if (url && !sameAppView(url, entry.url)) target = resolveWorkspaceAppPath(entry.url, url);
+    if (url && !sameWorkspaceAppView(url, entry.url))
+      target = resolveWorkspaceAppPath(entry.url, url);
   } catch {
     return false;
   }
@@ -1453,7 +1446,12 @@ export async function showWorkspaceAppBesideChat(
   const existingGuest = guestFor(entry);
   try {
     const current = existingGuest?.getURL?.();
-    if (target && current && current !== "about:blank" && !sameAppView(current, target))
+    if (
+      target &&
+      current &&
+      current !== "about:blank" &&
+      !sameWorkspaceAppView(current, workspaceAppDestination(current, target))
+    )
       navigatingAppViews.set(key, navigationRequest);
     else navigatingAppViews.delete(key);
   } catch {
@@ -1515,13 +1513,12 @@ export async function showWorkspaceAppBesideChat(
         return true;
       if (/\/(?:sign-in|sign-up|login)(?:\/|$)/.test(page.pathname)) return true;
       const broken = brokenGuests.has(guest);
-      if (!broken && sameAppView(current, targetUrl)) return true;
-      const destination = new URL(workspaceAppNavigationUrl(entry.url, current, targetUrl));
-      const account = page.searchParams.get("account");
-      if (account && !destination.searchParams.has("account"))
-        destination.searchParams.set("account", account);
-      if (!broken && sameAppView(current, destination.href)) return true;
-      if (broken) {
+      const destination = new URL(
+        workspaceAppDestination(current, workspaceAppNavigationUrl(entry.url, current, targetUrl)),
+      );
+      if (!broken && sameWorkspaceAppView(current, destination.href)) return true;
+      // Only the server can answer the open route; the app's router has no such page.
+      if (broken || destination.pathname === `${mount}/_agent-native/open`) {
         await reloadWorkspaceAppGuest(guest, destination.href);
         return true;
       }
@@ -1548,6 +1545,24 @@ export async function showWorkspaceAppBesideChat(
     return true;
   };
   return navigate().finally(finishNavigation);
+}
+
+/** Opens a link into an installed app beside the chat. False leaves the link to the browser. */
+export function openWorkspaceAppLink(href: string): boolean {
+  if (!desktopNative()) return false;
+  const match = matchWorkspaceAppLink(href, workspaceAppLinkEntries(), (entry) => ({
+    id: workspaceRpcAppId(entry),
+    url: entry.url,
+  }));
+  const entry = match && lookup(shellAppKey(match.app));
+  if (!entry) return false;
+  // The person's click outranks an app view still being chosen for their last message.
+  cancelWorkspaceAppRouting();
+  revealWorkspaceAppChat();
+  void showWorkspaceAppBesideChat(entry, resolveWorkspaceAppPath(entry.url, match.path)).catch(() =>
+    reportWorkspaceAppError(`Could not open ${entry.displayName}.`),
+  );
+  return true;
 }
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
@@ -1815,7 +1830,7 @@ export async function readWorkspaceAppPane(
         const target = new URL(workspaceAppNavigationUrl(entry.url, current.href, preserved));
         const account = current.searchParams.get("account");
         if (account) target.searchParams.set("account", account);
-        if (!sameAppView(current.href, target.href)) refreshTarget = target.href;
+        if (!sameWorkspaceAppView(current.href, target.href)) refreshTarget = target.href;
       }
       const currentUrl = guest.getURL?.() || entry.url;
       const objectUrl = workspaceAppObjectUrl(
