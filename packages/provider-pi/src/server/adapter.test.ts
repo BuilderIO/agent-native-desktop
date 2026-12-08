@@ -3431,6 +3431,40 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("records a running T3 app call under the id, name and arguments Pi gave it", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const args = { app: "calendar", tool: "manage-event", arguments: { id: "event-1" } };
+      yield* fake.emit({
+        type: "tool_execution_start",
+        toolCallId: "app-call",
+        toolName: "mcp__t3-code__agent_native_app_call",
+        args,
+      });
+      const event = yield* takeEvent((event) => event.type === "turn_item.updated");
+      if (event.type !== "turn_item.updated" || event.turnItem.type !== "dynamic_tool")
+        return yield* Effect.die("Expected an app call item");
+      assert.equal(event.turnItem.toolName, "mcp__t3-code__agent_native_app_call");
+      assert.deepEqual(event.turnItem.input, args);
+      assert.equal(event.turnItem.status, "running");
+      assert.isNull(event.turnItem.parentItemId);
+      assert.deepEqual(event.turnItem.nativeItemRef, {
+        driver: PI_PROVIDER,
+        nativeId: "app-call",
+        strength: "strong",
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("nests tools called through another tool under their caller", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
