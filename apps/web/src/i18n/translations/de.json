@@ -4648,6 +4648,8 @@
   "ca7305e3048ee42d": "Not provided by Mail",
   "5910b21ecb8f3436": "Sends at",
   "e7e0beaa3909dd79": "Could not decide this request.",
+  "f716277e1c7c37e5": "Denied here, but {app} could not be told",
+  "5bc08a8c132821d7": "Its review page can still approve this until it expires.",
   "ffe2f562a570d175": "Could not tell the agent. Send it a message to continue.",
   "2cb40583a54164f8": "Deny {tool} in {app}",
   "18305afac5ef4a47": "Approve {tool} in {app}",
@@ -4678,15 +4680,6 @@
   "7cb5e24fc7c27964": "Mail sends the saved draft as it reads at that time, including later edits.",
   "7c5eb60743d53f71": "Ablehnen",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
-  "fec5153b50fc17bb": [
-    "Denied here, but ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " could not be told. Its review page can still approve this until it expires."
-  ],
   "786ef8887cde4dad": [
     {
       "i": 1,

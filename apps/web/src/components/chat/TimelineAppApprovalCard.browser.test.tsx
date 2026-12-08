@@ -16,6 +16,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 import type { WorkspaceAppReviewRead } from "@agent-native/shell";
 import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
+import { toastManager } from "../ui/toast";
 import { WorkspaceAppLauncherProvider } from "./workspaceAppLauncher";
 import reviews from "./appReviews.fixture.json";
 
@@ -862,6 +863,7 @@ describe("what a card shows before it is approved", () => {
   it("denies a request whose app has no open page", async () => {
     using context = setup();
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using toast = vi.spyOn(toastManager, "add");
     appAvailable.mockReturnValue(false);
     decideApproval.mockResolvedValue("unavailable");
     await using _screen = await render(wrap(context, card(mailRequest("draft"))));
@@ -874,7 +876,11 @@ describe("what a card shows before it is approved", () => {
         }),
       ),
     );
-    await expect.element(page.getByText(/Mail could not be told/)).toBeVisible();
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Denied here, but Mail could not be told" }),
+      ),
+    );
   });
 
   it.each(["mail", "ws-example:mail"])(
@@ -1104,6 +1110,7 @@ describe("what a card shows before it is approved", () => {
 
   it("stops waiting for an app that never answers, and still denies", async () => {
     using _timers = fakeTimers();
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     using context = setup();
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     readReview.mockReturnValue(new Promise(() => {}));
@@ -1120,7 +1127,7 @@ describe("what a card shows before it is approved", () => {
         input: expect.objectContaining({ decision: "deny", reviewOutcome: "denied" }),
       }),
     );
-    expect(page.getByText(/could not be told/).query()).not.toBeNull();
+    expect(toast).toHaveBeenCalledOnce();
   });
 
   it("reads and approves the new review when its URL is replaced while the card is open", async () => {
@@ -1199,5 +1206,32 @@ describe("what a card shows before it is approved", () => {
     );
     await expect.element(page.getByText(/Use token: abc123/)).toBeVisible();
     await expect.element(approve()).toBeEnabled();
+  });
+
+  it("removes every copy of a card after a denial the app could not take", async () => {
+    const request = mailRequest("draft");
+    using context = setup([request]);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    readReview.mockResolvedValue({ ...shown, notice: reviews.draft.view.notice });
+    decideApproval.mockResolvedValue("unavailable");
+    serverDecision.mockImplementation(async () => {
+      listApprovals.mockReturnValue([]);
+      return AsyncResult.success(undefined);
+    });
+    await using _screen = await render(
+      wrap(
+        context,
+        <>
+          <ThreadAppApprovals threadRef={original} refreshKey="call" docked />
+          <ThreadAppApprovals threadRef={original} refreshKey="call" />
+        </>,
+      ),
+    );
+    await vi.waitFor(() => expect(approve().elements()).toHaveLength(2));
+    await userEvent.click(deny().first());
+    await vi.waitFor(() => expect(approve().elements()).toHaveLength(0));
+    expect(deny().elements()).toHaveLength(0);
+    expect(toast).toHaveBeenCalledOnce();
   });
 });

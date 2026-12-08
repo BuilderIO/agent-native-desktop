@@ -35,6 +35,7 @@ import { ApprovalActionButton } from "./ComposerPendingApprovalActions";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
+import { toastManager } from "../ui/toast";
 import { TimelineApprovalSecondary, TimelineApprovalTitle } from "./TimelineApproval";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { useWorkspaceAppLauncher } from "./workspaceAppLauncher";
@@ -441,7 +442,7 @@ function ActionDecision({
   const settled = review?.status === "expired" || review?.status === "already_decided";
   const approvable = blocked === null && (review === undefined || review?.status === "pending");
   const [error, setError] = useState<string | null>(null);
-  const [appNotTold, setAppNotTold] = useState(false);
+  const appName = app?.displayName ?? describeAppActionApproval(request).appName;
   const complete = async (
     outcome: WorkspaceAppApprovalOutcome,
     decision: "approve" | "deny",
@@ -467,9 +468,14 @@ function ActionDecision({
       return;
     }
     setState(outcome);
-    setAppNotTold(!appTold);
-    // A refresh drops the decided card, and with it the only word that the app's review is still open.
-    if (appTold) onRefresh();
+    // The refresh drops every copy of the decided card, so this has to be said outside it.
+    if (!appTold)
+      toastManager.add({
+        type: "warning",
+        title: gt("Denied here, but {app} could not be told", { app: appName }),
+        description: gt("Its review page can still approve this until it expires."),
+      });
+    onRefresh();
     if (
       (outcome === "approved" && decision === "approve") ||
       (outcome === "denied" && decision === "deny")
@@ -525,7 +531,6 @@ function ActionDecision({
       setState(null);
     }
   };
-  const appName = app?.displayName ?? describeAppActionApproval(request).appName;
   const deny = (
     <ApprovalActionButton
       disabled={!allowed || state === "sending"}
@@ -563,16 +568,7 @@ function ActionDecision({
         state === "denied" ||
         state === "expired" ||
         state === "already_decided" ? (
-        appNotTold ? (
-          <span role="status" className="text-warning">
-            <T>
-              Denied here, but <Var>{appName}</Var> could not be told. Its review page can still
-              approve this until it expires.
-            </T>
-          </span>
-        ) : (
-          <span>{m(OUTCOME_TEXT[state])}</span>
-        )
+        <span>{m(OUTCOME_TEXT[state])}</span>
       ) : settled ? (
         <>
           <span>{m(OUTCOME_TEXT[review.status])}</span>
