@@ -69,6 +69,30 @@ it.effect("passes the pane's tab ID through MCP without changing the stored conn
 );
 
 describe("Labs app catalog", () => {
+  it.effect("applies multiple permissive URL overrides outside desktop smoke", () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "0");
+    vi.stubEnv(
+      "AGENT_NATIVE_APP_URL_OVERRIDES",
+      "mail=http://127.0.0.1:1, calendar=http://127.0.0.1:2",
+    );
+    return Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      expect(apps.list().filter((app) => ["mail", "calendar"].includes(app.app))).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ app: "mail", url: "http://127.0.0.1:1/" }),
+          expect.objectContaining({ app: "calendar", url: "http://127.0.0.1:2/" }),
+        ]),
+      );
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    );
+  });
+
   it.effect("omits every unoverridden Labs app during desktop smoke", () => {
     vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
     vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");

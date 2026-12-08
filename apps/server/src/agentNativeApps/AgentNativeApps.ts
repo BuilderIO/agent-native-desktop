@@ -95,12 +95,21 @@ export interface AgentNativeAppEntry {
 }
 
 function parseOverridesForMode(raw: string, desktopSmoke: boolean): ReadonlyMap<string, string> {
-  try {
-    return parseAppUrlOverrides(raw);
-  } catch (error) {
-    if (desktopSmoke) throw error;
-    return new Map();
+  if (desktopSmoke) return parseAppUrlOverrides(raw);
+  const overrides = new Map<string, string>();
+  for (const entry of raw.split(",")) {
+    const separator = entry.indexOf("=");
+    if (separator <= 0 || separator === entry.length - 1) continue;
+    const app = entry.slice(0, separator).trim();
+    const value = entry.slice(separator + 1).trim();
+    if (!app || !value) continue;
+    try {
+      overrides.set(app, new URL(value).toString());
+    } catch {
+      // Ignore malformed normal-app overrides.
+    }
   }
+  return overrides;
 }
 
 interface ThreadPane {

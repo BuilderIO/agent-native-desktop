@@ -9,7 +9,6 @@ import {
   localAppRequestHeaders,
   localAppResponseHeaders,
   prepareCustomAppRequest,
-  shouldBlockSmokeRequest,
 } from "./customAppOrigin.ts";
 
 const origin = "https://c-012345abcdef--agent-native-labs-workspace.netlify.app";
@@ -26,15 +25,6 @@ const cookie: Cookie = {
 };
 
 describe("custom app origins", () => {
-  it("blocks external request origins in smoke mode even without overrides", () => {
-    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
-    vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:3000");
-    expect(shouldBlockSmokeRequest("https://labs.agent-native.com/mail-2/manifest")).toBe(true);
-    expect(shouldBlockSmokeRequest("http://127.0.0.1:3000/mail-2/manifest")).toBe(false);
-    vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "");
-    expect(shouldBlockSmokeRequest("https://labs.agent-native.com/mail-2/manifest")).toBe(true);
-    vi.unstubAllEnvs();
-  });
   it.each([
     [origin + "/mail-2", origin],
     [origin + ":443/tasks-2", origin],

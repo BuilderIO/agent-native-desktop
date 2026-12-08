@@ -31,7 +31,6 @@ import * as Socket from "effect/socket/Socket";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL } from "../ipc/channels.ts";
-import { shouldBlockSmokeRequest } from "./customAppOrigin.ts";
 
 const ACCESS_TIMEOUT = "15 seconds";
 const PROBE_TIMEOUT = "3 seconds";
@@ -78,25 +77,6 @@ const sendUnspecifiedToLocalhost = (
   if (url.protocol === "ws:" || url.protocol === "wss:") return callback({ cancel: true });
   url.hostname = "localhost";
   callback({ redirectURL: url.toString() });
-};
-
-export const installSmokeAwareRequestHandler = (session: Electron.Session, tunnelled: boolean) => {
-  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1") return false;
-  session.webRequest.onBeforeRequest(
-    { urls: ["*://*/*", "ws://*/*", "wss://*/*"] },
-    (details, callback) => {
-      if (shouldBlockSmokeRequest(details.url)) {
-        // @effect-diagnostics-next-line globalConsole:off -- Smoke proof requires an Electron-visible cancellation line.
-        console.info(`[smoke-block] cancelled non-loopback request: ${details.url}`);
-        return callback({ cancel: true });
-      }
-      const hostname = new URL(details.url).hostname;
-      if (tunnelled && (hostname === "0.0.0.0" || hostname === "[::]"))
-        return sendUnspecifiedToLocalhost(details, callback);
-      callback({ cancel: false });
-    },
-  );
-  return true;
 };
 
 type SocksRequest = { readonly port: number } | { readonly refusal: number };
@@ -677,13 +657,9 @@ const make = Effect.gen(function* () {
                 },
           );
         // The bypass rules don't cover the unspecified address, so it would reach this machine.
-        if (desktopSmokeEnabled()) {
-          // Chromium's process-wide smoke proxy must stay authoritative.
-        } else if (port === null) {
-          if (!installSmokeAwareRequestHandler(session, false))
-            session.webRequest.onBeforeRequest(null);
-        } else {
-          if (!installSmokeAwareRequestHandler(session, true))
+        if (!desktopSmokeEnabled()) {
+          if (port === null) session.webRequest.onBeforeRequest(null);
+          else
             session.webRequest.onBeforeRequest(
               { urls: UNSPECIFIED_ADDRESS_URLS },
               sendUnspecifiedToLocalhost,

@@ -3,42 +3,12 @@ import type { CustomAppPreviewMode } from "@t3tools/contracts";
 import type { Cookie, CookiesSetDetails, Session } from "electron";
 import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
 
-function smokeOverrideOrigins(): ReadonlySet<string> {
-  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return new Set();
-  return new Set(
-    [...parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "").values()].map(
-      (url) => new URL(url).origin,
-    ),
-  );
-}
-
-function isSmokeLoopbackRequest(url: string): boolean {
-  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return false;
-  try {
-    const parsed = new URL(url);
-    if (!["http:", "https:", "ws:", "wss:"].includes(parsed.protocol)) return false;
-    return (
-      ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname) ||
-      smokeOverrideOrigins().has(parsed.origin.replace(/^ws/, "http"))
-    );
-  } catch {
-    return true;
-  }
-}
-
-export function shouldBlockSmokeRequest(url: string): boolean {
-  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return false;
-  try {
-    const parsed = new URL(url);
-    if (!["http:", "https:", "ws:", "wss:"].includes(parsed.protocol)) return false;
-    return !isSmokeLoopbackRequest(url);
-  } catch {
-    return true;
-  }
-}
-
 function isSmokeOverrideUrl(url: string): boolean {
-  return URL.canParse(url) && smokeOverrideOrigins().has(new URL(url).origin);
+  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1" || !URL.canParse(url)) return false;
+  const origins = [
+    ...parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "").values(),
+  ].map((override) => new URL(override).origin);
+  return origins.includes(new URL(url).origin);
 }
 
 const CUSTOM_ORIGIN = /^https:\/\/c-[0-9a-f]{12}--agent-native-labs-workspace\.netlify\.app$/;

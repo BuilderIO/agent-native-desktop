@@ -20,7 +20,6 @@ import * as Stream from "effect/Stream";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as LoopbackTunnel from "./LoopbackTunnel.ts";
-import { installSmokeAwareRequestHandler } from "./LoopbackTunnel.ts";
 import { shouldSetSessionProxy } from "./LoopbackTunnel.ts";
 
 it.effect("refuses per-session proxy changes in desktop smoke mode", () =>
@@ -65,27 +64,47 @@ const closeServer = (server: NodeNet.Server | NodeWS.WebSocketServer) =>
       }),
   );
 
-it.effect("does not install session request gates in smoke mode", () =>
-  Effect.sync(() => {
-    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
-    vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");
-    try {
-      for (const tunnelled of [true, false]) {
-        let listener: Function | undefined;
+it.effect(
+  "registers only the unspecified-address filter while tunnelled and clears it on direct",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "0");
+        const registrations: { filter: unknown; handler: unknown }[] = [];
         const session = {
+          setProxy: async () => undefined,
+          closeAllConnections: async () => undefined,
           webRequest: {
-            onBeforeRequest: (_filter: unknown, handler: Function) => {
-              listener = handler;
+            onBeforeRequest: (filter: unknown, handler?: unknown) => {
+              registrations.push({ filter, handler });
             },
           },
         } as unknown as Electron.Session;
-        expect(installSmokeAwareRequestHandler(session, tunnelled)).toBe(false);
-        expect(listener).toBeUndefined();
-      }
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  }),
+        try {
+          const tunnel = yield* makeTunnel(null);
+          yield* tunnel.route({ environmentId: "remote", session, tunnelled: true });
+          expect(registrations).toHaveLength(1);
+          expect(registrations[0]?.filter).toEqual({
+            urls: [
+              "http://0.0.0.0/*",
+              "http://[::]/*",
+              "https://0.0.0.0/*",
+              "https://[::]/*",
+              "ws://0.0.0.0/*",
+              "ws://[::]/*",
+              "wss://0.0.0.0/*",
+              "wss://[::]/*",
+            ],
+          });
+          expect(typeof registrations[0]?.handler).toBe("function");
+          yield* tunnel.route({ environmentId: "remote", session, tunnelled: false });
+          expect(registrations).toHaveLength(2);
+          expect(registrations[1]).toEqual({ filter: null, handler: undefined });
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      }),
+    ),
 );
 
 /** A local listener that must never see a connection: the reviewer's own localhost server. */
