@@ -35,6 +35,7 @@ import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as ProjectStore from "../ProjectStore.ts";
 import { buildInitialGrokProviderSnapshot } from "@t3tools/provider-grok/testing";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as ServerConfig from "../../config.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -344,13 +345,17 @@ describe("Grok launch permission mode", () => {
           RuntimePolicy.layerFromProjectStore.pipe(
             Layer.provide(ServerSettings.layerTest()),
             Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "grok-runtime-policy-" }),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(
               Layer.mock(WorkspaceFolders.WorkspaceFolders)({
                 forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
               }),
             ),
             Layer.provide(
               Layer.mock(ProjectStore.ProjectStoreV2)({
-                get: () => Effect.die("the thread has a worktree"),
+                get: () => Effect.succeedNone,
               }),
             ),
             Layer.provide(
