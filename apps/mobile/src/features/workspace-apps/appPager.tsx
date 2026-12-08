@@ -74,12 +74,21 @@ export function useAppPageStyle(key: string) {
 
 const noProgress = makeMutable(0);
 
-/** A hosted page's layer: it follows the pager while it is the shown app, and sits still otherwise. */
+/** A hosted page's layer: follows the pager while shown, and parks off-screen while hidden so WKWebView does not suspend rAF/paint during preloading. */
 export function useHostedLayerStyle(key: string | null, split = false) {
   const progress = key === null ? noProgress : pagerProgress(key);
   const { width } = useWindowDimensions();
+  const hidden = key === null;
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: split ? 0 : pagerOffset("app", progress.value, width) }],
+    transform: [
+      {
+        translateX: hidden
+          ? -(width > 0 ? width * 2 : 2000)
+          : split
+            ? 0
+            : pagerOffset("app", progress.value, width),
+      },
+    ],
   }));
 }
 

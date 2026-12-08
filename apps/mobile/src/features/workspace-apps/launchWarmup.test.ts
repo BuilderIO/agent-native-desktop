@@ -134,6 +134,38 @@ describe("app view pool", () => {
     expect(hosted(pool)).toEqual(pins);
   });
 
+  it("fills remaining startup warm slots with Calendar, Docs, and Team Chat when pins are sparse or contain preview apps", () => {
+    const catalog = [
+      { app: "mail", baseUrl: "https://example.test/mail", preview: false },
+      { app: "calendar", baseUrl: "https://example.test/calendar", preview: false },
+      { app: "content", baseUrl: "https://example.test/content", preview: false },
+      { app: "team-chat", baseUrl: "https://example.test/team-chat", preview: false },
+      { app: "tasks", baseUrl: "https://example.test/tasks", preview: true },
+      { app: "meeting-notes", baseUrl: "https://example.test/meeting-notes", preview: true },
+    ];
+    // Legacy saved pins had preview apps (tasks, meeting-notes) in slots 3-4: launch apps must win.
+    const legacy = workspaceAppWarmOrder(
+      catalog,
+      ["mail", "calendar", "tasks", "meeting-notes"],
+      8,
+    );
+    expect(legacy.pins).toEqual([
+      "https://example.test/mail",
+      "https://example.test/calendar",
+      "https://example.test/content",
+      "https://example.test/team-chat",
+    ]);
+
+    // Sparse pins (only Mail pinned) still warm Calendar, Docs, and Team Chat up to the 4-app startup cap.
+    const sparse = workspaceAppWarmOrder(catalog, ["mail"], 8);
+    expect(sparse.pins).toEqual([
+      "https://example.test/mail",
+      "https://example.test/calendar",
+      "https://example.test/content",
+      "https://example.test/team-chat",
+    ]);
+  });
+
   it("makes room for pins after an early open and evicts a fallback before a pin", () => {
     const pool = createAppViewPool({ liveCap: 3 });
     for (const [index, url] of URLS.slice(0, 3).entries()) pool.open(url, ask(index, url));

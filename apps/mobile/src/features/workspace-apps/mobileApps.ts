@@ -89,12 +89,28 @@ const toPhoneApp = (entry: ShellAppEntry): PhoneApp => ({
   workspaceName: entry.workspaceName,
 });
 
-const toCatalogApp = (entry: ShellAppEntry): CatalogApp => ({
-  ...toPhoneApp(entry),
-  ready: true,
-  preview: isPreviewWorkspaceApp(entry),
-  ...(entry.appId === "mail" ? { supportsDuoEdgeToEdge: true } : {}),
-});
+const DUO_EDGE_TO_EDGE_APP_IDS = new Set([
+  "mail",
+  "mail-2",
+  "calendar",
+  "calendar-2",
+  "content",
+  "content-2",
+  "team-chat",
+  "slack-2",
+]);
+
+const toCatalogApp = (entry: ShellAppEntry): CatalogApp => {
+  const supportsDuoEdgeToEdge =
+    DUO_EDGE_TO_EDGE_APP_IDS.has(entry.appId) ||
+    (entry.catalogId !== undefined && DUO_EDGE_TO_EDGE_APP_IDS.has(entry.catalogId));
+  return {
+    ...toPhoneApp(entry),
+    ready: true,
+    preview: isPreviewWorkspaceApp(entry),
+    ...(supportsDuoEdgeToEdge ? { supportsDuoEdgeToEdge: true } : {}),
+  };
+};
 
 interface CatalogSnapshot {
   readonly revision: number;
@@ -251,7 +267,7 @@ export const findCatalogApp = (baseUrl: string): CatalogApp | undefined => {
 export const findCatalogAppById = (appId: string): CatalogApp | undefined =>
   getSnapshot().allApps.find((candidate) => candidate.app === appId);
 
-const PINNED_APP_IDS = ["mail", "calendar", "tasks", "meeting-notes"];
+const PINNED_APP_IDS = ["mail", "calendar", "content", "team-chat"];
 
 export const pinnedApps: ReadonlyArray<CatalogApp> = PINNED_APP_IDS.flatMap((id) => {
   const app = allApps.find((candidate) => candidate.app === id);
