@@ -264,6 +264,7 @@ export function CustomAppMenu({
     if (!projectRef) return;
     setOpen(false);
     void handleNewThread(projectRef, {
+      fresh: true,
       prompt: customAppShareModPrompt(appName, appId),
     });
   };
