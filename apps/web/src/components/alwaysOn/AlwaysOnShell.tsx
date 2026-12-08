@@ -11,17 +11,16 @@ import { agentIntroduced, markAgentIntroduced } from "./alwaysOnIntro";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 /**
- * The first time this device runs a build with the Agent, bring the Agent forward: a restored
- * workspace app and a collapsed sidebar otherwise leave nothing on screen that says it exists.
+ * The first time this device runs a build with the Agent, open the sidebar so its Assistant row
+ * is on screen; launch itself always lands on a new chat.
  */
 export function AlwaysOnIntro() {
   const alwaysOn = useAlwaysOn();
   const { isMobile, setOpen } = useSidebar();
-  const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
   const defaultBot = alwaysOn.state?.bots.find((bot) => bot.isDefault) ?? null;
   const handled = useRef(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one-time first-run: reveals the sidebar and moves the router to the Agent's chat
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one-time first-run: reveals the sidebar so the Assistant row is visible
   useEffect(() => {
     if (!alwaysOn.enabled || defaultBot === null || handled.current) return;
     handled.current = true;
@@ -34,8 +33,7 @@ export function AlwaysOnIntro() {
       return;
     }
     if (!isMobile) setOpen(true);
-    void openBot(defaultBot);
-  }, [alwaysOn.enabled, defaultBot, isMobile, openBot, setOpen]);
+  }, [alwaysOn.enabled, defaultBot, isMobile, setOpen]);
 
   return null;
 }
