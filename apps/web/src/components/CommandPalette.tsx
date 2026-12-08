@@ -1,3 +1,5 @@
+import { IS_AGENT_NATIVE } from "../branding";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { decodeMsg, msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -308,11 +310,13 @@ function openIntentView(
 ): CommandPaletteView | null {
   switch (intent?.kind) {
     case "add-project":
+      if (IS_AGENT_NATIVE) return null;
       return {
         addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: ADD_PROJECT_ENTRY_GROUP, label: "", items: [] }],
       };
     case "new-thread-in":
+      if (IS_AGENT_NATIVE) return null;
       return {
         addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: NEW_THREAD_IN_GROUP, label: resolve(msg("Projects")), items: [] }],
@@ -1351,7 +1355,7 @@ function OpenCommandPaletteDialog(props: {
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
-  if (projects.length > 0) {
+  if (!IS_AGENT_NATIVE && projects.length > 0) {
     const activeProjectTitle =
       projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
       currentProject?.title ??
@@ -1402,15 +1406,21 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (scratchTargetEnvironmentId !== null) {
+  if (IS_AGENT_NATIVE || scratchTargetEnvironmentId !== null) {
     actionItems.push({
       kind: "action",
       value: "action:new-thread-without-project",
-      searchTerms: ["new thread", "no project", "without project", "none", "chat"],
+      searchTerms: IS_AGENT_NATIVE
+        ? ["new thread", "chat", "compose"]
+        : ["new thread", "no project", "without project", "none", "chat"],
       title: gt("New chat"),
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
-      shortcutCommand: "chat.newWithoutProject",
-      run: () => startScratchThread(scratchTargetEnvironmentId),
+      shortcutCommand: IS_AGENT_NATIVE ? "chat.new" : "chat.newWithoutProject",
+      run: async () => {
+        if (IS_AGENT_NATIVE) dispatchMenuAction("chat.new");
+        else if (scratchTargetEnvironmentId !== null)
+          await startScratchThread(scratchTargetEnvironmentId);
+      },
     });
   }
 
@@ -1619,20 +1629,21 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  actionItems.push({
-    kind: "action",
-    value: "action:search-project-contents",
-    searchTerms: ["search project", "find in files", "grep", "content search", "text search"],
-    title: gt("Search project contents"),
-    icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
-    keepOpen: true,
-    shortcutCommand: "projectSearch.toggle",
-    run: async () => {
-      openChildSearch("content", { query, linkedThreadSearch });
-    },
-  });
+  if (!IS_AGENT_NATIVE)
+    actionItems.push({
+      kind: "action",
+      value: "action:search-project-contents",
+      searchTerms: ["search project", "find in files", "grep", "content search", "text search"],
+      title: gt("Search project contents"),
+      icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      shortcutCommand: "projectSearch.toggle",
+      run: async () => {
+        openChildSearch("content", { query, linkedThreadSearch });
+      },
+    });
 
-  if (newProjectEnvironmentOptions.length > 0) {
+  if (!IS_AGENT_NATIVE && newProjectEnvironmentOptions.length > 0) {
     actionItems.push({
       kind: "action",
       value: "action:new-project",
@@ -1675,9 +1686,9 @@ function OpenCommandPaletteDialog(props: {
       openAddProjectFlow();
     },
   };
-  actionItems.push(addProjectAction);
+  if (!IS_AGENT_NATIVE) actionItems.push(addProjectAction);
 
-  if (wslAddProjectEnvironmentOption) {
+  if (!IS_AGENT_NATIVE && wslAddProjectEnvironmentOption) {
     actionItems.push({
       kind: "action",
       value: "action:add-project:wsl-folder",
@@ -1834,6 +1845,7 @@ function OpenCommandPaletteDialog(props: {
         )
       : null) ?? null;
   if (
+    !IS_AGENT_NATIVE &&
     currentProjectGroup &&
     !groupIsScratchOnly(currentProjectGroup, isScratchEntry, SCRATCH_PROJECT_TITLE) &&
     canPinProjectGroup(currentProjectGroup)
@@ -1854,6 +1866,7 @@ function OpenCommandPaletteDialog(props: {
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
   if (
+    !IS_AGENT_NATIVE &&
     contextualProjectGroup &&
     !groupIsScratchOnly(contextualProjectGroup, isScratchEntry, SCRATCH_PROJECT_TITLE)
   ) {
@@ -1958,7 +1971,7 @@ function OpenCommandPaletteDialog(props: {
             },
           }
         : {}),
-      projectSearchItems: projectSearchItems,
+      projectSearchItems: IS_AGENT_NATIVE ? [] : projectSearchItems,
       settingsSearchItems,
       threadSearchItems:
         isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
@@ -2625,7 +2638,9 @@ function OpenCommandPaletteDialog(props: {
     newProjectFlow !== null
       ? gt("Project name")
       : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
-        getCommandPaletteInputPlaceholder(paletteMode, messages));
+        (IS_AGENT_NATIVE && paletteMode === "root"
+          ? gt("Search...")
+          : getCommandPaletteInputPlaceholder(paletteMode, messages)));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
   const hasHighlightedBrowseItem = highlightedItemValue?.startsWith("browse:") ?? false;
   const canWriteSourceControl = useEnvironmentScope(

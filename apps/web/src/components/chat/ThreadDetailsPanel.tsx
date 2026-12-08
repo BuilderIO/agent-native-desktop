@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import type {
   EditorId,
   EnvironmentId,
@@ -203,7 +204,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             <div className="group/details-items">
-              {show.environment || show.openIn || show.scripts ? (
+              {show.environment || show.openIn || (!IS_AGENT_NATIVE && show.scripts) ? (
                 <ThreadDetailsSection
                   headingId="thread-details-workspace-heading"
                   title={gt("Workspace")}
@@ -238,7 +239,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                       />
                     ) : null}
 
-                    {show.scripts && props.activeProjectScripts ? (
+                    {!IS_AGENT_NATIVE && show.scripts && props.activeProjectScripts ? (
                       <ProjectScriptsControl
                         environmentId={props.environmentId}
                         displayMode="panel"

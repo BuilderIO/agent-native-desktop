@@ -92,3 +92,8 @@ it("the new-thread project picker follows the manual sidebar project order", asy
     ]);
   });
 });
+
+vi.mock(import("../../branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));

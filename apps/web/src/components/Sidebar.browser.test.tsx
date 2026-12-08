@@ -661,3 +661,8 @@ describe("sidebar running threads", () => {
     expect(rowOrder()).toEqual(idleOrder);
   });
 });
+
+vi.mock(import("../branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));

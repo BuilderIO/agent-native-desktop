@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import type { DraftId } from "~/composerDraftStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/contracts";
@@ -354,13 +355,13 @@ export function DraftHeroHeadline({
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
-      {hasResolvedProject && !isScratchDraft ? (
+      {!IS_AGENT_NATIVE && hasResolvedProject && !isScratchDraft ? (
         <DraftHeroProjectHeading projectName={activeProjectTitle ?? gt("Choose a project")}>
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
         <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
-          {isScratchDraft ? (
+          {IS_AGENT_NATIVE || isScratchDraft ? (
             <T>What can I help with?</T>
           ) : canChooseProject ? (
             <T>
@@ -371,7 +372,7 @@ export function DraftHeroHeadline({
           )}
         </h1>
       )}
-      {scratchWorkspaceRoot === null || isScratchDraft ? null : (
+      {IS_AGENT_NATIVE || scratchWorkspaceRoot === null || isScratchDraft ? null : (
         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
           {orStartWithoutProject}
         </p>
