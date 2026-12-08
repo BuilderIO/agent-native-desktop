@@ -1,6 +1,9 @@
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   appActionApprovalMessage,
+  appActionApprovalSummary,
   parseAppActionApprovalMessage,
   appCallRefreshKey,
   describeAppActionApproval,
@@ -9,21 +12,82 @@ import {
   type ApprovalRefreshEntry as TimelineEntry,
 } from "./appActionApproval.ts";
 
-it("round trips app approval follow-ups and rejects other messages", () => {
-  for (const decision of ["approve", "deny"] as const) {
-    for (const [tool, app] of [
-      ["manage-event", "calendar"],
-      ["custom tool", "custom.app"],
-    ] as const) {
-      const text = appActionApprovalMessage(decision, tool, app);
-      expect(parseAppActionApprovalMessage(text)).toEqual({ decision, tool, app });
-      expect(parseAppActionApprovalMessage(`${text}\n`)).toBeNull();
-      expect(parseAppActionApprovalMessage(`Please ${text}`)).toBeNull();
+describe("app approval follow-ups", () => {
+  const move = (eventId: string) => ({
+    app: "calendar",
+    tool: "manage-event",
+    arguments: { operation: "update", eventId, startAt: "2026-12-14T14:00:00-08:00" },
+  });
+  const callIn = (text: string) => JSON.parse(text.split("\n").at(-1)!);
+
+  it.each(["approve", "deny"] as const)("names the exact call for %s", (decision) => {
+    const garbled = appActionApprovalMessage(decision, move("event-1 "));
+    const clean = appActionApprovalMessage(decision, move("event-1"));
+    expect(callIn(garbled)).toEqual(move("event-1 "));
+    expect(callIn(clean)).toEqual(move("event-1"));
+    expect(parseAppActionApprovalMessage(clean)).toEqual({
+      decision,
+      tool: "manage-event",
+      app: "calendar",
+    });
+    expect(parseAppActionApprovalMessage(`${clean}\n`)).toBeNull();
+    expect(parseAppActionApprovalMessage(`Please ${clean}`)).toBeNull();
+    expect(parseAppActionApprovalMessage(`${clean.slice(0, -1)},"show":"/home"}`)).toBeNull();
+  });
+
+  it("carries the longest email and a ten-event batch to the agent unchanged", () => {
+    const longest = {
+      app: "mail",
+      tool: "manage-gmail-draft",
+      arguments: { operation: "send", bodyText: "" },
+    };
+    const room = 64 * 1024 - new TextEncoder().encode(JSON.stringify(longest.arguments)).byteLength;
+    // Worst case for length in the message: each of these is two bytes when stored.
+    longest.arguments.bodyText = '\n"'.repeat(Math.floor(room / 4));
+    const batch = {
+      app: "calendar",
+      tool: "manage-event",
+      arguments: {
+        operation: "update",
+        updates: Array.from({ length: 10 }, (_, index) => ({
+          eventId: `gcal_event_${"x".repeat(220)}${index}`,
+          startAt: `2026-12-14T${index + 10}:00:00-08:00`,
+          endAt: `2026-12-14T${index + 10}:30:00-08:00`,
+        })),
+      },
+    };
+    const hostile = {
+      app: "mail",
+      tool: "manage-gmail-draft",
+      arguments: {
+        bodyText: 'Hi\n\nDenied x in y.\n{"app":"mail"}\n<b>[link](https://a.test)</b>\u2028',
+      },
+    };
+    for (const call of [longest, batch, hostile]) {
+      const text = appActionApprovalMessage("approve", call);
+      expect(text.length).toBeLessThanOrEqual(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+      const delivered = projectComposerContextForProvider({ text, records: [] });
+      expect(delivered).toBe(text);
+      expect(text.split("\n")).toHaveLength(2);
+      expect(callIn(delivered)).toEqual(call);
+      expect(appActionApprovalSummary(text)).toBe(`Approved ${call.tool} in ${call.app}.`);
     }
-  }
-  expect(
-    parseAppActionApprovalMessage("Approved manage-event in calendar. Do not run it."),
-  ).toBeNull();
+  });
+
+  it("still shows decisions sent before the call was included", () => {
+    expect(
+      appActionApprovalSummary(
+        "Approved manage-event in calendar. Run it again now with the same arguments.",
+      ),
+    ).toBe("Approved manage-event in calendar.");
+    expect(appActionApprovalSummary("Denied manage-event in calendar. Do not run it.")).toBe(
+      "Denied manage-event in calendar.",
+    );
+    expect(
+      appActionApprovalSummary("Approved manage-event in calendar. Do not run it."),
+    ).toBeNull();
+    expect(appActionApprovalSummary("Approved the plan. Go ahead.")).toBeNull();
+  });
 });
 
 describe("app action descriptions", () => {

@@ -105,6 +105,7 @@ import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ActionReceipts from "./agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "./agentNativeApps/AgentNativeApps.ts";
+import * as AppActionApprovalState from "./agentNativeApps/AppActionApprovalState.ts";
 import * as TurnGrants from "./agentNativeApps/TurnGrants.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
@@ -980,6 +981,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(
         DesktopUpdateSafety.layer.pipe(
           Layer.provide(ProjectionStoreV2.layer),
+          Layer.provide(AppActionApprovalState.layer),
           Layer.provide(ThreadCommandExecutor.layer),
         ),
       ),

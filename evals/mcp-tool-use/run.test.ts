@@ -531,7 +531,11 @@ it("requires identical arguments when an approval replay expects an exact call",
   );
   assert.equal(
     messages.at(-1)?.content.at(-1)?.text,
-    appActionApprovalMessage("approve", "manage-event", "Calendar"),
+    appActionApprovalMessage("approve", {
+      app: "calendar",
+      tool: "manage-event",
+      arguments: { type: "delete", eventId: "event-1", calendarId: "personal", notify: false },
+    }),
   );
 });
 
