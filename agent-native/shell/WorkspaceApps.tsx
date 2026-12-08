@@ -1088,6 +1088,93 @@ export function useWorkspaceAppApprovalAvailable(
   );
 }
 
+/** The app's own account of a held call, as a person reads it. */
+export interface WorkspaceAppReviewView {
+  /** Everything read, as one string, so an approval can prove it answers exactly this. */
+  readonly content: string;
+  /** What the app says the call will do, when it says so in words. */
+  readonly notice: string | null;
+  /** The call's arguments as the app stored them, or null when it did not keep them whole. */
+  readonly fields: ReadonlyArray<{
+    readonly label: string;
+    readonly value: string;
+    readonly at?: number;
+  }> | null;
+}
+
+/** `unavailable`: no signed-in page could read it. `unreadable`: the app answered with something else. */
+export type WorkspaceAppReviewRead =
+  | ({ readonly status: "pending" } & WorkspaceAppReviewView)
+  | { readonly status: "expired" | "already_decided" | "unavailable" | "unreadable" };
+
+// Runs in the app's page. The decision token stays there; only what a person reads comes back.
+const REVIEW_CONTENT = `(view) => JSON.stringify([view?.id ?? null, view?.notice ?? null, view?.summary ?? null])`;
+
+/** Read a held action's review from a signed-in page of its app, without deciding it. */
+export async function readWorkspaceAppReview(
+  reviewUrl: string,
+  environmentId: EnvironmentId | undefined,
+  app: string,
+): Promise<WorkspaceAppReviewRead> {
+  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId, app);
+  const review = new URL(reviewUrl);
+  const script = `(async () => {
+    if (location.origin !== ${JSON.stringify(review.origin)}) return null;
+    const read = await fetch(${JSON.stringify(review.href)}, { credentials: "same-origin", redirect: "error", headers: { accept: "application/json" } });
+    if (!read.ok) return null;
+    const view = await read.json().catch(() => null);
+    return { state: view?.state, content: (${REVIEW_CONTENT})(view) };
+  })()`;
+  for (const guest of guests) {
+    try {
+      const view: unknown = await guest.executeJavaScript?.(script);
+      if (view) return readReviewView(view, review.pathname);
+    } catch {
+      // A guest that is still loading cannot read the review; try the next one.
+    }
+  }
+  return { status: "unavailable" };
+}
+
+function readReviewView(read: unknown, reviewPath: string): WorkspaceAppReviewRead {
+  const { state, content } = read as { state?: unknown; content?: unknown };
+  if (typeof content !== "string") return { status: "unreadable" };
+  const [id, notice, summary] = JSON.parse(content) as unknown[];
+  if (
+    typeof id !== "string" ||
+    id.toLowerCase() !== reviewPath.split("/").at(-1)?.toLowerCase() ||
+    (notice !== null && typeof notice !== "string")
+  )
+    return { status: "unreadable" };
+  if (state === "pending")
+    return { status: "pending", content, notice: notice || null, fields: reviewFields(summary) };
+  if (state === "expired" || state === "closed") return { status: "expired" };
+  return state === "approved" || state === "used" || state === "denied"
+    ? { status: "already_decided" }
+    : { status: "unreadable" };
+}
+
+function reviewFields(summary: unknown): WorkspaceAppReviewView["fields"] {
+  if (typeof summary !== "object" || summary === null) return null;
+  const { arguments: stored, cut, fields, recipients } = summary as Record<string, unknown>;
+  if (stored !== "stored" || cut !== false || !Array.isArray(fields) || !Array.isArray(recipients))
+    return null;
+  const rows: { label: string; value: string; at?: number }[] = [];
+  if (!recipients.every((person) => typeof person === "string")) return null;
+  if (recipients.length > 0) rows.push({ label: "Reaches", value: recipients.join(", ") });
+  for (const field of fields) {
+    const { label, value, choice, time } = (field ?? {}) as Record<string, unknown>;
+    if (typeof label !== "string" || typeof value !== "string") return null;
+    const at = (time as { at?: unknown } | undefined)?.at;
+    rows.push({
+      label,
+      value: typeof choice === "string" ? choice : value,
+      ...(typeof at === "number" ? { at } : {}),
+    });
+  }
+  return rows;
+}
+
 /**
  * Send an Approve or Deny for an action one of the person's apps held for review. The app only
  * accepts the decision from its own signed-in pages, so it is sent from an open page of that app's
@@ -1099,6 +1186,27 @@ export async function decideWorkspaceAppApproval(
   environmentId: EnvironmentId | undefined,
   app: string,
 ): Promise<WorkspaceAppApprovalOutcome> {
+  const outcome = await sendWorkspaceAppDecision(reviewUrl, decision, environmentId, app);
+  return outcome === "changed" ? "unavailable" : outcome;
+}
+
+/** Approve only what the person was shown: `changed` means the app's review differs, so nothing was sent. */
+export function approveShownWorkspaceAppReview(
+  reviewUrl: string,
+  environmentId: EnvironmentId | undefined,
+  app: string,
+  shown: Pick<WorkspaceAppReviewView, "content">,
+): Promise<WorkspaceAppApprovalOutcome | "changed"> {
+  return sendWorkspaceAppDecision(reviewUrl, "approve", environmentId, app, shown);
+}
+
+async function sendWorkspaceAppDecision(
+  reviewUrl: string,
+  decision: "approve" | "deny",
+  environmentId: EnvironmentId | undefined,
+  app: string,
+  shown?: Pick<WorkspaceAppReviewView, "content">,
+): Promise<WorkspaceAppApprovalOutcome | "changed"> {
   const guests = workspaceAppApprovalGuests(reviewUrl, environmentId, app);
   if (guests.length === 0) return "unavailable";
   const review = new URL(reviewUrl);
@@ -1109,6 +1217,8 @@ export async function decideWorkspaceAppApproval(
     if (!read.ok) return "unavailable";
     const view = await read.json();
     if (view.state !== "pending") return view.state === "expired" || view.state === "closed" ? "expired" : "already_decided";
+    const shown = ${JSON.stringify(shown?.content ?? null)};
+    if (shown !== null && shown !== (${REVIEW_CONTENT})(view)) return "changed";
     const sent = await fetch(url, {
       method: "POST",
       redirect: "error",
@@ -1123,6 +1233,7 @@ export async function decideWorkspaceAppApproval(
   for (const guest of guests) {
     try {
       const state = await guest.executeJavaScript?.(script);
+      if (state === "changed") return "changed";
       if (state === "approved" && decision === "approve") return "approved";
       if (state === "already_decided" || state === "used") return "already_decided";
       if (state === "denied" && decision === "deny") return "denied";

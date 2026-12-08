@@ -954,6 +954,86 @@ describe("held app decisions", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  describe("shown reviews", () => {
+    const id = "0c8e018d-7c52-41f4-8ae9-79e8532eaff0";
+    const summary = {
+      title: "Post message",
+      recipients: [],
+      fields: [{ label: "Text", value: "Hello" }],
+      arguments: "stored",
+      cut: false,
+    };
+    const held = async (first: unknown) => {
+      const shell = await setup();
+      const entry = shell.entries[0]!;
+      const appUrl = entry.url.replace(/\/$/, "");
+      let view = first;
+      const request = vi.fn(async (_url: string, init: RequestInit) => ({
+        ok: true,
+        json: async () => (init.method === "POST" ? { state: "approved" } : view),
+      }));
+      vi.stubGlobal("document", {
+        querySelectorAll: () => [
+          {
+            getURL: () => appUrl,
+            executeJavaScript: (script: string) =>
+              new Function("fetch", "location", `return ${script}`)(request, {
+                origin: new URL(appUrl).origin,
+              }),
+          },
+        ],
+      });
+      const url = `${appUrl}/mcp/approvals/${id}`;
+      return {
+        serve: (next: unknown) => {
+          view = next;
+        },
+        posts: () => request.mock.calls.filter(([, init]) => init.method === "POST").length,
+        read: () => shell.readWorkspaceAppReview(url, undefined, entry.appId),
+        approve: (content: string) =>
+          shell.approveShownWorkspaceAppReview(url, undefined, entry.appId, { content }),
+      };
+    };
+    const pending = { id, state: "pending", csrfToken: "secret-token", summary };
+
+    it("reads the notice and stored fields without the decision token", async () => {
+      const app = await held({ ...pending, notice: "What it does" });
+      const read = await app.read();
+      expect(read).toMatchObject({
+        status: "pending",
+        notice: "What it does",
+        fields: [{ label: "Text", value: "Hello" }],
+      });
+      expect(JSON.stringify(read)).not.toContain("secret-token");
+      expect(app.posts()).toBe(0);
+    });
+
+    it.each([
+      ["another review's id", { ...pending, id: "1c8e018d-7c52-41f4-8ae9-79e8532eaff0" }],
+      ["a notice that is not text", { ...pending, notice: { to: "x" } }],
+      ["an unknown state", { ...pending, state: "new-state" }],
+      ["no JSON object", null],
+    ])("reports %s as unreadable", async (_case, view) => {
+      expect(await (await held(view)).read()).toEqual({ status: "unreadable" });
+    });
+
+    it.each([
+      ["notice", { ...pending, notice: "Something else" }],
+      ["stored call", { ...pending, summary: { ...summary, fields: [] } }],
+      ["id", { ...pending, id: "1c8e018d-7c52-41f4-8ae9-79e8532eaff0" }],
+    ])("sends no approval when the %s differs from what was shown", async (_case, next) => {
+      const app = await held(pending);
+      const read = await app.read();
+      if (read.status !== "pending") throw new Error("The review was not readable");
+      app.serve(next);
+      expect(await app.approve(read.content)).toBe("changed");
+      expect(app.posts()).toBe(0);
+      app.serve(pending);
+      expect(await app.approve(read.content)).toBe("approved");
+      expect(app.posts()).toBe(1);
+    });
+  });
+
   it("refuses a different configured app even on the same origin", async () => {
     const { entries, decideWorkspaceAppApproval } = await setup();
     const calendar = entries.find((entry) => entry.appId === "calendar")!;
