@@ -3,6 +3,8 @@ const path = require("node:path") as typeof import("node:path");
 const fs = require("node:fs") as typeof import("node:fs");
 const os = require("node:os") as typeof import("node:os");
 const inspector = require("node:inspector") as { close(): void; url(): string | undefined };
+const { parseAppUrlOverrides } =
+  require("@agent-native/shell/appUrlOverrides") as typeof import("@agent-native/shell/appUrlOverrides");
 const desktopSmokeFlag = "--agent-native-desktop-smoke";
 const desktopSmokeRequested = process.argv.some((argument) =>
   argument.startsWith(desktopSmokeFlag),
@@ -104,23 +106,10 @@ if (desktopSmoke) {
     invalidBootInput("Desktop smoke requires the loopback ephemeral inspector");
   const overrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES;
   if (overrides !== undefined && overrides !== "") {
-    for (const entry of overrides.split(",")) {
-      const separator = entry.indexOf("=");
-      const app = entry.slice(0, separator).trim();
-      const rawUrl = separator < 0 ? "" : entry.slice(separator + 1).trim();
-      let url: URL;
-      try {
-        if (!app || !rawUrl) throw new Error("empty app or URL");
-        url = new URL(rawUrl);
-      } catch {
-        invalidBootInput(
-          "Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every entry must be app=valid-loopback-URL",
-        );
-      }
-      if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
-        invalidBootInput(
-          "Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every URL must use 127.0.0.1, localhost, or [::1]",
-        );
+    try {
+      parseAppUrlOverrides(overrides);
+    } catch {
+      invalidBootInput("Desktop smoke refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES");
     }
     desktopSmokeAppUrlOverrides = overrides;
   }

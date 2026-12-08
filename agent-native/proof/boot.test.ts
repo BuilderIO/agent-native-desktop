@@ -5,6 +5,7 @@ import * as NodeVM from "node:vm";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import { configureQaCdp } from "./qaCdp.ts";
+import { parseAppUrlOverrides } from "../shell/appUrlOverrides.ts";
 
 async function boot(
   argv: string[],
@@ -63,6 +64,7 @@ async function boot(
     require(id: string) {
       if (id === "electron") return { app: { commandLine } };
       if (id.includes("qaCdp")) return { configureQaCdp };
+      if (id === "@agent-native/shell/appUrlOverrides") return { parseAppUrlOverrides };
       if (id === "node:inspector")
         return {
           close() {
@@ -188,7 +190,7 @@ NodeTest.test(
       tmpdir: () => "/private/tmp",
       inspectorUrl: "ws://127.0.0.1:41237/abc123",
       env: {
-        AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,board=http://[::1]:4321",
+        AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,mail=http://[::1]:4321",
       },
     });
     NodeAssert.equal(inspectorCloseCount, 0);
@@ -198,12 +200,13 @@ NodeTest.test(
     NodeAssert.equal(switches.has("use-mock-keychain"), true);
     const profile = "/private/tmp/t3-desktop-launch-test/.agent-native-desktop-proof/desktop-smoke";
     NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_DESKTOP_SMOKE, "1");
     NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
     NodeAssert.equal(env.T3CODE_HOME, NodePath.join(profile, ".t3-proof"));
     NodeAssert.equal(env.TMPDIR, "/private/tmp/t3-desktop-launch-test/tmp");
     NodeAssert.equal(
       env.AGENT_NATIVE_APP_URL_OVERRIDES,
-      "slides=http://127.0.0.1:3241,board=http://[::1]:4321",
+      "slides=http://127.0.0.1:3241,mail=http://[::1]:4321",
     );
   },
 );
@@ -226,7 +229,7 @@ NodeTest.test("desktop smoke refuses a live app URL override", async () => {
         },
       },
     ),
-    /Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every URL must use 127\.0\.0\.1, localhost, or \[::1\]/,
+    /Desktop smoke refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES/,
   );
 });
 
@@ -245,7 +248,7 @@ NodeTest.test("desktop smoke refuses a malformed app URL override", async () => 
         env: { AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,broken-entry" },
       },
     ),
-    /Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every entry must be app=valid-loopback-URL/,
+    /Desktop smoke refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES/,
   );
 });
 

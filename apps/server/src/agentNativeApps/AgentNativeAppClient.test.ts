@@ -34,6 +34,18 @@ describe("mcpUrlFor", () => {
 });
 
 describe("device authorization", () => {
+  it("refuses redirects for smoke sign-in start and poll", async () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    const requests: RequestInit[] = [];
+    const fetch = async (_url: string, init?: RequestInit) => {
+      requests.push(init ?? {});
+      return json({ device_code: "d", verification_uri_complete: `${MCP}/connect` });
+    };
+    await startDeviceAuthorization(MCP, fetch);
+    await pollDeviceAuthorization(MCP, "d", fetch);
+    expect(requests.map((request) => request.redirect)).toEqual(["error", "error"]);
+    vi.unstubAllEnvs();
+  });
   it("refuses an approval page on another origin", async () => {
     const fetch = fakeFetch(() =>
       json({ device_code: "d", verification_uri_complete: "https://evil.test/mcp/connect?x=1" }),

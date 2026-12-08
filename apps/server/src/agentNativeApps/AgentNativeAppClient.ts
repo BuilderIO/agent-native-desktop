@@ -129,6 +129,7 @@ export async function startDeviceAuthorization(
     // Without the full catalog an app exposes only its generic connector tools, none of its own actions.
     body: JSON.stringify({ client: "Agent-Native desktop", purpose: "agent", fullCatalog: true }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...(process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" ? { redirect: "error" as const } : {}),
   });
   if (!response.ok)
     throw appError("unavailable", `The app refused to start sign-in (HTTP ${response.status}).`);
@@ -161,6 +162,7 @@ export async function pollDeviceAuthorization(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ device_code: deviceCode }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...(process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" ? { redirect: "error" as const } : {}),
   });
   const body = (await readJson(response).catch(() => null)) as {
     status?: unknown;
@@ -264,7 +266,9 @@ async function rpc(
         },
         body,
         signal,
-        ...(granted || connection.headers["x-agent-native-browser-tab"]
+        ...(process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" ||
+        granted ||
+        connection.headers["x-agent-native-browser-tab"]
           ? { redirect: "error" }
           : {}),
       });

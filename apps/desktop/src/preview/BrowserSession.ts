@@ -1,7 +1,10 @@
 import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
+const desktopSmokeEnabled = process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1";
 import {
   customAppNavigationAllowed,
   prepareCustomAppRequest,
+  isSmokeLoopbackRequest,
+  shouldBlockSmokeRequest,
   localAppOrigin,
   localAppRequestHeaders,
   localAppResponseHeaders,
@@ -787,11 +790,20 @@ export const make = Effect.gen(function* BrowserSessionMake() {
       return Effect.try({
         try: () => {
           const browserSession = session.fromPartition(partition);
+          if (appOrigin === undefined && desktopSmokeEnabled) {
+            browserSession.webRequest.onBeforeRequest((request, callback) =>
+              callback({ cancel: shouldBlockSmokeRequest(request.url) }),
+            );
+          }
           if (appOrigin !== undefined) {
             registerAppSession(browserSession, appOrigin);
             registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
+              if (isSmokeLoopbackRequest(request.url)) {
+                callback({ cancel: false });
+                return;
+              }
               if (
                 prepareCustomAppRequest(
                   browserSession,

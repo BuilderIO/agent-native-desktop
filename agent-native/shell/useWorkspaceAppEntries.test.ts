@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
-import { parseDispatchCatalog, setDesktopCatalog } from "./appProfile";
+import { parseDispatchCatalog, setDesktopCatalog, workspaceRpcAppId } from "./appProfile";
 import {
   applyDispatchCatalog,
+  filterSmokeWorkspaceApps,
   currentCatalogRows,
   setShowLabsApps,
   setWorkspaceAppUrlOverrides,
@@ -10,6 +11,19 @@ import {
   workspaceAppEntryFor,
 } from "./useWorkspaceAppEntries";
 import { setPinnedApps } from "./connectedWorkspaces";
+
+it("hides every app without a validated smoke override and rewrites the retained URL", () => {
+  const [mail] = workspaceAppEntries();
+  expect(mail).toBeDefined();
+  const entries = [mail!, { ...mail!, appId: "unlisted-app", profileId: "unlisted" }];
+  expect(
+    filterSmokeWorkspaceApps(
+      entries,
+      { [workspaceRpcAppId(mail!)]: "http://127.0.0.1:3040/" },
+      true,
+    ),
+  ).toEqual([{ ...mail!, url: "http://127.0.0.1:3040/" }]);
+});
 
 it("keeps the full catalog for server sync and restores Labs apps without losing URL overrides", () => {
   const rows = [

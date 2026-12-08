@@ -26,6 +26,10 @@ import {
   resolveWorkspaceApps,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
+import {
+  parseAppUrlOverrides,
+  appUrlOverrideGuardActive,
+} from "@agent-native/shell/appUrlOverrides";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   isTurnGrantApp,
@@ -41,7 +45,6 @@ import {
 } from "@t3tools/contracts";
 import { appActionAsksThePerson } from "./appActionApproval.ts";
 import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -50,6 +53,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
@@ -215,21 +219,6 @@ interface PendingApproval extends DeviceAuthorization {
   readonly expiresAt: number;
 }
 
-/** `slides=http://127.0.0.1:3241` pairs point catalog apps at a local dev server. */
-const parseOverrides = (raw: string): ReadonlyMap<string, string> =>
-  new Map(
-    raw
-      .split(",")
-      .map((pair) => pair.trim().split("="))
-      .flatMap(([app, url]) => {
-        if (!app || !url) return [];
-        const parsed = new URL(url);
-        return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
-          ? [[app, parsed.toString()] as const]
-          : [];
-      }),
-  );
-
 export class AgentNativeApps extends Context.Service<
   AgentNativeApps,
   {
@@ -328,6 +317,7 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: toAppError });
 
 const make = Effect.gen(function* () {
+  const environment = yield* HostProcess.Environment;
   const store = yield* ServerSecretStore.ServerSecretStore;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const approvalState = yield* AppActionApprovalState.AppActionApprovalState;
@@ -360,12 +350,10 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       )
     : false;
-  const overrides = parseOverrides(
-    yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
-  );
-  const desktopSmoke =
-    (yield* Config.String("AGENT_NATIVE_DESKTOP_SMOKE").pipe(Config.withDefault(""))) === "1";
-  const smokeOverridesOnly = desktopSmoke && overrides.size > 0;
+  const rawOverrides = environment.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
+  const overrides = parseAppUrlOverrides(rawOverrides);
+  const desktopSmoke = environment.AGENT_NATIVE_DESKTOP_SMOKE === "1";
+  const smokeOverridesOnly = desktopSmoke && appUrlOverrideGuardActive(rawOverrides);
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
     resolveWorkspaceApps(
       workspaces.map((workspace) =>

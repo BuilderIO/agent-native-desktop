@@ -105,6 +105,9 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  smokeAppUrlOverrides: ipcRenderer.sendSync(
+    IpcChannels.GET_SMOKE_APP_URL_OVERRIDES_CHANNEL,
+  ) as Record<string, string>,
   hostedWorkspaces: {
     probe: (origin) => ipcRenderer.invoke(IpcChannels.HOSTED_WORKSPACES_PROBE_CHANNEL, origin),
     sync: (workspaces) =>
