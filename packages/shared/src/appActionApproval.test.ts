@@ -4,6 +4,7 @@ import {
   describeAppActionApproval,
   isMailSend,
   readMailNotice,
+  unlistedEvents,
   visibleText,
 } from "./appActionApproval.ts";
 
@@ -101,5 +102,15 @@ describe("mail review notices", () => {
         arguments: { message: { bodyText: "The text" } },
       }).details,
     ).toEqual([{ label: "Message", value: "The text" }]);
+  });
+
+  it.each([
+    ["Delete A.\nand 3 more.", { count: 3 }],
+    ["Delete A.\nand 12 more, 4 with guests.", { count: 12 }],
+    ["Delete A.\nMove Laun…", { count: null }],
+    ["Delete land 3 more.", null],
+    ["and 3 more.\nDelete A.", null],
+  ])("finds what an event notice leaves out of %j", (notice, expected) => {
+    expect(unlistedEvents(notice)).toEqual(expected);
   });
 });

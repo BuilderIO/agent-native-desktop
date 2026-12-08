@@ -376,5 +376,150 @@
       "locale": "en-US",
       "csrfToken": "sample"
     }
+  },
+  "sendDrafts": {
+    "tool": "send-drafts",
+    "arguments": {
+      "workspaceId": "w1",
+      "operation": "send",
+      "drafts": [
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a34",
+          "revision": 1,
+          "to": "#launch",
+          "text": "Yes, we are on for Friday.",
+          "answering": null,
+          "newReplies": 0
+        }
+      ]
+    },
+    "view": {
+      "id": "4a8bc814-d9c3-459a-a7fa-639267cac819",
+      "state": "pending",
+      "actionName": "send-drafts",
+      "summary": {
+        "title": "Send drafts",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Operation",
+            "value": "send",
+            "choice": "Send"
+          },
+          {
+            "label": "Drafts",
+            "value": "(Draft id: [redacted], Revision: 1, To: #launch, Text: Yes, we are on for Friday., New replies: 0)"
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"operation\": \"send\",\n  \"drafts\": [\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#launch\",\n      \"text\": \"Yes, we are on for Friday.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    }\n  ]\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796702567692,
+      "expiresAt": 1796703167692,
+      "servedAt": 1796702567702,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "sendDraftsHidden": {
+    "tool": "send-drafts",
+    "arguments": {
+      "workspaceId": "w1",
+      "operation": "send",
+      "drafts": [
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a34",
+          "revision": 1,
+          "to": "#launch",
+          "text": "Use token: abc123 for the demo.",
+          "answering": null,
+          "newReplies": 0
+        }
+      ]
+    },
+    "view": {
+      "id": "b931c95d-96f3-482e-81ee-efa76c613e9a",
+      "state": "pending",
+      "actionName": "send-drafts",
+      "summary": {
+        "title": "Send drafts",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Operation",
+            "value": "send",
+            "choice": "Send"
+          },
+          {
+            "label": "Drafts",
+            "value": "(Draft id: [redacted], Revision: 1, To: #launch, Text: Use token: [redacted] for the demo., New replies: 0)"
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"operation\": \"send\",\n  \"drafts\": [\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#launch\",\n      \"text\": \"Use token: [redacted] for the demo.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    }\n  ]\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796702567710,
+      "expiresAt": 1796703167710,
+      "servedAt": 1796702567715,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "replyHidden": {
+    "tool": "reply-to-message",
+    "arguments": {
+      "workspaceId": "w1",
+      "channelId": "general",
+      "rootId": "m1",
+      "text": "Use token: abc123 for the demo."
+    },
+    "view": {
+      "id": "afbd6e23-a417-4155-8355-6539f9011000",
+      "state": "pending",
+      "actionName": "reply-to-message",
+      "summary": {
+        "title": "Reply to message",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Channel id",
+            "value": "general"
+          },
+          {
+            "label": "Root id",
+            "value": "m1"
+          },
+          {
+            "label": "Text",
+            "value": "Use token: [redacted] for the demo."
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"rootId\": \"m1\",\n  \"text\": \"Use token: [redacted] for the demo.\"\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796702567721,
+      "expiresAt": 1796703167721,
+      "servedAt": 1796702567724,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
   }
 }
