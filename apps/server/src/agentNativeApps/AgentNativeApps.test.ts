@@ -18,6 +18,7 @@ import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { appActionApprovalMessage } from "../../../../packages/client-runtime/src/appActionApproval.ts";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 import * as PubSub from "effect/PubSub";
@@ -776,6 +777,66 @@ describe("exact app action approvals", () => {
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
       ).toEqual([]);
       expect(outbound).toHaveBeenCalledTimes(3);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("runs only the decided call when similar ones are waiting", () =>
+    Effect.gen(function* () {
+      using outbound = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const invite = (eventId: string) => ({ operation: { ...args.operation, eventId } });
+      const hold = (eventId: string) =>
+        apps.call(entry, connection, "manage-event", invite(eventId), caller);
+      const decide = (
+        approval: NonNullable<AgentNativeApps.GatedAppToolCallResult["actionApproval"]>,
+        decision: "approve" | "deny",
+      ) =>
+        apps
+          .decideActionApproval(
+            {
+              threadId: caller.threadId,
+              id: approval.id,
+              app: entry.app,
+              tool: "manage-event",
+              arguments: approval.arguments,
+              decision,
+            },
+            caller.environmentId,
+          )
+          .pipe(
+            Effect.map(
+              () =>
+                JSON.parse(
+                  appActionApprovalMessage(decision, {
+                    app: entry.app,
+                    tool: "manage-event",
+                    arguments: approval.arguments,
+                  })
+                    .split("\n")
+                    .at(-1)!,
+                ).arguments,
+            ),
+          );
+      const first = (yield* hold("first")).actionApproval!;
+      const garbled = (yield* hold("second ")).actionApproval!;
+      const third = (yield* hold("third")).actionApproval!;
+
+      const told = yield* decide(garbled, "approve");
+      // The agent was still working and sent a corrected copy after the person approved.
+      const corrected = (yield* hold("second")).actionApproval!;
+      expect(outbound).not.toHaveBeenCalled();
+
+      expect((yield* apps.call(entry, connection, "manage-event", told, caller)).text).toBe("done");
+      expect(outbound).toHaveBeenCalledTimes(1);
+      expect(String(outbound.mock.calls[0]![1]!.body)).toContain('"eventId":"second "');
+
+      expect(yield* decide(first, "deny")).toEqual(invite("first"));
+      expect((yield* hold("third")).actionApproval).toEqual(third);
+      expect((yield* hold("second")).actionApproval).toEqual(corrected);
+      expect((yield* hold("second ")).actionApproval?.id).not.toBe(garbled.id);
+      expect(outbound).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(testLayer)),
   );
 

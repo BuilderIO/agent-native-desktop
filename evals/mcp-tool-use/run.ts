@@ -407,6 +407,7 @@ export const McpToolUseCase = Schema.Struct({
               decision: Schema.Literals(["approve", "deny"]),
               tool: Schema.String,
               app: Schema.String,
+              arguments: Schema.Unknown,
             }),
           ),
           toolCalls: Schema.optional(Schema.Array(PriorToolCall)),
@@ -1406,8 +1407,8 @@ export const buildMessages = (sample: Sample) => {
     }
     if (turn.text) push(turn.role, text(turn.text));
     if (turn.appActionApproval) {
-      const { decision, tool, app } = turn.appActionApproval;
-      push(turn.role, text(appActionApprovalMessage(decision, tool, app)));
+      const { decision, ...call } = turn.appActionApproval;
+      push(turn.role, text(appActionApprovalMessage(decision, call)));
     }
   }
   const userText =
