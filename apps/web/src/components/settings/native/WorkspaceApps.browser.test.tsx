@@ -1463,6 +1463,74 @@ it("fills the main column beside the sidebar when the retained guests are absolu
   expect(pane.getBoundingClientRect().width).toBe(760);
 });
 
+it("keeps the split chat pane above 320px and makes the resizer visible and draggable with data-app-split-chat", async () => {
+  const widthKey = `agent-native.chat-width:${window.name || "main"}`;
+  layoutStorage.removeItem(widthKey);
+  try {
+    await using screen = await render(
+      <div style={{ display: "flex", width: 900, height: 600 }}>
+        <WorkspaceAppLayout>
+          <div
+            data-app-split-chat="true"
+            className="w-[31%] min-w-0 shrink"
+            data-testid="split-chat"
+          />
+          <div
+            className="relative h-full min-w-[770px] flex-1 border-l border-border"
+            data-testid="split-app"
+          />
+        </WorkspaceAppLayout>
+      </div>,
+      { router: false },
+    );
+
+    const layout = screen.container.querySelector<HTMLElement>(".workspace-app-layout")!;
+    const chat = screen.container.querySelector<HTMLElement>('[data-testid="split-chat"]')!;
+    const app = screen.container.querySelector<HTMLElement>('[data-testid="split-app"]')!;
+    const resizer = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
+
+    expect(getComputedStyle(resizer).display).toBe("block");
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("400px");
+    expect(chat.getBoundingClientRect().width).toBe(400);
+    expect(app.getBoundingClientRect().width).toBe(500);
+
+    // Stub pointer capture for synthetic PointerEvents in browser tests.
+    resizer.setPointerCapture = () => {};
+    resizer.releasePointerCapture = () => {};
+
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 400, pointerId: 1 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, button: 0, clientX: 460, pointerId: 1 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 460, pointerId: 1 }),
+      );
+    });
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("460px");
+    expect(chat.getBoundingClientRect().width).toBe(460);
+
+    // Dragging far left clamps at the 320px minimum width.
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 460, pointerId: 2 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, button: 0, clientX: 100, pointerId: 2 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 100, pointerId: 2 }),
+      );
+    });
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("320px");
+    expect(chat.getBoundingClientRect().width).toBe(320);
+  } finally {
+    layoutStorage.removeItem(widthKey);
+  }
+});
+
 it("ignores late config Retry results after switching the reused surface to another app", async () => {
   const mail = entries[0]!;
   const calendar = entries[1]!;
