@@ -1,10 +1,20 @@
-import { hideWorkspaceApp } from "@agent-native/shell";
+import {
+  hideWorkspaceApp,
+  SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
+  ShellIcon,
+  SidebarSectionTitle,
+} from "@agent-native/shell";
+import { IconPlus } from "@tabler/icons-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { PuzzleIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
+import { usePrimarySettings } from "../../hooks/useSettings";
+import { STARTER_MODS } from "../onboarding/starterCatalog";
 import { SidebarMenuButton } from "../ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { modStatus } from "./modState";
 
 export function ModsNavigation({
   renderTooltip,
@@ -41,16 +51,53 @@ export function ModsNavigation({
     );
   }
 
+  return <ModsSection label={label} onOpen={open} />;
+}
+
+/** The sidebar's Mods section: the installed mods, and "+" for the Mod Store. */
+function ModsSection({ label, onOpen }: { readonly label: string; readonly onOpen: () => void }) {
+  const gt = useGT();
+  const m = useMessages();
+  const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
+  const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
+  const state = { enabledStarterMods, pausedStarterMods };
+  const installed = STARTER_MODS.filter((mod) => modStatus(state, mod.id) !== "available");
   return (
-    <div className="shrink-0 px-2 pb-1">
-      <SidebarMenuButton
-        isActive={active}
-        aria-current={active ? "page" : undefined}
-        onClick={open}
-      >
-        <PuzzleIcon aria-hidden="true" />
-        <span>{label}</span>
-      </SidebarMenuButton>
-    </div>
+    <section aria-label={label} className="flex shrink-0 flex-col pb-2">
+      <SidebarSectionTitle
+        label={label}
+        action={
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={gt("Mod Store")}
+                  className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
+                  onClick={onOpen}
+                >
+                  <ShellIcon icon={IconPlus} size={14} />
+                </button>
+              }
+            />
+            <TooltipPopup side="top">{gt("Mod Store")}</TooltipPopup>
+          </Tooltip>
+        }
+      />
+      <div className="flex flex-col gap-px px-2">
+        {installed.length === 0 ? (
+          <p className="px-2.5 py-1.5 text-xs text-sidebar-muted-foreground">
+            <T>No mods installed yet.</T>
+          </p>
+        ) : (
+          installed.map((mod) => (
+            <SidebarMenuButton key={mod.id} onClick={onOpen}>
+              <PuzzleIcon aria-hidden="true" />
+              <span className="truncate">{m(mod.title)}</span>
+            </SidebarMenuButton>
+          ))
+        )}
+      </div>
+    </section>
   );
 }

@@ -10,6 +10,7 @@
 @source "../../../agent-native/shell/AppIcon.tsx";
 @source "../../../agent-native/shell/ChatAppReopen.tsx";
 @source "../../../agent-native/shell/SidebarApps.tsx";
+@source "../../../agent-native/shell/SidebarSectionTitle.tsx";
 @source "../../../agent-native/shell/settings/WorkspacesSettingsCard.tsx";
 @source "../../../agent-native/shell/AppTagChips.tsx";
 

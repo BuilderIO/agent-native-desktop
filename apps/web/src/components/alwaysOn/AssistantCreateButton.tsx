@@ -6,16 +6,14 @@ import { useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-export function AssistantCreateButton({ visible }: { readonly visible: boolean }) {
-  const gt = useGT();
+/** Creates and opens a new assistant; null until the default assistant is on. */
+export function useCreateAssistant(): (() => Promise<void>) | null {
   const alwaysOn = useAlwaysOn();
   const commands = useAlwaysOnCommands();
   const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
   const defaultBot = alwaysOn.enabled ? alwaysOn.state?.bots.find((bot) => bot.isDefault) : null;
-
-  if (!visible || defaultBot === undefined || defaultBot === null) return null;
-
-  const createAssistant = async () => {
+  if (defaultBot === undefined || defaultBot === null) return null;
+  return async () => {
     if (alwaysOn.environmentId === null) return;
     const result = await commands.upsertBot({
       environmentId: alwaysOn.environmentId,
@@ -29,6 +27,12 @@ export function AssistantCreateButton({ visible }: { readonly visible: boolean }
     });
     if (result._tag === "Success") void openBot(result.value.bot);
   };
+}
+
+export function AssistantCreateButton({ visible }: { readonly visible: boolean }) {
+  const gt = useGT();
+  const createAssistant = useCreateAssistant();
+  if (!visible || createAssistant === null) return null;
 
   return (
     <Tooltip>

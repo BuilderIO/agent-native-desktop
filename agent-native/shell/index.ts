@@ -27,11 +27,11 @@ export {
 } from "./AppRail";
 export {
   MenuItemText,
-  SIDEBAR_APPS_ADD_TRIGGER_CLASS,
   SidebarApps,
   type SidebarAppsLabels,
   type SidebarAppsProps,
 } from "./SidebarApps";
+export { SIDEBAR_SECTION_ADD_TRIGGER_CLASS, SidebarSectionTitle } from "./SidebarSectionTitle";
 export * from "./workspaceAppGroups";
 export {
   WorkspacesSettingsCard,

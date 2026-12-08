@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode }
 import { AppMark } from "./AppIcon";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { ShellIcon } from "./icons";
+import { SidebarSectionTitle } from "./SidebarSectionTitle";
 import { PINNED_GROUP_ID, type WorkspaceAppGroup } from "./workspaceAppGroups";
 
 export interface SidebarAppsLabels {
@@ -47,10 +48,6 @@ export interface SidebarAppsProps {
   readonly trailingRow?: ReactNode;
   readonly className?: string;
 }
-
-/** The Apps "+" trigger; the host renders it (a menu trigger) inside `addAction`. */
-export const SIDEBAR_APPS_ADD_TRIGGER_CLASS =
-  "flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-icon transition-colors hover:bg-hover hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand data-popup-open:bg-hover";
 
 /** A two-line menu row's text: title, then an 11px faint line under it (ref/08). */
 export function MenuItemText({
@@ -112,33 +109,13 @@ export function SidebarApps({
       aria-label={labels.apps}
       className={["flex min-h-0 flex-col pb-2", className].filter(Boolean).join(" ")}
     >
-      <div aria-hidden="true" className="mr-4 mb-2 ml-[18px] h-px bg-hairline" />
-      <div
-        data-slot="sidebar-apps-header"
-        className="group/sec flex h-8 shrink-0 items-center gap-1.5 pr-2.5 pl-[18px] text-[11px] font-[550] text-sidebar-muted-foreground"
-      >
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          aria-controls={listId}
-          onClick={() => onCollapsedChange?.(!collapsed)}
-          className="-ml-1 flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-[5px] px-1 transition-colors hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
-        >
-          <span className="truncate">{labels.apps}</span>
-          <ShellIcon
-            icon={collapsed ? IconChevronRight : IconChevronDown}
-            size={12}
-            className={[
-              "text-faint transition-opacity duration-[120ms]",
-              collapsed
-                ? "opacity-100"
-                : "opacity-0 group-hover/sec:opacity-100 group-focus-within/sec:opacity-100",
-            ].join(" ")}
-          />
-        </button>
-        <span className="flex-1" />
-        {addAction}
-      </div>
+      <SidebarSectionTitle
+        label={labels.apps}
+        listId={listId}
+        collapsed={collapsed}
+        onCollapsedChange={(next) => onCollapsedChange?.(next)}
+        action={addAction}
+      />
       <div
         ref={listRef}
         id={listId}
