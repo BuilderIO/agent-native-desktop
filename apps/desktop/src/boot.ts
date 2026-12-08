@@ -85,6 +85,7 @@ if (
 )
   invalidBootInput("Invalid desktop smoke opt-in");
 const desktopSmoke = desktopSmokeFlagCount === 1;
+let desktopSmokeAppUrlOverrides: string | undefined;
 if (desktopSmoke) {
   if (proofRoot === undefined || profileOption !== "--agent-native-proof-profile=desktop-smoke")
     invalidBootInput("Desktop smoke requires its dedicated proof root and profile");
@@ -101,6 +102,28 @@ if (desktopSmoke) {
     invalidBootInput("Desktop smoke proof root must be its dedicated temporary directory");
   if (!/^ws:\/\/127\.0\.0\.1:\d+\/[a-z\d-]+$/i.test(inspector.url() ?? ""))
     invalidBootInput("Desktop smoke requires the loopback ephemeral inspector");
+  const overrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES;
+  if (overrides !== undefined && overrides !== "") {
+    for (const entry of overrides.split(",")) {
+      const separator = entry.indexOf("=");
+      const app = entry.slice(0, separator).trim();
+      const rawUrl = separator < 0 ? "" : entry.slice(separator + 1).trim();
+      let url: URL;
+      try {
+        if (!app || !rawUrl) throw new Error("empty app or URL");
+        url = new URL(rawUrl);
+      } catch {
+        invalidBootInput(
+          "Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every entry must be app=valid-loopback-URL",
+        );
+      }
+      if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+        invalidBootInput(
+          "Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every URL must use 127.0.0.1, localhost, or [::1]",
+        );
+    }
+    desktopSmokeAppUrlOverrides = overrides;
+  }
   const namespace = path.join(proofRoot, ".agent-native-desktop-proof");
   const smokeHome = path.join(namespace, "desktop-smoke");
   for (const candidate of [namespace, smokeHome]) {
@@ -305,6 +328,8 @@ if (isolated) {
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
     TMPDIR: tempDir,
   });
+  if (desktopSmokeAppUrlOverrides !== undefined)
+    process.env.AGENT_NATIVE_APP_URL_OVERRIDES = desktopSmokeAppUrlOverrides;
   // Every directory above is pointed at by an env var the providers read. Creating them here means
   // a brand-new profile never starts with a provider that fails because its home is missing (the
   // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").

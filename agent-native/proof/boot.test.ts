@@ -50,6 +50,7 @@ async function boot(
     },
   };
   NodeVM.runInNewContext(code, {
+    URL,
     process: {
       argv,
       env,
@@ -186,6 +187,9 @@ NodeTest.test(
     const { env, inspectorCloseCount, switches, harness } = await boot(args, undefined, {
       tmpdir: () => "/private/tmp",
       inspectorUrl: "ws://127.0.0.1:41237/abc123",
+      env: {
+        AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,board=http://[::1]:4321",
+      },
     });
     NodeAssert.equal(inspectorCloseCount, 0);
     NodeAssert.equal(switches.get("remote-debugging-port"), "0");
@@ -197,8 +201,53 @@ NodeTest.test(
     NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
     NodeAssert.equal(env.T3CODE_HOME, NodePath.join(profile, ".t3-proof"));
     NodeAssert.equal(env.TMPDIR, "/private/tmp/t3-desktop-launch-test/tmp");
+    NodeAssert.equal(
+      env.AGENT_NATIVE_APP_URL_OVERRIDES,
+      "slides=http://127.0.0.1:3241,board=http://[::1]:4321",
+    );
   },
 );
+
+NodeTest.test("desktop smoke refuses a live app URL override", async () => {
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+      ],
+      undefined,
+      {
+        tmpdir: () => "/private/tmp",
+        inspectorUrl: "ws://127.0.0.1:41237/abc123",
+        env: {
+          AGENT_NATIVE_APP_URL_OVERRIDES:
+            "slides=http://127.0.0.1:3241,labs=https://labs.agent-native.com/",
+        },
+      },
+    ),
+    /Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every URL must use 127\.0\.0\.1, localhost, or \[::1\]/,
+  );
+});
+
+NodeTest.test("desktop smoke refuses a malformed app URL override", async () => {
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+      ],
+      undefined,
+      {
+        tmpdir: () => "/private/tmp",
+        inspectorUrl: "ws://127.0.0.1:41237/abc123",
+        env: { AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,broken-entry" },
+      },
+    ),
+    /Desktop smoke refuses AGENT_NATIVE_APP_URL_OVERRIDES: every entry must be app=valid-loopback-URL/,
+  );
+});
 
 NodeTest.test("desktop smoke refuses missing or mismatched isolation arguments", async () => {
   await NodeAssert.rejects(
