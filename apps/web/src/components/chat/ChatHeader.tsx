@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -87,7 +88,7 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const gt = useGT();
   // A chat without a project has no folder worth naming, so it gets no breadcrumb segment.
-  const breadcrumbProject = activeProject?.isScratch ? null : activeProject;
+  const breadcrumbProject = IS_AGENT_NATIVE || activeProject?.isScratch ? null : activeProject;
   const activeProjectName = breadcrumbProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);

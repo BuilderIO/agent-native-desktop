@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { T, useGT, Var } from "gt-react";
@@ -86,10 +87,12 @@ export function PullRequestListEmptyState({
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
-            <PlusIcon className="size-3.5" />
-            <T>Add project</T>
-          </Button>
+          {!IS_AGENT_NATIVE ? (
+            <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
+              <PlusIcon className="size-3.5" />
+              <T>Add project</T>
+            </Button>
+          ) : null}
         </EmptyContent>
       </Empty>
     );

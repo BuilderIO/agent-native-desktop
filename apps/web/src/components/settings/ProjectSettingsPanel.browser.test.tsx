@@ -54,6 +54,11 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
+vi.mock(import("~/branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));
+
 // Session grants come from the server; each test drives them through these atoms.
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
   const actual = await original();
