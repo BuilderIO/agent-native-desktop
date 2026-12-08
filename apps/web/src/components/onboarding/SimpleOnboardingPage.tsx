@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -198,8 +199,8 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   );
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const computerUseServed =
-    useServerConfigs().get(environmentId)?.environment.capabilities.computerUse === true;
+  const serverConfig = useServerConfigs().get(environmentId);
+  const computerUseServed = serverConfig?.environment.capabilities.computerUse === true;
   const computerUseUnasked = useEnvironmentSettings(
     environmentId,
     (settings) => settings.enableComputerUse && !settings.computerUseOnboardingCompleted,
@@ -295,6 +296,7 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
             ) : stage === "apps" ? (
               <OnboardingAppsStep
                 environmentId={environmentId}
+                allowSkip={hasFeatureFlag(serverConfig, "optionalOnboardingApps")}
                 busy={finishing}
                 onBack={() => setStage("plan")}
                 onContinue={() => void completeAll()}

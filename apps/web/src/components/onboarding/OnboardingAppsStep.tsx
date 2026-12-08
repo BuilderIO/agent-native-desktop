@@ -34,11 +34,13 @@ function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
 
 export function OnboardingAppsStep({
   environmentId,
+  allowSkip,
   busy,
   onBack,
   onContinue,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly allowSkip: boolean;
   readonly busy: boolean;
   readonly onBack: () => void;
   readonly onContinue: () => void;
@@ -103,6 +105,7 @@ export function OnboardingAppsStep({
   const connectedCount = appStatuses.filter(
     ({ status }) => status === "connected" || status === "syncing",
   ).length;
+  const canSkip = allowSkip && connectedCount === 0;
 
   return (
     <div className="mt-6 flex flex-col gap-4">
@@ -181,10 +184,10 @@ export function OnboardingAppsStep({
         <Button
           size="lg"
           variant={connectedCount >= 3 ? "default" : "outline"}
-          disabled={busy || connectedCount === 0}
+          disabled={busy || (!allowSkip && connectedCount === 0)}
           onClick={onContinue}
         >
-          <T>Open workspace</T>
+          {canSkip ? <T>Skip for now</T> : <T>Open workspace</T>}
         </Button>
       </div>
     </div>
