@@ -44,14 +44,28 @@ export function ModPreviewArt({
         className,
       )}
     >
-      <div className="flex h-full flex-col justify-center gap-2 rounded-xl border bg-background p-3">
-        <div className="flex items-center gap-2 text-xs font-medium">
-          <ListTreeIcon className="size-3" />
-          <T>Check your outline</T>
+      {appCatalogId === "mail-2" ? (
+        <div className="grid h-full grid-cols-3 gap-2 rounded-xl border bg-background p-3">
+          {["action", "waiting", "reading"].map((lane) => (
+            <div key={lane} className="flex min-w-0 flex-col gap-2 rounded-md bg-muted p-2">
+              <div className="h-1.5 w-1/2 rounded-full bg-muted-foreground/40" />
+              <div className="space-y-1 rounded-sm border bg-card p-1.5">
+                <div className="h-1 w-full rounded-full bg-muted-foreground/25" />
+                <div className="h-1 w-2/3 rounded-full bg-muted-foreground/25" />
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="h-1.5 w-3/4 rounded-full bg-muted" />
-        <div className="ml-3 h-1.5 w-1/2 rounded-full bg-muted" />
-      </div>
+      ) : (
+        <div className="flex h-full flex-col justify-center gap-2 rounded-xl border bg-background p-3">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <ListTreeIcon className="size-3" />
+            <T>Check your outline</T>
+          </div>
+          <div className="h-1.5 w-3/4 rounded-full bg-muted" />
+          <div className="ml-3 h-1.5 w-1/2 rounded-full bg-muted" />
+        </div>
+      )}
 
       {/* Target app icon anchored cleanly in the bottom-right corner */}
       <div className="pointer-events-none absolute right-2.5 bottom-2.5 rounded-lg bg-card p-0.5 shadow-sm ring-1 ring-border/90">
