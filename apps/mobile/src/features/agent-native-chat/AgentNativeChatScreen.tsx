@@ -249,7 +249,7 @@ export function AgentNativeChatScreen() {
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const refreshThreads = async () => {
-    setLoadingThreads(true);
+    if (threads.length === 0) setLoadingThreads(true);
     setThreadsError(null);
     try {
       setThreads(await listThreads());
@@ -260,7 +260,11 @@ export function AgentNativeChatScreen() {
   };
   const changeThreadsOpen = (open: boolean) => {
     setThreadsOpen(open);
-    if (open && chat.auth === "signed-in") void refreshThreads();
+    if (open && chat.auth === "signed-in") {
+      requestAnimationFrame(() => {
+        void refreshThreads();
+      });
+    }
   };
   const insets = useSafeAreaInsets();
   const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
