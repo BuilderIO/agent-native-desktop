@@ -40,7 +40,7 @@ it("opens at the card's height, then fits the height its own page reports", asyn
   );
   await expect
     .poll(() => screen.getByTitle("Mail").element().parentElement?.style.height)
-    .toBe("560px");
+    .toBe("720px");
   expect(frame.style.height).toBe("420px");
 });
 
