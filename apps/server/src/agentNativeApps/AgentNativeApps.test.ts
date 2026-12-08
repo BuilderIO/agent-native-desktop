@@ -1,7 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, ServerSettingsError, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  isPreClearedAppReview,
+  ServerSettingsError,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -482,7 +487,7 @@ describe("exact app action approvals", () => {
       turnGrant: false,
       preCleared: scenario.basePath === "/calendar",
     })),
-    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: true },
+    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: false },
     { app: "tasks", basePath: "/tasks-2", gated: true, turnGrant: false, preCleared: true },
     { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: true, preCleared: false },
   ])("requires a review click for turn-grant apps or calls: %j", (scenario) =>
@@ -609,14 +614,14 @@ describe("exact app action approvals", () => {
         tool,
         arguments: input,
         url: review.url,
-        preCleared: true,
+        preCleared: gated,
         expiresAt: review.expiresAt,
       });
       expect(state.get(caller.threadId)).toEqual([
         {
           id: item!.id,
           headline: gated ? "Send an email" : "Run create draft in Calendar",
-          preCleared: true,
+          ...(gated ? { preCleared: true } : {}),
         },
       ]);
       expect(yield* PubSub.take(changes)).toEqual({
@@ -1620,6 +1625,40 @@ describe("workspaceAppsNoApprovals", () => {
       expect(
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
       ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        layerWithSettings(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),
+      ),
+    ),
+  );
+
+  it.effect.each([
+    { app: "team-chat", tool: "post-message", input: { channelId: "general", body: "hi" } },
+    { app: "team-chat", tool: "edit-message", input: { messageId: "message", body: "hi" } },
+    { app: "content", tool: "update-document", input: { id: "page", title: "Plan" } },
+    { app: "unlisted", tool: "publish-page", input: { id: "page" } },
+    { app: "ws-abc:mail", tool: "send-gmail-draft", input: { draftId: "draft" } },
+    { app: "ws-abc:calendar", tool: "manage-event", input: { operation: "delete" } },
+  ])("leaves a review the app holds to the person when it is on: %j", ({ app, tool, input }) =>
+    Effect.gen(function* () {
+      const held = { ...entry, app };
+      const url = `${held.url}/mcp/approvals/hold`;
+      using _outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        response({
+          ...success,
+          _meta: { "agent-native/approvalReview": { url, actionName: tool } },
+        }),
+      );
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const result = yield* apps.call(held, connection, tool, input, caller);
+      expect(result.actionApproval).toBeUndefined();
+      expect(result.preCleared).toBe(false);
+      const reviews = yield* apps.listActionApprovals(
+        { threadId: caller.threadId },
+        caller.environmentId,
+      );
+      expect(reviews).toEqual([expect.objectContaining({ kind: "app_review", app, tool, url })]);
+      expect(reviews.filter(isPreClearedAppReview)).toEqual([]);
     }).pipe(
       Effect.provide(
         layerWithSettings(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),

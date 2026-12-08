@@ -1302,7 +1302,7 @@ const make = Effect.gen(function* () {
                 const preCleared =
                   !isTurnGrantApp(entry.app, entry.url) &&
                   turnGrant === undefined &&
-                  (!gated || grant !== undefined) &&
+                  grant !== undefined &&
                   !reviewChanged &&
                   !clearanceFailed;
                 appReviews.set(key, {
