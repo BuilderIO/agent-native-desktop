@@ -88,7 +88,8 @@ threads.
   Run the configured Pi binary in that folder on the server machine, using the same provider
   environment, including `PI_CODING_AGENT_DIR` if set. Trust the folder or its parent with `/trust`,
   then start a new thread using that same worktree. Launch arguments with `--no-approve` keep
-  project files off without the notice.
+  project files off without the notice. No project threads run that way unless the launch arguments
+  already include `--approve` or `--no-approve`.
 - To see context usage on web and desktop, turn on **Context window** in **Settings → Appearance →
   Thread details**. It appears once Pi reports usage for the thread. Some model providers only
   report usage when a response completes, so it can wait for the first reply.

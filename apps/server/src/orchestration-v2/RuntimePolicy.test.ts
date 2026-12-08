@@ -12,11 +12,14 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -26,6 +29,9 @@ import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 
 const projectId = ProjectId.make("project:runtime-policy");
+const scratchProjectId = ProjectId.make("project:runtime-policy-scratch");
+const linkedScratchProjectId = ProjectId.make("project:runtime-policy-linked-scratch");
+const promotedProjectId = ProjectId.make("project:runtime-policy-promoted");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = {
   instanceId: providerInstanceId,
@@ -82,6 +88,12 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
     },
   }) as ProviderInstance;
 
+const workspaceRoots = new Map<ProjectId, string>([
+  [scratchProjectId, "/t3-home/scratch"],
+  [linkedScratchProjectId, "/volume/scratch"],
+  [promotedProjectId, "/t3-home/scratch/quiet-otter"],
+]);
+
 const noWorkspace = { folders: [], extraRoots: [] };
 const trackedWorkspace = {
   folders: [
@@ -104,6 +116,16 @@ const layerWithPolicy = (
     Layer.provide(ServerSettings.layerTest({}, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
+      Layer.mergeAll(
+        Path.layer,
+        FileSystem.layerNoop({
+          realPath: (path) =>
+            Effect.succeed(path === "/t3-home/scratch" ? "/volume/scratch" : path),
+        }),
+        Layer.mock(ServerConfig.ServerConfig)({ baseDir: "/t3-home" } as never),
+      ),
+    ),
+    Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
         getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
         listInstances: Effect.succeed([]),
@@ -114,11 +136,11 @@ const layerWithPolicy = (
     ),
     Layer.provide(
       Layer.mock(ProjectStore.ProjectStoreV2)({
-        get: () =>
+        get: (id) =>
           Effect.succeedSome({
-            projectId,
+            projectId: id,
             title: "Project",
-            workspaceRoot: "/project-root",
+            workspaceRoot: workspaceRoots.get(id) ?? "/project-root",
             defaultModelSelection: null,
             defaultThreadEnvMode: null,
             hasCustomTitle: false,
@@ -216,6 +238,26 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
 
       assert.deepEqual((yield* resolve(null)).workspace, trackedWorkspace);
       assert.notProperty(yield* resolve("/work"), "workspace");
+    }),
+  );
+
+  it.effect.each([
+    { name: "the No project", id: scratchProjectId, noProject: true },
+    { name: "a No project at the symlink's target", id: linkedScratchProjectId, noProject: true },
+    { name: "a thread turned into a project", id: promotedProjectId, noProject: undefined },
+    { name: "a real project", id: projectId, noProject: undefined },
+  ])("sets noProject to $noProject for $name", ({ id, noProject }) =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const thread = makeThread({
+        now: yield* DateTime.now,
+        worktreePath: "/t3-home/scratch/quiet-otter",
+      });
+      const resolved = yield* policy.resolve({
+        thread: { ...thread, projectId: id },
+        modelSelection,
+      });
+      assert.equal(resolved.noProject, noProject);
     }),
   );
 });

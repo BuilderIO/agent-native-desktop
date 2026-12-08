@@ -2216,6 +2216,53 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { noProject: true, launchArgs: "", trustArgs: ["--no-approve"] },
+    { noProject: false, launchArgs: "", trustArgs: [] },
+    { noProject: true, launchArgs: "--approve", trustArgs: ["--approve"] },
+    { noProject: true, launchArgs: "-a", trustArgs: ["-a"] },
+    { noProject: false, launchArgs: "--no-approve", trustArgs: ["--no-approve"] },
+  ])(
+    "launches with trust args $trustArgs and app tools (no project: $noProject, launch args '$launchArgs')",
+    ({ noProject, launchArgs, trustArgs }) =>
+      Effect.gen(function* () {
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-pi-mcp"),
+          threadId: THREAD_ID,
+          providerSessionId: "mcp-session-pi",
+          providerInstanceId: PI_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-pi-token",
+          browserToolsAvailable: true,
+        });
+        const fake = yield* makeFakePi;
+        const adapter = yield* makeAdapter(fake, launchArgs);
+        yield* adapter.openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy: { ...runtimePolicy, ...(noProject ? { noProject } : {}) },
+        });
+        const { args, env } = fake.lastSpawn();
+        assert.deepEqual(
+          args.filter((arg) => ["--approve", "-a", "--no-approve", "-na"].includes(arg)),
+          trustArgs,
+        );
+        assert.match(args[args.indexOf("--extension") + 1] ?? "", /pi-t3-mcp-extension\.ts$/);
+        assert.equal(env.T3_MCP_URL, "http://127.0.0.1:43123/mcp");
+        assert.equal(env.T3_MCP_BEARER_TOKEN, "secret-pi-token");
+        const bridge = yield* Effect.promise(() =>
+          loadMcpBridge({
+            argv: ["node", "pi", ...args],
+            modern: true,
+            activatesOnRegistration: true,
+            extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+          }),
+        );
+        assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_app_call");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect(
     "resumes a persisted session at spawn without replacing it or clearing model selection",
     () =>
