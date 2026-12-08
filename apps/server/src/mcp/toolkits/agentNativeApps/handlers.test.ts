@@ -2719,6 +2719,66 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
     }),
   );
 
+  describe("a payload the app sends as both text and structured data", () => {
+    const structured = {
+      events: [{ id: "event-1", title: 'The "Friday" lunch' }],
+      range: { from: "2026-12-07", to: "2026-12-11" },
+      suggestions: [{ label: "Skip lunch", prompt: "Skip the lunch" }],
+    };
+    const json = JSON.stringify(structured);
+    const note = "Browser tab: this call targeted the requested browser tab.\nIt may have moved.";
+
+    it.effect.each([
+      ["with the app's notes after it", `${json}\n${note}`, note],
+      ["on its own", json, ""],
+      [
+        "with its keys in another order",
+        JSON.stringify(Object.fromEntries(Object.entries(structured).reverse())),
+        "",
+      ],
+    ] as const)("reaches the model once %s", ([, sent, kept]) =>
+      run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "list-events",
+              arguments: {},
+            });
+            const expected = {
+              status: "ok",
+              text: kept,
+              structured,
+              suggest: { label: "Add Skip lunch?", prompt: "Skip the lunch" },
+            };
+            // Codex reads structuredContent, Pi reads content, and Claude Code prefers
+            // structuredContent, so each must carry the whole payload.
+            expect(result.structuredContent).toMatchObject(expected);
+            expect(result.content).toHaveLength(1);
+            expect(JSON.parse(text(result))).toEqual(result.structuredContent);
+            expect(text(result).split("event-1")).toHaveLength(2);
+          }),
+        [],
+        undefined,
+        { call: () => Effect.succeed({ isError: false, text: sent, structured }) },
+      ),
+    );
+
+    it.effect.each([
+      ["a summary", { isError: false, text: `Found 1 event.\n${note}`, structured }],
+      ["different data", { isError: false, text: '{"events":[]}', structured }],
+      ["text alone", { isError: false, text: json }],
+      ["an error", { isError: true, text: `${json}\n${note}`, structured }],
+    ] as const)("keeps the text of %s exactly", ([, sent]) =>
+      Effect.gen(function* () {
+        const result = yield* callWithResult(sent);
+        expect(result.text).toBe(sent.text);
+        expect(result.structured).toEqual("structured" in sent ? sent.structured : undefined);
+      }),
+    );
+  });
+
   it.effect("passes on a successful write's receipt, recorded for the app that was called", () =>
     Effect.gen(function* () {
       const structured = {
@@ -2732,6 +2792,7 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
       const recorded = { appId: "calendar", label: "Updated 3 events", undo: { id: "recorded" } };
       expect(yield* receiptFrom({ isError: false, text: "ok", structured })).toEqual(recorded);
       expect(yield* receiptFrom({ isError: false, text })).toEqual(recorded);
+      expect(yield* receiptFrom({ isError: false, text, structured })).toEqual(recorded);
       expect(yield* receiptFrom({ isError: true, text: "failed", structured })).toBeUndefined();
       expect(
         yield* receiptFrom({ isError: false, text: "ok", structured: { receipt: { label: " " } } }),
