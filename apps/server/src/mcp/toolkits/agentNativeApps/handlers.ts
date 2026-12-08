@@ -824,11 +824,17 @@ const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
   ];
   return described.tools
     .map((tool, index) => {
-      const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
-      return { tool, index, score: words.filter((word) => text.includes(word)).length };
+      const nameLower = tool.name.toLowerCase();
+      const text = `${nameLower} ${tool.description ?? ""}`.toLowerCase();
+      return {
+        tool,
+        index,
+        score: words.filter((word) => text.includes(word)).length,
+        nameScore: words.filter((word) => nameLower.includes(word)).length,
+      };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .sort((a, b) => b.score - a.score || b.nameScore - a.nameScore || a.index - b.index)
     .slice(0, CATALOG_SEARCH_LIMIT)
     .map(({ tool: { name, description, inputSchema } }) => ({
       name,
