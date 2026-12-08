@@ -4302,7 +4302,12 @@ export default function ChatView(props: ChatViewProps) {
                     ) : null}
                     <div
                       aria-hidden
-                      className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      className={cn(
+                        "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]",
+                        // Starts behind the card's rounded corners so no message text shows below it.
+                        !isDraftHeroState &&
+                          "relative before:absolute before:inset-x-0 before:-top-4 before:bottom-0 before:-z-10 before:bg-background",
+                      )}
                     />
                   </div>
                 </div>
