@@ -88,7 +88,7 @@ describe("translateGatewayLines", () => {
         type: "message_delta",
         delta: { stop_reason: "end_turn", stop_sequence: null },
         usage: {
-          input_tokens: 12,
+          input_tokens: 6,
           output_tokens: 5,
           cache_creation_input_tokens: 3,
           cache_read_input_tokens: 3,
@@ -106,6 +106,37 @@ describe("translateGatewayLines", () => {
         requestId: "req_1",
       },
     ]);
+  });
+
+  it("subtracts cached input tokens so Anthropic-protocol clients do not double-count context", async () => {
+    const reports: GatewayUsageReport[] = [];
+    const events = await collect(
+      [
+        { type: "text-delta", text: "Done" },
+        {
+          type: "usage",
+          inputTokens: 59738,
+          outputTokens: 764,
+          cacheInputTokens: 33318,
+          cacheCreatedTokens: 26418,
+          cacheCreated1hTokens: 0,
+        },
+        { type: "stop", reason: "end_turn", requestId: "req_cached" },
+      ],
+      { onUsage: (usage) => reports.push(usage) },
+    );
+    const delta = events.find((e) => e.type === "message_delta");
+    expect(delta).toEqual({
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: {
+        input_tokens: 2,
+        output_tokens: 764,
+        cache_read_input_tokens: 33318,
+        cache_creation_input_tokens: 26418,
+      },
+    });
+    expect(reports[0]?.inputTokens).toBe(59738);
   });
 
   it("emits a tool_use block from the terminal tool-call, not from deltas", async () => {

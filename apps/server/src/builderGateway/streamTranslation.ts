@@ -145,6 +145,7 @@ export async function* translateGatewayLines(
   let open: OpenBlock | undefined;
   let toolUseBlocks = 0;
   let usage = emptyUsage();
+  let gatewayInputTokens = 0;
   let credits: number | undefined;
   const pendingTools = new Map<string, PendingToolCall>();
 
@@ -284,12 +285,20 @@ export async function* translateGatewayLines(
             );
             return;
           }
+          const totalInput = asNumber(event.inputTokens);
+          const cacheRead = asNumber(event.cacheInputTokens);
+          const cacheWrite =
+            asNumber(event.cacheCreatedTokens) + asNumber(event.cacheCreated1hTokens);
+          gatewayInputTokens = totalInput;
+          // Builder gateway reports total inputTokens inclusive of cached tokens, whereas
+          // Anthropic Messages usage.input_tokens counts non-cached input tokens only.
+          const uncachedInput =
+            totalInput >= cacheRead + cacheWrite ? totalInput - cacheRead - cacheWrite : totalInput;
           usage = {
-            input_tokens: asNumber(event.inputTokens),
+            input_tokens: uncachedInput,
             output_tokens: asNumber(event.outputTokens),
-            cache_read_input_tokens: asNumber(event.cacheInputTokens),
-            cache_creation_input_tokens:
-              asNumber(event.cacheCreatedTokens) + asNumber(event.cacheCreated1hTokens),
+            cache_read_input_tokens: cacheRead,
+            cache_creation_input_tokens: cacheWrite,
           };
           credits = typeof event.creditsUsed === "number" ? event.creditsUsed : undefined;
           break;
@@ -345,7 +354,7 @@ export async function* translateGatewayLines(
           };
           yield { type: "message_stop" };
           options.onUsage?.({
-            inputTokens: usage.input_tokens,
+            inputTokens: gatewayInputTokens,
             outputTokens: usage.output_tokens,
             cacheReadTokens: usage.cache_read_input_tokens,
             cacheWriteTokens: usage.cache_creation_input_tokens,

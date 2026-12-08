@@ -80,7 +80,7 @@ describe("@anthropic-ai/sdk against the proxy", () => {
       input: { from: "2026-04-20" },
     });
     expect(message.usage).toMatchObject({
-      input_tokens: 1240,
+      input_tokens: 1225,
       output_tokens: 87,
       cache_read_input_tokens: 10,
       cache_creation_input_tokens: 5,

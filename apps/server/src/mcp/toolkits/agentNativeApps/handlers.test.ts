@@ -789,6 +789,41 @@ describe("app tool discovery", () => {
     );
   });
 
+  it.effect("ranks tool-name matches ahead of earlier description-only ties", () => {
+    const earlierDescriptionMatches = Array.from({ length: 12 }, (_, index) => ({
+      name: `answer-content-item-${index}`,
+      description: `List content pages related to item ${index}`,
+    }));
+    const target = {
+      name: "list-content-pages",
+      description: "List accessible workspace pages",
+      inputSchema: { type: "object", properties: { limit: { type: "number" } } },
+    };
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "list content pages",
+          });
+          expect(result.isError).toBe(false);
+          const returned = (result.structuredContent as { tools: Array<{ name: string }> }).tools;
+          expect(returned[0]?.name).toBe("list-content-pages");
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.die("an app without tool-search must not be called"),
+        describe: () =>
+          Effect.succeed({
+            instructions: "Content app",
+            tools: [...earlierDescriptionMatches, target],
+          }),
+      },
+    );
+  });
+
   it.effect("reports a catalog failure before calling app search", () =>
     run(
       [],
