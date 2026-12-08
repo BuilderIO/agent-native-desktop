@@ -69,7 +69,7 @@ const legacyMessage = (decision: "approve" | "deny", tool: string, app: string) 
 
 export const parseAppActionApprovalMessage = (text: string) => {
   if (!text.startsWith("Approved ") && !text.startsWith("Denied ")) return null;
-  const decision = text.startsWith("Approved ") ? "approve" : "deny";
+  const decision: "approve" | "deny" = text.startsWith("Approved ") ? "approve" : "deny";
   const call = parseDecidedCall(text.slice(text.lastIndexOf("\n") + 1));
   if (call !== null)
     return appActionApprovalMessage(decision, call) === text
