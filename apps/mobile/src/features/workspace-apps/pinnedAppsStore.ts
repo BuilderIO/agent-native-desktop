@@ -4,7 +4,7 @@ import { File, Paths } from "expo-file-system";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 import { findCatalogAppById, isKnownAppId, useAllApps, type CatalogApp } from "./mobileApps";
 
-export const DEFAULT_PINNED_APP_IDS = ["mail", "calendar", "tasks", "meeting-notes"] as const;
+export const DEFAULT_PINNED_APP_IDS = ["mail", "calendar", "content", "team-chat"] as const;
 
 export interface PinnedAppsStorage {
   load(): Promise<ReadonlyArray<string> | null>;

@@ -22,9 +22,9 @@ import {
   withdrawAppSurface,
 } from "./appViewSurface";
 import { useAppForeground } from "../../lib/appState";
-import { deriveContentSideInsets, deriveSharedTopBand } from "../../lib/reserved-regions";
+import { deriveContentSideInsets } from "../../lib/reserved-regions";
 import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
-import { isDuoDevice } from "../../lib/device-type";
+import { deriveDuoCornerWidth } from "./duoCornerInset";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import {
   companionKey,
@@ -108,14 +108,18 @@ function CompanionPanel(props: {
   const nativeMetrics = useNativeLayoutMetrics();
   const deviceType = useDeviceType();
   const sideInsets = deriveContentSideInsets(nativeMetrics);
-  const duoTopBand = deriveSharedTopBand(nativeMetrics);
-  const duoCornerWidth =
-    isDuoDevice(deviceType) && findCatalogApp(baseUrl)?.supportsDuoEdgeToEdge
-      ? (duoTopBand?.right ?? 0)
-      : 0;
   const window = useWindowDimensions();
   const split = useCompanionSplit();
   const host = useCompanionHost();
+  const splitShowing = split !== null;
+  const duoCornerWidth = deriveDuoCornerWidth({
+    deviceType,
+    nativeMetrics,
+    width: window.width,
+    height: window.height,
+    split: splitShowing,
+    supportsDuoEdgeToEdge: findCatalogApp(baseUrl)?.supportsDuoEdgeToEdge === true,
+  });
   const windowHeight = window.height;
   const selectTab = useSelectWorkspaceTab();
   const bodyRef = useRef<ViewInstance>(null);
@@ -180,7 +184,6 @@ function CompanionPanel(props: {
     logLaunch(baseUrl, "panel", { loaded: app !== undefined && isLoaded(app) });
   }, [baseUrl]);
 
-  const splitShowing = split !== null;
   const splitCollapsed = split?.collapsed === true;
   const chatShowing = !split && companion.mode === "chat";
   const chatRight = split ? (split.collapsed ? 0 : split.originX + split.chatWidth) : undefined;
