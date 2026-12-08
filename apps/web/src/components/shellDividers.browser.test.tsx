@@ -53,7 +53,7 @@ it("matches the chat header background and bottom border to the app chrome when 
       <div data-slot="sidebar-wrapper" data-sidebar-state="collapsed">
         <nav data-slot="collapsed-app-rail" />
         <div className="workspace-app-layout">
-          <div className="w-1/2">
+          <div className="w-1/2" data-app-split-chat>
             <div data-workspace-titlebar-controls>
               <button type="button" data-slot="toggle">
                 New
