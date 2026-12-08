@@ -654,10 +654,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "show-labs-apps",
-    title: msg("Show Labs apps"),
+    title: msg("Show preview apps"),
     to: "/settings/labs",
     scope: "environment",
-    desktopOnly: true,
     searchTerms: ["apps automations crm gtm forms product analytics scheduling"],
   },
   {

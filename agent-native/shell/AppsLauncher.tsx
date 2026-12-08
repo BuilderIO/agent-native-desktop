@@ -34,6 +34,7 @@ export interface AppsLauncherProps {
   readonly pins?: readonly string[];
   /** Connected workspaces in connection order, so one with no apps still gets its group. */
   readonly connected?: readonly ConnectedWorkspace[];
+  readonly renderBadge?: (entry: ShellAppEntry) => ReactNode;
   readonly onTogglePin?: (entry: ShellAppEntry) => void;
   readonly labels: AppsLauncherLabels;
 }
@@ -45,6 +46,7 @@ export function AppsLauncher({
   pins = [],
   connected = [],
   onTogglePin,
+  renderBadge,
   labels,
 }: AppsLauncherProps) {
   const tooltip = useWorkspaceAppTooltip();
@@ -160,6 +162,7 @@ export function AppsLauncher({
                             </span>
                           ) : null}
                         </span>
+                        {renderBadge?.(entry)}
                       </button>
                       {onTogglePin
                         ? tooltip(

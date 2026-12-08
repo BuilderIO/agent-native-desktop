@@ -2,6 +2,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_WORKSPACE_ID,
+  isPreviewWorkspaceApp,
   resolveWorkspaceApps,
   workspaceRpcAppId,
   type ShellAppEntry,
@@ -33,26 +34,6 @@ export const LOCAL_BROWSER_APP: CatalogApp = {
   ready: true,
 };
 
-/** Every workspace app opens in the phone's app panel. */
-const PHONE_APP_IDS = [
-  "mail",
-  "calendar",
-  "content",
-  "tasks",
-  "crm",
-  "analytics",
-  "meeting-notes",
-  "voice",
-  "clips",
-  "slides",
-  "team-chat",
-  "social",
-  "design",
-  "brain",
-] as const;
-
-const PHONE_APP_ID_SET: ReadonlySet<string> = new Set(PHONE_APP_IDS);
-
 export interface PhoneApp {
   readonly app: string;
   readonly name: string;
@@ -63,7 +44,7 @@ export interface PhoneApp {
 }
 
 export interface CatalogApp extends PhoneApp {
-  /** False for apps not yet verified on a phone: shown in the grid, not openable. */
+  readonly preview?: boolean;
   readonly ready: boolean;
   /** Lets the app use the Duo's otherwise occluded top-right corner. */
   readonly supportsDuoEdgeToEdge?: boolean;
@@ -110,7 +91,8 @@ const toPhoneApp = (entry: ShellAppEntry): PhoneApp => ({
 
 const toCatalogApp = (entry: ShellAppEntry): CatalogApp => ({
   ...toPhoneApp(entry),
-  ready: entry.workspaceId !== LABS_WORKSPACE_ID || PHONE_APP_ID_SET.has(entry.appId),
+  ready: true,
+  preview: isPreviewWorkspaceApp(entry),
   ...(entry.appId === "mail" ? { supportsDuoEdgeToEdge: true } : {}),
 });
 

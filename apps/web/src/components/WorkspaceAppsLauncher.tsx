@@ -2,6 +2,7 @@ import {
   AppsLauncher,
   getConnectedWorkspaces,
   getPinnedAppKeys,
+  isPreviewWorkspaceApp,
   subscribeWorkspacePreferences,
   togglePinnedApp,
   type AppsLauncherProps,
@@ -9,8 +10,10 @@ import {
 import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
+import { Badge } from "./ui/badge";
+
 export function WorkspaceAppsLauncher(
-  props: Omit<AppsLauncherProps, "pins" | "connected" | "onTogglePin" | "labels">,
+  props: Omit<AppsLauncherProps, "pins" | "connected" | "onTogglePin" | "labels" | "renderBadge">,
 ) {
   const gt = useGT();
   const pins = useSyncExternalStore(
@@ -30,6 +33,13 @@ export function WorkspaceAppsLauncher(
       pins={pins}
       connected={connected}
       onTogglePin={togglePinnedApp}
+      renderBadge={(entry) =>
+        isPreviewWorkspaceApp(entry) ? (
+          <Badge size="sm" variant="secondary">
+            {gt("Preview")}
+          </Badge>
+        ) : null
+      }
       labels={{
         heading: gt("Apps"),
         pinned: gt("Pinned"),

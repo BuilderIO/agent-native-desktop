@@ -21,6 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
+import { usePreviewAppSettings } from "../workspace-apps/usePreviewAppSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ComputerUsePermissionsRow } from "./components/ComputerUsePermissionsRow";
@@ -49,6 +50,7 @@ export function SettingsLabsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <PreviewAppsSection />
         <MachineBetaSection
           title={gt("Linked environments")}
           icon="link"
@@ -80,6 +82,55 @@ export function SettingsLabsRouteScreen() {
         <AgentFeedbackSection />
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function PreviewAppsSection() {
+  const gt = useGT();
+  const { connected, showPreviewApps } = usePreviewAppSettings();
+  const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "preview apps setting update",
+    reportFailure: true,
+  });
+  const label = gt("Show preview apps");
+  return (
+    <SettingsSection
+      footer={gt("Show early-access apps in the app list and make them available to agents.")}
+    >
+      {connected.length === 0 ? (
+        <SettingsSwitchRow
+          icon="square.grid.2x2"
+          label={label}
+          value={showPreviewApps}
+          onValueChange={(value) => void savePreferences({ showPreviewApps: value })}
+        />
+      ) : (
+        connected.map((environment) => (
+          <SettingsSwitchRow
+            key={environment.environmentId}
+            icon="square.grid.2x2"
+            label={
+              connected.length === 1
+                ? label
+                : gt("Show preview apps on {machine}", { machine: environment.label })
+            }
+            value={environment.serverConfig?.settings.showLabsApps === true}
+            disabled={
+              !writable.has(environment.environmentId) ||
+              isManagedSettingPath(environment.serverConfig?.managedPolicy, "showLabsApps")
+            }
+            onValueChange={(value) =>
+              void updateSettings({
+                environmentId: environment.environmentId,
+                input: { patch: { showLabsApps: value } },
+              })
+            }
+          />
+        ))
+      )}
+    </SettingsSection>
   );
 }
 

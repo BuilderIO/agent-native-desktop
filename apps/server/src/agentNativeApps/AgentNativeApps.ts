@@ -16,13 +16,12 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
-  LABS_WORKSPACE_ID,
   workspaceRpcAppId,
   parseWorkspaceDispatchCatalog,
   normalizeWorkspaceOrigin,
   connectedWorkspaceId,
   parseDispatchCatalog,
-  filterLabsWorkspace,
+  isPreviewWorkspaceApp,
   resolveWorkspaceApps,
   parseAppUrlOverrides,
   type WorkspaceDescriptor,
@@ -350,31 +349,28 @@ const make = Effect.gen(function* () {
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
   );
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
-    resolveWorkspaceApps(
-      workspaces.map((workspace) =>
-        workspace.workspaceId === LABS_WORKSPACE_ID
-          ? filterLabsWorkspace(workspace, showLabsApps)
-          : workspace,
-      ),
-      {
-        origins: [
-          ...DESKTOP_ORIGIN_ALLOWLIST.origins,
-          ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
-        ],
-      },
-    ).entries.map((entry): AgentNativeAppEntry => {
-      const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
-      return {
-        app: workspaceRpcAppId(entry),
-        name: entry.displayName,
-        workspaceName:
-          workspaces.find((workspace) => workspace.workspaceId === entry.workspaceId)
-            ?.displayName ?? entry.workspaceId,
-        url,
-        profileId: entry.profileId,
-        mcpUrl: mcpUrlFor(url),
-      };
-    });
+    resolveWorkspaceApps(workspaces, {
+      origins: [
+        ...DESKTOP_ORIGIN_ALLOWLIST.origins,
+        ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
+      ],
+    })
+      .entries.filter(
+        (entry) => showLabsApps || entry.appId === "dispatch" || !isPreviewWorkspaceApp(entry),
+      )
+      .map((entry): AgentNativeAppEntry => {
+        const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
+        return {
+          app: workspaceRpcAppId(entry),
+          name: entry.displayName,
+          workspaceName:
+            workspaces.find((workspace) => workspace.workspaceId === entry.workspaceId)
+              ?.displayName ?? entry.workspaceId,
+          url,
+          profileId: entry.profileId,
+          mcpUrl: mcpUrlFor(url),
+        };
+      });
   const parseCatalogInput = (input: AppCatalogSetInput): ReadonlyArray<WorkspaceDescriptor> => {
     const labs = parseDispatchCatalog(input.apps, true);
     const connected = (input.workspaces ?? []).flatMap((workspace) => {
