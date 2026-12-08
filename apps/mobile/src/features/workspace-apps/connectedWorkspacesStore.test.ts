@@ -168,6 +168,11 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
   });
 
   it("exposes Labs Chat (slack-2), Social, and connected Fleet & Community apps for pinning and opening", async () => {
+    expect(getAllApps().find((app) => app.app === "mail")?.supportsDuoEdgeToEdge).toBe(true);
+    expect(
+      getAllApps().find((app) => app.app === "calendar")?.supportsDuoEdgeToEdge,
+    ).toBeUndefined();
+
     const workspace = await discoverMobileWorkspace(VALID_ORIGIN, {
       existingOrigins: [],
       fetchImpl: mockWorkspaceFetch({
