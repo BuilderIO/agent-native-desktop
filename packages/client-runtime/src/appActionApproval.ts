@@ -1,6 +1,16 @@
 import type { AppActionApprovalSummary } from "@t3tools/contracts";
 
-export { describeAppActionApproval, describeAppTool } from "@t3tools/shared/appActionApproval";
+export {
+  describeAppActionApproval,
+  describeAppTool,
+  hasUnzonedEventTime,
+  isMailSend,
+  mailSendSchedule,
+  needsReviewNotice,
+  readMailNotice,
+  visibleText,
+  type MailNotice,
+} from "@t3tools/shared/appActionApproval";
 
 export const appActionApprovalMessage = (
   decision: "approve" | "deny",
