@@ -213,17 +213,18 @@ export function ProactiveCardView({
               </span>
             </Button>
           ))}
-          {workflow && onDismiss ? (
+          {onDismiss ? (
             <Button
-              size="sm-multiline"
+              size={chromeless ? "sm-pill" : "sm-multiline"}
               variant="ghost-muted"
               disabled={actionPending}
               onClick={onDismiss}
+              aria-label={gt("Dismiss card")}
             >
-              {gt("Dismiss card")}
+              {workflow ? gt("Dismiss card") : gt("Dismiss")}
             </Button>
           ) : null}
-          {actions.length > 2 || (onDismiss && !workflow) ? (
+          {actions.length > 2 ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -244,9 +245,6 @@ export function ProactiveCardView({
                     {action.label}
                   </DropdownMenuItem>
                 ))}
-                {onDismiss ? (
-                  <DropdownMenuItem onClick={onDismiss}>{gt("Dismiss card")}</DropdownMenuItem>
-                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}

@@ -59,7 +59,7 @@ export function InlineAppPreview({
 
   return (
     <div
-      className="min-w-0 overflow-hidden rounded-xl border border-border/40 [color-scheme:normal]"
+      className="isolate min-w-0 overflow-hidden rounded-xl border border-border/40 [clip-path:inset(0_round_var(--radius-xl))] [color-scheme:normal]"
       style={{ height: reported ?? clampInlineAppHeight(height) }}
     >
       {window.desktopBridge && session?.status === "loading" ? (
@@ -80,7 +80,7 @@ export function InlineAppPreview({
           partition={session.partition}
           {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
           webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
-          className="size-full bg-background"
+          className="size-full rounded-xl bg-background"
         />
       ) : (
         <iframe
@@ -88,7 +88,7 @@ export function InlineAppPreview({
           title={title}
           src={previewSrc}
           sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
-          className="size-full bg-background"
+          className="size-full rounded-xl bg-background"
         />
       )}
     </div>

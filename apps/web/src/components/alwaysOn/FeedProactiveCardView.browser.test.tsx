@@ -62,7 +62,7 @@ it("sends the selected follow-up and offers graduation only when the server mark
   await expect.element(graduate).not.toBeInTheDocument();
 });
 
-it("sends an explicit dismissal from the card menu", async () => {
+it("sends an explicit dismissal directly from the card actions", async () => {
   const onFeedAction = vi.fn().mockResolvedValue(true);
   await using screen = await render(
     <FeedProactiveCardContent
@@ -73,8 +73,7 @@ it("sends an explicit dismissal from the card menu", async () => {
       onFeedAction={onFeedAction}
     />,
   );
-  await screen.getByRole("button", { name: "More actions" }).click();
-  await screen.getByRole("menuitem", { name: "Dismiss card" }).click();
+  await screen.getByRole("button", { name: "Dismiss card" }).click();
   expect(onFeedAction).toHaveBeenCalledWith({ action: "dismiss", itemId: item.id });
 });
 
