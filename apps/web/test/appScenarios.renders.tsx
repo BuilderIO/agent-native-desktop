@@ -20,6 +20,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter, type AppRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { waitForProject } from "~/state/entities";
 import { vcsEnvironment } from "~/state/vcs";
 import {
   ENVIRONMENT_ID,
@@ -383,8 +384,7 @@ it("app-open-thread-from-draft", async () => {
   using _draft = { [Symbol.dispose]: () => drafts.clearDraftThread(draftId) };
   const { screen, router } = await mountApp(`/draft/${draftId}`);
   await using _app = screen;
-  // The sidebar lists the project once the shell snapshot has arrived.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
   const counted = await measure(goToThread(router, A));
   expect(counted.components.SidebarThreadRow).toBe(1);
   await report("app-open-thread-from-draft", [counted], { commits: false });

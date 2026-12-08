@@ -36,6 +36,7 @@ import { usePromptStashStore } from "~/promptStashStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { waitForProject } from "~/state/entities";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   ENVIRONMENT_ID,
@@ -296,7 +297,7 @@ it("a machine chip stashed in one thread restores with its machine in another", 
   };
   await vi.waitFor(() => expect(editor.element().textContent).toContain("Deploy on"));
   // A draft can't stash until the shell snapshot lists its project.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
   await pressStashShortcut();
   await vi.waitFor(() => expect(usePromptStashStore.getState().entries).toHaveLength(1));
 
@@ -415,8 +416,7 @@ it("a new draft does not load its reserved thread before the server lists it", a
   expect(composerOverlay!.scrollHeight).toBeGreaterThan(composerOverlay!.clientHeight);
   composerOverlay!.scrollTop = 100;
   expect(composerOverlay!.scrollTop).toBeGreaterThan(0);
-  // The shell snapshot has arrived once the sidebar lists the project, so the connection is up.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
 
   const threadRequests = fetchSpy.mock.calls
     .map(([input]) => String(input instanceof Request ? input.url : input))
@@ -452,7 +452,7 @@ it("a failed image-only first send of a new thread keeps the new draft", async (
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
   // The send needs the project, which arrives with the shell snapshot.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
 
   await userEvent.click(editor);
   const clipboardData = new DataTransfer();
@@ -510,7 +510,7 @@ it.each(["new", "existing"] as const)(
     using _uploads = acceptAttachmentUploads();
     const editor = page.getByTestId("composer-editor");
     await expect.element(editor).toBeVisible();
-    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
 
     await userEvent.click(editor);
     const clipboardData = new DataTransfer();
@@ -710,7 +710,7 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   const chip = page.getByRole("button", { name: "Preview package.json" });
   await expect.element(chip).toBeVisible();
   // The stash shortcut is a no-op until the shell snapshot lists the project.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
 
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
