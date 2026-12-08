@@ -487,7 +487,7 @@ function ActionDecision({
       (outcome === "approved" && decision === "approve") ||
       (outcome === "denied" && decision === "deny")
     )
-      void send?.(appActionApprovalMessage(decision, request.tool, request.app), target).catch(() =>
+      void send?.(appActionApprovalMessage(decision, request), target).catch(() =>
         setError(gt("Could not tell the agent. Send it a message to continue.")),
       );
   };

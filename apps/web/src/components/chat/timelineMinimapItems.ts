@@ -1,3 +1,4 @@
+import { appActionApprovalSummary } from "@t3tools/client-runtime/app-action-approval";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import {
@@ -30,7 +31,9 @@ export function deriveTimelineMinimapItems(
     items.push({
       id: row.id,
       rowIndex: index,
-      userText: isAttachmentOnlyBootstrapPrompt(row.message.text) ? "" : row.message.text,
+      userText: isAttachmentOnlyBootstrapPrompt(row.message.text)
+        ? ""
+        : (appActionApprovalSummary(row.message.text) ?? row.message.text),
       assistantText: resolveFinalAssistantTextForTurn(rows, index),
     });
   }

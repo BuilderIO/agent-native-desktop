@@ -115,7 +115,6 @@ export class ElectronWindow extends Context.Service<
       options: Electron.BrowserWindowConstructorOptions,
       behavior?: { readonly auxiliary?: boolean },
     ) => Effect.Effect<Electron.BrowserWindow, ElectronWindowCreateError>;
-    readonly allHiddenOrMinimized: Effect.Effect<boolean>;
     readonly main: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly currentMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly focusedMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
@@ -265,13 +264,6 @@ export const make = Effect.gen(function* () {
         catch: (cause) => new ElectronWindowCreateError({ options: diagnosticOptions, cause }),
       });
     }),
-    allHiddenOrMinimized: listWindows.pipe(
-      Effect.map((windows) =>
-        windows.every(
-          (window) => window.isDestroyed() || !window.isVisible() || window.isMinimized(),
-        ),
-      ),
-    ),
     main: liveMain,
     currentMainOrFirst,
     focusedMainOrFirst,

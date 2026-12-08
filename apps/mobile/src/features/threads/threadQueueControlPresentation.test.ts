@@ -1,3 +1,4 @@
+import { appActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import { ComposerContextId } from "@t3tools/contracts";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -89,6 +90,23 @@ describe("threadQueueControlPresentation", () => {
     expect(editing.canEdit).toBe(false);
     expect(editing.canSend).toBe(false);
     expect(editing.canDismiss).toBe(true);
+  });
+
+  it("shows a queued approval as one short line that can be cancelled but not rewritten", () => {
+    const approval = resolveThreadQueueRowControls({
+      busy: false,
+      canPromoteToSteer: true,
+      canSendNow: false,
+      text: appActionApprovalMessage("approve", {
+        app: "mail",
+        tool: "send-email",
+        arguments: { bodyText: "Hi Erin" },
+      }),
+    });
+
+    expect(approval.displayText).toBe("Approved send-email in mail.");
+    expect(approval.canEdit).toBe(false);
+    expect(approval.canDismiss).toBe(true);
   });
 
   it("lets the owner cancel a guest's queued message but not rewrite it", () => {

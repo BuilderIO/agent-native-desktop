@@ -16,6 +16,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 import type { WorkspaceAppReviewRead } from "@agent-native/shell";
 import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
+import { appActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import { toastManager } from "../ui/toast";
 import { WorkspaceAppLauncherProvider } from "./workspaceAppLauncher";
 import reviews from "./appReviews.fixture.json";
@@ -619,7 +620,7 @@ describe("server-owned approval cards", () => {
     resolveDecision();
     await vi.waitFor(() =>
       expect(send).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining("Run it again"),
+        appActionApprovalMessage("approve", request),
         original,
       ),
     );

@@ -1199,7 +1199,6 @@ export const make = Effect.gen(function* () {
           enabled: Option.isNone(yield* resolveStateDisabledReason(state.channel)),
           busy: false,
           idleSeconds: yield* powerMonitor.getSystemIdleTime,
-          allWindowsHidden: yield* electronWindow.allHiddenOrMinimized,
         })
       )
         return;

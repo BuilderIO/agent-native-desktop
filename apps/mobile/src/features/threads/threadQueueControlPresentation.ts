@@ -1,5 +1,6 @@
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
+import { appActionApprovalSummary } from "@t3tools/client-runtime/app-action-approval";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -31,23 +32,30 @@ export function resolveThreadQueueRowControls(input: {
 }): ThreadQueueRowControls {
   const mutationEnabled = !input.busy;
   const isEditing = input.isEditing === true;
+  // An approval names one exact call, so it can be cancelled but not rewritten.
+  const decision = appActionApprovalSummary(input.text);
 
   return {
     canDismiss: !input.busy,
     // Re-opening the row already in the composer would reload it and throw
     // away whatever has been typed since.
     canEdit:
-      mutationEnabled && !isEditing && input.isGuestMessage !== true && input.editBlocked !== true,
+      mutationEnabled &&
+      !isEditing &&
+      decision === null &&
+      input.isGuestMessage !== true &&
+      input.editBlocked !== true,
     canSend: mutationEnabled && (input.canPromoteToSteer || input.canSendNow) && !isEditing,
     dismissAccessibilityLabel: REMOVE_QUEUED_MESSAGE_ACCESSIBILITY_LABEL,
     // Editing and sending keep the original text so quoted citations stay linked.
     displayText: isAttachmentOnlyBootstrapPrompt(input.text)
       ? ""
-      : assistantCitationsToPlainText(
+      : (decision ??
+        assistantCitationsToPlainText(
           composerFileLinksToPlainText(
             replaceComposerContextReferences(input.text, (reference) => reference.label),
           ),
-        ).trim(),
+        ).trim()),
     isEditing,
   };
 }
