@@ -1147,7 +1147,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         app: state.entry.app,
         appName: state.entry.name,
         tool,
-        message: `${state.entry.name} is waiting for the user to approve ${tool}. An Approve button is shown to them in this chat. Stop here and tell them in one short line; when they say it is approved, call the same tool again with exactly the same arguments.`,
+        message: `${state.entry.name} is waiting for the user to approve ${tool}. An Approve button is shown to them in this chat. Stop here with one short line such as "Ready for your approval." and do not ask them to report back: their decision normally arrives by itself as the next message. Once it is approved, call the same tool again with exactly the same arguments.`,
       });
       const callStarted = yield* Clock.currentTimeMillis;
       let result = yield* call;
