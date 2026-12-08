@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { reloadWorkspaceApp, selectedWorkspaceAppKey } from "@agent-native/shell";
@@ -113,6 +114,10 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
 
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    if (IS_AGENT_NATIVE) {
+      if (!event.repeat) startNewChat(false);
+      return;
+    }
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -123,14 +128,18 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   // header's New chat keeps the app and starts its next chat beside it.
   const startNewChat = (besideApp: boolean) => {
     dispatchCommandPalette({ _tag: "SetOpen", open: false });
-    const originApp = besideApp ? selectedWorkspaceAppKey() : null;
-    void startNewChatFromContext({ ...readThreadContext(), originApp }, async () => {
+    const originApp = besideApp && !IS_AGENT_NATIVE ? selectedWorkspaceAppKey() : null;
+    const startScratch = async () => {
       if (!originApp) revealPlainChat();
       const environmentId = scratch.scratchEnvironmentId(null);
       if (environmentId !== null) {
         await scratch.startScratchThread(environmentId, { fresh: true, originApp });
+      } else if (IS_AGENT_NATIVE) {
+        await router.navigate({ to: "/", search: { newThread: true } });
       }
-    });
+    };
+    if (IS_AGENT_NATIVE) void startScratch();
+    else void startNewChatFromContext({ ...readThreadContext(), originApp }, startScratch);
   };
 
   const previewCommand =
@@ -200,6 +209,11 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       },
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
+        if (IS_AGENT_NATIVE) {
+          claim(event);
+          if (!event.repeat) startNewChat(false);
+          return;
+        }
         const { activeThread, activeDraftThread } = readThreadContext();
         const environmentId = scratch.scratchEnvironmentId(
           activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,

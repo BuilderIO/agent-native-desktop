@@ -29,6 +29,7 @@ function isFileDrag(event: DragEvent) {
  */
 export function SidebarFolderDrop(props: {
   children: ReactNode;
+  enabled?: boolean;
   onClickCapture?: MouseEventHandler<HTMLDivElement>;
 }) {
   const gt = useGT();
@@ -86,7 +87,7 @@ export function SidebarFolderDrop(props: {
   };
 
   const onDragOver = (event: DragEvent) => {
-    if (!isFileDrag(event)) return;
+    if (props.enabled === false || !isFileDrag(event)) return;
     if (event.defaultPrevented) {
       setActive(false);
       return;
@@ -108,7 +109,7 @@ export function SidebarFolderDrop(props: {
         setActive(false);
       }}
       onDrop={(event) => {
-        if (!isFileDrag(event)) return;
+        if (props.enabled === false || !isFileDrag(event)) return;
         const claimedByRow = event.defaultPrevented;
         event.preventDefault();
         setActive(false);

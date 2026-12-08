@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -27,6 +28,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments"
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
+  const { newThread } = Route.useSearch();
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
@@ -34,6 +36,7 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
+  if (IS_AGENT_NATIVE && newThread) return <IndexDraftLanding />;
   return <AssistantLanding fallback={<IndexDraftLanding />} />;
 }
 
@@ -48,14 +51,20 @@ function IndexDraftLanding() {
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const { scratchEnvironmentId, openScratchProject } = useScratchProject();
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
   const scratchRequestedRef = useRef<string | null>(null);
   const [scratchFailed, setScratchFailed] = useState(false);
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
-      projects.filter((project) => project.archivedAt == null),
+      projects.filter(
+        (project) =>
+          project.archivedAt == null &&
+          (!IS_AGENT_NATIVE ||
+            (project.environmentId === scratchTargetEnvironmentId &&
+              project.workspaceRoot === scratchWorkspaceRootFor(project.environmentId))),
+      ),
       threads,
       "updated_at",
     )[0] ?? null;
@@ -154,5 +163,7 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 export const Route = createFileRoute("/_chat/")({
+  validateSearch: (search: Record<string, unknown>): { newThread?: true } =>
+    search.newThread === true ? { newThread: true } : {},
   component: ChatIndexRouteView,
 });
