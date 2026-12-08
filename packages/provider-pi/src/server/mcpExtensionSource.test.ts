@@ -116,6 +116,60 @@ describe("Pi orchestration prompt section", () => {
     assert.include(sections.t3_code_orchestration, "orchestrator_capabilities");
     assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
   });
+
+  it("shares one cached system prefix between threads in different folders", async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-cache-prefix-"));
+    const marker = { type: "ephemeral" };
+    const identity = { type: "text", text: "identity", cache_control: marker };
+    const requestSystem = async (cwd: string, apps: string) => {
+      const workspaceAppsFile = NodePath.join(directory, "apps.txt");
+      await NodeFSP.writeFile(workspaceAppsFile, apps);
+      const { handlers } = await loadMcpBridge({ workspaceAppsFile });
+      const sections: Record<string, string> = {};
+      await handlers.get("before_agent_start")!(
+        { systemPrompt: "", systemPromptOptions: { cwd, sections } },
+        { ui: { notify: assert.fail } },
+      );
+      // Pi 1.8 renders its own cwd section first; a custom section of that name replaces it in place.
+      const text = [
+        "preamble",
+        ...Object.entries({ cwd, ...sections }).map(
+          ([name, content]) => `<${name}>\n${content}\n</${name}>`,
+        ),
+      ].join("\n\n");
+      const request = handlers.get("before_provider_request") as unknown as RequestHook;
+      const payload = {
+        system: [identity, { type: "text", text, cache_control: marker }],
+      };
+      const system = request({ payload }, { model: { provider: "builder" } })?.system as Array<{
+        text: string;
+        cache_control?: unknown;
+      }>;
+      assert.equal(
+        system
+          .slice(1)
+          .map((block) => block.text)
+          .join(""),
+        text,
+      );
+      return system;
+    };
+    try {
+      const first = await requestSystem("/scratch/2026-12-07-first", "mail (Mail)");
+      const second = await requestSystem("C:\\scratch\\second", "calendar (Calendar)");
+      assert.deepEqual(first.slice(0, 2), second.slice(0, 2));
+      assert.isTrue(first[1]!.text.endsWith(PULL_REQUEST_LINKING_INSTRUCTIONS));
+      assert.deepEqual(
+        first.map((block) => block.cache_control),
+        [marker, marker, undefined],
+      );
+      assert.include(first[2]!.text, "mail (Mail)");
+      assert.include(first[2]!.text, "Current working directory: /scratch/2026-12-07-first\n");
+      assert.include(second[2]!.text, "Current working directory: C:/scratch/second\n");
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Pi project trust", () => {
