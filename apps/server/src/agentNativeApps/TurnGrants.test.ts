@@ -733,9 +733,11 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
     Effect.gen(function* () {
       const f = yield* fixture;
       f.setItems([item()]);
-      expect(
-        yield* f.get(unbound, app, { ...call(), metadata } as TurnGrants.HostedAppInvocation),
-      ).toBeUndefined();
+      const pending = yield* f
+        .get(unbound, app, { ...call(), metadata } as TurnGrants.HostedAppInvocation)
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("500 millis");
+      expect(yield* Fiber.join(pending)).toBeUndefined();
       expect(f.mints).toBe(0);
     }).pipe(Effect.scoped),
   );
@@ -971,7 +973,8 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
     Effect.gen(function* () {
       const f = yield* fixture;
       f.setItems([item()]);
-      expect(yield* f.get(unbound, app, call("call-1", { tool: "delete" }))).toBeUndefined();
+      const changed = { tool: "list-events", arguments: { a: 1, b: 3 } };
+      expect(yield* f.get(unbound, app, call("call-1", changed))).toBeUndefined();
       expect(f.mints).toBe(0);
       expect(yield* f.get(unbound, app, call())).toBe("grant-1");
     }).pipe(Effect.scoped),
