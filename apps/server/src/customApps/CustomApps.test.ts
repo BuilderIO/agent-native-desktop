@@ -353,6 +353,8 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (base: string,
   yield* labs.write("setups/index.json", "[]\n");
   yield* labs.commit("Add mail, a mod and the catalog script");
   yield* labs.git(base, "clone", "--filter=blob:none", "--no-checkout", labs.url, labs.clone);
+  yield* labs.git(labs.clone, "config", "--local", "user.name", "Fixture User");
+  yield* labs.git(labs.clone, "config", "--local", "user.email", "fixture@example.com");
   return labs;
 });
 
