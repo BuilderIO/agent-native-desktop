@@ -333,8 +333,8 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
 });
 
 describe("Dispatch catalog", () => {
-  const launch = ["mail-2", "calendar-2", "content-2", "slack-2", "clips", "design"];
-  const previews = ["analytics-2", "tasks-2", "crm-2", "forms-2", "custom-app"];
+  const launch = ["mail-2", "calendar-2", "content-2", "slack-2"];
+  const previews = ["clips", "design", "analytics-2", "tasks-2", "crm-2", "forms-2", "custom-app"];
 
   it.each([false, true])("filters non-launch apps with showLabsApps=%s", (enabled) => {
     const ids = [...launch, ...previews];

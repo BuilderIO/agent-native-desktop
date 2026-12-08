@@ -11,6 +11,7 @@ import {
   openWorkspaceSettings,
   subscribeWorkspacePreferences,
   togglePinnedApp,
+  useInstalledWorkspaceAppEntries,
   useWorkspaceAppGroups,
   type ShellAppEntry,
   type SidebarAppsProps,
@@ -165,8 +166,9 @@ export function WorkspaceSidebarApps({
     getPinnedAppKeys,
     getPinnedAppKeys,
   );
+  const installedEntries = useInstalledWorkspaceAppEntries();
   const [connectOpen, setConnectOpen] = useState(false);
-  const design = entries.find(
+  const design = installedEntries.find(
     (entry) => entry.workspaceId === LABS_WORKSPACE_ID && entry.catalogId === "design",
   );
   if (entries.length === 0) return null;
