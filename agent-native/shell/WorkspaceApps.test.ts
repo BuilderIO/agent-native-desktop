@@ -1008,6 +1008,19 @@ describe("held app decisions", () => {
       expect(app.posts()).toBe(0);
     });
 
+    it("reads a blank notice as none and an empty stored call as no fields", async () => {
+      const blank = { ...pending, notice: " \n", summary: { ...summary, fields: [] } };
+      expect(await (await held(blank)).read()).toMatchObject({ notice: null, fields: null });
+    });
+
+    it("keeps the people a call reaches apart from its fields", async () => {
+      const people = { ...summary, fields: [], recipients: ["a@example.com"] };
+      expect(await (await held({ ...pending, summary: people })).read()).toMatchObject({
+        recipients: ["a@example.com"],
+        fields: [],
+      });
+    });
+
     it.each([
       ["another review's id", { ...pending, id: "1c8e018d-7c52-41f4-8ae9-79e8532eaff0" }],
       ["a notice that is not text", { ...pending, notice: { to: "x" } }],

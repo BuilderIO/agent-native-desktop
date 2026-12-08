@@ -4628,11 +4628,18 @@
   "ffc343f5b1acf855": "Subject",
   "05dc45d12b98a373": "Attachments",
   "c915965facd6869c": "Message",
+  "215254b251bf52c7": "Guests",
+  "9643b8079ec0f1fb": "Channel",
+  "f54221aca19075cb": "Title",
+  "3353b74458da5843": "When",
+  "e47f496d799db403": "Notify guests",
+  "a4700d8005cb0aba": "Item (id)",
   "e5e52332786ba9ff": "The app did not provide this request's details, so it can't be approved here. Open the app and do it there.",
-  "3b764e019a543c02": "Mail has not said what this email contains, so it can't be approved here. Open it in Mail and send it there.",
+  "14bb60a638109f97": "Mail only shows the email after this step, so it can't be approved here. Deny it, then open Mail and send it there.",
   "ee2ac8951ea44cf8": "Mail did not provide this email's text, so it can't be approved here. It may be too long. Open it in Mail and send it there.",
   "fae3a92e6a2ab95b": "Mail's copy of this email could not be read as an email, so it can't be approved here. Open it in Mail and send it there.",
   "934544de021839f5": "Mail did not provide every part of this email, so it can't be approved here. Open it in Mail and send it there.",
+  "7f7fa86cff14e783": "Reaches",
   "37efffbc8a1fddbe": "Schedule this email",
   "d7b5ea9058007947": "Send this email",
   "4cd3a0ae6907eec5": "Review",
@@ -4643,6 +4650,16 @@
   "2cb40583a54164f8": "Deny {tool} in {app}",
   "18305afac5ef4a47": "Approve {tool} in {app}",
   "859406b68a0ac8c3": "Open this request in its thread to decide.",
+  "4cd01a9d874fc069": "Calendar's list is cut short, so some changes are not shown.",
+  "1dd9767157973dc9": [
+    "Events not listed above: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Approving includes them."
+  ],
   "e3928e119ba96dcb": "Some times were given without a time zone, so the new times may be wrong.",
   "89aa8aabc643d8c6": [
     "Expires in ",
@@ -4659,6 +4676,23 @@
   "7cb5e24fc7c27964": "Mail sends the saved draft as it reads at that time, including later edits.",
   "7c5eb60743d53f71": "Refuser",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "fec5153b50fc17bb": [
+    "Denied here, but ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " could not be told. Its review page can still approve this until it expires."
+  ],
+  "786ef8887cde4dad": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " did not answer in time, so this can't be approved yet."
+  ],
   "948ac2ac62a57f26": [
     {
       "i": 1,

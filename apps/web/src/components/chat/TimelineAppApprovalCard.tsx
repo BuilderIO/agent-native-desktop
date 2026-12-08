@@ -8,6 +8,7 @@ import {
   mailSendSchedule,
   needsReviewNotice,
   readMailNotice,
+  unlistedEvents,
   visibleText,
   type MailNotice,
 } from "@t3tools/client-runtime/app-action-approval";
@@ -58,13 +59,32 @@ const MAIL_LABELS = {
   Message: msg("Message", { $context: "email body" }),
 } satisfies Record<MailNotice["headers"][number]["name"] | "Message", string>;
 
+/** Labels `describeAppActionApproval` gives in English, which the server shares. */
+const DETAIL_LABELS: Readonly<Record<string, string>> = {
+  ...MAIL_LABELS,
+  Guests: msg("Guests", { $context: "people invited to an event" }),
+  Channel: msg("Channel", { $context: "chat channel" }),
+  Title: msg("Title", { $context: "title of an event or item" }),
+  When: msg("When", { $context: "event start and end" }),
+  "Notify guests": msg("Notify guests"),
+  "Item (id)": msg("Item (id)"),
+};
+
+/** An app that takes longer than this to show a review, or to take a denial, has not answered. */
+const READ_LIMIT_MS = 15_000;
+const DENY_LIMIT_MS = 10_000;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const within = <A, B>(ms: number, work: Promise<A>, late: B): Promise<A | B> =>
+  Promise.race([work, wait(ms).then(() => late)]);
+
 /** Why a request cannot be approved here: the person has not been shown what it will do. */
 const BLOCKED_TEXT = {
   details: msg(
     "The app did not provide this request's details, so it can't be approved here. Open the app and do it there.",
   ),
   unasked: msg(
-    "Mail has not said what this email contains, so it can't be approved here. Open it in Mail and send it there.",
+    "Mail only shows the email after this step, so it can't be approved here. Deny it, then open Mail and send it there.",
   ),
   absent: msg(
     "Mail did not provide this email's text, so it can't be approved here. It may be too long. Open it in Mail and send it there.",
@@ -77,10 +97,12 @@ const BLOCKED_TEXT = {
   ),
 };
 
+type ReviewRead = WorkspaceAppReviewRead | { readonly status: "timed_out" };
+
 /** What the app says it will do. `review` is null until it has been read. */
 interface HeldReview {
   readonly available: boolean;
-  readonly review: WorkspaceAppReviewRead | null;
+  readonly review: ReviewRead | null;
   readonly reload: () => void;
 }
 
@@ -91,29 +113,27 @@ function useHeldReview(
 ): HeldReview {
   const available = useWorkspaceAppApprovalAvailable(url, environmentId);
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ key: string; review: WorkspaceAppReviewRead } | null>(
-    null,
-  );
+  const [loaded, setLoaded] = useState<{ key: string; review: ReviewRead } | null>(null);
   const key = JSON.stringify([url, environmentId, app, attempt]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the review lives in the app's signed-in page and is read again when that page or the request changes
   useEffect(() => {
     if (url === undefined || !available) return;
     let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     // A page that just opened can still be navigating, so give it a few seconds to answer.
-    const read = async (retries: number) => {
+    const read = async (retries: number): Promise<WorkspaceAppReviewRead> => {
       const review = await readWorkspaceAppReview(url, environmentId, app).catch(() => ({
         status: "unavailable" as const,
       }));
-      if (!live) return;
-      if (review.status === "unavailable" && retries > 0)
-        timer = setTimeout(() => void read(retries - 1), 1000);
-      else setLoaded({ key, review });
+      if (!live || review.status !== "unavailable" || retries === 0) return review;
+      await wait(1000);
+      return live ? read(retries - 1) : review;
     };
-    void read(3);
+    void within(READ_LIMIT_MS, read(3), { status: "timed_out" as const }).then((review) => {
+      if (live) setLoaded({ key, review });
+      live = false;
+    });
     return () => {
       live = false;
-      clearTimeout(timer);
     };
   }, [url, environmentId, app, available, key]);
   return {
@@ -145,6 +165,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
   const gt = useGT();
+  const m = useMessages();
   const preCleared = isPreClearedAppReview(request);
   const held = useHeldReview(
     request.kind === "app_review" && target !== undefined && !preCleared ? request.url : undefined,
@@ -164,11 +185,25 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
     noticeOnly || notice !== null
       ? []
       : review
-        ? (review.fields ?? []).map(({ label, value, at }) => ({
-            label: visibleText(label),
-            value: at === undefined ? visibleText(value) : formatReviewTime(at),
-          }))
-        : described.details;
+        ? [
+            ...(review.recipients.length > 0
+              ? [
+                  {
+                    label: gt("Reaches", { $context: "label before the people a request reaches" }),
+                    value: visibleText(review.recipients.join(", ")),
+                  },
+                ]
+              : []),
+            ...(review.fields ?? []).map(({ label, value, at }) => ({
+              label: visibleText(label),
+              value: at === undefined ? visibleText(value) : formatReviewTime(at),
+            })),
+          ]
+        : described.details.map(({ label, value }) => ({
+            label: m(DETAIL_LABELS[label] ?? label),
+            value,
+          }));
+  const unlisted = noticeOnly && !mailSend && notice !== null ? unlistedEvents(notice) : null;
   const headline = !mailSend
     ? described.headline
     : schedule
@@ -220,6 +255,17 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
           <MailPreview email={email} schedule={schedule} />
         ) : notice ? (
           <NoticeText label={gt("Review")}>{visibleText(notice)}</NoticeText>
+        ) : null}
+        {unlisted ? (
+          <span className="text-warning">
+            {unlisted.count === null ? (
+              <T>Calendar's list is cut short, so some changes are not shown.</T>
+            ) : (
+              <T>
+                Events not listed above: <Var>{unlisted.count}</Var>. Approving includes them.
+              </T>
+            )}
+          </span>
         ) : null}
         {notice !== null && hasUnzonedEventTime(request) ? (
           <span className="text-warning">
@@ -277,24 +323,28 @@ function DetailRows({
 }) {
   const gt = useGT();
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 select-text">
-      {rows.map(({ label, value }, index) => (
-        // An app may give two fields one label.
-        // oxlint-disable-next-line react/no-array-index-key
-        <div key={`${index}:${label}`} className="contents">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd dir="auto" className="min-w-0 whitespace-pre-wrap text-foreground wrap-anywhere">
-            {value === null ? (
-              <span className="text-warning">{gt("Not provided by Mail")}</span>
-            ) : value.length > 200 || value.includes("\n") ? (
-              <NoticeText label={label}>{value}</NoticeText>
-            ) : (
-              value
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <ScrollArea scrollFade viewportTabIndex={0} className="h-auto max-h-64">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 select-text">
+        {rows.map(({ label, value }, index) => (
+          // An app may give two fields one label.
+          // oxlint-disable-next-line react/no-array-index-key
+          <div key={`${index}:${label}`} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd dir="auto" className="min-w-0 whitespace-pre-wrap text-foreground wrap-anywhere">
+              {value === null ? (
+                <span className="text-warning">{gt("Not provided by Mail")}</span>
+              ) : value.length > 200 || value.includes("\n") ? (
+                <div className="rounded-md border border-border/70">
+                  <LongText label={label}>{value}</LongText>
+                </div>
+              ) : (
+                value
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </ScrollArea>
   );
 }
 
@@ -302,15 +352,21 @@ function NoticeText({ label, children }: { label: string; children: string }) {
   return (
     <div className="rounded-md border border-border/70">
       <ScrollArea scrollFade viewportTabIndex={0} className="h-auto max-h-56">
-        <div
-          role="region"
-          aria-label={label}
-          dir="auto"
-          className="px-2.5 py-2 whitespace-pre-wrap text-foreground select-text wrap-anywhere"
-        >
-          {children}
-        </div>
+        <LongText label={label}>{children}</LongText>
       </ScrollArea>
+    </div>
+  );
+}
+
+function LongText({ label, children }: { label: string; children: string }) {
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      dir="auto"
+      className="px-2.5 py-2 whitespace-pre-wrap text-foreground select-text wrap-anywhere"
+    >
+      {children}
     </div>
   );
 }
@@ -332,7 +388,12 @@ function MailPreview({
   return (
     <>
       <DetailRows rows={rows} />
-      {email.body ? <NoticeText label={m(MAIL_LABELS.Message)}>{email.body}</NoticeText> : null}
+      {email.body ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-muted-foreground">{m(MAIL_LABELS.Message)}</span>
+          <NoticeText label={m(MAIL_LABELS.Message)}>{email.body}</NoticeText>
+        </div>
+      ) : null}
       {schedule ? (
         <span className="text-warning">
           <T>Mail sends the saved draft as it reads at that time, including later edits.</T>
@@ -380,7 +441,12 @@ function ActionDecision({
   const settled = review?.status === "expired" || review?.status === "already_decided";
   const approvable = blocked === null && (review === undefined || review?.status === "pending");
   const [error, setError] = useState<string | null>(null);
-  const complete = async (outcome: WorkspaceAppApprovalOutcome, decision: "approve" | "deny") => {
+  const [appNotTold, setAppNotTold] = useState(false);
+  const complete = async (
+    outcome: WorkspaceAppApprovalOutcome,
+    decision: "approve" | "deny",
+    appTold = true,
+  ) => {
     const result = await decide({
       environmentId: target.environmentId,
       input: {
@@ -401,7 +467,9 @@ function ActionDecision({
       return;
     }
     setState(outcome);
-    onRefresh();
+    setAppNotTold(!appTold);
+    // A refresh drops the decided card, and with it the only word that the app's review is still open.
+    if (appTold) onRefresh();
     if (
       (outcome === "approved" && decision === "approve") ||
       (outcome === "denied" && decision === "deny")
@@ -441,12 +509,17 @@ function ActionDecision({
       }
       const outcome =
         request.kind === "app_review"
-          ? await decideWorkspaceAppApproval(request.url, "deny", target.environmentId, request.app)
+          ? await within(
+              DENY_LIMIT_MS,
+              decideWorkspaceAppApproval(request.url, "deny", target.environmentId, request.app),
+              "unavailable" as const,
+            )
           : decision === "approve"
             ? "approved"
             : "denied";
       // Nothing runs without an approval, so a denial stands even when the app's page can't take it.
-      await report(decision === "deny" && outcome === "unavailable" ? "denied" : outcome, decision);
+      if (decision === "deny" && outcome === "unavailable") await report("denied", decision, false);
+      else await report(outcome, decision);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : gt("Could not decide this request."));
       setState(null);
@@ -490,7 +563,16 @@ function ActionDecision({
         state === "denied" ||
         state === "expired" ||
         state === "already_decided" ? (
-        <span>{m(OUTCOME_TEXT[state])}</span>
+        appNotTold ? (
+          <span role="status" className="text-warning">
+            <T>
+              Denied here, but <Var>{appName}</Var> could not be told. Its review page can still
+              approve this until it expires.
+            </T>
+          </span>
+        ) : (
+          <span>{m(OUTCOME_TEXT[state])}</span>
+        )
       ) : settled ? (
         <>
           <span>{m(OUTCOME_TEXT[review.status])}</span>
@@ -512,13 +594,19 @@ function ActionDecision({
           {deny}
           {openApp}
         </>
-      ) : review?.status === "unreadable" ? (
+      ) : review?.status === "unreadable" || review?.status === "timed_out" ? (
         <>
           <span role="alert" className="text-warning">
-            <T>
-              <Var>{appName}</Var> returned a review that could not be read, so it can't be approved
-              here.
-            </T>
+            {review.status === "timed_out" ? (
+              <T>
+                <Var>{appName}</Var> did not answer in time, so this can't be approved yet.
+              </T>
+            ) : (
+              <T>
+                <Var>{appName}</Var> returned a review that could not be read, so it can't be
+                approved here.
+              </T>
+            )}
           </span>
           {deny}
           <ApprovalActionButton onClick={held.reload}>
