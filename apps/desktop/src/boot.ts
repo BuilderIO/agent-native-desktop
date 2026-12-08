@@ -330,6 +330,7 @@ if (isolated) {
   });
   if (desktopSmokeAppUrlOverrides !== undefined)
     process.env.AGENT_NATIVE_APP_URL_OVERRIDES = desktopSmokeAppUrlOverrides;
+  if (desktopSmoke) process.env.AGENT_NATIVE_DESKTOP_SMOKE = "1";
   // Every directory above is pointed at by an env var the providers read. Creating them here means
   // a brand-new profile never starts with a provider that fails because its home is missing (the
   // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").

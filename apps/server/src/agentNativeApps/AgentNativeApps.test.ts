@@ -69,6 +69,24 @@ it.effect("passes the pane's tab ID through MCP without changing the stored conn
 );
 
 describe("Labs app catalog", () => {
+  it.effect("omits every unoverridden Labs app during desktop smoke", () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");
+    return Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      expect(apps.list().map((app) => app.app)).toEqual(["mail"]);
+      expect(apps.list().every((app) => !app.url.includes("labs.agent-native.com"))).toBe(true);
+      expect(apps.find("calendar")).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    );
+  });
+
   it.effect("restores and hides the saved catalog on live setting changes without refetching", () =>
     Effect.gen(function* () {
       const changes = yield* Queue.unbounded<{

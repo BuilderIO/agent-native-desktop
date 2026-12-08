@@ -363,6 +363,9 @@ const make = Effect.gen(function* () {
   const overrides = parseOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
   );
+  const desktopSmoke =
+    (yield* Config.String("AGENT_NATIVE_DESKTOP_SMOKE").pipe(Config.withDefault(""))) === "1";
+  const smokeOverridesOnly = desktopSmoke && overrides.size > 0;
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
     resolveWorkspaceApps(
       workspaces.map((workspace) =>
@@ -376,19 +379,21 @@ const make = Effect.gen(function* () {
           ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
         ],
       },
-    ).entries.map((entry): AgentNativeAppEntry => {
-      const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
-      return {
-        app: workspaceRpcAppId(entry),
-        name: entry.displayName,
-        workspaceName:
-          workspaces.find((workspace) => workspace.workspaceId === entry.workspaceId)
-            ?.displayName ?? entry.workspaceId,
-        url,
-        profileId: entry.profileId,
-        mcpUrl: mcpUrlFor(url),
-      };
-    });
+    )
+      .entries.filter((entry) => !smokeOverridesOnly || overrides.has(workspaceRpcAppId(entry)))
+      .map((entry): AgentNativeAppEntry => {
+        const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
+        return {
+          app: workspaceRpcAppId(entry),
+          name: entry.displayName,
+          workspaceName:
+            workspaces.find((workspace) => workspace.workspaceId === entry.workspaceId)
+              ?.displayName ?? entry.workspaceId,
+          url,
+          profileId: entry.profileId,
+          mcpUrl: mcpUrlFor(url),
+        };
+      });
   const parseCatalogInput = (input: AppCatalogSetInput): ReadonlyArray<WorkspaceDescriptor> => {
     const labs = parseDispatchCatalog(input.apps, true);
     const connected = (input.workspaces ?? []).flatMap((workspace) => {
@@ -593,14 +598,24 @@ const make = Effect.gen(function* () {
   });
 
   // Hidden from `list()`: the agent never sees Dispatch as an app, only the routing call reaches it.
-  const dispatchUrl = overrides.get("dispatch") ?? `${LABS_ORIGIN}/dispatch`;
-  const dispatchEntry: AgentNativeAppEntry = {
-    app: "dispatch",
-    name: "Dispatch",
-    url: dispatchUrl,
-    profileId: "dispatch",
-    mcpUrl: mcpUrlFor(dispatchUrl),
-  };
+  const dispatchUrl =
+    overrides.get("dispatch") ?? (smokeOverridesOnly ? undefined : `${LABS_ORIGIN}/dispatch`);
+  const dispatchEntry: AgentNativeAppEntry | undefined =
+    dispatchUrl === undefined
+      ? undefined
+      : {
+          app: "dispatch",
+          name: "Dispatch",
+          url: dispatchUrl,
+          profileId: "dispatch",
+          mcpUrl: mcpUrlFor(dispatchUrl),
+        };
+  if (desktopSmoke && overrides.size > 0) {
+    const resolved = [...entries, ...(dispatchEntry ? [dispatchEntry] : [])]
+      .map(({ app, url, mcpUrl }) => `${app} url=${url} mcpUrl=${mcpUrl}`)
+      .join("; ");
+    console.info(`[agent-native-apps] resolved smoke overrides: ${resolved}`);
+  }
   // What this thread's route said and what the agent then did, so one log line can compare them.
   interface ThreadRoute {
     routed: string | undefined;
@@ -678,7 +693,7 @@ const make = Effect.gen(function* () {
           }
         : yield* Effect.gen(function* () {
             const dispatches = [
-              dispatchEntry,
+              ...(dispatchEntry ? [dispatchEntry] : []),
               ...entries.filter((entry) => entry.app.endsWith(":dispatch")),
             ];
             const results = yield* Effect.forEach(
@@ -1017,7 +1032,7 @@ const make = Effect.gen(function* () {
     find: (app) => findEntry(normalizeAppKey(app)),
     findPane: (app) => {
       const key = normalizeAppKey(app);
-      if (key === dispatchEntry.app) return dispatchEntry;
+      if (key === "dispatch") return dispatchEntry;
       if (key.endsWith(":dispatch")) return entries.find((entry) => entry.app === key);
       return findEntry(key);
     },
