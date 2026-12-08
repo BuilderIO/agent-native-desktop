@@ -12,7 +12,7 @@ function smokeOverrideOrigins(): ReadonlySet<string> {
   );
 }
 
-export function isSmokeLoopbackRequest(url: string): boolean {
+function isSmokeLoopbackRequest(url: string): boolean {
   if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return false;
   try {
     const parsed = new URL(url);

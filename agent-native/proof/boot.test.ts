@@ -198,6 +198,11 @@ NodeTest.test(
     NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");
     NodeAssert.equal(harness, false);
     NodeAssert.equal(switches.has("use-mock-keychain"), true);
+    NodeAssert.equal(switches.get("proxy-server"), "http://127.0.0.1:9");
+    NodeAssert.equal(
+      switches.get("host-resolver-rules"),
+      "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1 , EXCLUDE [::1]",
+    );
     const profile = "/private/tmp/t3-desktop-launch-test/.agent-native-desktop-proof/desktop-smoke";
     NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
     NodeAssert.equal(env.AGENT_NATIVE_DESKTOP_SMOKE, "1");
@@ -210,6 +215,25 @@ NodeTest.test(
     );
   },
 );
+
+NodeTest.test("desktop smoke refuses an empty app URL override", async () => {
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+      ],
+      undefined,
+      {
+        tmpdir: () => "/private/tmp",
+        inspectorUrl: "ws://127.0.0.1:41237/abc123",
+        env: { AGENT_NATIVE_APP_URL_OVERRIDES: "" },
+      },
+    ),
+    /Desktop smoke requires AGENT_NATIVE_APP_URL_OVERRIDES/,
+  );
+});
 
 NodeTest.test("desktop smoke refuses a live app URL override", async () => {
   await NodeAssert.rejects(

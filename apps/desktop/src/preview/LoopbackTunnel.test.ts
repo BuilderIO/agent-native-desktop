@@ -21,6 +21,35 @@ import * as Stream from "effect/Stream";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as LoopbackTunnel from "./LoopbackTunnel.ts";
 import { installSmokeAwareRequestHandler } from "./LoopbackTunnel.ts";
+import { shouldSetSessionProxy } from "./LoopbackTunnel.ts";
+
+it.effect("refuses per-session proxy changes in desktop smoke mode", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+      let setProxyCalls = 0;
+      try {
+        const tunnel = yield* makeTunnel(null);
+        yield* tunnel.route({
+          environmentId: "smoke",
+          session: {
+            setProxy: async () => {
+              setProxyCalls++;
+            },
+            closeAllConnections: async () => undefined,
+            webRequest: { onBeforeRequest: () => undefined },
+          } as unknown as Electron.Session,
+          tunnelled: false,
+        });
+        expect(setProxyCalls).toBe(0);
+        expect(shouldSetSessionProxy(true)).toBe(false);
+        expect(shouldSetSessionProxy(false)).toBe(true);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
+  ),
+);
 
 const addressPort = (server: NodeNet.Server | NodeWS.WebSocketServer) =>
   (server.address() as NodeNet.AddressInfo).port;
@@ -36,7 +65,7 @@ const closeServer = (server: NodeNet.Server | NodeWS.WebSocketServer) =>
       }),
   );
 
-it.effect("keeps the smoke request block when tunnel routing installs or clears its listener", () =>
+it.effect("does not install session request gates in smoke mode", () =>
   Effect.sync(() => {
     vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
     vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");
@@ -50,13 +79,8 @@ it.effect("keeps the smoke request block when tunnel routing installs or clears 
             },
           },
         } as unknown as Electron.Session;
-        expect(installSmokeAwareRequestHandler(session, tunnelled)).toBe(true);
-        let response: Electron.CallbackResponse | undefined;
-        listener!(
-          { url: "https://labs.agent-native.com/mail-2" },
-          (value: Electron.CallbackResponse) => (response = value),
-        );
-        expect(response).toEqual({ cancel: true });
+        expect(installSmokeAwareRequestHandler(session, tunnelled)).toBe(false);
+        expect(listener).toBeUndefined();
       }
     } finally {
       vi.unstubAllEnvs();

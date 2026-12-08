@@ -112,7 +112,7 @@ if (desktopSmoke) {
       invalidBootInput("Desktop smoke refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES");
     }
     desktopSmokeAppUrlOverrides = overrides;
-  }
+  } else invalidBootInput("Desktop smoke requires AGENT_NATIVE_APP_URL_OVERRIDES");
   const namespace = path.join(proofRoot, ".agent-native-desktop-proof");
   const smokeHome = path.join(namespace, "desktop-smoke");
   for (const candidate of [namespace, smokeHome]) {
@@ -370,7 +370,13 @@ if (isolated || desktopSmoke || qaQuarantined) {
 // keep the real updater enabled. Explicit operator opt-out is always honored.
 if (!proofUpdate && isolated) process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
 if (desktopSmoke) {
-  require("electron").app.commandLine.appendSwitch("use-mock-keychain");
+  const electronApp = require("electron").app;
+  electronApp.commandLine.appendSwitch("proxy-server", "http://127.0.0.1:9");
+  electronApp.commandLine.appendSwitch(
+    "host-resolver-rules",
+    "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1 , EXCLUDE [::1]",
+  );
+  electronApp.commandLine.appendSwitch("use-mock-keychain");
 } else if (isolated) {
   require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
 }

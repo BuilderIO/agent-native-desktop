@@ -94,6 +94,15 @@ export interface AgentNativeAppEntry {
   readonly mcpUrl: string;
 }
 
+function parseOverridesForMode(raw: string, desktopSmoke: boolean): ReadonlyMap<string, string> {
+  try {
+    return parseAppUrlOverrides(raw);
+  } catch (error) {
+    if (desktopSmoke) throw error;
+    return new Map();
+  }
+}
+
 interface ThreadPane {
   readonly appId: string;
   readonly url: string;
@@ -351,8 +360,8 @@ const make = Effect.gen(function* () {
       )
     : false;
   const rawOverrides = environment.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
-  const overrides = parseAppUrlOverrides(rawOverrides);
   const desktopSmoke = environment.AGENT_NATIVE_DESKTOP_SMOKE === "1";
+  const overrides = parseOverridesForMode(rawOverrides, desktopSmoke);
   const smokeOverridesOnly = desktopSmoke && appUrlOverrideGuardActive(rawOverrides);
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
     resolveWorkspaceApps(

@@ -32,10 +32,7 @@ import {
   resolveWorkspaceApps,
   workspaceRpcAppId,
 } from "@agent-native/shell/appProfile";
-import {
-  parseAppUrlOverrides,
-  appUrlOverrideGuardActive,
-} from "@agent-native/shell/appUrlOverrides";
+import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
 const rawSmokeOverrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
 const desktopSmokeEnabled = process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1";
 import {
@@ -290,10 +287,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const smokeOverrides = desktopSmokeEnabled
     ? parseAppUrlOverrides(rawSmokeOverrides)
     : new Map<string, string>();
-  const smokeOverridesOnly = desktopSmokeEnabled && appUrlOverrideGuardActive(rawSmokeOverrides);
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST)
-    .entries.filter((entry) => !smokeOverridesOnly || smokeOverrides.has(workspaceRpcAppId(entry)))
-    .map((entry) => ({ ...entry, url: smokeOverrides.get(workspaceRpcAppId(entry)) ?? entry.url }));
+  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.map(
+    (entry) => ({ ...entry, url: smokeOverrides.get(workspaceRpcAppId(entry)) ?? entry.url }),
+  );
   // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
   const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const fixture = createMeetingHostFixture(args);
@@ -1867,6 +1863,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           if (appId === "calendar") openCalendar();
           else if (appId === "voice") openApp("voice", new URL(voiceOrigin));
           else if (appId === "meeting-notes") openApp("meeting-notes", new URL(meetingOrigin));
+          else if (desktopSmokeEnabled && !smokeOverrides.has(appId)) return;
           else throw new Error("Unknown native app");
         },
         async testVoice(fixtureOrigin: string) {

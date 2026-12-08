@@ -22,7 +22,6 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
-import { shouldBlockSmokeRequest } from "./preview/customAppOrigin.ts";
 import { smokeAppUrlOverridesResponse } from "./ipc/smokeAppUrlOverrides.ts";
 
 import * as NetService from "@t3tools/shared/Net";
@@ -99,18 +98,11 @@ if (process.argv.includes("--version")) {
 }
 
 Electron.ipcMain.on("desktop:get-smoke-app-url-overrides", (event) => {
-  event.returnValue = smokeAppUrlOverridesResponse(
-    process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1",
-    process.env.AGENT_NATIVE_APP_URL_OVERRIDES,
-  );
+  event.returnValue =
+    process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1"
+      ? smokeAppUrlOverridesResponse(true, process.env.AGENT_NATIVE_APP_URL_OVERRIDES)
+      : {};
 });
-if (process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1") {
-  void Electron.app.whenReady().then(() => {
-    Electron.session.defaultSession.webRequest.onBeforeRequest((request, callback) =>
-      callback({ cancel: shouldBlockSmokeRequest(request.url) }),
-    );
-  });
-}
 
 const layerDesktopEnvironment = Layer.unwrap(
   Effect.gen(function* () {

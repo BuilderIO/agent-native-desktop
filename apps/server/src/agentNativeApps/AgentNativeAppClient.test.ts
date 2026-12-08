@@ -34,6 +34,16 @@ describe("mcpUrlFor", () => {
 });
 
 describe("device authorization", () => {
+  it("refuses live Labs sign-in calls in desktop smoke mode", async () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    const fetch = vi.fn(async () => json({}));
+    await expect(startDeviceAuthorization(MCP, fetch)).rejects.toMatchObject({ kind: "forbidden" });
+    await expect(pollDeviceAuthorization(MCP, "d", fetch)).rejects.toMatchObject({
+      kind: "forbidden",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
   it("refuses redirects for smoke sign-in start and poll", async () => {
     vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
     const requests: RequestInit[] = [];

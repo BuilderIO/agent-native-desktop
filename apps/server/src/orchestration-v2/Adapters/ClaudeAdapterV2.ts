@@ -1,4 +1,5 @@
 import { makeWorkspaceConnectorPreference } from "../../agentNativeApps/workspaceConnectorPreference.ts";
+import { appUrlOverrideGuardActive } from "@agent-native/shell/appUrlOverrides";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -2872,6 +2873,18 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
+const desktopSmokeOverridesActive = () =>
+  process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" &&
+  appUrlOverrideGuardActive(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "");
+
+export const claudeWorkspaceDisallowedTools = (
+  connectors: ReadonlyArray<{ readonly claudeTool: string }>,
+  desktopSmoke: boolean,
+) => [
+  ...connectors.map((connector) => connector.claudeTool),
+  ...(desktopSmoke ? ["mcp__claude_ai_*__*"] : []),
+];
+
 // allowedTools pre-approves calls; tools controls availability. Pre-approve T3 tools for headless modes,
 // limited to annotated read-only tools in read-only sandboxes.
 
@@ -2879,13 +2892,18 @@ export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
+  readonly desktopSmoke?: boolean;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+  readonly strictMcpConfig?: ClaudeQueryOptions["strictMcpConfig"];
 } {
   const session = input.mcpSession;
   if (session === undefined) {
-    return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
+    return {
+      ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
+      ...(input.desktopSmoke ? { strictMcpConfig: true, mcpServers: {} } : {}),
+    };
   }
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
@@ -2902,6 +2920,7 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
     },
+    ...(input.desktopSmoke ? { strictMcpConfig: true } : {}),
   };
 }
 
@@ -6036,7 +6055,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  const connectorPreference = yield* makeWorkspaceConnectorPreference();
+  const connectorPreference = Effect.map(yield* makeWorkspaceConnectorPreference(), (items) =>
+    desktopSmokeOverridesActive() ? [] : items,
+  );
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -13668,14 +13689,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
+            desktopSmoke: desktopSmokeOverridesActive(),
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const workspaceDisallowedTools = (yield* connectorPreference).map(
-            (connector) => connector.claudeTool,
+          const workspaceDisallowedTools = claudeWorkspaceDisallowedTools(
+            yield* connectorPreference,
+            desktopSmokeOverridesActive(),
           );
           const queryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
@@ -13897,6 +13920,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
+            ...(mcpOverrides.strictMcpConfig === undefined
+              ? {}
+              : { strictMcpConfig: mcpOverrides.strictMcpConfig }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             computerUseToolsAvailable: mcpSession?.capabilities?.has("computer-use") === true,
             browserToolsAvailable: mcpSession?.browserToolsAvailable === true,
