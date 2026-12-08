@@ -88,9 +88,9 @@ describe("translateGatewayLines", () => {
         type: "message_delta",
         delta: { stop_reason: "end_turn", stop_sequence: null },
         usage: {
-          input_tokens: 6,
+          input_tokens: 7,
           output_tokens: 5,
-          cache_creation_input_tokens: 3,
+          cache_creation_input_tokens: 2,
           cache_read_input_tokens: 3,
         },
       },
@@ -101,9 +101,49 @@ describe("translateGatewayLines", () => {
         inputTokens: 12,
         outputTokens: 5,
         cacheReadTokens: 3,
-        cacheWriteTokens: 3,
+        cacheWriteTokens: 2,
         creditsUsed: 0.25,
         requestId: "req_1",
+      },
+    ]);
+  });
+
+  it("treats cacheCreated1hTokens as a subset of cacheCreatedTokens without double-counting", async () => {
+    const reports: GatewayUsageReport[] = [];
+    const events = await collect(
+      [
+        { type: "text-delta", text: "Ok" },
+        {
+          type: "usage",
+          inputTokens: 100,
+          outputTokens: 15,
+          cacheInputTokens: 40,
+          cacheCreatedTokens: 50,
+          cacheCreated1hTokens: 20,
+        },
+        { type: "stop", reason: "end_turn", requestId: "req_1h" },
+      ],
+      { onUsage: (usage) => reports.push(usage) },
+    );
+    const delta = events.find((e) => e.type === "message_delta");
+    expect(delta).toEqual({
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: {
+        input_tokens: 10,
+        output_tokens: 15,
+        cache_read_input_tokens: 40,
+        cache_creation_input_tokens: 50,
+      },
+    });
+    expect(reports).toEqual([
+      {
+        inputTokens: 100,
+        outputTokens: 15,
+        cacheReadTokens: 40,
+        cacheWriteTokens: 50,
+        creditsUsed: undefined,
+        requestId: "req_1h",
       },
     ]);
   });

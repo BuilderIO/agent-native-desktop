@@ -60,6 +60,7 @@ describe("@anthropic-ai/sdk against the proxy", () => {
           outputTokens: 87,
           cacheInputTokens: 10,
           cacheCreatedTokens: 5,
+          cacheCreated1hTokens: 2,
         },
         { type: "stop", reason: "tool_use", requestId: "req_abc123" },
       ],

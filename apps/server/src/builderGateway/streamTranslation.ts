@@ -287,8 +287,12 @@ export async function* translateGatewayLines(
           }
           const totalInput = asNumber(event.inputTokens);
           const cacheRead = asNumber(event.cacheInputTokens);
-          const cacheWrite =
-            asNumber(event.cacheCreatedTokens) + asNumber(event.cacheCreated1hTokens);
+          // Builder gateway's cacheCreatedTokens is Anthropic's total cache_creation_input_tokens;
+          // cacheCreated1hTokens is its 1h subset, not an additional count.
+          const cacheWrite = Math.max(
+            asNumber(event.cacheCreatedTokens),
+            asNumber(event.cacheCreated1hTokens),
+          );
           gatewayInputTokens = totalInput;
           // Builder gateway reports total inputTokens inclusive of cached tokens, whereas
           // Anthropic Messages usage.input_tokens counts non-cached input tokens only.
