@@ -1,3 +1,4 @@
+import { parseAppUrlOverrides, setAppUrlOverrides } from "@agent-native/shell/appProfile";
 import * as CustomAppLocalSession from "./preview/CustomAppLocalSession.ts";
 import * as DesktopUpdateSafety from "./updates/DesktopUpdateSafety.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
@@ -94,6 +95,15 @@ if (process.argv.includes("--version")) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "EPIPE") throw error;
   }
   Electron.app.exit(0);
+}
+
+try {
+  setAppUrlOverrides(parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? ""));
+} catch (cause) {
+  throw new Error(
+    "AGENT_NATIVE_APP_URL_OVERRIDES must look like calendar=http://127.0.0.1:4310/calendar-2",
+    { cause },
+  );
 }
 
 const layerDesktopEnvironment = Layer.unwrap(
