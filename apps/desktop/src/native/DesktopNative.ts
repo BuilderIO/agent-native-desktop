@@ -27,9 +27,11 @@ import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServ
 import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
+  currentAppUrlOverrides,
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
+  workspaceRpcAppId,
 } from "@agent-native/shell/appProfile";
 import {
   createAppSessionBindings,
@@ -280,7 +282,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: true,
     })),
   );
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.map(
+    (entry) => {
+      const override =
+        entry.appId === "clips" && currentAppUrlOverrides().get(workspaceRpcAppId(entry));
+      return override ? { ...entry, url: override } : entry;
+    },
+  );
   // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
   const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const fixture = createMeetingHostFixture(args);
@@ -1080,8 +1088,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       serviceBaseUrl: clipsOrigin.replace(/\/+$/, ""),
       settings: {
         services: createLocalFeatureConfigServices({ stateDir: environment.stateDir }),
-        openSignIn: async () => {
-          throw new Error("Sign-in is unavailable. Try reopening the app.");
+        openSignIn: async (_session, { assertCurrent }) => {
+          assertCurrent();
+          openApp("clips", new URL(clipsOrigin));
         },
       },
       preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),

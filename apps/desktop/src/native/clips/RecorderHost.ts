@@ -243,6 +243,7 @@ export async function createRecorderHost(options: {
   let completionState:
     | {
         doneStage: "finishing" | "uploading" | "uploaded" | "failed";
+        uploadProgress?: number;
         durationMs: number;
         savedLocally: boolean;
         viewUrl?: string;
@@ -292,6 +293,11 @@ export async function createRecorderHost(options: {
     },
     isCurrent: current,
     expectedIdentity: () => captureIdentity,
+    onProgress: (uploadProgress) => {
+      if (!completionState || completionState.doneStage !== "uploading") return;
+      completionState = { ...completionState, uploadProgress };
+      publishCompletion();
+    },
     open: (id) => {
       try {
         options.openClip(id);
@@ -994,7 +1000,7 @@ export async function createRecorderHost(options: {
         throw new Error("No completed recording available");
       const link = completed;
       if (payload.action === "copy") await Electron.clipboard.writeText(link.url);
-      else options.openClip(link.id);
+      else await Electron.shell.openExternal(link.url);
       if (!current() || completed !== link || link.epoch !== uploadEpoch)
         throw new Error("Recorder workspace changed");
       return;
