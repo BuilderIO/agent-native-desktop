@@ -1161,13 +1161,38 @@ function readReviewView(read: unknown, reviewPath: string): WorkspaceAppReviewRe
     : { status: "unreadable" };
 }
 
+const MESSAGE_KEY = /^(?:text|message|body|body_?text|body_?html|content|comment)$/i;
+
+/** Apps scrub what looks like a secret from the stored call, but send the original words. */
+function hidesMessageText(details: unknown): boolean {
+  if (typeof details !== "string") return false;
+  let hidden = false;
+  try {
+    JSON.parse(details, (key, value: unknown) => {
+      if (MESSAGE_KEY.test(key) && typeof value === "string" && value.includes("[redacted]"))
+        hidden = true;
+      return value;
+    });
+  } catch {
+    return false;
+  }
+  return hidden;
+}
+
 function storedCall(summary: unknown): Pick<WorkspaceAppReviewView, "recipients" | "fields"> {
   const none = { recipients: [], fields: null };
   if (typeof summary !== "object" || summary === null) return none;
-  const { arguments: stored, cut, fields, recipients } = summary as Record<string, unknown>;
+  const {
+    arguments: stored,
+    cut,
+    details,
+    fields,
+    recipients,
+  } = summary as Record<string, unknown>;
   if (stored !== "stored" || cut !== false || !Array.isArray(fields) || !Array.isArray(recipients))
     return none;
-  if (!recipients.every((person) => typeof person === "string")) return none;
+  if (!recipients.every((person) => typeof person === "string") || hidesMessageText(details))
+    return none;
   const rows: { label: string; value: string; at?: number }[] = [];
   for (const field of fields) {
     const { label, value, choice, time } = (field ?? {}) as Record<string, unknown>;

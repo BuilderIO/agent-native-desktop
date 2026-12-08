@@ -1162,4 +1162,42 @@ describe("what a card shows before it is approved", () => {
     expect(app.decisions()).toEqual([]);
     expect(serverDecision).not.toHaveBeenCalled();
   });
+
+  it.each(["replyHidden", "sendDraftsHidden"] as const)(
+    "does not offer Approve when the app hid part of the text it will send: %s",
+    async (name) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using app = await signedInApp(teamChatApp, reviews[name].view);
+      await using _screen = await render(wrap(context, card(heldRequest(name, teamChatApp))));
+      await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+      await expect.element(approve()).not.toBeInTheDocument();
+      await userEvent.click(deny());
+      await vi.waitFor(() => expect(app.decisions()).toMatchObject([{ decision: "deny" }]));
+    },
+  );
+
+  it("approves drafts whose ids are hidden but whose text is whole", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, reviews.sendDrafts.view);
+    await using _screen = await render(wrap(context, card(heldRequest("sendDrafts", teamChatApp))));
+    await expect.element(approve()).toBeEnabled();
+    expect(row("Drafts")).toContain("Draft id: [redacted]");
+    expect(row("Drafts")).toContain("To: #launch, Text: Yes, we are on for Friday.");
+  });
+
+  it("approves from the app's notice, which shows the text its stored call hides", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, {
+      ...reviews.replyHidden.view,
+      notice: "Reply in #general\n\nUse token: abc123 for the demo.",
+    });
+    await using _screen = await render(
+      wrap(context, card(heldRequest("replyHidden", teamChatApp))),
+    );
+    await expect.element(page.getByText(/Use token: abc123/)).toBeVisible();
+    await expect.element(approve()).toBeEnabled();
+  });
 });
