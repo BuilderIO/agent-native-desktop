@@ -135,7 +135,7 @@ describe("app action descriptions", () => {
     }
   });
 
-  it("orders and shortens readable details without changing the technical call", () => {
+  it("orders details, shortening all but the message, without changing the technical call", () => {
     const args = {
       operation: {
         type: "send",
@@ -160,7 +160,7 @@ describe("app action descriptions", () => {
       { label: "Cc", value: "Dana <dana@example.com>" },
       { label: "Bcc", value: "pat@example.com, sam@example.com" },
       { label: "Subject", value: "Hello team" },
-      { label: "Message", value: `${`Hello ${"x".repeat(300)}`.slice(0, 200)}…` },
+      { label: "Message", value: `Hello\n\t${"x".repeat(300)}` },
       { label: "Item (id)", value: "12345678…uvwxyz" },
     ]);
     expect(JSON.parse(view.technical.arguments)).toEqual(args);
@@ -222,7 +222,7 @@ describe("app action descriptions", () => {
     expect(typeof view.technical.arguments).toBe("string");
   });
 
-  it("bounds summaries and tolerates cycles, deep nesting and throwing values", () => {
+  it("keeps a long message whole and tolerates cycles, deep nesting and throwing values", () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
     circular.dateTime = circular;
@@ -267,7 +267,7 @@ describe("app action descriptions", () => {
       arguments: { body },
       kind: "desktop_action",
     });
-    expect(view.details[0]?.value.length).toBeLessThanOrEqual(201);
+    expect(view.details[0]).toEqual({ label: "Message", value: body });
     expect(JSON.parse(view.technical.arguments)).toEqual({ body });
   });
 });
