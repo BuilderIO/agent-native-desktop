@@ -204,6 +204,7 @@ it("pre-mounts pinned guests hidden and reveals the same painted guests without 
       <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
       { router: false },
     );
+    const focusedBeforePreload = document.activeElement;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1499);
     });
@@ -213,11 +214,13 @@ it("pre-mounts pinned guests hidden and reveals the same painted guests without 
       idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 50 });
     });
     expect(shownSurfaceKey(screen.container)).toBeUndefined();
+    expect(document.activeElement).toBe(focusedBeforePreload);
     const guests = [mail, calendar].map((entry) => {
       const surface = appSurface(screen.container, entry);
       expect(surface.inert).toBe(true);
       expect(getComputedStyle(surface.parentElement!).opacity).toBe("0");
       const guest = loadedGuest(screen.container, entry);
+      expect(guest.getAttribute("partition")).toContain("agent-native-app");
       warmedGuestIds.push(guestIdOf(guest));
       return guest;
     });
