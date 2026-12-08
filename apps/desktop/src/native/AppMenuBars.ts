@@ -147,7 +147,7 @@ export function bootAppMenuBars(options: {
       const openRecorder = () => {
         if (!disposed && preferences.clips) options.openClips(clips?.getBounds?.());
       };
-      clips.on?.("click", () => options.clipsClick?.() ?? openRecorder());
+      clips.on?.("click", options.clipsClick ?? openRecorder);
       const recordingMenu = () => {
         const items: ClipsMenuItemTemplate[] = options.clipsMenu?.(openRecorder) ?? [
           { label: "Start recording…", click: openRecorder },

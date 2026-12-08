@@ -15,6 +15,7 @@ export interface CompletionCardProps {
   durationMs: number;
   viewUrl?: string | null;
   savedLocally: boolean;
+  uploadProgress?: number | undefined;
   copied?: boolean;
   busy?: boolean;
   error?: string | null;
@@ -36,6 +37,7 @@ export function CompletionCard({
   durationMs: doneDurationMs,
   viewUrl,
   savedLocally,
+  uploadProgress,
   copied = false,
   busy: completionActionBusy = false,
   error: completionActionError,
@@ -84,6 +86,9 @@ export function CompletionCard({
             <div className="text-sm font-semibold text-[var(--pill-card-ink)]">{card.title}</div>
             <div className="text-xs text-[var(--pill-card-ink-2)]">
               {formatDurationCopy(doneDurationMs)}
+              {stage === "uploading" && uploadProgress !== undefined
+                ? ` · ${new Intl.NumberFormat(undefined, { style: "percent" }).format(uploadProgress)}`
+                : ""}
               {card.detail ? ` · ${card.detail}` : ""}
             </div>
           </div>

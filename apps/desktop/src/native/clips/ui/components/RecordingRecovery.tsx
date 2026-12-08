@@ -451,7 +451,9 @@ export function RecordingRecoveryPage(props: RecordingRecoveryProps & { onBack: 
             actionError ||
             props.actionErrors["failure:" + upload.recordingId] ||
             (retrying ? null : upload.lastError);
-          const storageRequired = props.needsStorage(error);
+          const storageRequired =
+            (upload.kind === "native" && upload.recovery === "waiting-storage") ||
+            props.needsStorage(error);
           const date = Option.getOrUndefined(
             Option.map(DateTime.make(upload.savedAt), DateTime.toDateUtc),
           );
@@ -480,7 +482,13 @@ export function RecordingRecoveryPage(props: RecordingRecoveryProps & { onBack: 
                 : !props.authenticated
                   ? copy.signInToRetry
                   : error
-                    ? copy[failureKind]
+                    ? upload.kind === "native" &&
+                      upload.recovery === "needs-local-export" &&
+                      !actionError
+                      ? copy.reviewFiles
+                      : upload.kind === "native" && upload.verifying && !actionError
+                        ? copy.finishing
+                        : copy[failureKind]
                     : copy.uploadPending;
           return (
             <Item key={key} size="recovery" role="listitem" aria-label={fullLabel}>

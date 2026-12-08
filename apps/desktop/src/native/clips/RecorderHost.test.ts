@@ -2479,15 +2479,13 @@ describe("recorder surfaces", () => {
           bytes: (init!.body as Uint8Array).byteLength,
         });
       if (url.includes("/chunk"))
-        // A processing receipt is not finalised (source lib/upload-verification.ts treats the two as exclusive);
-        // the previous fixture said both, which the source's verifier never accepts.
         return Response.json({
           ok: true,
           finalized: false,
           verificationPending: true,
           status: "processing",
           sourceSizeBytes: 4,
-          durationMs: 1000,
+          durationMs: 10_000,
         });
       throw new Error("Unexpected fixture request");
     });
@@ -2501,7 +2499,7 @@ describe("recorder surfaces", () => {
       durationMs: 1000,
     };
     await expect(f.invoke(0, "upload", payload)).rejects.toThrow(
-      "The server could not finish verifying this upload",
+      "The uploaded duration did not match the local recording",
     );
     expect((await f.invoke(1, "overlayState")).lifetime).toBe("failed");
     await expect(f.invoke(0, "prepare")).rejects.toThrow("Finish or discard");

@@ -216,6 +216,9 @@ async function setup() {
       stallStatus = true;
       return statusStarted.promise;
     },
+    resumeStatus: () => {
+      stallStatus = false;
+    },
     refuseStatus: (v: number) => {
       statusRefusal = v;
     },
@@ -267,6 +270,12 @@ describe("host crash recovery", () => {
       });
       expect(await restoring).toBeInstanceOf(Error);
       expect(f.requests.filter((r) => r.method === "POST")).toHaveLength(0);
+      f.resumeStatus();
+      await f.restart();
+      await expect(f.invoke("recoveryRestore", { id: recordingId })).resolves.toMatchObject({
+        status: "completed",
+        id: recordingId,
+      });
     } finally {
       await f.cleanup();
     }
