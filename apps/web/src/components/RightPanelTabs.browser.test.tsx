@@ -4,6 +4,7 @@ import {
   connectedWorkspaceId,
   connectWorkspace,
   removeConnectedWorkspace,
+  setShowLabsApps,
   togglePinnedApp,
   workspaceAppEntries,
 } from "@agent-native/shell";
@@ -343,6 +344,7 @@ it("keeps the first row reachable and searches the entire pinned-first app catal
     capabilities: ["preview"] as const,
     source: "workspace-app" as const,
   }));
+  setShowLabsApps(true);
   connectWorkspace({ origin, workspaceId, displayName: "Picker fixture", apps });
   try {
     const pinned = workspaceAppEntries().find(
@@ -408,5 +410,6 @@ it("keeps the first row reachable and searches the entire pinned-first app catal
     expect(openApp).toHaveBeenCalledExactlyOnceWith(pinned);
   } finally {
     removeConnectedWorkspace(origin);
+    setShowLabsApps(false);
   }
 });
