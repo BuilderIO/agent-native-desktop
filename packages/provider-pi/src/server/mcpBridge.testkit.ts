@@ -39,7 +39,11 @@ interface RegisteredTool {
 type AgentStartHook = (
   event: {
     systemPrompt: string;
-    systemPromptOptions?: { sections?: Record<string, string> | null; forceSystemPrompt?: string };
+    systemPromptOptions?: {
+      cwd?: string;
+      sections?: Record<string, string> | null;
+      forceSystemPrompt?: string;
+    };
   },
   ctx: {
     model?: { api: string };
