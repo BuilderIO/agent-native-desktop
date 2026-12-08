@@ -359,6 +359,14 @@ export function hasUnzonedEventTime(
   );
 }
 
+/** What Calendar's notice leaves out: the number it gives, or a null count when its text is cut. */
+export function unlistedEvents(notice: string): { readonly count: number | null } | null {
+  const text = notice.trim();
+  const count = /(?:^|\n)and (\d+) more\b[^\n]*$/.exec(text)?.[1];
+  if (count !== undefined) return { count: Number(count) };
+  return text.endsWith("…") ? { count: null } : null;
+}
+
 /** Null for a call that sends at once; `at` is empty when a scheduled call names no readable time. */
 export function mailSendSchedule(
   request: Pick<PendingAppActionApproval, "tool" | "arguments">,
