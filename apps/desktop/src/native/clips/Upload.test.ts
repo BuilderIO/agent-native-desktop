@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createClipUpload } from "./Upload.ts";
+import { createClipUpload, type ClipUploadCheckpoint } from "./Upload.ts";
 
 function fixture(
   options: {
     mode?: string;
     pending?: boolean;
+    waitingStorage?: boolean;
+    recoveryDisabled?: boolean;
+    loseFinalizeResponse?: boolean;
     wrongBytes?: boolean;
     backupFailure?: boolean;
     refusalBody?: Record<string, unknown>;
@@ -26,6 +29,7 @@ function fixture(
   const requests: { url: URL; init: RequestInit | undefined }[] = [];
   const saved: unknown[] = [];
   const opened: string[] = [];
+  const checkpoints: ClipUploadCheckpoint[] = [];
   let email = "qa@example.test";
   let current = true;
   let ready = !options.pending;
@@ -33,6 +37,8 @@ function fixture(
   let finalCalls = 0;
   let createCalls = 0;
   let serverId = "";
+  let storageReady = !options.waitingStorage;
+  let storageFinalized = false;
   const input = {
     bytes: new Uint8Array([1, 2, 3]).buffer,
     mimeType: "video/webm",
@@ -71,17 +77,40 @@ function fixture(
         durationMs: 1100,
         verificationPending: !ready,
       };
+      if (url.endsWith("/finalize-recording")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ id: serverId });
+        storageFinalized = storageReady;
+        if (storageFinalized && options.loseFinalizeResponse)
+          throw new Error("finalize response lost");
+        return Response.json({
+          ...receipt,
+          id: serverId,
+          status: storageReady ? "ready" : "waiting_storage",
+        });
+      }
       if (url.endsWith("/status")) {
         if (
+          (options.waitingStorage && !storageFinalized) ||
           options.finalFailureAlways ||
           (options.finalFailureOnce && finalCalls === 1) ||
           options.createFailureOnce
         )
-          return Response.json({ recording: { id: serverId, status: "uploading" } });
+          return Response.json({
+            recording: {
+              id: serverId,
+              status: "uploading",
+              recoveryEnabled: !options.recoveryDisabled,
+            },
+          });
         return Response.json({ recording: { id: serverId, ...receipt } });
       }
       if (new URL(url).searchParams.get("isFinal") === "1") {
         finalCalls++;
+        if (options.waitingStorage)
+          return Response.json(
+            { ok: true, finalized: false, status: "waiting_storage", storageSetupRequired: true },
+            { status: 202 },
+          );
         if (options.hangFinalOnce && finalCalls === 1)
           // A real fetch rejects when its signal aborts; this mock has to do the same or the bound cannot fire.
           return new Promise<Response>((_resolve, reject) => {
@@ -111,31 +140,40 @@ function fixture(
       return Response.json({ ok: true, finalized: ready, ...receipt });
     },
   };
-  const uploader = createClipUpload({
-    ...(options.serviceBaseUrl ? { serviceBaseUrl: options.serviceBaseUrl } : {}),
-    ...(options.checkpoint ? { checkpoint: async () => {} } : {}),
-    ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
-    ...(options.chunkTimeoutMs === undefined ? {} : { chunkTimeoutMs: options.chunkTimeoutMs }),
-    ...(options.requestTimeoutMs === undefined
-      ? {}
-      : { requestTimeoutMs: options.requestTimeoutMs }),
-    session: () => session,
-    isCurrent: () => current,
-    open: (id) => {
-      opened.push(id);
-    },
-    save: async (bytes, metadata) => {
-      if (options.backupFailure) throw new Error("Backup unavailable");
-      await options.beforeSave?.();
-      saved.push({ bytes, metadata });
-    },
-  });
+  const makeUploader = () =>
+    createClipUpload({
+      ...(options.serviceBaseUrl ? { serviceBaseUrl: options.serviceBaseUrl } : {}),
+      ...(options.checkpoint
+        ? {
+            checkpoint: async (value) => {
+              checkpoints.push(value);
+            },
+          }
+        : {}),
+      ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
+      ...(options.chunkTimeoutMs === undefined ? {} : { chunkTimeoutMs: options.chunkTimeoutMs }),
+      ...(options.requestTimeoutMs === undefined
+        ? {}
+        : { requestTimeoutMs: options.requestTimeoutMs }),
+      session: () => session,
+      isCurrent: () => current,
+      open: (id) => {
+        opened.push(id);
+      },
+      save: async (bytes, metadata) => {
+        if (options.backupFailure) throw new Error("Backup unavailable");
+        await options.beforeSave?.();
+        saved.push({ bytes, metadata });
+      },
+    });
   return {
     input,
     requests,
     saved,
     opened,
-    uploader,
+    uploader: makeUploader(),
+    makeUploader,
+    checkpoints,
     setEmail: (v: string) => {
       email = v;
     },
@@ -145,6 +183,9 @@ function fixture(
     setReady: () => {
       ready = true;
     },
+    connectStorage: () => {
+      storageReady = true;
+    },
     refuse: (v: number) => {
       refusal = v;
     },
@@ -152,6 +193,38 @@ function fixture(
 }
 
 describe("desktop clip upload", () => {
+  it("records an export-only checkpoint when the server disables upload recovery", async () => {
+    const f = fixture({ waitingStorage: true, recoveryDisabled: true, checkpoint: true });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow("Video storage is not connected");
+    const attempts = f.requests.filter((r) => r.init?.method === "POST").length;
+    await expect(f.makeUploader().restore(f.input, f.checkpoints.at(-1)!)).resolves.toEqual({
+      status: "needs-local-export",
+    });
+    expect(f.checkpoints.at(-1)?.state).toBe("local-export");
+    expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(attempts);
+  });
+  it.each([false, true])(
+    "recovers a storage-blocked upload (lost response: %s)",
+    async (loseFinalizeResponse) => {
+      const f = fixture({ waitingStorage: true, checkpoint: true, loseFinalizeResponse });
+      await expect(f.uploader.upload(f.input)).rejects.toThrow("Video storage is not connected");
+      expect(f.opened).toHaveLength(0);
+      expect(f.checkpoints.at(-1)?.state).toBe("waiting-storage");
+      const chunks = f.requests.filter((r) => r.url.pathname.endsWith("/chunk")).length;
+      await expect(f.makeUploader().restore(f.input, f.checkpoints.at(-1)!)).resolves.toEqual({
+        status: "storage-required",
+      });
+      f.connectStorage();
+      await expect(f.makeUploader().restore(f.input, f.checkpoints.at(-1)!)).resolves.toMatchObject(
+        {
+          status: "completed",
+          id: f.checkpoints[0]?.id,
+        },
+      );
+      expect(f.requests.filter((r) => r.url.pathname.endsWith("/chunk"))).toHaveLength(chunks);
+      expect(f.saved).toHaveLength(1);
+    },
+  );
   it("backs up before creating a private recording and verifies completion before opening", async () => {
     const f = fixture();
     const result = await f.uploader.upload(f.input);
@@ -198,45 +271,37 @@ describe("desktop clip upload", () => {
     expect((chunks[0]!.init!.body as Uint8Array).byteLength).toBe(3);
   });
 
-  it("rechecks a pending finalization without creating or uploading another clip", async () => {
-    const f = fixture({ pending: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow(
-      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
-    );
-    expect(f.opened).toHaveLength(0);
-    const posts = f.requests.filter((r) => r.init?.method === "POST").length;
-    await expect(
-      f.uploader.upload({ ...f.input, bytes: new Uint8Array([8]).buffer }),
-    ).rejects.toThrow("pending recording");
-    f.setReady();
-    await f.uploader.upload(f.input);
-    expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(posts);
-    expect(f.opened).toHaveLength(1);
-    expect(f.saved).toHaveLength(1);
-  });
-
-  it("checks status only after a checkpointed final acknowledgment is pending", async () => {
+  it("opens an accepted upload and retains the local file until status confirms it", async () => {
     const f = fixture({ pending: true, checkpoint: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow(
-      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
-    );
+    const uploaded = await f.uploader.upload(f.input);
+    expect(uploaded.verificationPending).toBe(true);
+    expect(f.opened).toEqual([uploaded.id]);
+    expect(f.checkpoints.at(-1)?.state).toBe("verifying");
+    const recovering = f.makeUploader();
     const posts = f.requests.filter((r) => r.init?.method === "POST").length;
-    const originalId = (f.saved[0] as { metadata: { id: string } }).metadata.id;
+    await expect(recovering.restore(f.input, f.checkpoints.at(-1)!)).resolves.toEqual({
+      status: "processing",
+    });
+    expect(f.checkpoints.at(-1)?.state).toBe("verifying");
     f.setReady();
-    const result = await f.uploader.upload(f.input);
-    expect(result.id).toBe(originalId);
+    await expect(recovering.restore(f.input, f.checkpoints.at(-1)!)).resolves.toEqual({
+      id: uploaded.id,
+      url: uploaded.url,
+      status: "completed",
+    });
     expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(posts);
-    expect(f.requests.filter((r) => r.url.pathname.endsWith("/status"))).toHaveLength(1);
-    expect(f.opened).toEqual([originalId]);
+    expect(f.checkpoints.at(-1)?.state).toBe("completed");
     expect(f.saved).toHaveLength(1);
   });
 
   it("refuses account changes before retrying a pending write", async () => {
-    const f = fixture({ pending: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow();
+    const f = fixture({ pending: true, checkpoint: true });
+    await f.uploader.upload(f.input);
     const posts = f.requests.filter((r) => r.init?.method === "POST").length;
     f.setEmail("other@example.test");
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("session changed");
+    await expect(f.makeUploader().restore(f.input, f.checkpoints.at(-1)!)).rejects.toThrow(
+      "session changed",
+    );
     expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(posts);
   });
 
@@ -305,14 +370,12 @@ describe("desktop clip upload", () => {
   );
 
   it("discards only pending memory and preserves the durable backup", async () => {
-    const f = fixture({ pending: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow(
-      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
-    );
+    const f = fixture({ wrongBytes: true });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow("local backup was kept");
     const firstId = (f.saved[0] as { metadata: { id: string } }).metadata.id;
     f.uploader.discardPending();
     f.setReady();
-    const next = await f.uploader.upload({ ...f.input, bytes: new Uint8Array([4, 5, 6]).buffer });
+    const next = await f.uploader.upload({ ...f.input, bytes: new Uint8Array([4, 5]).buffer });
     expect(next.id).not.toBe(firstId);
     expect(f.saved).toHaveLength(2);
   });

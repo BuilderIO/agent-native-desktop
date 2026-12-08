@@ -95,7 +95,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       micOn: state.mic,
       mode,
       source: savedSource(),
-      systemAudio: mode === "camera" ? systemAudio : systemAudio,
+      systemAudio,
     });
   };
   const [systemAudio, setSystemAudio] = useState(restoredSetup.systemAudio);
@@ -134,13 +134,15 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   useLayoutEffect(() => {
     const node = appRef.current;
     if (!node || popoverAutoSize.disabled) return;
+    const content = node.querySelector(".recorder-home-content");
     let frame = 0;
     let settle = 0;
     let last = { height: 0, width: 0 };
     const push = () => {
       frame = 0;
       const rect = node.getBoundingClientRect();
-      const next = { height: Math.ceil(rect.height), width: Math.ceil(rect.width) };
+      const overflow = content ? Math.max(0, content.scrollHeight - content.clientHeight) : 0;
+      const next = { height: Math.ceil(rect.height + overflow), width: Math.ceil(rect.width) };
       if (!shouldResizePopover(next, last)) return;
       last = next;
       void bridge()
@@ -154,6 +156,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(node);
+    if (content) observer.observe(content);
     schedule();
     return () => {
       observer.disconnect();
@@ -449,7 +452,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               });
               click("mic");
             }}
-            systemAudio={systemAudio}
+            systemAudio={captureMode !== "camera" && systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);

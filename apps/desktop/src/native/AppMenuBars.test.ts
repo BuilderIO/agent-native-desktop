@@ -217,7 +217,9 @@ describe("clips menu-bar recording state", () => {
       },
       icons: { calendar: "calendar", clips: "clips-idle" },
       clipsIcons: { idle: "idle-image", recording: "recording-image" },
-      clipsClick: () => calls.push("click"),
+      clipsClick: () => {
+        calls.push("click");
+      },
       openCalendar() {},
       openClips() {
         calls.push("open");
