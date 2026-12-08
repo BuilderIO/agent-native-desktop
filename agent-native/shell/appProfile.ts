@@ -310,14 +310,7 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
-const LAUNCH_CATALOG_IDS = new Set([
-  "mail-2",
-  "calendar-2",
-  "content-2",
-  "slack-2",
-  "clips",
-  "design",
-]);
+const LAUNCH_CATALOG_IDS = new Set(["mail-2", "calendar-2", "content-2", "slack-2"]);
 
 export function isPreviewWorkspaceApp(app: {
   readonly workspaceId: string;
