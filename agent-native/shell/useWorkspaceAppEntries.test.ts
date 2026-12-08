@@ -96,3 +96,24 @@ it("keeps catalogue order for the @ menu while pinned apps lead the main list", 
     setPinnedApps([]);
   }
 });
+
+it("opens an app at the local address the desktop gives it, and leaves other apps alone", () => {
+  const local = "http://127.0.0.1:4310/calendar-2";
+  vi.stubGlobal("desktopBridge", {
+    getAppUrlOverride: (app: string) => (app === "calendar" ? local : null),
+  });
+  try {
+    applyDispatchCatalog([
+      { path: "/mail-2", name: "Mail" },
+      { path: "/calendar-2", name: "Calendar" },
+    ]);
+    const urlOf = (app: string) => workspaceAppEntries().find((entry) => entry.appId === app)?.url;
+    expect(urlOf("calendar")).toBe(local);
+    expect(urlOf("mail")).toBe("https://labs.agent-native.com/mail-2");
+    expect(workspaceAppEntryFor(local, "calendar")?.appId).toBe("calendar");
+  } finally {
+    vi.unstubAllGlobals();
+    setDesktopCatalog(null);
+    setWorkspaceAppUrlOverrides(new Map());
+  }
+});

@@ -1,3 +1,4 @@
+import { parseAppUrlOverrides, setAppUrlOverrides } from "@agent-native/shell/appProfile";
 import * as CustomAppLocalSession from "./preview/CustomAppLocalSession.ts";
 import * as DesktopUpdateSafety from "./updates/DesktopUpdateSafety.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
@@ -95,6 +96,8 @@ if (process.argv.includes("--version")) {
   }
   Electron.app.exit(0);
 }
+
+setAppUrlOverrides(parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? ""));
 
 const layerDesktopEnvironment = Layer.unwrap(
   Effect.gen(function* () {

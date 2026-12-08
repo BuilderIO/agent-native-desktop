@@ -57,6 +57,12 @@ let localEntries: readonly ShellAppEntry[] = [];
 let baseEntries: readonly ShellAppEntry[] = defaults;
 let entries: readonly ShellAppEntry[] = defaults;
 let urlOverrides: ReadonlyMap<string, string> = new Map();
+const hostUrlOverride = (entry: ShellAppEntry) =>
+  (
+    globalThis as typeof globalThis & {
+      desktopBridge?: { getAppUrlOverride?: (app: string) => string | null };
+    }
+  ).desktopBridge?.getAppUrlOverride?.(workspaceRpcAppId(entry));
 
 /**
  * Adopts the app list Dispatch gave for the signed-in workspace and caches it for the next launch.
@@ -137,7 +143,7 @@ export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, strin
   const pins = getPinnedAppKeys();
   entries = baseEntries
     .map((entry) => {
-      const url = urlOverrides.get(entry.profileId);
+      const url = hostUrlOverride(entry) ?? urlOverrides.get(entry.profileId);
       return url && url !== entry.url ? { ...entry, url } : entry;
     })
     .toSorted((a, b) => {
