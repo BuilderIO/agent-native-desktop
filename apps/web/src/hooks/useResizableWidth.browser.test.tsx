@@ -58,11 +58,12 @@ describe("useResizableWidth", () => {
 
       const handle = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
       // Synthetic drag events have no active browser pointer to capture.
-      using _capture = vi.spyOn(handle, "setPointerCapture").mockImplementation(() => {});
+      using capture = vi.spyOn(handle, "setPointerCapture").mockImplementation(() => {});
       const pointer = { bubbles: true, pointerId: 1, button: 0 };
       await act(() => {
         handle.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, clientX: 500 }));
       });
+      expect(capture).toHaveBeenCalledWith(1);
       await screen.rerender(<Panel defaultWidth={280} />);
       await act(() => {
         handle.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: 500 }));
