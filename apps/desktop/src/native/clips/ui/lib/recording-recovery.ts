@@ -66,6 +66,7 @@ export function classifyRecordingRecoveryError(
 ) {
   if (options.storageRequired) return "storageRequired";
   if (options.incomplete) return "recordingIncomplete";
+  if (message === "Retry unavailable. Review recovery files.") return "reviewFiles";
   if (/audio.{0,80}(?:requires|needs|missing).{0,16}ffmpeg/i.test(message))
     return "audioNeedsFfmpeg";
   if (
@@ -130,6 +131,8 @@ export function pendingUploadsFromRecovery(
       lastError:
         entry.phase === "refused"
           ? "Upload stopped. Your recording is saved on this device."
-          : "Upload interrupted",
+          : entry.recovery === "needs-local-export" && entry.phase !== "capturing"
+            ? "Retry unavailable. Review recovery files."
+            : "Upload interrupted",
     }));
 }
