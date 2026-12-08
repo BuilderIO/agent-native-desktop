@@ -323,7 +323,7 @@ export function isPreviewWorkspaceApp(app: {
   readonly workspaceId: string;
   readonly catalogId?: string;
 }): boolean {
-  return app.workspaceId !== LABS_WORKSPACE_ID || !LAUNCH_CATALOG_IDS.has(app.catalogId ?? "");
+  return app.workspaceId === LABS_WORKSPACE_ID && !LAUNCH_CATALOG_IDS.has(app.catalogId ?? "");
 }
 
 /** Labs apps the desktop already knew: Dispatch's id -> the stable app id, name and icon used here. */

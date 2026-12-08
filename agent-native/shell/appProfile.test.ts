@@ -10,6 +10,8 @@ import {
   connectedWorkspaceId,
   parseWorkspaceDispatchCatalog,
   setConnectedDesktopWorkspaces,
+  isPreviewWorkspaceApp,
+  LABS_WORKSPACE_ID,
 } from "./appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -577,4 +579,16 @@ it("gives catalog apps without an icon a deterministic fallback glyph", () => {
   expect(first).toHaveLength(2);
   expect(first.every((app) => typeof app.icon === "string" && app.icon.length > 0)).toBe(true);
   expect(read()).toEqual(first);
+});
+
+describe("isPreviewWorkspaceApp", () => {
+  it("marks only non-launch Labs apps as Preview", () => {
+    expect(isPreviewWorkspaceApp({ workspaceId: LABS_WORKSPACE_ID, catalogId: "mail-2" })).toBe(
+      false,
+    );
+    expect(isPreviewWorkspaceApp({ workspaceId: LABS_WORKSPACE_ID, catalogId: "crm-2" })).toBe(
+      true,
+    );
+    expect(isPreviewWorkspaceApp({ workspaceId: "acme", catalogId: "crm" })).toBe(false);
+  });
 });
