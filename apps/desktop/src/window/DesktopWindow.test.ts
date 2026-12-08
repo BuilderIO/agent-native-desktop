@@ -557,7 +557,7 @@ const captureTwo = DesktopSnapShotId.make("22222222-2222-4222-8222-222222222222"
 
 describe("DesktopWindow", () => {
   it("restores bounds only when the window fits within a connected display", () => {
-    const persistedBounds = { x: 2040, y: 80, width: 1320, height: 880 };
+    const persistedBounds = { x: 2040, y: 80, width: 1460, height: 900 };
     const displays = [
       { x: 0, y: 0, width: 1920, height: 1080 },
       { x: 1920, y: 0, width: 2560, height: 1440 },

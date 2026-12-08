@@ -2813,14 +2813,16 @@ code {
 /* When the left sidebar is collapsed and chat is open beside an app, keep the chat top bar on the
    same chrome surface and bottom hairline as the collapsed rail and app header so the top chrome
    stays unified across both panes. */
-[data-sidebar-state="collapsed"] .workspace-app-layout:has(> .w-1\/2) [data-chat-header] {
+[data-sidebar-state="collapsed"]
+  .workspace-app-layout:has(> [data-app-split-chat])
+  [data-chat-header] {
   background-color: var(--app-chrome-background);
   border-bottom: 1px solid var(--border);
   color: var(--foreground);
 }
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
+  .workspace-app-layout:has(> [data-app-split-chat])
   [data-chat-header] {
   background-color: var(--shell-app-surface);
   border-bottom: 1px solid var(--shell-app-hairline, var(--border));
@@ -2828,7 +2830,7 @@ code {
 }
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
+  .workspace-app-layout:has(> [data-app-split-chat])
   [data-workspace-titlebar-controls]
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]) {
   --control-icon-color: var(--shell-app-on-surface-muted, var(--muted-foreground));
@@ -2836,12 +2838,12 @@ code {
 }
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
+  .workspace-app-layout:has(> [data-app-split-chat])
   [data-workspace-titlebar-controls]
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]):hover,
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
+  .workspace-app-layout:has(> [data-app-split-chat])
   [data-workspace-titlebar-controls]
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]):is(
     [aria-pressed="true"],

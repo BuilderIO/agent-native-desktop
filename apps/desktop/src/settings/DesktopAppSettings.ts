@@ -49,23 +49,23 @@ export interface DesktopSettingsChange {
 }
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
-// Fits half and third tiles of common scaled displays (down to 480x432 DIP) on
-// Wayland, where Electron's client-side frame adds 32x42 DIP to the enforced
-// minimum. The web layout already handles phone widths.
+// Keeps the app pane at its 768px desktop breakpoint with the chat pane open,
+// even when the navigation sidebar is expanded.
 export const MIN_MAIN_WINDOW_SIZE = {
-  width: 400,
-  height: 360,
+  width: 1140,
+  height: 600,
 } as const;
+const MIN_RESTORABLE_WINDOW_SIZE = { width: 400, height: 360 } as const;
 export const DesktopWindowBoundsSchema = Schema.Struct({
   x: Schema.Int,
   y: Schema.Int,
-  width: Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_MAIN_WINDOW_SIZE.width)),
-  height: Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_MAIN_WINDOW_SIZE.height)),
+  width: Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_RESTORABLE_WINDOW_SIZE.width)),
+  height: Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_RESTORABLE_WINDOW_SIZE.height)),
 });
 export type DesktopWindowBounds = typeof DesktopWindowBoundsSchema.Type;
 export const DEFAULT_MAIN_WINDOW_SIZE = {
-  width: 1100,
-  height: 780,
+  width: 1460,
+  height: 900,
 } as const;
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
