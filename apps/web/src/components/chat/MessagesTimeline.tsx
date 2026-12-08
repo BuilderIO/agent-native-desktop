@@ -859,6 +859,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
+  const [timelineDrawDistance, setTimelineDrawDistance] = useState(() =>
+    typeof window !== "undefined" && window.innerHeight > 0
+      ? Math.max(600, Math.round(window.innerHeight))
+      : 900,
+  );
   const {
     target: readyCitationRequest,
     positioning: citationPositioning,
@@ -1111,7 +1116,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const attachTimelineViewportElement = (viewportElement: HTMLDivElement | null) => {
     setTimelineViewportElement(viewportElement);
     if (!viewportElement) return;
+    const syncDrawDistance = () => {
+      const height = viewportElement.clientHeight;
+      if (height > 0) {
+        const next = Math.max(600, Math.round(height));
+        setTimelineDrawDistance((current) => (current === next ? current : next));
+      }
+    };
+    syncDrawDistance();
     const stopObserving = observeResize(viewportElement, () => {
+      syncDrawDistance();
       measureTimelineGutter(viewportElement);
       scheduleMinimapRefresh();
     });
@@ -1501,6 +1515,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
               getItemType={getItemType}
               renderItem={renderItem}
               estimatedItemSize={90}
+              {...(rows.some((row) => row.kind === "proactive-card")
+                ? { drawDistance: timelineDrawDistance }
+                : {})}
               initialScrollAtEnd={
                 !findActive && citationRequest === null && rememberedPosition?.atEnd !== false
               }
