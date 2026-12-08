@@ -29,8 +29,8 @@ describe("workspace app guides", () => {
       { app: "brain", name: "Brain" },
       { app: "product-analytics", name: "Product Analytics" },
     ]);
-    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3072);
-    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2144);
+    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3527);
+    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2599);
     for (const { text } of [context, allApps])
       expect(text).toContain("Link emails,events,messages,docs you name to their exact URL");
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
@@ -50,6 +50,12 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("searchQuery");
     expect(context.text).toContain("/my-issues,/inbox,/reviews");
     expect(context.text).toContain("create-event {title,startAt,endAt}");
+    // Agents often skip loading Calendar's own instructions, so the rules for several moves live here.
+    expect(context.text).toContain(
+      'ONE manage-event {operation:"update",updates:[{eventId,startAt,endAt}]}',
+    );
+    expect(context.text).toContain("unless they say everything or name them");
+    expect(context.text).toContain("never move meetings others organize");
     expect(context.text).toContain("list-mail-for-chat");
     expect(context.text).toContain("read-mail-thread");
     expect(context.text).toContain("aiPrompt");
@@ -61,7 +67,7 @@ describe("workspace app guides", () => {
     expect(context.text).not.toContain("never flip /thread/<id>");
     expect(context.text).not.toContain("keep list (no show)");
     expect(context.text).not.toContain("Show:navigate else /issue");
-    // Team-dmg app guardrails restored within the 3072-byte cap.
+    // Team-dmg app guardrails restored within the size cap.
     expect(allApps.text).toContain("never guess ids");
     expect(allApps.text).toContain("never /recording/<id>");
     expect(allApps.text).toContain("CRM Reports has no insights");

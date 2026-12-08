@@ -4,6 +4,8 @@ import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 
 import { PANE_TAB_TOOLS } from "./appNavigate.ts";
 
+const MAX_GUIDE_BYTES = 3527;
+
 export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
@@ -22,7 +24,8 @@ manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:archive|
     ],
   },
   calendar: {
-    text: `calendar:list-events {from,to};create-event {title,startAt,endAt};manage-event {operation:create|update|delete,eventId?,...}(ISO;own cal:omit/"workspace-own-calendar";no guests,sendUpdates:"none";update both times,same id);update-calendar-view-settings. navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery};/week/YYYY/MM/DD,/day/YYYY/MM/DD,month=/month/YYYY/MM.`,
+    text: `calendar:list-events {from,to};create-event {title,startAt,endAt};manage-event {operation:create|update|delete,eventId?,...}(ISO;own cal:omit/"workspace-own-calendar";no guests,sendUpdates:"none";update both times,same id);update-calendar-view-settings. navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery};/week/YYYY/MM/DD,/day/YYYY/MM/DD,month=/month/YYYY/MM.
+Several events=ONE manage-event {operation:"update",updates:[{eventId,startAt,endAt}]} with every event the request changes;after approval change nothing else. Clear a day/move meetings=only those the user organizes with guests,to free times;leave solo blocks(focus,notes) unless they say everything or name them;never move meetings others organize. Request clear:call it,don't ask first;else one short question. Say what you left. People:name or "they".`,
     tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
   },
   analytics: {
@@ -94,7 +97,7 @@ export function buildAppGuideContext(
   const identities: string[] = [];
   const withinBudget = (line: string) =>
     new TextEncoder().encode([...sections, line, "</workspace_apps>"].join("\n")).byteLength <=
-    3072;
+    MAX_GUIDE_BYTES;
 
   for (const { app, name, context, manifest, tools } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
@@ -135,14 +138,14 @@ export function buildAppGuideContext(
     const disconnectedLine = `Not connected:${disconnected.map(({ name }) => name).join(",")}. Show my apps:grid opens beside chat itself;answer from the lists in one line,no tool,never say it cannot open.`;
     if (
       new TextEncoder().encode([...sections, disconnectedLine, "</workspace_apps>"].join("\n"))
-        .byteLength <= 3072
+        .byteLength <= MAX_GUIDE_BYTES
     )
       sections.push(disconnectedLine);
   }
   for (const identity of identities) {
     if (
       new TextEncoder().encode([...sections, identity, "</workspace_apps>"].join("\n"))
-        .byteLength <= 3072
+        .byteLength <= MAX_GUIDE_BYTES
     )
       sections.push(identity);
   }
