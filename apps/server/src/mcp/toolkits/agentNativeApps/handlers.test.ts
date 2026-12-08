@@ -1548,9 +1548,13 @@ describe("a write the app holds for review", () => {
           expect(result.preCleared).toBeUndefined();
           expect(result.message).toContain("is holding manage-event for its own review");
           expect(result.message).toContain("A review card is shown to the user in this chat");
-          expect(result.message).toContain("Stop here and tell them in one short line");
-          expect(result.message).toContain("after they say the review is done");
-          expect(result.message).toContain("exactly the same arguments");
+          expect(result.message).toContain('one short line such as "Ready for your approval."');
+          expect(result.message).toContain("do not ask them to report back");
+          expect(result.message).toContain("normally arrives by itself as the next message");
+          expect(result.message).not.toContain("after they say");
+          expect(result.message).toContain(
+            "Once it is approved, call the same tool again with exactly the same arguments",
+          );
           expect(JSON.stringify(result)).not.toContain("http");
         }),
       [],
@@ -1585,9 +1589,13 @@ describe("a write the app holds for review", () => {
           });
           expect(result.message).toContain("is waiting for the user to approve manage-event");
           expect(result.message).toContain("An Approve button is shown to them in this chat");
-          expect(result.message).toContain("Stop here and tell them in one short line");
-          expect(result.message).toContain("when they say it is approved");
-          expect(result.message).toContain("exactly the same arguments");
+          expect(result.message).toContain('one short line such as "Ready for your approval."');
+          expect(result.message).toContain("do not ask them to report back");
+          expect(result.message).toContain("normally arrives by itself as the next message");
+          expect(result.message).not.toContain("when they say");
+          expect(result.message).toContain(
+            "Once it is approved, call the same tool again with exactly the same arguments",
+          );
           expect(JSON.stringify(result)).not.toContain("http");
         }),
       [],
