@@ -383,7 +383,7 @@ function ChatRouteLayout() {
             className={
               visibleWorkspaceApp && !modalOpen
                 ? appMode === "panel"
-                  ? "relative h-full min-w-[768px] flex-1 border-l border-border"
+                  ? "relative h-full min-w-[770px] flex-1 border-l border-border"
                   : "relative h-full min-w-0 flex-1"
                 : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"
             }
