@@ -33,9 +33,9 @@ export function usePreviewPanelInlineSize(
   const container = options.container;
   const initialRowWidth = typeof window === "undefined" ? 1280 : window.innerWidth;
   const [rowWidth, setRowWidth] = useState(initialRowWidth);
-  const minWidth = resolvePreviewPanelMinWidth(rowWidth);
+  const minWidth = container ? resolvePreviewPanelMinWidth(rowWidth) : PREVIEW_PANEL_MIN_WIDTH;
   const [maxWidth, setMaxWidth] = useState(() =>
-    getPreviewPanelMaxWidth(initialRowWidth, initialRowWidth),
+    getPreviewPanelMaxWidth(initialRowWidth, container ? initialRowWidth : undefined),
   );
   const { width, handlers } = useResizableWidth({
     storageKey: options.widthStorageKey ?? PREVIEW_PANEL_WIDTH_STORAGE_KEY,
@@ -51,15 +51,18 @@ export function usePreviewPanelInlineSize(
     maxWidth,
     edge: "left",
   });
-  const observeRow = (host: HTMLElement) => {
-    const row = container ?? (enabled ? host.parentElement : null) ?? null;
+  const observeRow = (_host: HTMLElement) => {
+    const row = enabled ? container : null;
     // Ref callbacks run before paint, so the width is clamped without an over-wide
     // flash on mount. Only the derived cap is stored: the row resizes every frame
     // of a sidebar drag, but an unchanged cap skips re-rendering the owner.
     const measure = () => {
-      const nextRowWidth = Math.floor(row?.clientWidth ?? window.innerWidth);
+      // A zero-sized row has not been laid out yet (as in isolated panel renders),
+      // so it cannot provide a useful cap. The row observer will replace this
+      // viewport fallback as soon as the workspace has a measurable width.
+      const nextRowWidth = Math.floor(row?.clientWidth || window.innerWidth);
       setRowWidth(nextRowWidth);
-      setMaxWidth(getPreviewPanelMaxWidth(window.innerWidth, nextRowWidth));
+      setMaxWidth(getPreviewPanelMaxWidth(window.innerWidth, container ? nextRowWidth : undefined));
     };
     measure();
     let frame = 0;
