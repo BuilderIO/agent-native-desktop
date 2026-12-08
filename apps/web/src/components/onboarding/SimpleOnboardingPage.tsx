@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -296,7 +295,6 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
             ) : stage === "apps" ? (
               <OnboardingAppsStep
                 environmentId={environmentId}
-                allowSkip={hasFeatureFlag(serverConfig, "optionalOnboardingApps")}
                 busy={finishing}
                 onBack={() => setStage("plan")}
                 onContinue={() => void completeAll()}

@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
   refreshConnections: vi.fn(),
   connectionsPending: false,
-  optionalOnboardingApps: false,
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -53,7 +52,6 @@ vi.mock(import("../../state/entities"), async (original) => ({
         environmentId,
         {
           environment: { capabilities: {} },
-          featureFlags: { optionalOnboardingApps: mocks.optionalOnboardingApps },
         },
       ],
     ])) as never,
@@ -106,7 +104,6 @@ function provider(id: ProviderInstanceId, driver: string): ServerProvider {
 function setup() {
   mocks.connectionData = null;
   mocks.connectionsPending = false;
-  mocks.optionalOnboardingApps = false;
   mocks.refreshConnections.mockReset();
   const codex = provider(codexId, "codex");
   const claude = provider(claudeId, "claudeAgent");
@@ -259,21 +256,8 @@ it("keeps app readiness separate from agent setup", async () => {
   expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
 });
 
-it("requires an app connection and promotes the workspace action at three apps", async () => {
+it("lets a user with no apps skip, and promotes the workspace action at three apps", async () => {
   setup();
-  mocks.connectionsPending = true;
-  const renderPage = () => (
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
-    </AppAtomRegistryProvider>
-  );
-  await using screen = await render(renderPage());
-
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  const workspace = screen.getByRole("button", { name: "Open workspace" });
-  await expect.element(workspace).toBeDisabled();
-
-  mocks.connectionsPending = false;
   const disconnected = {
     mail: "not_connected",
     calendar: "not_connected",
@@ -281,12 +265,22 @@ it("requires an app connection and promotes the workspace action at three apps",
     slack: "not_connected",
   } as const;
   mocks.connectionData = disconnected;
-  await screen.rerender(renderPage());
-  await expect.element(workspace).toBeDisabled();
+  const onDone = vi.fn();
+  const renderPage = () => (
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>
+  );
+  await using screen = await render(renderPage());
 
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+
+  const workspace = screen.getByRole("button", { name: "Open workspace" });
   mocks.connectionData = { ...disconnected, mail: "syncing" };
   await screen.rerender(renderPage());
-  await expect.element(workspace).toBeEnabled();
   await expect.element(workspace).toHaveClass("border-input");
 
   mocks.connectionData = {
@@ -296,28 +290,5 @@ it("requires an app connection and promotes the workspace action at three apps",
     content: "connected",
   };
   await screen.rerender(renderPage());
-  await expect.element(workspace).toBeEnabled();
   await expect.element(workspace).toHaveClass("bg-primary");
-});
-
-it("opens the workspace without an app connection when skipping is enabled", async () => {
-  setup();
-  mocks.optionalOnboardingApps = true;
-  mocks.connectionData = {
-    mail: "not_connected",
-    calendar: "not_connected",
-    content: "not_connected",
-    slack: "not_connected",
-  };
-  const onDone = vi.fn();
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
 });
