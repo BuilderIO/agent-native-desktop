@@ -88,6 +88,18 @@ if (!primaryPasteEnabled) {
   );
 }
 
+let appUrlOverrides = new Map<string, string>();
+try {
+  appUrlOverrides = new Map(
+    Object.entries(
+      ipcRenderer.sendSync(IpcChannels.GET_APP_URL_OVERRIDES_CHANNEL) as Record<string, string>,
+    ),
+  );
+} catch (error) {
+  // @effect-diagnostics-next-line globalConsole:off - the preload has no Effect runtime.
+  console.warn("Could not read the app address overrides", error);
+}
+
 function unwrapEnsureSshEnvironmentResult(result: unknown) {
   if (
     typeof result === "object" &&
@@ -253,6 +265,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
+  getAppUrlOverride: (app) => appUrlOverrides.get(app) ?? null,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
     return typeof result === "string" ? result : null;

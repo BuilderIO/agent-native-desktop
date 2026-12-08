@@ -685,9 +685,42 @@ export function registerLocalAppOrigins(
   }
 }
 
+/** `slides=http://127.0.0.1:3241` pairs point catalog apps at a local dev server. */
+export const parseAppUrlOverrides = (raw: string): ReadonlyMap<string, string> =>
+  new Map(
+    raw
+      .split(",")
+      .map((pair) => pair.trim().split("="))
+      .flatMap(([app, url]) => {
+        if (!app || !url) return [];
+        const parsed = new URL(url);
+        return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+          ? [[app, parsed.toString()] as const]
+          : [];
+      }),
+  );
+
+let appUrlOverrides: ReadonlyMap<string, string> = new Map();
+
+// Only the desktop host sets this, once, before it opens an app session.
+export function setAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {
+  appUrlOverrides = overrides;
+}
+
+export function currentAppUrlOverrides(): ReadonlyMap<string, string> {
+  return appUrlOverrides;
+}
+
+function appUrlOverride(profileId: string): string | undefined {
+  const decoded = decodeAppProfileId(profileId);
+  return decoded && appUrlOverrides.get(workspaceRpcAppId(decoded));
+}
+
 export function appOriginForProfile(profileId: string): string {
   const local = localAppOrigins.get(profileId);
   if (local) return local;
+  const override = appUrlOverride(profileId);
+  if (override !== undefined) return new URL(override).origin;
   const decoded = decodeAppProfileId(profileId);
   if (decoded?.workspaceId === LABS_WORKSPACE_ID) return LABS_ORIGIN;
   if (decoded !== undefined) {
@@ -718,6 +751,8 @@ export function appNavigationAllowed(url: string, origin: string): boolean {
 
 // Navigation identities stay app-specific; only the hosted workspace shares storage.
 export function appSessionProfileId(profileId: string): string {
+  // A local server must never see the shared session.
+  if (appUrlOverride(profileId) !== undefined) return profileId;
   const decoded = decodeAppProfileId(profileId);
   if (decoded?.workspaceId === LABS_WORKSPACE_ID)
     return encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session");

@@ -24,6 +24,7 @@ import {
   parseDispatchCatalog,
   filterLabsWorkspace,
   resolveWorkspaceApps,
+  parseAppUrlOverrides,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -215,21 +216,6 @@ interface PendingApproval extends DeviceAuthorization {
   readonly expiresAt: number;
 }
 
-/** `slides=http://127.0.0.1:3241` pairs point catalog apps at a local dev server. */
-const parseOverrides = (raw: string): ReadonlyMap<string, string> =>
-  new Map(
-    raw
-      .split(",")
-      .map((pair) => pair.trim().split("="))
-      .flatMap(([app, url]) => {
-        if (!app || !url) return [];
-        const parsed = new URL(url);
-        return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
-          ? [[app, parsed.toString()] as const]
-          : [];
-      }),
-  );
-
 export class AgentNativeApps extends Context.Service<
   AgentNativeApps,
   {
@@ -360,7 +346,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       )
     : false;
-  const overrides = parseOverrides(
+  const overrides = parseAppUrlOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
   );
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
