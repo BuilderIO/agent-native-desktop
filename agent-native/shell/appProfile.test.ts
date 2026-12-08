@@ -331,59 +331,35 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
 });
 
 describe("Dispatch catalog", () => {
-  const labsOnly = [
-    "automations-2",
-    "crm-2",
-    "gtm-2",
-    "forms-2",
-    "product-analytics-2",
-    "scheduling-2",
-  ];
-  const regular = [
-    "analytics-2",
-    "brain-2",
-    "calendar-2",
-    "clips",
-    "decks-2",
-    "design",
-    "voice-2",
-    "content-2",
-    "mail-2",
-    "meeting-notes-2",
-    "slack-2",
-    "social",
-    "tasks-2",
-  ];
+  const launch = ["mail-2", "calendar-2", "content-2", "slack-2", "clips", "design"];
+  const previews = ["analytics-2", "tasks-2", "crm-2", "forms-2", "custom-app"];
 
-  it.each([false, true])(
-    "filters Labs apps with showLabsApps=%s while preserving custom apps",
-    (enabled) => {
-      const ids = [...regular, ...labsOnly, "custom-app"];
-      const rows = ids.map((id) => ({ path: `/${id}`, name: id }));
-      expect(parseDispatchCatalog(rows, enabled)?.apps.map((app) => app.catalogId)).toEqual(
-        enabled ? ids : [...regular, "custom-app"],
+  it.each([false, true])("filters non-launch apps with showLabsApps=%s", (enabled) => {
+    const ids = [...launch, ...previews];
+    const rows = ids.map((id) => ({ path: `/${id}`, name: id }));
+    expect(parseDispatchCatalog(rows, enabled)?.apps.map((app) => app.catalogId)).toEqual(
+      enabled ? ids : launch,
+    );
+    setDesktopCatalog(parseDispatchCatalog(rows, true));
+    try {
+      expect(desktopWorkspaces(enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
+        enabled ? ids : launch,
       );
-      setDesktopCatalog(parseDispatchCatalog(rows, true));
-      try {
-        expect(desktopWorkspaces(enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
-          enabled ? ids : [...regular, "custom-app"],
-        );
-        expect(desktopWorkspaces(!enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
-          !enabled ? ids : [...regular, "custom-app"],
-        );
-      } finally {
-        setDesktopCatalog(null);
-      }
-    },
-  );
+      expect(desktopWorkspaces(!enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
+        !enabled ? ids : launch,
+      );
+    } finally {
+      setDesktopCatalog(null);
+    }
+  });
 
   it("hides Labs apps by default in live catalogs and the offline fallback", () => {
-    expect(parseDispatchCatalog(labsOnly.map((id) => ({ path: `/${id}` })))?.apps).toEqual([]);
+    expect(parseDispatchCatalog(previews.map((id) => ({ path: `/${id}` })))?.apps).toEqual([]);
     expect(
       desktopWorkspaces()[0]
         ?.apps.map((app) => app.catalogId)
         .sort(),
-    ).toEqual([...regular].sort());
+    ).toEqual([...launch].sort());
   });
 
   // Trimmed from a live `list-workspace-apps` answer for the QA workspace.
@@ -596,7 +572,7 @@ it("gives catalog apps without an icon a deterministic fallback glyph", () => {
     { id: "fleet", name: "Fleet", path: "/fleet", status: "ready" },
     { id: "community", name: "Community", path: "/community", status: "ready" },
   ];
-  const read = () => parseDispatchCatalog(rows)?.apps ?? [];
+  const read = () => parseDispatchCatalog(rows, true)?.apps ?? [];
   const first = read();
   expect(first).toHaveLength(2);
   expect(first.every((app) => typeof app.icon === "string" && app.icon.length > 0)).toBe(true);

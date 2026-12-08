@@ -67,7 +67,9 @@ async function setup(
     native ? { native } : close ? { native: { closeWorkspaceApps: close } } : undefined,
   );
   const apps = await import("./WorkspaceApps");
-  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const { setShowLabsApps } = await import("./useWorkspaceAppEntries");
+  setShowLabsApps?.(true);
+  const entries = resolveWorkspaceApps(desktopWorkspaces(true), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const { layoutStorage } = await import("./layoutPreferences");
   const selection = () => layoutStorage.getItem("agent-native.workspace-app") ?? undefined;
   return { ...apps, entries, selection };
@@ -717,6 +719,8 @@ it("retains vetoed dynamic guests when the catalog is temporarily unavailable", 
   let changed!: () => void;
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
+    workspaceAppLinkEntries: () => rows,
+    setShowLabsApps: () => {},
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -754,6 +758,8 @@ it("restores a persisted dynamic selection when its catalog arrives", async () =
   let changed!: () => void;
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
+    workspaceAppLinkEntries: () => rows,
+    setShowLabsApps: () => {},
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -1493,6 +1499,8 @@ it("routes only available apps in the pane's environment and preserves full-wind
   expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => [],
+    workspaceAppLinkEntries: () => [],
+    setShowLabsApps: () => {},
     subscribeWorkspaceApps: () => () => {},
   }));
   const unavailable = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });

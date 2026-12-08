@@ -293,7 +293,7 @@ const nextSelectionRequest = () => {
   return ++selectionRequest;
 };
 function lookup(key: string | null) {
-  return workspaceAppEntries().find((entry) => shellAppKey(entry) === key) ?? null;
+  return workspaceAppLinkEntries().find((entry) => shellAppKey(entry) === key) ?? null;
 }
 let pendingRestoredSelectionKey = (() => {
   try {
@@ -1018,7 +1018,7 @@ function workspaceAppApprovalGuests(
   environmentId?: EnvironmentId,
   app?: string,
 ) {
-  const appEntry = workspaceAppEntries().find(
+  const appEntry = workspaceAppLinkEntries().find(
     (entry) =>
       (app === undefined || workspaceRpcAppId(entry) === app) &&
       isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
@@ -1436,7 +1436,8 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     return null;
   const intent = classifyAppIntent(message, new Date(), selected?.appId);
   if (!intent) return null;
-  const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
+  const entries = intent.appId === "dispatch" ? workspaceAppLinkEntries() : workspaceAppEntries();
+  const entry = entries.find((app) => app.appId === intent.appId);
   if (!entry) return null;
   const url = resolveWorkspaceAppPath(entry.url, intent.deepLink);
   const search =
@@ -1493,8 +1494,13 @@ export function beginWorkspaceAppRouting(
     generation === appRouteGeneration &&
     cacheEnvironment === environmentId &&
     selectionAtOpen === selectionRequest;
-  const installedEntry = (app: string) =>
-    workspaceAppEntries().find((entry) => workspaceRpcAppId(entry) === app);
+  const installedEntry = (app: string) => {
+    const entries =
+      app === "dispatch" || app.endsWith(":dispatch")
+        ? workspaceAppLinkEntries()
+        : workspaceAppEntries();
+    return entries.find((entry) => workspaceRpcAppId(entry) === app);
+  };
   const settled = runAppIntentRoute({
     request,
     call: route.call,
@@ -2421,7 +2427,7 @@ subscribeWorkspaceApps(() => {
     setSelected(restored);
   }
   // A temporarily unavailable catalog must not discard a guest's unsaved state.
-  const allowed = new Set(workspaceAppEntries().map(shellAppKey));
+  const allowed = new Set(workspaceAppLinkEntries().map(shellAppKey));
   for (const app of cachedApps) if (!allowed.has(shellAppKey(app.entry))) void retireApp(app);
 });
 
