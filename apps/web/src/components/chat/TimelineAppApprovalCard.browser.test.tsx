@@ -127,6 +127,7 @@ const heldView = {
   summary: {
     recipients: ["a@example.com"],
     fields: [] as { label: string; value: string }[],
+    details: JSON.stringify(gate.arguments),
     arguments: "stored",
     cut: false,
   },
@@ -137,6 +138,7 @@ const shown = {
   notice: null,
   recipients: ["a@example.com"],
   fields: [],
+  stored: {},
 };
 const entries = (
   id = "made-up",
@@ -1170,7 +1172,7 @@ describe("what a card shows before it is approved", () => {
     expect(serverDecision).not.toHaveBeenCalled();
   });
 
-  it.each(["replyHidden", "sendDraftsHidden"] as const)(
+  it.each(["replyHidden", "sendDraftsHidden", "sendDraftsOneHidden", "editHidden"] as const)(
     "does not offer Approve when the app hid part of the text it will send: %s",
     async (name) => {
       using context = setup();
@@ -1233,5 +1235,41 @@ describe("what a card shows before it is approved", () => {
     await vi.waitFor(() => expect(approve().elements()).toHaveLength(0));
     expect(deny().elements()).toHaveLength(0);
     expect(toast).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, "{ not JSON"])(
+    "does not offer Approve for a send whose stored call reads %j",
+    async (details) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using _app = await signedInApp(teamChatApp, {
+        ...reviews.post.view,
+        summary: { ...reviews.post.view.summary, details },
+      });
+      await using _screen = await render(wrap(context, card(heldRequest("post", teamChatApp))));
+      await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+      await expect.element(approve()).not.toBeInTheDocument();
+      await expect.element(deny()).toBeEnabled();
+    },
+  );
+
+  it("approves an edit whose message id is hidden but whose text is whole", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, reviews.edit.view);
+    await using _screen = await render(wrap(context, card(heldRequest("edit", teamChatApp))));
+    await expect.element(approve()).toBeEnabled();
+    expect(row("Message id")).toBe("[redacted]");
+    expect(row("Text")).toBe("Moved to Friday.");
+  });
+
+  it("approves saving a draft whose text the app hid, since nothing is sent", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, reviews.replyHidden.view);
+    await using _screen = await render(
+      wrap(context, card({ ...heldRequest("replyHidden", teamChatApp), tool: "create-draft" })),
+    );
+    await expect.element(approve()).toBeEnabled();
   });
 });

@@ -3,6 +3,8 @@ import {
   appActionApprovalHeadline,
   describeAppActionApproval,
   isMailSend,
+  hidesSentText,
+  reachesPeople,
   readMailNotice,
   unlistedEvents,
   visibleText,
@@ -112,5 +114,39 @@ describe("mail review notices", () => {
     ["and 3 more.\nDelete A.", null],
   ])("finds what an event notice leaves out of %j", (notice, expected) => {
     expect(unlistedEvents(notice)).toEqual(expected);
+  });
+
+  it.each([
+    ["post-message", {}, [], true],
+    ["reply-to-message", {}, [], true],
+    ["send-drafts", { operation: "send" }, [], true],
+    ["send-file", {}, [], true],
+    ["edit-message", {}, [], true],
+    ["message-member", {}, [], true],
+    ["notify-team", {}, [], true],
+    ["manage-gmail-draft", { operation: "send" }, [], true],
+    ["create-event", {}, ["a@example.test"], true],
+    ["create-event", {}, [], false],
+    ["manage-gmail-draft", { operation: "create" }, ["a@example.test"], false],
+    ["delete-message", {}, [], false],
+    ["update-task", {}, [], false],
+  ])("says whether %s %j to %j reaches people: %s", (tool, args, recipients, expected) => {
+    expect(reachesPeople({ tool, arguments: args }, recipients)).toBe(expected);
+  });
+
+  it.each([
+    ["nothing readable", undefined, true],
+    ["text", { text: "Use token: [redacted]" }, true],
+    ["a caption", { filename: "plan.pdf", caption: "[redacted]" }, true],
+    ["a subject", { subject: "[redacted]", body: "Hi" }, true],
+    ["a recipient", { to: ["a@example.test", "[redacted]"] }, true],
+    ["a named recipient", { attendees: [{ email: "[redacted]" }] }, true],
+    ["a list under a text key", { content: [["Hi", "[redacted]"]] }, true],
+    ["nested text", { message: { bodyText: "[redacted]" } }, true],
+    ["an id", { draftId: "[redacted]", text: "Hi" }, false],
+    ["an id beside nested text", { message: { threadId: "[redacted]", text: "Hi" } }, false],
+    ["a setting", { accessToken: "[redacted]", text: "Hi" }, false],
+  ])("finds words hidden from a send: %s", (_case, stored, expected) => {
+    expect(hidesSentText(stored)).toBe(expected);
   });
 });

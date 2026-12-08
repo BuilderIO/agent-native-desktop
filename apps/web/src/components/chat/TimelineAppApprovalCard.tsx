@@ -4,9 +4,11 @@ import {
   appActionApprovalMessage,
   describeAppActionApproval,
   hasUnzonedEventTime,
+  hidesSentText,
   isMailSend,
   mailSendSchedule,
   needsReviewNotice,
+  reachesPeople,
   readMailNotice,
   unlistedEvents,
   visibleText,
@@ -216,7 +218,14 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
       if (notice === null) blocked = review ? "absent" : "unasked";
       else if (email === null) blocked = "unreadable";
       else if (email.missing.length > 0 || schedule?.at === "") blocked = "incomplete";
-    } else if (notice === null && (noticeOnly || review?.fields === null)) blocked = "details";
+    } else if (
+      notice === null &&
+      (noticeOnly ||
+        (review &&
+          (review.fields === null ||
+            (reachesPeople(request, review.recipients) && hidesSentText(review.stored)))))
+    )
+      blocked = "details";
   }
   const minutes = Math.max(0, Math.ceil((request.expiresAt - (now ?? openedAt)) / 60_000));
   const decision =

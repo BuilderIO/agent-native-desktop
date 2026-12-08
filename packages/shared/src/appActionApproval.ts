@@ -359,6 +359,49 @@ export function hasUnzonedEventTime(
   );
 }
 
+/** Whether the call puts words in front of other people, rather than saving or removing them. */
+export function reachesPeople(
+  request: Pick<PendingAppActionApproval, "tool" | "arguments">,
+  recipients: ReadonlyArray<string>,
+): boolean {
+  const operation = new Map(argumentEntries(request.arguments)).get("operation");
+  const words = [
+    ...approvalWords(request.tool),
+    ...(typeof operation === "string" ? approvalWords(operation) : []),
+  ];
+  const has = (...any: string[]) => any.some((word) => words.includes(word));
+  if (has("send")) return true;
+  if (has("draft", "drafts", "delete", "remove", "trash", "cancel")) return false;
+  return (
+    recipients.length > 0 ||
+    words[0] === "message" ||
+    has("reply", "respond", "forward", "post", "publish", "comment", "share", "invite") ||
+    has("notify", "email", "schedule") ||
+    (has("edit", "update") && has("message"))
+  );
+}
+
+const READ_BEFORE_SENDING =
+  /^(?:text|message|body|body_?text|body_?html|html|content|comment|caption|subject|title|description|to|cc|bcc|recipients?|attendees?|guests?|invitees?|participants?|emails?)$/i;
+
+/**
+ * Whether words a person must read before sending are missing from the app's stored call. Apps scrub
+ * what looks like a secret from it but send the original. Ids are scrubbed too, and don't count.
+ */
+export function hidesSentText(stored: unknown): boolean {
+  if (typeof stored !== "object" || stored === null) return true;
+  const hidden = (value: unknown, read: boolean): boolean => {
+    if (typeof value === "string") return read && value.includes("[redacted]");
+    if (Array.isArray(value)) return value.some((item) => hidden(item, read));
+    return argumentEntries(value).some(
+      ([key, child]) =>
+        !/(?:^id|Id|_id|Ids|_ids)$/.test(key) &&
+        hidden(child, read || READ_BEFORE_SENDING.test(key)),
+    );
+  };
+  return hidden(stored, false);
+}
+
 /** What Calendar's notice leaves out: the number it gives, or a null count when its text is cut. */
 export function unlistedEvents(notice: string): { readonly count: number | null } | null {
   const text = notice.trim();
