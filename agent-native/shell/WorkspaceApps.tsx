@@ -1102,6 +1102,8 @@ export interface WorkspaceAppReviewView {
     readonly value: string;
     readonly at?: number;
   }> | null;
+  /** The whole stored call those fields come from, or undefined when it can't be read. */
+  readonly stored: unknown;
 }
 
 /** `unavailable`: no signed-in page could read it. `unreadable`: the app answered with something else. */
@@ -1161,26 +1163,20 @@ function readReviewView(read: unknown, reviewPath: string): WorkspaceAppReviewRe
     : { status: "unreadable" };
 }
 
-const MESSAGE_KEY = /^(?:text|message|body|body_?text|body_?html|content|comment)$/i;
-
-/** Apps scrub what looks like a secret from the stored call, but send the original words. */
-function hidesMessageText(details: unknown): boolean {
-  if (typeof details !== "string") return false;
-  let hidden = false;
+/** The stored call itself, or undefined when the app sent none that can be read. */
+function storedArguments(details: unknown): unknown {
+  if (typeof details !== "string") return undefined;
   try {
-    JSON.parse(details, (key, value: unknown) => {
-      if (MESSAGE_KEY.test(key) && typeof value === "string" && value.includes("[redacted]"))
-        hidden = true;
-      return value;
-    });
+    return JSON.parse(details);
   } catch {
-    return false;
+    return undefined;
   }
-  return hidden;
 }
 
-function storedCall(summary: unknown): Pick<WorkspaceAppReviewView, "recipients" | "fields"> {
-  const none = { recipients: [], fields: null };
+function storedCall(
+  summary: unknown,
+): Pick<WorkspaceAppReviewView, "recipients" | "fields" | "stored"> {
+  const none = { recipients: [], fields: null, stored: undefined };
   if (typeof summary !== "object" || summary === null) return none;
   const {
     arguments: stored,
@@ -1191,8 +1187,7 @@ function storedCall(summary: unknown): Pick<WorkspaceAppReviewView, "recipients"
   } = summary as Record<string, unknown>;
   if (stored !== "stored" || cut !== false || !Array.isArray(fields) || !Array.isArray(recipients))
     return none;
-  if (!recipients.every((person) => typeof person === "string") || hidesMessageText(details))
-    return none;
+  if (!recipients.every((person) => typeof person === "string")) return none;
   const rows: { label: string; value: string; at?: number }[] = [];
   for (const field of fields) {
     const { label, value, choice, time } = (field ?? {}) as Record<string, unknown>;
@@ -1205,7 +1200,7 @@ function storedCall(summary: unknown): Pick<WorkspaceAppReviewView, "recipients"
     });
   }
   return [...recipients, ...rows.map((row) => row.value)].some((text) => text.trim())
-    ? { recipients, fields: rows }
+    ? { recipients, fields: rows, stored: storedArguments(details) }
     : none;
 }
 

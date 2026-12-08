@@ -4,6 +4,7 @@ export {
   describeAppActionApproval,
   describeAppTool,
   hasUnzonedEventTime,
+  hidesCallText,
   isMailSend,
   mailSendSchedule,
   needsReviewNotice,
