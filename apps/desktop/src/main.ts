@@ -22,8 +22,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
-import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
 import { shouldBlockSmokeRequest } from "./preview/customAppOrigin.ts";
+import { smokeAppUrlOverridesResponse } from "./ipc/smokeAppUrlOverrides.ts";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -99,14 +99,10 @@ if (process.argv.includes("--version")) {
 }
 
 Electron.ipcMain.on("desktop:get-smoke-app-url-overrides", (event) => {
-  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return;
-  try {
-    event.returnValue = Object.fromEntries(
-      parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? ""),
-    );
-  } catch {
-    event.returnValue = {};
-  }
+  event.returnValue = smokeAppUrlOverridesResponse(
+    process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1",
+    process.env.AGENT_NATIVE_APP_URL_OVERRIDES,
+  );
 });
 if (process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1") {
   void Electron.app.whenReady().then(() => {

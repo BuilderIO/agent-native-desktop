@@ -1,5 +1,4 @@
 import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
-const desktopSmokeEnabled = process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1";
 import {
   customAppNavigationAllowed,
   prepareCustomAppRequest,
@@ -790,16 +789,28 @@ export const make = Effect.gen(function* BrowserSessionMake() {
       return Effect.try({
         try: () => {
           const browserSession = session.fromPartition(partition);
-          if (appOrigin === undefined && desktopSmokeEnabled) {
-            browserSession.webRequest.onBeforeRequest((request, callback) =>
-              callback({ cancel: shouldBlockSmokeRequest(request.url) }),
-            );
+          if (appOrigin === undefined) {
+            browserSession.webRequest.onBeforeRequest((request, callback) => {
+              if (shouldBlockSmokeRequest(request.url)) {
+                // @effect-diagnostics-next-line globalConsole:off -- Smoke proof requires an Electron-visible cancellation line.
+                console.info(`[smoke-block] cancelled non-loopback request: ${request.url}`);
+                callback({ cancel: true });
+                return;
+              }
+              callback({ cancel: false });
+            });
           }
           if (appOrigin !== undefined) {
             registerAppSession(browserSession, appOrigin);
             registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
+              if (shouldBlockSmokeRequest(request.url)) {
+                // @effect-diagnostics-next-line globalConsole:off -- Smoke proof requires an Electron-visible cancellation line.
+                console.info(`[smoke-block] cancelled non-loopback request: ${request.url}`);
+                callback({ cancel: true });
+                return;
+              }
               if (isSmokeLoopbackRequest(request.url)) {
                 callback({ cancel: false });
                 return;

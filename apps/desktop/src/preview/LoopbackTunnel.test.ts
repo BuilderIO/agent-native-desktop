@@ -5,6 +5,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,6 +20,7 @@ import * as Stream from "effect/Stream";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as LoopbackTunnel from "./LoopbackTunnel.ts";
+import { installSmokeAwareRequestHandler } from "./LoopbackTunnel.ts";
 
 const addressPort = (server: NodeNet.Server | NodeWS.WebSocketServer) =>
   (server.address() as NodeNet.AddressInfo).port;
@@ -33,6 +35,34 @@ const closeServer = (server: NodeNet.Server | NodeWS.WebSocketServer) =>
         server.close(() => resolve());
       }),
   );
+
+it.effect("keeps the smoke request block when tunnel routing installs or clears its listener", () =>
+  Effect.sync(() => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");
+    try {
+      for (const tunnelled of [true, false]) {
+        let listener: Function | undefined;
+        const session = {
+          webRequest: {
+            onBeforeRequest: (_filter: unknown, handler: Function) => {
+              listener = handler;
+            },
+          },
+        } as unknown as Electron.Session;
+        expect(installSmokeAwareRequestHandler(session, tunnelled)).toBe(true);
+        let response: Electron.CallbackResponse | undefined;
+        listener!(
+          { url: "https://labs.agent-native.com/mail-2" },
+          (value: Electron.CallbackResponse) => (response = value),
+        );
+        expect(response).toEqual({ cancel: true });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }),
+);
 
 /** A local listener that must never see a connection: the reviewer's own localhost server. */
 const listenDecoyOn = (host: string) =>

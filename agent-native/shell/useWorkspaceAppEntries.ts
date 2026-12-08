@@ -72,6 +72,14 @@ export function filterSmokeWorkspaceApps<T extends ShellAppEntry>(
     : apps;
 }
 
+export function filterObservedWorkspaceApps<T extends ShellAppEntry>(
+  apps: readonly T[],
+  overrides: Readonly<Record<string, string>> = smokeOverrides,
+  active = smokeOnly,
+) {
+  return filterSmokeWorkspaceApps(apps, overrides, active);
+}
+
 let defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
 let localEntries: readonly ShellAppEntry[] = [];
 let baseEntries: readonly ShellAppEntry[] = defaults;
@@ -208,7 +216,7 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
           }
         }
       localEntries = local;
-      baseEntries = [...defaults, ...local];
+      baseEntries = [...defaults, ...filterObservedWorkspaceApps(local)];
       setWorkspaceAppUrlOverrides(urlOverrides);
     });
   return () => {

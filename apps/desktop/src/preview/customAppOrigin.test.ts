@@ -26,13 +26,13 @@ const cookie: Cookie = {
 };
 
 describe("custom app origins", () => {
-  it("blocks external request origins only for non-empty smoke overrides", () => {
+  it("blocks external request origins in smoke mode even without overrides", () => {
     vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
     vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:3000");
     expect(shouldBlockSmokeRequest("https://labs.agent-native.com/mail-2/manifest")).toBe(true);
     expect(shouldBlockSmokeRequest("http://127.0.0.1:3000/mail-2/manifest")).toBe(false);
     vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "");
-    expect(shouldBlockSmokeRequest("https://labs.agent-native.com/mail-2/manifest")).toBe(false);
+    expect(shouldBlockSmokeRequest("https://labs.agent-native.com/mail-2/manifest")).toBe(true);
     vi.unstubAllEnvs();
   });
   it.each([

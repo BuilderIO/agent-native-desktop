@@ -3,6 +3,7 @@ import { parseDispatchCatalog, setDesktopCatalog, workspaceRpcAppId } from "./ap
 import {
   applyDispatchCatalog,
   filterSmokeWorkspaceApps,
+  filterObservedWorkspaceApps,
   currentCatalogRows,
   setShowLabsApps,
   setWorkspaceAppUrlOverrides,
@@ -23,6 +24,20 @@ it("hides every app without a validated smoke override and rewrites the retained
       true,
     ),
   ).toEqual([{ ...mail!, url: "http://127.0.0.1:3040/" }]);
+});
+
+it("filters newly observed catalogue entries under smoke overrides", () => {
+  const [mail] = workspaceAppEntries();
+  const [calendar] = workspaceAppEntries().filter((entry) => entry.appId === "calendar");
+  expect(mail).toBeDefined();
+  expect(calendar).toBeDefined();
+  expect(
+    filterObservedWorkspaceApps(
+      [mail!, calendar!],
+      { [workspaceRpcAppId(mail!)]: "http://127.0.0.1:4885" },
+      true,
+    ),
+  ).toEqual([{ ...mail!, url: "http://127.0.0.1:4885" }]);
 });
 
 it("keeps the full catalog for server sync and restores Labs apps without losing URL overrides", () => {

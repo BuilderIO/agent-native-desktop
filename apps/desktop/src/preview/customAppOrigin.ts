@@ -13,11 +13,7 @@ function smokeOverrideOrigins(): ReadonlySet<string> {
 }
 
 export function isSmokeLoopbackRequest(url: string): boolean {
-  if (
-    process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1" ||
-    !(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "")
-  )
-    return false;
+  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return false;
   try {
     const parsed = new URL(url);
     if (!["http:", "https:", "ws:", "wss:"].includes(parsed.protocol)) return false;
@@ -31,11 +27,7 @@ export function isSmokeLoopbackRequest(url: string): boolean {
 }
 
 export function shouldBlockSmokeRequest(url: string): boolean {
-  if (
-    process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1" ||
-    !(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "")
-  )
-    return false;
+  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return false;
   try {
     const parsed = new URL(url);
     if (!["http:", "https:", "ws:", "wss:"].includes(parsed.protocol)) return false;

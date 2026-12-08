@@ -294,6 +294,52 @@ describe("BrowserSession", () => {
   );
 
   it.effect(
+    "blocks Labs pages and fetches in app pane sessions during smoke mode while allowing the local override",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+        vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");
+        const browserSessions = yield* BrowserSession.BrowserSession;
+        const session = yield* browserSessions.getSession(
+          JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+          true,
+          "agent-native-app",
+        );
+        const mock = [...sessions.values()][0];
+        const requestHandler = mock?.webRequest.onBeforeRequest.mock.calls[0]?.[0];
+        assert.isFunction(requestHandler);
+        const callback = vi.fn();
+        requestHandler(
+          {
+            resourceType: "mainFrame",
+            webContentsId: 12,
+            url: "https://labs.agent-native.com/mail-2",
+          },
+          callback,
+        );
+        requestHandler(
+          {
+            resourceType: "fetch",
+            webContentsId: 12,
+            url: "https://labs.agent-native.com/api/inbox",
+          },
+          callback,
+        );
+        requestHandler(
+          { resourceType: "mainFrame", webContentsId: 12, url: "http://127.0.0.1:4885/mail-2" },
+          callback,
+        );
+        assert.deepStrictEqual(callback.mock.calls, [
+          [{ cancel: true }],
+          [{ cancel: true }],
+          [{ cancel: false }],
+        ]);
+        assert.isDefined(session);
+        vi.unstubAllEnvs();
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "browses web pages freely but blocks non-web schemes, closing the window only for its main frame",
     () =>
       Effect.gen(function* () {
