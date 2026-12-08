@@ -314,7 +314,7 @@ export function WideAppsPopover(props: {
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
   const showGroupHeaders = groups.length > 1;
-  const design = groups.flatMap((group) => group.apps).find((app) => app.app === "design");
+  const design = rawGroups.flatMap((group) => group.apps).find((app) => app.app === "design");
   const appSections = [
     ...(pinnedApps.length > 0
       ? [{ key: "pinned", title: gt("Pinned"), showTitle: true, apps: pinnedApps }]

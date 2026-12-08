@@ -172,7 +172,7 @@ export function AppsTabScreen() {
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(visibleGroups, pinnedIds);
   const hasMultipleWorkspaces = groups.length > 1;
-  const design = visibleReadyApps.find((app) => app.app === "design");
+  const design = readyApps.find((app) => app.app === "design");
 
   return (
     <>
