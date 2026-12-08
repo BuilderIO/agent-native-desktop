@@ -95,7 +95,10 @@ try {
       ipcRenderer.sendSync(IpcChannels.GET_APP_URL_OVERRIDES_CHANNEL) as Record<string, string>,
     ),
   );
-} catch {}
+} catch (error) {
+  // @effect-diagnostics-next-line globalConsole:off - the preload has no Effect runtime.
+  console.warn("Could not read the app address overrides", error);
+}
 
 function unwrapEnsureSshEnvironmentResult(result: unknown) {
   if (

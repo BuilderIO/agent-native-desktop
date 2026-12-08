@@ -97,7 +97,14 @@ if (process.argv.includes("--version")) {
   Electron.app.exit(0);
 }
 
-setAppUrlOverrides(parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? ""));
+try {
+  setAppUrlOverrides(parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? ""));
+} catch (cause) {
+  throw new Error(
+    "AGENT_NATIVE_APP_URL_OVERRIDES must look like calendar=http://127.0.0.1:4310/calendar-2",
+    { cause },
+  );
+}
 
 const layerDesktopEnvironment = Layer.unwrap(
   Effect.gen(function* () {
