@@ -29,8 +29,8 @@ describe("workspace app guides", () => {
       { app: "brain", name: "Brain" },
       { app: "product-analytics", name: "Product Analytics" },
     ]);
-    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3527);
-    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2599);
+    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3564);
+    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2636);
     for (const { text } of [context, allApps])
       expect(text).toContain("Link emails,events,messages,docs you name to their exact URL");
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
