@@ -4,11 +4,10 @@ import {
   appActionApprovalMessage,
   describeAppActionApproval,
   hasUnzonedEventTime,
-  hidesSentText,
+  hidesCallText,
   isMailSend,
   mailSendSchedule,
   needsReviewNotice,
-  reachesPeople,
   readMailNotice,
   unlistedEvents,
   visibleText,
@@ -222,8 +221,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
       notice === null &&
       (noticeOnly ||
         (review &&
-          (review.fields === null ||
-            (reachesPeople(request, review.recipients) && hidesSentText(review.stored)))))
+          (review.fields === null || hidesCallText(request, review.recipients, review.stored))))
     )
       blocked = "details";
   }

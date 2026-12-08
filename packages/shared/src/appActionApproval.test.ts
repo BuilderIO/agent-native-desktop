@@ -3,8 +3,7 @@ import {
   appActionApprovalHeadline,
   describeAppActionApproval,
   isMailSend,
-  hidesSentText,
-  reachesPeople,
+  hidesCallText,
   readMailNotice,
   unlistedEvents,
   visibleText,
@@ -116,37 +115,54 @@ describe("mail review notices", () => {
     expect(unlistedEvents(notice)).toEqual(expected);
   });
 
+  // Whether Approve is withheld when the text is hidden, and when there is no stored call to read.
   it.each([
-    ["post-message", {}, [], true],
-    ["reply-to-message", {}, [], true],
-    ["send-drafts", { operation: "send" }, [], true],
-    ["send-file", {}, [], true],
-    ["edit-message", {}, [], true],
-    ["message-member", {}, [], true],
-    ["notify-team", {}, [], true],
-    ["manage-gmail-draft", { operation: "send" }, [], true],
-    ["create-event", {}, ["a@example.test"], true],
-    ["create-event", {}, [], false],
-    ["manage-gmail-draft", { operation: "create" }, ["a@example.test"], false],
-    ["delete-message", {}, [], false],
-    ["update-task", {}, [], false],
-  ])("says whether %s %j to %j reaches people: %s", (tool, args, recipients, expected) => {
-    expect(reachesPeople({ tool, arguments: args }, recipients)).toBe(expected);
+    ["post-message", {}, [], true, true],
+    ["reply-to-message", {}, [], true, true],
+    ["send-drafts", { operation: "send" }, [], true, true],
+    ["send-file", {}, [], true, true],
+    ["edit-message", {}, [], true, true],
+    ["message-member", {}, [], true, true],
+    ["notify-team", {}, [], true, true],
+    ["cancel-event-and-notify", {}, [], true, true],
+    ["manage-gmail-draft", { operation: "send" }, [], true, true],
+    ["publish-draft", {}, [], true, true],
+    ["manage-draft", { operation: "publish" }, [], true, true],
+    ["schedule-draft", {}, [], true, true],
+    ["create-event", {}, ["a@example.test"], true, true],
+    ["create-event", {}, [], true, false],
+    ["rsvp-event", {}, [], true, true],
+    ["create-channel", {}, [], true, false],
+    ["set-status", {}, [], true, false],
+    ["update-member-profile", {}, [], true, false],
+    ["update-task", {}, [], true, false],
+    ["save-draft", {}, [], false, false],
+    ["manage-gmail-draft", { operation: "create" }, ["a@example.test"], false, false],
+    ["delete-message", {}, [], false, false],
+    ["cancel-scheduled-message", {}, [], false, false],
+  ])("judges %s %j to %j: hidden %s, unread %s", (tool, args, recipients, hidden, unread) => {
+    const request = { tool, arguments: args };
+    expect(hidesCallText(request, recipients, { text: "Use token: [redacted]" })).toBe(hidden);
+    expect(hidesCallText(request, recipients, undefined)).toBe(unread);
+    expect(hidesCallText(request, recipients, { text: "Hi" })).toBe(false);
   });
 
   it.each([
-    ["nothing readable", undefined, true],
-    ["text", { text: "Use token: [redacted]" }, true],
     ["a caption", { filename: "plan.pdf", caption: "[redacted]" }, true],
     ["a subject", { subject: "[redacted]", body: "Hi" }, true],
+    ["a title", { title: "[redacted]" }, true],
+    ["a note", { eventId: "e1", note: "Use token: [redacted]" }, true],
+    ["a name", { name: "[redacted]" }, true],
+    ["a display name", { displayName: "[redacted]" }, true],
     ["a recipient", { to: ["a@example.test", "[redacted]"] }, true],
+    ["an invited address", { inviteeEmail: "[redacted]" }, true],
     ["a named recipient", { attendees: [{ email: "[redacted]" }] }, true],
     ["a list under a text key", { content: [["Hi", "[redacted]"]] }, true],
     ["nested text", { message: { bodyText: "[redacted]" } }, true],
     ["an id", { draftId: "[redacted]", text: "Hi" }, false],
     ["an id beside nested text", { message: { threadId: "[redacted]", text: "Hi" } }, false],
     ["a setting", { accessToken: "[redacted]", text: "Hi" }, false],
-  ])("finds words hidden from a send: %s", (_case, stored, expected) => {
-    expect(hidesSentText(stored)).toBe(expected);
+  ])("finds words hidden from a person: %s", (_case, stored, expected) => {
+    expect(hidesCallText({ tool: "post-message", arguments: {} }, [], stored)).toBe(expected);
   });
 });

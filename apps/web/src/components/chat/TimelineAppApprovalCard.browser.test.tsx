@@ -1263,12 +1263,34 @@ describe("what a card shows before it is approved", () => {
     expect(row("Text")).toBe("Moved to Friday.");
   });
 
-  it("approves saving a draft whose text the app hid, since nothing is sent", async () => {
+  it.each([
+    ["save-draft", true],
+    ["set-status", false],
+    ["frobnicate", false],
+    ["publish-draft", false],
+  ])("with hidden text, %s can be approved: %s", async (tool, approvable) => {
     using context = setup();
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     using _app = await signedInApp(teamChatApp, reviews.replyHidden.view);
     await using _screen = await render(
-      wrap(context, card({ ...heldRequest("replyHidden", teamChatApp), tool: "create-draft" })),
+      wrap(context, card({ ...heldRequest("replyHidden", teamChatApp), tool })),
+    );
+    if (approvable) {
+      await expect.element(approve()).toBeEnabled();
+      return;
+    }
+    await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+    await expect.element(approve()).not.toBeInTheDocument();
+    await expect.element(deny()).toBeEnabled();
+  });
+
+  it("approves a call that reaches nobody when the app sends no stored call", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const { details: _details, ...summary } = reviews.post.view.summary;
+    using _app = await signedInApp(teamChatApp, { ...reviews.post.view, summary });
+    await using _screen = await render(
+      wrap(context, card({ ...heldRequest("post", teamChatApp), tool: "set-status" })),
     );
     await expect.element(approve()).toBeEnabled();
   });

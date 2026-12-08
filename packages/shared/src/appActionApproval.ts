@@ -359,44 +359,52 @@ export function hasUnzonedEventTime(
   );
 }
 
-/** Whether the call puts words in front of other people, rather than saving or removing them. */
-export function reachesPeople(
-  request: Pick<PendingAppActionApproval, "tool" | "arguments">,
-  recipients: ReadonlyArray<string>,
-): boolean {
+function callVerbs(request: Pick<PendingAppActionApproval, "tool" | "arguments">) {
   const operation = new Map(argumentEntries(request.arguments)).get("operation");
   const words = [
     ...approvalWords(request.tool),
     ...(typeof operation === "string" ? approvalWords(operation) : []),
   ];
   const has = (...any: string[]) => any.some((word) => words.includes(word));
-  if (has("send")) return true;
-  if (has("draft", "drafts", "delete", "remove", "trash", "cancel")) return false;
-  return (
-    recipients.length > 0 ||
+  const delivers = has("send", "notify");
+  const passesOn =
+    has("post", "publish", "share", "forward", "reply", "respond") || has("schedule", "invite");
+  const onlySavesOrRemoves =
+    !delivers &&
+    (has("delete", "remove", "trash", "cancel") || (has("draft", "drafts") && !passesOn));
+  const reachesPeople =
+    delivers ||
+    passesOn ||
     words[0] === "message" ||
-    has("reply", "respond", "forward", "post", "publish", "comment", "share", "invite") ||
-    has("notify", "email", "schedule") ||
-    (has("edit", "update") && has("message"))
-  );
+    has("comment", "email", "rsvp") ||
+    (has("edit", "update") && has("message"));
+  return { onlySavesOrRemoves, reachesPeople };
 }
 
-const READ_BEFORE_SENDING =
-  /^(?:text|message|body|body_?text|body_?html|html|content|comment|caption|subject|title|description|to|cc|bcc|recipients?|attendees?|guests?|invitees?|participants?|emails?)$/i;
+const READ_BEFORE_APPROVING =
+  /^(?:text|message|message_?text|body|body_?text|body_?html|html|content|comment|notes?|caption|subject|title|name|display_?name|real_?name|description|to|cc|bcc|recipients?|attendees?|guests?|invitees?|participants?|\w*emails?)$/i;
 
 /**
- * Whether words a person must read before sending are missing from the app's stored call. Apps scrub
- * what looks like a secret from it but send the original. Ids are scrubbed too, and don't count.
+ * Whether words a person must read before approving are missing from the app's stored call. Apps
+ * scrub what looks like a secret from it but use the original. Ids are scrubbed too, and don't count.
+ * Hidden words count for any call not known to only save or remove; a stored call that can't be read
+ * counts only for one known to reach people, since an app may not send it.
  */
-export function hidesSentText(stored: unknown): boolean {
-  if (typeof stored !== "object" || stored === null) return true;
+export function hidesCallText(
+  request: Pick<PendingAppActionApproval, "tool" | "arguments">,
+  recipients: ReadonlyArray<string>,
+  stored: unknown,
+): boolean {
+  const { onlySavesOrRemoves, reachesPeople } = callVerbs(request);
+  if (onlySavesOrRemoves) return false;
+  if (typeof stored !== "object" || stored === null) return reachesPeople || recipients.length > 0;
   const hidden = (value: unknown, read: boolean): boolean => {
     if (typeof value === "string") return read && value.includes("[redacted]");
     if (Array.isArray(value)) return value.some((item) => hidden(item, read));
     return argumentEntries(value).some(
       ([key, child]) =>
         !/(?:^id|Id|_id|Ids|_ids)$/.test(key) &&
-        hidden(child, read || READ_BEFORE_SENDING.test(key)),
+        hidden(child, read || READ_BEFORE_APPROVING.test(key)),
     );
   };
   return hidden(stored, false);
