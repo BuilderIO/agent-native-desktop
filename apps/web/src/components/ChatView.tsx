@@ -3664,10 +3664,18 @@ export default function ChatView(props: ChatViewProps) {
       }
       showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
       showRightPanelControl={!compactComposer && !browserApp}
-      onNewChatBesideApp={compactComposer ? startNewChatBesideApp : undefined}
-      onCloseChatBesideApp={compactComposer ? toggleWorkspaceAppChat : undefined}
     />
   );
+  const chatBesideAppControls = compactComposer ? (
+    <PanelLayoutControls
+      {...panelToggleControlProps}
+      showThreadPanelControl={false}
+      showTerminalControl={false}
+      showRightPanelControl={false}
+      onNewChatBesideApp={isDraftHeroState ? undefined : startNewChatBesideApp}
+      onCloseChatBesideApp={toggleWorkspaceAppChat}
+    />
+  ) : null;
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const browserChatCloseControl = (
     <ThreadPanelHeaderControl
@@ -3714,7 +3722,8 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          "flex min-h-0 flex-col overflow-x-hidden",
+          browserChatBeside ? "min-w-[320px]" : "min-w-0",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
@@ -3768,6 +3777,7 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
+            {chatBesideAppControls}
           </header>
         )}
 
