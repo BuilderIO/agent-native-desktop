@@ -359,6 +359,57 @@ export function hasUnzonedEventTime(
   );
 }
 
+function callVerbs(request: Pick<PendingAppActionApproval, "tool" | "arguments">) {
+  const operation = new Map(argumentEntries(request.arguments)).get("operation");
+  const words = [
+    ...approvalWords(request.tool),
+    ...(typeof operation === "string" ? approvalWords(operation) : []),
+  ];
+  const has = (...any: string[]) => any.some((word) => words.includes(word));
+  const delivers = has("send", "notify");
+  const passesOn =
+    has("post", "publish", "share", "forward", "reply", "respond") || has("schedule", "invite");
+  const onlySavesOrRemoves =
+    !delivers &&
+    (has("delete", "remove", "trash", "cancel") || (has("draft", "drafts") && !passesOn));
+  const reachesPeople =
+    delivers ||
+    passesOn ||
+    words[0] === "message" ||
+    has("comment", "email", "rsvp") ||
+    (has("edit", "update") && has("message"));
+  return { onlySavesOrRemoves, reachesPeople };
+}
+
+const READ_BEFORE_APPROVING =
+  /^(?:text|message|message_?text|body|body_?text|body_?html|html|content|comment|notes?|caption|subject|title|name|display_?name|real_?name|description|to|cc|bcc|recipients?|attendees?|guests?|invitees?|participants?|\w*emails?)$/i;
+
+/**
+ * Whether words a person must read before approving are missing from the app's stored call. Apps
+ * scrub what looks like a secret from it but use the original. Ids are scrubbed too, and don't count.
+ * Hidden words count for any call not known to only save or remove; a stored call that can't be read
+ * counts only for one known to reach people, since an app may not send it.
+ */
+export function hidesCallText(
+  request: Pick<PendingAppActionApproval, "tool" | "arguments">,
+  recipients: ReadonlyArray<string>,
+  stored: unknown,
+): boolean {
+  const { onlySavesOrRemoves, reachesPeople } = callVerbs(request);
+  if (onlySavesOrRemoves) return false;
+  if (typeof stored !== "object" || stored === null) return reachesPeople || recipients.length > 0;
+  const hidden = (value: unknown, read: boolean): boolean => {
+    if (typeof value === "string") return read && value.includes("[redacted]");
+    if (Array.isArray(value)) return value.some((item) => hidden(item, read));
+    return argumentEntries(value).some(
+      ([key, child]) =>
+        !/(?:^id|Id|_id|Ids|_ids)$/.test(key) &&
+        hidden(child, read || READ_BEFORE_APPROVING.test(key)),
+    );
+  };
+  return hidden(stored, false);
+}
+
 /** What Calendar's notice leaves out: the number it gives, or a null count when its text is cut. */
 export function unlistedEvents(notice: string): { readonly count: number | null } | null {
   const text = notice.trim();

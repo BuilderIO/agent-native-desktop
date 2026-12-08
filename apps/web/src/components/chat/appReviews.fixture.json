@@ -346,7 +346,7 @@
       "text": "Launch is on for Friday.\n\nThanks everyone!"
     },
     "view": {
-      "id": "70a5c4b6-141e-413f-b2f8-840fb6d9e6e7",
+      "id": "e5c9cdd0-7798-4e14-a60e-32bdc08d5e8b",
       "state": "pending",
       "actionName": "post-message",
       "summary": {
@@ -366,12 +366,13 @@
             "value": "Launch is on for Friday.\n\nThanks everyone!"
           }
         ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"text\": \"Launch is on for Friday.\\n\\nThanks everyone!\"\n}",
         "arguments": "stored",
         "cut": false
       },
-      "createdAt": 1796700576212,
-      "expiresAt": 1796701176212,
-      "servedAt": 1796700576220,
+      "createdAt": 1796703312721,
+      "expiresAt": 1796703912721,
+      "servedAt": 1796703312728,
       "readerTimeZone": null,
       "locale": "en-US",
       "csrfToken": "sample"
@@ -517,6 +518,154 @@
       "createdAt": 1796702567721,
       "expiresAt": 1796703167721,
       "servedAt": 1796702567724,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "sendDraftsOneHidden": {
+    "tool": "send-drafts",
+    "arguments": {
+      "workspaceId": "w1",
+      "operation": "send",
+      "drafts": [
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a31",
+          "revision": 1,
+          "to": "#launch",
+          "text": "Yes, we are on for Friday.",
+          "answering": null,
+          "newReplies": 0
+        },
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a32",
+          "revision": 1,
+          "to": "#design",
+          "text": "Use token: abc123 for the demo.",
+          "answering": null,
+          "newReplies": 0
+        }
+      ]
+    },
+    "view": {
+      "id": "78d5e8c9-c323-4261-bf80-f07c0ac9144c",
+      "state": "pending",
+      "actionName": "send-drafts",
+      "summary": {
+        "title": "Send drafts",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Operation",
+            "value": "send",
+            "choice": "Send"
+          },
+          {
+            "label": "Drafts",
+            "value": "(Draft id: [redacted], Revision: 1, To: #launch, Text: Yes, we are on for Friday., New replies: 0), (Draft id: [redacted], Revision: 1, To: #design, Text: Use token: [redacted] for the demo., New replies: 0)"
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"operation\": \"send\",\n  \"drafts\": [\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#launch\",\n      \"text\": \"Yes, we are on for Friday.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    },\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#design\",\n      \"text\": \"Use token: [redacted] for the demo.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    }\n  ]\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796703312621,
+      "expiresAt": 1796703912621,
+      "servedAt": 1796703312632,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "edit": {
+    "tool": "edit-message",
+    "arguments": {
+      "workspaceId": "w1",
+      "channelId": "general",
+      "messageId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a39",
+      "text": "Moved to Friday."
+    },
+    "view": {
+      "id": "060a191b-c21f-44ad-b706-1a11ac015b0d",
+      "state": "pending",
+      "actionName": "edit-message",
+      "summary": {
+        "title": "Edit message",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Channel id",
+            "value": "general"
+          },
+          {
+            "label": "Message id",
+            "value": "[redacted]"
+          },
+          {
+            "label": "Text",
+            "value": "Moved to Friday."
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"messageId\": \"[redacted]\",\n  \"text\": \"Moved to Friday.\"\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796703312641,
+      "expiresAt": 1796703912641,
+      "servedAt": 1796703312652,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "editHidden": {
+    "tool": "edit-message",
+    "arguments": {
+      "workspaceId": "w1",
+      "channelId": "general",
+      "messageId": "m1",
+      "text": "Use token: abc123 for the demo."
+    },
+    "view": {
+      "id": "56ecde38-b821-4d93-89c1-17e8e45a955a",
+      "state": "pending",
+      "actionName": "edit-message",
+      "summary": {
+        "title": "Edit message",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Channel id",
+            "value": "general"
+          },
+          {
+            "label": "Message id",
+            "value": "m1"
+          },
+          {
+            "label": "Text",
+            "value": "Use token: [redacted] for the demo."
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"messageId\": \"m1\",\n  \"text\": \"Use token: [redacted] for the demo.\"\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796703312664,
+      "expiresAt": 1796703912664,
+      "servedAt": 1796703312669,
       "readerTimeZone": null,
       "locale": "en-US",
       "csrfToken": "sample"
