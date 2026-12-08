@@ -1,5 +1,6 @@
 import { RunId, ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import { describeAppTool } from "@t3tools/shared/appActionApproval";
+import { compactDynamicToolOutput, mcpToolResultOutput } from "@t3tools/shared/toolOutput";
 import { expect, it } from "vite-plus/test";
 
 import {
@@ -29,6 +30,40 @@ it("reads the same receipt before and after the server compacts the output", () 
       receiptUndone: true,
     }),
   ).toEqual({ ...source, undone: true });
+});
+
+it("shows the same receipt, suggestion and outcome when the payload is only in structured", () => {
+  const suggest = { label: "Add a follow-up?", prompt: "Add a follow-up" };
+  const structured = { events: [{ id: "event-1" }, { id: "event-2" }], receipt };
+  const result = (text: string) => ({ status: "ok", text, structured, receipt, suggest });
+  const providerOutputs = (value: ReturnType<typeof result>) => {
+    const content = [{ type: "text", text: JSON.stringify(value) }];
+    return [
+      mcpToolResultOutput({ content, structuredContent: value }), // Claude and Codex
+      { content, structuredContent: value }, // Pi
+      { content }, // Pi, when the structured copy is over its stored limit
+    ];
+  };
+  const shown = (output: unknown) => ({
+    receipt: actionReceiptFromToolItem({ ...item, output })?.receipt,
+    compact: compactDynamicToolOutput(output),
+    described: describeAppTool(
+      item.toolName,
+      { app: "calendar", tool: "list-events" },
+      output,
+      "completed",
+    ),
+  });
+  const before = providerOutputs(result(JSON.stringify(structured))).map(shown);
+  expect(providerOutputs(result("")).map(shown)).toEqual(before);
+  for (const view of before) {
+    expect(view.receipt).toEqual(receipt);
+    expect(view.compact?.suggest).toEqual(suggest);
+  }
+  expect(before.slice(0, 2).map((view) => view.described?.outcome)).toEqual([
+    "2 results",
+    "2 results",
+  ]);
 });
 
 it.each([

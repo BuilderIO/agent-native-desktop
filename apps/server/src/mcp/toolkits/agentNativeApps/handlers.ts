@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
@@ -643,6 +644,18 @@ const parseJson = (text: string): unknown => {
   } catch {
     return undefined;
   }
+};
+
+/**
+ * Apps send a read's payload twice: as structured data, and as a line of compact JSON that their
+ * notes follow. Returns the text without that line, or unchanged when it says anything else.
+ */
+const textBesideStructured = (text: string, structured: unknown): string => {
+  if (structured === undefined) return text;
+  const lineEnd = text.indexOf("\n");
+  const payload = lineEnd === -1 ? text : text.slice(0, lineEnd);
+  if (!Equal.equals(parseJson(payload), structured)) return text;
+  return lineEnd === -1 ? "" : text.slice(lineEnd + 1);
 };
 
 /** How long a pre-cleared call waits for the chat's own approval before the person is asked. */
@@ -1461,7 +1474,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       return {
         ...(paneContext === undefined ? {} : { paneContext }),
         status: result.isError ? ("error" as const) : ("ok" as const),
-        text: result.text,
+        text: result.isError ? result.text : textBesideStructured(result.text, result.structured),
         ...(Option.isNone(receipt)
           ? {}
           : {

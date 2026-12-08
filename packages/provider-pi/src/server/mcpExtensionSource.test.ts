@@ -188,6 +188,18 @@ describe("Pi MCP tool results", () => {
     },
   );
 
+  it("gives the model an app call's payload once, from content alone", async () => {
+    const structuredContent = {
+      status: "ok",
+      text: "",
+      structured: { events: [{ id: "event-1" }] },
+    };
+    const content = [{ type: "text", text: JSON.stringify(structuredContent) }];
+    const bridge = await loadMcpBridge({ result: { content, structuredContent } });
+    const output = await bridge.tools[0]!.execute("app-call", {});
+    assert.deepEqual(output.content, content);
+  });
+
   it("uses structured output as model text when content is empty", async () => {
     const result = { content: [], structuredContent: { count: 2 } };
     const bridge = await loadMcpBridge({ result });
