@@ -73,6 +73,7 @@ vi.mock("../../../../../agent-native/shell/useWorkspaceAppEntries", () => ({
     [mailApp, teamChatApp, tasksApp, calendarApp].find((app) => app.url === baseUrl),
   subscribeWorkspaceApps: () => () => {},
   useWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
+  useInstalledWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
 }));
 vi.mock("../../state/server", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");

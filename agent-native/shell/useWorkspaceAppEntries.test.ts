@@ -7,6 +7,7 @@ import {
   setWorkspaceAppUrlOverrides,
   workspaceAppCatalogEntries,
   workspaceAppEntries,
+  workspaceAppLinkEntries,
   workspaceAppEntryFor,
 } from "./useWorkspaceAppEntries";
 import { setPinnedApps } from "./connectedWorkspaces";
@@ -21,18 +22,22 @@ it("keeps the full catalog for server sync and restores Labs apps without losing
     setShowLabsApps(false);
     applyDispatchCatalog(rows);
     const mail = workspaceAppEntries()[0]!;
+    const crm = workspaceAppLinkEntries().find((entry) => entry.appId === "crm")!;
+    setPinnedApps([crm]);
     setWorkspaceAppUrlOverrides(new Map([[mail.profileId, "http://127.0.0.1:4173/mail"]]));
     expect(workspaceAppEntryFor(mail.url)?.url).toBe("http://127.0.0.1:4173/mail");
     expect(workspaceAppEntryFor("http://127.0.0.1:4173/mail")?.profileId).toBe(mail.profileId);
     for (const enabled of [false, true, false, true]) {
       setShowLabsApps(enabled);
       expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(
-        enabled ? ["mail", "crm", "custom-app", "dispatch"] : ["mail", "custom-app", "dispatch"],
+        enabled ? ["crm", "mail", "custom-app", "dispatch"] : ["mail"],
       );
-      expect(workspaceAppEntries()[0]?.url).toBe("http://127.0.0.1:4173/mail");
+      expect(workspaceAppEntryFor(mail.url)?.url).toBe("http://127.0.0.1:4173/mail");
+      expect(workspaceAppEntryFor(crm.url)?.profileId).toBe(crm.profileId);
       expect(currentCatalogRows().map((row) => row.path)).toEqual(rows.map((row) => row.path));
     }
   } finally {
+    setPinnedApps([]);
     setDesktopCatalog(null);
     setWorkspaceAppUrlOverrides(new Map());
     setShowLabsApps(false);

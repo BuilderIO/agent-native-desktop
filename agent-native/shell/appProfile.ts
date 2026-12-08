@@ -310,14 +310,21 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
-const LABS_ONLY_CATALOG_IDS = new Set([
-  "automations-2",
-  "crm-2",
-  "gtm-2",
-  "forms-2",
-  "product-analytics-2",
-  "scheduling-2",
+const LAUNCH_CATALOG_IDS = new Set([
+  "mail-2",
+  "calendar-2",
+  "content-2",
+  "slack-2",
+  "clips",
+  "design",
 ]);
+
+export function isPreviewWorkspaceApp(app: {
+  readonly workspaceId: string;
+  readonly catalogId?: string;
+}): boolean {
+  return app.workspaceId === LABS_WORKSPACE_ID && !LAUNCH_CATALOG_IDS.has(app.catalogId ?? "");
+}
 
 /** Labs apps the desktop already knew: Dispatch's id -> the stable app id, name and icon used here. */
 const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -436,7 +443,7 @@ export function parseDispatchCatalog(
     workspaceId: LABS_WORKSPACE_ID,
     displayName: LABS_WORKSPACE_NAME,
   });
-  return workspace ? filterLabsWorkspace(workspace, showLabsApps) : null;
+  return workspace ? filterWorkspaceApps(workspace, showLabsApps) : null;
 }
 
 export function parseWorkspaceDispatchCatalog(
@@ -506,7 +513,7 @@ export function parseWorkspaceDispatchCatalog(
     : { workspaceId: workspace.workspaceId, displayName: workspace.displayName, apps };
 }
 
-export function filterLabsWorkspace(
+export function filterWorkspaceApps(
   workspace: WorkspaceDescriptor,
   showLabsApps: boolean,
 ): WorkspaceDescriptor {
@@ -515,7 +522,7 @@ export function filterLabsWorkspace(
     : {
         ...workspace,
         apps: workspace.apps.filter(
-          (app) => !app.catalogId || !LABS_ONLY_CATALOG_IDS.has(app.catalogId),
+          (app) => !isPreviewWorkspaceApp({ ...app, workspaceId: workspace.workspaceId }),
         ),
       };
 }
@@ -546,7 +553,6 @@ function decodeAppProfileId(
 }
 
 let currentLabsWorkspace: WorkspaceDescriptor = DESKTOP_WORKSPACES[0]!;
-let labsAppsEnabled = false;
 let connectedWorkspaces: readonly ConnectedWorkspace[] = [];
 
 export function normalizeWorkspaceOrigin(input: string): string {
@@ -633,15 +639,11 @@ export function isConnectedWorkspaceOrigin(origin: string): boolean {
   return connectedWorkspaces.some((workspace) => workspace.origin === origin);
 }
 
-export function setDesktopLabsAppsEnabled(enabled: boolean): void {
-  labsAppsEnabled = enabled;
-}
-
 /** The catalog this process shows: the last list Dispatch gave it, else the fallback. */
-export function desktopWorkspaces(
-  showLabsApps = labsAppsEnabled,
-): ReadonlyArray<WorkspaceDescriptor> {
-  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps), ...connectedWorkspaces];
+export function desktopWorkspaces(showLabsApps = false): ReadonlyArray<WorkspaceDescriptor> {
+  return [currentLabsWorkspace, ...connectedWorkspaces].map((workspace) =>
+    filterWorkspaceApps(workspace, showLabsApps),
+  );
 }
 
 export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
@@ -659,7 +661,7 @@ export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
 };
 export function catalogAppNameForProfile(profileId: string): string | undefined {
   return resolveWorkspaceApps(
-    [...desktopWorkspaces(), ...SYNTHETIC_WORKSPACES],
+    [...desktopWorkspaces(true), ...SYNTHETIC_WORKSPACES],
     DESKTOP_ORIGIN_ALLOWLIST,
   ).entries.find((entry) => entry.profileId === profileId)?.displayName;
 }

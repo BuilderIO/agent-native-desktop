@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
@@ -22,6 +23,8 @@ const testLayer = Layer.merge(AgentNativeApps.layer, AppActionApprovalState.laye
       remove: (name: string) => Effect.sync(() => void secrets.delete(name)),
     }),
   ),
+  // Connected workspace apps are previews, so these routing cases run with previews on.
+  Layer.provide(ServerSettings.layerTest({ showLabsApps: true })),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const json = (body: unknown) =>

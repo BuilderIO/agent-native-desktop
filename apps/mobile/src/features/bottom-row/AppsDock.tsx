@@ -1,4 +1,5 @@
 import { BlurView } from "expo-blur";
+import { usePreviewAppSettings } from "../workspace-apps/usePreviewAppSettings";
 import * as Haptics from "expo-haptics";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
@@ -17,6 +18,8 @@ import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Chip } from "../../components/ui/Chip";
+import { CreateAppComingSoonRow } from "../workspace-apps/AppsHomeSection";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
@@ -167,7 +170,8 @@ export function WideAppsDock(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const pinned = withoutLocalBrowser(allPinned);
+  const { showPreviewApps } = usePreviewAppSettings();
+  const pinned = withoutLocalBrowser(allPinned).filter((app) => showPreviewApps || !app.preview);
   const openIds = useOpenAppIds();
   const buttonSize = Math.min(44, Math.max(36, props.height - 10));
 
@@ -301,11 +305,16 @@ export function WideAppsPopover(props: {
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const rawGroups = useWorkspaceAppGroups();
+  const { showPreviewApps } = usePreviewAppSettings();
   const groups = rawGroups
-    .map((group) => ({ ...group, apps: withoutLocalBrowser(group.apps) }))
+    .map((group) => ({
+      ...group,
+      apps: withoutLocalBrowser(group.apps).filter((app) => showPreviewApps || !app.preview),
+    }))
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
   const showGroupHeaders = groups.length > 1;
+  const design = groups.flatMap((group) => group.apps).find((app) => app.app === "design");
   const appSections = [
     ...(pinnedApps.length > 0
       ? [{ key: "pinned", title: gt("Pinned"), showTitle: true, apps: pinnedApps }]
@@ -416,6 +425,14 @@ export function WideAppsPopover(props: {
           style={props.maxHeight ? { maxHeight: props.maxHeight } : undefined}
           contentContainerClassName="gap-2"
         >
+          {props.onConnectWorkspace && design ? (
+            <CreateAppComingSoonRow
+              onOpenDesign={() => {
+                props.onClose();
+                props.onSelectApp(design);
+              }}
+            />
+          ) : null}
           {appSections.map((section) => (
             <View key={section.key}>
               {section.showTitle ? (
@@ -505,6 +522,7 @@ export function WideAppsPopover(props: {
                           >
                             {app.name}
                           </Text>
+                          {app.preview ? <Chip size="small" label={gt("Preview")} /> : null}
                         </Pressable>
                       </Menu>
                     </View>
@@ -528,7 +546,8 @@ export function PhonePinnedAppsTray(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const pinned = withoutLocalBrowser(allPinned);
+  const { showPreviewApps } = usePreviewAppSettings();
+  const pinned = withoutLocalBrowser(allPinned).filter((app) => showPreviewApps || !app.preview);
   const openIds = useOpenAppIds();
 
   if (!props.visible) return null;

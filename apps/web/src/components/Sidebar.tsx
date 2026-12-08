@@ -263,6 +263,7 @@ import { AlwaysOnSidebarSection } from "./alwaysOn/AlwaysOnSidebarSection";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
+import { ensureLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1051,7 +1052,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       routeDraftThread?.originApp ??
         (routeThreadRef ? readThreadShell(routeThreadRef)?.originApp : null),
     );
-  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
+  const shellAppEntries = !isElectron || isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
@@ -3020,6 +3021,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const openAppWithItsChat = (entry: ShellAppEntry) => {
+    if (!isElectron) {
+      void ensureLocalApi().shell.openExternal(entry.url);
+      return;
+    }
     void openAppWithChat({
       entry,
       router,

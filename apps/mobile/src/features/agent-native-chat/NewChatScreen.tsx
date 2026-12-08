@@ -1,4 +1,5 @@
 import * as Haptics from "expo-haptics";
+import { usePreviewAppSettings } from "../workspace-apps/usePreviewAppSettings";
 import { useMemo, useState } from "react";
 import { Keyboard, Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
@@ -37,9 +38,15 @@ export function NewChatScreen(props: {
   const { enabled: browserEnabled } = useAiBrowserFlags();
   const allPinned = usePinnedApps();
   const readyApps = useReadyApps();
+  const { showPreviewApps } = usePreviewAppSettings();
   const apps = useMemo(
-    () => orderAppsWithPinnedFirst(allPinned, readyApps, browserEnabled),
-    [allPinned, readyApps, browserEnabled],
+    () =>
+      orderAppsWithPinnedFirst(
+        allPinned.filter((app) => showPreviewApps || !app.preview),
+        readyApps.filter((app) => showPreviewApps || !app.preview),
+        browserEnabled,
+      ),
+    [allPinned, readyApps, browserEnabled, showPreviewApps],
   );
   const openIds = useOpenAppIds();
   const [rotationOffset] = useState(() => {

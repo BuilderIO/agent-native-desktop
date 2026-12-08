@@ -6,6 +6,8 @@ import {
   getPinnedAppKeys,
   removeConnectedWorkspace,
   setPinnedApps,
+  setShowLabsApps,
+  workspaceAppLinkEntries,
   setWorkspaceSettingsHandler,
   useWorkspaceAppEntries,
   useWorkspaceSettingsTarget,
@@ -56,6 +58,7 @@ it("moves a pinned app out of its workspace into Pinned and back when unpinned",
   const workspace = recipesWorkspace(origin);
   using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
   connectWorkspace(workspace);
+  setShowLabsApps(true);
   setPinnedApps([]);
   try {
     await using screen = await render(withCopy(<SidebarFixture />));
@@ -89,6 +92,7 @@ it("moves a pinned app out of its workspace into Pinned and back when unpinned",
   } finally {
     removeConnectedWorkspace(origin);
     setPinnedApps([]);
+    setShowLabsApps(false);
   }
 });
 
@@ -194,7 +198,7 @@ it("disconnects a workspace from Settings and Undo restores it with its pins", a
   using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync } });
   connectWorkspace(first);
   connectWorkspace(second);
-  const recipes = workspaceAppEntries().find(
+  const recipes = workspaceAppLinkEntries().find(
     (entry) => entry.workspaceId === first.workspaceId && entry.appId === "recipes-2",
   )!;
   setPinnedApps([recipes]);

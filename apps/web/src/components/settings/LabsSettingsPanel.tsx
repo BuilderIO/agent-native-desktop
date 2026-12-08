@@ -42,7 +42,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
-        {isElectron ? <ShowLabsAppsRow /> : null}
+        <ShowPreviewAppsRow />
         {isElectron ? <AiBrowserRow /> : null}
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
@@ -59,7 +59,7 @@ export function LabsSettingsPanel() {
   );
 }
 
-function ShowLabsAppsRow() {
+function ShowPreviewAppsRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const searchableSetting = useSearchableSetting();
@@ -69,15 +69,13 @@ function ShowLabsAppsRow() {
       serverScoped
       {...searchableSetting("show-labs-apps")}
       settingKeys={["showLabsApps"]}
-      description={gt(
-        "Show Automations, CRM, GTM, Forms, Product analytics, and Scheduling in Apps and make them available to agents.",
-      )}
+      description={gt("Show early-access apps in the app list and make them available to agents.")}
       control={
         <ScopedSwitch
           settingKeys={["showLabsApps"]}
           checked={settings.showLabsApps}
           onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
-          aria-label={gt("Show Labs apps")}
+          aria-label={gt("Show preview apps")}
         />
       }
     />

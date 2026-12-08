@@ -183,6 +183,7 @@ export interface Preferences {
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
   /** On-device Labs override when no desktop server is connected (unset means on). */
   readonly localBrowserEnabled?: boolean;
+  readonly showPreviewApps?: boolean;
   /** On-device Labs override for sending active browser page context to chat (unset means on). */
   readonly localBrowserPageContext?: boolean;
   /** Recipe selections on this device. */
@@ -273,6 +274,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
     localBrowserEnabled?: boolean;
+    showPreviewApps?: boolean;
     localBrowserPageContext?: boolean;
   } = {};
 
@@ -417,6 +419,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
     preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;
+  }
+  if (typeof parsed.showPreviewApps === "boolean") {
+    preferences.showPreviewApps = parsed.showPreviewApps;
   }
   if (typeof parsed.localBrowserEnabled === "boolean") {
     preferences.localBrowserEnabled = parsed.localBrowserEnabled;

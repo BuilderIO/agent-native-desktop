@@ -2017,6 +2017,7 @@
   "7df94f505290f63f": "Vom Dock lösen",
   "39323cc27bb37088": "An Dock anheften",
   "dacbc132255f8040": "App schließen",
+  "bf0f37f53a4e2d62": "Vorschau",
   "8b632c76d5acffdf": "Hide pinned apps",
   "94f4575e5e521062": "Show pinned apps",
   "58bd53673434bd5b": "Apps",
@@ -4053,6 +4054,9 @@
   "f9904f78d3003f58": "Schneller Worktree-Checkout",
   "67937aa49179285e": "Auf einem Mac neue Worktrees aus einem im T3-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "bd32d1ff7d883d14": "Standardmäßig aktiviert. Erlaubt Agenten auf einem Mac, dessen Bildschirm zu sehen und zu steuern, und fragt dich zuerst in jedem Thread sowie vor riskanten Aktionen. Erteile die Berechtigungen „Bedienungshilfen“ und „Bildschirmaufnahme“ am Mac selbst, in der Einrichtung der Desktop-App.",
+  "15f9825b1a32e799": "Vorschau-Apps anzeigen",
+  "e9780ed91b08feed": "Zeigt Apps mit Vorabzugang in der App-Liste an und macht sie für Agenten verfügbar.",
+  "89c702f4d849f26b": "Vorschau-Apps auf {machine} anzeigen",
   "d6ada5ec242e37ff": "Nutzungslimits",
   "62127e7b5c0f57a3": "Nach Nutzungslimits fortsetzen",
   "4df30d44eb0b0728": "Threads automatisch fortsetzen, wenn ihre Nutzungslimits zurückgesetzt werden. Du kannst das automatische Fortsetzen in jedem Thread abbrechen.",
@@ -5580,6 +5584,9 @@
       "v": "v"
     }
   ],
+  "832428ddafdb8e14": "Neue App erstellen",
+  "e2026d3940df7dac": "Vorerst Design verwenden",
+  "9b4f6ec9e1cd5517": "Demnächst",
   "dd8e870dc4bd38ec": "Für Optionen oder zum Lösen gedrückt halten",
   "f42c93d4cc98e7ae": "Für Optionen oder zum Anheften gedrückt halten",
   "376adb75343b6687": "In neuem Chat öffnen",

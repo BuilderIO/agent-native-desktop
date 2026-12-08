@@ -1122,7 +1122,9 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
 
       const realAppsLayer = AgentNativeApps.layer.pipe(
         Layer.provide(secretStoreLayer),
-        Layer.provide(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),
+        Layer.provide(
+          ServerSettings.layerTest({ showLabsApps: true, workspaceAppsNoApprovals: true }),
+        ),
         Layer.provide(AppActionApprovalState.layer),
         Layer.provide(NodeCrypto.layer),
       );

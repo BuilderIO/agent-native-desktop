@@ -2017,6 +2017,7 @@
   "7df94f505290f63f": "Desanclar del dock",
   "39323cc27bb37088": "Anclar al dock",
   "dacbc132255f8040": "Cerrar app",
+  "bf0f37f53a4e2d62": "Vista previa",
   "8b632c76d5acffdf": "Hide pinned apps",
   "94f4575e5e521062": "Show pinned apps",
   "58bd53673434bd5b": "Apps",
@@ -4048,6 +4049,9 @@
   "f9904f78d3003f58": "Checkout rápido de worktrees",
   "67937aa49179285e": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de T3 en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
   "bd32d1ff7d883d14": "Activado de forma predeterminada. Permite que los agentes de un Mac vean y controlen su pantalla, preguntándote primero en cada hilo y antes de acciones de riesgo. Concede los permisos de «Accesibilidad» y «Grabación de pantalla» en el propio Mac, en la configuración de la app de escritorio.",
+  "15f9825b1a32e799": "Mostrar apps en vista previa",
+  "e9780ed91b08feed": "Muestra las apps de acceso anticipado en la lista y permite que los agentes las usen.",
+  "89c702f4d849f26b": "Mostrar apps en vista previa en {machine}",
   "d6ada5ec242e37ff": "Límites de uso",
   "62127e7b5c0f57a3": "Reanudar tras los límites de uso",
   "4df30d44eb0b0728": "Reanuda automáticamente los hilos cuando se restablecen sus límites de uso. Puedes cancelar la reanudación automática en cada hilo.",
@@ -5574,6 +5578,9 @@
       "v": "v"
     }
   ],
+  "832428ddafdb8e14": "Crear una app",
+  "e2026d3940df7dac": "Usar Design por ahora",
+  "9b4f6ec9e1cd5517": "Próximamente",
   "dd8e870dc4bd38ec": "Mantén pulsado para opciones o desanclar",
   "f42c93d4cc98e7ae": "Mantén pulsado para opciones o anclar",
   "376adb75343b6687": "Abrir en nuevo chat",

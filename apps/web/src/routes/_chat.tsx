@@ -19,6 +19,7 @@ import {
   selectedWorkspaceAppKey,
   setOpenAppChatHandler,
   workspaceAppEntries,
+  workspaceAppLinkEntries,
   workspaceRpcAppId,
   shellAppKey,
   effectiveWorkspaceAppMode,
@@ -161,7 +162,7 @@ function ChatRouteLayout() {
     if (!window.desktopBridge || modalOpen || !legacyAppSurface || !shownThreadAppKey) return;
     const ref = parseScopedThreadKey(shownThreadAppKey);
     if (!ref || ref.environmentId !== primaryEnvironmentId) return;
-    const entry = workspaceAppEntries().find((candidate) => {
+    const entry = workspaceAppLinkEntries().find((candidate) => {
       if (
         workspaceRpcAppId(candidate) !== legacyAppSurface.appId &&
         candidate.appId !== legacyAppSurface.appId
@@ -209,7 +210,7 @@ function ChatRouteLayout() {
       if (!bridge) return;
       let opened = false;
       try {
-        const entry = workspaceAppEntries().find(
+        const entry = workspaceAppLinkEntries().find(
           (candidate) => shellAppKey(candidate) === request.appKey,
         );
         if (request.appKey === null) await closeWorkspaceApp();
