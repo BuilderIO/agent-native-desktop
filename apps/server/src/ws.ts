@@ -2023,6 +2023,7 @@ export const layerWsRpc = (
           secretReferences: true,
           secretRequestReferences: true,
           featureFlags: {
+            optionalOnboardingApps: featureFlags.optionalOnboardingApps,
             secretProviders: featureFlags.secretProviders,
             tanstackSource: featureFlags.tanstackSource,
           },

@@ -13,6 +13,9 @@ import * as HostProcess from "./HostProcess.ts";
 const VARIABLE = "T3CODE_FEATURE_FLAGS";
 
 const config = Config.all({
+  optionalOnboardingApps: Config.Boolean("optional_onboarding_apps").pipe(
+    Config.withDefault(false),
+  ),
   secretProviders: Config.Boolean("secret_providers").pipe(Config.withDefault(false)),
   tanstackSource: Config.Boolean("tanstack_source").pipe(Config.withDefault(false)),
   /** The public client ID of the Agent-Native for GitHub app; unset turns its sign-in off. */

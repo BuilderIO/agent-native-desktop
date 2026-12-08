@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
   refreshConnections: vi.fn(),
   connectionsPending: false,
+  optionalOnboardingApps: false,
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -42,6 +43,20 @@ vi.mock(import("../../state/server"), async (original) => {
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((command: unknown) => command) as never,
+}));
+
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() =>
+    new Map([
+      [
+        environmentId,
+        {
+          environment: { capabilities: {} },
+          featureFlags: { optionalOnboardingApps: mocks.optionalOnboardingApps },
+        },
+      ],
+    ])) as never,
 }));
 
 vi.mock(import("../../state/query"), async (original) => ({
@@ -91,6 +106,7 @@ function provider(id: ProviderInstanceId, driver: string): ServerProvider {
 function setup() {
   mocks.connectionData = null;
   mocks.connectionsPending = false;
+  mocks.optionalOnboardingApps = false;
   mocks.refreshConnections.mockReset();
   const codex = provider(codexId, "codex");
   const claude = provider(claudeId, "claudeAgent");
@@ -282,4 +298,26 @@ it("requires an app connection and promotes the workspace action at three apps",
   await screen.rerender(renderPage());
   await expect.element(workspace).toBeEnabled();
   await expect.element(workspace).toHaveClass("bg-primary");
+});
+
+it("opens the workspace without an app connection when skipping is enabled", async () => {
+  setup();
+  mocks.optionalOnboardingApps = true;
+  mocks.connectionData = {
+    mail: "not_connected",
+    calendar: "not_connected",
+    content: "not_connected",
+    slack: "not_connected",
+  };
+  const onDone = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
 });
