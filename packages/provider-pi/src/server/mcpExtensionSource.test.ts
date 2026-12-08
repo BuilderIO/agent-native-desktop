@@ -456,7 +456,11 @@ describe("Pi MCP tool exposure", () => {
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "preview_snapshot", arguments: { depth: 2 } },
+        params: {
+          name: "preview_snapshot",
+          arguments: { depth: 2 },
+          _meta: { "agent-native/piToolCallId": "call-1" },
+        },
       });
       assert.isUndefined(tool?.promptSnippet);
       assert.isUndefined(tool?.promptGuidelines);
@@ -517,6 +521,23 @@ describe("Pi MCP tool schemas", () => {
     assert.deepEqual(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
       name: "preview_snapshot",
       arguments: { depth: 2 },
+      _meta: { "agent-native/piToolCallId": "model-call" },
+    });
+  });
+
+  it("names the call by Pi's id, whatever id its arguments carry", async () => {
+    const bridge = await loadMcpBridge();
+    const forged = {
+      "agent-native/piToolCallId": "forged",
+      _meta: { "agent-native/piToolCallId": "forged" },
+    };
+    await bridge.tools
+      .find((tool) => tool.name === "mcp__t3-code__preview_snapshot")!
+      .execute("call-1", forged);
+    assert.deepEqual(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
+      name: "preview_snapshot",
+      arguments: forged,
+      _meta: { "agent-native/piToolCallId": "call-1" },
     });
   });
 });
