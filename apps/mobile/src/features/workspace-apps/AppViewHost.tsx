@@ -495,9 +495,15 @@ function HostedPage(props: {
     left: animatedLeft.value,
   }));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the host appearance and re-samples the hosted page background when shown or when system appearance flips
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the Duo corner inset and syncs appearance when the hosted page is shown
   useEffect(() => {
     if (!loaded || !shown) return;
+    const cornerWidth = surface?.duoCornerWidth ?? 0;
+    void evaluator
+      .evaluate(
+        `(function(){var set=function(){if(!document.documentElement)return false;document.documentElement.style.setProperty('--agent-native-duo-corner-width','${cornerWidth}px');return true};if(!set()){var observer=new MutationObserver(function(){if(set())observer.disconnect()});observer.observe(document,{childList:true,subtree:true})}})();true;`,
+      )
+      .catch(() => {});
     syncHostedPageTheme(evaluator.evaluate, colorScheme);
     sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
     const settleTimer = setTimeout(() => {
@@ -512,7 +518,7 @@ function HostedPage(props: {
       clearTimeout(settleTimer);
       clearTimeout(hydrateTimer);
     };
-  }, [loaded, shown, colorScheme, baseUrl, evaluator]);
+  }, [loaded, shown, colorScheme, baseUrl, evaluator, surface?.duoCornerWidth]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and to the screens that collapse it, and rejects pending reads when it unmounts
   useEffect(() => {
@@ -586,6 +592,11 @@ function HostedPage(props: {
           {...nativeBridge}
           containerStyle={{ flex: 1, backgroundColor: sampledBackground ?? "transparent" }}
           source={{ uri: app.url }}
+          injectedJavaScriptBeforeContentLoaded={
+            surface?.duoCornerWidth
+              ? `(function(){var set=function(){if(!document.documentElement)return false;document.documentElement.style.setProperty('--agent-native-duo-corner-width','${surface.duoCornerWidth}px');return true};if(!set()){var observer=new MutationObserver(function(){if(set())observer.disconnect()});observer.observe(document,{childList:true,subtree:true})}})();true;`
+              : undefined
+          }
           onNavigationStateChange={(navState) => {
             if (typeof navState.url === "string" && navState.url.length > 0) {
               currentUrl.current = navState.url;

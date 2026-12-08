@@ -65,6 +65,8 @@ export interface PhoneApp {
 export interface CatalogApp extends PhoneApp {
   /** False for apps not yet verified on a phone: shown in the grid, not openable. */
   readonly ready: boolean;
+  /** Lets the app use the Duo's otherwise occluded top-right corner. */
+  readonly supportsDuoEdgeToEdge?: boolean;
 }
 
 export interface WorkspaceAppGroup {
@@ -109,6 +111,7 @@ const toPhoneApp = (entry: ShellAppEntry): PhoneApp => ({
 const toCatalogApp = (entry: ShellAppEntry): CatalogApp => ({
   ...toPhoneApp(entry),
   ready: entry.workspaceId !== LABS_WORKSPACE_ID || PHONE_APP_ID_SET.has(entry.appId),
+  ...(entry.appId === "mail" ? { supportsDuoEdgeToEdge: true } : {}),
 });
 
 interface CatalogSnapshot {
@@ -255,7 +258,7 @@ export const isKnownAppId = (appId: string): boolean =>
 const stripTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 
 /** Only an app the catalog knows (Labs or a connected workspace) may be shown. */
-export const findCatalogApp = (baseUrl: string): PhoneApp | undefined => {
+export const findCatalogApp = (baseUrl: string): CatalogApp | undefined => {
   const normalized = stripTrailingSlash(baseUrl);
   return getSnapshot().allApps.find(
     (candidate) =>
