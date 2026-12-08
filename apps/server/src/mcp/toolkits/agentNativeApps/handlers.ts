@@ -1178,7 +1178,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           appName: state.entry.name,
           ...(asksThePerson
             ? {
-                message: `${state.entry.name} is holding ${result.approval.actionName} for its own review. A review card is shown to the user in this chat. Stop here and tell them in one short line; after they say the review is done, call the same tool again with exactly the same arguments.`,
+                message: `${state.entry.name} is holding ${result.approval.actionName} for its own review. A review card is shown to the user in this chat. Stop here with one short line such as "Ready for your approval." and do not ask them to report back: their decision normally arrives by itself as the next message. Once it is approved, call the same tool again with exactly the same arguments.`,
               }
             : {
                 preCleared: true as const,
