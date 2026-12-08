@@ -614,7 +614,7 @@ const make = Effect.gen(function* () {
     const resolved = [...entries, ...(dispatchEntry ? [dispatchEntry] : [])]
       .map(({ app, url, mcpUrl }) => `${app} url=${url} mcpUrl=${mcpUrl}`)
       .join("; ");
-    console.info(`[agent-native-apps] resolved smoke overrides: ${resolved}`);
+    yield* Effect.logInfo(`[agent-native-apps] resolved smoke overrides: ${resolved}`);
   }
   // What this thread's route said and what the agent then did, so one log line can compare them.
   interface ThreadRoute {
