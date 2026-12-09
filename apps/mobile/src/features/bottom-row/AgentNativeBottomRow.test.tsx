@@ -1,9 +1,44 @@
+import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 let mockWindow = { width: 820, height: 1180 };
 let mockKeyboardVisible = false;
+const mockOpenSettings = vi.fn(async () => {});
+const mockChatSend = vi.fn(async (_text: string) => {});
+const mockChatStop = vi.fn();
+let mockChatRunning = false;
+let mockDraftText = "";
+
+const mockVoiceAudioLevels = {
+  value: Array<number>(24).fill(0.4) as ReadonlyArray<number>,
+  set(next: ReadonlyArray<number>) {
+    this.value = next;
+  },
+};
+const mockVoice = {
+  isAvailable: false,
+  state: { phase: "idle", error: null, errorAction: null } as VoiceInputState,
+  elapsedSeconds: 0,
+  onChangeDraftMessage: null as ((value: string) => void) | null,
+  readDraftMessage: null as (() => string | null) | null,
+  start: vi.fn(),
+  stop: vi.fn(async () => {}),
+  cancel: vi.fn(),
+};
+
+function resetMockVoice() {
+  mockVoice.isAvailable = false;
+  mockVoice.state = { phase: "idle", error: null, errorAction: null };
+  mockVoice.elapsedSeconds = 0;
+  mockVoice.onChangeDraftMessage = null;
+  mockVoice.readDraftMessage = null;
+  mockVoice.start.mockReset();
+  mockVoice.stop.mockReset();
+  mockVoice.stop.mockImplementation(async () => {});
+  mockVoice.cancel.mockReset();
+}
 
 vi.mock("expo-blur", () => ({
   BlurView: (props: { readonly children?: ReactNode }) => (
@@ -18,20 +53,35 @@ vi.mock("expo-haptics", () => ({
 }));
 
 vi.mock("react-native", () => ({
+  ActivityIndicator: () => <span data-testid="activity-indicator" />,
+  Linking: { openSettings: () => mockOpenSettings() },
   Platform: { OS: "ios" },
   Keyboard: { dismiss: vi.fn() },
   useWindowDimensions: () => mockWindow,
   StyleSheet: { absoluteFill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } },
-  View: (props: { readonly children?: ReactNode; readonly style?: unknown }) => (
-    <div data-view="true">{props.children}</div>
+  Text: (props: { readonly children?: ReactNode }) => <span>{props.children}</span>,
+  View: (props: {
+    readonly children?: ReactNode;
+    readonly accessibilityLabel?: string;
+    readonly style?: unknown;
+  }) => (
+    <div data-view="true" aria-label={props.accessibilityLabel}>
+      {props.children}
+    </div>
   ),
   ScrollView: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
   Pressable: (props: {
     readonly children?: ReactNode;
     readonly accessibilityLabel?: string;
+    readonly disabled?: boolean;
     readonly onPress?: () => void;
   }) => (
-    <button type="button" aria-label={props.accessibilityLabel} onClick={() => props.onPress?.()}>
+    <button
+      type="button"
+      aria-label={props.accessibilityLabel}
+      disabled={props.disabled}
+      onClick={() => props.onPress?.()}
+    >
       {props.children}
     </button>
   ),
@@ -49,7 +99,7 @@ vi.mock("react-native-reanimated", () => ({
       <div data-pointer-events={props.pointerEvents}>{props.children}</div>
     ),
   },
-  Easing: { out: () => () => 0, cubic: () => 0 },
+  Easing: { out: () => () => 0, inOut: () => () => 0, cubic: () => 0, quad: () => 0 },
   Extrapolation: { CLAMP: "clamp" },
   FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
   FadeOut: { duration: () => ({ reduceMotion: () => ({}) }) },
@@ -77,6 +127,7 @@ vi.mock("react-native-reanimated", () => ({
   runOnJS: (fn: unknown) => fn,
   useAnimatedStyle: () => ({}),
   useDerivedValue: () => ({ value: 0 }),
+  useReducedMotion: () => true,
   withSpring: (v: number) => v,
   withTiming: (v: number) => v,
 }));
@@ -100,7 +151,18 @@ vi.mock("@react-navigation/native", async () => {
 });
 
 vi.mock("../../components/ComposerToolbar", () => ({
-  ComposerActionButton: () => null,
+  ComposerActionButton: (props: {
+    readonly accessibilityLabel?: string;
+    readonly disabled?: boolean;
+    readonly onPress?: () => void;
+  }) => (
+    <button
+      type="button"
+      aria-label={props.accessibilityLabel}
+      disabled={props.disabled}
+      onClick={() => props.onPress?.()}
+    />
+  ),
 }));
 
 vi.mock("../../components/ui/AppSymbol", () => ({
@@ -148,10 +210,14 @@ vi.mock("../../native/v5-workspace-context", async () => {
 });
 
 vi.mock("../../state/use-composer-drafts", () => ({
-  clearComposerDraftContent: () => {},
-  getComposerDraftSnapshot: () => ({ text: "" }),
-  setComposerDraftText: () => {},
-  useComposerDraft: () => ({ text: "" }),
+  clearComposerDraftContent: () => {
+    mockDraftText = "";
+  },
+  getComposerDraftSnapshot: () => ({ text: mockDraftText }),
+  setComposerDraftText: (_key: string, value: string) => {
+    mockDraftText = value;
+  },
+  useComposerDraft: () => ({ text: mockDraftText }),
 }));
 
 vi.mock("../agent-native-chat/chatBackend", () => ({
@@ -171,9 +237,9 @@ vi.mock("../agent-native-chat/useAgentNativeChat", () => ({
     threadId: "thread-1",
     feed: mockChatFeed,
     pendingApprovals: [],
-    running: false,
-    send: async () => {},
-    stop: () => {},
+    running: mockChatRunning,
+    send: mockChatSend,
+    stop: mockChatStop,
   }),
 }));
 
@@ -207,14 +273,30 @@ vi.mock("../settings/appearance/useScaledTextRole", () => ({
 }));
 
 vi.mock("../voice-input/useVoiceInputController", () => ({
-  useVoiceInputController: () => ({
-    isAvailable: false,
-    isBusy: false,
-    freezesEditor: false,
-    blocksSubmission: false,
-    start: () => {},
-    stop: async () => {},
-  }),
+  useVoiceInputController: (input: {
+    readonly readDraftMessage: () => string | null;
+    readonly onChangeDraftMessage: (value: string) => void;
+  }) => {
+    mockVoice.readDraftMessage = input.readDraftMessage;
+    mockVoice.onChangeDraftMessage = input.onChangeDraftMessage;
+    const isBusy =
+      mockVoice.state.phase === "preparing" ||
+      mockVoice.state.phase === "recording" ||
+      mockVoice.state.phase === "transcribing" ||
+      mockVoice.state.phase === "post-processing";
+    return {
+      isAvailable: mockVoice.isAvailable,
+      state: mockVoice.state,
+      audioLevels: mockVoiceAudioLevels,
+      elapsedSeconds: mockVoice.elapsedSeconds,
+      isBusy,
+      freezesEditor: isBusy,
+      blocksSubmission: isBusy,
+      start: mockVoice.start,
+      stop: mockVoice.stop,
+      cancel: mockVoice.cancel,
+    };
+  },
 }));
 
 vi.mock("../workspace-apps/AppGlyph", () => ({
@@ -269,6 +351,12 @@ afterEach(() => {
   closeCompanion(KEY);
   mockWindow = { width: 820, height: 1180 };
   mockKeyboardVisible = false;
+  mockChatRunning = false;
+  mockDraftText = "";
+  mockChatSend.mockReset();
+  mockChatStop.mockReset();
+  mockOpenSettings.mockReset();
+  resetMockVoice();
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
 });
@@ -601,4 +689,155 @@ it("tucks the chat bar and Apps button away while the browser scrolls down and r
   );
   expect(getAppSurfaceChromeCollapsed()).toBe(false);
   expect(dock()).toBeFalsy();
+});
+
+it("records, cancels, and sends voice messages inline from the collapsed bottom bar without opening the chat drawer", () => {
+  mockWindow = { width: 669, height: 951 }; // Duo unfolded portrait
+  mockVoice.isAvailable = true;
+  mockDraftText = "Existing typed draft";
+  showCompanion(KEY, {
+    app: "content",
+    name: "Docs",
+    baseUrl: "https://labs.agent-native.com/content-2",
+    url: "https://labs.agent-native.com/content-2",
+  });
+  setAppSurfaceVisible(true);
+  publishAppSurface({
+    key: KEY,
+    baseUrl: "https://labs.agent-native.com/content-2",
+    name: "Docs",
+    interactive: true,
+    split: false,
+    drawerMode: true,
+    latestReply: null,
+    onBack: () => {},
+    onReload: () => {},
+    onChat: () => {},
+  });
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  const renderTree = () =>
+    act(() => {
+      root.render(
+        <>
+          <div data-layer="navigation">
+            <AgentNativeBottomRow />
+          </div>
+          <div data-layer="overlay-portal-host">
+            <OverlayPortalHost />
+          </div>
+        </>,
+      );
+    });
+
+  renderTree();
+
+  const overlay = () => container.querySelector('[data-layer="overlay-portal-host"]');
+
+  // 1. Idle collapsed bar shows both the drawer opener and the native mic button.
+  expect(overlay()?.querySelector('button[aria-label="Open chat about Docs"]')).not.toBeNull();
+  const micButton = overlay()?.querySelector<HTMLButtonElement>(
+    'button[aria-label="Start dictation"]',
+  );
+  expect(micButton).not.toBeNull();
+
+  // 2. Tapping mic starts dictation inline without opening the drawer.
+  act(() => {
+    micButton?.click();
+  });
+  expect(mockVoice.start).toHaveBeenCalledTimes(1);
+  expect(getCompanion(KEY)?.mode).toBe("app");
+  // Collapsed talk-to-send isolates itself from any existing typed draft.
+  expect(mockVoice.readDraftMessage?.()).toBe("");
+
+  // Transition into active recording state -> inline cancel (X), waveform/timer, and check (✓).
+  mockVoice.state = { phase: "recording", error: null, errorAction: null };
+  mockVoice.elapsedSeconds = 4;
+  renderTree();
+
+  expect(overlay()?.querySelector('button[aria-label="Cancel dictation"]')).not.toBeNull();
+  expect(overlay()?.querySelector('button[aria-label="Finish dictation"]')).not.toBeNull();
+  expect(overlay()?.textContent).toContain("0:04");
+  expect(getCompanion(KEY)?.mode).toBe("app");
+
+  // Chrome scroll-tuck stays suppressed while recording.
+  act(() => setAppSurfaceChromeCollapsed(true));
+  renderTree();
+  expect(
+    overlay()
+      ?.querySelector('button[aria-label="Finish dictation"]')
+      ?.closest('[data-pointer-events="none"]'),
+  ).toBeFalsy();
+  act(() => setAppSurfaceChromeCollapsed(false));
+
+  // 3. Tapping Cancel (X) discards cleanly and returns to idle.
+  act(() => {
+    overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Cancel dictation"]')?.click();
+  });
+  expect(mockVoice.cancel).toHaveBeenCalledTimes(1);
+  mockVoice.state = { phase: "idle", error: null, errorAction: null };
+  mockVoice.elapsedSeconds = 0;
+  renderTree();
+  expect(overlay()?.querySelector('button[aria-label="Cancel dictation"]')).toBeNull();
+
+  // 4. Record again and tap Check (✓) -> transcribing -> sends immediately without opening drawer.
+  act(() => {
+    overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Start dictation"]')?.click();
+  });
+  mockVoice.state = { phase: "recording", error: null, errorAction: null };
+  mockVoice.elapsedSeconds = 2;
+  renderTree();
+
+  act(() => {
+    overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Finish dictation"]')?.click();
+  });
+  expect(mockVoice.stop).toHaveBeenCalledTimes(1);
+  expect(getCompanion(KEY)?.mode).toBe("app");
+
+  mockVoice.state = { phase: "transcribing", error: null, errorAction: null };
+  renderTree();
+  expect(overlay()?.textContent).toContain("Transcribing");
+
+  // Transcription completes and commits -> dispatches straight to chat without opening drawer or clobbering typed draft.
+  act(() => {
+    mockVoice.onChangeDraftMessage?.("  Summarize this doc  ");
+  });
+  expect(mockChatSend).toHaveBeenCalledWith("Summarize this doc");
+  expect(getCompanion(KEY)?.mode).toBe("app");
+  expect(mockDraftText).toBe("Existing typed draft");
+
+  // 5. While the agent runs, collapsed bar shows Working + Stop agent and still opens drawer on tap.
+  mockVoice.state = { phase: "idle", error: null, errorAction: null };
+  mockChatRunning = true;
+  renderTree();
+  expect(overlay()?.textContent).toContain("Working");
+  const stopBtn = overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Stop agent"]');
+  expect(stopBtn).not.toBeNull();
+  act(() => {
+    stopBtn?.click();
+  });
+  expect(mockChatStop).toHaveBeenCalledTimes(1);
+
+  // 6. Permission denied error shows inline error with dismiss and Settings shortcut.
+  mockChatRunning = false;
+  mockVoice.state = {
+    phase: "error",
+    error: "Microphone access is off.",
+    errorAction: "settings",
+  };
+  renderTree();
+  expect(overlay()?.textContent).toContain("Microphone access is off.");
+  expect(overlay()?.querySelector('button[aria-label="Dismiss voice input error"]')).not.toBeNull();
+  const settingsBtn = overlay()?.querySelector<HTMLButtonElement>(
+    'button[aria-label="Open microphone settings"]',
+  );
+  expect(settingsBtn).not.toBeNull();
+  act(() => {
+    settingsBtn?.click();
+  });
+  expect(mockOpenSettings).toHaveBeenCalledTimes(1);
 });

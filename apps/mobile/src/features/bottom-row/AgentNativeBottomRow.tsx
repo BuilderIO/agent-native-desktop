@@ -1,16 +1,18 @@
+import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
   ReduceMotion,
   interpolate,
+  makeMutable,
   useAnimatedStyle,
   useDerivedValue,
   withTiming,
 } from "react-native-reanimated";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ComposerActionButton } from "../../components/ComposerToolbar";
@@ -40,7 +42,17 @@ import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
+import {
+  ComposerDictationCancelAction,
+  ComposerDictationDraftContent,
+  ComposerDictationError,
+  ComposerDictationPrimaryAction,
+  ComposerDictationStartAction,
+  ComposerDictationStatus,
+  ComposerDictationToolbar,
+} from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import {
   useAppSurface,
   useAppSurfaceChromeCollapsed,
@@ -76,6 +88,9 @@ const PORTRAIT_DRAWER_BAR_HEIGHT = 54;
 const BORDER_TOTAL = 2;
 const MAX_LINES = 5;
 const EXPAND_MS = 220;
+const IDLE_VOICE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
+const EMPTY_AUDIO_LEVELS = makeMutable<ReadonlyArray<number>>([]);
+const ZERO_SELECTION: ComposerEditorSelection = { start: 0, end: 0 };
 
 function AppsGridButton(props: {
   readonly expanded: boolean;
@@ -123,6 +138,7 @@ function AppsGridButton(props: {
 /** Unified Liquid Glass bottom dock: flick-up chat bar on portrait apps, composer in drawer and landscape split. */
 export function AgentNativeBottomRow() {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const chat = useAgentNativeChat();
   const { gap, keyboardOffset } = useBottomRowMetrics();
   const workspace = useWorkspaceTabs()!;
@@ -143,6 +159,8 @@ export function AgentNativeBottomRow() {
   const [connectWorkspaceOpen, setConnectWorkspaceOpen] = useState(false);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const pendingDrawerFocusRef = useRef(false);
+  const sendOnCommitRef = useRef(false);
+  const sendVoiceMessageRef = useRef<(spoken: string) => void>(() => {});
   const bottomRowHeight = useBottomRowHeight();
 
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -150,7 +168,7 @@ export function AgentNativeBottomRow() {
 
   const surface = useAppSurface();
   const surfaceOverlayOpen = useAppSurfaceOverlayOpen();
-  const tucked = useAppSurfaceChromeCollapsed() && !focused;
+  const chromeCollapsed = useAppSurfaceChromeCollapsed();
   const onChatTab = !workspace.settingsOpen && workspace.state.selectedTab === "threads";
   const isLandscapeSplit = onChatTab && surface?.split === true;
   const isLandscapeCollapsed = isLandscapeSplit && surface?.splitCollapsed === true;
@@ -196,16 +214,80 @@ export function AgentNativeBottomRow() {
     !portraitDrawerActive &&
     !(onChatTab && emptyChat);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps async collapsed-bar voice commits bound to the latest signed-in chat sender
+  useLayoutEffect(() => {
+    sendVoiceMessageRef.current = (spoken: string) => {
+      if (!signedIn) return;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      void chat.send(spoken);
+    };
+  });
+
+  const portraitCollapsed = portraitDrawerActive && !portraitDrawerOpen;
   const voiceInput = useVoiceInputController({
     ownerKey: signedIn ? AGENT_NATIVE_DRAFT_KEY : null,
     label: activeAppName ? gt("Ask about {name}", { name: activeAppName }) : gt("Ask anything"),
-    readDraftMessage: () => getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text,
-    selection,
+    readDraftMessage: () =>
+      sendOnCommitRef.current ? "" : getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text,
+    selection: portraitCollapsed ? ZERO_SELECTION : selection,
     disabled: !signedIn || chat.running,
     hidden: false,
-    onChangeDraftMessage: (value) => setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value),
+    onChangeDraftMessage: (value) => {
+      if (sendOnCommitRef.current) {
+        sendOnCommitRef.current = false;
+        const spoken = value.trim();
+        if (spoken.length > 0) sendVoiceMessageRef.current(spoken);
+        return;
+      }
+      setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value);
+    },
     onChangeSelection: setSelection,
   });
+  const voiceState = voiceInput.state ?? IDLE_VOICE_STATE;
+  const voiceAudioLevels = voiceInput.audioLevels ?? EMPTY_AUDIO_LEVELS;
+  const voiceElapsedSeconds = voiceInput.elapsedSeconds ?? 0;
+  const voicePresentation = resolveVoiceComposerPresentation(
+    voiceState,
+    voiceElapsedSeconds,
+    resolveMessage,
+  );
+  const voiceActive = voicePresentation.statusKind === "active";
+  const voiceError = voiceState.phase === "error" ? voiceState.error : null;
+  const tucked = chromeCollapsed && !focused && !voiceInput.isBusy;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears collapsed-bar auto-send flag when dictation ends via cancel, error, or backgrounding
+  useEffect(() => {
+    if (voiceState.phase === "idle" || voiceState.phase === "error") {
+      sendOnCommitRef.current = false;
+    }
+  }, [voiceState.phase]);
+
+  const startCollapsedVoice = () => {
+    if (!signedIn || chat.running || !voiceInput.isAvailable) return;
+    setAppsPopoverOpen(false);
+    sendOnCommitRef.current = true;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    voiceInput.start();
+  };
+
+  const startComposerVoice = () => {
+    if (!signedIn || chat.running || !voiceInput.isAvailable) return;
+    setAppsPopoverOpen(false);
+    sendOnCommitRef.current = false;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    voiceInput.start();
+  };
+
+  const confirmVoice = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    void voiceInput.stop();
+  };
+
+  const cancelVoice = () => {
+    sendOnCommitRef.current = false;
+    void Haptics.selectionAsync().catch(() => {});
+    voiceInput.cancel?.();
+  };
 
   const expand = useDerivedValue(() =>
     withTiming(focused ? 1 : 0, {
@@ -349,10 +431,12 @@ export function AgentNativeBottomRow() {
         borderCurve: "continuous",
         minHeight: rowHeight,
         justifyContent: "center",
+        overflow: "hidden",
         paddingVertical: innerPad,
       }}
     >
-      <View className="flex-row items-end">
+      <ComposerDictationError error={voiceError} onDismiss={cancelVoice} />
+      <ComposerDictationDraftContent className="flex-row items-end" compact hidden={voiceActive}>
         {legacyAppSurface === null ? composerMenu : null}
         <View
           className="min-w-0 flex-1"
@@ -385,27 +469,14 @@ export function AgentNativeBottomRow() {
             />
           )}
         </View>
-        {voiceInput.isAvailable && !hasText && !chat.running ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              voiceInput.isBusy ? gt("Stop dictation") : gt("Start voice dictation")
-            }
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              if (voiceInput.isBusy) void voiceInput.stop();
-              else voiceInput.start();
-            }}
-            className="items-center justify-center rounded-full active:opacity-70"
-            style={{ width: controlSize, height: controlSize }}
-          >
-            <SymbolView
-              name={voiceInput.isBusy ? "stop.fill" : "mic"}
-              size={19}
-              tintColorClassName={voiceInput.isBusy ? "accent-danger-foreground" : "accent-icon"}
-              type="monochrome"
-            />
-          </Pressable>
+        {!chat.running ? (
+          <ComposerDictationStartAction
+            state={voiceState}
+            isAvailable={voiceInput.isAvailable}
+            disabled={!signedIn || voiceInput.blocksSubmission}
+            onStart={startComposerVoice}
+            onCancel={cancelVoice}
+          />
         ) : null}
         {chat.running ? (
           <ComposerActionButton
@@ -423,6 +494,37 @@ export function AgentNativeBottomRow() {
             onPress={send}
           />
         )}
+      </ComposerDictationDraftContent>
+      <View
+        accessibilityElementsHidden={!voiceActive}
+        collapsable={false}
+        importantForAccessibility={voiceActive ? "auto" : "no-hide-descendants"}
+        pointerEvents={voiceActive ? "auto" : "none"}
+        style={{ position: "absolute", bottom: innerPad, left: 4, right: 4 }}
+      >
+        <ComposerDictationToolbar showsDictation={voiceActive} visible={voiceActive}>
+          <View className="h-[44px] flex-row items-center">
+            <ComposerDictationCancelAction
+              presentation={voicePresentation}
+              onCancel={cancelVoice}
+            />
+            <ComposerDictationStatus
+              audioLevels={voiceAudioLevels}
+              elapsedSeconds={voiceElapsedSeconds}
+              phase={voiceState.phase}
+              presentation={voicePresentation}
+            />
+            <ComposerDictationPrimaryAction
+              state={voiceState}
+              presentation={voicePresentation}
+              isAvailable={voiceInput.isAvailable}
+              disabled={!signedIn || chat.running}
+              onStart={startComposerVoice}
+              onConfirm={confirmVoice}
+              onCancel={cancelVoice}
+            />
+          </View>
+        </ComposerDictationToolbar>
       </View>
     </GlassSurface>
   );
@@ -436,7 +538,8 @@ export function AgentNativeBottomRow() {
     workspace.settingsOpen ||
     isLandscapeCollapsed ||
     surfaceOverlayOpen ||
-    tucked;
+    tucked ||
+    voiceInput.isBusy;
   if (appsPopoverOpen && appsPopoverBlocked) setAppsPopoverOpen(false);
 
   if (workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen) return null;
@@ -488,13 +591,32 @@ export function AgentNativeBottomRow() {
           {portraitDrawerActive && !portraitDrawerOpen && surface ? (
             <Animated.View
               pointerEvents="box-none"
-              className="flex-row items-center gap-2"
+              className="flex-row items-end gap-2"
               style={closedDrawerBarStyle}
             >
               <PortraitBottomChatBar
                 companionKey={cKey}
                 appName={surface.name}
                 height={PORTRAIT_DRAWER_BAR_HEIGHT}
+                running={chat.running}
+                stopAction={
+                  <ComposerActionButton
+                    accessibilityLabel={gt("Stop agent")}
+                    icon="stop.fill"
+                    variant="danger"
+                    onPress={chat.stop}
+                  />
+                }
+                voice={{
+                  isAvailable: voiceInput.isAvailable,
+                  disabled: !signedIn || chat.running,
+                  state: voiceState,
+                  audioLevels: voiceAudioLevels,
+                  elapsedSeconds: voiceElapsedSeconds,
+                  onStart: startCollapsedVoice,
+                  onConfirm: confirmVoice,
+                  onCancel: cancelVoice,
+                }}
                 onOpenDrawer={openPortraitDrawer}
               />
               {appsControl}
