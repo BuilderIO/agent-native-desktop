@@ -52,6 +52,32 @@ const response = (result: unknown) =>
     headers: { "content-type": "application/json" },
   });
 const success = { content: [{ type: "text", text: "done" }] };
+const toolListing = [
+  ...[
+    "manage-event",
+    "create-event",
+    "send-email",
+    "create-draft",
+    "delete-event",
+    "delete-gmail-snippet",
+    "manage-gmail-thread",
+  ].map((name) => ({ name, annotations: { destructiveHint: true } })),
+  { name: "list-resource-shares", annotations: { readOnlyHint: true } },
+  { name: "read", annotations: { readOnlyHint: true } },
+  { name: "rename-channel", annotations: { readOnlyHint: false, destructiveHint: false } },
+];
+const declareTools = (app: typeof entry) =>
+  Effect.gen(function* () {
+    const apps = yield* AgentNativeApps.AgentNativeApps;
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) =>
+        response(
+          JSON.parse(String(init?.body)).method === "tools/list" ? { tools: toolListing } : {},
+        ),
+      );
+    yield* apps.describe(app, connection);
+  });
 
 it.effect("passes the pane's tab ID through MCP without changing the stored connection", () =>
   Effect.gen(function* () {
@@ -260,6 +286,7 @@ describe("injected app schemas", () => {
     "resolves the own-calendar handle across threads without changing explicit targets",
     () =>
       Effect.gen(function* () {
+        yield* declareTools(entry);
         const sent: unknown[] = [];
         using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
           sent.push(JSON.parse(String(init?.body)).params.arguments);
@@ -345,6 +372,7 @@ describe("injected app schemas", () => {
     "resolves a cold own-calendar target %s once for concurrent calls across threads",
     (calendarId) =>
       Effect.gen(function* () {
+        yield* declareTools(entry);
         const apps = yield* AgentNativeApps.AgentNativeApps;
         const started = yield* Deferred.make<void>();
         const identity = yield* Deferred.make<{ calendarId: string; accountEmail: string }>();
@@ -394,6 +422,7 @@ describe("injected app schemas", () => {
 
   it.effect("creates on the primary calendar without reading the guest's identity", () =>
     Effect.gen(function* () {
+      yield* declareTools(entry);
       const apps = yield* AgentNativeApps.AgentNativeApps;
       const sent: unknown[] = [];
       using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
@@ -416,6 +445,7 @@ describe("injected app schemas", () => {
 
   it.effect("bounds a stalled identity lookup and retries it on the next call", () =>
     Effect.gen(function* () {
+      yield* declareTools(entry);
       const apps = yield* AgentNativeApps.AgentNativeApps;
       const started = yield* Deferred.make<void>();
       let resolutions = 0;
@@ -506,6 +536,36 @@ describe("injected app schemas", () => {
   );
 });
 
+describe("undeclared app writes", () => {
+  it.effect("asks before an action the app lists without a read-only or approval declaration", () =>
+    Effect.gen(function* () {
+      yield* declareTools(entry);
+      using outbound = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const held = yield* apps.call(entry, connection, "rename-channel", { name: "x" }, caller);
+      expect(held.actionApproval).toBeDefined();
+      expect(outbound).not.toHaveBeenCalled();
+      const read = yield* apps.call(entry, connection, "read", {}, caller);
+      expect(read.actionApproval).toBeUndefined();
+      expect(outbound).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("asks when the app's tool listing was never read", () =>
+    Effect.gen(function* () {
+      using outbound = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const held = yield* apps.call(entry, connection, "rename-channel", {}, caller);
+      expect(held.actionApproval).toBeDefined();
+      expect(outbound).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
 describe("exact app action approvals", () => {
   it.effect("never pre-clears send-email with HTTP read arguments", () =>
     Effect.gen(function* () {
@@ -561,6 +621,7 @@ describe("exact app action approvals", () => {
     { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: true, preCleared: false },
   ])("requires a review click for turn-grant apps or calls: %j", (scenario) =>
     Effect.gen(function* () {
+      yield* declareTools(entry);
       const app = { ...entry, app: scenario.app, url: `${entry.url}${scenario.basePath}` };
       const tool =
         "tool" in scenario ? scenario.tool : scenario.gated ? "send-email" : "create-draft";
@@ -664,6 +725,7 @@ describe("exact app action approvals", () => {
 
   it.effect.each([false, true])("owns the app-review lifecycle (person approved: %s)", (gated) =>
     Effect.gen(function* () {
+      yield* declareTools(entry);
       const tool = gated ? "send-email" : "create-draft";
       const review = { url: `${entry.url}/mcp/approvals/hold`, actionName: tool, expiresAt: 50000 };
       using outbound = vi
@@ -780,6 +842,7 @@ describe("exact app action approvals", () => {
 
   it.effect.each(["app", "desktop"] as const)("%s denial revokes held continuations", (deniedAt) =>
     Effect.gen(function* () {
+      yield* declareTools(entry);
       using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
         response({
           ...success,
@@ -1312,6 +1375,7 @@ describe("exact app action approvals", () => {
     "lets reversible writes and reads dispatch, and burns grants after network failure",
     () =>
       Effect.gen(function* () {
+        yield* declareTools(entry);
         using outbound = vi
           .spyOn(globalThis, "fetch")
           .mockImplementation(async () => response(success));
@@ -1710,6 +1774,7 @@ describe("exact app action approvals", () => {
 
 it.effect("keeps mint failures headerless and redacts grants before app results surface", () =>
   Effect.gen(function* () {
+    yield* declareTools(entry);
     const apps = yield* AgentNativeApps.AgentNativeApps;
     const headers: Array<Headers> = [];
     const grantId = "private-turn-grant";
