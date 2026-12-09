@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type DesktopPreviewAccount,
   type ProviderAuthState,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -291,4 +292,61 @@ it("lets a user with no apps skip, and promotes the workspace action at three ap
   };
   await screen.rerender(renderPage());
   await expect.element(workspace).toHaveClass("bg-primary");
+});
+
+function renderWithAccount(account: DesktopPreviewAccount, onDone = vi.fn()) {
+  setup();
+  mocks.connectionData = null;
+  const readAgentNativeAccount = vi.fn(async () => account);
+  return {
+    onDone,
+    readAgentNativeAccount,
+    bridge: stubGlobal("desktopBridge", { preview: { readAgentNativeAccount } }),
+  };
+}
+
+it("asks for the Agent-Native account after AI setup, and only gates the apps step", async () => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await expect.element(screen.getByRole("button", { name: /ChatGPT plan/ })).toBeVisible();
+  expect(readAgentNativeAccount).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Create or log in to your Agent-Native account" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Sign in or create account" }))
+    .toBeVisible();
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+  await expect
+    .element(screen.getByRole("heading", { name: "Connect your apps" }))
+    .not.toBeInTheDocument();
+});
+
+it("lets a signed-in account continue to the apps step", async () => {
+  const { onDone, bridge } = renderWithAccount({ status: "signed-in", email: "qa@example.com" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
+  await screen.getByRole("button", { name: "Continue" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Create or log in to your Agent-Native account" }))
+    .toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
 });

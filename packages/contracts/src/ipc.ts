@@ -1013,6 +1013,24 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   tunnelLoopback: Schema.optional(Schema.Boolean),
 });
 
+export const DesktopPreviewAccountInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  url: Schema.String,
+});
+
+/** "unavailable" means the session could not be read, which is not the same as signed out. */
+export type DesktopPreviewAccount =
+  | { readonly status: "signed-in"; readonly email: string }
+  | { readonly status: "signed-out" }
+  | { readonly status: "unavailable" };
+
+export const DesktopPreviewAccountSchema: Schema.Codec<DesktopPreviewAccount> = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("signed-in"), email: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("signed-out") }),
+  Schema.Struct({ status: Schema.Literal("unavailable") }),
+]);
+
 export interface DesktopPreviewTunnelAccessRequest {
   readonly requestId: string;
   readonly environmentId: EnvironmentId;
@@ -1731,6 +1749,12 @@ export interface DesktopPreviewBridge {
     profileId?: string,
     tunnelLoopback?: boolean,
   ) => Promise<DesktopPreviewWebviewConfig>;
+  /** Reads the signed-in account of an Agent-Native app partition without changing it. */
+  readAgentNativeAccount: (
+    environmentId: EnvironmentId,
+    profileId: string,
+    url: string,
+  ) => Promise<DesktopPreviewAccount>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (
     listener: (request: DesktopPreviewTunnelAccessRequest) => void,

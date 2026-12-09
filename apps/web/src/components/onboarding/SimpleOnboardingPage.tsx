@@ -60,6 +60,7 @@ import {
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";
 import { ComputerUseOnboardingStep } from "./ComputerUseOnboardingStep";
+import { canCheckAgentNativeAccount, OnboardingAccountStep } from "./OnboardingAccountStep";
 import { OnboardingAppsStep } from "./OnboardingAppsStep";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -179,7 +180,7 @@ interface SimpleOnboardingPageProps {
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
 }
 
-type OnboardingStage = "plan" | "apps" | "computer-use";
+type OnboardingStage = "plan" | "computer-use" | "account" | "apps";
 
 export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboardingPageProps) {
   const gt = useGT();
@@ -213,6 +214,10 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude, builder];
   const firstConnected = summaries.find((item) => item.status === "connected");
 
+  // Apps need an Agent-Native account; AI accounts do not, so the account step sits between them.
+  const hasAccountStep = canCheckAgentNativeAccount();
+  const beforeApps: OnboardingStage = hasAccountStep ? "account" : "apps";
+
   const completeAll = async () => {
     if (finishing) return;
     setFinishing(true);
@@ -222,7 +227,7 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
     setConnectedPlan(plan);
     setActivePlan(null);
-    setStage(plan !== undefined && offerComputerUse ? "computer-use" : "apps");
+    setStage(plan !== undefined && offerComputerUse ? "computer-use" : beforeApps);
   };
 
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
@@ -252,16 +257,23 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
             )}
           >
             {stage !== "computer-use" && activePlan === null ? (
-              <StepIndicator current={stage === "plan" ? 0 : 1} total={2} />
+              <StepIndicator
+                current={stage === "plan" ? 0 : stage === "account" ? 1 : hasAccountStep ? 2 : 1}
+                total={hasAccountStep ? 3 : 2}
+              />
             ) : null}
 
             <div className="flex flex-col items-center text-center">
-              {stage === "plan" ? (
+              {stage === "account" ? (
                 <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
                   <AgentNativeMark className="h-4.5 w-auto" />
                 </div>
               ) : null}
-              {stage === "computer-use" ? (
+              {stage === "account" ? (
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  <T>Create or log in to your Agent-Native account</T>
+                </h1>
+              ) : stage === "computer-use" ? (
                 <>
                   <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                     <T>Let agents use your Mac</T>
@@ -286,17 +298,23 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
               ) : null}
             </div>
 
-            {stage === "computer-use" ? (
+            {stage === "account" ? (
+              <OnboardingAccountStep
+                environmentId={environmentId}
+                onContinue={() => setStage("apps")}
+                onSkip={() => void completeAll()}
+              />
+            ) : stage === "computer-use" ? (
               <ComputerUseOnboardingStep
                 environmentId={environmentId}
                 busy={finishing}
-                onDone={() => setStage("apps")}
+                onDone={() => setStage(beforeApps)}
               />
             ) : stage === "apps" ? (
               <OnboardingAppsStep
                 environmentId={environmentId}
                 busy={finishing}
-                onBack={() => setStage("plan")}
+                onBack={() => setStage(hasAccountStep ? "account" : "plan")}
                 onContinue={() => void completeAll()}
               />
             ) : activePlan === null ? (
