@@ -1393,6 +1393,7 @@ export const DesktopHostedWorkspace = Schema.Struct({
 export type DesktopHostedWorkspace = typeof DesktopHostedWorkspace.Type;
 
 export interface DesktopBridge {
+  smokeAppUrlOverrides?: Readonly<Record<string, string>>;
   hostedWorkspaces?: {
     probe: (origin: string) => Promise<unknown>;
     sync: (workspaces: readonly DesktopHostedWorkspace[]) => Promise<void>;

@@ -4,6 +4,7 @@ import {
   makeWorkspaceConnectorPreference,
   codexConnectorOverrides,
 } from "../../agentNativeApps/workspaceConnectorPreference.ts";
+import { appUrlOverrideGuardActive } from "@agent-native/shell/appUrlOverrides";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -1691,6 +1692,9 @@ const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 // Holds T3 tools Codex must call directly, never from Code Mode. Calls arrive as
 // `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
 const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
+const desktopSmokeOverridesActive = () =>
+  process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" &&
+  appUrlOverrideGuardActive(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "");
 const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"];
 
 /** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
@@ -1708,13 +1712,24 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
     .map(([name]) => name);
 }
 
-function codexThreadRuntimeParams(input: {
+function codexConfiguredMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
+  if (mcpServers === null || typeof mcpServers !== "object") return [];
+  return Object.entries(mcpServers)
+    .filter(
+      ([name, server]) => !name.includes(".") && server !== null && typeof server === "object",
+    )
+    .map(([name]) => name);
+}
+
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly connectorOverrides?: Readonly<Record<string, false>>;
   readonly stdioMcpServers?: ReadonlyArray<string>;
+  readonly configuredMcpServers?: ReadonlyArray<string>;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  readonly desktopSmoke?: boolean;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -1747,6 +1762,13 @@ function codexThreadRuntimeParams(input: {
               ]),
             ),
           }),
+      ...(input.desktopSmoke || desktopSmokeOverridesActive()
+        ? Object.fromEntries(
+            (input.configuredMcpServers ?? input.stdioMcpServers ?? [])
+              .filter((name) => name !== "t3-code" && name !== CODEX_T3_DIRECT_MCP_SERVER)
+              .map((name) => [`mcp_servers.${name}.enabled`, false]),
+          )
+        : {}),
       ...input.connectorOverrides,
       ...(t3Server === undefined
         ? {}
@@ -2184,7 +2206,9 @@ export interface CodexAdapterV2Options {
 export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   adapterOptions: CodexAdapterV2Options,
 ) {
-  const connectorPreference = yield* makeWorkspaceConnectorPreference();
+  const connectorPreference = Effect.map(yield* makeWorkspaceConnectorPreference(), (items) =>
+    desktopSmokeOverridesActive() ? [] : items,
+  );
   const connectorListPermit = yield* Semaphore.make(1);
   let connectorApps: ReadonlyArray<{ readonly id: string; readonly name: string }> | undefined;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -2277,7 +2301,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const readConnectorOverrides = Effect.fn("CodexAdapterV2.readConnectorOverrides")(
           function* () {
             const preference = yield* connectorPreference;
-            if (preference.length === 0) return {};
+            if (preference.length === 0 && !desktopSmokeOverridesActive()) return {};
             const apps = yield* connectorListPermit.withPermit(
               Effect.gen(function* () {
                 if (connectorApps !== undefined) return connectorApps;
@@ -2299,17 +2323,21 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     return apps;
                   }),
                 ).pipe(
-                  Effect.catch(() =>
-                    Effect.logWarning(
-                      "Could not list Codex connectors; workspace Mail and Calendar preference was not applied.",
-                    ).pipe(Effect.as([])),
+                  Effect.catch((cause) =>
+                    desktopSmokeOverridesActive()
+                      ? Effect.fail(cause)
+                      : Effect.logWarning(
+                          "Could not list Codex connectors; workspace Mail and Calendar preference was not applied.",
+                        ).pipe(Effect.as([])),
                   ),
                 );
                 connectorApps = listed;
                 return listed;
               }),
             );
-            return codexConnectorOverrides(preference, apps);
+            return desktopSmokeOverridesActive()
+              ? Object.fromEntries(apps.map((app) => [`apps.${app.id}.enabled`, false] as const))
+              : codexConnectorOverrides(preference, apps);
           },
         );
         const events = yield* Queue.unbounded<
@@ -2418,7 +2446,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               }),
             );
         // Read per thread: a workspace's project config can add its own servers.
-        const readStdioMcpServers = (cwd: string | null | undefined) =>
+        const readMcpServers = (cwd: string | null | undefined) =>
           ensureInitialized.pipe(
             Effect.andThen(
               client.request("config/read", {
@@ -2426,11 +2454,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 includeLayers: false,
               }),
             ),
-            Effect.map((response) => codexStdioMcpServerNames(response.config.mcp_servers)),
-            Effect.catch(() =>
-              Effect.logDebug("Codex config read failed.").pipe(
-                Effect.as<ReadonlyArray<string>>([]),
-              ),
+            Effect.map((response) => ({
+              stdioMcpServers: codexStdioMcpServerNames(response.config.mcp_servers),
+              configuredMcpServers: codexConfiguredMcpServerNames(response.config.mcp_servers),
+            })),
+            Effect.catch((cause) =>
+              desktopSmokeOverridesActive()
+                ? Effect.fail(cause)
+                : Effect.logDebug("Codex config read failed.").pipe(
+                    Effect.as({ stdioMcpServers: [], configuredMcpServers: [] } as const),
+                  ),
             ),
             withAppServerDeadline("config/read"),
           );
@@ -8386,15 +8419,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             Effect.catchIf(isCodexThreadNotFoundError, () =>
               Effect.all([
                 readMcpSession(providerThread.appThreadId),
-                readStdioMcpServers(undefined),
+                readMcpServers(undefined),
               ]).pipe(
-                Effect.flatMap(([mcpSession, stdioMcpServers]) =>
+                Effect.flatMap(([mcpSession, mcpServers]) =>
                   resumeNativeThread(threadId, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
                       threadId: providerThread.appThreadId,
                       mcpSession,
-                      stdioMcpServers,
+                      ...mcpServers,
                     }),
                   }),
                 ),
@@ -8567,17 +8600,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               Effect.andThen(
                 Effect.all([
                   mcpSessions.read(threadInput.threadId),
-                  readStdioMcpServers(threadInput.runtimePolicy.cwd),
+                  readMcpServers(threadInput.runtimePolicy.cwd),
                   readConnectorOverrides(),
                 ]),
               ),
-              Effect.flatMap(([mcpSession, stdioMcpServers, connectorOverrides]) =>
+              Effect.flatMap(([mcpSession, mcpServers, connectorOverrides]) =>
                 client.request("thread/start", {
                   ...codexThreadRuntimeParams({
                     connectorOverrides,
                     threadId: threadInput.threadId,
                     mcpSession,
-                    stdioMcpServers,
+                    ...mcpServers,
                     modelSelection: threadInput.modelSelection,
                     runtimePolicy: threadInput.runtimePolicy,
                   }),
@@ -8623,7 +8656,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   connectorOverrides: yield* readConnectorOverrides(),
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
-                  stdioMcpServers: yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd),
+                  ...(yield* readMcpServers(threadInput.runtimePolicy?.cwd)),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : { modelSelection: threadInput.modelSelection }),
@@ -9636,7 +9669,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     connectorOverrides: yield* readConnectorOverrides(),
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
-                    stdioMcpServers: yield* readStdioMcpServers(undefined),
+                    ...(yield* readMcpServers(undefined)),
                   }),
                 });
               }
@@ -9685,7 +9718,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   connectorOverrides: yield* readConnectorOverrides(),
                   threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
-                  stdioMcpServers: yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd),
+                  ...(yield* readMcpServers(threadInput.runtimePolicy?.cwd)),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : { modelSelection: threadInput.modelSelection }),

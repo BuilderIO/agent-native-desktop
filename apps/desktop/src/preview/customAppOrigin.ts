@@ -6,6 +6,15 @@ import {
 import type { CustomAppPreviewMode } from "@t3tools/contracts";
 import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import type { Cookie, CookiesSetDetails, Session } from "electron";
+import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
+
+function isSmokeOverrideUrl(url: string): boolean {
+  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1" || !URL.canParse(url)) return false;
+  const origins = [
+    ...parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "").values(),
+  ].map((override) => new URL(override).origin);
+  return origins.includes(new URL(url).origin);
+}
 
 const CUSTOM_ORIGIN = /^https:\/\/c-[0-9a-f]{12}--agent-native-labs-workspace\.netlify\.app$/;
 
@@ -116,6 +125,7 @@ export function customAppOrigin(url: string): string | null {
 
 export function customAppNavigationAllowed(url: string, appOrigin: string): boolean {
   return (
+    (process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" && isSmokeOverrideUrl(url)) ||
     appNavigationAllowed(url, appOrigin) ||
     (appOrigin === LABS_ORIGIN && customAppOrigin(url) !== null)
   );

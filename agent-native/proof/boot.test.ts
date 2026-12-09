@@ -5,6 +5,7 @@ import * as NodeVM from "node:vm";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import { configureQaCdp } from "./qaCdp.ts";
+import { parseAppUrlOverrides } from "../shell/appUrlOverrides.ts";
 
 async function boot(
   argv: string[],
@@ -18,6 +19,7 @@ async function boot(
     tmpdir?: () => string;
     inspectorUrl?: string;
     onInspectorClose?: () => void;
+    qaQuarantined?: boolean;
   },
 ) {
   const source = await NodeFSP.readFile(
@@ -50,6 +52,7 @@ async function boot(
     },
   };
   NodeVM.runInNewContext(code, {
+    URL,
     process: {
       argv,
       env,
@@ -60,8 +63,18 @@ async function boot(
         "/private/test-user/Applications/QA/update-qa-night/Agent-Native.app/Contents/MacOS/Agent-Native",
     },
     require(id: string) {
-      if (id === "electron") return { app: { commandLine } };
+      if (id === "electron")
+        return {
+          app: {
+            commandLine,
+            setPath() {},
+            exit(code: number) {
+              throw new Error(`electron.app.exit(${code})`);
+            },
+          },
+        };
       if (id.includes("qaCdp")) return { configureQaCdp };
+      if (id === "@agent-native/shell/appUrlOverrides") return { parseAppUrlOverrides };
       if (id === "node:inspector")
         return {
           close() {
@@ -88,11 +101,18 @@ async function boot(
       // boot validates a proof-project flag through this module before the harness loads. The
       // sandbox has no such flag, so the faithful stub is "no project" rather than a missing export.
       if (id.includes("proofProject")) return { proofProjectRoot: () => null };
-      // The QA relaunch quarantine reads a marker beside the bundle; the sandbox has none.
+      // The QA relaunch quarantine reads a marker beside the bundle; the sandbox has none unless requested.
       if (id.includes("QaUpdateRelaunch"))
         return {
           isSystemApplicationsBundle: () => false,
-          qaQuarantineRequired: () => false,
+          qaQuarantineRequired: () => options?.qaQuarantined === true,
+          resolveQaQuarantineRoots: () => ({
+            kind: "bundle",
+            userData: "/private/test-user/Applications/QA/relaunch-quarantine-userdata",
+            home: "/private/test-user/Applications/QA/relaunch-quarantine-home",
+            profileRoot: "/private/test-user/Applications/QA",
+          }),
+          markQaQuarantineTaken: () => true,
           qaQuarantineStatePath: () => null,
           qaRelaunchMarkerPath: () => null,
         };
@@ -186,19 +206,93 @@ NodeTest.test(
     const { env, inspectorCloseCount, switches, harness } = await boot(args, undefined, {
       tmpdir: () => "/private/tmp",
       inspectorUrl: "ws://127.0.0.1:41237/abc123",
+      env: {
+        AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,mail=http://[::1]:4321",
+      },
     });
     NodeAssert.equal(inspectorCloseCount, 0);
     NodeAssert.equal(switches.get("remote-debugging-port"), "0");
     NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");
     NodeAssert.equal(harness, false);
     NodeAssert.equal(switches.has("use-mock-keychain"), true);
+    NodeAssert.equal(switches.get("proxy-server"), "http://127.0.0.1:9");
+    NodeAssert.equal(
+      switches.get("host-resolver-rules"),
+      "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1 , EXCLUDE [::1]",
+    );
     const profile = "/private/tmp/t3-desktop-launch-test/.agent-native-desktop-proof/desktop-smoke";
     NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_DESKTOP_SMOKE, "1");
     NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
     NodeAssert.equal(env.T3CODE_HOME, NodePath.join(profile, ".t3-proof"));
     NodeAssert.equal(env.TMPDIR, "/private/tmp/t3-desktop-launch-test/tmp");
+    NodeAssert.equal(
+      env.AGENT_NATIVE_APP_URL_OVERRIDES,
+      "slides=http://127.0.0.1:3241,mail=http://[::1]:4321",
+    );
+    NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
   },
 );
+
+NodeTest.test("desktop smoke refuses an empty app URL override", async () => {
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+      ],
+      undefined,
+      {
+        tmpdir: () => "/private/tmp",
+        inspectorUrl: "ws://127.0.0.1:41237/abc123",
+        env: { AGENT_NATIVE_APP_URL_OVERRIDES: "" },
+      },
+    ),
+    /Desktop smoke requires AGENT_NATIVE_APP_URL_OVERRIDES/,
+  );
+});
+
+NodeTest.test("desktop smoke refuses a live app URL override", async () => {
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+      ],
+      undefined,
+      {
+        tmpdir: () => "/private/tmp",
+        inspectorUrl: "ws://127.0.0.1:41237/abc123",
+        env: {
+          AGENT_NATIVE_APP_URL_OVERRIDES:
+            "slides=http://127.0.0.1:3241,labs=https://labs.agent-native.com/",
+        },
+      },
+    ),
+    /Desktop smoke refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES/,
+  );
+});
+
+NodeTest.test("desktop smoke refuses a malformed app URL override", async () => {
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+      ],
+      undefined,
+      {
+        tmpdir: () => "/private/tmp",
+        inspectorUrl: "ws://127.0.0.1:41237/abc123",
+        env: { AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,broken-entry" },
+      },
+    ),
+    /Desktop smoke refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES/,
+  );
+});
 
 NodeTest.test("desktop smoke refuses missing or mismatched isolation arguments", async () => {
   await NodeAssert.rejects(
@@ -767,3 +861,101 @@ NodeTest.test("duplicate proof profile is rejected before any profile creation",
   );
   NodeAssert.equal(created, 0);
 });
+
+NodeTest.test(
+  "isolated proof profile preserves valid loopback overrides and disables auto-updater",
+  async () => {
+    const overrides =
+      "mail=http://127.0.0.1:4885,calendar=http://localhost:4886,tasks=http://[::1]:4887";
+    const { env, harness } = await boot(
+      ["--agent-native-proof-profile=qa-installed-mail-02769"],
+      "/private/test-user",
+      {
+        env: {
+          AGENT_NATIVE_APP_URL_OVERRIDES: overrides,
+          AGENT_NATIVE_DISABLE_AUTO_UPDATE: "0",
+          AGENT_NATIVE_DESKTOP_SMOKE: "1",
+        },
+      },
+    );
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_APP_URL_OVERRIDES, overrides);
+    NodeAssert.equal(env.AGENT_NATIVE_DESKTOP_SMOKE, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+for (const [label, invalidOverride] of [
+  ["external https host", "mail=https://evil.example.com"],
+  ["private LAN IP", "mail=http://192.168.1.5:3000"],
+  ["loopback-prefix spoofed domain", "mail=http://127.0.0.1.evil.com"],
+  ["file scheme", "mail=file:///etc/passwd"],
+  ["javascript scheme", "mail=javascript:alert(1)"],
+  ["embedded credentials", "mail=http://user:pass@127.0.0.1:3000"],
+  ["malformed JSON", '{"mail":"http://127.0.0.1:3000"}'],
+  ["unknown app id", "unknown-app=http://127.0.0.1:3000"],
+] as const) {
+  NodeTest.test(
+    `isolated proof profile rejects ${label} override before profile creation`,
+    async () => {
+      let created = 0;
+      await NodeAssert.rejects(
+        boot(["--agent-native-proof-profile=qa-installed-mail-02769"], "/private/test-user", {
+          env: { AGENT_NATIVE_APP_URL_OVERRIDES: invalidOverride },
+          mkdirSync: () => {
+            created++;
+          },
+        }),
+        /Proof profile refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES/,
+      );
+      NodeAssert.equal(created, 0);
+    },
+  );
+}
+
+NodeTest.test(
+  "normal launch strips spoofed smoke env and keeps auto-updater unchanged",
+  async () => {
+    const { env, harness } = await boot([], undefined, {
+      env: { AGENT_NATIVE_DESKTOP_SMOKE: "1" },
+    });
+    NodeAssert.equal(env.AGENT_NATIVE_DESKTOP_SMOKE, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+    NodeAssert.equal(harness, false);
+  },
+);
+
+NodeTest.test("proof verify and proof update scrub app URL overrides", async () => {
+  const verify = await boot(["--agent-native-verify"], "/private/test-user", {
+    env: { AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885" },
+  });
+  NodeAssert.equal(verify.env.AGENT_NATIVE_APP_URL_OVERRIDES, undefined);
+  NodeAssert.equal(verify.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
+
+  const update = await boot([...qaArgv], "/private/test-user", {
+    execPath: qaBinary,
+    env: { AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885" },
+  });
+  NodeAssert.equal(update.env.AGENT_NATIVE_APP_URL_OVERRIDES, undefined);
+});
+
+NodeTest.test(
+  "QA quarantined relaunch disables auto-updater and scrubs overrides and smoke env",
+  async () => {
+    const { env, harness } = await boot([], "/private/test-user", {
+      qaQuarantined: true,
+      env: {
+        AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885",
+        AGENT_NATIVE_DESKTOP_SMOKE: "1",
+      },
+    });
+    NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_APP_URL_OVERRIDES, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_DESKTOP_SMOKE, undefined);
+    NodeAssert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
+    NodeAssert.equal(harness, false);
+  },
+);

@@ -190,4 +190,20 @@ describe("ElectronShell", () => {
       assert.equal(openExternalMock.mock.calls.length, 0);
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
+
+  it.effect("refuses non-loopback web links in desktop smoke mode", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+      openExternalMock.mockResolvedValue(undefined);
+
+      const electronShell = yield* ElectronShell.ElectronShell;
+      const result = yield* electronShell.openExternal("https://example.com/oauth/authorize");
+
+      assert.equal(result, false);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+    }).pipe(
+      Effect.provide(ElectronShell.layer),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    ),
+  );
 });

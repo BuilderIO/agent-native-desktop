@@ -65,6 +65,8 @@ const UNSPECIFIED_ADDRESS_URLS = ["http", "https", "ws", "wss"].flatMap((scheme)
   `${scheme}://0.0.0.0/*`,
   `${scheme}://[::]/*`,
 ]);
+const desktopSmokeEnabled = () => process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1";
+export const shouldSetSessionProxy = (smokeMode: boolean) => !smokeMode;
 
 const sendUnspecifiedToLocalhost = (
   details: Electron.OnBeforeRequestListenerDetails,
@@ -640,26 +642,28 @@ const make = Effect.gen(function* () {
     const port = tunnelled ? yield* listen(environmentId) : null;
     yield* Effect.tryPromise({
       try: async () => {
-        await session.setProxy(
-          port === null
-            ? { mode: "system" }
-            : {
-                mode: "fixed_servers",
-                proxyRules: `socks5://127.0.0.1:${port}`,
-                // Chromium never asks a PAC script about loopback hosts, so the split is done
-                // here: `*` sends everything direct, and the later `<-loopback>` takes loopback
-                // back out of that bypass, along with link-local, which the CIDRs return. The
-                // last matching rule wins. A fixed proxy has no direct retry.
-                proxyBypassRules: "*,<-loopback>,169.254.0.0/16,fe80::/10",
-              },
-        );
-        // The bypass rules don't cover the unspecified address, so it would reach this machine.
-        if (port === null) session.webRequest.onBeforeRequest(null);
-        else {
-          session.webRequest.onBeforeRequest(
-            { urls: UNSPECIFIED_ADDRESS_URLS },
-            sendUnspecifiedToLocalhost,
+        if (shouldSetSessionProxy(desktopSmokeEnabled()))
+          await session.setProxy(
+            port === null
+              ? { mode: "system" }
+              : {
+                  mode: "fixed_servers",
+                  proxyRules: `socks5://127.0.0.1:${port}`,
+                  // Chromium never asks a PAC script about loopback hosts, so the split is done
+                  // here: `*` sends everything direct, and the later `<-loopback>` takes loopback
+                  // back out of that bypass, along with link-local, which the CIDRs return. The
+                  // last matching rule wins. A fixed proxy has no direct retry.
+                  proxyBypassRules: "*,<-loopback>,169.254.0.0/16,fe80::/10",
+                },
           );
+        // The bypass rules don't cover the unspecified address, so it would reach this machine.
+        if (!desktopSmokeEnabled()) {
+          if (port === null) session.webRequest.onBeforeRequest(null);
+          else
+            session.webRequest.onBeforeRequest(
+              { urls: UNSPECIFIED_ADDRESS_URLS },
+              sendUnspecifiedToLocalhost,
+            );
         }
         await session.closeAllConnections();
       },
