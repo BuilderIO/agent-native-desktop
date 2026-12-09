@@ -325,6 +325,10 @@ function AboutVersionSection() {
   };
   const buttonLabel =
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? gt("Check for Updates");
+  const updateFailure =
+    updateState && (updateState.status === "error" || updateState.errorContext !== null)
+      ? updateState.message?.trim()
+      : undefined;
   const description =
     action === "download" || action === "install"
       ? gt("Update available.")
@@ -336,7 +340,13 @@ function AboutVersionSection() {
       <SettingsRow
         id={setting("app-version").id}
         title={<AboutVersionTitle />}
-        description={description}
+        description={
+          updateFailure ? (
+            <span className="select-text wrap-anywhere">{updateFailure}</span>
+          ) : (
+            description
+          )
+        }
         managed={updatesDenial}
         control={
           <Tooltip>
