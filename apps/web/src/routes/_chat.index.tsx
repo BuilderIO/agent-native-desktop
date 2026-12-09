@@ -7,7 +7,6 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
-import { AssistantLanding } from "../components/alwaysOn/AssistantLanding";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
@@ -28,7 +27,6 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments"
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
-  const { newThread } = Route.useSearch();
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
@@ -36,8 +34,7 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  if (IS_AGENT_NATIVE && newThread) return <IndexDraftLanding />;
-  return <AssistantLanding fallback={<IndexDraftLanding />} />;
+  return <IndexDraftLanding />;
 }
 
 function IndexDraftLanding() {

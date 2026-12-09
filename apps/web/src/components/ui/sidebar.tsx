@@ -630,11 +630,21 @@ function SidebarRail({
   );
 }
 
-function SidebarInput({ className, ...props }: Omit<InputProps, "unstyled" | "variant">) {
+function SidebarInput({
+  className,
+  quiet = false,
+  ...props
+}: Omit<InputProps, "unstyled" | "variant"> & {
+  /** Agent-Native: 13px regular text over a faint placeholder, for the sidebar's search field. */
+  quiet?: boolean;
+}) {
   return (
     <Input
       className={cn(
-        "[&_[data-slot=input]]:h-auto [&_[data-slot=input]]:p-0 [&_[data-slot=input]]:font-medium [&_[data-slot=input]]:text-sidebar-foreground [&_[data-slot=input]]:text-sm [&_[data-slot=input]]:leading-normal [&_[data-slot=input]]:placeholder:text-sidebar-muted-foreground",
+        "[&_[data-slot=input]]:h-auto [&_[data-slot=input]]:p-0 [&_[data-slot=input]]:text-sidebar-foreground [&_[data-slot=input]]:leading-normal",
+        quiet
+          ? "[&_[data-slot=input]]:text-ui [&_[data-slot=input]]:font-normal [&_[data-slot=input]]:placeholder:text-faint"
+          : "[&_[data-slot=input]]:font-medium [&_[data-slot=input]]:text-sm [&_[data-slot=input]]:placeholder:text-sidebar-muted-foreground",
         className,
       )}
       unstyled
@@ -685,9 +695,12 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
 function SidebarContent({
   className,
   fixedHeader,
+  fill = true,
   ...props
 }: React.ComponentProps<"div"> & {
   fixedHeader?: React.ReactNode;
+  /** Agent-Native: false lets the content shrink to its rows, so a folded list does not leave a gap. */
+  fill?: boolean;
 }) {
   return (
     <>
@@ -699,7 +712,10 @@ function SidebarContent({
         // Rows provide keyboard access; exclude the viewport from tab order to flatten VoiceOver's WebKit
         // interaction boundary.
         viewportTabIndex={-1}
-        className="h-auto min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]"
+        className={cn(
+          "h-auto min-h-0 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]",
+          fill ? "flex-1" : "flex-none",
+        )}
       >
         <div
           className={cn(
@@ -764,6 +780,8 @@ const sidebarMenuButtonVariants = cva(
         default:
           "h-8 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-1.5 text-sm",
         icon: "size-8 justify-center rounded-[var(--control-radius)] p-0",
+        // Agent-Native: the facelift's 28px footer buttons.
+        "icon-sm": "size-7 justify-center rounded-[7px] p-0",
         lg: "h-12 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-sm group-data-[collapsible=icon]:p-0!",
         sm: "h-7 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-xs",
       },

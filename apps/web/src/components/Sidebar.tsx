@@ -1,6 +1,9 @@
 import { IS_AGENT_NATIVE } from "../branding";
 import {
   hideWorkspaceApp,
+  SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
+  ShellIcon,
+  SidebarSectionTitle,
   shellAppKey,
   useWorkspaceApp,
   useWorkspaceAppEntries,
@@ -9,6 +12,7 @@ import {
 import { openAppWithChat } from "../appChatStore";
 import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { IconPlus } from "@tabler/icons-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
@@ -268,7 +272,8 @@ import { ensureLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { TooltipProvider } from "./ui/tooltip";
+import { Kbd } from "./ui/kbd";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -3046,7 +3051,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
-  const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
     <SidebarFolderDrop
       enabled={!IS_AGENT_NATIVE}
@@ -3060,8 +3064,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
+        fill={!chatsSectionCollapsed || isSearchingThreads}
         fixedHeader={
-          <SidebarGroup className="z-[1]">
+          <SidebarGroup className="z-[1] -mt-1.5 mb-0.5">
             <SidebarThreadHeader
               hasProjects={!IS_AGENT_NATIVE && projectGroups.length > 0}
               projectScope={
@@ -3286,22 +3291,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </ComboboxPopup>
                 </Combobox>
               }
-              onNewThread={handleNewThreadClick}
-              newThreadDisabled={
-                !IS_AGENT_NATIVE &&
-                projects.length === 0 &&
-                (isMobile || openWorkspaceAppKey === null)
-              }
-              newThreadShortcutLabel={newThreadShortcutLabel}
-              newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
-              showNewThreadInProjectHint={
-                !IS_AGENT_NATIVE &&
-                !shouldCreateNewThreadInCurrentProject(
-                  false,
-                  scopeGroups.length,
-                  projectGroups.length,
-                )
-              }
+              commandPaletteShortcutLabel={shortcutLabelForCommand(
+                keybindings,
+                "commandPalette.toggle",
+              )}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={(value) => {
@@ -3318,33 +3311,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
+        {/* Agent-Native: Chats gets the same section header as Agents, Apps and Mods. */}
+        <SidebarSectionTitle
+          label={gt("Chats")}
+          listId="sidebar-chats-list"
+          collapsed={chatsSectionCollapsed}
+          onCollapsedChange={setChatsSectionCollapsed}
+          action={
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={gt("New chat")}
+                    className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
+                    onClick={handleNewThreadClick}
+                  >
+                    <ShellIcon icon={IconPlus} size={14} />
+                  </button>
+                }
+              />
+              <TooltipPopup side="top">
+                <span className="flex items-center gap-1.5">
+                  {gt("New chat")}
+                  {newThreadShortcutLabel ? <Kbd>{newThreadShortcutLabel}</Kbd> : null}
+                </span>
+              </TooltipPopup>
+            </Tooltip>
+          }
+        />
         <SidebarGroup
           id="sidebar-chats-list"
-          className="flex-1 data-[collapsed=true]:[&>*:not(button)]:hidden"
-          data-collapsed={chatsSectionCollapsed}
+          className="flex-1"
+          hidden={chatsSectionCollapsed && !isSearchingThreads}
           role="presentation"
         >
-          <button
-            type="button"
-            aria-expanded={!chatsSectionCollapsed}
-            aria-controls="sidebar-chats-list"
-            onClick={() => setChatsSectionCollapsed(!chatsSectionCollapsed)}
-            className="mx-2 flex h-8 min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-(--control-radius) px-2 text-left text-xs font-medium text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-          >
-            <span className="min-w-0 truncate">
-              <T>Chats</T>
-            </span>
-            <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-sidebar-border/50" />
-            <ChevronDownIcon
-              aria-hidden="true"
-              className={[
-                "size-3 shrink-0 transition-transform duration-150",
-                chatsSectionCollapsed ? "-rotate-90" : null,
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            />
-          </button>
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <TooltipProvider
@@ -3795,7 +3796,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
-      {isElectron ? <ModsNavigation /> : null}
       <WorkspaceSidebarApps
         className="shrink-0"
         trailingRow={
@@ -3830,6 +3830,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null
         }
       />
+      {isElectron ? <ModsNavigation /> : null}
+      {chatsSectionCollapsed && !isSearchingThreads ? (
+        <div aria-hidden="true" className="flex-1" />
+      ) : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

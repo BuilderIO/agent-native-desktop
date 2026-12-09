@@ -1,4 +1,4 @@
-import type { AlwaysOnBot, AlwaysOnBotId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnBotId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 
 import { useAtomCommand } from "./use-atom-command";
@@ -72,8 +72,4 @@ export function useAlwaysOnCommands() {
 
 export function unreadCountForBot(state: AlwaysOnState, botId: AlwaysOnBotId): number {
   return state.feed.filter((item) => item.botId === botId && item.readAt === null).length;
-}
-
-export function defaultAlwaysOnBot(state: AlwaysOnState): AlwaysOnBot | null {
-  return state.bots.find((bot) => bot.isDefault) ?? state.bots[0] ?? null;
 }

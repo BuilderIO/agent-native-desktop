@@ -305,9 +305,21 @@ const nextSelectionRequest = () => {
 function lookup(key: string | null) {
   return workspaceAppLinkEntries().find((entry) => shellAppKey(entry) === key) ?? null;
 }
+const RELOAD_MARKER_KEY = "agent-native.workspace-app.window";
+/**
+ * Agent-Native: a relaunch opens on Home, like mobile; only a reload of the same window
+ * brings the open app back. sessionStorage lives as long as the window, so it tells the two apart.
+ */
+function isWindowReload(): boolean {
+  const session = typeof window === "undefined" ? undefined : window.sessionStorage;
+  if (!session) return false;
+  const reloaded = session.getItem(RELOAD_MARKER_KEY) !== null;
+  session.setItem(RELOAD_MARKER_KEY, "1");
+  return reloaded;
+}
 let pendingRestoredSelectionKey = (() => {
   try {
-    return typeof window === "undefined" ? null : layoutStorage.getItem(storageKey);
+    return isWindowReload() ? layoutStorage.getItem(storageKey) : null;
   } catch (cause) {
     throw new Error("Unable to read saved workspace app selection", { cause });
   }

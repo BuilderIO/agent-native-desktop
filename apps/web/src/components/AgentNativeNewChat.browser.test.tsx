@@ -67,7 +67,7 @@ it("keeps project chats in the Agent-Native shell and sends compose and palette 
   await expect.element(screen.getByText("Atlas checklist").first()).toBeInTheDocument();
   await expect.element(screen.getByText("Beacon checklist").first()).toBeInTheDocument();
   await expect.element(screen.getByRole("combobox", { name: /^Projects/ })).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "New thread", exact: true }).click();
+  await screen.getByRole("button", { name: "New chat", exact: true }).click();
   expect(newChat).toHaveBeenCalledTimes(1);
 
   await act(() => openCommandPalette({ open: "add-project" }));
