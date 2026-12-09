@@ -60,6 +60,7 @@ import {
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";
 import { ComputerUseOnboardingStep } from "./ComputerUseOnboardingStep";
+import { OnboardingAccountStep } from "./OnboardingAccountStep";
 import { OnboardingAppsStep } from "./OnboardingAppsStep";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -179,7 +180,7 @@ interface SimpleOnboardingPageProps {
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
 }
 
-type OnboardingStage = "plan" | "apps" | "computer-use";
+type OnboardingStage = "account" | "plan" | "apps" | "computer-use";
 
 export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboardingPageProps) {
   const gt = useGT();
@@ -190,7 +191,7 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
     environmentId,
     (settings) => settings.providerInstances,
   );
-  const [stage, setStage] = useState<OnboardingStage>("plan");
+  const [stage, setStage] = useState<OnboardingStage>("account");
   const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
@@ -252,16 +253,23 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
             )}
           >
             {stage !== "computer-use" && activePlan === null ? (
-              <StepIndicator current={stage === "plan" ? 0 : 1} total={2} />
+              <StepIndicator
+                current={stage === "account" ? 0 : stage === "plan" ? 1 : 2}
+                total={3}
+              />
             ) : null}
 
             <div className="flex flex-col items-center text-center">
-              {stage === "plan" ? (
+              {stage === "account" ? (
                 <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
                   <AgentNativeMark className="h-4.5 w-auto" />
                 </div>
               ) : null}
-              {stage === "computer-use" ? (
+              {stage === "account" ? (
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  <T>Create or log in to your Agent-Native account</T>
+                </h1>
+              ) : stage === "computer-use" ? (
                 <>
                   <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                     <T>Let agents use your Mac</T>
@@ -286,7 +294,12 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
               ) : null}
             </div>
 
-            {stage === "computer-use" ? (
+            {stage === "account" ? (
+              <OnboardingAccountStep
+                environmentId={environmentId}
+                onContinue={() => setStage("plan")}
+              />
+            ) : stage === "computer-use" ? (
               <ComputerUseOnboardingStep
                 environmentId={environmentId}
                 busy={finishing}

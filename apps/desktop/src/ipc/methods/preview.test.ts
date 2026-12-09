@@ -123,6 +123,21 @@ describe("preview IPC methods", () => {
     expect(first.scope).not.toBe(second.scope);
   });
 
+  it("tells a signed-out Agent-Native session apart from one it could not read", () => {
+    const classify = PreviewIpc.classifyAgentNativeSession;
+    expect(classify(200, '{"email":"qa@example.com"}')).toEqual({
+      status: "signed-in",
+      email: "qa@example.com",
+    });
+    expect(classify(200, '{"error":"Not authenticated"}')).toEqual({ status: "signed-out" });
+    expect(classify(200, "null")).toEqual({ status: "signed-out" });
+    expect(classify(401, "")).toEqual({ status: "signed-out" });
+    expect(classify(200, "<html>")).toEqual({ status: "unavailable" });
+    expect(classify(200, '{"email":""}')).toEqual({ status: "unavailable" });
+    expect(classify(200, "[]")).toEqual({ status: "unavailable" });
+    expect(classify(500, '{"error":"boom"}')).toEqual({ status: "unavailable" });
+  });
+
   it("keeps the legacy default partition scope and incognito persistence", () => {
     expect(PreviewIpc.resolvePartitionScope("environment::legacy", undefined)).toEqual({
       scope: "environment::legacy",
