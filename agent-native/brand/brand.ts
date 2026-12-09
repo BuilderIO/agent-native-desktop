@@ -1,7 +1,9 @@
+import { AGENT_NATIVE_DESKTOP_SCHEME } from "../../packages/shared/src/labsDesktopOnboarding.ts";
+
 export const brand = {
   name: "Agent-Native",
   appId: "com.agentnative.app",
-  scheme: "agentnative-app",
+  scheme: AGENT_NATIVE_DESKTOP_SCHEME,
   credit: "Built on T3 Code (MIT). Copyright (c) 2026 T3 Tools Inc.",
 } as const;
 
