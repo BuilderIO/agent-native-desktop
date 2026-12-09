@@ -51,7 +51,7 @@ export function CompactBrandTitle(
         props.fit && { flexShrink: 0 },
       ]}
     >
-      <AgentNativeWordmark colorClassName="accent-icon" height={Math.round(14 * scale)} />
+      <AgentNativeWordmark colorClassName="text-foreground" height={Math.round(14 * scale)} />
       {showStage ? (
         <View
           className="rounded-full bg-subtle px-1.5 py-0.5"

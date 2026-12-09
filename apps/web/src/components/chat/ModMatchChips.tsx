@@ -3,10 +3,9 @@ import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, PuzzleIcon } from "lucide-react";
 import { createContext, use, useState, type ReactNode } from "react";
 
-import { usePrimarySettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
-import { usePrimaryEnvironmentId } from "../../state/environments";
 import { matchMods } from "../mods/modMatch";
-import { changeModStatus, modStatus, type ModState } from "../mods/modState";
+import { modStatus } from "../mods/modState";
+import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import type { StarterModOption } from "../onboarding/starterCatalog";
 import { Button } from "../ui/button";
 
@@ -40,29 +39,22 @@ export function ModMatchChips({
 }
 
 function MatchedMods({ prompt }: { prompt: string }) {
-  const environmentId = usePrimaryEnvironmentId();
-  const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
-  const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
-  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  if (matchMods(prompt, () => true).length === 0) return null;
+  return <MatchedModControls prompt={prompt} />;
+}
+
+function MatchedModControls({ prompt }: { prompt: string }) {
+  const { state, saving, checking, ready, change } = useStarterModInstaller({ observe: true });
   const [touched, setTouched] = useState<ReadonlyArray<string>>([]);
-  const [saving, setSaving] = useState(false);
-  const state: ModState = { enabledStarterMods, pausedStarterMods };
-  // Keep controls for a mod changed from this prompt while its settings update.
   const matches = matchMods(
     prompt,
     (mod) => touched.includes(mod.id) || modStatus(state, mod.id) !== "installed",
   );
-  if (environmentId === null || matches.length === 0) return null;
+  if (!ready || matches.length === 0) return null;
 
-  const save = (mod: StarterModOption, status: ReturnType<typeof modStatus>) => {
-    setSaving(true);
-    updateSettings(changeModStatus(state, mod.id, status), {
-      onFailed: () => setSaving(false),
-      onSaved: () => {
-        setSaving(false);
-        setTouched((ids) => (ids.includes(mod.id) ? ids : [...ids, mod.id]));
-      },
-    });
+  const save = async (mod: StarterModOption, status: ReturnType<typeof modStatus>) => {
+    if (await change(mod.id, status))
+      setTouched((ids) => (ids.includes(mod.id) ? ids : [...ids, mod.id]));
   };
 
   return (
@@ -72,9 +64,9 @@ function MatchedMods({ prompt }: { prompt: string }) {
           key={mod.id}
           mod={mod}
           status={modStatus(state, mod.id)}
-          disabled={saving}
-          apply={() => save(mod, "installed")}
-          pause={() => save(mod, "paused")}
+          disabled={saving || checking}
+          apply={() => void save(mod, "installed")}
+          pause={() => void save(mod, "paused")}
         />
       ))}
     </div>

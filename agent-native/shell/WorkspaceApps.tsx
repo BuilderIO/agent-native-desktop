@@ -36,6 +36,7 @@ import { createAppManifestCache } from "./appCapabilityManifest";
 import { AppMark } from "./AppIcon";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
+  encodeAppProfileId,
   LABS_ORIGIN,
   LABS_WORKSPACE_ID,
   shellAppKey,
@@ -102,6 +103,14 @@ import {
   WORKSPACE_APP_STALE_WRITE_NOTE,
 } from "./workspaceAppScreen";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
+import {
+  DISPATCH_STARTER_SETUP_IDS,
+  isDispatchStarterSetupId,
+  requestDispatchStarterSetup,
+  type DispatchStarterSetupChange,
+  type DispatchStarterSetupReply,
+  type DispatchStarterSetupRequest,
+} from "./workspaceAppStarterSetup";
 
 import "./workspaceLayout.css";
 
@@ -932,6 +941,159 @@ export async function readDispatchCatalog(entry: ShellAppEntry): Promise<unknown
   return guest.executeJavaScript(
     `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((response) => response.ok ? response.json() : null, () => null)`,
   );
+}
+
+const DISPATCH_STARTER_SETUP_URL = `${LABS_ORIGIN}/dispatch`;
+const DISPATCH_STARTER_SETUP_LOAD_MS = 8000;
+
+async function withDispatchStarterSetupGuest<A>(
+  environmentId: EnvironmentId,
+  run: (guest: WorkspaceAppGuest) => Promise<A>,
+): Promise<A | undefined> {
+  const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
+    .desktopBridge?.preview;
+  if (!preview || typeof document === "undefined") return;
+  const entry = workspaceAppLinkEntries().find(
+    (app) =>
+      app.workspaceId === LABS_WORKSPACE_ID &&
+      app.catalogId === "dispatch" &&
+      app.url === DISPATCH_STARTER_SETUP_URL,
+  );
+  const existing = entry && guestFor(entry);
+  if (
+    existing?.executeJavaScript &&
+    existing
+      .closest("[data-workspace-app-environment]")
+      ?.getAttribute("data-workspace-app-environment") === environmentId &&
+    !brokenGuests.has(existing)
+  ) {
+    let page: URL | null = null;
+    try {
+      page = URL.parse(existing.getURL?.() ?? "");
+    } catch {
+      // Electron can find the element before its guest has attached.
+    }
+    if (
+      page?.origin === LABS_ORIGIN &&
+      (page.pathname === "/dispatch" || page.pathname.startsWith("/dispatch/"))
+    )
+      return run(existing);
+  }
+  const { partition } = await preview.getPreviewConfig(
+    environmentId,
+    encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session"),
+  );
+  if (!partition.startsWith("persist:t3code-preview-agent-native-app-")) return;
+
+  // First-run can render before WorkspaceAppHost, so attach only for this operation.
+  const guest = document.createElement("webview") as WorkspaceAppGuest;
+  guest.hidden = true;
+  guest.setAttribute("partition", partition);
+  guest.setAttribute("webpreferences", "sandbox=yes,contextIsolation=yes,nodeIntegration=no");
+  try {
+    const ready = await new Promise<boolean>((resolve) => {
+      const timeout = window.setTimeout(() => resolve(false), DISPATCH_STARTER_SETUP_LOAD_MS);
+      guest.addEventListener(
+        "dom-ready",
+        () => {
+          clearTimeout(timeout);
+          resolve(true);
+        },
+        { once: true },
+      );
+      guest.setAttribute("src", DISPATCH_STARTER_SETUP_URL);
+      document.body.append(guest);
+    });
+    if (ready && guest.executeJavaScript) return await run(guest);
+  } finally {
+    guest.remove();
+  }
+}
+
+function executeDispatchStarterSetup(
+  guest: WorkspaceAppGuest,
+  request: DispatchStarterSetupRequest,
+): Promise<DispatchStarterSetupReply> {
+  if (!guest.executeJavaScript) return Promise.resolve({ status: "unavailable" });
+  return guest.executeJavaScript(
+    `(${requestDispatchStarterSetup.toString()})(${JSON.stringify(LABS_ORIGIN)}, ${JSON.stringify(DISPATCH_STARTER_SETUP_IDS)}, ${JSON.stringify(request)})`,
+  ) as Promise<DispatchStarterSetupReply>;
+}
+
+export async function readWorkspaceStarterSetups(
+  environmentId: EnvironmentId,
+): Promise<DispatchStarterSetupReply> {
+  try {
+    return (
+      (await withDispatchStarterSetupGuest(environmentId, (guest) =>
+        executeDispatchStarterSetup(guest, { operation: "read" }),
+      )) ?? { status: "unavailable" }
+    );
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+export async function applyWorkspaceStarterSetups(
+  environmentId: EnvironmentId,
+  changes: readonly DispatchStarterSetupChange[],
+): Promise<readonly DispatchStarterSetupReply[]> {
+  if (
+    changes.length === 0 ||
+    changes.length > DISPATCH_STARTER_SETUP_IDS.length ||
+    new Set(changes.map(({ id }) => id)).size !== changes.length ||
+    !changes.every(
+      ({ id, enabled }) => isDispatchStarterSetupId(id) && typeof enabled === "boolean",
+    )
+  )
+    return [{ status: "unavailable" }];
+
+  const results: DispatchStarterSetupReply[] = [];
+  try {
+    await withDispatchStarterSetupGuest(environmentId, async (guest) => {
+      for (const { id, enabled } of changes) {
+        const result = await executeDispatchStarterSetup(guest, {
+          operation: "apply",
+          id,
+          enabled,
+        });
+        results.push(result);
+        if (result.status !== "applied" || result.id !== id || result.enabled !== enabled) return;
+        notifyWorkspaceStarterSetup(environmentId, id.startsWith("mail-") ? "mail-2" : "slack-2");
+      }
+    });
+  } catch {
+    results.push({ status: "unavailable" });
+  }
+  return results.length > 0 ? results : [{ status: "unavailable" }];
+}
+
+function notifyWorkspaceStarterSetup(
+  environmentId: EnvironmentId,
+  catalogId: "mail-2" | "slack-2",
+) {
+  const entry = workspaceAppLinkEntries().find(
+    (app) =>
+      app.workspaceId === LABS_WORKSPACE_ID &&
+      app.catalogId === catalogId &&
+      app.url === `${LABS_ORIGIN}/${catalogId}`,
+  );
+  const guest = entry && guestFor(entry);
+  if (
+    guest
+      ?.closest("[data-workspace-app-environment]")
+      ?.getAttribute("data-workspace-app-environment") === environmentId
+  )
+    void guest
+      .executeJavaScript?.(`(() => {
+        const path = ${JSON.stringify(`/${catalogId}`)};
+        if (location.origin === ${JSON.stringify(LABS_ORIGIN)} &&
+            (location.pathname === path || location.pathname.startsWith(path + "/")))
+          window.dispatchEvent(new Event("agent-native:starter-mods"));
+      })()`)
+      .catch(() => {
+        // An app that closed during the request loads its current flags when it next opens.
+      });
 }
 
 /**
@@ -3547,7 +3709,7 @@ export function WorkspaceAppHost({
               appSettings={appSettings}
               appHeaderAction={appHeaderAction}
               appHeaderMenu={appHeaderMenu}
-              starterMods={starterMods}
+              starterMods={inEnvironment ? starterMods : undefined}
               onLoadStateChange={reportLoadState}
             />
           </div>
