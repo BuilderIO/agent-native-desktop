@@ -433,7 +433,15 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       )}
       data-sidebar-control=""
     >
-      {showSidebar ? (
+      {/* Agent-Native: on macOS the open sidebar's own header carries this toggle, below the traffic lights. */}
+      {showSidebar &&
+      !(
+        isSidebarVisible &&
+        !isMobile &&
+        !stageBackdropVariant &&
+        isElectron &&
+        isMacPlatform(navigator.platform)
+      ) ? (
         <Tooltip>
           <TooltipTrigger
             render={

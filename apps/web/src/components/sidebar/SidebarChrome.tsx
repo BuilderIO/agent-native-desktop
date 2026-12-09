@@ -1,7 +1,9 @@
 import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import { APP_BUILT_AT, APP_VERSION } from "../../branding";
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { ShellIcon } from "@agent-native/shell";
+import { IconArrowLeft, IconArrowRight, IconLayoutSidebarLeftCollapse } from "@tabler/icons-react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -15,8 +17,7 @@ import {
   type HistoryDirection,
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { cn } from "../../lib/utils";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { cn, isMacPlatform } from "../../lib/utils";
 import { AlphaBadge } from "../AlphaBadge";
 import { T3Wordmark } from "../T3Wordmark";
 import {
@@ -36,14 +37,10 @@ import {
   useSidebar,
 } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
-import { readIssueListPreferences } from "../issue/issueListPreferences";
-import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -62,6 +59,10 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     environmentIdentificationMode === "pill"
       ? resolveEnvironmentIdentificationPillLabel(stageLabel)
       : null;
+
+  if (isElectron && isMacPlatform(navigator.platform) && backdropVariant === null) {
+    return <MacSidebarHeader pillLabel={pillLabel} />;
+  }
 
   return (
     <div
@@ -99,6 +100,99 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     </div>
   );
 });
+
+/**
+ * Agent-Native: on macOS the traffic lights get the top row to themselves; the brand and the
+ * collapse, back and forward buttons sit on the row below.
+ */
+function MacSidebarHeader({ pillLabel }: { pillLabel: string | null }) {
+  const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const toggleShortcut = shortcutLabelForCommand(keybindings, "sidebar.toggle");
+  const { toggleSidebar } = useSidebar();
+  return (
+    <div className="drag-region flex shrink-0 flex-col">
+      <div aria-hidden="true" className="h-[var(--workspace-topbar-height)] shrink-0" />
+      <div className="flex h-9 shrink-0 items-center gap-1 pr-2 pl-1">
+        <SidebarBrand onBackdrop={false} belowTrafficLights />
+        {pillLabel ? (
+          <Badge data-environment-identification="pill" size="sm" variant="secondary">
+            {pillLabel}
+          </Badge>
+        ) : null}
+        <span className="flex-1" />
+        <div className="flex items-center gap-0.5">
+          <HeaderIconButton
+            label={gt("Toggle main sidebar")}
+            tooltip={
+              toggleShortcut
+                ? gt("Toggle main sidebar ({shortcut})", { shortcut: toggleShortcut })
+                : gt("Toggle main sidebar")
+            }
+            icon={IconLayoutSidebarLeftCollapse}
+            onClick={toggleSidebar}
+          />
+          <MacHistoryButton direction="back" />
+          <MacHistoryButton direction="forward" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The brand row's 28px icon buttons, in the sidebar icon color. */
+function HeaderIconButton({
+  label,
+  tooltip,
+  icon,
+  onClick,
+  disabled = false,
+}: {
+  label: string;
+  tooltip: string;
+  icon: ComponentProps<typeof ShellIcon>["icon"];
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <SidebarMenuButton
+            aria-label={label}
+            disabled={disabled}
+            onClick={onClick}
+            size="icon-sm"
+            className="[-webkit-app-region:no-drag]"
+          >
+            <ShellIcon icon={icon} />
+          </SidebarMenuButton>
+        }
+      />
+      <TooltipPopup side="bottom">{tooltip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function MacHistoryButton({ direction }: { direction: HistoryDirection }) {
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const enabled = useCanNavigateHistory(direction);
+  const gt = useGT();
+  const label = direction === "back" ? gt("Go back") : gt("Go forward");
+  const shortcutLabel = shortcutLabelForCommand(
+    keybindings,
+    direction === "back" ? "navigation.back" : "navigation.forward",
+  );
+  return (
+    <HeaderIconButton
+      label={label}
+      tooltip={shortcutLabel ? `${label} (${shortcutLabel})` : label}
+      icon={direction === "back" ? IconArrowLeft : IconArrowRight}
+      disabled={!enabled}
+      onClick={() => navigateHistory(direction)}
+    />
+  );
+}
 
 export function SidebarBrandWidthProbe({
   isElectron,
@@ -170,34 +264,59 @@ function HistoryNavigationButton({
   );
 }
 
-function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarBrand({
+  onBackdrop,
+  belowTrafficLights = false,
+}: {
+  onBackdrop: boolean;
+  belowTrafficLights?: boolean;
+}) {
   const gt = useGT();
   return (
     <Link
       aria-label={gt("Agent-Native home")}
       title={formatBuildVersion(APP_VERSION, APP_BUILT_AT)}
       className={cn(
-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+        "relative z-10 hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex [-webkit-app-region:no-drag]",
+        belowTrafficLights ? "ml-3" : "ml-[var(--workspace-titlebar-content-left)]",
         onBackdrop ? "text-white" : "text-foreground",
       )}
       to="/"
     >
-      <SidebarBrandMark onBackdrop={onBackdrop} />
+      <SidebarBrandMark onBackdrop={onBackdrop} large={belowTrafficLights} />
     </Link>
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarBrandMark({
+  onBackdrop,
+  large = false,
+}: {
+  onBackdrop: boolean;
+  /** The brand row below the macOS traffic lights: 13px, 550, foreground, a 19px mark. */
+  large?: boolean;
+}) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-baseline",
+        large
+          ? "items-center gap-1.75 text-ui font-emphasis"
+          : "gap-1 text-sm font-medium tracking-tight",
+      )}
+    >
       <T3Wordmark
         aria-hidden
-        className={cn("h-[1cap] w-auto shrink-0", onBackdrop ? "text-white" : "text-foreground")}
+        className={cn(
+          "w-auto shrink-0",
+          large ? "h-[11px]" : "h-[1cap]",
+          onBackdrop ? "text-white" : "text-foreground",
+        )}
       />
       <span
         className={cn(
           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
+          onBackdrop ? "text-white/70" : large ? "text-foreground" : "text-muted-foreground",
         )}
       >
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- brand wordmark stays literal */}
@@ -222,7 +341,7 @@ function SidebarUtilityItem({
       <Tooltip>
         <TooltipTrigger
           render={
-            <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+            <SidebarMenuButton aria-label={label} onClick={onClick} size="icon-sm">
               {icon}
             </SidebarMenuButton>
           }
@@ -241,23 +360,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
-  const pullRequestsSupported = usePullRequestsSupported();
-  const issuesSupported = useIssuesSupported();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
     }
-  };
-  const handlePullRequestsClick = () => {
-    closeMobileSidebar();
-    void navigate({
-      to: "/pull-requests",
-      search: readPullRequestListPreferences(),
-    });
-  };
-  const handleIssuesClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/issues", search: readIssueListPreferences() });
   };
   const handleSettingsClick = () => {
     closeMobileSidebar();
@@ -294,20 +400,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt("Settings")}
             onClick={handleSettingsClick}
           />
-          {pullRequestsSupported ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt("Pull requests")}
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt("Issues", { $context: "sidebar link to the list of issues" })}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
           <SidebarUtilityItem
             icon={<ChartNoAxesColumnIcon />}
             label={gt("Usage")}

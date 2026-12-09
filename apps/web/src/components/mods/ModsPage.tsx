@@ -106,7 +106,7 @@ export function ModsStore({
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <PuzzleIcon aria-hidden="true" className="size-4 text-muted-foreground" />
         <span className="text-sm font-medium">
-          <T>Mods</T>
+          <T>Plugins</T>
         </span>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
@@ -114,15 +114,15 @@ export function ModsStore({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
               <h1 className="text-2xl font-semibold tracking-tight">
-                <T>Mod Store</T>
+                <T>Plugin Store</T>
               </h1>
               <p className="text-sm text-muted-foreground">
-                <T>Discover and manage first-party mods for your apps.</T>
+                <T>Discover and manage first-party plugins for your apps.</T>
               </p>
             </div>
           </div>
           <ToggleGroup
-            aria-label={gt("Mod Store view")}
+            aria-label={gt("Plugin Store view")}
             value={[tab]}
             onValueChange={([value]) => {
               if (value === "discover" || value === "installed") setTab(value);
@@ -160,7 +160,7 @@ export function ModsStore({
                 />
               ) : (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No mods yet.</T>
+                  <T>No plugins yet.</T>
                 </p>
               )}
               {openPrompt ? (
@@ -232,12 +232,12 @@ export function ModsStore({
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
               {!issue ? (
                 <p className="text-sm text-muted-foreground" role="status">
-                  {checking ? <T>Checking installed mods…</T> : <T>No mods installed yet.</T>}
+                  {checking ? <T>Checking installed plugins…</T> : <T>No plugins installed yet.</T>}
                 </p>
               ) : null}
               {matching.length > 0 ? (
                 <Button variant="outline" onClick={() => setTab("discover")}>
-                  <T>Browse mods</T>
+                  <T>Browse plugins</T>
                 </Button>
               ) : null}
             </div>

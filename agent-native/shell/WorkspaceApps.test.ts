@@ -47,6 +47,7 @@ async function setup(
   close?: () => Promise<boolean>,
   seed?: { key: string; value: string },
   native?: Record<string, unknown>,
+  { relaunch = false }: { relaunch?: boolean } = {},
 ) {
   vi.resetModules();
   vi.stubGlobal(
@@ -61,6 +62,7 @@ async function setup(
       setItem: (key: string, value: string) => stored.set(key, value),
       removeItem: (key: string) => stored.delete(key),
     },
+    sessionStorage: sessionStorageFor(relaunch),
   });
   vi.stubGlobal(
     "desktopBridge",
@@ -73,6 +75,17 @@ async function setup(
   const { layoutStorage } = await import("./layoutPreferences");
   const selection = () => layoutStorage.getItem("agent-native.workspace-app") ?? undefined;
   return { ...apps, entries, selection };
+}
+
+/** A reload keeps the window's sessionStorage; a relaunch starts with it empty. */
+function sessionStorageFor(relaunch: boolean) {
+  const session = new Map<string, string>(
+    relaunch ? [] : [["agent-native.workspace-app.window", "1"]],
+  );
+  return {
+    getItem: (key: string) => session.get(key) ?? null,
+    setItem: (key: string, value: string) => session.set(key, value),
+  };
 }
 
 describe("workspace app first-paint readiness", () => {
@@ -775,6 +788,20 @@ it("restores a persisted dynamic selection when its catalog arrives", async () =
   changed();
   expect(app.useWorkspaceApp()?.appId).toBe("local-app");
   expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual(["local-app"]);
+});
+
+it.each([
+  { relaunch: true, restored: false },
+  { relaunch: false, restored: true },
+])("relaunch=$relaunch brings the open app back: $restored", async ({ relaunch, restored }) => {
+  const mail = resolveWorkspaceApps(desktopWorkspaces(true), DESKTOP_ORIGIN_ALLOWLIST).entries[0]!;
+  const app = await setup(
+    undefined,
+    { key: "agent-native.workspace-app", value: shellAppKey(mail) },
+    undefined,
+    { relaunch },
+  );
+  expect(app.useWorkspaceApp()?.appId ?? null).toBe(restored ? mail.appId : null);
 });
 
 it("surfaces a synchronous detached-guest paint bridge failure", async () => {

@@ -33,7 +33,7 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { IconRobot } from "@tabler/icons-react";
+import { IconCircle } from "@tabler/icons-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -106,7 +106,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/shortcuts": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
-  "/settings/assistants": IconRobot,
+  "/settings/assistants": IconCircle,
   "/settings/threads": MessagesSquareIcon,
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,

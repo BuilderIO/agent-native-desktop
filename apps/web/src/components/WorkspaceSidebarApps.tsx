@@ -1,7 +1,7 @@
 import { Menu } from "@base-ui/react/menu";
 import {
   MenuItemText,
-  SIDEBAR_APPS_ADD_TRIGGER_CLASS,
+  SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
   SidebarApps,
   ShellIcon,
   LABS_WORKSPACE_ID,
@@ -70,7 +70,7 @@ function AddAppsMenu({
         <Menu.Trigger
           ref={triggerRef}
           aria-label={label}
-          className={SIDEBAR_APPS_ADD_TRIGGER_CLASS}
+          className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
         >
           <ShellIcon icon={IconPlus} size={14} />
         </Menu.Trigger>,
@@ -79,7 +79,7 @@ function AddAppsMenu({
         <Menu.Positioner
           className="menu-positioner"
           // The prototype hangs the menu from the section header's left edge, not from the "+".
-          anchor={() => triggerRef.current?.closest('[data-slot="sidebar-apps-header"]') ?? null}
+          anchor={() => triggerRef.current?.closest('[data-slot="sidebar-section-header"]') ?? null}
           side="bottom"
           align="start"
           alignOffset={8}

@@ -6,13 +6,13 @@ import {
   IconCompass,
   IconHeart,
   IconInbox,
-  IconRobot,
+  IconCircle,
   IconTerminal2,
   type Icon,
 } from "@tabler/icons-react";
 
 const ALWAYS_ON_ICONS: Readonly<Record<AlwaysOnBotIcon, Icon>> = {
-  bot: IconRobot,
+  bot: IconCircle,
   inbox: IconInbox,
   calendar: IconCalendar,
   bolt: IconBolt,
