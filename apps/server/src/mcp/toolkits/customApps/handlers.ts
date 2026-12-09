@@ -63,9 +63,4 @@ export const layer = McpToolAccess.toLayer(CustomAppsToolkit, {
       Effect.mapError(failure),
     ),
   ),
-  custom_app_share_mod: McpToolAccess.writesEnvironment(({ appId }) =>
-    Effect.flatMap(CustomApps.CustomApps, (apps) => apps.shareMod(appId)).pipe(
-      Effect.mapError(failure),
-    ),
-  ),
 });
