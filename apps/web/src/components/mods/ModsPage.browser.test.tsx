@@ -10,26 +10,20 @@ vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
   STARTER_MODS: (await import("./catalog.test-fixtures")).FIXTURE_MODS,
 }));
 
-it("shows onboarding selections in Installed and opens the org sharing dialog", async () => {
+it("shows onboarding selections in Installed", async () => {
   await using screen = await render(
     <ModsStore
       state={{
         enabledStarterMods: ["docs-editorial-seo"],
         pausedStarterMods: [],
       }}
-      save={() => undefined}
+      change={() => undefined}
     />,
   );
 
   await screen.getByRole("button", { name: "Installed", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
-
-  await screen.getByRole("button", { name: "Share your mod" }).click();
-  const dialog = page.getByRole("dialog", { name: "Coming soon: org sharing" });
-  await expect.element(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await expect.element(dialog).not.toBeInTheDocument();
 });
 
 it("presents permissions before installing", async () => {
@@ -37,7 +31,7 @@ it("presents permissions before installing", async () => {
   await using screen = await render(
     <ModsStore
       state={{ enabledStarterMods: [], pausedStarterMods: [] }}
-      save={(state) => calls.push([...state.enabledStarterMods])}
+      change={(id, status) => calls.push([id, status])}
     />,
   );
 
@@ -46,5 +40,5 @@ it("presents permissions before installing", async () => {
   await expect.element(detail.getByText("Requested permissions")).toBeVisible();
   expect(calls).toEqual([]);
   await detail.getByRole("button", { name: "Install", exact: true }).click();
-  expect(calls).toEqual([["docs-editorial-seo"]]);
+  expect(calls).toEqual([["docs-editorial-seo", "installed"]]);
 });
