@@ -6,10 +6,12 @@ import {
   ShellIcon,
   LABS_WORKSPACE_ID,
   appPinKey,
+  isPreviewWorkspaceApp,
   getPinnedAppKeys,
   openWorkspaceSettings,
   subscribeWorkspacePreferences,
   togglePinnedApp,
+  useInstalledWorkspaceAppEntries,
   useWorkspaceAppGroups,
   type ShellAppEntry,
   type SidebarAppsProps,
@@ -19,6 +21,7 @@ import { useGT } from "gt-react";
 import { useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
+import { Badge } from "./ui/badge";
 import { toastManager } from "./ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
@@ -42,7 +45,13 @@ async function addLocalWorkspace(): Promise<"ok" | "cancelled" | "unavailable" |
 }
 
 /** The Apps "+" menu (ENG-14728, ref/08): connect a hosted workspace, add a local one, or manage them. */
-function AddAppsMenu({ onConnect }: { readonly onConnect: () => void }) {
+function AddAppsMenu({
+  onConnect,
+  onOpenDesign,
+}: {
+  readonly onConnect: () => void;
+  readonly onOpenDesign: (() => void) | undefined;
+}) {
   const gt = useGT();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const label = gt("Connect a workspace");
@@ -106,6 +115,20 @@ function AddAppsMenu({ onConnect }: { readonly onConnect: () => void }) {
               </Menu.Item>
             </Menu.Group>
             <Menu.Separator className="menu-separator" />
+            <Menu.Item className={item} onClick={onOpenDesign} disabled={!onOpenDesign}>
+              <span className="menu-item-leading text-muted-foreground">
+                <ShellIcon icon={IconPlus} />
+              </span>
+              <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                <span className="text-muted-foreground">
+                  <MenuItemText title={gt("Create new app")} detail={gt("Use Design for now")} />
+                </span>
+                <Badge size="sm" variant="secondary">
+                  {gt("Coming soon")}
+                </Badge>
+              </span>
+            </Menu.Item>
+            <Menu.Separator className="menu-separator" />
             <Menu.Item className={item} onClick={() => openWorkspaceSettings()}>
               <span className="menu-item-leading">
                 <ShellIcon icon={IconSettings} />
@@ -122,6 +145,7 @@ function AddAppsMenu({ onConnect }: { readonly onConnect: () => void }) {
 export function WorkspaceSidebarApps({
   entries,
   renderAction,
+  renderBadge,
   ...props
 }: Omit<
   SidebarAppsProps,
@@ -133,7 +157,6 @@ export function WorkspaceSidebarApps({
   | "renderTooltip"
   | "addAction"
 > & {
-  /** Empty where apps cannot open (the web build), which hides the section. */
   readonly entries: readonly ShellAppEntry[];
 }) {
   const gt = useGT();
@@ -143,7 +166,11 @@ export function WorkspaceSidebarApps({
     getPinnedAppKeys,
     getPinnedAppKeys,
   );
+  const installedEntries = useInstalledWorkspaceAppEntries();
   const [connectOpen, setConnectOpen] = useState(false);
+  const design = installedEntries.find(
+    (entry) => entry.workspaceId === LABS_WORKSPACE_ID && entry.catalogId === "design",
+  );
   if (entries.length === 0) return null;
   return (
     <>
@@ -158,7 +185,22 @@ export function WorkspaceSidebarApps({
         onTogglePin={togglePinnedApp}
         onManageWorkspace={openWorkspaceSettings}
         renderTooltip={renderTooltip}
-        addAction={<AddAppsMenu onConnect={() => setConnectOpen(true)} />}
+        renderBadge={(entry) => (
+          <>
+            {renderBadge?.(entry)}
+            {isPreviewWorkspaceApp(entry) ? (
+              <Badge size="sm" variant="secondary">
+                {gt("Preview")}
+              </Badge>
+            ) : null}
+          </>
+        )}
+        addAction={
+          <AddAppsMenu
+            onConnect={() => setConnectOpen(true)}
+            onOpenDesign={design ? () => props.onOpen(design) : undefined}
+          />
+        }
         labels={{
           apps: gt("Apps"),
           pinned: gt("Pinned"),

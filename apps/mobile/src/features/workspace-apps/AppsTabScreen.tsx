@@ -1,4 +1,5 @@
 import * as Haptics from "expo-haptics";
+import { usePreviewAppSettings } from "./usePreviewAppSettings";
 import { Image } from "expo-image";
 import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
@@ -35,7 +36,7 @@ import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
-import { AppTile } from "./AppsHomeSection";
+import { AppTile, CreateAppComingSoonRow } from "./AppsHomeSection";
 import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
 import { setPendingApp } from "./companionStore";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
@@ -116,8 +117,11 @@ export function AppsTabScreen() {
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
+  const { showPreviewApps } = usePreviewAppSettings();
   const groups = useWorkspaceAppGroups();
-  const visibleReadyApps = withoutLocalBrowser(readyApps);
+  const visibleReadyApps = withoutLocalBrowser(readyApps).filter(
+    (app) => showPreviewApps || !app.preview,
+  );
   const { width: windowWidth } = useWindowDimensions();
   const wideGrid = windowWidth >= 600;
   const tileWidth = wideGrid ? "20%" : "25%";
@@ -150,7 +154,9 @@ export function AppsTabScreen() {
   const trimmed = query.trim().toLowerCase();
   const visibleGroups = groups
     .map((group) => {
-      const enabledApps = withoutLocalBrowser(group.apps);
+      const enabledApps = withoutLocalBrowser(group.apps).filter(
+        (app) => showPreviewApps || !app.preview,
+      );
       return {
         ...group,
         apps:
@@ -166,6 +172,7 @@ export function AppsTabScreen() {
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(visibleGroups, pinnedIds);
   const hasMultipleWorkspaces = groups.length > 1;
+  const design = readyApps.find((app) => app.app === "design");
 
   return (
     <>
@@ -222,6 +229,10 @@ export function AppsTabScreen() {
               }}
             />
           </View>
+
+          {trimmed.length === 0 && design ? (
+            <CreateAppComingSoonRow onOpenDesign={() => open(design)} />
+          ) : null}
 
           {runningApps.length > 0 && trimmed.length === 0 ? (
             <View className="gap-2.5">

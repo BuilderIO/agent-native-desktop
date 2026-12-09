@@ -168,6 +168,14 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
   });
 
   it("exposes Labs Chat (slack-2), Social, and connected Fleet & Community apps for pinning and opening", async () => {
+    for (const appId of ["mail", "calendar", "content", "team-chat"]) {
+      expect(
+        getAllApps().find((app) => app.app === appId)?.supportsDuoEdgeToEdge,
+        `${appId} should support Duo edge-to-edge`,
+      ).toBe(true);
+    }
+    expect(getAllApps().find((app) => app.app === "tasks")?.supportsDuoEdgeToEdge).toBeUndefined();
+
     const workspace = await discoverMobileWorkspace(VALID_ORIGIN, {
       existingOrigins: [],
       fetchImpl: mockWorkspaceFetch({
@@ -199,11 +207,12 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     const { storage: pinStorage } = memoryPinStorage();
     const pins = createPinnedAppsStore({ storage: pinStorage });
     const opens = createOpenAppsStore();
-    pins.togglePin("team-chat");
+    expect(pins.isPinned("team-chat")).toBe(true);
+    pins.togglePin("social");
     pins.togglePin(fleetId);
     pins.togglePin(communityId);
     opens.recordOpen(fleetId);
-    expect(pins.isPinned("team-chat")).toBe(true);
+    expect(pins.isPinned("social")).toBe(true);
     expect(pins.isPinned(fleetId)).toBe(true);
     expect(pins.isPinned(communityId)).toBe(true);
     expect(opens.getOpenIds()).toContain(fleetId);
@@ -215,6 +224,7 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     expect(pins.isPinned(fleetId)).toBe(false);
     expect(pins.isPinned(communityId)).toBe(false);
     expect(pins.isPinned("team-chat")).toBe(true);
+    expect(pins.isPinned("social")).toBe(true);
     expect(opens.getOpenIds()).not.toContain(fleetId);
   });
 });

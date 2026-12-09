@@ -2017,6 +2017,7 @@
   "7df94f505290f63f": "Unpin from dock",
   "39323cc27bb37088": "Pin to dock",
   "dacbc132255f8040": "Close app",
+  "bf0f37f53a4e2d62": "Preview",
   "8b632c76d5acffdf": "Hide pinned apps",
   "94f4575e5e521062": "Show pinned apps",
   "58bd53673434bd5b": "Apps",
@@ -4055,6 +4056,9 @@
   "f9904f78d3003f58": "Fast worktree checkout",
   "67937aa49179285e": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "bd32d1ff7d883d14": "On by default. Lets agents on a Mac see and control its screen, asking you first in each thread and before risky actions. Grant the Mac’s Accessibility and Screen Recording permissions on the Mac itself, in the desktop app’s setup.",
+  "15f9825b1a32e799": "Show preview apps",
+  "e9780ed91b08feed": "Show early-access apps in the app list and make them available to agents.",
+  "89c702f4d849f26b": "Show preview apps on {machine}",
   "d6ada5ec242e37ff": "Usage limits",
   "62127e7b5c0f57a3": "Resume after usage limits",
   "4df30d44eb0b0728": "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
@@ -5582,6 +5586,9 @@
       "v": "v"
     }
   ],
+  "832428ddafdb8e14": "Create new app",
+  "e2026d3940df7dac": "Use Design for now",
+  "9b4f6ec9e1cd5517": "Coming soon",
   "dd8e870dc4bd38ec": "Hold for options or to unpin",
   "f42c93d4cc98e7ae": "Hold for options or to pin",
   "376adb75343b6687": "Open in new chat",

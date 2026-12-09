@@ -1,36 +1,25 @@
 import type { NavigationState } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import * as Linking from "expo-linking";
 import { AppState, Dimensions, Platform } from "react-native";
 
 import { environmentCatalog } from "../../../connection/catalog";
 import { deriveLayout } from "../../../lib/layout";
-import {
-  NATIVE_METRICS_TIMEOUT_MS,
-  nativeWorkspaceColumnsSupportedFor,
-} from "../../../native/NativeWorkspaceColumns";
-import {
-  currentNativeLayoutMetrics,
-  firstNativeLayoutMetrics,
-} from "../../../native/native-layout-metrics";
+import { nativeWorkspaceColumnsSupportedFor } from "../../../native/NativeWorkspaceColumns";
+import { currentNativeLayoutMetrics } from "../../../native/native-layout-metrics";
 import { loadPreferences, savePreferencesPatch } from "../../../persistence/imperative";
 import { rootStackState, type RootStackNavigation } from "../../../lib/root-stack-reset";
 import { workspaceRoutesOf } from "../workspace-overlay-routes";
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentPresentations } from "../../../state/presentation";
-import {
-  environmentThreadShells,
-  startOpeningEnvironmentThread,
-  threadEnvironment,
-} from "../../../state/threads";
+import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import {
   rememberedSettingsPage,
   workspaceSelectionsIn,
   type WorkspaceSelectionCheck,
 } from "./workspace-tab-navigation";
 
-// Only iOS columns reopen a remembered page; Android always opens a tab on its list.
+// Only iOS columns remember page selections; Android always opens a tab on its list.
 const REMEMBERS = Platform.OS === "ios";
 
 // Read synchronously when a tab opens, so it lives in memory and is saved when the app leaves
@@ -144,26 +133,11 @@ export function settingsLinkPage() {
 }
 
 /**
- * Where a cold start without a link opens. A window that starts with columns reopens the last
- * chat beside the list instead of an empty detail column; a compact window opens on the list.
- * It waits for the first layout metrics as long as the workspace itself does.
+ * Cold starts without an explicit link open Home, where the user can start a new chat.
+ * Remembered selections are for in-session navigation and settings links, not launch routing.
  */
-export async function launchWorkspaceURL(): Promise<string | null> {
-  if (!REMEMBERS) return null;
-  const metrics = firstNativeLayoutMetrics(NATIVE_METRICS_TIMEOUT_MS);
-  await hydrateWorkspaceSelections();
-  const thread = selections.threads;
-  // Read the chat's cached copy while the layout metrics are still on their way.
-  if (thread) {
-    startOpeningEnvironmentThread(
-      thread.environmentId as EnvironmentId,
-      thread.threadId as ThreadId,
-    );
-  }
-  await metrics;
-  if (!thread || !workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
-  // createURL runs encodeURI over its path, which would encode each segment a second time.
-  return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
+export function launchWorkspaceURL(): Promise<null> {
+  return Promise.resolve(null);
 }
 
 /** Whether the workspace shows its first detail page, directly above its list. */

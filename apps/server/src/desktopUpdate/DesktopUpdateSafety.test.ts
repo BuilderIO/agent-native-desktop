@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -7,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import { ThreadId } from "@t3tools/contracts";
+import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
@@ -45,6 +47,7 @@ it.effect(
       Effect.provide(
         DesktopUpdateSafety.layer.pipe(
           Layer.provideMerge(ThreadCommandExecutor.layer),
+          Layer.provide(AppActionApprovalState.layer),
           Layer.provide(
             Layer.mock(ProjectionStore.ProjectionStoreV2, {
               hasUpdateBlockingWork: Effect.sync(() => busy),
@@ -55,4 +58,54 @@ it.effect(
       ),
     );
   },
+);
+
+it.effect(
+  "waits for an app approval card after its turn ends, until it is answered or expires",
+  () =>
+    Effect.gen(function* () {
+      const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const approvals = yield* AppActionApprovalState.AppActionApprovalState;
+      const threadId = ThreadId.make("card");
+      const showCard = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        yield* approvals.set(threadId, [
+          { id: "hold", headline: "Update 3 events", expiresAt: now + 600_000 },
+        ]);
+      });
+      const restartsNow = Effect.gen(function* () {
+        const token = yield* safety.prepare;
+        if (token !== null) yield* safety.cancel(token);
+        return token !== null;
+      });
+
+      yield* showCard;
+      assert.isFalse(yield* restartsNow);
+      const resume = yield* executor.tryPause;
+      assert.isTrue(Option.isSome(resume), "a refused update must not leave commands paused");
+      if (Option.isSome(resume)) yield* resume.value;
+
+      yield* approvals.set(threadId, []);
+      assert.isTrue(yield* restartsNow);
+
+      yield* showCard;
+      yield* TestClock.adjust("9 minutes");
+      assert.isFalse(yield* restartsNow);
+      yield* TestClock.adjust("1 minute");
+      assert.isTrue(yield* restartsNow);
+    }).pipe(
+      Effect.provide(
+        DesktopUpdateSafety.layer.pipe(
+          Layer.provideMerge(ThreadCommandExecutor.layer),
+          Layer.provideMerge(AppActionApprovalState.layer),
+          Layer.provide(
+            Layer.mock(ProjectionStore.ProjectionStoreV2, {
+              hasUpdateBlockingWork: Effect.succeed(false),
+            }),
+          ),
+          Layer.provide(NodeCrypto.layer),
+        ),
+      ),
+    ),
 );

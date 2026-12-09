@@ -1,5 +1,10 @@
-import { appNavigationAllowed, LABS_ORIGIN } from "@agent-native/shell/appProfile";
+import {
+  appNavigationAllowed,
+  currentAppUrlOverrides,
+  LABS_ORIGIN,
+} from "@agent-native/shell/appProfile";
 import type { CustomAppPreviewMode } from "@t3tools/contracts";
+import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import type { Cookie, CookiesSetDetails, Session } from "electron";
 import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
 
@@ -152,6 +157,30 @@ export async function copyCustomAppCookies(browserSession: Pick<Session, "cookie
   );
 }
 
+function staysAtOrigin(url: string, origin: string): boolean {
+  if (/^(?:about|data):/i.test(url)) return true;
+  const parsed = URL.parse(url.replace(/^ws(?=s?:)/i, "http"));
+  return parsed !== null && parsed.origin === origin && !parsed.username && !parsed.password;
+}
+
+/** An overridden app's pane reaches its own address only, and no other pane reaches a local page. */
+function overrideCancels(
+  appOrigin: string,
+  request: { resourceType: string; url: string },
+): boolean | null {
+  const overrides = [...currentAppUrlOverrides().values()];
+  if (overrides.length === 0) return null;
+  if (overrides.some((override) => new URL(override).origin === appOrigin))
+    return !staysAtOrigin(request.url, appOrigin);
+  const host = URL.parse(request.url)?.hostname;
+  return (request.resourceType === "mainFrame" || request.resourceType === "subFrame") &&
+    host &&
+    isPrivateNetworkHost(host) &&
+    !staysAtOrigin(request.url, appOrigin)
+    ? true
+    : null;
+}
+
 // Pausing the request covers renderer loads, reloads, and main-process navigation alike.
 export function prepareCustomAppRequest(
   browserSession: Pick<Session, "cookies">,
@@ -169,6 +198,11 @@ export function prepareCustomAppRequest(
       (mode) => callback({ cancel: mode === null }),
       () => callback({ cancel: true }),
     );
+    return true;
+  }
+  const cancel = overrideCancels(appOrigin, request);
+  if (cancel !== null) {
+    callback({ cancel });
     return true;
   }
   if (

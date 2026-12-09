@@ -35,7 +35,6 @@ export function RecoveryRoot({
   children: (entry: React.ReactNode) => React.ReactNode;
 }) {
   const [state, setState] = useState(initial);
-  const [entries, setEntries] = useState<Entry[]>([]);
   const [open, setOpen] = useState(false);
   const mounted = useRef(true);
   const refreshSequence = useRef(0);
@@ -53,7 +52,6 @@ export function RecoveryRoot({
         .catch(() => "")) as string;
       const rows = (await bridge().request("recoveryList")) as Entry[];
       if (!mounted.current || sequence !== refreshSequence.current) return;
-      setEntries(rows);
       setState((s) => ({
         ...s,
         authenticated: true,
@@ -79,7 +77,6 @@ export function RecoveryRoot({
         refreshSequence.current++;
         accountEpoch.current++;
         inFlight.current = null;
-        setEntries([]);
         setState(initial);
         setOpen(false);
       }
@@ -121,7 +118,7 @@ export function RecoveryRoot({
       ...s,
       actionErrors: { ...s.actionErrors, [key]: "" },
       ...(command === "recoveryRestore"
-        ? { retryingUploadId: key, retryingUploadStatus: "Uploading…" }
+        ? { retryingUploadId: key, retryingUploadStatus: desktopRecoveryCopy.retrying }
         : { exportingUploadId: key }),
     }));
     try {
@@ -129,8 +126,9 @@ export function RecoveryRoot({
         status: string;
       };
       if (!current()) return;
-      if (result.status === "needs-local-export" || result.status === "stopped")
-        error(key, "This recording is saved on this device. Export a copy to keep it.");
+      if (result.status === "storage-required") error(key, desktopRecoveryCopy.storageRequired);
+      else if (result.status === "needs-local-export" || result.status === "stopped")
+        error(key, desktopRecoveryCopy.reviewFiles);
       await refresh();
     } catch {
       if (current() && !operation.cancelled) error(key);
@@ -157,16 +155,17 @@ export function RecoveryRoot({
           needsStorage={() => false}
           onRefresh={() => void refresh()}
           canRetryUpload={(upload) =>
-            ["resume-available", "check-status"].includes(
-              entries.find((r) => r.id === upload.recordingId)?.recovery ?? "",
-            )
+            upload.kind === "native" &&
+            ["resume-available", "check-status", "waiting-storage"].includes(upload.recovery ?? "")
           }
           onRetry={(upload) => void run("recoveryRestore", upload)}
           onExport={(upload) => void run("recoveryExport", upload)}
           onCancelRetry={(upload) => void run("recoveryCancel", upload)}
           onOpenFolder={(upload) => void run("recoveryOpenFolder", upload)}
           onConnectStorage={(upload) =>
-            error(`native:${upload.recordingId}`, "Open the app to connect storage.")
+            void bridge()
+              .request("openStorageSetup")
+              .catch(() => error(`native:${upload.recordingId}`))
           }
           onRetryLocalFiles={() => {}}
           onRefreshStorage={() => void refresh()}

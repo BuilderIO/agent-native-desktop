@@ -12,7 +12,7 @@ import {
   getPinnedAppKeys,
   subscribeWorkspacePreferences,
 } from "./connectedWorkspaces";
-import { useWorkspaceAppEntries } from "./useWorkspaceAppEntries";
+import { useInstalledWorkspaceAppEntries, useWorkspaceAppEntries } from "./useWorkspaceAppEntries";
 
 export type WorkspaceKind = "labs" | "hosted" | "local";
 
@@ -150,7 +150,7 @@ export function useWorkspaceAppGroups(): WorkspaceAppGroup[] {
 }
 
 export function useWorkspaceSummaries(): WorkspaceSummary[] {
-  const entries = useWorkspaceAppEntries();
+  const entries = useInstalledWorkspaceAppEntries();
   const connected = useSyncExternalStore(
     subscribeWorkspacePreferences,
     readConnected,

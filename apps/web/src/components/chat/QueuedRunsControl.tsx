@@ -1,3 +1,4 @@
+import { appActionApprovalSummary } from "@t3tools/client-runtime/app-action-approval";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { forgetDeliveredPaneStates } from "../../lib/appViewContext";
 import {
@@ -147,8 +148,9 @@ export function QueuedRunsControl({
       freshContext: run.freshContext === true,
       serverIndex,
       text,
-      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-      editable: context?.guest === undefined,
+      // A guest's message keeps the guest's words, and an approval names one exact call.
+      // The owner can cancel either, not rewrite it.
+      editable: context?.guest === undefined && appActionApprovalSummary(text) === null,
       attachments,
       thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
         const previewUrl = queuedImageUrlById.get(attachment.id);
@@ -221,6 +223,7 @@ export function QueuedRunsControl({
       if (
         !latest ||
         latest.context?.guest !== undefined ||
+        appActionApprovalSummary(latest.text) !== null ||
         props.editingRunId !== null ||
         props.editBlockedReason !== null ||
         busyRunId !== null
@@ -275,11 +278,12 @@ export function QueuedRunsControl({
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
             ? ""
-            : assistantCitationsToPlainText(
+            : (appActionApprovalSummary(item.text) ??
+              assistantCitationsToPlainText(
                 composerFileLinksToPlainText(
                   replaceComposerContextReferences(item.text, (reference) => reference.label),
                 ),
-              ).trim();
+              ).trim());
           const isEditing = item.runId !== null && item.runId === props.editingRunId;
           // The server decides on the agent's text, and a goal command can stop the turn.
           const sentText = { text: item.message?.text ?? item.text, attachments: item.attachments };

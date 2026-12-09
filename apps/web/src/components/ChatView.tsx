@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
 import {
   ChatAppReopenButton,
@@ -1287,6 +1288,10 @@ export default function ChatView(props: ChatViewProps) {
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
   const handleNewThreadInActiveProject = () => {
+    if (IS_AGENT_NATIVE) {
+      dispatchMenuAction("chat.new");
+      return;
+    }
     startNewThreadForProject(activeProjectRef, handleNewThread);
   };
   const handleNewThreadInActiveProjectStable = useStableCallback(handleNewThreadInActiveProject);
@@ -3664,10 +3669,18 @@ export default function ChatView(props: ChatViewProps) {
       }
       showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
       showRightPanelControl={!compactComposer && !browserApp}
-      onNewChatBesideApp={compactComposer ? startNewChatBesideApp : undefined}
-      onCloseChatBesideApp={compactComposer ? toggleWorkspaceAppChat : undefined}
     />
   );
+  const chatBesideAppControls = compactComposer ? (
+    <PanelLayoutControls
+      {...panelToggleControlProps}
+      showThreadPanelControl={false}
+      showTerminalControl={false}
+      showRightPanelControl={false}
+      onNewChatBesideApp={isDraftHeroState ? undefined : startNewChatBesideApp}
+      onCloseChatBesideApp={toggleWorkspaceAppChat}
+    />
+  ) : null;
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const browserChatCloseControl = (
     <ThreadPanelHeaderControl
@@ -3714,7 +3727,8 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          "flex min-h-0 flex-col overflow-x-hidden",
+          browserChatBeside ? "min-w-[320px]" : "min-w-0",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
@@ -3763,11 +3777,12 @@ export default function ChatView(props: ChatViewProps) {
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               onNewThreadInProject={handleNewThreadInActiveProjectStable}
-              {...(activeDraftLogicalProjectKey
+              {...(activeDraftLogicalProjectKey && !IS_AGENT_NATIVE
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
+            {chatBesideAppControls}
           </header>
         )}
 
@@ -4302,7 +4317,12 @@ export default function ChatView(props: ChatViewProps) {
                     ) : null}
                     <div
                       aria-hidden
-                      className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      className={cn(
+                        "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]",
+                        // Starts behind the card's rounded corners so no message text shows below it.
+                        !isDraftHeroState &&
+                          "relative before:absolute before:inset-x-0 before:-top-4 before:bottom-0 before:-z-10 before:bg-background",
+                      )}
                     />
                   </div>
                 </div>

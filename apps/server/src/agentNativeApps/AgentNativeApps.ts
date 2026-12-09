@@ -16,18 +16,17 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
-  LABS_WORKSPACE_ID,
   workspaceRpcAppId,
   parseWorkspaceDispatchCatalog,
   normalizeWorkspaceOrigin,
   connectedWorkspaceId,
   parseDispatchCatalog,
-  filterLabsWorkspace,
+  isPreviewWorkspaceApp,
   resolveWorkspaceApps,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
 import {
-  parseAppUrlOverrides,
+  parseAppUrlOverrides as parseSmokeAppUrlOverrides,
   appUrlOverrideGuardActive,
 } from "@agent-native/shell/appUrlOverrides";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -95,7 +94,7 @@ export interface AgentNativeAppEntry {
 }
 
 function parseOverridesForMode(raw: string, desktopSmoke: boolean): ReadonlyMap<string, string> {
-  if (desktopSmoke) return parseAppUrlOverrides(raw);
+  if (desktopSmoke) return parseSmokeAppUrlOverrides(raw);
   const overrides = new Map<string, string>();
   for (const entry of raw.split(",")) {
     const separator = entry.indexOf("=");
@@ -104,7 +103,15 @@ function parseOverridesForMode(raw: string, desktopSmoke: boolean): ReadonlyMap<
     const value = entry.slice(separator + 1).trim();
     if (!app || !value) continue;
     try {
-      overrides.set(app, new URL(value).toString());
+      const parsed = new URL(value);
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.username === "" &&
+        parsed.password === "" &&
+        ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+      ) {
+        overrides.set(app, parsed.toString());
+      }
     } catch {
       // Ignore malformed normal-app overrides.
     }
@@ -373,20 +380,17 @@ const make = Effect.gen(function* () {
   const overrides = parseOverridesForMode(rawOverrides, desktopSmoke);
   const smokeOverridesOnly = desktopSmoke && appUrlOverrideGuardActive(rawOverrides);
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
-    resolveWorkspaceApps(
-      workspaces.map((workspace) =>
-        workspace.workspaceId === LABS_WORKSPACE_ID
-          ? filterLabsWorkspace(workspace, showLabsApps)
-          : workspace,
-      ),
-      {
-        origins: [
-          ...DESKTOP_ORIGIN_ALLOWLIST.origins,
-          ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
-        ],
-      },
-    )
-      .entries.filter((entry) => !smokeOverridesOnly || overrides.has(workspaceRpcAppId(entry)))
+    resolveWorkspaceApps(workspaces, {
+      origins: [
+        ...DESKTOP_ORIGIN_ALLOWLIST.origins,
+        ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
+      ],
+    })
+      .entries.filter((entry) =>
+        smokeOverridesOnly
+          ? overrides.has(workspaceRpcAppId(entry))
+          : showLabsApps || entry.appId === "dispatch" || !isPreviewWorkspaceApp(entry),
+      )
       .map((entry): AgentNativeAppEntry => {
         const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
         return {
@@ -1323,7 +1327,7 @@ const make = Effect.gen(function* () {
                 const preCleared =
                   !isTurnGrantApp(entry.app, entry.url) &&
                   turnGrant === undefined &&
-                  (!gated || grant !== undefined) &&
+                  grant !== undefined &&
                   !reviewChanged &&
                   !clearanceFailed;
                 appReviews.set(key, {

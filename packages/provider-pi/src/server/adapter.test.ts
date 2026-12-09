@@ -2216,6 +2216,53 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { noProject: true, launchArgs: "", trustArgs: ["--no-approve"] },
+    { noProject: false, launchArgs: "", trustArgs: [] },
+    { noProject: true, launchArgs: "--approve", trustArgs: ["--approve"] },
+    { noProject: true, launchArgs: "-a", trustArgs: ["-a"] },
+    { noProject: false, launchArgs: "--no-approve", trustArgs: ["--no-approve"] },
+  ])(
+    "launches with trust args $trustArgs and app tools (no project: $noProject, launch args '$launchArgs')",
+    ({ noProject, launchArgs, trustArgs }) =>
+      Effect.gen(function* () {
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-pi-mcp"),
+          threadId: THREAD_ID,
+          providerSessionId: "mcp-session-pi",
+          providerInstanceId: PI_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-pi-token",
+          browserToolsAvailable: true,
+        });
+        const fake = yield* makeFakePi;
+        const adapter = yield* makeAdapter(fake, launchArgs);
+        yield* adapter.openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy: { ...runtimePolicy, ...(noProject ? { noProject } : {}) },
+        });
+        const { args, env } = fake.lastSpawn();
+        assert.deepEqual(
+          args.filter((arg) => ["--approve", "-a", "--no-approve", "-na"].includes(arg)),
+          trustArgs,
+        );
+        assert.match(args[args.indexOf("--extension") + 1] ?? "", /pi-t3-mcp-extension\.ts$/);
+        assert.equal(env.T3_MCP_URL, "http://127.0.0.1:43123/mcp");
+        assert.equal(env.T3_MCP_BEARER_TOKEN, "secret-pi-token");
+        const bridge = yield* Effect.promise(() =>
+          loadMcpBridge({
+            argv: ["node", "pi", ...args],
+            modern: true,
+            activatesOnRegistration: true,
+            extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+          }),
+        );
+        assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_app_call");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect(
     "resumes a persisted session at spawn without replacing it or clearing model selection",
     () =>
@@ -3381,6 +3428,40 @@ describe("PiAdapterV2", () => {
         });
         assert.deepEqual(event.turnItem.input, { city: "Berlin" });
       }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("records a running T3 app call under the id, name and arguments Pi gave it", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const args = { app: "calendar", tool: "manage-event", arguments: { id: "event-1" } };
+      yield* fake.emit({
+        type: "tool_execution_start",
+        toolCallId: "app-call",
+        toolName: "mcp__t3-code__agent_native_app_call",
+        args,
+      });
+      const event = yield* takeEvent((event) => event.type === "turn_item.updated");
+      if (event.type !== "turn_item.updated" || event.turnItem.type !== "dynamic_tool")
+        return yield* Effect.die("Expected an app call item");
+      assert.equal(event.turnItem.toolName, "mcp__t3-code__agent_native_app_call");
+      assert.deepEqual(event.turnItem.input, args);
+      assert.equal(event.turnItem.status, "running");
+      assert.isNull(event.turnItem.parentItemId);
+      assert.deepEqual(event.turnItem.nativeItemRef, {
+        driver: PI_PROVIDER,
+        nativeId: "app-call",
+        strength: "strong",
+      });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

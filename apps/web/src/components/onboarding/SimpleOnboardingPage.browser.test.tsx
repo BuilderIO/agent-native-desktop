@@ -44,6 +44,19 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   useAtomCommand: ((command: unknown) => command) as never,
 }));
 
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() =>
+    new Map([
+      [
+        environmentId,
+        {
+          environment: { capabilities: {} },
+        },
+      ],
+    ])) as never,
+}));
+
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
@@ -243,21 +256,8 @@ it("keeps app readiness separate from agent setup", async () => {
   expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
 });
 
-it("requires an app connection and promotes the workspace action at three apps", async () => {
+it("lets a user with no apps skip, and promotes the workspace action at three apps", async () => {
   setup();
-  mocks.connectionsPending = true;
-  const renderPage = () => (
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
-    </AppAtomRegistryProvider>
-  );
-  await using screen = await render(renderPage());
-
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  const workspace = screen.getByRole("button", { name: "Open workspace" });
-  await expect.element(workspace).toBeDisabled();
-
-  mocks.connectionsPending = false;
   const disconnected = {
     mail: "not_connected",
     calendar: "not_connected",
@@ -265,12 +265,22 @@ it("requires an app connection and promotes the workspace action at three apps",
     slack: "not_connected",
   } as const;
   mocks.connectionData = disconnected;
-  await screen.rerender(renderPage());
-  await expect.element(workspace).toBeDisabled();
+  const onDone = vi.fn();
+  const renderPage = () => (
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>
+  );
+  await using screen = await render(renderPage());
 
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+
+  const workspace = screen.getByRole("button", { name: "Open workspace" });
   mocks.connectionData = { ...disconnected, mail: "syncing" };
   await screen.rerender(renderPage());
-  await expect.element(workspace).toBeEnabled();
   await expect.element(workspace).toHaveClass("border-input");
 
   mocks.connectionData = {
@@ -280,6 +290,5 @@ it("requires an app connection and promotes the workspace action at three apps",
     content: "connected",
   };
   await screen.rerender(renderPage());
-  await expect.element(workspace).toBeEnabled();
   await expect.element(workspace).toHaveClass("bg-primary");
 });

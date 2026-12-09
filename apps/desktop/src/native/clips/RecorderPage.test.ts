@@ -550,14 +550,21 @@ describe("recorder page lifecycle", () => {
   });
   it("cancels native countdown without starting and releases the capture", async () => {
     const countdown = Promise.withResolvers<boolean>();
-    const f = setup({ nativeUi: true, countdown: countdown.promise });
+    const f = setup({
+      nativeUi: true,
+      countdown: countdown.promise,
+      camera: new Stream([new Track("audio")]),
+    });
     await f.changed("source", "value", "screen:qa");
-    f.confirmStart();
+    f.node("mic").click();
+    await f.changed("mic-label", "textContent", "Microphone level");
+    f.node("start").click();
     await f.requested("countdown");
     expect(f.recorder()).toBeUndefined();
     countdown.resolve(false);
     await f.changed("start", "disabled", false);
     expect(f.track.stopped).toBe(1);
+    expect(f.node("mic-label").textContent).toBe("Microphone level");
     expect(f.requests.some((item) => item.command === "recording")).toBe(false);
   });
   it("uses the native region selection and decoded source size before countdown", async () => {

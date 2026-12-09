@@ -166,3 +166,13 @@ describe("PreviewPanelShell focus", () => {
     await expect.element(screen.getByRole("button", { name: "Toggle right panel" })).toHaveFocus();
   });
 });
+
+it("exposes a labeled vertical drag handle between inline chat and app panes", async () => {
+  await using screen = await render(
+    <PreviewPanelShell mode="inline" open>
+      <div>App pane</div>
+    </PreviewPanelShell>,
+  );
+  const separator = screen.getByRole("separator", { name: "Resize chat and app panes" });
+  await expect.element(separator).toHaveAttribute("aria-orientation", "vertical");
+});

@@ -204,6 +204,7 @@ it("pre-mounts pinned guests hidden and reveals the same painted guests without 
       <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
       { router: false },
     );
+    const focusedBeforePreload = document.activeElement;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1499);
     });
@@ -213,11 +214,13 @@ it("pre-mounts pinned guests hidden and reveals the same painted guests without 
       idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 50 });
     });
     expect(shownSurfaceKey(screen.container)).toBeUndefined();
+    expect(document.activeElement).toBe(focusedBeforePreload);
     const guests = [mail, calendar].map((entry) => {
       const surface = appSurface(screen.container, entry);
       expect(surface.inert).toBe(true);
       expect(getComputedStyle(surface.parentElement!).opacity).toBe("0");
       const guest = loadedGuest(screen.container, entry);
+      expect(guest.getAttribute("partition")).toContain("agent-native-app");
       warmedGuestIds.push(guestIdOf(guest));
       return guest;
     });
@@ -1458,6 +1461,74 @@ it("fills the main column beside the sidebar when the retained guests are absolu
   );
   const pane = screen.container.querySelector('[data-testid="retained-pane"]')!;
   expect(pane.getBoundingClientRect().width).toBe(760);
+});
+
+it("keeps the split chat pane above 320px and makes the resizer visible and draggable with data-app-split-chat", async () => {
+  const widthKey = `agent-native.chat-width:${window.name || "main"}`;
+  layoutStorage.removeItem(widthKey);
+  try {
+    await using screen = await render(
+      <div style={{ display: "flex", width: 900, height: 600 }}>
+        <WorkspaceAppLayout>
+          <div
+            data-app-split-chat="true"
+            className="w-[31%] min-w-0 shrink"
+            data-testid="split-chat"
+          />
+          <div
+            className="relative h-full min-w-[770px] flex-1 border-l border-border"
+            data-testid="split-app"
+          />
+        </WorkspaceAppLayout>
+      </div>,
+      { router: false },
+    );
+
+    const layout = screen.container.querySelector<HTMLElement>(".workspace-app-layout")!;
+    const chat = screen.container.querySelector<HTMLElement>('[data-testid="split-chat"]')!;
+    const app = screen.container.querySelector<HTMLElement>('[data-testid="split-app"]')!;
+    const resizer = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
+
+    expect(getComputedStyle(resizer).display).toBe("block");
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("400px");
+    expect(chat.getBoundingClientRect().width).toBe(400);
+    expect(app.getBoundingClientRect().width).toBe(500);
+
+    // Stub pointer capture for synthetic PointerEvents in browser tests.
+    resizer.setPointerCapture = () => {};
+    resizer.releasePointerCapture = () => {};
+
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 400, pointerId: 1 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, button: 0, clientX: 460, pointerId: 1 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 460, pointerId: 1 }),
+      );
+    });
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("460px");
+    expect(chat.getBoundingClientRect().width).toBe(460);
+
+    // Dragging far left clamps at the 320px minimum width.
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 460, pointerId: 2 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, button: 0, clientX: 100, pointerId: 2 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 100, pointerId: 2 }),
+      );
+    });
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("320px");
+    expect(chat.getBoundingClientRect().width).toBe(320);
+  } finally {
+    layoutStorage.removeItem(widthKey);
+  }
 });
 
 it("ignores late config Retry results after switching the reused surface to another app", async () => {

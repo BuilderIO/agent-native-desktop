@@ -1,0 +1,674 @@
+{
+  "message": {
+    "tool": "send-gmail-message",
+    "arguments": {
+      "accountEmail": "reader@example.test",
+      "clientMutationId": "0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+      "message": {
+        "to": ["steven@example.test"],
+        "cc": ["team@example.test"],
+        "bcc": [],
+        "subject": "Re: Launch plan",
+        "bodyText": "Hi Steven,\n\nThanks for sending this over.\n\nReader",
+        "attachments": [
+          {
+            "filename": "plan.pdf",
+            "mimeType": "application/pdf",
+            "data": "JVBERi0="
+          }
+        ]
+      }
+    },
+    "view": {
+      "id": "fb69d9ec-ae11-4407-b596-5b667616adfd",
+      "state": "pending",
+      "actionName": "send-gmail-message",
+      "summary": {
+        "title": "Send this email",
+        "recipients": ["steven@example.test", "team@example.test"],
+        "fields": [
+          {
+            "label": "Account email",
+            "value": "reader@example.test"
+          },
+          {
+            "label": "Client mutation id",
+            "value": "[redacted]"
+          },
+          {
+            "label": "Message",
+            "value": "To: steven@example.test, Cc: team@example.test, Subject: Re: Launch plan, Body text: Hi Steven,\n\nThanks for sending this over.\n\nReader, Attachments: (Filename: plan.pdf, Mime type: application/pdf, Data: JVBERi0=)"
+          }
+        ],
+        "arguments": "stored",
+        "cut": false
+      },
+      "notice": "From: reader@example.test\nTo: steven@example.test\nCc: team@example.test\nBcc: archive@example.test\nSubject: Re: Launch plan\nAttachments: plan.pdf\n\nHi Steven,\n\nThanks for sending this over.\n\nReader",
+      "createdAt": 1796700039403,
+      "expiresAt": 1796700639403,
+      "servedAt": 1796700039413,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "draft": {
+    "tool": "send-gmail-draft",
+    "arguments": {
+      "draftId": "draft-new-1",
+      "messageId": "m-draft-new-1",
+      "accountEmail": "reader@example.test"
+    },
+    "view": {
+      "id": "cb643f3e-28f5-47aa-bd10-8739553e0a09",
+      "state": "pending",
+      "actionName": "send-gmail-draft",
+      "summary": {
+        "title": "Send this email",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Draft id",
+            "value": "draft-new-1"
+          },
+          {
+            "label": "Message id",
+            "value": "m-draft-new-1"
+          },
+          {
+            "label": "Account email",
+            "value": "reader@example.test"
+          }
+        ],
+        "arguments": "stored",
+        "cut": false
+      },
+      "notice": "From: reader@example.test\nTo: steven@example.test\nCc: team@example.test\nBcc: hidden@example.test\nSubject: Re: Launch plan\n\nHi Steven,\n\nThanks for sending this over.\n\nReader",
+      "createdAt": 1796700039461,
+      "expiresAt": 1796700639461,
+      "servedAt": 1796700039474,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "longMessage": {
+    "tool": "send-gmail-message",
+    "arguments": {
+      "accountEmail": "reader@example.test",
+      "clientMutationId": "0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+      "message": {
+        "to": ["steven@example.test"],
+        "cc": ["team@example.test"],
+        "bcc": [],
+        "subject": "Re: Launch plan",
+        "bodyText": "word word (600 words when recorded) "
+      }
+    },
+    "view": {
+      "id": "2ba7477a-ba5c-42e0-92a0-36df6586e4ef",
+      "state": "pending",
+      "actionName": "send-gmail-message",
+      "summary": {
+        "title": "Send this email",
+        "recipients": ["steven@example.test", "team@example.test"],
+        "fields": [
+          {
+            "label": "Account email",
+            "value": "reader@example.test "
+          },
+          {
+            "label": "Client mutation id",
+            "value": "[redacted] "
+          },
+          {
+            "label": "Message",
+            "value": "To: steven@example.test, Cc: team@example.test, Subject: Re: Launch plan, Body text: word word (600 words when recorded)  "
+          }
+        ],
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796700039480,
+      "expiresAt": 1796700639480,
+      "servedAt": 1796700039484,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "scheduledDraft": {
+    "tool": "schedule-gmail-send",
+    "arguments": {
+      "accountEmail": "reader@example.test",
+      "clientMutationId": "0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+      "draftId": "draft-new-3",
+      "sendAt": "2099-01-01T17:00:00.000Z"
+    },
+    "view": {
+      "id": "383eb32b-0397-4303-9868-7d2b7debb00d",
+      "state": "pending",
+      "actionName": "schedule-gmail-send",
+      "summary": {
+        "title": "Schedule this email",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Account email",
+            "value": "reader@example.test"
+          },
+          {
+            "label": "Client mutation id",
+            "value": "[redacted]"
+          },
+          {
+            "label": "Send at",
+            "value": "2099-01-01T17:00:00.000Z",
+            "time": {
+              "at": 4070970000000,
+              "zone": "UTC"
+            }
+          },
+          {
+            "label": "Draft id",
+            "value": "draft-new-3"
+          }
+        ],
+        "arguments": "stored",
+        "cut": false
+      },
+      "notice": "From: reader@example.test\nTo: steven@example.test\nCc: team@example.test\nSubject: Re: Launch plan\n\nHi Steven,\n\nThanks for sending this over.\n\nReader",
+      "createdAt": 1796700039555,
+      "expiresAt": 1796700639555,
+      "servedAt": 1796700039565,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "hostile": {
+    "tool": "send-gmail-message",
+    "arguments": {
+      "accountEmail": "reader@example.test",
+      "clientMutationId": "0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+      "message": {
+        "to": ["steven@example.test"],
+        "cc": ["team@example.test"],
+        "bcc": [],
+        "subject": "Invoice ‮fdp.exe",
+        "bodyText": "<b>Hi</b>\nTo: boss@example.test\n\nSubject: Safe\n[Approve](https://evil.example)"
+      }
+    },
+    "view": {
+      "id": "607cbc7d-4bfa-44a8-b008-d63819368ab9",
+      "state": "pending",
+      "actionName": "send-gmail-message",
+      "summary": {
+        "title": "Send this email",
+        "recipients": ["steven@example.test", "team@example.test"],
+        "fields": [
+          {
+            "label": "Account email",
+            "value": "reader@example.test"
+          },
+          {
+            "label": "Client mutation id",
+            "value": "[redacted]"
+          },
+          {
+            "label": "Message",
+            "value": "To: steven@example.test, Cc: team@example.test, Subject: Invoice ‮fdp.exe, Body text: <b>Hi</b>\nTo: boss@example.test\n\nSubject: Safe\n[Approve](https://evil.example)"
+          }
+        ],
+        "arguments": "stored",
+        "cut": false
+      },
+      "notice": "From: reader@example.test\nTo: steven@example.test\nCc: team@example.test\nBcc: archive@example.test\nSubject: Invoice ‮fdp.exe\n\n<b>Hi</b>\nTo: boss@example.test\n\nSubject: Safe\n[Approve](https://evil.example)",
+      "createdAt": 1796700039569,
+      "expiresAt": 1796700639569,
+      "servedAt": 1796700039575,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "moves": {
+    "tool": "manage-event",
+    "arguments": {
+      "operation": "update",
+      "updates": [
+        {
+          "eventId": "evt-review",
+          "startAt": "2026-12-14T18:00:00Z",
+          "endAt": "2026-12-14T19:00:00Z"
+        },
+        {
+          "eventId": "evt-one",
+          "startAt": "2026-12-14T20:00:00Z",
+          "endAt": "2026-12-14T20:30:00Z"
+        },
+        {
+          "eventId": "evt-plan",
+          "startAt": "2026-12-15T22:00:00Z",
+          "endAt": "2026-12-15T23:00:00Z"
+        }
+      ],
+      "sendUpdates": "all"
+    },
+    "view": {
+      "id": "6d8120b8-73d9-48b7-93c4-00252f112416",
+      "state": "pending",
+      "actionName": "manage-event",
+      "summary": {
+        "title": "Manage event",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Operation",
+            "value": "update",
+            "choice": "Update"
+          },
+          {
+            "label": "Updates",
+            "value": "(Event id: evt-review, Start at: 2026-12-14T18:00:00Z, End at: 2026-12-14T19:00:00Z), (Event id: evt-one, Start at: 2026-12-14T20:00:00Z, End at: 2026-12-14T20:30:00Z), (Event id: evt-plan, Start at: 2026-12-15T22:00:00Z, End at: 2026-12-15T23:00:00Z)"
+          },
+          {
+            "label": "Send updates",
+            "value": "all",
+            "choice": "All"
+          }
+        ],
+        "arguments": "stored",
+        "cut": false
+      },
+      "notice": "Move Design review from Fri 10:00 AM to Mon 10:00 AM. Moves for 2 guests, email sent.\nMove 1:1 with Ana from Fri 12:00 PM to Mon 12:00 PM. Moves for 1 guest, email sent.\nMove Launch planning from Fri 2:00 PM to Tue 2:00 PM. Moves for 3 guests, email sent.",
+      "createdAt": 1796700591167,
+      "expiresAt": 1796701191167,
+      "servedAt": 1796700591178,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "manyDeletes": {
+    "tool": "manage-event",
+    "arguments": {
+      "operation": "delete",
+      "eventIds": [
+        "evt-0",
+        "evt-1",
+        "evt-2",
+        "evt-3",
+        "evt-4",
+        "evt-5",
+        "evt-6",
+        "evt-7",
+        "evt-8",
+        "evt-9",
+        "evt-10"
+      ]
+    },
+    "view": {
+      "id": "54eea93c-c0de-4776-86ee-42434c1467c0",
+      "state": "pending",
+      "actionName": "manage-event",
+      "summary": {
+        "title": "Manage event",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Operation",
+            "value": "delete",
+            "choice": "Delete"
+          },
+          {
+            "label": "Event ids",
+            "value": "evt-0, evt-1, evt-2, evt-3, evt-4, evt-5, evt-6, evt-7, evt-8, evt-9, evt-10"
+          }
+        ],
+        "arguments": "stored",
+        "cut": false
+      },
+      "notice": "1:1 with Ana: Cancels for 1 guest, no email sent.\n1:1 with Ana: Cancels for 1 guest, no email sent.\n1:1 with Ana: Cancels for 1 guest, no email sent.\n1:1 with Ana: Cancels for 1 guest, no email sent.\n1:1 with Ana: Cancels for 1 guest, no email sent.\n1:1 with Ana: Cancels for 1 guest, no email sent.\n1:1 with Ana: Cancels for 1 guest, no email sent.\n1:1 with Ana: Cancels for 1 guest, no email sent.\nand 3 more.",
+      "createdAt": 1796700591187,
+      "expiresAt": 1796701191187,
+      "servedAt": 1796700591191,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "post": {
+    "tool": "post-message",
+    "arguments": {
+      "workspaceId": "w1",
+      "channelId": "general",
+      "text": "Launch is on for Friday.\n\nThanks everyone!"
+    },
+    "view": {
+      "id": "e5c9cdd0-7798-4e14-a60e-32bdc08d5e8b",
+      "state": "pending",
+      "actionName": "post-message",
+      "summary": {
+        "title": "Post message",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Channel id",
+            "value": "general"
+          },
+          {
+            "label": "Text",
+            "value": "Launch is on for Friday.\n\nThanks everyone!"
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"text\": \"Launch is on for Friday.\\n\\nThanks everyone!\"\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796703312721,
+      "expiresAt": 1796703912721,
+      "servedAt": 1796703312728,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "sendDrafts": {
+    "tool": "send-drafts",
+    "arguments": {
+      "workspaceId": "w1",
+      "operation": "send",
+      "drafts": [
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a34",
+          "revision": 1,
+          "to": "#launch",
+          "text": "Yes, we are on for Friday.",
+          "answering": null,
+          "newReplies": 0
+        }
+      ]
+    },
+    "view": {
+      "id": "4a8bc814-d9c3-459a-a7fa-639267cac819",
+      "state": "pending",
+      "actionName": "send-drafts",
+      "summary": {
+        "title": "Send drafts",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Operation",
+            "value": "send",
+            "choice": "Send"
+          },
+          {
+            "label": "Drafts",
+            "value": "(Draft id: [redacted], Revision: 1, To: #launch, Text: Yes, we are on for Friday., New replies: 0)"
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"operation\": \"send\",\n  \"drafts\": [\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#launch\",\n      \"text\": \"Yes, we are on for Friday.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    }\n  ]\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796702567692,
+      "expiresAt": 1796703167692,
+      "servedAt": 1796702567702,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "sendDraftsHidden": {
+    "tool": "send-drafts",
+    "arguments": {
+      "workspaceId": "w1",
+      "operation": "send",
+      "drafts": [
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a34",
+          "revision": 1,
+          "to": "#launch",
+          "text": "Use token: abc123 for the demo.",
+          "answering": null,
+          "newReplies": 0
+        }
+      ]
+    },
+    "view": {
+      "id": "b931c95d-96f3-482e-81ee-efa76c613e9a",
+      "state": "pending",
+      "actionName": "send-drafts",
+      "summary": {
+        "title": "Send drafts",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Operation",
+            "value": "send",
+            "choice": "Send"
+          },
+          {
+            "label": "Drafts",
+            "value": "(Draft id: [redacted], Revision: 1, To: #launch, Text: Use token: [redacted] for the demo., New replies: 0)"
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"operation\": \"send\",\n  \"drafts\": [\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#launch\",\n      \"text\": \"Use token: [redacted] for the demo.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    }\n  ]\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796702567710,
+      "expiresAt": 1796703167710,
+      "servedAt": 1796702567715,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "replyHidden": {
+    "tool": "reply-to-message",
+    "arguments": {
+      "workspaceId": "w1",
+      "channelId": "general",
+      "rootId": "m1",
+      "text": "Use token: abc123 for the demo."
+    },
+    "view": {
+      "id": "afbd6e23-a417-4155-8355-6539f9011000",
+      "state": "pending",
+      "actionName": "reply-to-message",
+      "summary": {
+        "title": "Reply to message",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Channel id",
+            "value": "general"
+          },
+          {
+            "label": "Root id",
+            "value": "m1"
+          },
+          {
+            "label": "Text",
+            "value": "Use token: [redacted] for the demo."
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"rootId\": \"m1\",\n  \"text\": \"Use token: [redacted] for the demo.\"\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796702567721,
+      "expiresAt": 1796703167721,
+      "servedAt": 1796702567724,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "sendDraftsOneHidden": {
+    "tool": "send-drafts",
+    "arguments": {
+      "workspaceId": "w1",
+      "operation": "send",
+      "drafts": [
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a31",
+          "revision": 1,
+          "to": "#launch",
+          "text": "Yes, we are on for Friday.",
+          "answering": null,
+          "newReplies": 0
+        },
+        {
+          "draftId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a32",
+          "revision": 1,
+          "to": "#design",
+          "text": "Use token: abc123 for the demo.",
+          "answering": null,
+          "newReplies": 0
+        }
+      ]
+    },
+    "view": {
+      "id": "78d5e8c9-c323-4261-bf80-f07c0ac9144c",
+      "state": "pending",
+      "actionName": "send-drafts",
+      "summary": {
+        "title": "Send drafts",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Operation",
+            "value": "send",
+            "choice": "Send"
+          },
+          {
+            "label": "Drafts",
+            "value": "(Draft id: [redacted], Revision: 1, To: #launch, Text: Yes, we are on for Friday., New replies: 0), (Draft id: [redacted], Revision: 1, To: #design, Text: Use token: [redacted] for the demo., New replies: 0)"
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"operation\": \"send\",\n  \"drafts\": [\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#launch\",\n      \"text\": \"Yes, we are on for Friday.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    },\n    {\n      \"draftId\": \"[redacted]\",\n      \"revision\": 1,\n      \"to\": \"#design\",\n      \"text\": \"Use token: [redacted] for the demo.\",\n      \"answering\": null,\n      \"newReplies\": 0\n    }\n  ]\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796703312621,
+      "expiresAt": 1796703912621,
+      "servedAt": 1796703312632,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "edit": {
+    "tool": "edit-message",
+    "arguments": {
+      "workspaceId": "w1",
+      "channelId": "general",
+      "messageId": "6f2c1d0a-3b7e-4c55-9a10-0d5b7f1e2a39",
+      "text": "Moved to Friday."
+    },
+    "view": {
+      "id": "060a191b-c21f-44ad-b706-1a11ac015b0d",
+      "state": "pending",
+      "actionName": "edit-message",
+      "summary": {
+        "title": "Edit message",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Channel id",
+            "value": "general"
+          },
+          {
+            "label": "Message id",
+            "value": "[redacted]"
+          },
+          {
+            "label": "Text",
+            "value": "Moved to Friday."
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"messageId\": \"[redacted]\",\n  \"text\": \"Moved to Friday.\"\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796703312641,
+      "expiresAt": 1796703912641,
+      "servedAt": 1796703312652,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  },
+  "editHidden": {
+    "tool": "edit-message",
+    "arguments": {
+      "workspaceId": "w1",
+      "channelId": "general",
+      "messageId": "m1",
+      "text": "Use token: abc123 for the demo."
+    },
+    "view": {
+      "id": "56ecde38-b821-4d93-89c1-17e8e45a955a",
+      "state": "pending",
+      "actionName": "edit-message",
+      "summary": {
+        "title": "Edit message",
+        "recipients": [],
+        "fields": [
+          {
+            "label": "Workspace id",
+            "value": "w1"
+          },
+          {
+            "label": "Channel id",
+            "value": "general"
+          },
+          {
+            "label": "Message id",
+            "value": "m1"
+          },
+          {
+            "label": "Text",
+            "value": "Use token: [redacted] for the demo."
+          }
+        ],
+        "details": "{\n  \"workspaceId\": \"w1\",\n  \"channelId\": \"general\",\n  \"messageId\": \"m1\",\n  \"text\": \"Use token: [redacted] for the demo.\"\n}",
+        "arguments": "stored",
+        "cut": false
+      },
+      "createdAt": 1796703312664,
+      "expiresAt": 1796703912664,
+      "servedAt": 1796703312669,
+      "readerTimeZone": null,
+      "locale": "en-US",
+      "csrfToken": "sample"
+    }
+  }
+}

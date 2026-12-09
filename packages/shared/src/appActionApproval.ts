@@ -134,6 +134,9 @@ function approvalHeadline(tool: string, appName: string, fields: Map<string, unk
       ? verbs
       : toolWords;
   const has = (...words: string[]) => words.some((word) => action.includes(word));
+  const batch = firstField(fields, ["updates", "eventids"]);
+  if (toolWords.includes("event") && Array.isArray(batch) && batch.length > 1)
+    return `${has("delete") ? "Delete" : has("restore") ? "Restore" : "Update"} ${batch.length} events`;
   const noun =
     [
       "snippet",
@@ -234,7 +237,7 @@ export function describeAppActionApproval(
   const fields = approvalFields(request.arguments);
   const details: { label: string; value: string }[] = [];
   const add = (label: string, value: string) => {
-    if (value) details.push({ label, value });
+    if (value) details.push({ label, value: visibleText(value) });
   };
   const field = (...names: string[]) => firstField(fields, names);
   const text = (value: unknown) => (typeof value === "string" ? shortText(value) : "");
@@ -247,9 +250,15 @@ export function describeAppActionApproval(
       field("attendees", "addattendees", "guests", "invitees", "participants", "emails"),
     ).detail,
   );
+  add("Channel", text(field("channelname", "channel", "channelid")));
   add("Subject", text(field("subject")));
   add("Title", text(field("title", "summary")));
-  add("Message", text(field("message", "bodytext", "body", "text", "content", "description")));
+  // An app may nest its fields under `message`, so only a string can be the message itself.
+  const messageText = ["message", "bodytext", "body", "text", "content", "description"]
+    .map((name) => fields.get(name))
+    .find((value) => typeof value === "string");
+  // Whole: this may be the only place a person reads what will be sent.
+  add("Message", typeof messageText === "string" ? messageText.trim() : "");
   add(
     "When",
     [
@@ -288,9 +297,183 @@ export function describeAppActionApproval(
   }
   return {
     appName,
-    headline: appActionApprovalHeadline(request),
+    headline: visibleText(appActionApprovalHeadline(request)),
     details,
-    technical: { tool: request.tool, arguments: approvalArguments(request.arguments) },
+    technical: {
+      tool: request.tool,
+      arguments: visibleText(approvalArguments(request.arguments)),
+    },
+  };
+}
+
+const showCodePoint = (character: string) =>
+  `[U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`;
+
+/**
+ * Text from an app as a person can trust it: characters that reorder, hide or break a line are
+ * written out, so what is shown is what is there. Joiners stay, since emoji and several scripts
+ * need them.
+ */
+export const visibleText = (text: string) =>
+  text
+    .replace(/\r\n/g, "\n")
+    .replace(
+      /(?![\t\n\u200C\u200D])[\p{Cc}\p{Cf}\u2028\u2029\u115F\u1160\u3164\uFFA0]/gu,
+      showCodePoint,
+    );
+
+const visibleAddresses = (text: string) =>
+  visibleText(text).replace(/[\t\u200C\u200D]/g, showCodePoint);
+
+/** A Mail call that sends email now or later. Connected workspaces prefix the app's id. */
+export const isMailSend = (request: Pick<PendingAppActionApproval, "app" | "tool">) =>
+  /(?:^|:)mail(?:-2)?$/.test(request.app) && /^(?:send|schedule)(?:-|$)/.test(request.tool);
+
+/** A Calendar call that changes saved events, which it names only by id. */
+const changesSavedEvents = (
+  request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments">,
+) =>
+  /(?:^|:)calendar(?:-2)?$/.test(request.app) &&
+  request.tool === "manage-event" &&
+  new Map(argumentEntries(request.arguments)).get("operation") !== "create";
+
+/** Whether the call's arguments cannot tell a person what it does, so only the app's notice can. */
+export const needsReviewNotice = (
+  request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments">,
+) => isMailSend(request) || changesSavedEvents(request);
+
+/** Calendar may read a time given without an offset in another zone than the one its notice shows. */
+export function hasUnzonedEventTime(
+  request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments">,
+): boolean {
+  if (!changesSavedEvents(request)) return false;
+  const updates = new Map(argumentEntries(request.arguments)).get("updates");
+  return [request.arguments, ...(Array.isArray(updates) ? updates : [])].some((change) =>
+    argumentEntries(change).some(
+      ([key, value]) =>
+        (key === "startAt" || key === "endAt") &&
+        typeof value === "string" &&
+        /\d[T ]\d/.test(value) &&
+        !/(?:z|[+-]\d{2}:?\d{2})$/i.test(value.trim()),
+    ),
+  );
+}
+
+function callVerbs(request: Pick<PendingAppActionApproval, "tool" | "arguments">) {
+  const operation = new Map(argumentEntries(request.arguments)).get("operation");
+  const words = [
+    ...approvalWords(request.tool),
+    ...(typeof operation === "string" ? approvalWords(operation) : []),
+  ];
+  const has = (...any: string[]) => any.some((word) => words.includes(word));
+  const delivers = has("send", "notify");
+  const passesOn =
+    has("post", "publish", "share", "forward", "reply", "respond") || has("schedule", "invite");
+  const onlySavesOrRemoves =
+    !delivers &&
+    (has("delete", "remove", "trash", "cancel") || (has("draft", "drafts") && !passesOn));
+  const reachesPeople =
+    delivers ||
+    passesOn ||
+    words[0] === "message" ||
+    has("comment", "email", "rsvp") ||
+    (has("edit", "update") && has("message"));
+  return { onlySavesOrRemoves, reachesPeople };
+}
+
+const READ_BEFORE_APPROVING =
+  /^(?:text|message|message_?text|body|body_?text|body_?html|html|content|comment|notes?|caption|subject|title|name|display_?name|real_?name|description|to|cc|bcc|recipients?|attendees?|guests?|invitees?|participants?|\w*emails?)$/i;
+
+/**
+ * Whether words a person must read before approving are missing from the app's stored call. Apps
+ * scrub what looks like a secret from it but use the original. Ids are scrubbed too, and don't count.
+ * Hidden words count for any call not known to only save or remove; a stored call that can't be read
+ * counts only for one known to reach people, since an app may not send it.
+ */
+export function hidesCallText(
+  request: Pick<PendingAppActionApproval, "tool" | "arguments">,
+  recipients: ReadonlyArray<string>,
+  stored: unknown,
+): boolean {
+  const { onlySavesOrRemoves, reachesPeople } = callVerbs(request);
+  if (onlySavesOrRemoves) return false;
+  if (typeof stored !== "object" || stored === null) return reachesPeople || recipients.length > 0;
+  const hidden = (value: unknown, read: boolean): boolean => {
+    if (typeof value === "string") return read && value.includes("[redacted]");
+    if (Array.isArray(value)) return value.some((item) => hidden(item, read));
+    return argumentEntries(value).some(
+      ([key, child]) =>
+        !/(?:^id|Id|_id|Ids|_ids)$/.test(key) &&
+        hidden(child, read || READ_BEFORE_APPROVING.test(key)),
+    );
+  };
+  return hidden(stored, false);
+}
+
+/** What Calendar's notice leaves out: the number it gives, or a null count when its text is cut. */
+export function unlistedEvents(notice: string): { readonly count: number | null } | null {
+  const text = notice.trim();
+  const count = /(?:^|\n)and (\d+) more\b[^\n]*$/.exec(text)?.[1];
+  if (count !== undefined) return { count: Number(count) };
+  return text.endsWith("…") ? { count: null } : null;
+}
+
+/** Null for a call that sends at once; `at` is empty when a scheduled call names no readable time. */
+export function mailSendSchedule(
+  request: Pick<PendingAppActionApproval, "tool" | "arguments">,
+): { readonly at: string } | null {
+  if (!request.tool.startsWith("schedule")) return null;
+  const sendAt = new Map(argumentEntries(request.arguments)).get("sendAt");
+  return { at: typeof sendAt === "string" ? visibleText(approvalDate(sendAt)) : "" };
+}
+
+const MAIL_NOTICE_HEADERS = ["From", "To", "Cc", "Bcc", "Subject", "Attachments"] as const;
+export type MailNoticeHeader = (typeof MAIL_NOTICE_HEADERS)[number];
+
+export interface MailNotice {
+  /** In the order Mail lists them; Mail leaves out an empty Cc, Bcc or Attachments. */
+  readonly headers: ReadonlyArray<{ readonly name: MailNoticeHeader; readonly value: string }>;
+  readonly body: string;
+  /** Parts every email has that this notice does not give. */
+  readonly missing: ReadonlyArray<"From" | "To" | "Subject" | "Message">;
+}
+
+/**
+ * Reads the email in Mail's review notice: one header per line in a fixed order, a blank line, then
+ * the body. Everything after the first blank line is body, so a body cannot add a header. Null means
+ * the header block is not in that form and must not be presented as fields.
+ */
+export function readMailNotice(notice: string): MailNotice | null {
+  const split = notice.indexOf("\n\n");
+  const lines = (split === -1 ? notice : notice.slice(0, split)).split("\n");
+  const headers: { name: MailNoticeHeader; value: string }[] = [];
+  let last = -1;
+  for (const line of lines) {
+    const order = MAIL_NOTICE_HEADERS.findIndex((name) => line.startsWith(`${name}:`));
+    if (order <= last) return null;
+    last = order;
+    const name = MAIL_NOTICE_HEADERS[order]!;
+    const value = line.slice(name.length + 1).trim();
+    if (value)
+      headers.push({
+        name,
+        value:
+          name === "Subject" || name === "Attachments"
+            ? visibleText(value)
+            : visibleAddresses(value),
+      });
+  }
+  const body = split === -1 ? "" : visibleText(notice.slice(split + 2)).trim();
+  const has = (...names: MailNoticeHeader[]) => headers.some(({ name }) => names.includes(name));
+  return {
+    headers,
+    body,
+    missing: [
+      ...(has("From") ? [] : (["From"] as const)),
+      ...(has("To", "Cc", "Bcc") ? [] : (["To"] as const)),
+      ...(has("Subject") ? [] : (["Subject"] as const)),
+      ...(body ? [] : (["Message"] as const)),
+    ],
   };
 }
 

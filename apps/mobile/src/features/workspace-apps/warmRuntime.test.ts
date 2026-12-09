@@ -76,3 +76,31 @@ it("mounts the first four pinned apps at startup after saved pins hydrate", asyn
     dispose();
   }
 });
+
+it("warms Calendar and sibling launch apps after WebView authentication even when hosted chat token is absent", async () => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  vi.stubGlobal("__DEV__", false);
+  fixture.hydratePins.mockResolvedValue(undefined);
+  fixture.readToken.mockResolvedValueOnce(null as unknown as string);
+  fixture.readPins.mockReturnValue(["mail"]);
+
+  const { appViewPool, installWorkspaceAppWarmUp, onWorkspaceAppAuthenticated } =
+    await import("./warmRuntime");
+  const dispose = installWorkspaceAppWarmUp();
+  try {
+    await vi.advanceTimersByTimeAsync(2);
+    expect(appViewPool.getState().apps).toEqual([]);
+
+    onWorkspaceAppAuthenticated();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(appViewPool.getState().apps.map((app) => app.baseUrl)).toEqual([
+      "https://example.test/mail",
+      "https://example.test/calendar",
+      "https://example.test/team-chat",
+      "https://example.test/tasks",
+    ]);
+  } finally {
+    dispose();
+  }
+});

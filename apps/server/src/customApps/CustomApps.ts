@@ -808,12 +808,19 @@ const make = Effect.gen(function* () {
       [0, 1],
     );
     if (dirty || merging.code === 0) {
-      yield* git(["add", "--all"], path, "stage changes");
-      yield* git(
-        ["commit", "-m", buildCustomCommitMessage(appId, summary, modTrailer)],
+      const reverting = yield* git(
+        ["rev-parse", "--verify", "--quiet", "REVERT_HEAD"],
         path,
-        "commit changes",
+        "read revert state",
+        [0, 1],
       );
+      const message = buildCustomCommitMessage(appId, summary, modTrailer);
+      const commitMessage =
+        reverting.code === 0
+          ? `${message}\n\nThis reverts commit ${reverting.stdout.trim()}.`
+          : message;
+      yield* git(["add", "--all"], path, "stage changes");
+      yield* git(["commit", "-m", commitMessage], path, "commit changes");
     }
     if ((yield* git(["status", "--porcelain"], path, "verify clean worktree")).stdout.trim())
       return yield* new CustomAppError({

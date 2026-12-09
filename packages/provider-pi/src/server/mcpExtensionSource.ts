@@ -9,6 +9,8 @@ export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_WORKSPACE_APPS_FILE_ENV = "T3_PI_WORKSPACE_APPS_FILE";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+/** Request `_meta` key naming the Pi tool call behind a T3 tool request. */
+export const PI_TOOL_CALL_ID_META_KEY = "agent-native/piToolCallId";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -28,6 +30,7 @@ const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(`${T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()}\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}`)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
+const TOOL_CALL_ID_META_KEY = ${JSON.stringify(PI_TOOL_CALL_ID_META_KEY)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -53,6 +56,27 @@ type McpTool = {
 function env(name: string): string | undefined {
   const value = process.env[name];
   return value && value.length > 0 ? value : undefined;
+}
+
+// Anthropic reuses a prompt only up to a cache marker, and Pi puts the system marker after text that
+// differs per thread. Move it to the end of the fixed guidance so new threads share that prefix.
+function cacheFixedGuidance(system: unknown): unknown[] | undefined {
+  if (!Array.isArray(system)) return undefined;
+  for (const [index, block] of system.entries()) {
+    if (block?.type !== "text" || typeof block.text !== "string" || !block.cache_control) continue;
+    const start = block.text.lastIndexOf(ORCHESTRATION_INSTRUCTIONS);
+    if (start === -1) continue;
+    const end = start + ORCHESTRATION_INSTRUCTIONS.length;
+    if (block.text.slice(end).trim() === "") return undefined;
+    const { cache_control: _marker, ...rest } = block;
+    return [
+      ...system.slice(0, index),
+      { ...block, text: block.text.slice(0, end) },
+      { ...rest, text: block.text.slice(end) },
+      ...system.slice(index + 1),
+    ];
+  }
+  return undefined;
 }
 
 function runtimeMode(): RuntimeMode {
@@ -247,8 +271,17 @@ function createMcpClient(endpoint: string, token: string) {
       } while (cursor);
       return tools;
     },
-    async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
-      return request("tools/call", { name, arguments: args }, signal);
+    async callTool(
+      toolCallId: string,
+      name: string,
+      args: Record<string, unknown>,
+      signal?: AbortSignal,
+    ) {
+      return request(
+        "tools/call",
+        { name, arguments: args, _meta: { [TOOL_CALL_ID_META_KEY]: toolCallId } },
+        signal,
+      );
     },
   };
 }
@@ -336,6 +369,11 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       tiers.some((tier) => tier?.id === serviceTier)
     ) {
       replacement.service_tier = serviceTier;
+      changed = true;
+    }
+    const system = cacheFixedGuidance(replacement.system);
+    if (system !== undefined) {
+      replacement.system = system;
       changed = true;
     }
     if (changed) return replacement;
@@ -447,7 +485,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
           ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
           ...(supportsExposure ? { exposure } : {}),
           ...(isAlias ? { prepareLoadout: () => ({ hiddenDeclarations: [toolName] }) } : {}),
-          async execute(_toolCallId, params, signal) {
+          async execute(toolCallId, params, signal) {
             // Another extension may switch the public tool off after reconciliation.
             if (
               isAlias &&
@@ -456,6 +494,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
               return { content: [{ type: "text", text: \`Tool \${toolName} not found\` }], details: {}, isError: true };
             }
             const result = await client.callTool(
+              toolCallId,
               name,
               (params ?? {}) as Record<string, unknown>,
               signal,
@@ -568,6 +607,13 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.
       sections.t3_code_orchestration = instructions;
+      // Pi renders its cwd section before ours, and overriding it keeps that position.
+      // Each chat has its own folder, so name it last to keep the text above identical.
+      const workingDirectory = sections.cwd ?? event.systemPromptOptions.cwd;
+      if (typeof workingDirectory === "string" && workingDirectory.length > 0) {
+        sections.cwd = "See the working_directory section.";
+        sections.working_directory = "Current working directory: " + workingDirectory.replace(/\\\\/g, "/");
+      }
       return undefined;
     }
     return { systemPrompt: event.systemPrompt + "\\n\\n" + instructions };

@@ -67,7 +67,9 @@ async function setup(
     native ? { native } : close ? { native: { closeWorkspaceApps: close } } : undefined,
   );
   const apps = await import("./WorkspaceApps");
-  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const { setShowLabsApps } = await import("./useWorkspaceAppEntries");
+  setShowLabsApps?.(true);
+  const entries = resolveWorkspaceApps(desktopWorkspaces(true), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const { layoutStorage } = await import("./layoutPreferences");
   const selection = () => layoutStorage.getItem("agent-native.workspace-app") ?? undefined;
   return { ...apps, entries, selection };
@@ -717,6 +719,8 @@ it("retains vetoed dynamic guests when the catalog is temporarily unavailable", 
   let changed!: () => void;
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
+    workspaceAppLinkEntries: () => rows,
+    setShowLabsApps: () => {},
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -754,6 +758,8 @@ it("restores a persisted dynamic selection when its catalog arrives", async () =
   let changed!: () => void;
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
+    workspaceAppLinkEntries: () => rows,
+    setShowLabsApps: () => {},
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -952,6 +958,99 @@ describe("held app decisions", () => {
       ),
     ).toBe("unavailable");
     expect(request).not.toHaveBeenCalled();
+  });
+
+  describe("shown reviews", () => {
+    const id = "0c8e018d-7c52-41f4-8ae9-79e8532eaff0";
+    const summary = {
+      title: "Post message",
+      recipients: [],
+      fields: [{ label: "Text", value: "Hello" }],
+      arguments: "stored",
+      cut: false,
+    };
+    const held = async (first: unknown) => {
+      const shell = await setup();
+      const entry = shell.entries[0]!;
+      const appUrl = entry.url.replace(/\/$/, "");
+      let view = first;
+      const request = vi.fn(async (_url: string, init: RequestInit) => ({
+        ok: true,
+        json: async () => (init.method === "POST" ? { state: "approved" } : view),
+      }));
+      vi.stubGlobal("document", {
+        querySelectorAll: () => [
+          {
+            getURL: () => appUrl,
+            executeJavaScript: (script: string) =>
+              new Function("fetch", "location", `return ${script}`)(request, {
+                origin: new URL(appUrl).origin,
+              }),
+          },
+        ],
+      });
+      const url = `${appUrl}/mcp/approvals/${id}`;
+      return {
+        serve: (next: unknown) => {
+          view = next;
+        },
+        posts: () => request.mock.calls.filter(([, init]) => init.method === "POST").length,
+        read: () => shell.readWorkspaceAppReview(url, undefined, entry.appId),
+        approve: (content: string) =>
+          shell.approveShownWorkspaceAppReview(url, undefined, entry.appId, { content }),
+      };
+    };
+    const pending = { id, state: "pending", csrfToken: "secret-token", summary };
+
+    it("reads the notice and stored fields without the decision token", async () => {
+      const app = await held({ ...pending, notice: "What it does" });
+      const read = await app.read();
+      expect(read).toMatchObject({
+        status: "pending",
+        notice: "What it does",
+        fields: [{ label: "Text", value: "Hello" }],
+      });
+      expect(JSON.stringify(read)).not.toContain("secret-token");
+      expect(app.posts()).toBe(0);
+    });
+
+    it("reads a blank notice as none and an empty stored call as no fields", async () => {
+      const blank = { ...pending, notice: " \n", summary: { ...summary, fields: [] } };
+      expect(await (await held(blank)).read()).toMatchObject({ notice: null, fields: null });
+    });
+
+    it("keeps the people a call reaches apart from its fields", async () => {
+      const people = { ...summary, fields: [], recipients: ["a@example.com"] };
+      expect(await (await held({ ...pending, summary: people })).read()).toMatchObject({
+        recipients: ["a@example.com"],
+        fields: [],
+      });
+    });
+
+    it.each([
+      ["another review's id", { ...pending, id: "1c8e018d-7c52-41f4-8ae9-79e8532eaff0" }],
+      ["a notice that is not text", { ...pending, notice: { to: "x" } }],
+      ["an unknown state", { ...pending, state: "new-state" }],
+      ["no JSON object", null],
+    ])("reports %s as unreadable", async (_case, view) => {
+      expect(await (await held(view)).read()).toEqual({ status: "unreadable" });
+    });
+
+    it.each([
+      ["notice", { ...pending, notice: "Something else" }],
+      ["stored call", { ...pending, summary: { ...summary, fields: [] } }],
+      ["id", { ...pending, id: "1c8e018d-7c52-41f4-8ae9-79e8532eaff0" }],
+    ])("sends no approval when the %s differs from what was shown", async (_case, next) => {
+      const app = await held(pending);
+      const read = await app.read();
+      if (read.status !== "pending") throw new Error("The review was not readable");
+      app.serve(next);
+      expect(await app.approve(read.content)).toBe("changed");
+      expect(app.posts()).toBe(0);
+      app.serve(pending);
+      expect(await app.approve(read.content)).toBe("approved");
+      expect(app.posts()).toBe(1);
+    });
   });
 
   it("refuses a different configured app even on the same origin", async () => {
@@ -1400,6 +1499,8 @@ it("routes only available apps in the pane's environment and preserves full-wind
   expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => [],
+    workspaceAppLinkEntries: () => [],
+    setShowLabsApps: () => {},
     subscribeWorkspaceApps: () => () => {},
   }));
   const unavailable = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });

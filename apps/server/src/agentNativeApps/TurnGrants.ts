@@ -5,6 +5,7 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { PI_TOOL_CALL_ID_META_KEY } from "@t3tools/provider-pi/server";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -41,6 +42,27 @@ const decodeClaudeCall = Schema.decodeUnknownOption(
     "claudecode/toolUseId": Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
   }),
 );
+
+const decodePiCall = Schema.decodeUnknownOption(
+  Schema.Struct({
+    [PI_TOOL_CALL_ID_META_KEY]: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+  }),
+);
+
+const callIdentity = (metadata: unknown) => {
+  const identities = [
+    ...Option.toArray(decodeCall(metadata)).map((call) => ({ driver: "codex" as const, ...call })),
+    ...Option.toArray(decodeClaudeCall(metadata)).map((call) => ({
+      driver: "claudeAgent" as const,
+      callId: call["claudecode/toolUseId"],
+    })),
+    ...Option.toArray(decodePiCall(metadata)).map((call) => ({
+      driver: "pi" as const,
+      callId: call[PI_TOOL_CALL_ID_META_KEY],
+    })),
+  ];
+  return identities.length === 1 ? identities[0] : undefined;
+};
 
 export interface HostedAppInvocation {
   readonly metadata: unknown;
@@ -177,7 +199,9 @@ const make = Effect.gen(function* () {
         (session) =>
           session.id === runtimeSessionId &&
           session.providerInstanceId === invocation.thread?.providerInstanceId &&
-          (session.driver === "codex" || session.driver === "claudeAgent") &&
+          (session.driver === "codex" ||
+            session.driver === "claudeAgent" ||
+            session.driver === "pi") &&
           (session.status === "ready" || session.status === "waiting" || active(session.status)),
       )
     )
@@ -220,13 +244,7 @@ const make = Effect.gen(function* () {
 
   const originatingInvocation = Effect.fn("TurnGrants.originatingInvocation")(
     function* (invocation: McpInvocationScope, toolCall: HostedAppInvocation) {
-      const codex = decodeCall(toolCall.metadata);
-      const claude = decodeClaudeCall(toolCall.metadata);
-      const identity = Option.isSome(codex)
-        ? { driver: "codex" as const, ...codex.value }
-        : Option.isSome(claude)
-          ? { driver: "claudeAgent" as const, callId: claude.value["claudecode/toolUseId"] }
-          : undefined;
+      const identity = callIdentity(toolCall.metadata);
       if (
         !invocation.thread ||
         !invocation.capabilities.has("preview") ||
@@ -241,7 +259,7 @@ const make = Effect.gen(function* () {
           : [
               invocation.environmentId,
               caller.threadId,
-              "claudeAgent",
+              identity.driver,
               caller.providerInstanceId,
               identity.callId,
             ],
@@ -280,7 +298,7 @@ const make = Effect.gen(function* () {
                 thread.providerInstanceId === caller.providerInstanceId &&
                 thread.appThreadId === caller.threadId &&
                 thread.nativeThreadRef?.driver === identity.driver &&
-                (identity.driver === "claudeAgent" ||
+                (identity.driver !== "codex" ||
                   thread.nativeThreadRef.nativeId === identity.threadId) &&
                 thread.nativeThreadRef.strength === "strong",
             ),
@@ -294,6 +312,8 @@ const make = Effect.gen(function* () {
           item.status !== "running" ||
           item.completedAt !== null ||
           item.runId === null ||
+          // Pi gives calls made inside a script or another tool a parent; only the model's own call counts.
+          (identity.driver === "pi" && item.parentItemId !== null) ||
           item.toolName !==
             (identity.driver === "codex"
               ? "t3-code.agent_native_app_call"
@@ -313,7 +333,7 @@ const make = Effect.gen(function* () {
           )!.providerSessionId!,
         };
       });
-      // Claude sends the assistant tool_use.id; its MCP credential supplies the thread scope.
+      // Claude and Pi send only the tool call's id; the MCP credential supplies the thread scope.
       const afterSequence = yield* events.latestSequence({ threadId: caller.threadId });
       let runId = yield* find();
       if (runId === undefined) {

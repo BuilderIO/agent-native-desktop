@@ -42,8 +42,11 @@ import { isLoaded, type HostedApp } from "./warmPool";
 import {
   appViewPool as pool,
   installWorkspaceAppWarmUp,
+  onWorkspaceAppAuthenticated,
   workspaceAppSnapshots,
 } from "./warmRuntime";
+import { buildDuoCornerInsetScript, deriveDuoCornerWidth } from "./duoCornerInset";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 import { useAppForeground } from "../../lib/appState";
@@ -153,6 +156,13 @@ function syncHostedPageTheme(
   appearance: "light" | "dark",
 ) {
   void evaluate(buildSyncThemeScript(appearance)).catch(() => {});
+}
+
+function syncDuoCornerInset(
+  evaluate: (expression: string) => Promise<unknown>,
+  cornerWidth: number,
+) {
+  void evaluate(buildDuoCornerInsetScript(cornerWidth)).catch(() => {});
 }
 
 function sampleAppBackground(
@@ -437,12 +447,26 @@ function HostedPage(props: {
   const snap = useAppSnapshotCapture(baseUrl, shotRef, shown);
   const poster = useAppSnapshot(baseUrl);
   const { colorScheme } = useControlTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const nativeMetrics = useNativeLayoutMetrics();
+  const deviceType = useDeviceType();
   const sampledBackground = useAppBackgroundColor(baseUrl, colorScheme);
   const loaded = isLoaded(app);
   const loading = app.failedId < loadId && (!loaded || navigationLoadId === loadId);
   const [paintedLoadId, setPaintedLoadId] = useState(0);
   const painted = paintedLoadId >= loadId;
   const stationary = surface?.split === true || surface?.drawerMode === true;
+  const effectiveCornerWidth =
+    surface !== null
+      ? (surface.duoCornerWidth ?? 0)
+      : deriveDuoCornerWidth({
+          deviceType,
+          nativeMetrics,
+          width: windowWidth,
+          height: windowHeight,
+          split: windowWidth > windowHeight,
+          supportsDuoEdgeToEdge: findCatalogApp(baseUrl)?.supportsDuoEdgeToEdge === true,
+        });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for meaningful DOM content + two frames before fading out the poster so WebViews never flash white
   useEffect(() => {
@@ -495,16 +519,19 @@ function HostedPage(props: {
     left: animatedLeft.value,
   }));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the host appearance and re-samples the hosted page background when shown or when system appearance flips
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the Duo corner inset and syncs appearance when the hosted page is shown or orientation changes
   useEffect(() => {
     if (!loaded || !shown) return;
+    syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
     syncHostedPageTheme(evaluator.evaluate, colorScheme);
     sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
     const settleTimer = setTimeout(() => {
+      syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
       syncHostedPageTheme(evaluator.evaluate, colorScheme);
       sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
     }, THEME_SETTLE_MS);
     const hydrateTimer = setTimeout(() => {
+      syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
       syncHostedPageTheme(evaluator.evaluate, colorScheme);
       sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
     }, THEME_HYDRATE_MS);
@@ -512,7 +539,7 @@ function HostedPage(props: {
       clearTimeout(settleTimer);
       clearTimeout(hydrateTimer);
     };
-  }, [loaded, shown, colorScheme, baseUrl, evaluator]);
+  }, [loaded, shown, colorScheme, baseUrl, evaluator, effectiveCornerWidth]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and to the screens that collapse it, and rejects pending reads when it unmounts
   useEffect(() => {
@@ -571,7 +598,9 @@ function HostedPage(props: {
           top: props.layer.top,
           bottom: props.layer.bottom,
           right: props.layer.right ?? 0,
-          opacity: shown ? 1 : 0,
+          // Keep hidden preloaded WebViews at full opacity off-screen (via useHostedLayerStyle)
+          // so iOS WKWebView does not throttle rAF/paint before the user flips to them.
+          opacity: 1,
           zIndex: shown ? 10 : -1,
           elevation: shown ? 10 : 0,
           ...(sampledBackground ? { backgroundColor: sampledBackground } : {}),
@@ -586,6 +615,10 @@ function HostedPage(props: {
           {...nativeBridge}
           containerStyle={{ flex: 1, backgroundColor: sampledBackground ?? "transparent" }}
           source={{ uri: app.url }}
+          injectedJavaScriptBeforeContentLoaded={
+            (nativeBridge.injectedJavaScriptBeforeContentLoaded ?? "") +
+            buildDuoCornerInsetScript(effectiveCornerWidth)
+          }
           onNavigationStateChange={(navState) => {
             if (typeof navState.url === "string" && navState.url.length > 0) {
               currentUrl.current = navState.url;
@@ -623,10 +656,20 @@ function HostedPage(props: {
             }
             pool.loaded(baseUrl, loadId);
             snap.pageLoaded(event.nativeEvent.url);
+            if (
+              typeof event.nativeEvent.url === "string" &&
+              event.nativeEvent.url.length > 0 &&
+              !SIGN_IN_PATH_PATTERN.test(event.nativeEvent.url) &&
+              !isSessionPromoteUrl(event.nativeEvent.url)
+            ) {
+              onWorkspaceAppAuthenticated();
+            }
+            syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
             syncHostedPageTheme(evaluator.evaluate, colorScheme);
             sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
             refreshWorkspaceCatalogFromWebView(origin, event.nativeEvent.url, evaluator.evaluate);
             setTimeout(() => {
+              syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
               syncHostedPageTheme(evaluator.evaluate, colorScheme);
               sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
             }, THEME_SETTLE_MS);

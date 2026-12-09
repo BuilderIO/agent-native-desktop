@@ -310,14 +310,14 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
-const LABS_ONLY_CATALOG_IDS = new Set([
-  "automations-2",
-  "crm-2",
-  "gtm-2",
-  "forms-2",
-  "product-analytics-2",
-  "scheduling-2",
-]);
+const LAUNCH_CATALOG_IDS = new Set(["mail-2", "calendar-2", "content-2", "slack-2"]);
+
+export function isPreviewWorkspaceApp(app: {
+  readonly workspaceId: string;
+  readonly catalogId?: string;
+}): boolean {
+  return app.workspaceId === LABS_WORKSPACE_ID && !LAUNCH_CATALOG_IDS.has(app.catalogId ?? "");
+}
 
 /** Labs apps the desktop already knew: Dispatch's id -> the stable app id, name and icon used here. */
 const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -436,7 +436,7 @@ export function parseDispatchCatalog(
     workspaceId: LABS_WORKSPACE_ID,
     displayName: LABS_WORKSPACE_NAME,
   });
-  return workspace ? filterLabsWorkspace(workspace, showLabsApps) : null;
+  return workspace ? filterWorkspaceApps(workspace, showLabsApps) : null;
 }
 
 export function parseWorkspaceDispatchCatalog(
@@ -506,7 +506,7 @@ export function parseWorkspaceDispatchCatalog(
     : { workspaceId: workspace.workspaceId, displayName: workspace.displayName, apps };
 }
 
-export function filterLabsWorkspace(
+export function filterWorkspaceApps(
   workspace: WorkspaceDescriptor,
   showLabsApps: boolean,
 ): WorkspaceDescriptor {
@@ -515,7 +515,7 @@ export function filterLabsWorkspace(
     : {
         ...workspace,
         apps: workspace.apps.filter(
-          (app) => !app.catalogId || !LABS_ONLY_CATALOG_IDS.has(app.catalogId),
+          (app) => !isPreviewWorkspaceApp({ ...app, workspaceId: workspace.workspaceId }),
         ),
       };
 }
@@ -546,7 +546,6 @@ function decodeAppProfileId(
 }
 
 let currentLabsWorkspace: WorkspaceDescriptor = DESKTOP_WORKSPACES[0]!;
-let labsAppsEnabled = false;
 let connectedWorkspaces: readonly ConnectedWorkspace[] = [];
 
 export function normalizeWorkspaceOrigin(input: string): string {
@@ -633,15 +632,11 @@ export function isConnectedWorkspaceOrigin(origin: string): boolean {
   return connectedWorkspaces.some((workspace) => workspace.origin === origin);
 }
 
-export function setDesktopLabsAppsEnabled(enabled: boolean): void {
-  labsAppsEnabled = enabled;
-}
-
 /** The catalog this process shows: the last list Dispatch gave it, else the fallback. */
-export function desktopWorkspaces(
-  showLabsApps = labsAppsEnabled,
-): ReadonlyArray<WorkspaceDescriptor> {
-  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps), ...connectedWorkspaces];
+export function desktopWorkspaces(showLabsApps = false): ReadonlyArray<WorkspaceDescriptor> {
+  return [currentLabsWorkspace, ...connectedWorkspaces].map((workspace) =>
+    filterWorkspaceApps(workspace, showLabsApps),
+  );
 }
 
 export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
@@ -659,7 +654,7 @@ export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
 };
 export function catalogAppNameForProfile(profileId: string): string | undefined {
   return resolveWorkspaceApps(
-    [...desktopWorkspaces(), ...SYNTHETIC_WORKSPACES],
+    [...desktopWorkspaces(true), ...SYNTHETIC_WORKSPACES],
     DESKTOP_ORIGIN_ALLOWLIST,
   ).entries.find((entry) => entry.profileId === profileId)?.displayName;
 }
@@ -685,9 +680,42 @@ export function registerLocalAppOrigins(
   }
 }
 
+/** `slides=http://127.0.0.1:3241` pairs point catalog apps at a local dev server. */
+export const parseAppUrlOverrides = (raw: string): ReadonlyMap<string, string> =>
+  new Map(
+    raw
+      .split(",")
+      .map((pair) => pair.trim().split("="))
+      .flatMap(([app, url]) => {
+        if (!app || !url) return [];
+        const parsed = new URL(url);
+        return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+          ? [[app, parsed.toString()] as const]
+          : [];
+      }),
+  );
+
+let appUrlOverrides: ReadonlyMap<string, string> = new Map();
+
+// Only the desktop host sets this, once, before it opens an app session.
+export function setAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {
+  appUrlOverrides = overrides;
+}
+
+export function currentAppUrlOverrides(): ReadonlyMap<string, string> {
+  return appUrlOverrides;
+}
+
+function appUrlOverride(profileId: string): string | undefined {
+  const decoded = decodeAppProfileId(profileId);
+  return decoded && appUrlOverrides.get(workspaceRpcAppId(decoded));
+}
+
 export function appOriginForProfile(profileId: string): string {
   const local = localAppOrigins.get(profileId);
   if (local) return local;
+  const override = appUrlOverride(profileId);
+  if (override !== undefined) return new URL(override).origin;
   const decoded = decodeAppProfileId(profileId);
   if (decoded?.workspaceId === LABS_WORKSPACE_ID) return LABS_ORIGIN;
   if (decoded !== undefined) {
@@ -718,6 +746,8 @@ export function appNavigationAllowed(url: string, origin: string): boolean {
 
 // Navigation identities stay app-specific; only the hosted workspace shares storage.
 export function appSessionProfileId(profileId: string): string {
+  // A local server must never see the shared session.
+  if (appUrlOverride(profileId) !== undefined) return profileId;
   const decoded = decodeAppProfileId(profileId);
   if (decoded?.workspaceId === LABS_WORKSPACE_ID)
     return encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session");

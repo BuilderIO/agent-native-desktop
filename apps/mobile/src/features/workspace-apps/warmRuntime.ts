@@ -22,8 +22,10 @@ export const appViewPool = createAppViewPool({
     lastAppUrlStore.resolveInitialUrl(baseUrl, requestedUrl),
 });
 
-// Yield the first frame, then mount the pinned apps as soon as session and catalog hydration finish.
+// Yield the first frame, then mount the pinned/launch apps as soon as session and catalog hydration finish.
 const IDLE_DELAY_MS = 1;
+// Give memory pressure time to subside before re-warming background apps.
+const MEMORY_REWARM_DELAY_MS = 15_000;
 
 // The marker lives with the pictures: if the system clears the cache folder, both are primed again.
 const markerFile = async () => {
@@ -66,12 +68,14 @@ const logHosted = (step: string) => {
 let pending: ReturnType<typeof setTimeout> | null = null;
 let primeRun = 0;
 let hydration: Promise<unknown> | undefined;
+let webViewAuthenticated = false;
 
 async function warmNow(reason: string) {
   if (AppState.currentState !== "active" || appViewPool.getState().phase === "running") return;
   const run = primeRun;
-  // Warming only helps once someone is signed in; before that the apps show their sign-in page.
-  if (!(await readToken().catch(() => null))) return;
+  // Warming only helps once someone is signed in (either via Agent Native chat token or a live WebView session).
+  const hasSession = webViewAuthenticated || Boolean(await readToken().catch(() => null));
+  if (!hasSession) return;
   const [network, primedAt] = await Promise.all([
     Network.getNetworkStateAsync().catch(() => null),
     readPrimedAt(),
@@ -116,16 +120,30 @@ function cancelWarmUp() {
 }
 
 /** Warms the apps once the phone is idle; repeated requests collapse into one. */
-function requestWarmUp(reason: string) {
+function requestWarmUp(reason: string, delayMs = IDLE_DELAY_MS) {
   if (pending !== null) clearTimeout(pending);
   pending = setTimeout(() => {
     pending = null;
     void warmNow(reason);
-  }, IDLE_DELAY_MS);
+  }, delayMs);
+}
+
+/**
+ * Called when a hosted workspace app loads an authenticated page (for example after WebView
+ * Google sign-in or when using your own server instead of hosted chat), so the remaining launch
+ * apps warm-preload in the background.
+ */
+export function onWorkspaceAppAuthenticated() {
+  if (webViewAuthenticated) return;
+  webViewAuthenticated = true;
+  if (appViewPool.getState().phase !== "running") {
+    requestWarmUp("webview-session");
+  }
 }
 
 /** A new sign-in can mean a different account: forget the old pictures and prime again. */
 export function onAgentNativeSignedIn() {
+  webViewAuthenticated = true;
   workspaceAppSnapshots.invalidate();
   lastAppUrlStore.clear();
   cancelWarmUp();
@@ -136,6 +154,7 @@ export function onAgentNativeSignedIn() {
 
 /** Signing out: another person's screens must not be shown as posters, and no page keeps the session. */
 export function onAgentNativeSignedOut() {
+  webViewAuthenticated = false;
   workspaceAppSnapshots.invalidate();
   lastAppUrlStore.clear();
   cancelWarmUp();
@@ -160,6 +179,7 @@ export function installWorkspaceAppWarmUp(): () => void {
     cancelWarmUp();
     appViewPool.release();
     logHosted("released on memory warning");
+    requestWarmUp("post-memory-warning", MEMORY_REWARM_DELAY_MS);
   });
   return () => {
     state.remove();
