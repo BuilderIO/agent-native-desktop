@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
 import { MOD_MATCH_THRESHOLD, matchMods, scoreMods } from "./modMatch";
+
+vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../onboarding/starterCatalog")>()),
+  STARTER_MODS: (await import("./catalog.test-fixtures")).FIXTURE_MODS,
+}));
 
 const available = (_mod: StarterModOption) => true;
 const ids = (prompt: string, isAvailable = available) =>
