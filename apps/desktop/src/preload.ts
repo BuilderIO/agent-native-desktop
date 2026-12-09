@@ -579,6 +579,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         profileId,
         tunnelLoopback,
       }),
+    readAgentNativeAccount: (environmentId, profileId, url) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL, {
+        environmentId,
+        profileId,
+        url,
+      }),
     onTunnelAccessRequest: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
         if (typeof request !== "object" || request === null) return;
