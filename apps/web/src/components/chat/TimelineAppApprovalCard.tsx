@@ -27,14 +27,13 @@ import {
 } from "@agent-native/shell";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ShieldIcon } from "lucide-react";
-import { memo, use, useEffect, useId, useState } from "react";
+import { memo, use, useEffect, useState } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalActionButton } from "./ComposerPendingApprovalActions";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
-import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { toastManager } from "../ui/toast";
 import { TimelineApprovalSecondary, TimelineApprovalTitle } from "./TimelineApproval";
@@ -164,8 +163,6 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   const send = onSendAppMessage ?? timeline?.onSendAppMessage;
   const target = threadRef ?? timeline?.threadRef ?? undefined;
   const [openedAt] = useState(Date.now);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const detailsId = useId();
   const gt = useGT();
   const m = useMessages();
   const preCleared = isPreClearedAppReview(request);
@@ -289,33 +286,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
             <T>Expired</T>
           )}
         </TimelineApprovalSecondary>
-        <div className="flex items-center justify-between gap-2">
-          {decision}
-          <Button
-            size="xs"
-            variant="ghost"
-            aria-expanded={detailsOpen}
-            aria-controls={detailsId}
-            onClick={() => setDetailsOpen(!detailsOpen)}
-          >
-            <T>Details</T>
-          </Button>
-        </div>
-        {detailsOpen ? (
-          <div
-            id={detailsId}
-            className="flex max-h-64 flex-col gap-1 overflow-auto py-1 select-text"
-          >
-            <span className="text-muted-foreground">
-              <T>Tool</T>
-            </span>
-            <code className="whitespace-pre-wrap wrap-anywhere">{described.technical.tool}</code>
-            <span className="text-muted-foreground">
-              <T>Arguments</T>
-            </span>
-            <pre className="whitespace-pre-wrap wrap-anywhere">{described.technical.arguments}</pre>
-          </div>
-        ) : null}
+        {decision}
       </AlertDescription>
     </Alert>
   );
@@ -542,7 +513,6 @@ function ActionDecision({
     <ApprovalActionButton
       disabled={!allowed || state === "sending"}
       onClick={() => void submit("deny")}
-      aria-label={gt("Deny {tool} in {app}", { tool: request.tool, app: request.app })}
     >
       <T>Deny</T>
     </ApprovalActionButton>
@@ -628,7 +598,6 @@ function ActionDecision({
             primary
             disabled={!allowed || state === "sending" || !approvable}
             onClick={() => void submit("approve")}
-            aria-label={gt("Approve {tool} in {app}", { tool: request.tool, app: request.app })}
           >
             <T>Approve</T>
           </ApprovalActionButton>

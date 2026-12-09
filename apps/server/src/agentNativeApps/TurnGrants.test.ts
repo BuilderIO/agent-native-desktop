@@ -557,6 +557,32 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
   );
 
   it.effect.each([
+    ["team-chat", "/slack-2", "send-drafts"],
+    ["team-chat", "/slack-2", "reply-to-message"],
+    ["content", "/content-2", "delete-content-comment"],
+  ] as const)("requires exact tool metadata for %s at %s to mint for %s", ([appId, path, tool]) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const entry = { ...app, app: appId, url: `https://apps.example${path}` };
+      const proof = call("call-1", { tool, arguments: { id: "draft-1" } });
+      f.setItems([item("call-1", "turn-1", proof.arguments)]);
+      const marked = { name: tool, _meta: { "agent-native/userTurn": "approval" } };
+      const other = { ...marked, name: "other-action" };
+      for (const listing of [undefined, [{ name: tool }], [other, { name: tool }]]) {
+        expect(yield* f.prepare(unbound, entry, proof, listing)).toBeUndefined();
+      }
+      expect(
+        yield* f.prepare(unbound, { ...entry, url: entry.url + "/elsewhere" }, proof, [marked]),
+      ).toBeUndefined();
+      expect(f.mints).toBe(0);
+      const prepared = yield* f.prepare(unbound, entry, proof, [marked]);
+      const grant = prepared === undefined ? undefined : yield* prepared;
+      expect(yield* sentHeader(grant, tool)).toBe("grant-1");
+      expect(f.mints).toBe(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
     ["list-events", "read", true],
     ["manage-event", undefined, false],
   ] as const)("mints for $0 only when its app metadata marks it", ([tool, kind, allowed]) =>

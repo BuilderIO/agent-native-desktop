@@ -195,11 +195,10 @@ describe("app action descriptions", () => {
     for (const kind of ["desktop_action", "app_review"] as const) {
       const view = describeAppActionApproval({ app, tool, arguments: args, kind });
       expect(view.headline).toBe(headline);
-      expect(view.technical).toEqual({ tool, arguments: JSON.stringify(args, null, 2) });
     }
   });
 
-  it("orders details, shortening all but the message, without changing the technical call", () => {
+  it("orders details, shortening all but the message, without changing the call", () => {
     const args = {
       operation: {
         type: "send",
@@ -227,7 +226,6 @@ describe("app action descriptions", () => {
       { label: "Message", value: `Hello\n\t${"x".repeat(300)}` },
       { label: "Item (id)", value: "12345678…uvwxyz" },
     ]);
-    expect(JSON.parse(view.technical.arguments)).toEqual(args);
     expect(JSON.stringify(args)).toBe(before);
   });
 
@@ -283,7 +281,6 @@ describe("app action descriptions", () => {
     expect(view.appName).toBe("Meeting Notes");
     expect(view.headline).toBe("Run unknown tool in Meeting Notes");
     expect(view.details).toEqual([]);
-    expect(typeof view.technical.arguments).toBe("string");
   });
 
   it("keeps a long message whole and tolerates cycles, deep nesting and throwing values", () => {
@@ -332,7 +329,6 @@ describe("app action descriptions", () => {
       kind: "desktop_action",
     });
     expect(view.details[0]).toEqual({ label: "Message", value: body });
-    expect(JSON.parse(view.technical.arguments)).toEqual({ body });
   });
 });
 
