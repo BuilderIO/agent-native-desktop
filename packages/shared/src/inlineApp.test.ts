@@ -5,7 +5,7 @@ import { INLINE_APP_HEIGHT_MESSAGE, inlineAppHeightFromMessage } from "./inlineA
 it("reads only an inline app's height message and keeps it in bounds", () => {
   const type = INLINE_APP_HEIGHT_MESSAGE;
   assert.strictEqual(inlineAppHeightFromMessage({ type, height: 240.2 }), 241);
-  assert.strictEqual(inlineAppHeightFromMessage({ type, height: 20 }), 160);
+  assert.strictEqual(inlineAppHeightFromMessage({ type, height: 20 }), 80);
   assert.strictEqual(inlineAppHeightFromMessage({ type, height: 9_000 }), 720);
   for (const other of [
     null,
