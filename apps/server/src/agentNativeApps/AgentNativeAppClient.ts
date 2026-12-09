@@ -27,7 +27,7 @@ export interface AgentNativeAppTool {
   readonly name: string;
   readonly description?: string;
   readonly inputSchema?: unknown;
-  readonly annotations?: { readonly readOnlyHint?: boolean };
+  readonly annotations?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
   readonly _meta?: unknown;
 }
 
@@ -54,6 +54,22 @@ const appError = (kind: AgentNativeAppError["kind"], message: string) =>
 // One round trip to an app: short enough that a stalled app cannot outlive the caller's budget.
 export const REQUEST_TIMEOUT_MS = 10_000;
 const TOOL_CALL_TIMEOUT_MS = 30_000;
+const isSmokeLoopbackUrl = (raw: string) => {
+  if (process.env.AGENT_NATIVE_DESKTOP_SMOKE !== "1") return true;
+  try {
+    const url = new URL(raw);
+    return (
+      (url.protocol === "http:" || url.protocol === "ws:") &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+};
+const refuseLiveSmokeUrl = (url: string) => {
+  if (!isSmokeLoopbackUrl(url))
+    throw appError("forbidden", "Desktop smoke permits loopback app calls only.");
+};
 
 /**
  * A stalled or refused app must say what happened in words a person can read. Node's own abort
@@ -123,12 +139,14 @@ export async function startDeviceAuthorization(
   mcpUrl: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<DeviceAuthorization> {
+  refuseLiveSmokeUrl(mcpUrl);
   const response = await fetchImpl(`${mcpUrl}/connect/device/start`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     // Without the full catalog an app exposes only its generic connector tools, none of its own actions.
     body: JSON.stringify({ client: "Agent-Native desktop", purpose: "agent", fullCatalog: true }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...(process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" ? { redirect: "error" as const } : {}),
   });
   if (!response.ok)
     throw appError("unavailable", `The app refused to start sign-in (HTTP ${response.status}).`);
@@ -156,11 +174,13 @@ export async function pollDeviceAuthorization(
   deviceCode: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<DevicePollResult> {
+  refuseLiveSmokeUrl(mcpUrl);
   const response = await fetchImpl(`${mcpUrl}/connect/device/poll`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ device_code: deviceCode }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...(process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" ? { redirect: "error" as const } : {}),
   });
   const body = (await readJson(response).catch(() => null)) as {
     status?: unknown;
@@ -225,6 +245,7 @@ async function rpc(
   turnGrant?: string,
   validateTurnGrant?: () => Promise<boolean>,
 ): Promise<unknown> {
+  refuseLiveSmokeUrl(connection.mcpUrl);
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
   const body = JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params });
@@ -264,7 +285,9 @@ async function rpc(
         },
         body,
         signal,
-        ...(granted || connection.headers["x-agent-native-browser-tab"]
+        ...(process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" ||
+        granted ||
+        connection.headers["x-agent-native-browser-tab"]
           ? { redirect: "error" }
           : {}),
       });

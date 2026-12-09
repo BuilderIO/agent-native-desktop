@@ -1,7 +1,6 @@
-import { BlurView } from "expo-blur";
 import { usePreviewAppSettings } from "../workspace-apps/usePreviewAppSettings";
 import * as Haptics from "expo-haptics";
-import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   FadeIn,
@@ -250,32 +249,25 @@ export function WideAppsDock(props: {
   );
 }
 
+export const APPS_POPOVER_BACKDROP_COLOR = {
+  dark: "rgba(0, 0, 0, 0.48)",
+  light: "rgba(0, 0, 0, 0.22)",
+} as const;
+
 export function AppsPopoverBackdrop(props: { readonly onDismiss: () => void }) {
   const gt = useGT();
   const { themeAppearance } = useAppearancePreferences();
-  const isDark = themeAppearance === "dark";
+  const backgroundColor =
+    themeAppearance === "dark"
+      ? APPS_POPOVER_BACKDROP_COLOR.dark
+      : APPS_POPOVER_BACKDROP_COLOR.light;
 
   return (
     <Animated.View
       entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
       exiting={FadeOut.duration(130).reduceMotion(ReduceMotion.System)}
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { backgroundColor }]}
     >
-      {Platform.OS === "ios" ? (
-        <BlurView
-          pointerEvents="none"
-          intensity={28}
-          tint={isDark ? "dark" : "light"}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: isDark ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.12)" },
-        ]}
-      />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt("Dismiss apps")}

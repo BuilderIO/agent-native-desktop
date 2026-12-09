@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import { safeFeatureConfig, SettingsError, type Session } from "./SettingsBackend.ts";
+import { safeFeatureConfig, SettingsError, type Cookie, type Session } from "./SettingsBackend.ts";
 import type { SettingsSnapshot, SignInSnapshot } from "./ui/settings/bridge-protocol.ts";
 
 type Rect = { id: string; x: number; y: number; width: number; height: number };
@@ -287,7 +287,9 @@ export function createServiceCoordinator(
     if (!isCurrent()) throw new SettingsError("session_changed");
     const s = session();
     let changed = false;
-    const listener = (_event: unknown, cookie: { domain?: string }) => {
+    const listener = (_event: unknown, cookie: Cookie) => {
+      // Preference cookies can change while the authenticated account stays the same.
+      if (!cookie.httpOnly) return;
       const d = cookie.domain?.replace(/^\./, "").toLowerCase();
       if (!d || d === "agent-native.com" || d.endsWith(".agent-native.com")) changed = true;
     };

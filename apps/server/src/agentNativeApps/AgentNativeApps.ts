@@ -23,9 +23,12 @@ import {
   parseDispatchCatalog,
   isPreviewWorkspaceApp,
   resolveWorkspaceApps,
-  parseAppUrlOverrides,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
+import {
+  parseAppUrlOverrides as parseSmokeAppUrlOverrides,
+  appUrlOverrideGuardActive,
+} from "@agent-native/shell/appUrlOverrides";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   isTurnGrantApp,
@@ -39,9 +42,8 @@ import {
   type PendingAppActionApproval,
   type ThreadId,
 } from "@t3tools/contracts";
-import { appActionAsksThePerson } from "./appActionApproval.ts";
+import { appActionAsksThePerson, appToolIsUndeclaredWrite } from "./appActionApproval.ts";
 import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -50,6 +52,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
@@ -88,6 +91,36 @@ export interface AgentNativeAppEntry {
   readonly url: string;
   readonly profileId: string;
   readonly mcpUrl: string;
+  readonly smokeOverrideOf?: string;
+}
+
+export const isTurnGrantAppEntry = (entry: AgentNativeAppEntry): boolean =>
+  isTurnGrantApp(entry.app, entry.smokeOverrideOf ?? entry.url);
+
+function parseOverridesForMode(raw: string, desktopSmoke: boolean): ReadonlyMap<string, string> {
+  if (desktopSmoke) return parseSmokeAppUrlOverrides(raw);
+  const overrides = new Map<string, string>();
+  for (const entry of raw.split(",")) {
+    const separator = entry.indexOf("=");
+    if (separator <= 0 || separator === entry.length - 1) continue;
+    const app = entry.slice(0, separator).trim();
+    const value = entry.slice(separator + 1).trim();
+    if (!app || !value) continue;
+    try {
+      const parsed = new URL(value);
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.username === "" &&
+        parsed.password === "" &&
+        ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+      ) {
+        overrides.set(app, parsed.toString());
+      }
+    } catch {
+      // Ignore malformed normal-app overrides.
+    }
+  }
+  return overrides;
 }
 
 interface ThreadPane {
@@ -135,6 +168,11 @@ export interface AppActionCaller {
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
   readonly providerInstanceId: string | undefined;
+  /**
+   * Set only by ActionReceipts when a person taps Undo on an inverse the server recorded for an object
+   * that same write created. No tool call, MCP input or action argument can set it.
+   */
+  readonly serverIssuedInverse?: boolean;
 }
 
 interface ActionApproval {
@@ -313,6 +351,7 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: toAppError });
 
 const make = Effect.gen(function* () {
+  const environment = yield* HostProcess.Environment;
   const store = yield* ServerSecretStore.ServerSecretStore;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const approvalState = yield* AppActionApprovalState.AppActionApprovalState;
@@ -345,9 +384,10 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       )
     : false;
-  const overrides = parseAppUrlOverrides(
-    yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
-  );
+  const rawOverrides = environment.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
+  const desktopSmoke = environment.AGENT_NATIVE_DESKTOP_SMOKE === "1";
+  const overrides = parseOverridesForMode(rawOverrides, desktopSmoke);
+  const smokeOverridesOnly = desktopSmoke && appUrlOverrideGuardActive(rawOverrides);
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
     resolveWorkspaceApps(workspaces, {
       origins: [
@@ -355,13 +395,17 @@ const make = Effect.gen(function* () {
         ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
       ],
     })
-      .entries.filter(
-        (entry) => showLabsApps || entry.appId === "dispatch" || !isPreviewWorkspaceApp(entry),
+      .entries.filter((entry) =>
+        smokeOverridesOnly
+          ? overrides.has(workspaceRpcAppId(entry))
+          : showLabsApps || entry.appId === "dispatch" || !isPreviewWorkspaceApp(entry),
       )
       .map((entry): AgentNativeAppEntry => {
-        const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
+        const app = workspaceRpcAppId(entry);
+        const override = overrides.get(app);
+        const url = override ?? entry.url;
         return {
-          app: workspaceRpcAppId(entry),
+          app,
           name: entry.displayName,
           workspaceName:
             workspaces.find((workspace) => workspace.workspaceId === entry.workspaceId)
@@ -369,6 +413,7 @@ const make = Effect.gen(function* () {
           url,
           profileId: entry.profileId,
           mcpUrl: mcpUrlFor(url),
+          ...(desktopSmoke && override !== undefined ? { smokeOverrideOf: entry.url } : {}),
         };
       });
   const parseCatalogInput = (input: AppCatalogSetInput): ReadonlyArray<WorkspaceDescriptor> => {
@@ -575,14 +620,24 @@ const make = Effect.gen(function* () {
   });
 
   // Hidden from `list()`: the agent never sees Dispatch as an app, only the routing call reaches it.
-  const dispatchUrl = overrides.get("dispatch") ?? `${LABS_ORIGIN}/dispatch`;
-  const dispatchEntry: AgentNativeAppEntry = {
-    app: "dispatch",
-    name: "Dispatch",
-    url: dispatchUrl,
-    profileId: "dispatch",
-    mcpUrl: mcpUrlFor(dispatchUrl),
-  };
+  const dispatchUrl =
+    overrides.get("dispatch") ?? (smokeOverridesOnly ? undefined : `${LABS_ORIGIN}/dispatch`);
+  const dispatchEntry: AgentNativeAppEntry | undefined =
+    dispatchUrl === undefined
+      ? undefined
+      : {
+          app: "dispatch",
+          name: "Dispatch",
+          url: dispatchUrl,
+          profileId: "dispatch",
+          mcpUrl: mcpUrlFor(dispatchUrl),
+        };
+  if (desktopSmoke && overrides.size > 0) {
+    const resolved = [...entries, ...(dispatchEntry ? [dispatchEntry] : [])]
+      .map(({ app, url, mcpUrl }) => `${app} url=${url} mcpUrl=${mcpUrl}`)
+      .join("; ");
+    yield* Effect.logInfo(`[agent-native-apps] resolved smoke overrides: ${resolved}`);
+  }
   // What this thread's route said and what the agent then did, so one log line can compare them.
   interface ThreadRoute {
     routed: string | undefined;
@@ -660,7 +715,7 @@ const make = Effect.gen(function* () {
           }
         : yield* Effect.gen(function* () {
             const dispatches = [
-              dispatchEntry,
+              ...(dispatchEntry ? [dispatchEntry] : []),
               ...entries.filter((entry) => entry.app.endsWith(":dispatch")),
             ];
             const results = yield* Effect.forEach(
@@ -999,7 +1054,7 @@ const make = Effect.gen(function* () {
     find: (app) => findEntry(normalizeAppKey(app)),
     findPane: (app) => {
       const key = normalizeAppKey(app);
-      if (key === dispatchEntry.app) return dispatchEntry;
+      if (key === "dispatch") return dispatchEntry;
       if (key.endsWith(":dispatch")) return entries.find((entry) => entry.app === key);
       return findEntry(key);
     },
@@ -1176,10 +1231,14 @@ const make = Effect.gen(function* () {
         const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
         // Same listing the turn grant was admitted from; a missing one falls back like prepare does.
         const hostedReview =
-          isTurnGrantApp(entry.app, entry.url) &&
+          isTurnGrantAppEntry(entry) &&
           isTurnGrantTool(entry.app, tool, cachedDescription(entry)?.value.tools);
         const gated =
-          !hostedReview && appActionAsksThePerson(tool, snapshot) && !(yield* readNoApprovals());
+          !hostedReview &&
+          caller.serverIssuedInverse !== true &&
+          (appActionAsksThePerson(tool, snapshot) ||
+            appToolIsUndeclaredWrite(cachedDescription(entry)?.value.tools, tool)) &&
+          !(yield* readNoApprovals());
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({
             kind: "arguments_too_large",
@@ -1282,7 +1341,7 @@ const make = Effect.gen(function* () {
                 );
                 const clearanceFailed = existing?.item.clearanceFailed === true;
                 const preCleared =
-                  !isTurnGrantApp(entry.app, entry.url) &&
+                  !isTurnGrantAppEntry(entry) &&
                   turnGrant === undefined &&
                   grant !== undefined &&
                   !reviewChanged &&

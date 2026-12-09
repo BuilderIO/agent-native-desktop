@@ -274,6 +274,8 @@ describe("DesktopClerk", () => {
     const second = "t3code://threads/env-1/thread-1";
     const later = "t3code://new?prompt=later";
     const launchPair = "t3code://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc";
+    const onboarding =
+      "agentnative-app://app/labs-onboarding?resume=https%3A%2F%2Flabs.agent-native.com%2Fdispatch%2Fconnect-agent%3Fstep%3Dresume";
     const delivered = Promise.withResolvers<void>();
     const electronApp = {
       wasOpenedAtLogin: Effect.succeed(false),
@@ -288,13 +290,14 @@ describe("DesktopClerk", () => {
       listeners.get("second-instance")?.({}, ["t3", first]);
       listeners.get("second-instance")?.({}, ["t3", second]);
       listeners.get("open-url")?.({ preventDefault: () => undefined }, launchPair);
+      listeners.get("open-url")?.({ preventDefault: () => undefined }, onboarding);
       assert.deepEqual(received, []);
 
       yield* clerk.configure;
       listeners.get("second-instance")!({}, ["t3", later]);
       yield* Effect.promise(() => delivered.promise);
 
-      assert.deepEqual(received, [launchPair, first, second, later]);
+      assert.deepEqual(received, [launchPair, onboarding, first, second, later]);
     }).pipe(
       Effect.scoped,
       Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),

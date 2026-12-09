@@ -107,6 +107,10 @@ type SettleOptions = {
   readonly url?: string;
   readonly writeId?: string;
   readonly begin?: () => void;
+  // Runs once if the first window lapses with the write rendered (not pending): a second
+  // refetch plus `retryMs` more, because a slow read is not a stale pane.
+  readonly retry?: () => void;
+  readonly retryMs?: number;
 };
 
 export function waitForWorkspaceAppScreen(
@@ -232,7 +236,24 @@ export function waitForWorkspaceAppScreen(
         ack(event.data);
     };
     const observer = new MutationObserver(ready);
-    const deadline = setTimeout(() => finish(true), timeoutMs);
+    let retried = false;
+    const lapse = () => {
+      if (!finished && options?.retry && !retried && !snapshot().writePending) {
+        retried = true;
+        waitForRequests = true;
+        waitForChange = previousContent !== undefined;
+        try {
+          options.retry();
+        } catch {
+          return finish(true);
+        }
+        deadline = setTimeout(lapse, options.retryMs ?? 1500);
+        ready();
+        return;
+      }
+      finish(true);
+    };
+    let deadline = setTimeout(lapse, timeoutMs);
     // A stuck read cannot monopolize a rendered pane's settle window.
     const requestDeadline = setTimeout(
       () => {

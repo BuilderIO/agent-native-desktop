@@ -1,8 +1,21 @@
+import { INLINE_APP_THEME_MESSAGE } from "@t3tools/shared/inlineApp";
 import { expect, it, vi } from "vite-plus/test";
 
+import { setAppearanceMode, setTheme } from "../../hooks/useTheme";
 import { act, render, stubGlobal } from "../../../test/render";
 import { INLINE_APP_PREBUFFER_ROOT_MARGIN, InlineAppPreview } from "./InlineAppPreview";
 import { MAX_CONCURRENT_INLINE_PREVIEW_LOADS } from "./inlinePreviewLoadQueue";
+
+function useThemeForTest(mode: "light" | "dark"): Disposable {
+  setAppearanceMode(mode);
+  setTheme(mode);
+  return {
+    [Symbol.dispose]() {
+      setAppearanceMode("light");
+      setTheme("light");
+    },
+  };
+}
 
 /** A page that posts each height to its parent, as an app does when its content resizes. */
 function pagePosting(...heights: ReadonlyArray<number>) {
@@ -21,7 +34,7 @@ it("loads the page as a card in an iframe in browser mode", async () => {
     .element(screen.getByTitle("Calendar"))
     .toHaveAttribute(
       "src",
-      "https://calendar.example/event/1?embedded=1&inline=1&inlineCard=1&agentSidebar=closed",
+      "https://calendar.example/event/1?embedded=1&inline=1&inlineCard=1&agentSidebar=closed&colorScheme=light",
     );
   await expect
     .element(screen.getByTitle("Calendar"))
@@ -77,7 +90,7 @@ it("uses the workspace app session partition in Electron", async () => {
     );
     expect(webview).toHaveAttribute(
       "src",
-      "https://calendar.example/event/1?embedded=1&inline=1&inlineCard=1&agentSidebar=closed",
+      "https://calendar.example/event/1?embedded=1&inline=1&inlineCard=1&agentSidebar=closed&colorScheme=light",
     );
     expect(webview).toHaveAttribute(
       "webpreferences",
@@ -253,4 +266,120 @@ it("bounds concurrent inline preview webview boots and drains queued cards as ot
     Reflect.deleteProperty(window, "desktopBridge");
     vi.restoreAllMocks();
   }
+});
+
+it("seeds dark colorScheme on initial webview mount and pushes live theme updates without reloading", async () => {
+  using _theme = useThemeForTest("dark");
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  try {
+    await using screen = await render(
+      <InlineAppPreview
+        title="Calendar"
+        src="https://labs.agent-native.com/calendar-2/?date=2026-12-07"
+        session={{
+          status: "ready",
+          partition: "persist:t3code-preview-agent-native-app-labs-session",
+        }}
+      />,
+    );
+
+    const webview = screen.container.querySelector("webview") as
+      | (HTMLElement & { send?: ReturnType<typeof vi.fn> })
+      | null;
+    expect(webview).not.toBeNull();
+    const initialSrc =
+      "https://labs.agent-native.com/calendar-2/?date=2026-12-07&embedded=1&inline=1&inlineCard=1&agentSidebar=closed&colorScheme=dark";
+    expect(webview).toHaveAttribute("src", initialSrc);
+    expect(webview).toHaveAttribute(
+      "partition",
+      "persist:t3code-preview-agent-native-app-labs-session",
+    );
+
+    const send = vi.fn();
+    webview!.send = send;
+
+    await act(() => {
+      webview!.dispatchEvent(new Event("dom-ready"));
+    });
+    expect(send).toHaveBeenCalledWith(INLINE_APP_THEME_MESSAGE, {
+      type: INLINE_APP_THEME_MESSAGE,
+      theme: "dark",
+      isDark: true,
+    });
+
+    await act(() => {
+      setAppearanceMode("light");
+      setTheme("light");
+    });
+
+    // Same webview DOM node and unchanged src: zero reload/remount on live theme toggle.
+    expect(screen.container.querySelector("webview")).toBe(webview);
+    expect(webview).toHaveAttribute("src", initialSrc);
+    expect(send).toHaveBeenLastCalledWith(INLINE_APP_THEME_MESSAGE, {
+      type: INLINE_APP_THEME_MESSAGE,
+      theme: "light",
+      isDark: false,
+    });
+
+    await act(() => {
+      setAppearanceMode("dark");
+      setTheme("dark");
+    });
+
+    expect(screen.container.querySelector("webview")).toBe(webview);
+    expect(webview).toHaveAttribute("src", initialSrc);
+    expect(send).toHaveBeenLastCalledWith(INLINE_APP_THEME_MESSAGE, {
+      type: INLINE_APP_THEME_MESSAGE,
+      theme: "dark",
+      isDark: true,
+    });
+  } finally {
+    Reflect.deleteProperty(window, "desktopBridge");
+  }
+});
+
+it("pushes live theme updates to iframe previews with their exact origin without remounting", async () => {
+  using _theme = useThemeForTest("dark");
+  await using screen = await render(
+    <InlineAppPreview title="Calendar" src="https://calendar.example/event/live" />,
+  );
+
+  const iframe = screen.getByTitle("Calendar").element() as HTMLIFrameElement;
+  const initialSrc =
+    "https://calendar.example/event/live?embedded=1&inline=1&inlineCard=1&agentSidebar=closed&colorScheme=dark";
+  expect(iframe).toHaveAttribute("src", initialSrc);
+
+  const postMessage = vi.fn();
+  Object.defineProperty(iframe, "contentWindow", {
+    configurable: true,
+    value: { postMessage },
+  });
+
+  await act(() => {
+    iframe.dispatchEvent(new Event("load"));
+  });
+  expect(postMessage).toHaveBeenCalledWith(
+    {
+      type: INLINE_APP_THEME_MESSAGE,
+      theme: "dark",
+      isDark: true,
+    },
+    "https://calendar.example",
+  );
+
+  await act(() => {
+    setAppearanceMode("light");
+    setTheme("light");
+  });
+
+  expect(screen.getByTitle("Calendar").element()).toBe(iframe);
+  expect(iframe).toHaveAttribute("src", initialSrc);
+  expect(postMessage).toHaveBeenLastCalledWith(
+    {
+      type: INLINE_APP_THEME_MESSAGE,
+      theme: "light",
+      isDark: false,
+    },
+    "https://calendar.example",
+  );
 });

@@ -1487,6 +1487,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               receipt: yield* (yield* ActionReceipts.ActionReceipts).record(
                 state.entry,
                 receipt.value,
+                {
+                  id: writeResultId(result.structured ?? parseJson(result.text), result.text),
+                  callArgs: args ?? {},
+                },
               ),
             }),
         ...(pane === undefined ? {} : { pane }),

@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { customAppShareModPrompt } from "@t3tools/client-runtime/custom-app-share-mod";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -135,8 +134,6 @@ export function CustomAppMenu({
   const revert = useAtomCommand(revertCustomApp);
   const revertMod = useAtomCommand(revertCustomAppMod);
   const canRevertMod = useAtomValue(revertCustomAppMod.permissionAtom(environmentId));
-  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
-  const projectRef = defaultProjectRef?.environmentId === environmentId ? defaultProjectRef : null;
   const checkGithub = useAtomCommand(customAppsGithubAuth);
   const startGithubSignIn = useAtomCommand(customAppsGithubSignIn);
   const canSignIn = useAtomValue(customAppsGithubSignIn.permissionAtom(environmentId));
@@ -260,15 +257,6 @@ export function CustomAppMenu({
     }
   };
 
-  const shareAsMod = () => {
-    if (!projectRef) return;
-    setOpen(false);
-    void handleNewThread(projectRef, {
-      fresh: true,
-      prompt: customAppShareModPrompt(appName, appId),
-    });
-  };
-
   return (
     <>
       {showRowStatus && menu.rowStatus ? (
@@ -387,17 +375,6 @@ export function CustomAppMenu({
           ) : null}
           {hasLabsAccess && record ? (
             <>
-              <MenuItem
-                disabled={unavailable || !projectRef}
-                title={
-                  !projectRef
-                    ? gt("Open a project in this environment to share a plugin")
-                    : undefined
-                }
-                onClick={shareAsMod}
-              >
-                <T>Share as plugin…</T>
-              </MenuItem>
               <MenuItem
                 disabled={unavailable || resyncReason !== null}
                 title={resyncReason ?? undefined}

@@ -1,6 +1,5 @@
 import {
   WorkspaceAppTurnGrantResult,
-  isTurnGrantApp,
   isTurnGrantTool,
   type RunId,
   type ThreadId,
@@ -17,7 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
-import type { AgentNativeAppEntry } from "./AgentNativeApps.ts";
+import { isTurnGrantAppEntry, type AgentNativeAppEntry } from "./AgentNativeApps.ts";
 import type { AgentNativeAppTool } from "./AgentNativeAppClient.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
@@ -405,7 +404,7 @@ const make = Effect.gen(function* () {
       listing?: ReadonlyArray<AgentNativeAppTool>,
     ) {
       if (!isTurnGrantTool(app.app, tool, listing)) return;
-      if (!isTurnGrantApp(app.app, app.url)) return;
+      if (!isTurnGrantAppEntry(app)) return;
       let runtimeSessionId = invocation.thread?.providerSessionId;
       let validateProof: Effect.Effect<boolean> = Effect.succeed(true);
       if (toolCall !== undefined) {

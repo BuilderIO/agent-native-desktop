@@ -33,6 +33,9 @@ import {
   resolveWorkspaceApps,
   workspaceRpcAppId,
 } from "@agent-native/shell/appProfile";
+import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
+const rawSmokeOverrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
+const desktopSmokeEnabled = process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1";
 import {
   createAppSessionBindings,
   observeAppSessions,
@@ -282,10 +285,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: true,
     })),
   );
+  const smokeOverrides = desktopSmokeEnabled
+    ? parseAppUrlOverrides(rawSmokeOverrides)
+    : new Map<string, string>();
   const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.map(
     (entry) => {
       const override =
-        entry.appId === "clips" && currentAppUrlOverrides().get(workspaceRpcAppId(entry));
+        smokeOverrides.get(workspaceRpcAppId(entry)) ??
+        (entry.appId === "clips"
+          ? currentAppUrlOverrides().get(workspaceRpcAppId(entry))
+          : undefined);
       return override ? { ...entry, url: override } : entry;
     },
   );
@@ -623,6 +632,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
   const trayIcon = path.join(resources, "meetingsTemplate.png");
+  const clipsTrayIcon = path.join(resources, "trayTemplate.png");
+  const clipsIdleImage = Electron.nativeImage.createFromPath(clipsTrayIcon);
   let hostReady = false;
   const menuBar = bootAppMenuBars({
     menu: {
@@ -632,7 +643,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     preferences: saved.menuBar,
     icons: {
       calendar: path.join(resources, "calendarTemplate.png"),
-      clips: path.join(resources, "clipsTemplate.png"),
+      clips: clipsTrayIcon,
     },
     openCalendar: () => hostReady && openCalendar(),
     openClips: (bounds) => {
@@ -641,11 +652,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // Source src-tauri/src/tray.rs 111-150: idle draws the template icon, a recording draws a stop glyph; the tooltip and
     // the macOS title follow too. The glyph is drawn here (16x16 template pixels) rather than shipped as artwork.
     clipsIcons: {
-      idle: Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")),
-      recording: clipsRecordingIcon(
-        Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")).getSize(),
-        Electron.nativeImage,
-      ),
+      idle: clipsIdleImage,
+      recording: clipsRecordingIcon(clipsIdleImage.getSize(), Electron.nativeImage),
     },
     // Source tray.rs 421-434: a click while a recording runs stops it, otherwise the popover toggles.
     clipsClick: () => {
@@ -1863,6 +1871,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           if (appId === "calendar") openCalendar();
           else if (appId === "voice") openApp("voice", new URL(voiceOrigin));
           else if (appId === "meeting-notes") openApp("meeting-notes", new URL(meetingOrigin));
+          else if (desktopSmokeEnabled && !smokeOverrides.has(appId)) return;
           else throw new Error("Unknown native app");
         },
         async testVoice(fixtureOrigin: string) {

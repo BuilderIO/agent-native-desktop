@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useEnvironmentScope } from "../../state/session";
@@ -1506,9 +1507,16 @@ function useKeybindingCatalog() {
   const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
   const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
   const m = useMessages();
+  const visibleCommand = (command: KeybindingCommand) =>
+    !IS_AGENT_NATIVE ||
+    (command !== "chat.newLocal" &&
+      command !== "chat.newWithoutProject" &&
+      command !== "projectSearch.toggle");
   return {
-    commandOptions: buildKeybindingCommandOptions(merged, m),
-    allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m),
+    commandOptions: buildKeybindingCommandOptions(merged, m).filter(visibleCommand),
+    allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m).filter(
+      ({ command }) => visibleCommand(command),
+    ),
   };
 }
 

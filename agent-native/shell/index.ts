@@ -18,6 +18,12 @@ export { BrandWordmark } from "./BrandWordmark";
 
 export * from "./useWorkspaceAppEntries";
 export * from "./workspaceAppSync.logic";
+export {
+  DISPATCH_STARTER_SETUP_IDS,
+  isDispatchStarterSetupId,
+  type DispatchStarterSetupChange,
+  type DispatchStarterSetupOverrides,
+} from "./workspaceAppStarterSetup";
 
 export {
   RAIL_BUTTON_CLASS,

@@ -14,7 +14,6 @@ import {
   CustomAppSelectInput,
   CustomAppResyncResult,
   CustomAppRevertResult,
-  CustomAppShareModResult,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import { Tool, Toolkit } from "effect/ai";
@@ -99,11 +98,4 @@ export const CustomAppsToolkit = Toolkit.make(
     parameters: CustomAppInput,
     success: CustomAppRevertResult,
   }).annotate(Tool.Destructive, true),
-  Tool.make("custom_app_share_mod", {
-    ...shared,
-    description:
-      "Prepare a separate Labs worktree for sharing this app's customization as a curated mod recipe. Returns path, a new branch from Labs main with mods/ and the starter catalog checked out (calling again returns the same draft); branch; and sourcePath, the app's custom worktree. If `git status --porcelain` in sourcePath lists files, ask the user to publish them first; the recipe covers published changes only. Read `git diff origin/main...HEAD` in sourcePath, then in path write mods/<slug>/mod.json and MOD.md in the format of the existing mods/*, run `node scripts/sync-starter-catalog.ts`, and show the user the draft. Only when the user says to, commit in path, push from there with `git push origin <branch>:<branch>` and open a pull request into BuilderIO/agent-native-labs. Never push the custom branch in sourcePath; it stays on this desktop.",
-    parameters: CustomAppInput,
-    success: CustomAppShareModResult,
-  }),
 );

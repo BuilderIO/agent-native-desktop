@@ -54,7 +54,9 @@ export function AppCardView({
   const [draft, setDraft] = useState(() => appCardPayloadText(card, "draft"));
   const preview =
     inlinePreview ??
-    (card.embedCardUrl ? <InlineAppPreview title={card.title} src={card.embedCardUrl} /> : null);
+    (!window.desktopBridge && card.embedCardUrl ? (
+      <InlineAppPreview title={card.title} src={card.embedCardUrl} />
+    ) : null);
   // The embedded app shows its own draft, so the card adds no copy of it and no box around it.
   const liveApp =
     preview !== null &&
@@ -62,6 +64,8 @@ export function AppCardView({
     (card.cardKind === "slack_reply" || card.embedCardUrl !== undefined);
   const avatarUrl = slackCardAvatarUrl(card);
   const completed = card.status === "done" || card.status === "applied";
+  const primaryActionLabel = card.primaryAction.label.trim();
+  const primaryActionDuplicatesOpen = /^(?:open|review)\b/i.test(primaryActionLabel);
   const updateDraft = (value: string) => {
     setDraft(value);
     onDraftChange?.(value);
@@ -87,7 +91,8 @@ export function AppCardView({
                 <IconArrowUpRight aria-hidden="true" />
               </Button>
             )}
-            {onPrimaryAction === undefined ? null : (
+            {onPrimaryAction === undefined ||
+            (onExpand !== undefined && primaryActionDuplicatesOpen) ? null : (
               <Button size="sm-pill" variant="secondary" onClick={onPrimaryAction}>
                 {card.primaryAction.label}
               </Button>

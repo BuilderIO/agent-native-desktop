@@ -18,6 +18,7 @@ import {
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn, isMacPlatform } from "../../lib/utils";
+import { AlphaBadge } from "../AlphaBadge";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -304,7 +305,14 @@ function SidebarBrandMark({
           : "gap-1 text-sm font-medium tracking-tight",
       )}
     >
-      <T3Wordmark aria-hidden className={cn("w-auto shrink-0", large ? "h-[11px]" : "h-[1cap]")} />
+      <T3Wordmark
+        aria-hidden
+        className={cn(
+          "w-auto shrink-0",
+          large ? "h-[11px]" : "h-[1cap]",
+          onBackdrop ? "text-white" : "text-foreground",
+        )}
+      />
       <span
         className={cn(
           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
@@ -314,6 +322,7 @@ function SidebarBrandMark({
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- brand wordmark stays literal */}
         Agent-Native
       </span>
+      <AlphaBadge />
     </span>
   );
 }

@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { msg } from "gt-react";
 import { useState } from "react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -44,7 +45,7 @@ export function LabsSettingsPanel() {
       <SettingsSection id="beta" title={gt("Beta")}>
         <ShowPreviewAppsRow />
         {isElectron ? <AiBrowserRow /> : null}
-        <BoringSidebarRow />
+        {!IS_AGENT_NATIVE ? <BoringSidebarRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />

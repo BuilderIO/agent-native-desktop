@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
@@ -51,14 +52,16 @@ export function NoProjectsHero() {
                     <T>Start a chat</T>
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant={scratchTargetEnvironmentId === null ? "default" : "outline"}
-                  onClick={() => openCommandPalette({ open: "add-project" })}
-                >
-                  <PlusIcon className="size-4" />
-                  <T>Add project</T>
-                </Button>
+                {!IS_AGENT_NATIVE ? (
+                  <Button
+                    size="sm"
+                    variant={scratchTargetEnvironmentId === null ? "default" : "outline"}
+                    onClick={() => openCommandPalette({ open: "add-project" })}
+                  >
+                    <PlusIcon className="size-4" />
+                    <T>Add project</T>
+                  </Button>
+                ) : null}
               </div>
             </div>
           </div>
@@ -82,11 +85,13 @@ export function NoProjectsHero() {
               <EmptyTitle>
                 <T>What can I help with?</T>
               </EmptyTitle>
-              <EmptyDescription>
-                {scratchTargetEnvironmentId === null
-                  ? gt("Add a project to start your first thread.")
-                  : gt("Start a chat, or add a project to work in.")}
-              </EmptyDescription>
+              {!IS_AGENT_NATIVE ? (
+                <EmptyDescription>
+                  {scratchTargetEnvironmentId === null
+                    ? gt("Add a project to start your first thread.")
+                    : gt("Start a chat, or add a project to work in.")}
+                </EmptyDescription>
+              ) : null}
               <div className="mt-6 flex justify-center gap-2">
                 {scratchTargetEnvironmentId === null ? null : (
                   <Button
@@ -97,14 +102,16 @@ export function NoProjectsHero() {
                     <T>Start a chat</T>
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant={scratchTargetEnvironmentId === null ? "default" : "outline"}
-                  onClick={() => openCommandPalette({ open: "add-project" })}
-                >
-                  <PlusIcon className="size-4" />
-                  <T>Add project</T>
-                </Button>
+                {!IS_AGENT_NATIVE ? (
+                  <Button
+                    size="sm"
+                    variant={scratchTargetEnvironmentId === null ? "default" : "outline"}
+                    onClick={() => openCommandPalette({ open: "add-project" })}
+                  >
+                    <PlusIcon className="size-4" />
+                    <T>Add project</T>
+                  </Button>
+                ) : null}
               </div>
             </EmptyHeader>
           </div>

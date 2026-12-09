@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import {
   hideWorkspaceApp,
   SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
@@ -957,7 +958,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const boringSidebarEnabled =
+    useClientSettings((settings) => settings.boringSidebarEnabled) && !IS_AGENT_NATIVE;
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1073,12 +1075,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const archivedProjectKeys = new Set(
     projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
   );
-  const chosenProjectScopeKeys = resolveSidebarProjectScopeKeys({
-    groups: projectGroups,
-    keys: persistedProjectScopeKeys,
-    settings: projectGroupingSettings,
-    canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
-  }).filter((key) => !archivedProjectKeys.has(key));
+  const chosenProjectScopeKeys = IS_AGENT_NATIVE
+    ? []
+    : resolveSidebarProjectScopeKeys({
+        groups: projectGroups,
+        keys: persistedProjectScopeKeys,
+        settings: projectGroupingSettings,
+        canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+      }).filter((key) => !archivedProjectKeys.has(key));
   const chosenProjectGroups = scopeGroups.filter((project) =>
     chosenProjectScopeKeys.includes(project.projectKey),
   );
@@ -2984,13 +2988,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    // Agent-Native: with no project yet, Home starts a project-less chat.
-    if (projects.length === 0 && openWorkspaceAppKey === null) {
+    if (IS_AGENT_NATIVE || (openWorkspaceAppKey !== null && !isMobile)) {
       if (isMobile) setOpenMobile(false);
-      void router.navigate({ to: "/" });
-      return;
-    }
-    if (openWorkspaceAppKey !== null && !isMobile) {
       dispatchMenuAction("chat.new");
       return;
     }
@@ -3054,6 +3053,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : undefined);
   return (
     <SidebarFolderDrop
+      enabled={!IS_AGENT_NATIVE}
       onClickCapture={(event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (!shouldDismissWorkspaceAppForSidebarClick(target)) return;
@@ -3068,8 +3068,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1] -mt-1.5 mb-0.5">
             <SidebarThreadHeader
-              // Agent-Native: the project filter only shows while one is on, so it can always be cleared.
-              hasProjects={scopedProjectGroups.length > 0}
+              hasProjects={!IS_AGENT_NATIVE && projectGroups.length > 0}
               projectScope={
                 <Combobox
                   items={projectScopeItems}

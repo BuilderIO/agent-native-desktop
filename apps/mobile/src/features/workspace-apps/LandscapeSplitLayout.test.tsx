@@ -11,9 +11,12 @@ vi.mock("expo-haptics", () => ({
 }));
 
 vi.mock("react-native", () => ({
+  ActivityIndicator: () => null,
+  Linking: { openSettings: vi.fn(async () => {}) },
   Platform: { OS: "ios" },
   Keyboard: { dismiss: vi.fn() },
   useWindowDimensions: () => mockWindow,
+  Text: (props: { readonly children?: ReactNode }) => <span>{props.children}</span>,
   View: (props: { readonly children?: ReactNode; readonly testID?: string }) => (
     <div data-testid={props.testID}>{props.children}</div>
   ),
@@ -45,6 +48,7 @@ vi.mock("react-native-reanimated", () => ({
       </div>
     ),
   },
+  Easing: { out: () => () => 0, inOut: () => () => 0, cubic: () => 0, quad: () => 0 },
   Extrapolation: { CLAMP: "clamp" },
   ReduceMotion: { System: "system" },
   cancelAnimation: () => {},
@@ -58,6 +62,7 @@ vi.mock("react-native-reanimated", () => ({
   runOnJS: (fn: unknown) => fn,
   useAnimatedStyle: () => ({}),
   useDerivedValue: (fn: () => number) => ({ value: fn() }),
+  useReducedMotion: () => true,
   useSharedValue: (initial: number) => ({
     value: initial,
     set(next: number) {
@@ -65,6 +70,7 @@ vi.mock("react-native-reanimated", () => ({
     },
   }),
   withSpring: (v: number) => v,
+  withTiming: (v: number) => v,
 }));
 
 vi.mock("react-native-safe-area-context", async () => {

@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import type { ContextMenuItem } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
@@ -74,7 +75,7 @@ export function buildDraftActionMenuItems(
           : []),
       ],
     },
-    ...(options.hasProject
+    ...(!IS_AGENT_NATIVE && options.hasProject
       ? [
           {
             id: "project-settings" as const,
@@ -151,7 +152,7 @@ export function buildThreadActionMenuItems(
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
-    ...(state.branch
+    ...(!IS_AGENT_NATIVE && state.branch
       ? [
           {
             id: "new-thread-on-branch" as const,
@@ -227,7 +228,7 @@ export function buildThreadActionMenuItems(
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),
-    ...(state.projectFilter
+    ...(!IS_AGENT_NATIVE && state.projectFilter
       ? [
           {
             id: "filter-by-project" as const,
@@ -238,7 +239,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.canTurnIntoProject
+    ...(!IS_AGENT_NATIVE && state.canTurnIntoProject
       ? [
           {
             id: "turn-into-project" as const,
@@ -297,7 +298,15 @@ export function buildThreadActionMenuItems(
         { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
       ],
     },
-    { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
+    ...(!IS_AGENT_NATIVE
+      ? [
+          {
+            id: "project-settings" as const,
+            label: resolve(msg("Project settings")),
+            icon: "settings",
+          },
+        ]
+      : []),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),

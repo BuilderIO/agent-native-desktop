@@ -10,6 +10,7 @@ import {
   connectedWorkspaceId,
   parseWorkspaceDispatchCatalog,
   setConnectedDesktopWorkspaces,
+  parseAppUrlOverrides,
   isPreviewWorkspaceApp,
   LABS_WORKSPACE_ID,
 } from "./appProfile";
@@ -590,5 +591,28 @@ describe("isPreviewWorkspaceApp", () => {
       true,
     );
     expect(isPreviewWorkspaceApp({ workspaceId: "acme", catalogId: "crm" })).toBe(false);
+  });
+});
+
+describe("parseAppUrlOverrides", () => {
+  it("accepts credential-free loopback http(s) overrides and ignores non-loopback, credentialed, and non-http schemes", () => {
+    const parsed = parseAppUrlOverrides(
+      [
+        "mail=http://127.0.0.1:4885/mail-2",
+        "calendar=http://localhost:4886",
+        "tasks=http://[::1]:4887",
+        "crm=https://evil.example.com",
+        "slides=http://192.168.1.5:3000",
+        "design=http://127.0.0.1.evil.com",
+        "analytics=http://user:pass@127.0.0.1:3000",
+        "forms=file:///etc/passwd",
+        "clips=javascript:alert(1)",
+      ].join(","),
+    );
+    expect([...parsed.entries()]).toEqual([
+      ["mail", "http://127.0.0.1:4885/mail-2"],
+      ["calendar", "http://localhost:4886/"],
+      ["tasks", "http://[::1]:4887/"],
+    ]);
   });
 });

@@ -1,62 +1,62 @@
-import type { EnvironmentId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { PauseIcon, PlayIcon, PuzzleIcon, Share2Icon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { PauseIcon, PlayIcon, PuzzleIcon } from "lucide-react";
+import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
-import { usePrimarySettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
-import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "../../state/environments";
-import { localPreviewAvailable } from "../customApps/customApp.logic";
+import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
   MOD_COMPATIBILITY,
   MOD_PUBLISHER,
   STARTER_MODS,
+  STARTER_PROMPTS,
   type StarterModOption,
+  type StarterPrompt,
 } from "../onboarding/starterCatalog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-  DialogTrigger,
-} from "../ui/dialog";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { LOCAL_TRIAGE_MOD_ID, LocalTriageModActions } from "./LocalTriageModActions";
-import { changeModStatus, discoverMods, modStatus, type ModState } from "./modState";
+import { discoverMods, modStatus, type ModState } from "./modState";
+import { useStarterModInstaller } from "./useStarterModInstaller";
 
 type Status = ReturnType<typeof modStatus>;
 
 export function ModsPage() {
-  const environmentId = usePrimaryEnvironmentId();
-  const environmentUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
-  const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
-  const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [saving, setSaving] = useState(false);
+  const gt = useGT();
+  const { state, ready, saving, checking, error, refresh, change } = useStarterModInstaller({
+    observe: true,
+  });
+  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
+
+  const openPrompt = async (prompt: StarterPrompt) => {
+    if (!defaultProjectRef) return;
+    try {
+      if (await handleNewThread(defaultProjectRef, { fresh: true, prompt: prompt.prompt })) return;
+    } catch {
+      // The draft was not opened. Leave the listing available to retry.
+    }
+    toastManager.add({ type: "error", title: gt("Could not open the chat draft") });
+  };
 
   return (
     <ModsStore
-      state={{ enabledStarterMods, pausedStarterMods }}
-      readOnly={environmentId === null || saving}
-      localEnvironmentId={
-        isElectron && localPreviewAvailable(environmentUrl) ? environmentId : null
+      state={state}
+      readOnly={!ready || saving || checking}
+      checking={checking}
+      change={(id, status) => void change(id, status)}
+      openPrompt={defaultProjectRef ? (prompt) => void openPrompt(prompt) : undefined}
+      issue={
+        error === "sign-in-required"
+          ? gt("Sign in to a Labs app to check your installed mods.")
+          : error === "unavailable"
+            ? gt("Could not check your installed mods.")
+            : undefined
       }
-      save={(patch) => {
-        setSaving(true);
-        updateSettings(patch, {
-          onFailed: () => setSaving(false),
-          onSaved: () => setSaving(false),
-        });
-      }}
+      retry={ready && !saving && !checking ? refresh : undefined}
     />
   );
 }
@@ -64,13 +64,19 @@ export function ModsPage() {
 export function ModsStore({
   state,
   readOnly = false,
-  localEnvironmentId = null,
-  save,
+  checking = false,
+  change,
+  openPrompt,
+  issue,
+  retry,
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
-  readonly localEnvironmentId?: EnvironmentId | null;
-  readonly save: (state: ModState) => void;
+  readonly checking?: boolean;
+  readonly change: (id: string, status: Status) => void;
+  readonly openPrompt?: ((prompt: StarterPrompt) => void) | undefined;
+  readonly issue?: string | undefined;
+  readonly retry?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -87,14 +93,11 @@ export function ModsStore({
     setDetail(mod);
     setDetailOpen(true);
   };
-  const change = (mod: StarterModOption, status: Status) =>
-    save(changeModStatus(state, mod.id, status));
   const uninstall = async (mod: StarterModOption) => {
-    const confirmed = await requestConfirmDialog(
-      `${gt("Uninstall {name}?", { name: m(mod.title) })}\n${gt("This removes the saved installation and its pause state. The app uses its defaults. This listing has no active grants, scheduled runs, or records to remove.")}`,
-      { variant: "destructive" },
-    );
-    if (confirmed) change(mod, "available");
+    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: m(mod.title) }), {
+      variant: "destructive",
+    });
+    if (confirmed) change(mod.id, "available");
   };
 
   return (
@@ -116,30 +119,6 @@ export function ModsStore({
                 <T>Discover and manage first-party plugins for your apps.</T>
               </p>
             </div>
-            <Dialog>
-              <DialogTrigger render={<Button variant="outline" />}>
-                <Share2Icon />
-                <T>Share your plugin</T>
-              </DialogTrigger>
-              <DialogPopup>
-                <DialogHeader>
-                  <DialogTitle>
-                    <T>Coming soon: org sharing</T>
-                  </DialogTitle>
-                  <DialogDescription>
-                    <T>
-                      In Phase 2, you can submit a plugin for sharing within your organization.
-                      Review its permission manifest and who can install it before submitting.
-                    </T>
-                  </DialogDescription>
-                </DialogHeader>
-                <DialogFooter>
-                  <DialogClose render={<Button />}>
-                    <T>Done</T>
-                  </DialogClose>
-                </DialogFooter>
-              </DialogPopup>
-            </Dialog>
           </div>
           <ToggleGroup
             aria-label={gt("Plugin Store view")}
@@ -155,6 +134,19 @@ export function ModsStore({
               <T>Installed</T>
             </Toggle>
           </ToggleGroup>
+          {issue ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+              role="status"
+            >
+              <span>{issue}</span>
+              {retry ? (
+                <Button size="sm" variant="outline" onClick={retry}>
+                  <T>Retry</T>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {tab === "discover" ? (
             <>
               {featured.length > 0 ? (
@@ -168,8 +160,29 @@ export function ModsStore({
               ) : null}
               {matching.length === 0 ? (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No plugins for this app yet.</T>
+                  <T>No plugins yet.</T>
                 </p>
+              ) : null}
+              {openPrompt ? (
+                <section className="space-y-3">
+                  <h2 className="text-sm font-semibold">
+                    <T>Chat templates</T>
+                  </h2>
+                  <ul className="divide-y rounded-xl border bg-card">
+                    {STARTER_PROMPTS.map((prompt) => (
+                      <li key={prompt.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                        <div className="min-w-40 flex-1 space-y-1">
+                          <p className="text-xs text-muted-foreground">{m(prompt.appName)}</p>
+                          <h3 className="text-sm font-medium">{m(prompt.title)}</h3>
+                          <p className="text-xs text-muted-foreground">{m(prompt.tagline)}</p>
+                        </div>
+                        <Button size="sm" variant="outline" onClick={() => openPrompt(prompt)}>
+                          <T>Open chat draft</T>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ) : null}
             </>
           ) : installed.length > 0 ? (
@@ -189,7 +202,7 @@ export function ModsStore({
                       size="sm"
                       variant="outline"
                       disabled={readOnly}
-                      onClick={() => change(mod, paused ? "installed" : "paused")}
+                      onClick={() => change(mod.id, paused ? "installed" : "paused")}
                     >
                       {paused ? (
                         <>
@@ -217,12 +230,16 @@ export function ModsStore({
             </ul>
           ) : (
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
-              <p className="text-sm text-muted-foreground">
-                <T>No plugins installed yet.</T>
-              </p>
-              <Button variant="outline" onClick={() => setTab("discover")}>
-                <T>Browse plugins</T>
-              </Button>
+              {!issue ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                  {checking ? <T>Checking installed plugins…</T> : <T>No plugins installed yet.</T>}
+                </p>
+              ) : null}
+              {matching.length > 0 ? (
+                <Button variant="outline" onClick={() => setTab("discover")}>
+                  <T>Browse plugins</T>
+                </Button>
+              ) : null}
             </div>
           )}
         </div>
@@ -234,16 +251,8 @@ export function ModsStore({
               mod={detail}
               status={modStatus(state, detail.id)}
               readOnly={readOnly}
-              change={(status) => change(detail, status)}
+              change={(status) => change(detail.id, status)}
               uninstall={() => void uninstall(detail)}
-              localActions={
-                detail.id === LOCAL_TRIAGE_MOD_ID && localEnvironmentId ? (
-                  <LocalTriageModActions
-                    environmentId={localEnvironmentId}
-                    onOpen={() => setDetailOpen(false)}
-                  />
-                ) : null
-              }
             />
           ) : null}
         </SheetPopup>
@@ -274,6 +283,7 @@ function ListingSection({
             className="flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <ModPreviewArt
+              modId={mod.id}
               appCatalogId={mod.appCatalogId}
               appIcon={mod.appIcon}
               appName={m(mod.appName)}
@@ -296,14 +306,12 @@ function ModDetail({
   readOnly,
   change,
   uninstall,
-  localActions,
 }: {
   readonly mod: StarterModOption;
   readonly status: Status;
   readonly readOnly: boolean;
   readonly change: (status: Status) => void;
   readonly uninstall: () => void;
-  readonly localActions: ReactNode;
 }) {
   const m = useMessages();
   return (
@@ -318,12 +326,12 @@ function ModDetail({
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
         <ModPreviewArt
+          modId={mod.id}
           appCatalogId={mod.appCatalogId}
           appIcon={mod.appIcon}
           appName={m(mod.appName)}
           className="rounded-xl border"
         />
-        {localActions}
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">
             <T>Compatible app versions</T>

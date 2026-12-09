@@ -226,12 +226,55 @@ export async function createRecorderHost(options: {
       throw new Error("Recorder workspace changed");
     }
     window.showInactive();
-    windows.get("popover")?.hide();
+    dismissPopover();
   }
   let selected: Electron.DesktopCapturerSource | undefined;
   let selectedAudio = false;
   let bubbleCameraDeviceId: string | undefined;
   let bubbleCutout = false;
+  let bubblePurpose: "preview" | "recording" | undefined;
+  let bubbleGeneration = 0;
+  let popoverOpen = false;
+  let suppressingHideTeardown = false;
+  const isPopoverVisible = () => {
+    const popover = windows.get("popover");
+    return popoverOpen && !!popover && !popover.isDestroyed() && popover.isVisible();
+  };
+  function destroyBubble() {
+    bubbleGeneration++;
+    bubblePurpose = undefined;
+    bubbleHost.stop();
+    const bubble = windows.get("bubble");
+    windows.delete("bubble");
+    loading.delete("bubble");
+    if (bubble && !bubble.isDestroyed()) bubble.destroy();
+  }
+  function hidePopoverForRecording() {
+    popoverOpen = false;
+    const popover = windows.get("popover");
+    if (!popover || popover.isDestroyed()) return;
+    suppressingHideTeardown = true;
+    try {
+      popover.hide();
+    } finally {
+      suppressingHideTeardown = false;
+    }
+  }
+  function dismissPopover() {
+    popoverOpen = false;
+    const popover = windows.get("popover");
+    if (!active()) {
+      destroyBubble();
+      send("popover", "hide");
+    }
+    if (!popover || popover.isDestroyed()) return;
+    suppressingHideTeardown = true;
+    try {
+      popover.hide();
+    } finally {
+      suppressingHideTeardown = false;
+    }
+  }
   let ownedSession: Electron.Session | undefined;
   let captureIdentity: string | undefined;
   let retainedCaptureIdentity: string | undefined;
@@ -457,7 +500,7 @@ export async function createRecorderHost(options: {
     cutout: () => bubbleCutout,
     close: () => {
       send("popover", "camera-off");
-      windows.get("bubble")?.destroy();
+      destroyBubble();
     },
     notify: (state) => send("bubble", JSON.stringify(state)),
     loadSize: loadBubbleSize,
@@ -487,7 +530,13 @@ export async function createRecorderHost(options: {
       Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint())
     );
   }
-  async function windowFor(mode: Mode, cameraDeviceId?: string, settingsTab?: "advanced") {
+  async function windowFor(
+    mode: Mode,
+    cameraDeviceId?: string,
+    settingsTab?: "advanced",
+    requestedBubblePurpose: "preview" | "recording" = "recording",
+    expectedBubbleGeneration = bubbleGeneration,
+  ) {
     const loadingWindow = loading.get(mode);
     if (loadingWindow) return loadingWindow;
     const existing = windows.get(mode);
@@ -517,7 +566,14 @@ export async function createRecorderHost(options: {
           bubbleCutout = false;
         }
       }
-      if (mode === "bubble" && (disposed || epoch !== uploadEpoch || !current() || !active()))
+      if (
+        mode === "bubble" &&
+        (disposed ||
+          expectedBubbleGeneration !== bubbleGeneration ||
+          (requestedBubblePurpose === "recording"
+            ? epoch !== uploadEpoch || !current() || !active()
+            : active() || !isPopoverVisible()))
+      )
         throw new Error("Camera preview is no longer active");
       const display = captureDisplay();
       const window = new Electron.BrowserWindow({
@@ -585,23 +641,47 @@ export async function createRecorderHost(options: {
           window.destroy();
         });
       window.on("closed", () => {
-        if (mode === "bubble") bubbleHost.stop();
+        if (mode === "bubble") {
+          bubbleHost.stop();
+          if (windows.get("bubble") === window) bubblePurpose = undefined;
+        }
+        if (mode === "popover") {
+          popoverOpen = false;
+          if (!active()) destroyBubble();
+        }
         // Source lib.rs 188: the floating controls window going away resets the menu-bar item.
         if (mode === "controls")
           options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
         if (windows.get(mode) === window) windows.delete(mode);
         if (loading.get(mode) === work) loading.delete(mode);
       });
-      if (mode === "popover")
+      if (mode === "popover") {
         window.on("blur", () => {
-          if (active()) return;
+          if (active() || lifetime.state === "prepared" || lifetime.state === "countdown") return;
+          if (windows.get("bubble")?.isFocused?.() === true) return;
           // Source lib.rs:107-160 schedule_popover_dismissal: a blur hides the popover only while
           // "Hide when inactive" is on, which is the source default (config.rs:161-163). The port hid it
           // unconditionally, so turning that row off changed nothing.
           if (!autoHidePopover) return;
           if (windows.get("popover") !== window || window.isDestroyed()) return;
+          dismissPopover();
+        });
+        window.on("hide", () => {
+          popoverOpen = false;
+          if (suppressingHideTeardown || active()) return;
+          if (lifetime.state === "prepared" || lifetime.state === "countdown") return;
+          if (windows.get("popover") !== window || window.isDestroyed()) return;
+          destroyBubble();
           send("popover", "hide");
-          window.hide();
+        });
+      }
+      if (mode === "bubble")
+        window.on("blur", () => {
+          if (active() || lifetime.state === "prepared" || lifetime.state === "countdown") return;
+          if (!autoHidePopover) return;
+          if (windows.get("bubble") !== window || window.isDestroyed()) return;
+          if (windows.get("popover")?.isFocused?.() === true) return;
+          dismissPopover();
         });
       try {
         await window.loadFile(document, {
@@ -620,6 +700,10 @@ export async function createRecorderHost(options: {
         window.destroy();
         throw new Error("Recorder closed");
       }
+      if (mode === "bubble" && expectedBubbleGeneration !== bubbleGeneration) {
+        if (!window.isDestroyed()) window.destroy();
+        return window;
+      }
       return window;
     })().then(pending.resolve, pending.reject);
     try {
@@ -632,10 +716,13 @@ export async function createRecorderHost(options: {
     window: (mode) => windowFor(mode),
     existing: (mode) => windows.get(mode),
     display: captureDisplay,
-    hideRecorder: () => windows.get("popover")?.hide(),
+    hideRecorder: () => hidePopoverForRecording(),
     showRecorder: () => {
       const window = windows.get("popover");
-      if (!disposed && window && !window.isDestroyed()) window.showInactive();
+      if (!disposed && window && !window.isDestroyed()) {
+        popoverOpen = true;
+        window.showInactive();
+      }
     },
   });
   function idle() {
@@ -646,11 +733,10 @@ export async function createRecorderHost(options: {
     options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
     overlays.clear();
     void reconcileGuides();
-    for (const mode of ["controls", "bubble"] as const) {
-      windows.get(mode)?.destroy();
-      windows.delete(mode);
-      loading.delete(mode);
-    }
+    windows.get("controls")?.destroy();
+    windows.delete("controls");
+    loading.delete("controls");
+    destroyBubble();
   }
   async function show(anchor?: Bounds) {
     if (disposed) throw new Error("Recorder closed");
@@ -707,6 +793,7 @@ export async function createRecorderHost(options: {
     const area = Electron.screen.getDisplayMatching(target).workArea;
     const position = recorderPosition(target, area);
     window.setPosition(position.x, position.y);
+    popoverOpen = true;
     window.showInactive();
     // Storage, local recording mode and the session can all change while this window is hidden
     // (Connect storage in the browser, a Settings change, signing in), so ask for a re-read.
@@ -1087,7 +1174,82 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity)
         throw new Error("Recording workspace changed before capture");
       if (command === "countdown") lifetime.send("countdown");
-      return overlays.open(command === "countdown" ? "countdown" : "region");
+      const result = await overlays.open(command === "countdown" ? "countdown" : "region");
+      if (command === "selectRegion" && result === false && lifetime.state === "prepared")
+        lifetime.send("idle");
+      return result;
+    }
+    if (command === "cameraPreview" && object(payload) && typeof payload.enabled === "boolean") {
+      if (active()) return;
+      if (!payload.enabled) {
+        destroyBubble();
+        return;
+      }
+      if (!isPopoverVisible()) {
+        destroyBubble();
+        return;
+      }
+      const deviceId =
+        typeof payload.cameraDeviceId === "string" && payload.cameraDeviceId.length <= 1024
+          ? payload.cameraDeviceId || undefined
+          : undefined;
+      const existing = windows.get("bubble");
+      if (existing && !existing.isDestroyed() && !loading.has("bubble")) {
+        const previousDeviceId = bubbleCameraDeviceId;
+        bubbleCameraDeviceId = deviceId;
+        bubblePurpose = "preview";
+        if (previousDeviceId !== deviceId)
+          send("bubble", JSON.stringify({ cameraDeviceId: deviceId ?? "" }));
+        existing.showInactive();
+        return;
+      }
+      if (loading.has("bubble") && bubblePurpose === "preview") {
+        bubbleCameraDeviceId = deviceId;
+        const generation = bubbleGeneration;
+        const bubble = await loading.get("bubble")?.catch(() => undefined);
+        if (
+          !disposed &&
+          !active() &&
+          generation === bubbleGeneration &&
+          isPopoverVisible() &&
+          bubble &&
+          !bubble.isDestroyed() &&
+          windows.get("bubble") === bubble
+        ) {
+          send("bubble", JSON.stringify({ cameraDeviceId: deviceId ?? "" }));
+          bubble.showInactive();
+        }
+        return;
+      }
+      bubblePurpose = "preview";
+      const generation = ++bubbleGeneration;
+      let bubble: Electron.BrowserWindow;
+      try {
+        bubble = await windowFor("bubble", deviceId, undefined, "preview", generation);
+      } catch (error) {
+        if (error instanceof Error && error.message === "Camera preview is no longer active")
+          return;
+        throw error;
+      }
+      if (
+        disposed ||
+        active() ||
+        generation !== bubbleGeneration ||
+        bubble.isDestroyed() ||
+        windows.get("bubble") !== bubble
+      ) {
+        if (!bubble.isDestroyed() && windows.get("bubble") !== bubble) bubble.destroy();
+        return;
+      }
+      if (!isPopoverVisible()) {
+        destroyBubble();
+        return;
+      }
+      const area = captureDisplay().workArea;
+      const bounds = bubble.getBounds();
+      bubble.setPosition(area.x + 28, Math.max(area.y, area.y + area.height - bounds.height - 24));
+      bubble.showInactive();
+      return;
     }
     if (command === "prepare") {
       if (
@@ -1381,18 +1543,37 @@ export async function createRecorderHost(options: {
       if (payload.camera === true) {
         const deviceId =
           typeof payload.cameraDeviceId === "string" && payload.cameraDeviceId.length <= 1024
-            ? payload.cameraDeviceId
+            ? payload.cameraDeviceId || undefined
             : undefined;
-        const bubble = await windowFor("bubble", deviceId);
-        if (!current() || epoch !== uploadEpoch) {
-          if (epoch === uploadEpoch) idle();
-          throw new Error("Recording workspace changed");
+        if (loading.has("bubble") && bubblePurpose === "preview") destroyBubble();
+        const existingBubble = windows.get("bubble");
+        if (existingBubble && !existingBubble.isDestroyed() && !loading.has("bubble")) {
+          const previousDeviceId = bubbleCameraDeviceId;
+          bubbleCameraDeviceId = deviceId;
+          bubblePurpose = "recording";
+          if (previousDeviceId !== deviceId)
+            send("bubble", JSON.stringify({ cameraDeviceId: deviceId ?? "" }));
+          existingBubble.showInactive();
+        } else {
+          bubblePurpose = "recording";
+          const generation = ++bubbleGeneration;
+          const bubble = await windowFor("bubble", deviceId, undefined, "recording", generation);
+          if (!current() || epoch !== uploadEpoch) {
+            if (epoch === uploadEpoch) idle();
+            throw new Error("Recording workspace changed");
+          }
+          if (!active() || bubble.isDestroyed() || windows.get("bubble") !== bubble) return;
+          const bounds = bubble.getBounds();
+          bubble.setPosition(
+            area.x + 28,
+            Math.max(area.y, area.y + area.height - bounds.height - 24),
+          );
+          bubble.showInactive();
         }
-        if (!active() || bubble.isDestroyed() || windows.get("bubble") !== bubble) return;
-        bubble.setPosition(area.x + 28, area.y + area.height - 220);
-        bubble.showInactive();
+      } else {
+        destroyBubble();
       }
-      windows.get("popover")?.hide();
+      hidePopoverForRecording();
       return;
     }
     if (
@@ -1434,8 +1615,7 @@ export async function createRecorderHost(options: {
       const epoch = uploadEpoch;
       lifetime.send("finishing");
       overlays.clear();
-      windows.get("bubble")?.destroy();
-      windows.delete("bubble");
+      destroyBubble();
       completionState = {
         doneStage: "finishing",
         durationMs: payload.durationMs,
@@ -1689,7 +1869,11 @@ export async function createRecorderHost(options: {
       }
     }
     if (command === "close") {
-      windows.get("popover")?.hide();
+      if (!active()) {
+        overlays.cancel();
+        if (lifetime.state === "prepared" || lifetime.state === "countdown") lifetime.send("idle");
+      }
+      dismissPopover();
       return;
     }
     if (
@@ -1787,6 +1971,7 @@ export async function createRecorderHost(options: {
         if (!completionState) {
           idle();
           const window = await windowFor("popover");
+          popoverOpen = true;
           window.showInactive();
         } else {
           lifetime.send("uploading");
@@ -2107,7 +2292,12 @@ export async function createRecorderHost(options: {
     toggle() {
       const window = windows.get("popover");
       if (window && !window.isDestroyed() && window.isVisible()) {
-        window.hide();
+        if (!active()) {
+          overlays.cancel();
+          if (lifetime.state === "prepared" || lifetime.state === "countdown")
+            lifetime.send("idle");
+        }
+        dismissPopover();
         return;
       }
       void show().catch(options.onError);
@@ -2192,6 +2382,7 @@ export async function createRecorderHost(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      popoverOpen = false;
       screenRecovery.close();
       cancelReconciliation();
       closeSettingsScope();

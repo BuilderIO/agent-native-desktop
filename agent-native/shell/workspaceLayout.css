@@ -53,7 +53,8 @@
   [data-workspace-titlebar-controls] {
   position: absolute;
 }
-.workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2)) [data-chat-header] {
+.workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2))
+  [data-chat-header]:not(:has(> [data-chat-beside-app-controls])) {
   padding-inline-end: 7.5rem;
 }
 

@@ -4,6 +4,7 @@
 // before it is published.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
@@ -38,8 +39,19 @@ const t3Home = NodePath.join(home, ".agent-native-desktop-proof", "desktop-smoke
 NodeFS.mkdirSync(NodePath.join(t3Home, "userdata"), { recursive: true });
 NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(t3Home, "userdata/statev2.sqlite"));
 
+const configuredOverrides =
+  process.env.AGENT_NATIVE_APP_URL_OVERRIDES ??
+  "mail=http://127.0.0.1:4885,calendar=http://127.0.0.1:4886,team-chat=http://127.0.0.1:4887";
+const expectedOverrides = Object.fromEntries(
+  configuredOverrides.split(",").map((entry) => {
+    const separator = entry.indexOf("=");
+    return [entry.slice(0, separator), new URL(entry.slice(separator + 1)).toString()] as const;
+  }),
+);
+
 let step = "launching the app";
 let app: ElectronApplication | undefined;
+let loopbackServer: NodeHttp.Server | undefined;
 try {
   app = await _electron.launch({
     executablePath: executable,
@@ -58,6 +70,7 @@ try {
       ...process.env,
       T3CODE_TELEMETRY_ENABLED: "false",
       T3CODE_DISABLE_AUTO_UPDATE: "true",
+      AGENT_NATIVE_APP_URL_OVERRIDES: configuredOverrides,
     },
     timeout: STEP_TIMEOUT_MS,
   });
@@ -65,6 +78,90 @@ try {
   // thread wait below fails either way and its screenshot shows the startup error.
   step = "waiting for the first window";
   const page = await app.firstWindow({ timeout: STEP_TIMEOUT_MS });
+  const applicationUrl = page.url();
+  step = "checking loopback smoke boundaries";
+  loopbackServer = NodeHttp.createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/plain" });
+    response.end("local-ok");
+  });
+  await new Promise<void>((resolve, reject) => {
+    loopbackServer!.once("error", reject);
+    loopbackServer!.listen(0, "127.0.0.1", resolve);
+  });
+  const address = loopbackServer.address();
+  if (!address || typeof address === "string") throw new Error("Loopback test server did not bind");
+  await page.goto(`http://127.0.0.1:${address.port}/`, { timeout: 10_000 });
+  if ((await page.locator("body").innerText()) !== "local-ok")
+    throw new Error("Electron could not load a local 127.0.0.1 page");
+  const localResponse = await new Promise<{
+    readonly statusCode: number | undefined;
+    readonly body: string;
+  }>((resolve, reject) => {
+    NodeHttp.get(`http://127.0.0.1:${address.port}/`, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (body += chunk));
+      response.on("end", () => resolve({ statusCode: response.statusCode, body }));
+    }).once("error", reject);
+  });
+  if (localResponse.statusCode !== 200 || localResponse.body !== "local-ok")
+    throw new Error("Node local fetch failed during desktop smoke");
+  const deniedFetch = await page.evaluate(async () => {
+    try {
+      await window.fetch("https://example.com/", { mode: "no-cors" });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  const deniedRawIp = await page.evaluate(async () => {
+    try {
+      await window.fetch("https://1.1.1.1/", { mode: "no-cors" });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  const deniedWebSocket = await page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const socket = new WebSocket("wss://example.com/");
+        const timer = window.setTimeout(() => {
+          socket.close();
+          resolve(false);
+        }, 5_000);
+        socket.addEventListener("error", () => {
+          window.clearTimeout(timer);
+          resolve(true);
+        });
+        socket.addEventListener("open", () => {
+          window.clearTimeout(timer);
+          socket.close();
+          resolve(false);
+        });
+      }),
+  );
+  const deniedServiceWorker = await page.evaluate(async () => {
+    try {
+      await navigator.serviceWorker.register("/smoke-service-worker.js");
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  const deniedPageNavigation = await page.evaluate(
+    () => window.open("https://example.com/", "_blank") === null,
+  );
+  if (
+    !deniedPageNavigation ||
+    !deniedFetch ||
+    !deniedRawIp ||
+    !deniedWebSocket ||
+    !deniedServiceWorker
+  )
+    throw new Error("A browser non-loopback or service-worker smoke request was not refused");
+  console.log("Real Electron smoke network proof passed (7 cases).");
+  await page.goto(applicationUrl, { timeout: 10_000 });
   try {
     step = `finding "${THREAD_TITLE}" in the sidebar`;
     const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
@@ -84,6 +181,22 @@ try {
     throw error;
   }
   console.log("Desktop launch check passed: the app opened and showed the seeded thread.");
+  const resolvedOverrides = await page.evaluate(
+    () =>
+      (window as Window & { desktopBridge?: { smokeAppUrlOverrides?: Record<string, string> } })
+        .desktopBridge?.smokeAppUrlOverrides,
+  );
+  if (
+    !resolvedOverrides ||
+    Object.entries(expectedOverrides).some(([appId, url]) => resolvedOverrides[appId] !== url) ||
+    Object.keys(resolvedOverrides).length !== Object.keys(expectedOverrides).length
+  )
+    throw new Error("Desktop renderer did not receive the expected smoke overrides");
+  console.log(
+    `[agent-native-apps] resolved smoke overrides: ${Object.entries(resolvedOverrides)
+      .map(([appId, url]) => `${appId}=${url}`)
+      .join(",")}`,
+  );
 } catch (error) {
   console.error(`Desktop launch check failed while ${step}.`);
   NodeFS.mkdirSync(artifactsDir, { recursive: true });
@@ -99,9 +212,10 @@ try {
   }
   process.exitCode = 1;
 } finally {
+  if (loopbackServer?.listening)
+    await new Promise<void>((resolve) => loopbackServer!.close(() => resolve()));
   if (app) {
-    // Playwright starts Electron detached as a process-group leader; killing only Electron can
-    // leave Chromium utility processes holding the runner open.
+    // Keep cleanup scoped to the numeric Electron PID captured from this launch.
     const child = app.process();
     const childPid = child.pid;
     const closed = app.close().catch(() => {});
@@ -117,7 +231,7 @@ try {
       }
     } else {
       try {
-        process.kill(-childPid, "SIGKILL");
+        process.kill(childPid, "SIGKILL");
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== "ESRCH") {
           console.error(

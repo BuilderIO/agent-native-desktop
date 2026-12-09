@@ -2844,7 +2844,7 @@ code {
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
   .workspace-app-layout:has(> [data-app-split-chat])
-  [data-workspace-titlebar-controls]
+  :is([data-workspace-titlebar-controls], [data-chat-beside-app-controls])
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]) {
   --control-icon-color: var(--shell-app-on-surface-muted, var(--muted-foreground));
   color: var(--shell-app-on-surface-muted, var(--muted-foreground));
@@ -2852,12 +2852,12 @@ code {
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
   .workspace-app-layout:has(> [data-app-split-chat])
-  [data-workspace-titlebar-controls]
+  :is([data-workspace-titlebar-controls], [data-chat-beside-app-controls])
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]):hover,
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
   .workspace-app-layout:has(> [data-app-split-chat])
-  [data-workspace-titlebar-controls]
+  :is([data-workspace-titlebar-controls], [data-chat-beside-app-controls])
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]):is(
     [aria-pressed="true"],
     [data-pressed]

@@ -23,6 +23,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
+import { smokeAppUrlOverridesResponse } from "./ipc/smokeAppUrlOverrides.ts";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -96,6 +97,13 @@ if (process.argv.includes("--version")) {
   }
   Electron.app.exit(0);
 }
+
+Electron.ipcMain.on("desktop:get-smoke-app-url-overrides", (event) => {
+  event.returnValue =
+    process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1"
+      ? smokeAppUrlOverridesResponse(true, process.env.AGENT_NATIVE_APP_URL_OVERRIDES)
+      : {};
+});
 
 try {
   setAppUrlOverrides(parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? ""));

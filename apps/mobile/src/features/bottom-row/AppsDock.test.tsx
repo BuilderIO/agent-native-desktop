@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
 const fixtures = vi.hoisted(() => ({
+  themeAppearance: "light" as "light" | "dark",
   ready: [
     { app: "browser", name: "Browser", baseUrl: "agent-native://browser", ready: true },
     { app: "mail", name: "Mail", baseUrl: "https://example.test/mail", ready: true },
   ],
 }));
 
-vi.mock("expo-blur", () => ({ BlurView: "div" }));
 vi.mock("expo-haptics", () => ({
   selectionAsync: async () => {},
   impactAsync: async () => {},
@@ -36,7 +36,8 @@ vi.mock("react-native-gesture-handler", () => ({
   usePanGesture: () => ({}),
 }));
 vi.mock("react-native-reanimated", () => {
-  const passthrough = ({ children }: { children?: ReactNode }) => children;
+  const passthrough = ({ children, style, ...props }: { children?: ReactNode; style?: unknown }) =>
+    createElement("div", { ...props, "data-style": JSON.stringify(style ?? null) }, children);
   return {
     default: { View: passthrough },
     FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
@@ -65,7 +66,7 @@ vi.mock("../../components/ui/Menu", () => ({
   Menu: ({ children }: { children?: ReactNode }) => children,
 }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
-  useAppearancePreferences: () => ({ themeAppearance: "light" }),
+  useAppearancePreferences: () => ({ themeAppearance: fixtures.themeAppearance }),
 }));
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
 vi.mock("../workspace-apps/AppsHomeSection", () => ({ CreateAppComingSoonRow: () => null }));
@@ -93,7 +94,7 @@ vi.mock("../workspace-apps/pinnedAppsStore", () => ({
   usePinnedApps: () => [],
 }));
 
-import { WideAppsPopover } from "./AppsDock";
+import { APPS_POPOVER_BACKDROP_COLOR, AppsPopoverBackdrop, WideAppsPopover } from "./AppsDock";
 
 it("offers Settings in the apps popover without a running-count label", () => {
   const markup = renderToStaticMarkup(
@@ -108,4 +109,21 @@ it("offers Settings in the apps popover without a running-count label", () => {
   expect(markup).toContain('aria-label="Settings"');
   expect(markup).not.toContain("running");
   expect(markup).not.toContain("Browser");
+});
+
+it("uses a pure black opacity lightbox backdrop in both light and dark modes", () => {
+  expect(APPS_POPOVER_BACKDROP_COLOR.dark).toMatch(/^rgba\(0,\s*0,\s*0,\s*0\.\d+\)$/);
+  expect(APPS_POPOVER_BACKDROP_COLOR.light).toMatch(/^rgba\(0,\s*0,\s*0,\s*0\.\d+\)$/);
+
+  fixtures.themeAppearance = "dark";
+  const darkMarkup = renderToStaticMarkup(
+    createElement(AppsPopoverBackdrop, { onDismiss: () => {} }),
+  );
+  expect(darkMarkup).toContain(APPS_POPOVER_BACKDROP_COLOR.dark);
+
+  fixtures.themeAppearance = "light";
+  const lightMarkup = renderToStaticMarkup(
+    createElement(AppsPopoverBackdrop, { onDismiss: () => {} }),
+  );
+  expect(lightMarkup).toContain(APPS_POPOVER_BACKDROP_COLOR.light);
 });
