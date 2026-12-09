@@ -29,7 +29,7 @@ describe("workspace app guides", () => {
       { app: "brain", name: "Brain" },
       { app: "product-analytics", name: "Product Analytics" },
     ]);
-    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3564);
+    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(4096);
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2636);
     for (const { text } of [context, allApps])
       expect(text).toContain("Link emails,events,messages,docs you name to their exact URL");
@@ -163,8 +163,61 @@ describe("workspace app guides", () => {
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("Not connected:Mail,Calendar,Tasks.");
     expect(context.text).not.toContain("calendar (Calendar)");
-    expect(context.deliveredTools).toEqual([]);
+    expect(context.deliveredTools.map(({ app }) => app)).toEqual(["content"]);
   });
+
+  it("guides open Docs notes into a saved checklist while keeping the Tasks guide", () => {
+    const tasks = { app: "tasks", name: "Tasks" };
+    const docs = { app: "content", name: "Docs" };
+    const context = buildAppGuideContext([docs, tasks]);
+    expect(context.text).toContain("currentPage.id");
+    expect(context.text).toContain("update-content-page");
+    expect(context.text).toContain("unchecked TipTap taskList");
+    expect(context.text).toContain("Tasks only when named as the destination and available");
+    expect(context.deliveredTools).toContainEqual({
+      app: "content",
+      tools: [
+        "view-screen",
+        "get-content-page",
+        "update-content-page",
+        "create-content-page",
+        "navigate",
+      ],
+    });
+    const tasksOnly = buildAppGuideContext([tasks]);
+    expect(context.text).toContain(
+      tasksOnly.text.split("\n").find((line) => line.startsWith("tasks:"))!,
+    );
+    expect(tasksOnly.text).toContain("create-issue");
+    expect(tasksOnly.text).not.toContain("update-content-page");
+    expect(appGuideToolReadonly("content", "get-content-page")).toBe(true);
+    expect(appGuideToolReadonly("content", "update-content-page")).toBe(false);
+  });
+
+  it("guides Docs on a cold connection and when a manifest supplies its tool catalog", () => {
+    const docs = { app: "content", name: "Docs" };
+    const cold = buildAppGuideContext([], [docs]);
+    expect(cold.text).toContain("update-content-page");
+    expect(cold.deliveredTools).toEqual([]);
+
+    const withManifest = buildAppGuideContext([
+      {
+        ...docs,
+        manifest: {
+          aliases: [],
+          domain: "Docs",
+          intents: [],
+          nouns: [],
+          negatives: [],
+          screens: [],
+          viewPolicy: {},
+        },
+      },
+    ]);
+    expect(withManifest.text).toContain("update-content-page");
+    expect(withManifest.deliveredTools).toEqual([]);
+  });
+
   it("tells the model the apps grid opens by itself so it answers without a tool call or a false failure", () => {
     const context = buildAppGuideContext(
       [{ app: "slides", name: "Decks" }],
