@@ -47,13 +47,17 @@ afterEach(() => {
 });
 
 describe("system browser OAuth", () => {
-  it("marks only the app's own connection start requests", () => {
+  it("marks only the app's own Google sign-in and connection start requests", () => {
     expect(
       isOAuthStartRequest(
         `${APP}/mail-2/_agent-native/connections/oauth/gmail/start?appId=mail-2`,
         APP,
       ),
     ).toBe(true);
+    expect(
+      isOAuthStartRequest(`${APP}/dispatch/_agent-native/google/auth-url?desktop=1`, APP),
+    ).toBe(true);
+    expect(isOAuthStartRequest("https://evil.test/_agent-native/google/auth-url", APP)).toBe(false);
     expect(
       isOAuthStartRequest(`${APP}/mail-2/_agent-native/connections/oauth/gmail/callback`, APP),
     ).toBe(false);
@@ -83,7 +87,7 @@ describe("system browser OAuth", () => {
     expect(view.loadURL).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps sign-in and unmarked consent in the app", () => {
+  it("keeps unmarked consent in the app", () => {
     const { openExternal } = setup();
 
     expect(divertGoogleConsent(consentUrl(signedState({ f: "flow" })), 7)).toBe(false);
