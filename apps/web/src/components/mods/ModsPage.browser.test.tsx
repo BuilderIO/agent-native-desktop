@@ -1,9 +1,11 @@
 import "~/index.css";
+import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ModsStore } from "./ModsPage";
+import { changeModStatus, type ModState } from "./modState";
 
 vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../onboarding/starterCatalog")>()),
@@ -41,4 +43,28 @@ it("presents permissions before installing", async () => {
   expect(calls).toEqual([]);
   await detail.getByRole("button", { name: "Install", exact: true }).click();
   expect(calls).toEqual([["docs-editorial-seo", "installed"]]);
+});
+
+it("turns a Discover card on and off without opening its details", async () => {
+  function Store() {
+    const [state, setState] = useState<ModState>({
+      enabledStarterMods: [],
+      pausedStarterMods: [],
+    });
+    return (
+      <ModsStore
+        state={state}
+        change={(id, status) => setState((current) => changeModStatus(current, id, status))}
+      />
+    );
+  }
+
+  await using screen = await render(<Store />);
+  const toggle = screen.getByRole("switch", { name: "Editorial SEO Suite" });
+  await expect.element(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect.element(toggle).toBeChecked();
+  await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
+  await toggle.click();
+  await expect.element(toggle).not.toBeChecked();
 });
