@@ -1,6 +1,6 @@
 import { parseUrl } from "./url.ts";
 
-export const AGENT_NATIVE_DESKTOP_SCHEME = "agentnative-app";
+const AGENT_NATIVE_DESKTOP_SCHEME = "agentnative-app";
 const HANDOFF_URL = `${AGENT_NATIVE_DESKTOP_SCHEME}://app/labs-onboarding`;
 const LABS_ORIGIN = "https://labs.agent-native.com";
 const APPS_ORIGIN = "https://apps.agent-native.com";
