@@ -1,5 +1,5 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeTest from "node:test";
 import {
   desktopOnboardingHref,
   readDesktopOnboardingResume,
@@ -7,17 +7,17 @@ import {
 
 const labsResume = "https://labs.agent-native.com/dispatch/connect-agent?step=resume";
 
-test("resumes Dispatch in the canonical Labs workspace", () => {
+NodeTest.test("resumes Dispatch in the canonical Labs workspace", () => {
   for (const destination of [
     labsResume,
     "https://labs.agent-native.com/connect-agent?step=resume",
     "https://apps.agent-native.com/dispatch/connect-agent?step=resume",
   ]) {
-    assert.equal(readDesktopOnboardingResume(desktopOnboardingHref(destination)), labsResume);
+    NodeAssert.equal(readDesktopOnboardingResume(desktopOnboardingHref(destination)), labsResume);
   }
 });
 
-test("accepts only the Agent-Native handoff for the exact workspace resume route", () => {
+NodeTest.test("accepts only the Agent-Native handoff for the exact workspace resume route", () => {
   const valid = desktopOnboardingHref(labsResume);
   for (const link of [
     valid.replace("agentnative-app:", "t3code:"),
@@ -34,6 +34,6 @@ test("accepts only the Agent-Native handoff for the exact workspace resume route
       "https://labs.agent-native.com/dispatch/connect-agent?step=resume#extra",
     ].map(desktopOnboardingHref),
   ]) {
-    assert.equal(readDesktopOnboardingResume(link), null);
+    NodeAssert.equal(readDesktopOnboardingResume(link), null);
   }
 });

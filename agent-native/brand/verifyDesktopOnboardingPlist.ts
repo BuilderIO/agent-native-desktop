@@ -1,13 +1,17 @@
-import { execFileSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import { desktopOnboardingHref } from "../../packages/shared/src/labsDesktopOnboarding.ts";
 
 const plist = process.argv[2];
 if (!plist) throw new Error("Expected the shipped desktop app's Info.plist path.");
 
 const urlTypes = JSON.parse(
-  execFileSync("plutil", ["-extract", "CFBundleURLTypes", "json", "-o", "-", plist], {
-    encoding: "utf8",
-  }),
+  NodeChildProcess.execFileSync(
+    "plutil",
+    ["-extract", "CFBundleURLTypes", "json", "-o", "-", plist],
+    {
+      encoding: "utf8",
+    },
+  ),
 ) as Array<{ CFBundleURLSchemes?: string[] }>;
 const registered = new Set(urlTypes.flatMap((type) => type.CFBundleURLSchemes ?? []));
 const workspaceOrigins = ["https://labs.agent-native.com", "https://apps.agent-native.com"];
