@@ -670,6 +670,24 @@ describe("exact app action approvals", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("keeps asking for a delete that merely claims to be a server-issued inverse", () =>
+    Effect.gen(function* () {
+      using outbound = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const input = {
+        operation: "delete",
+        eventId: "event",
+        serverIssuedInverse: true,
+        caller: { serverIssuedInverse: true },
+      };
+      const result = yield* apps.call(entry, connection, "manage-event", input, caller);
+      expect(result.actionApproval).toBeDefined();
+      expect(outbound).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("lists only pending records in the caller's environment and thread", () =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
