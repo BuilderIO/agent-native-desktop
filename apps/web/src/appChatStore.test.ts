@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId } from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 const shell = vi.hoisted(() => ({
   mode: "panel" as "panel" | "fullPage",
@@ -21,12 +22,34 @@ import {
   readThreadApp,
   readThreadLastShownApp,
   rememberThreadApp,
+  reopenAppChat,
   readThreadIconApp,
   rememberThreadIconApp,
 } from "./appChatStore";
+import { DraftId } from "./composerDraftStore";
 
-vi.mock("./state/entities", () => ({ readThreadShell: vi.fn() }));
-vi.mock("./composerDraftStore", () => ({ useComposerDraftStore: { getState: vi.fn() } }));
+const threadShells = vi.hoisted(() => new Map<string, unknown>());
+const draftSessions = vi.hoisted(() => new Map<string, unknown>());
+
+vi.mock("./state/entities", () => ({
+  readThreadShell: vi.fn(
+    (ref: { environmentId: string; threadId: string }) =>
+      threadShells.get(`${ref.environmentId}:${ref.threadId}`) ?? null,
+  ),
+}));
+vi.mock("./composerDraftStore", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./composerDraftStore")>();
+  return {
+    ...actual,
+    useComposerDraftStore: {
+      getState: () => ({
+        getDraftSession: (draftId: string) => draftSessions.get(draftId) ?? null,
+        getPromotedDraftRedirect: () => null,
+        getDraftThreadByRef: () => null,
+      }),
+    },
+  };
+});
 
 it("keeps a dismissed chat pane closed while switching apps", async () => {
   shell.mode = "fullPage";
@@ -126,4 +149,81 @@ it("keeps the first tagged app as a thread's icon and leaves its shown app alone
   expect(readThreadIconApp("env:icon-thread")).toBe("calendar");
   expect(readThreadApp("env:icon-thread")).toBeUndefined();
   expect(readThreadLastShownApp("env:icon-thread")).toBeUndefined();
+});
+
+it("reopening the chat sidebar keeps Assistant, cross-app threads, general threads, and drafts without creating a new chat", async () => {
+  const environmentId = EnvironmentId.make("local");
+  const assistantThreadId = ThreadId.make(ALWAYS_ON_DEFAULT_THREAD_ID);
+  const mailThreadId = ThreadId.make("mail-thread");
+  const generalThreadId = ThreadId.make("general-thread");
+  const archivedThreadId = ThreadId.make("archived-thread");
+  const draftId = DraftId.make("draft-unsent");
+  threadShells.clear();
+  draftSessions.clear();
+  threadShells.set(`${environmentId}:${assistantThreadId}`, {
+    originApp: null,
+    archivedAt: null,
+  });
+  threadShells.set(`${environmentId}:${mailThreadId}`, {
+    originApp: "mail",
+    archivedAt: null,
+  });
+  threadShells.set(`${environmentId}:${generalThreadId}`, {
+    originApp: null,
+    archivedAt: null,
+  });
+  threadShells.set(`${environmentId}:${archivedThreadId}`, {
+    originApp: "mail",
+    archivedAt: "2026-12-09T00:00:00.000Z",
+  });
+  draftSessions.set(draftId, {
+    environmentId,
+    threadId: ThreadId.make("draft-thread"),
+    originApp: null,
+    promotedTo: null,
+  });
+
+  const navigate = vi.fn(async () => {});
+  const handleNewThread = vi.fn();
+  const projectRef = { environmentId, projectId: "project" } as never;
+  const router = { navigate } as never;
+
+  for (const [appKey, currentChat] of [
+    ["docs", { kind: "thread", environmentId, threadId: assistantThreadId } as const],
+    ["docs", { kind: "thread", environmentId, threadId: mailThreadId } as const],
+    ["calendar", { kind: "thread", environmentId, threadId: generalThreadId } as const],
+    ["docs", { kind: "draft", draftId } as const],
+  ] as const) {
+    await reopenAppChat({
+      appKey,
+      currentChat,
+      router,
+      projectRef,
+      handleNewThread: handleNewThread as never,
+    });
+  }
+
+  expect(navigate).not.toHaveBeenCalled();
+  expect(handleNewThread).not.toHaveBeenCalled();
+
+  await reopenAppChat({
+    appKey: "docs",
+    currentChat: { kind: "thread", environmentId, threadId: archivedThreadId },
+    router,
+    projectRef: null,
+    handleNewThread: handleNewThread as never,
+  });
+  expect(handleNewThread).not.toHaveBeenCalled();
+
+  await reopenAppChat({
+    appKey: "docs",
+    currentChat: { kind: "thread", environmentId, threadId: archivedThreadId },
+    router,
+    projectRef,
+    handleNewThread: handleNewThread as never,
+  });
+  expect(handleNewThread).toHaveBeenCalledExactlyOnceWith(projectRef, {
+    fresh: true,
+    originApp: "docs",
+  });
 });

@@ -24,7 +24,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render, stubGlobal } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string) {
+function header(title: string, extra: { besideApp?: boolean } = {}) {
   return (
     <>
       <ChatHeader
@@ -36,6 +36,7 @@ function header(title: string) {
         parentThreadLink={null}
         onOpenThread={() => {}}
         rightPanelOpen={false}
+        besideApp={extra.besideApp ?? false}
         onNewThreadInProject={() => {}}
       />
       <div tabIndex={0}>Outside rename</div>
@@ -102,4 +103,14 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
+});
+
+it("drops the floating-controls right padding when rendered beside an open app", async () => {
+  await using screen = await render(header("Assistant", { besideApp: true }));
+  const container = screen.container.firstElementChild as HTMLElement;
+  expect(container.className).toContain("pr-2");
+  expect(container.className).not.toContain("pr-24");
+
+  await screen.rerender(header("Assistant", { besideApp: false }));
+  expect((screen.container.firstElementChild as HTMLElement).className).toContain("pr-24");
 });
