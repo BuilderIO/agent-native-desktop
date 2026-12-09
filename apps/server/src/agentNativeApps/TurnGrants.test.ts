@@ -1,4 +1,8 @@
+import * as AppActionApprovalState from "./AppActionApprovalState.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ActionReceipts from "./ActionReceipts.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { McpSchema, McpServer } from "effect/ai";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
@@ -371,6 +375,8 @@ const callThroughHandler = (
   f: Effect.Success<ReturnType<typeof fixtureFor>>,
   raw: Record<string, unknown>,
   metadata: Record<string, unknown> | undefined,
+  entry: AgentNativeApps.AgentNativeAppEntry = app,
+  listing?: ReadonlyArray<AgentNativeAppTool>,
 ) =>
   Effect.gen(function* () {
     const client = McpSchema.McpServerClient.of({
@@ -409,22 +415,22 @@ const callThroughHandler = (
           Layer.provide(Layer.succeedContext(f.context)),
           Layer.provide(
             Layer.mock(AgentNativeApps.AgentNativeApps)({
-              list: () => [app],
-              find: () => app,
-              findPane: () => app,
+              list: () => [entry],
+              find: () => entry,
+              findPane: () => entry,
               connect: () =>
                 Effect.succeed({
                   status: "connected" as const,
-                  connection: { mcpUrl: app.mcpUrl, headers: {} },
+                  connection: { mcpUrl: entry.mcpUrl, headers: {} },
                 }),
               markRead: () => true,
               trackHeld: () => false,
-              lastTools: () => undefined,
+              lastTools: () => listing,
               manifest: () => Effect.undefined,
               describe: () =>
                 Effect.succeed({
                   instructions: "",
-                  tools: [{ name: "list-events", annotations: { readOnlyHint: true } }],
+                  tools: listing ?? [{ name: "list-events", annotations: { readOnlyHint: true } }],
                 }),
               call: (_app, connection, tool, args, caller) =>
                 Effect.gen(function* () {
@@ -1217,6 +1223,51 @@ describe("app grants for Pi's own calls", () => {
       // The same item can't vouch for a second request.
       const reused = yield* callThroughHandler(f, request.arguments, request._meta);
       expect(reused.headers).toEqual([null]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("carries Calendar grants through the root loopback smoke override", () =>
+    Effect.gen(function* () {
+      const f = yield* fixtureFor("pi");
+      const entry = yield* AgentNativeApps.AgentNativeApps.pipe(
+        Effect.map((apps) => apps.find("calendar")!),
+        Effect.provide(
+          AgentNativeApps.layer.pipe(
+            Layer.provide(AppActionApprovalState.layer),
+            Layer.provide(
+              Layer.mock(ServerSecretStore.ServerSecretStore)({
+                get: () => Effect.succeedNone,
+              }),
+            ),
+            Layer.provide(NodeCrypto.layer),
+          ),
+        ),
+        Effect.provideService(HostProcess.Environment, {
+          AGENT_NATIVE_DESKTOP_SMOKE: "1",
+          AGENT_NATIVE_APP_URL_OVERRIDES: "calendar=http://127.0.0.1:8141",
+        }),
+      );
+      expect(entry.mcpUrl).toBe("http://127.0.0.1:8141/mcp");
+      const tools = ["rsvp-event", "manage-event"].map((name) => ({
+        name,
+        _meta: { "agent-native/userTurn": "direct" },
+      }));
+      const send = (tool: string, callId: string, runId: string) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool, arguments: {} };
+          f.setItems([itemFor("pi")(callId, runId, args)]);
+          const request = yield* callFromPi(callId, args);
+          return yield* callThroughHandler(f, request.arguments, request._meta, entry, tools);
+        });
+
+      expect((yield* send("rsvp-event", "call-1", "turn-1")).headers).toEqual(["grant-1"]);
+      expect((yield* send("manage-event", "call-2", "turn-1")).headers).toEqual(["grant-1"]);
+      expect(f.mints).toBe(1);
+
+      f.setRuns([run("turn-2")]);
+      f.setMint(Effect.succeed({ grantId: "grant-2" }));
+      expect((yield* send("rsvp-event", "call-3", "turn-2")).headers).toEqual(["grant-2"]);
+      expect(f.mints).toBe(2);
     }).pipe(Effect.scoped),
   );
 

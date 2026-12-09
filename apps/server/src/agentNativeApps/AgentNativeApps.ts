@@ -91,7 +91,11 @@ export interface AgentNativeAppEntry {
   readonly url: string;
   readonly profileId: string;
   readonly mcpUrl: string;
+  readonly smokeOverrideOf?: string;
 }
+
+export const isTurnGrantAppEntry = (entry: AgentNativeAppEntry): boolean =>
+  isTurnGrantApp(entry.app, entry.smokeOverrideOf ?? entry.url);
 
 function parseOverridesForMode(raw: string, desktopSmoke: boolean): ReadonlyMap<string, string> {
   if (desktopSmoke) return parseSmokeAppUrlOverrides(raw);
@@ -392,9 +396,11 @@ const make = Effect.gen(function* () {
           : showLabsApps || entry.appId === "dispatch" || !isPreviewWorkspaceApp(entry),
       )
       .map((entry): AgentNativeAppEntry => {
-        const url = overrides.get(workspaceRpcAppId(entry)) ?? entry.url;
+        const app = workspaceRpcAppId(entry);
+        const override = overrides.get(app);
+        const url = override ?? entry.url;
         return {
-          app: workspaceRpcAppId(entry),
+          app,
           name: entry.displayName,
           workspaceName:
             workspaces.find((workspace) => workspace.workspaceId === entry.workspaceId)
@@ -402,6 +408,7 @@ const make = Effect.gen(function* () {
           url,
           profileId: entry.profileId,
           mcpUrl: mcpUrlFor(url),
+          ...(desktopSmoke && override !== undefined ? { smokeOverrideOf: entry.url } : {}),
         };
       });
   const parseCatalogInput = (input: AppCatalogSetInput): ReadonlyArray<WorkspaceDescriptor> => {
@@ -1219,7 +1226,7 @@ const make = Effect.gen(function* () {
         const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
         // Same listing the turn grant was admitted from; a missing one falls back like prepare does.
         const hostedReview =
-          isTurnGrantApp(entry.app, entry.url) &&
+          isTurnGrantAppEntry(entry) &&
           isTurnGrantTool(entry.app, tool, cachedDescription(entry)?.value.tools);
         const gated =
           !hostedReview && appActionAsksThePerson(tool, snapshot) && !(yield* readNoApprovals());
@@ -1325,7 +1332,7 @@ const make = Effect.gen(function* () {
                 );
                 const clearanceFailed = existing?.item.clearanceFailed === true;
                 const preCleared =
-                  !isTurnGrantApp(entry.app, entry.url) &&
+                  !isTurnGrantAppEntry(entry) &&
                   turnGrant === undefined &&
                   grant !== undefined &&
                   !reviewChanged &&
