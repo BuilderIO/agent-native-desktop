@@ -1,6 +1,6 @@
 import type { StarterModOption } from "../onboarding/starterCatalog";
 
-/** The shipped catalog is empty; these listings exercise the store, state and prompt matching. */
+/** Independent listings for testing the store, state and prompt matching. */
 export const FIXTURE_MODS: ReadonlyArray<StarterModOption> = [
   {
     id: "docs-editorial-seo",

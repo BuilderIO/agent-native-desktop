@@ -34,7 +34,6 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as SchemaGetter from "effect/SchemaGetter";
 import * as Semaphore from "effect/Semaphore";
 import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -62,7 +61,6 @@ import { appDateContext } from "../../apps/server/src/agentNativeApps/appDateCon
 import { workspaceApps, workspaceAppResult, providerGmailTool } from "./apps.ts";
 import { appApprovalScenarios, appToolResult, isAppApprovalScenario } from "./apps.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
-import { customAppShareModPrompt } from "../../packages/client-runtime/src/customAppShareMod.ts";
 import { CustomAppsToolkit } from "../../apps/server/src/mcp/toolkits/customApps/tools.ts";
 import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -360,21 +358,6 @@ const McpToolUseWorld = Schema.StructWithRest(
 );
 
 /** One fake thread, one JSON object per line in a case file. */
-/** The user's message, or `{"customAppShareMod": {appName, appId}}` for the prompt the app menu builds. */
-const McpToolUsePrompt = Schema.Union([
-  Schema.String,
-  Schema.Struct({
-    customAppShareMod: Schema.Struct({ appName: Schema.String, appId: Schema.String }),
-  }).pipe(
-    Schema.decodeTo(Schema.String, {
-      decode: SchemaGetter.transform(({ customAppShareMod: { appName, appId } }) =>
-        customAppShareModPrompt(appName, appId),
-      ),
-      encode: SchemaGetter.forbidden(() => "Built prompts are decode-only."),
-    }),
-  ),
-]);
-
 export const McpToolUseCase = Schema.Struct({
   id: Schema.String,
   area: Schema.String,
@@ -432,7 +415,7 @@ export const McpToolUseCase = Schema.Struct({
     ),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
-  prompt: McpToolUsePrompt,
+  prompt: Schema.String,
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
