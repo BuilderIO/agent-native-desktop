@@ -20,8 +20,6 @@ export interface HostedPendingApproval {
 const DEFAULT_APPROVAL_TITLE = "Approve this tool call?";
 const APP_CALL_TOOL_PATTERN = /(?:^|[.\s_])agent_native_app_call$/i;
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
-const MAX_FALLBACK_FIELDS = 4;
-const MAX_FIELD_VALUE_LENGTH = 160;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -35,66 +33,13 @@ function nonEmptyString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function formatFallbackValue(value: unknown): string | null {
-  if (typeof value === "string") {
-    const collapsed = value.replace(/\s+/g, " ").trim();
-    if (!collapsed) return null;
-    return collapsed.length > MAX_FIELD_VALUE_LENGTH
-      ? `${collapsed.slice(0, MAX_FIELD_VALUE_LENGTH)}…`
-      : collapsed;
-  }
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value) && value.length > 0) {
-    const items = value
-      .slice(0, 3)
-      .map((entry) => (typeof entry === "string" || typeof entry === "number" ? String(entry) : ""))
-      .filter(Boolean);
-    if (items.length === 0) return null;
-    return value.length > 3 ? `${items.join(", ")} +${value.length - 3}` : items.join(", ");
-  }
-  return null;
-}
-
-function formatFallbackArgs(args: unknown): string | undefined {
-  const record = asRecord(args);
-  if (!record) return undefined;
-  const lines: string[] = [];
-  for (const [key, value] of Object.entries(record)) {
-    const formatted = formatFallbackValue(value);
-    if (!formatted) continue;
-    const label = key
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-      .replace(/[-_]+/g, " ")
-      .trim();
-    const titled = label ? `${label.charAt(0).toUpperCase()}${label.slice(1)}` : key;
-    lines.push(`${titled}: ${formatted}`);
-    if (lines.length >= MAX_FALLBACK_FIELDS) break;
-  }
-  return lines.length > 0 ? lines.join("\n") : undefined;
-}
-
-function cleanDescription(
-  description: string | undefined,
-  toolCallId: string | undefined,
-): string | undefined {
-  const trimmed = description?.trim();
-  if (!trimmed) return undefined;
-  if (toolCallId && trimmed.endsWith(` · ${toolCallId}`)) {
-    const stripped = trimmed.slice(0, -(toolCallId.length + 3)).trim();
-    return stripped.length > 0 ? stripped : undefined;
-  }
-  return trimmed;
-}
-
 function extractToolPayload(request: AgentApprovalRequest): {
   readonly app: string;
   readonly tool: string;
   readonly args: unknown;
-  readonly toolCallId?: string;
 } {
   const meta = asRecord(request.metadata);
   const rawToolName = nonEmptyString(meta?.toolName);
-  const toolCallId = nonEmptyString(meta?.toolCallId);
   const metaApp = nonEmptyString(meta?.app) ?? nonEmptyString(meta?.appId);
   const rawInput = meta?.input;
   const inputRecord = asRecord(rawInput);
@@ -103,14 +48,13 @@ function extractToolPayload(request: AgentApprovalRequest): {
     const wrappedTool = nonEmptyString(inputRecord.tool) ?? "";
     const wrappedApp = nonEmptyString(inputRecord.app) ?? metaApp ?? "";
     const wrappedArgs = "arguments" in inputRecord ? inputRecord.arguments : inputRecord;
-    return { app: wrappedApp, tool: wrappedTool, args: wrappedArgs, toolCallId };
+    return { app: wrappedApp, tool: wrappedTool, args: wrappedArgs };
   }
 
   return {
     app: metaApp ?? "",
     tool: rawToolName ?? "",
     args: rawInput,
-    toolCallId,
   };
 }
 
@@ -119,7 +63,7 @@ function toHostedPendingApproval(
   runId: string | null,
   createdAt: string,
 ): HostedPendingApproval {
-  const { app, tool, args, toolCallId } = extractToolPayload(request);
+  const { app, tool, args } = extractToolPayload(request);
   const described = tool
     ? describeAppActionApproval({
         app: app || "Agent Native",
@@ -135,15 +79,10 @@ function toHostedPendingApproval(
     ? rawTitle
     : (described?.headline ?? (rawTitle || m(msg("Approval needed"))));
 
-  const structuredDetail =
+  const detail =
     described && described.details.length > 0
       ? described.details.map((entry) => `${entry.label}: ${entry.value}`).join("\n")
       : undefined;
-  const cleanedDescription = cleanDescription(request.description, toolCallId);
-  const detail =
-    structuredDetail ??
-    formatFallbackArgs(args) ??
-    (cleanedDescription && cleanedDescription !== headline ? cleanedDescription : undefined);
 
   const primaryOption = request.options?.find(
     (option) => option.kind === "primary" || option.id === "approve",

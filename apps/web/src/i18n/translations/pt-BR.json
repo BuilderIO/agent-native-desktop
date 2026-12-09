@@ -4652,8 +4652,6 @@
   "f716277e1c7c37e5": "Negado aqui, mas não foi possível avisar o app {app}",
   "5bc08a8c132821d7": "A página de revisão do app ainda pode aprovar isto até expirar.",
   "ffe2f562a570d175": "Could not tell the agent. Send it a message to continue.",
-  "2cb40583a54164f8": "Deny {tool} in {app}",
-  "18305afac5ef4a47": "Approve {tool} in {app}",
   "859406b68a0ac8c3": "Open this request in its thread to decide.",
   "4cd01a9d874fc069": "A lista do Calendar está cortada, então algumas alterações não aparecem.",
   "1dd9767157973dc9": [
@@ -4676,8 +4674,6 @@
     " min"
   ],
   "cc56385c4822c684": "Expired",
-  "b18ddcdea5477466": "Tool",
-  "5772a96c29d1b1e0": "Arguments",
   "7cb5e24fc7c27964": "O Mail envia o rascunho salvo como ele estiver naquele momento, incluindo edições posteriores.",
   "7c5eb60743d53f71": "Negar",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",

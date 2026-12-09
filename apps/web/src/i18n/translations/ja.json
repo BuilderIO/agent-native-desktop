@@ -4643,8 +4643,6 @@
   "f716277e1c7c37e5": "ここでは拒否しましたが、{app} に通知できませんでした",
   "5bc08a8c132821d7": "期限が切れるまでは、アプリの確認ページで承認できてしまいます。",
   "ffe2f562a570d175": "Could not tell the agent. Send it a message to continue.",
-  "2cb40583a54164f8": "Deny {tool} in {app}",
-  "18305afac5ef4a47": "Approve {tool} in {app}",
   "859406b68a0ac8c3": "Open this request in its thread to decide.",
   "4cd01a9d874fc069": "Calendar の一覧が途中で切れているため、一部の変更は表示されていません。",
   "1dd9767157973dc9": [
@@ -4667,8 +4665,6 @@
     " min"
   ],
   "cc56385c4822c684": "Expired",
-  "b18ddcdea5477466": "Tool",
-  "5772a96c29d1b1e0": "Arguments",
   "7cb5e24fc7c27964": "Mail は保存済みの下書きを送信時点の内容で送信します。後から加えた編集も含まれます。",
   "7c5eb60743d53f71": "拒否",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",

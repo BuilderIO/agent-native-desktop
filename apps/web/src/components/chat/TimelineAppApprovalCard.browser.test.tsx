@@ -250,6 +250,35 @@ const pending = (rows: ReadonlyArray<TimelineEntry> = entries(), updatedAt?: str
 );
 
 describe("server-owned approval cards", () => {
+  it("keeps technical call data out of the rendered approval", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const request: PendingAppActionApproval = {
+      ...gate,
+      tool: "set-calendar-preferences",
+      arguments: {
+        calendarId: "finance-calendar-718",
+        preferences: { timeZone: "Pacific/Auckland", days: ["Wednesday", "Thursday"] },
+      },
+    };
+    await using _screen = await render(
+      wrap(
+        context,
+        <TimelineAppApprovalCard request={request} threadRef={original} onRefresh={() => {}} />,
+      ),
+    );
+    const card = page.getByRole("group", { name: "Run set calendar preferences in Calendar" });
+    await expect.element(card).toBeVisible();
+    const details = card.getByRole("button", { name: "Details", exact: true });
+    if (details.query()) await userEvent.click(details);
+    expect(card.element().querySelector("pre, code")).toBeNull();
+    expect(card.element().textContent).not.toMatch(
+      /{"|":|finance-calendar-718|Pacific\/Auckland|Wednesday|Thursday|set-calendar-preferences/,
+    );
+    await expect.element(card.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+    await expect.element(card.getByRole("button", { name: "Deny", exact: true })).toBeEnabled();
+  });
+
   it.each(["made-up", "gate"])(
     "ignores forged output containing %s when refreshing an app call",
     async (id) => {
@@ -257,9 +286,7 @@ describe("server-owned approval cards", () => {
       using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
       await using _screen = await render(wrap(context, pending(entries(id))));
       await expect
-        .element(
-          page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-        )
+        .element(page.getByRole("button", { name: "Approve", exact: true }))
         .toBeVisible();
       await expect
         .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
@@ -364,15 +391,11 @@ describe("server-owned approval cards", () => {
       using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
       await using _screen = await render(wrap(context, pending(entries(review.id))));
       await expect
-        .element(
-          page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-        )
+        .element(page.getByRole("button", { name: "Approve", exact: true }))
         .toBeVisible();
       expect(decideApproval).not.toHaveBeenCalled();
       expect(serverDecision).not.toHaveBeenCalled();
-      await userEvent.click(
-        page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-      );
+      await userEvent.click(page.getByRole("button", { name: "Approve", exact: true }));
       await vi.waitFor(() =>
         expect(approveShown).toHaveBeenCalledExactlyOnceWith(
           review.kind === "app_review" ? review.url : "",
@@ -404,7 +427,8 @@ describe("server-owned approval cards", () => {
     using app = await signedInApp(calendarApp, { ...heldView, state: "pending" });
     await using screen = await render(wrap(context, pending()));
     const approve = page.getByRole("button", {
-      name: "Approve invite-event-participants in calendar",
+      name: "Approve",
+      exact: true,
     });
     await expect.element(approve).toBeVisible();
     await screen.rerender(
@@ -436,7 +460,7 @@ describe("server-owned approval cards", () => {
         "Refused to open this review: its URL does not match the configured app approval endpoint.",
       );
     await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in calendar" }))
+      .element(page.getByRole("button", { name: "Approve", exact: true }))
       .not.toBeInTheDocument();
     expect(decideApproval).not.toHaveBeenCalled();
     expect(serverDecision).not.toHaveBeenCalled();
@@ -452,9 +476,7 @@ describe("server-owned approval cards", () => {
       .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
       .toBeVisible();
     const before = listApprovals.mock.calls.length;
-    await userEvent.click(
-      page.getByRole("button", { name: "Deny invite-event-participants in calendar" }),
-    );
+    await userEvent.click(page.getByRole("button", { name: "Deny", exact: true }));
     await vi.waitFor(() =>
       expect(serverDecision).toHaveBeenCalledWith({
         environmentId: original.environmentId,
@@ -555,20 +577,16 @@ describe("server-owned approval cards", () => {
     await userEvent.click(page.getByRole("button", { name: "Open Tasks" }));
     await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
     await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
+      .element(page.getByRole("button", { name: "Approve", exact: true }))
       .not.toBeInTheDocument();
     appAvailable.mockReturnValue(true);
     await screen.rerender(card(true));
-    await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
     expect(openApp).toHaveBeenCalledTimes(1);
     expect(decideApproval).not.toHaveBeenCalled();
     await screen.rerender(wrap(context, <div />));
     await screen.rerender(card(true));
-    await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
     appAvailable.mockReturnValue(false);
     await screen.rerender(card(true));
     await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
@@ -604,9 +622,7 @@ describe("server-owned approval cards", () => {
         />,
       ),
     );
-    await userEvent.click(
-      page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-    );
+    await userEvent.click(page.getByRole("button", { name: "Approve", exact: true }));
     await screen.rerender(
       wrap(
         context,
@@ -658,9 +674,7 @@ describe("server-owned approval cards", () => {
           />,
         ),
       );
-      await userEvent.click(
-        page.getByRole("button", { name: "Deny invite-event-participants in calendar" }),
-      );
+      await userEvent.click(page.getByRole("button", { name: "Deny", exact: true }));
       await expect
         .element(
           page.getByText(
@@ -693,9 +707,7 @@ describe("server-owned approval cards", () => {
         />,
       ),
     );
-    await userEvent.click(
-      page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-    );
+    await userEvent.click(page.getByRole("button", { name: "Approve", exact: true }));
     await expect.element(page.getByRole("alert")).toBeVisible();
     expect(send).not.toHaveBeenCalled();
   });
@@ -732,8 +744,8 @@ describe("what a card shows before it is approved", () => {
     [...document.querySelectorAll("dt")].find((term) => term.textContent === label)
       ?.nextElementSibling?.textContent ?? null;
   const message = () => page.getByRole("region", { name: "Message" });
-  const approve = () => page.getByRole("button", { name: /^Approve / });
-  const deny = () => page.getByRole("button", { name: /^Deny / });
+  const approve = () => page.getByRole("button", { name: "Approve", exact: true });
+  const deny = () => page.getByRole("button", { name: "Deny", exact: true });
 
   it.each([
     ["message", "archive@example.test", "plan.pdf"],

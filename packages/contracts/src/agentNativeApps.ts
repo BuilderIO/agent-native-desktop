@@ -4,6 +4,8 @@ import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 const TURN_GRANT_APPS = [
   { app: "calendar", basePath: "/calendar-2" },
   { app: "mail", basePath: "/mail-2" },
+  { app: "team-chat", basePath: "/slack-2" },
+  { app: "content", basePath: "/content-2" },
 ] as const;
 
 /** Tool-listing key an app sets on a tool that may use the foreground user-turn grant. */

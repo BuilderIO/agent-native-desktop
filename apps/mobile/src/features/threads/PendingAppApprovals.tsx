@@ -160,7 +160,6 @@ function AppApprovalCard({
   const sending = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const description = describeAppActionApproval(request);
   const minutes = Math.max(0, Math.ceil((request.expiresAt - now) / 60_000));
   const submit = async (decision: "approve" | "deny") => {
@@ -254,24 +253,6 @@ function AppApprovalCard({
           ) : null}
         </>
       )}
-      <Button
-        label={detailsOpen ? gt("Hide details") : gt("Details")}
-        tone="text"
-        onPress={() => setDetailsOpen(!detailsOpen)}
-      />
-      {detailsOpen ? (
-        <ScrollView
-          style={{ maxHeight: 120 }}
-          keyboardShouldPersistTaps="handled"
-          nestedScrollEnabled
-        >
-          <Text selectable className="font-mono text-xs text-foreground-secondary">
-            {description.technical.tool}
-            {"\n"}
-            {description.technical.arguments}
-          </Text>
-        </ScrollView>
-      ) : null}
       {error !== null ? (
         <Text accessibilityRole="alert" className="font-sans text-xs text-warning-foreground">
           {error}

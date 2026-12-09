@@ -25,7 +25,6 @@ function approvalFields(args: unknown) {
   const fields = new Map<string, unknown>();
   const seen = new Set<unknown>();
   const queue = [{ value: args, depth: 0 }];
-  // Summaries are bounded; the disclosure retains the entire server call.
   for (let index = 0; index < queue.length && index < 200; index++) {
     const current = queue[index]!;
     if (seen.has(current.value) || current.depth > 8) continue;
@@ -221,14 +220,6 @@ export function appActionApprovalHeadline(
   return shortText(approvalHeadline(request.tool, appName, fields), 199);
 }
 
-function approvalArguments(args: unknown) {
-  try {
-    return JSON.stringify(args, null, 2) ?? String(args);
-  } catch {
-    return "Arguments could not be displayed as JSON.";
-  }
-}
-
 export function describeAppActionApproval(
   request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments" | "kind">,
 ) {
@@ -299,10 +290,6 @@ export function describeAppActionApproval(
     appName,
     headline: visibleText(appActionApprovalHeadline(request)),
     details,
-    technical: {
-      tool: request.tool,
-      arguments: visibleText(approvalArguments(request.arguments)),
-    },
   };
 }
 
