@@ -70,3 +70,53 @@ it("applies overlapping size changes in the user's click order", async () => {
   expect(setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ width: 216, height: 256 }));
   host.stop();
 });
+
+it("stops hover polling and resets state on close so reopening reflects updated camera selection", async () => {
+  const setIgnoreMouseEvents = vi.fn();
+  let currentWindow: Electron.BrowserWindow | undefined = {
+    isDestroyed: () => false,
+    getBounds: () => ({ x: 10, y: 20, width: 216, height: 256 }),
+    setBounds: vi.fn(),
+    setPosition: vi.fn(),
+    setIgnoreMouseEvents,
+  } as unknown as Electron.BrowserWindow;
+  let cameraId = "camera-1";
+  const close = vi.fn(() => {
+    currentWindow = undefined;
+  });
+  const host = createBubbleHost({
+    window: () => currentWindow,
+    cameraDeviceId: () => cameraId,
+    cutout: () => false,
+    close,
+    notify: vi.fn(),
+    loadSize: async () => "small",
+    saveSize: async () => {},
+  });
+  await expect(host.handle({ operation: "getState" })).resolves.toEqual({
+    size: "small",
+    cameraDeviceId: "camera-1",
+    cutout: false,
+  });
+  await host.handle({ operation: "hitMask", mask: { cols: 2, rows: 2, bits: [0] } });
+  expect(setIgnoreMouseEvents).toHaveBeenCalledWith(true, { forward: true });
+
+  await host.handle({ operation: "close" });
+  expect(setIgnoreMouseEvents).toHaveBeenLastCalledWith(false);
+  expect(close).toHaveBeenCalledOnce();
+
+  cameraId = "camera-2";
+  currentWindow = {
+    isDestroyed: () => false,
+    getBounds: () => ({ x: 10, y: 20, width: 216, height: 256 }),
+    setBounds: vi.fn(),
+    setPosition: vi.fn(),
+    setIgnoreMouseEvents: vi.fn(),
+  } as unknown as Electron.BrowserWindow;
+  await expect(host.handle({ operation: "getState" })).resolves.toEqual({
+    size: "small",
+    cameraDeviceId: "camera-2",
+    cutout: false,
+  });
+  host.stop();
+});

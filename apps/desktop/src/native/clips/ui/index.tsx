@@ -103,13 +103,54 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     error: string;
     granted: boolean | null;
   } | null>(null);
-  // The host owns storage, the local recording mode and the session; it can change them while this
-  // window is hidden (Connect storage in the browser, a Settings change, signing in). The host asks
-  // for a re-read every time it shows the popover, instead of leaving what was true at load.
+  // Re-read host-owned state and restore torn-down camera/mic previews each time the popover reopens.
   useEffect(
     () =>
       bridge().onCommand?.((command) => {
-        if (command === "refreshState") refreshHostState(false);
+        if (command === "refreshState") {
+          refreshHostState(false);
+          const phase =
+            element("popover").getAttribute("data-recorder-phase") ||
+            element("start").getAttribute("data-recorder-phase") ||
+            "idle";
+          if (phase !== "idle") return;
+          const setup = loadCaptureSetup(window.localStorage);
+          setCaptureState(setup.mode);
+          setSystemAudio(setup.systemAudio);
+          const targetMode =
+            setup.mode === "camera"
+              ? "camera"
+              : setup.source === "full-screen"
+                ? "screen"
+                : setup.source;
+          if (element<HTMLSelectElement>("mode").value !== targetMode) change("mode", targetMode);
+          if (setup.cameraOn && setup.mode !== "screen") {
+            const cameraButton = element("camera");
+            if (
+              cameraButton.getAttribute("aria-pressed") !== "true" &&
+              cameraButton.getAttribute("data-pending") !== "true"
+            )
+              click("camera");
+          }
+          if (setup.micOn) {
+            const micButton = element("mic");
+            if (
+              micButton.getAttribute("aria-pressed") !== "true" &&
+              micButton.getAttribute("data-pending") !== "true"
+            )
+              click("mic");
+          }
+          return;
+        }
+        if (command === "camera-off") {
+          setCaptureState("screen");
+          const current = loadCaptureSetup(window.localStorage);
+          saveCaptureSetup(window.localStorage, {
+            ...current,
+            cameraOn: false,
+            mode: "screen",
+          });
+        }
       }) ?? (() => {}),
     [],
   );
@@ -172,9 +213,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (document.querySelector('[role="menu"], [role="alertdialog"]')) return;
       if (state.phase !== "idle") return;
-      void bridge()
-        .request("close")
-        .catch(() => {});
+      click("close");
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -226,7 +265,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
     change("mode", mode === "camera" ? "camera" : "screen");
-    if (state.camera !== (mode !== "screen")) click("camera");
+    const cameraActiveOrPending =
+      state.camera || element("camera").getAttribute("data-pending") === "true";
+    if (cameraActiveOrPending !== (mode !== "screen")) click("camera");
   };
   // The hidden checkbox is what the recorder reads at start, and the page markup ships it checked, so it is
   // synced from state on mount and on every change - that is what makes a stored "off" take effect.
