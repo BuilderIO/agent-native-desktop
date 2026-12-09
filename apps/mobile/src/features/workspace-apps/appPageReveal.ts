@@ -142,16 +142,16 @@ export function useAppPageReveal({
     };
     const deadline = setTimeout(() => finish(null), FIRST_PAINT_CAP_MS);
     const probe = async () => {
-      try {
-        if ((await evaluate(CHECK_FIRST_PAINT_SCRIPT)) === true && !cancelled) {
-          const color = await readAppBackground(evaluate);
-          if (color !== null) {
-            finish(color);
-            return;
-          }
-        }
-      } catch {
-        // Document navigations and suspended WebViews can interrupt an evaluation.
+      const color = await evaluate(CHECK_FIRST_PAINT_SCRIPT)
+        .then((painted) => {
+          if (painted !== true || cancelled) return null;
+          return readAppBackground(evaluate);
+        })
+        // Navigations and suspended WebViews can interrupt a probe; retry until the deadline.
+        .catch(() => null);
+      if (color !== null) {
+        finish(color);
+        return;
       }
       if (!cancelled) retry = setTimeout(() => void probe(), FIRST_PAINT_POLL_MS);
     };
