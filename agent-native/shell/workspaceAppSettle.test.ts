@@ -532,3 +532,39 @@ it.each(["same revision", "stale cached receipt", "edit during wait", "no write 
     }
   },
 );
+
+it.each([false, true])(
+  "refetches once when the first window lapses before the write rendered (writePending: %s)",
+  async (writePending) => {
+    vi.useFakeTimers();
+    try {
+      setupScreenAckGuest();
+      const retry = vi.fn();
+      const pending = waitForWorkspaceAppScreen(
+        () => ({ busy: true, screen: "", contentKey: "", writePending }),
+        undefined,
+        1200,
+        150,
+        true,
+        { retry, retryMs: 1500 },
+      );
+      const resolved = vi.fn();
+      void pending.then(resolved);
+      await vi.advanceTimersByTimeAsync(1199);
+      expect(resolved).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(retry).toHaveBeenCalledTimes(writePending ? 0 : 1);
+      if (!writePending) {
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(resolved).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      await expect(pending).resolves.toBe("timeout");
+      expect(retry).toHaveBeenCalledTimes(writePending ? 0 : 1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);

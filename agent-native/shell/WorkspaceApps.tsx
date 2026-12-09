@@ -83,6 +83,7 @@ import { attachLivePaneView, type LivePaneSnapshot } from "./workspaceAppLiveVie
 import {
   MAIL_PANE_FALLBACK,
   WORKSPACE_APP_LOAD_WAIT_MS,
+  WORKSPACE_APP_RETRY_WAIT_MS,
   WORKSPACE_APP_SHOW_SETTLE_MS,
   WORKSPACE_APP_PARTIAL_NOTE,
   judgeWorkspaceAppRead,
@@ -1996,20 +1997,23 @@ export async function readWorkspaceAppPane(
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)});
         const previous = snapshot().contentKey;
+        const toolDone = () => window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, writeId: ${JSON.stringify(input.writeId)}, completedSideEffect: true, isError: false } }));
         const started = performance.now();
         const outcome = await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS}, 300, ${refreshTarget === null}, {
           url: ${JSON.stringify(refreshTarget ?? undefined)},
           writeId: ${JSON.stringify(input.writeId)},
           begin: () => {
             ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
-            window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, writeId: ${JSON.stringify(input.writeId)}, completedSideEffect: true, isError: false } }));
+            toolDone();
           },
+          retry: toolDone,
+          retryMs: ${WORKSPACE_APP_RETRY_WAIT_MS},
         });
         const elapsedMs = performance.now() - started;
         (${revealWorkspaceAppObject.toString()})();
         const current = snapshot();
         const notes = [
-          current.writePending || outcome === "timeout" ? ${JSON.stringify(WORKSPACE_APP_STALE_WRITE_NOTE)} : null,
+          current.writePending ? ${JSON.stringify(WORKSPACE_APP_STALE_WRITE_NOTE)} : null,
           current.busy || current.pendingRequests ? ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} : null,
         ].filter(Boolean);
         return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, paneSettleOutcome: outcome, elapsedMs, ...(notes.length ? { note: notes.join(" ") } : {}) };
@@ -2278,9 +2282,7 @@ export async function readWorkspaceAppPane(
     }
     clearWorkspaceAppPaneError();
     const notes = [
-      current.writePending || (input.toolDone && settleOutcome === "timeout")
-        ? WORKSPACE_APP_STALE_WRITE_NOTE
-        : null,
+      current.writePending ? WORKSPACE_APP_STALE_WRITE_NOTE : null,
       current.truncated && input.app === "calendar" ? CALENDAR_TRUNCATED_NOTE : null,
       verdict === "partial" ? WORKSPACE_APP_PARTIAL_NOTE : null,
       redirectNote,
