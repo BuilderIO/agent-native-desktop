@@ -20,7 +20,6 @@ import * as CustomApps from "./CustomApps.ts";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
-import { BUNDLED_CURATED_MODS } from "./modTrailers.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -1203,14 +1202,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
   );
 
   it.effect(
-    "lists bundled mods until cloned, then labs main's through git without misfiled recipes, and publishes and reverts a Mod commit locally",
+    "lists no mods until cloned, then labs main's through git without misfiled recipes, and publishes and reverts a Mod commit locally",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           expect(yield* apps.listMods()).toEqual({
-            mods: BUNDLED_CURATED_MODS,
+            mods: [],
           });
           expect(fixture.calls).toHaveLength(0);
 
@@ -1326,14 +1325,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           // An interrupted clone leaves .git without origin/main.
           yield* git(fixture.base, "init", clone);
           expect(yield* apps.listMods()).toEqual({
-            mods: BUNDLED_CURATED_MODS,
+            mods: [],
           });
           yield* fixture.fs.remove(clone, { recursive: true });
           yield* git(fixture.root, "clone", "--filter=blob:none", "--no-checkout", labs.url, clone);
           // Offline before the first listing, no recipe blob is on disk yet.
           yield* git(clone, "remote", "set-url", "origin", labs.offlineUrl);
           expect(yield* apps.listMods()).toEqual({
-            mods: BUNDLED_CURATED_MODS,
+            mods: [],
           });
           yield* git(clone, "remote", "set-url", "origin", labs.url);
           const first = { mods: [recipe("mail-triage-lanes", "1.0.0")] };
@@ -1398,7 +1397,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
-        expect(BUNDLED_CURATED_MODS.some((mod) => mod.id === "mail-labs-only")).toBe(false);
         fixture.local.labs = {
           "mods/mail-labs-only/mod.json": encodeJson(labsManifest("mail-labs-only")),
           "mods/mail-labs-only/MOD.md": "# mail-labs-only\n",
