@@ -1,3 +1,4 @@
+import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { use, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
@@ -16,8 +17,9 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import {
@@ -26,6 +28,16 @@ import {
 } from "../../components/ui/ChatDrawerGestureContext";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
+import {
+  ComposerDictationCancelAction,
+  ComposerDictationDraftContent,
+  ComposerDictationError,
+  ComposerDictationPrimaryAction,
+  ComposerDictationStartAction,
+  ComposerDictationStatus,
+  ComposerDictationToolbar,
+} from "../voice-input/ComposerDictationControl";
+import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import {
   deriveContentSideInsets,
   deriveFullWidthBottomBarInsets,
@@ -120,20 +132,43 @@ export function chatDrawerProgress(key: string): SharedValue<number> {
   return value;
 }
 
+export interface PortraitBottomBarVoiceProps {
+  readonly isAvailable: boolean;
+  readonly disabled?: boolean;
+  readonly state: VoiceInputState;
+  readonly audioLevels: SharedValue<ReadonlyArray<number>>;
+  readonly elapsedSeconds: number;
+  readonly onStart: () => void;
+  readonly onConfirm: () => void;
+  readonly onCancel: () => void;
+}
+
 /**
- * Reusable Liquid Glass bottom chat bar with native grabber handle + upward flick gesture.
- * Rendered inside OverlayPortal above AppViewHost so WebViews never cover it.
+ * Reusable Liquid Glass bottom chat bar with native grabber handle, upward flick gesture,
+ * and inline T3 Code talk-to-send dictation controls so users can record and send without
+ * sliding up the drawer. Rendered inside OverlayPortal above AppViewHost.
  */
 export function PortraitBottomChatBar(props: {
   readonly companionKey: string;
   readonly appName: string;
   readonly height?: number;
+  readonly running?: boolean;
+  readonly stopAction?: ReactNode;
+  readonly voice?: PortraitBottomBarVoiceProps;
   readonly onOpenDrawer: (options?: { readonly focusComposer?: boolean }) => void;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const { height: windowHeight } = useWindowDimensions();
   const drawerHeight = drawerHeightForViewport(windowHeight);
   const progress = chatDrawerProgress(props.companionKey);
+
+  const voice = props.voice;
+  const voicePresentation = voice
+    ? resolveVoiceComposerPresentation(voice.state, voice.elapsedSeconds, resolveMessage)
+    : null;
+  const dictating = voicePresentation?.statusKind === "active";
+  const voiceError = voice && voice.state.phase === "error" ? voice.state.error : null;
 
   const openDrawer = (focusComposer: boolean, fromGesture = false) => {
     if (fromGesture) gestureTargetByKey.set(props.companionKey, 1);
@@ -142,6 +177,7 @@ export function PortraitBottomChatBar(props: {
   };
 
   const flickUpGesture = usePanGesture({
+    enabled: !dictating,
     activeOffsetY: [-8, 10_000],
     failOffsetX: [-18, 18],
     onUpdate: (event) => {
@@ -161,16 +197,29 @@ export function PortraitBottomChatBar(props: {
   });
 
   const barHeight = props.height ?? 54;
+  const barPaddingVertical = Math.max(0, Math.floor((barHeight - 2 - 44) / 2));
 
   return (
-    <GestureDetector gesture={flickUpGesture}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt("Open chat about {name}", { name: props.appName })}
-        accessibilityHint={gt("Tap or swipe up to open the chat drawer")}
-        onPress={() => openDrawer(true)}
-        className="min-w-0 flex-1 active:opacity-85"
-      >
+    <View className="min-w-0 flex-1">
+      {voiceError && voice ? (
+        <View className="mb-2">
+          <GlassSurface
+            chrome="none"
+            className="border border-composer-border"
+            glassEffectStyle="regular"
+            tintColor="transparent"
+            fallbackClassName="border border-composer-border bg-composer-surface"
+            style={{
+              borderRadius: 20,
+              borderCurve: "continuous",
+              overflow: "hidden",
+            }}
+          >
+            <ComposerDictationError error={voiceError} onDismiss={voice.onCancel} />
+          </GlassSurface>
+        </View>
+      ) : null}
+      <GestureDetector gesture={flickUpGesture}>
         <GlassSurface
           chrome="none"
           className="border border-composer-border"
@@ -182,39 +231,126 @@ export function PortraitBottomChatBar(props: {
             borderRadius: barHeight / 2,
             borderCurve: "continuous",
             justifyContent: "center",
-            paddingHorizontal: 14,
+            overflow: "hidden",
           }}
         >
-          <View
-            pointerEvents="none"
-            className="items-center"
-            style={{ position: "absolute", top: 5, left: 0, right: 0 }}
-          >
-            <View className="h-1 w-9 rounded-full bg-border" />
-          </View>
-          <View className="mt-1 flex-row items-center gap-2.5">
-            <SymbolView
-              name="bubble.left"
-              size={16}
-              tintColorClassName="accent-icon"
-              type="monochrome"
-            />
-            <Text
-              className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
-              numberOfLines={1}
+          {!dictating ? (
+            <View
+              pointerEvents="none"
+              className="items-center"
+              style={{ position: "absolute", top: 5, left: 0, right: 0 }}
             >
-              {gt("Ask about {name}…", { name: props.appName })}
-            </Text>
-            <SymbolView
-              name="chevron.up"
-              size={13}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-          </View>
+              <View className="h-1 w-9 rounded-full bg-border" />
+            </View>
+          ) : null}
+
+          <ComposerDictationDraftContent
+            className="flex-1 flex-row items-center"
+            compact
+            hidden={dictating}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Open chat about {name}", { name: props.appName })}
+              accessibilityHint={gt("Tap or swipe up to open the chat drawer")}
+              onPress={() => openDrawer(!props.running)}
+              className="mt-1 min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch pl-3.5 pr-1 active:opacity-80"
+            >
+              {props.running ? (
+                <>
+                  <AppActivityIndicator size="small" colorClassName="accent-primary" />
+                  <Text
+                    className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
+                    numberOfLines={1}
+                  >
+                    <T>Working</T>
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <SymbolView
+                    name="bubble.left"
+                    size={16}
+                    tintColorClassName="accent-icon"
+                    type="monochrome"
+                  />
+                  <Text
+                    className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
+                    numberOfLines={1}
+                  >
+                    {gt("Ask about {name}…", { name: props.appName })}
+                  </Text>
+                </>
+              )}
+            </Pressable>
+
+            {props.running && props.stopAction ? (
+              <View className="pr-1">{props.stopAction}</View>
+            ) : voice && voice.isAvailable ? (
+              <View className="pr-1">
+                <ComposerDictationStartAction
+                  state={voice.state}
+                  isAvailable={voice.isAvailable}
+                  disabled={voice.disabled}
+                  onStart={voice.onStart}
+                  onCancel={voice.onCancel}
+                />
+              </View>
+            ) : (
+              <View pointerEvents="none" className="mt-1 pr-3.5">
+                <SymbolView
+                  name="chevron.up"
+                  size={13}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              </View>
+            )}
+          </ComposerDictationDraftContent>
+
+          {voice && voicePresentation ? (
+            <View
+              accessibilityElementsHidden={!dictating}
+              collapsable={false}
+              importantForAccessibility={dictating ? "auto" : "no-hide-descendants"}
+              pointerEvents={dictating ? "auto" : "none"}
+              style={{
+                position: "absolute",
+                top: barPaddingVertical,
+                bottom: barPaddingVertical,
+                left: 4,
+                right: 4,
+                justifyContent: "center",
+              }}
+            >
+              <ComposerDictationToolbar showsDictation={dictating} visible={dictating}>
+                <View className="h-[44px] flex-row items-center">
+                  <ComposerDictationCancelAction
+                    presentation={voicePresentation}
+                    onCancel={voice.onCancel}
+                  />
+                  <ComposerDictationStatus
+                    audioLevels={voice.audioLevels}
+                    elapsedSeconds={voice.elapsedSeconds}
+                    phase={voice.state.phase}
+                    presentation={voicePresentation}
+                  />
+                  <ComposerDictationPrimaryAction
+                    state={voice.state}
+                    presentation={voicePresentation}
+                    isAvailable={voice.isAvailable}
+                    disabled={voice.disabled}
+                    onStart={voice.onStart}
+                    onConfirm={voice.onConfirm}
+                    onCancel={voice.onCancel}
+                  />
+                </View>
+              </ComposerDictationToolbar>
+            </View>
+          ) : null}
         </GlassSurface>
-      </Pressable>
-    </GestureDetector>
+      </GestureDetector>
+    </View>
   );
 }
 
