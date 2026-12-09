@@ -40,6 +40,7 @@ function harness() {
     entry: calendar,
     result: ok,
     calls: [] as Array<{ app: string; tool: string; args: unknown }>,
+    callers: [] as Array<unknown>,
   };
   const layer = ActionReceipts.layer.pipe(
     Layer.provide(
@@ -53,9 +54,10 @@ function harness() {
           trackHeld: () => false,
           find: (app) => (app === state.entry.app ? state.entry : undefined),
           storedConnection: () => Effect.succeedSome({} as never),
-          call: (entry, _connection, tool, args) =>
+          call: (entry, _connection, tool, args, caller) =>
             Effect.sync(() => {
               state.calls.push({ app: entry.app, tool, args });
+              state.callers.push(caller);
               return state.result;
             }),
         }),
@@ -223,6 +225,50 @@ describe("ActionReceipts", () => {
           undo: { prompt: "Undo this change in Calendar: Created 1 event" },
         },
       );
+    }).pipe(Effect.provide(layer));
+  });
+  it.effect("undoes in one tap the object this same write created, and only that", () => {
+    const { state, layer } = harness();
+    const removal = {
+      label: "Created 1 event",
+      undo: {
+        action: "manage-event",
+        args: { operation: "delete", eventId: "ev1", sendUpdates: "none" },
+      },
+    };
+    return Effect.gen(function* () {
+      const receipts = yield* ActionReceipts.ActionReceipts;
+      const prompt = { prompt: "Undo this change in Calendar: Created 1 event" };
+      const created = { id: "ev1", callArgs: { title: "Focus" } };
+      const receipt = yield* receipts.record(calendar, removal, created);
+      assert.isTrue("id" in receipt.undo!);
+      yield* show(receipt);
+      yield* receipts.undo(target, environmentId);
+      assert.deepEqual(
+        state.callers.map(
+          (caller) => (caller as never as { serverIssuedInverse?: boolean }).serverIssuedInverse,
+        ),
+        [true],
+      );
+      for (const other of [
+        { id: undefined, callArgs: {} },
+        { id: "other", callArgs: {} },
+        { id: "ev1", callArgs: { eventId: "ev1" } },
+      ])
+        assert.deepEqual((yield* receipts.record(calendar, removal, other)).undo, prompt);
+      assert.deepEqual((yield* receipts.record(calendar, removal)).undo, prompt);
+      const notifying = {
+        ...removal,
+        undo: { ...removal.undo, args: { ...removal.undo.args, sendUpdates: "all" } },
+      };
+      assert.deepEqual((yield* receipts.record(calendar, notifying, created)).undo, prompt);
+      const sending = {
+        label: "Drafted a reply",
+        undo: { action: "send-email", args: { id: "ev1" } },
+      };
+      assert.deepEqual((yield* receipts.record(calendar, sending, created)).undo, {
+        prompt: "Undo this change in Calendar: Drafted a reply",
+      });
     }).pipe(Effect.provide(layer));
   });
 });

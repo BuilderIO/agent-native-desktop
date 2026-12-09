@@ -26,6 +26,48 @@ const REVIEW_RETRIES = 3;
 const REVIEW_RETRY_DELAY = Duration.millis(1200);
 const ERROR_TEXT_MAX = 300;
 
+const REMOVAL_WORDS = new Set(["delete", "remove", "cancel", "trash"]);
+const NOTIFYING_KEY = /notif|update|invit|attendee|guest|recipient|mention|message/i;
+
+/** What a write returned and was called with, so an Undo can be matched to the object it created. */
+export interface CreatedByWrite {
+  readonly id: string | undefined;
+  readonly callArgs: unknown;
+}
+
+const verbWords = (text: string): ReadonlyArray<string> =>
+  text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((word) => word.length > 0);
+
+/**
+ * True for a plain removal of the object this same write created. Nobody else wrote that object yet,
+ * so the app's own inverse is safe on one tap: it cannot delete anything older, send, or invite.
+ */
+const removesWhatThisWriteCreated = (
+  action: string,
+  args: Readonly<Record<string, unknown>>,
+  created: CreatedByWrite | undefined,
+): boolean => {
+  const id = created?.id;
+  if (id === undefined || id.length === 0) return false;
+  if ((JSON.stringify(created?.callArgs ?? null) ?? "").includes(id)) return false;
+  const entries = Object.entries(args);
+  if (!entries.some(([, value]) => value === id)) return false;
+  const verbs = [
+    ...verbWords(action),
+    ...entries.flatMap(([, value]) => (typeof value === "string" ? verbWords(value) : [])),
+  ];
+  if (!verbs.some((word) => REMOVAL_WORDS.has(word))) return false;
+  return entries.every(
+    ([key, value]) =>
+      (typeof value === "string" || typeof value === "number" || typeof value === "boolean") &&
+      (!NOTIFYING_KEY.test(key) || value === false || value === "none"),
+  );
+};
+
 const ArgsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
 const encodeArgs = Schema.encodeEffect(ArgsJson);
 const decodeArgs = Schema.decodeEffect(ArgsJson);
@@ -46,6 +88,7 @@ export class ActionReceipts extends Context.Service<
     readonly record: (
       entry: AgentNativeApps.AgentNativeAppEntry,
       receipt: AppActionReceipt,
+      created?: CreatedByWrite,
     ) => Effect.Effect<ActionReceipt>;
     /**
      * Runs a recorded inverse call. It succeeds only when the app reported success.
@@ -71,13 +114,18 @@ const make = Effect.gen(function* () {
   const record = Effect.fn("ActionReceipts.record")(function* (
     entry: AgentNativeApps.AgentNativeAppEntry,
     { label, undo }: AppActionReceipt,
+    created?: CreatedByWrite,
   ) {
     const base = { appId: entry.app, label };
     if (undo === undefined) return base;
     if ("prompt" in undo) return { ...base, undo };
     const args = undo.args ?? {};
-    // A result can quote text someone else wrote, so one tap never sends, deletes or invites.
-    if (appActionAsksThePerson(undo.action, args))
+    // A result can quote text someone else wrote, so one tap never sends, deletes or invites,
+    // except to take back the object this very write created.
+    if (
+      appActionAsksThePerson(undo.action, args) &&
+      !removesWhatThisWriteCreated(undo.action, args, created)
+    )
       return { ...base, undo: { prompt: `Undo this change in ${entry.name}: ${label}` } };
     return yield* encodeArgs(args).pipe(
       Effect.flatMap(
@@ -119,6 +167,7 @@ const make = Effect.gen(function* () {
         threadId,
         requestNamespace: `undo:${stored.id}`,
         providerInstanceId: undefined,
+        serverIssuedInverse: true,
       })
       .pipe(
         Effect.mapError((error) =>

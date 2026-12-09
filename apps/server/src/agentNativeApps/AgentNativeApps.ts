@@ -168,6 +168,11 @@ export interface AppActionCaller {
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
   readonly providerInstanceId: string | undefined;
+  /**
+   * Set only by ActionReceipts when a person taps Undo on an inverse the server recorded for an object
+   * that same write created. No tool call, MCP input or action argument can set it.
+   */
+  readonly serverIssuedInverse?: boolean;
 }
 
 interface ActionApproval {
@@ -1229,7 +1234,10 @@ const make = Effect.gen(function* () {
           isTurnGrantAppEntry(entry) &&
           isTurnGrantTool(entry.app, tool, cachedDescription(entry)?.value.tools);
         const gated =
-          !hostedReview && appActionAsksThePerson(tool, snapshot) && !(yield* readNoApprovals());
+          !hostedReview &&
+          caller.serverIssuedInverse !== true &&
+          appActionAsksThePerson(tool, snapshot) &&
+          !(yield* readNoApprovals());
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({
             kind: "arguments_too_large",
