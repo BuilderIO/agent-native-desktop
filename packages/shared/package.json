@@ -343,6 +343,10 @@
       "types": "./src/assistantCitations.ts",
       "import": "./src/assistantCitations.ts"
     },
+    "./labsDesktopOnboarding": {
+      "types": "./src/labsDesktopOnboarding.ts",
+      "import": "./src/labsDesktopOnboarding.ts"
+    },
     "./promptLinks": {
       "types": "./src/promptLinks.ts",
       "import": "./src/promptLinks.ts"
