@@ -56,7 +56,7 @@ const END_TOLERANCE_PX = 2;
 const hasMoreBelow = (list: HTMLElement | null) =>
   list !== null && list.scrollTop + list.clientHeight < list.scrollHeight - END_TOLERANCE_PX;
 
-/** The collapsed sidebar: a 56px column of the sidebar's actions and every app's mark. */
+/** The collapsed sidebar: a 56px column of sidebar actions and app marks. */
 export function WorkspaceAppRail({
   onExpand,
   onOpen,
@@ -67,6 +67,7 @@ export function WorkspaceAppRail({
   onUsage,
   chatsDot = null,
   extraActions,
+  renderAppPicker,
   labels = DEFAULT_LABELS,
   renderTooltip,
 }: {
@@ -80,6 +81,11 @@ export function WorkspaceAppRail({
   chatsDot?: RailChatsDot;
   /** Host actions after Search in the top group, styled with `RAIL_BUTTON_CLASS`. */
   extraActions?: ReactNode;
+  /** Hosts with a picker keep pinned apps and the active app in the rail. */
+  renderAppPicker?: (
+    entries: readonly ShellAppEntry[],
+    onSelect: (entry: ShellAppEntry) => void,
+  ) => ReactNode;
   labels?: WorkspaceAppRailLabels;
   renderTooltip: (label: string, control: ReactElement) => ReactNode;
 }) {
@@ -90,7 +96,15 @@ export function WorkspaceAppRail({
   const listRef = useRef<HTMLDivElement>(null);
   const [moreBelow, setMoreBelow] = useState(false);
   const measure = () => setMoreBelow(hasMoreBelow(listRef.current));
-  const appCount = groups.reduce((count, group) => count + group.entries.length, 0);
+  const pinnedEntries = groups.find((group) => group.id === PINNED_GROUP_ID)?.entries ?? [];
+  const railEntries =
+    selected && !pinnedEntries.some((entry) => shellAppKey(entry) === selectedKey)
+      ? [...pinnedEntries, selected]
+      : pinnedEntries;
+  const railGroups = renderAppPicker
+    ? [{ id: PINNED_GROUP_ID, workspace: null, entries: railEntries }]
+    : groups;
+  const appCount = railGroups.reduce((count, group) => count + group.entries.length, 0);
   // Re-reads the list's scroll extent from the DOM when the apps or the window size change.
   useEffect(() => {
     const list = listRef.current;
@@ -115,7 +129,12 @@ export function WorkspaceAppRail({
       </button>,
     );
   const rule = <span aria-hidden="true" className="my-1.5 h-px w-6 shrink-0 bg-hairline" />;
-  const visibleGroups = groups.filter((group) => group.entries.length > 0);
+  const visibleGroups = railGroups.filter((group) => group.entries.length > 0);
+  const selectApp = (entry: ShellAppEntry) => {
+    if (shellAppKey(entry) === selectedKey) void closeWorkspaceApp();
+    // Carry the current layout without persisting a session-only layout change.
+    else onOpen(entry, mode);
+  };
 
   return (
     <nav
@@ -162,13 +181,13 @@ export function WorkspaceAppRail({
           />
         ) : null,
       )}
-      {visibleGroups.length ? rule : null}
+      {visibleGroups.length || renderAppPicker ? rule : null}
       <div
         ref={listRef}
         data-slot="collapsed-app-rail-apps"
         data-more-below={moreBelow || undefined}
         onScroll={measure}
-        className="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none] data-more-below:[mask-image:linear-gradient(to_bottom,#000_calc(100%-48px),transparent)]"
+        className="flex min-h-0 w-full flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none] data-more-below:[mask-image:linear-gradient(to_bottom,#000_calc(100%-48px),transparent)]"
       >
         {visibleGroups.map((group, index) => (
           <Fragment key={group.id}>
@@ -194,17 +213,16 @@ export function WorkspaceAppRail({
                         aria-current={active ? "page" : undefined}
                         data-app-id={entry.catalogId ?? entry.appId}
                         data-workspace-id={entry.workspaceId}
-                        onClick={() => {
-                          if (active) void closeWorkspaceApp();
-                          // The rail carries the layout that is showing; it does not decide the saved one, or a session-only
-                          // full width (a sidebar click) would be written down the first time any rail icon is used.
-                          else onOpen(entry, mode);
-                        }}
+                        onClick={() => selectApp(entry)}
                         className={[railButton, active ? "bg-sidebar-row-active" : null]
                           .filter(Boolean)
                           .join(" ")}
                       >
-                        <AppMark entry={entry} size={22} />
+                        <AppMark
+                          entry={entry}
+                          size={22}
+                          className={renderAppPicker && !active ? "grayscale" : undefined}
+                        />
                       </button>,
                     )}
                   </li>
@@ -214,7 +232,11 @@ export function WorkspaceAppRail({
           </Fragment>
         ))}
       </div>
-      <div className="flex flex-col items-center gap-0.5 pt-1">
+      {renderAppPicker?.(
+        groups.flatMap((group) => group.entries),
+        selectApp,
+      )}
+      <div className="mt-auto flex flex-col items-center gap-0.5 pt-1">
         {action(labels.settings, IconSettings, onSettings)}
         {action(labels.usage, IconChartBar, onUsage)}
       </div>

@@ -1,6 +1,15 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isListedThreadLineage } from "@t3tools/contracts";
-import { RAIL_BUTTON_CLASS, WorkspaceAppRail, type RailChatsDot } from "@agent-native/shell";
+import {
+  AppMark,
+  RAIL_BUTTON_CLASS,
+  ShellIcon,
+  WorkspaceAppRail,
+  shellAppKey,
+  type RailChatsDot,
+  type ShellAppEntry,
+} from "@agent-native/shell";
+import { IconApps } from "@tabler/icons-react";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import type { ReactElement } from "react";
@@ -18,6 +27,16 @@ import {
   resolveSidebarRowStatus,
   resolveThreadLastVisitedAt,
 } from "./Sidebar.logic";
+import { Button } from "./ui/button";
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxSearchInput,
+  ComboboxTrigger,
+} from "./ui/combobox";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 /** A running chat shows the live dot; otherwise a finished chat nobody has opened shows unread. */
@@ -44,6 +63,63 @@ const renderTooltip = (label: string, control: ReactElement) => (
     </TooltipPopup>
   </Tooltip>
 );
+
+export function DesktopRailAppPicker({
+  entries,
+  onSelect,
+}: {
+  readonly entries: readonly ShellAppEntry[];
+  readonly onSelect: (entry: ShellAppEntry) => void;
+}) {
+  const gt = useGT();
+  const label = gt("Apps");
+  const searchLabel = gt("Search apps");
+  const uniqueEntries = new Map<string, ShellAppEntry>();
+  for (const entry of entries) {
+    const key = shellAppKey(entry);
+    if (!uniqueEntries.has(key)) uniqueEntries.set(key, entry);
+  }
+
+  return (
+    <Combobox<ShellAppEntry>
+      items={[...uniqueEntries.values()]}
+      itemToStringLabel={(entry) => `${entry.displayName} ${entry.workspaceName}`}
+      itemToStringValue={shellAppKey}
+      autoHighlight
+      value={null}
+      onValueChange={(entry) => {
+        if (entry) onSelect(entry);
+      }}
+    >
+      {renderTooltip(
+        label,
+        <ComboboxTrigger
+          aria-label={label}
+          render={<Button size="icon-lg" variant="ghost-muted" />}
+        >
+          <ShellIcon icon={IconApps} size={16} />
+        </ComboboxTrigger>,
+      )}
+      <ComboboxPopup aria-label={label} side="right" align="start" sideOffset={12} className="w-64">
+        <ComboboxSearchInput autoFocus aria-label={searchLabel} placeholder={searchLabel} />
+        <ComboboxEmpty>{gt("No results found.")}</ComboboxEmpty>
+        <ComboboxList>
+          {(entry: ShellAppEntry) => (
+            <ComboboxItem key={shellAppKey(entry)} value={entry}>
+              <AppMark entry={entry} size={22} />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{entry.displayName}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {entry.workspaceName}
+                </span>
+              </span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxPopup>
+    </Combobox>
+  );
+}
 
 /** Runs once the expanded sidebar has rendered, so its search field and chat list exist. */
 const afterExpand = (run: () => void) => requestAnimationFrame(() => requestAnimationFrame(run));
@@ -94,6 +170,9 @@ export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) 
           <ModsNavigation renderTooltip={renderTooltip} className={RAIL_BUTTON_CLASS} />
         </>
       }
+      renderAppPicker={(entries, onSelect) => (
+        <DesktopRailAppPicker entries={entries} onSelect={onSelect} />
+      )}
       renderTooltip={renderTooltip}
       labels={{
         expand: gt("Expand sidebar"),
