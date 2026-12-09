@@ -58,6 +58,7 @@ export function AlwaysOnSidebarSection() {
     <section aria-label={gt("Agents")} className="flex flex-col pt-1">
       <SidebarSectionTitle
         label={gt("Agents")}
+        divider={false}
         action={
           createAssistant ? (
             <Tooltip>
