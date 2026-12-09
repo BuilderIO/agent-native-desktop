@@ -1630,6 +1630,35 @@ describe("recorder surfaces", () => {
     );
     expect(readSignIn).toHaveBeenCalledOnce();
   });
+  it("loads Clips Settings when a preference cookie changes during the snapshot", async () => {
+    await using f = await fixture(
+      false,
+      {
+        services: {
+          readSnapshot: async () => {
+            throw new SettingsError("unavailable");
+          },
+          getFeatureConfig: async () => ({ voiceEnabled: false }),
+        } as unknown as import("./SettingsServices.ts").SettingsServices,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+      },
+      "https://labs.agent-native.com/clips",
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    f.fetch.mockImplementation(async (url) => {
+      f.cookies.emit("changed", {}, { domain: "labs.agent-native.com", httpOnly: false });
+      return url.endsWith("/auth/session")
+        ? Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" })
+        : Response.json({ result: { values: {} } });
+    });
+    await expect(f.invoke(1, "settings", { operation: "snapshot" })).resolves.toMatchObject({
+      ok: true,
+      value: { advanced: { signedInAs: "qa@example.invalid" } },
+    });
+    expect(f.windows[1]!.destroyed).toBe(false);
+  });
   it("opens advanced settings in its initial document load", async () => {
     await using f = await fixture(false, {
       services: {} as import("./SettingsServices.ts").SettingsServices,

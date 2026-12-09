@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RetryErrorBanner } from "../components/RetryErrorBanner.tsx";
 import { SignInPage } from "./sign-in.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
@@ -180,12 +181,7 @@ export function SignInRoot({
       {!snapshot ? (
         <div className="app">
           {error ? (
-            <div className="error-banner" role="alert">
-              {error}{" "}
-              <button type="button" onClick={() => void load()}>
-                Retry
-              </button>
-            </div>
+            <RetryErrorBanner message={error} onRetry={() => void load()} />
           ) : (
             <p role="status">Loading…</p>
           )}

@@ -77,7 +77,7 @@ export function Settings(props: SettingsProps) {
   return (
     <div
       data-tw-surface
-      className="flex h-[560px] w-full flex-col overflow-hidden rounded-[14px] bg-background text-foreground"
+      className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[14px] bg-background text-foreground"
     >
       <div className="grid min-h-0 flex-1 grid-cols-[176px_minmax(0,1fr)]">
         <nav
