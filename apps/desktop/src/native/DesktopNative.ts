@@ -632,6 +632,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
   const trayIcon = path.join(resources, "meetingsTemplate.png");
+  const clipsTrayIcon = path.join(resources, "trayTemplate.png");
+  const clipsIdleImage = Electron.nativeImage.createFromPath(clipsTrayIcon);
   let hostReady = false;
   const menuBar = bootAppMenuBars({
     menu: {
@@ -641,7 +643,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     preferences: saved.menuBar,
     icons: {
       calendar: path.join(resources, "calendarTemplate.png"),
-      clips: path.join(resources, "clipsTemplate.png"),
+      clips: clipsTrayIcon,
     },
     openCalendar: () => hostReady && openCalendar(),
     openClips: (bounds) => {
@@ -650,11 +652,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // Source src-tauri/src/tray.rs 111-150: idle draws the template icon, a recording draws a stop glyph; the tooltip and
     // the macOS title follow too. The glyph is drawn here (16x16 template pixels) rather than shipped as artwork.
     clipsIcons: {
-      idle: Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")),
-      recording: clipsRecordingIcon(
-        Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")).getSize(),
-        Electron.nativeImage,
-      ),
+      idle: clipsIdleImage,
+      recording: clipsRecordingIcon(clipsIdleImage.getSize(), Electron.nativeImage),
     },
     // Source tray.rs 421-434: a click while a recording runs stops it, otherwise the popover toggles.
     clipsClick: () => {
