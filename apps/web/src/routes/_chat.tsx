@@ -44,7 +44,7 @@ import {
   readThreadApp,
   rememberAppChatForRoute,
   rememberThreadApp,
-  showAppChat,
+  reopenAppChat,
   threadAppKeyForRoute,
 } from "../appChatStore";
 import { AlwaysOnAppReveal } from "../components/alwaysOn/AlwaysOnAppReveal";
@@ -110,9 +110,18 @@ function ChatRouteLayout() {
     activeThread: newThreadContext.activeThread ?? undefined,
   });
   const router = useRouter();
+  // Render both routes here so draft promotion keeps the same ChatView mounted.
+  const { shownTarget, modalOpen } = useShownThreadRouteTarget();
   const chooseChatForApp = useEffectEvent((appKey: string) => {
-    void showAppChat({
+    const currentChat =
+      shownTarget === null
+        ? null
+        : shownTarget.kind === "server"
+          ? ({ kind: "thread", ...shownTarget.threadRef } as const)
+          : ({ kind: "draft", draftId: shownTarget.draftId } as const);
+    void reopenAppChat({
       appKey,
+      currentChat,
       router,
       projectRef: appChatProjectRef,
       handleNewThread,
@@ -137,8 +146,6 @@ function ChatRouteLayout() {
       ))
       ? workspaceApp
       : null;
-  // Render both routes here so draft promotion keeps the same ChatView mounted.
-  const { shownTarget, modalOpen } = useShownThreadRouteTarget();
   // Per-app chats: a draft carries its app until it becomes a thread; a thread carries it for good.
   const chatOriginApp =
     useComposerDraftStore((store) =>

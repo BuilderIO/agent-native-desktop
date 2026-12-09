@@ -1,4 +1,5 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -22,10 +23,16 @@ import {
   resolveWorkspaceApps,
   coldStartUrl,
   setPinnedApps,
+  setOpenAppChatHandler,
+  setWorkspaceAppMode,
+  toggleWorkspaceAppChat,
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { expect, it, vi } from "vite-plus/test";
 
+import { resolveReopenAppChat } from "~/lib/appChat.logic";
+import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
+import { DraftId } from "~/composerDraftStore";
 import { act, fakeTimers, render, stubGlobal } from "../../../../test/render";
 
 import "~/index.css";
@@ -2102,4 +2109,145 @@ it("keeps the shown app when a background switch is superseded, and reveals only
   });
   await flushFirstPaint();
   expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(third));
+});
+
+it("aligns New chat and Close chat sidebar flush to the top-right edge of the split chat header", async () => {
+  const widthKey = `agent-native.chat-width:${window.name || "main"}`;
+  layoutStorage.removeItem(widthKey);
+  try {
+    await using screen = await render(
+      <div style={{ display: "flex", width: 960, height: 600 }}>
+        <WorkspaceAppLayout>
+          <div data-app-split-chat="true" className="w-[31%] min-w-0 shrink">
+            <header
+              data-chat-header
+              className="flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-3 pr-2.5 sm:pl-5"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2 pr-2 sm:gap-3">
+                <span className="truncate">Assistant</span>
+              </div>
+              <PanelLayoutControls
+                showThreadPanelControl={false}
+                showTerminalControl={false}
+                showRightPanelControl={false}
+                terminalAvailable={false}
+                terminalOpen={false}
+                terminalShortcutLabel={null}
+                threadPanelOpen={false}
+                threadPanelPresentation="inline"
+                threadPanelShortcutLabel={null}
+                rightPanelAvailable={false}
+                rightPanelOpen={false}
+                rightPanelShortcutLabel={null}
+                onToggleTerminal={() => {}}
+                onToggleThreadPanel={() => {}}
+                onToggleRightPanel={() => {}}
+                onNewChatBesideApp={() => {}}
+                onCloseChatBesideApp={() => {}}
+              />
+            </header>
+          </div>
+          <div className="relative h-full min-w-0 flex-1 border-l border-border" />
+        </WorkspaceAppLayout>
+      </div>,
+      { router: false },
+    );
+
+    const header = screen.container.querySelector<HTMLElement>("[data-chat-header]")!;
+    const newChat = screen.container.querySelector<HTMLElement>('button[aria-label="New chat"]')!;
+    const closeChat = screen.container.querySelector<HTMLElement>(
+      'button[aria-label="Close chat sidebar"]',
+    )!;
+    const headerRect = header.getBoundingClientRect();
+    const newChatRect = newChat.getBoundingClientRect();
+    const closeRect = closeChat.getBoundingClientRect();
+
+    // Must match pr-2.5 (10px), not the legacy 7.5rem (120px) inset for floating controls.
+    expect(Number.parseFloat(getComputedStyle(header).paddingRight)).toBeLessThanOrEqual(12);
+    expect(headerRect.right - closeRect.right).toBeLessThanOrEqual(12);
+    expect(closeRect.left - newChatRect.right).toBeLessThanOrEqual(8);
+  } finally {
+    layoutStorage.removeItem(widthKey);
+  }
+});
+
+it("restores the same chat instead of creating a new one when closing and reopening the chat sidebar", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const docs = entries[1]!;
+  const envId = EnvironmentId.make("env-1");
+  const assistantThread = ThreadId.make(ALWAYS_ON_DEFAULT_THREAD_ID);
+  const mailThread = ThreadId.make("mail-thread");
+  const generalThread = ThreadId.make("general-thread");
+  const draftId = DraftId.make("unsent-draft");
+  const previousMode = currentWorkspaceAppMode();
+  const handleNewThread = vi.fn();
+
+  let currentChat: Parameters<typeof resolveReopenAppChat>[0]["current"] = {
+    kind: "thread",
+    environmentId: envId,
+    threadId: assistantThread,
+  };
+
+  setOpenAppChatHandler((appKey) => {
+    const choice = resolveReopenAppChat({
+      appKey,
+      current: currentChat,
+      remembered: undefined,
+      readDraft: (id) => (id === draftId ? { originApp: null, promotedTo: null } : null),
+      readThread: (ref) => {
+        if (ref.threadId === assistantThread) return { originApp: null, archivedAt: null };
+        if (ref.threadId === mailThread) return { originApp: shellAppKey(mail), archivedAt: null };
+        if (ref.threadId === generalThread) return { originApp: null, archivedAt: null };
+        return null;
+      },
+    });
+    if (choice.kind === "create") handleNewThread(appKey);
+  });
+
+  try {
+    setWorkspaceAppMode("panel");
+    await using screen = await render(
+      <WorkspaceAppHost environmentId={envId} getConfig={getConfig} />,
+      { router: false },
+    );
+    await act(async () => {
+      await openWorkspaceApp(docs, "panel");
+    });
+
+    for (const nextChat of [
+      { kind: "thread", environmentId: envId, threadId: assistantThread } as const,
+      { kind: "thread", environmentId: envId, threadId: mailThread } as const,
+      { kind: "thread", environmentId: envId, threadId: generalThread } as const,
+      { kind: "draft", draftId } as const,
+    ]) {
+      currentChat = nextChat;
+      await act(async () => {
+        expect(toggleWorkspaceAppChat()).toBe("fullPage");
+      });
+      const openChatBtn = screen.container.querySelector<HTMLButtonElement>(
+        'button[data-opens-chat][aria-label="Open chat"]',
+      );
+      expect(openChatBtn).not.toBeNull();
+      await act(async () => {
+        openChatBtn!.click();
+      });
+      expect(currentWorkspaceAppMode()).toBe("panel");
+
+      // Also verify the keyboard toggle path (toggleWorkspaceAppChat from fullPage -> panel).
+      await act(async () => {
+        expect(toggleWorkspaceAppChat()).toBe("fullPage");
+      });
+      await act(async () => {
+        expect(toggleWorkspaceAppChat()).toBe("panel");
+      });
+      expect(currentWorkspaceAppMode()).toBe("panel");
+    }
+
+    expect(handleNewThread).not.toHaveBeenCalled();
+  } finally {
+    setOpenAppChatHandler(null);
+    setWorkspaceAppMode(previousMode);
+    await closeSelectedWorkspaceApp();
+  }
 });

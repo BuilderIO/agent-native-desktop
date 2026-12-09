@@ -16,7 +16,12 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { m } from "~/i18n/messages";
 import { useComposerDraftStore, type DraftId } from "./composerDraftStore";
-import { resolveAppChat, type AppChatRef } from "./lib/appChat.logic";
+import {
+  resolveAppChat,
+  resolveReopenAppChat,
+  type AppChatChoice,
+  type AppChatRef,
+} from "./lib/appChat.logic";
 import type { NewThreadHandler } from "./hooks/useHandleNewThread";
 import { readThreadShell } from "./state/entities";
 import { buildThreadRouteParams } from "./threadRoutes";
@@ -186,16 +191,10 @@ interface AppChatNavigation {
   readonly handleNewThread: NewThreadHandler;
 }
 
-export async function showAppChat(
+async function navigateToAppChatChoice(
   input: AppChatNavigation & { readonly appKey: string },
+  choice: AppChatChoice,
 ): Promise<void> {
-  const drafts = useComposerDraftStore.getState();
-  const choice = resolveAppChat({
-    appKey: input.appKey,
-    remembered: useAppChatStore.getState().currentByApp[input.appKey],
-    readDraft: (draftId) => drafts.getDraftSession(draftId),
-    readThread: (threadRef) => readThreadShell(threadRef),
-  });
   // The app's own chat now shows that app, so selecting it must not switch to an app it showed before.
   if (choice.kind === "thread") {
     rememberThreadApp(scopedThreadKey(choice.threadRef), input.appKey);
@@ -213,6 +212,39 @@ export async function showAppChat(
   }
   if (!input.projectRef) return;
   await input.handleNewThread(input.projectRef, { fresh: true, originApp: input.appKey });
+}
+
+export async function showAppChat(
+  input: AppChatNavigation & { readonly appKey: string },
+): Promise<void> {
+  const drafts = useComposerDraftStore.getState();
+  const choice = resolveAppChat({
+    appKey: input.appKey,
+    remembered: useAppChatStore.getState().currentByApp[input.appKey],
+    readDraft: (draftId) => drafts.getDraftSession(draftId),
+    readThread: (threadRef) => readThreadShell(threadRef),
+  });
+  await navigateToAppChatChoice(input, choice);
+}
+
+export async function reopenAppChat(
+  input: AppChatNavigation & {
+    readonly appKey: string;
+    readonly currentChat: AppChatRef | null;
+  },
+): Promise<void> {
+  const drafts = useComposerDraftStore.getState();
+  const choice = resolveReopenAppChat({
+    appKey: input.appKey,
+    current: input.currentChat,
+    remembered: useAppChatStore.getState().currentByApp[input.appKey],
+    readDraft: (draftId) => drafts.getDraftSession(draftId),
+    readPromotedDraftRedirect: (draftId) => drafts.getPromotedDraftRedirect(draftId),
+    hasDraftForThread: (threadRef) => drafts.getDraftThreadByRef(threadRef) !== null,
+    readThread: (threadRef) => readThreadShell(threadRef),
+  });
+  if (choice.kind === "keep") return;
+  await navigateToAppChatChoice(input, choice);
 }
 
 export async function openAppWithChat(
