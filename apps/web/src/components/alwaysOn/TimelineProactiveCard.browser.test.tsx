@@ -94,6 +94,7 @@ it("embeds Slack's thread and prefilled composer and opens the app from the card
     inline: "1",
     inlineCard: "1",
     agentSidebar: "closed",
+    colorScheme: "light",
   });
   await screen.getByRole("button", { name: "Open Slack" }).click();
   expect(openApp).toHaveBeenCalledWith(
@@ -129,4 +130,24 @@ it("keeps the profile image and edits the Slack draft in the fallback card", asy
   await expect.element(draft).toHaveValue("First draft");
   await draft.fill("Edited reply");
   expect(onDraftChange).toHaveBeenLastCalledWith("Edited reply");
+});
+
+it("matches an appCard's embedCardUrl to its workspace app entry even when the label differs", async () => {
+  const embedUrl = new URL("/slack-2/?channel=C123&thread=123.456", window.location.href).href;
+  await using screen = await render(
+    <TimelineRowCtx value={{ threadRef: null } as never}>
+      <TimelineProactiveCard
+        card={proactiveCard}
+        appCard={{
+          ...appCard,
+          app: "Team Chat Workspace",
+          cardKind: "slack_reply",
+          embedCardUrl: embedUrl,
+        }}
+      />
+    </TimelineRowCtx>,
+  );
+
+  // Uses the matched workspace app entry's displayName ("Slack") rather than falling back to AppCardView's card.title.
+  await expect.element(screen.getByTitle("Slack")).toBeVisible();
 });

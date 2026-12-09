@@ -323,7 +323,32 @@ it("loads a card's app page as a card, with the app's own chat closed", () => {
   assert.strictEqual(url.searchParams.get("inline"), "1");
   assert.strictEqual(url.searchParams.get("inlineCard"), "1");
   assert.strictEqual(url.searchParams.get("agentSidebar"), "closed");
+  assert.isNull(url.searchParams.get("colorScheme"));
   assert.strictEqual(inlineCardPreviewUrl("about:blank"), "about:blank");
+
+  const dark = new URL(
+    inlineCardPreviewUrl("https://labs.example.test/calendar-2/?date=2026-12-07", {
+      colorScheme: "dark",
+    }),
+  );
+  assert.strictEqual(dark.searchParams.get("colorScheme"), "dark");
+  assert.strictEqual(dark.searchParams.get("embedded"), "1");
+  assert.strictEqual(dark.searchParams.get("inline"), "1");
+  assert.strictEqual(dark.searchParams.get("inlineCard"), "1");
+  assert.strictEqual(dark.searchParams.get("agentSidebar"), "closed");
+
+  const overridden = new URL(
+    inlineCardPreviewUrl("https://labs.example.test/calendar-2/?colorScheme=light", {
+      colorScheme: "dark",
+    }),
+  );
+  assert.strictEqual(overridden.searchParams.get("colorScheme"), "dark");
+
+  assert.strictEqual(inlineCardPreviewUrl("about:blank", { colorScheme: "dark" }), "about:blank");
+  assert.strictEqual(
+    inlineCardPreviewUrl("data:text/html,hi", { colorScheme: "light" }),
+    "data:text/html,hi",
+  );
 });
 
 it("treats only a Slack path naming a channel and thread as a live thread", () => {

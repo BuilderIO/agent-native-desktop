@@ -54,7 +54,9 @@ export function AppCardView({
   const [draft, setDraft] = useState(() => appCardPayloadText(card, "draft"));
   const preview =
     inlinePreview ??
-    (card.embedCardUrl ? <InlineAppPreview title={card.title} src={card.embedCardUrl} /> : null);
+    (!window.desktopBridge && card.embedCardUrl ? (
+      <InlineAppPreview title={card.title} src={card.embedCardUrl} />
+    ) : null);
   // The embedded app shows its own draft, so the card adds no copy of it and no box around it.
   const liveApp =
     preview !== null &&

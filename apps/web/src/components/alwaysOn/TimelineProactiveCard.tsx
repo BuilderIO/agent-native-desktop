@@ -6,6 +6,7 @@ import {
   previewsAppInline,
 } from "@t3tools/shared/alwaysOnPolicy";
 import {
+  matchWorkspaceAppLink,
   resolveWorkspaceAppPath,
   type AlwaysOnFeedItemId,
   type AppCardSpec,
@@ -64,8 +65,15 @@ export function TimelineProactiveCard({
   const entry = card.app === undefined ? null : resolveOriginAppLabel(entries, card.app.appId);
   const appCardEntry = appCard
     ? (resolveOriginAppLabel(entries, appCard.app) ??
-      entries.find((candidate) => candidate.displayName === appCard.app) ??
-      null)
+      entries.find(
+        (candidate) => candidate.displayName.toLowerCase() === appCard.app.trim().toLowerCase(),
+      ) ??
+      (appCard.embedCardUrl
+        ? (matchWorkspaceAppLink(appCard.embedCardUrl, entries, (candidate) => ({
+            id: candidate.appId,
+            url: candidate.url,
+          }))?.app ?? null)
+        : null))
     : null;
   const environmentId = timeline.threadRef?.environmentId;
   const canOpen =

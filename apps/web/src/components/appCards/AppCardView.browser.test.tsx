@@ -57,3 +57,15 @@ it("keeps a review action when there is no separate open action", async () => {
   await screen.getByRole("button", { name: "Review conflict" }).click();
   expect(onPrimaryAction).toHaveBeenCalledOnce();
 });
+
+it("does not fall back to an unpartitioned iframe on desktop when inlinePreview is omitted", async () => {
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  try {
+    await using screen = await render(<AppCardView card={card} onPrimaryAction={vi.fn()} />);
+
+    expect(screen.container.querySelector("iframe, webview")).toBeNull();
+    await expect.element(screen.getByRole("heading", { name: "Meeting prep" })).toBeVisible();
+  } finally {
+    Reflect.deleteProperty(window, "desktopBridge");
+  }
+});
