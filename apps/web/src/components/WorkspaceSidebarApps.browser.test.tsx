@@ -1,4 +1,5 @@
 import {
+  WorkspaceAppRail,
   appPinKey,
   connectWorkspace,
   connectedWorkspaceId,
@@ -21,6 +22,8 @@ import { page } from "vite-plus/test/browser";
 
 import { render, stubGlobal } from "../../test/render";
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
+import { DesktopRailAppPicker } from "./DesktopAppRail";
+import { TooltipProvider } from "./ui/tooltip";
 import { WorkspacesSettings } from "./settings/WorkspacesSettings";
 import { ToastProvider, toastManager } from "./ui/toast";
 import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
@@ -88,6 +91,44 @@ it("moves a pinned app out of its workspace into Pinned and back when unpinned",
           row.getAttribute("data-app-id"),
         ),
       ).toEqual(["recipes-2"]),
+    );
+  } finally {
+    removeConnectedWorkspace(origin);
+    setPinnedApps([]);
+    setShowLabsApps(false);
+  }
+});
+
+it("lists pinned apps in pin order before other apps without repeating an app", async () => {
+  const origin = "https://rail-picker.example";
+  const workspace = recipesWorkspace(origin);
+  using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
+  connectWorkspace(workspace);
+  setShowLabsApps(true);
+  const entries = workspaceAppEntries();
+  const recipes = entries.find((entry) => entry.appId === "recipes-2")!;
+  const pantry = entries.find((entry) => entry.appId === "pantry-2")!;
+  setPinnedApps([pantry, recipes]);
+  try {
+    await using _screen = await render(
+      withCopy(
+        <TooltipProvider>
+          <WorkspaceAppRail
+            onExpand={() => {}}
+            onOpen={() => {}}
+            renderTooltip={(_label, control) => control}
+            renderAppPicker={(apps, onSelect) => (
+              <DesktopRailAppPicker entries={[...apps, pantry]} onSelect={onSelect} />
+            )}
+          />
+        </TooltipProvider>,
+      ),
+    );
+    await page.getByRole("combobox", { name: "Apps", exact: true }).click();
+    const options = await page.getByRole("option").all();
+    const remaining = entries.filter((entry) => entry !== pantry && entry !== recipes);
+    expect(options.map((option) => option.element().textContent)).toEqual(
+      [pantry, recipes, ...remaining].map((entry) => entry.displayName + entry.workspaceName),
     );
   } finally {
     removeConnectedWorkspace(origin);
