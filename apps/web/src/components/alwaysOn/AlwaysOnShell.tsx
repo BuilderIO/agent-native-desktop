@@ -1,9 +1,9 @@
-import { IconStarFilled } from "@tabler/icons-react";
+import { IconCircle } from "@tabler/icons-react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { hideWorkspaceApp } from "@agent-native/shell";
+import { ShellIcon, hideWorkspaceApp } from "@agent-native/shell";
 
 import { unreadCountForBot, useAlwaysOn } from "../../state/alwaysOn";
 import { useSidebar } from "../ui/sidebar";
@@ -85,7 +85,7 @@ export function AlwaysOnRailButton({
         "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]"
       }
     >
-      <IconStarFilled aria-hidden="true" className="size-[17px] text-warning" />
+      <ShellIcon icon={IconCircle} size={17} />
       {unread > 0 ? (
         <span
           aria-hidden="true"
