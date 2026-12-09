@@ -2,8 +2,8 @@
   "source": "labs c11def21e packages/core/src/assets/branding; icon.icns and icon.ico generated from favicon.png; web/* resized from favicon.png (sips) and packed into an ICO",
   "assets": {
     "favicon.png": "5efaef4fe5020fd79284b947d76c2824f62084c4bc81b20d00e81bb3e3ae6fdf",
-    "icon-on-dark.svg": "217ab697c3709bf1f3861b1bee9be8c0b60c05b2aae4265cc702162d9531d2cd",
-    "icon-on-light.svg": "b4d9de53534792cde7c2bf55ebf4186476834fc33ff08e70e2254c27a72e5f17",
+    "icon-on-dark.svg": "10951969a2ebbc886742329e80cafa5bb247667005a5a935ae06b47e2c0b83ee",
+    "icon-on-light.svg": "1f0c4e6aee43159d04885d4903c02aead4a5b98bdd8b917e9e8070f1d4c1135a",
     "icon.icns": "95e6fa5849c57f344e36565630c073bfa4ed97227e8b8e4f2519104998618de0",
     "icon.ico": "0c120e77ac7a2448ee3fe9bc35add244c83e35e3146aedff9ae81465913917a5",
     "tray-icon.svg": "c7189a259ae50735a3799ba9eeb6221cd16a95349ed073d129401cf4fb232644",
@@ -13,8 +13,8 @@
     "web/favicon-16x16.png": "71c459c5e722ba2adda3a3afbc169a40eb450a97b85ef31fc87920921cc4ad80",
     "web/favicon-32x32.png": "3bbed40e9fa345af268ad69a1da7986f75bdd979d646d168dc10843ac2d3f89d",
     "web/favicon.ico": "685fb9e8b46d3853b0bc4a7fdc836c493e9ff0f40771dfd74e6b6f9d3374b3fd",
-    "wordmark-on-dark.svg": "15b3575fd5e50a6b347e265ed32554ec0e2ddb2867f59f82aa247dd8d884e4d9",
-    "wordmark-on-light.svg": "14e7ae79310eac8d549e361cbcc737213d457b5fa3a15526b4c8a36029bb1de4"
+    "wordmark-on-dark.svg": "d59bb0c121b17fff7c7ab92436a2e417b48e8be2e84e8110708942056698dc5c",
+    "wordmark-on-light.svg": "5aca4136764439e60df9038bcffb32dc016ba313b0c5759286bb7c7620a10966"
   },
   "unavailableSlots": ["DMG background", "wordmark integration"]
 }
