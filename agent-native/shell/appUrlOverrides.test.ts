@@ -9,6 +9,12 @@ describe("app URL overrides", () => {
     expect(appUrlOverrideGuardActive("invalid")).toBe(true);
   });
   it.each([
+    "mail=https://evil.example.com",
+    "mail=http://192.168.1.5:3000",
+    "mail=http://127.0.0.1.evil.com",
+    "mail=file:///etc/passwd",
+    "mail=javascript:alert(1)",
+    '{"mail":"http://127.0.0.1:3000"}',
     "mail=https://user:pass@localhost:3000",
     "mail=ftp://localhost:3000",
     "Mail=http://localhost:3000",

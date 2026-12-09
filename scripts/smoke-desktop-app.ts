@@ -39,6 +39,16 @@ const t3Home = NodePath.join(home, ".agent-native-desktop-proof", "desktop-smoke
 NodeFS.mkdirSync(NodePath.join(t3Home, "userdata"), { recursive: true });
 NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(t3Home, "userdata/statev2.sqlite"));
 
+const configuredOverrides =
+  process.env.AGENT_NATIVE_APP_URL_OVERRIDES ??
+  "mail=http://127.0.0.1:4885,calendar=http://127.0.0.1:4886,team-chat=http://127.0.0.1:4887";
+const expectedOverrides = Object.fromEntries(
+  configuredOverrides.split(",").map((entry) => {
+    const separator = entry.indexOf("=");
+    return [entry.slice(0, separator), new URL(entry.slice(separator + 1)).toString()] as const;
+  }),
+);
+
 let step = "launching the app";
 let app: ElectronApplication | undefined;
 let loopbackServer: NodeHttp.Server | undefined;
@@ -60,9 +70,7 @@ try {
       ...process.env,
       T3CODE_TELEMETRY_ENABLED: "false",
       T3CODE_DISABLE_AUTO_UPDATE: "true",
-      AGENT_NATIVE_APP_URL_OVERRIDES:
-        process.env.AGENT_NATIVE_APP_URL_OVERRIDES ??
-        "mail=http://127.0.0.1:4173,calendar=http://127.0.0.1:4173,team-chat=http://127.0.0.1:4173",
+      AGENT_NATIVE_APP_URL_OVERRIDES: configuredOverrides,
     },
     timeout: STEP_TIMEOUT_MS,
   });
@@ -178,11 +186,6 @@ try {
       (window as Window & { desktopBridge?: { smokeAppUrlOverrides?: Record<string, string> } })
         .desktopBridge?.smokeAppUrlOverrides,
   );
-  const expectedOverrides = {
-    mail: "http://127.0.0.1:4885/",
-    calendar: "http://127.0.0.1:4886/",
-    "team-chat": "http://127.0.0.1:4887/",
-  };
   if (
     !resolvedOverrides ||
     Object.entries(expectedOverrides).some(([appId, url]) => resolvedOverrides[appId] !== url) ||

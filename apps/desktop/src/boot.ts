@@ -87,7 +87,7 @@ if (
 )
   invalidBootInput("Invalid desktop smoke opt-in");
 const desktopSmoke = desktopSmokeFlagCount === 1;
-let desktopSmokeAppUrlOverrides: string | undefined;
+let isolatedAppUrlOverrides: string | undefined;
 if (desktopSmoke) {
   if (proofRoot === undefined || profileOption !== "--agent-native-proof-profile=desktop-smoke")
     invalidBootInput("Desktop smoke requires its dedicated proof root and profile");
@@ -111,7 +111,7 @@ if (desktopSmoke) {
     } catch {
       invalidBootInput("Desktop smoke refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES");
     }
-    desktopSmokeAppUrlOverrides = overrides;
+    isolatedAppUrlOverrides = overrides;
   } else invalidBootInput("Desktop smoke requires AGENT_NATIVE_APP_URL_OVERRIDES");
   const namespace = path.join(proofRoot, ".agent-native-desktop-proof");
   const smokeHome = path.join(namespace, "desktop-smoke");
@@ -269,6 +269,17 @@ if (proofUpdate) {
   const expectedPlanRoot = path.join(userHome, "Applications", "QA", `update-${profile}`);
   if (proofRoot !== expectedPlanRoot) throw new Error("Proof update profile must match run root");
 }
+if (!desktopSmoke && !proofUpdate && profileOption !== undefined) {
+  const overrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES;
+  if (overrides !== undefined && overrides !== "") {
+    try {
+      parseAppUrlOverrides(overrides);
+    } catch {
+      invalidBootInput("Proof profile refuses invalid AGENT_NATIVE_APP_URL_OVERRIDES");
+    }
+    isolatedAppUrlOverrides = overrides;
+  }
+}
 // Shipped launches keep the user's real HOME: macOS finds the login keychain through it.
 if (isolated) {
   const profile = profileOption?.slice("--agent-native-proof-profile=".length) ?? "daily-driver";
@@ -317,8 +328,8 @@ if (isolated) {
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
     TMPDIR: tempDir,
   });
-  if (desktopSmokeAppUrlOverrides !== undefined)
-    process.env.AGENT_NATIVE_APP_URL_OVERRIDES = desktopSmokeAppUrlOverrides;
+  if (isolatedAppUrlOverrides !== undefined)
+    process.env.AGENT_NATIVE_APP_URL_OVERRIDES = isolatedAppUrlOverrides;
   if (desktopSmoke) process.env.AGENT_NATIVE_DESKTOP_SMOKE = "1";
   // Every directory above is pointed at by an env var the providers read. Creating them here means
   // a brand-new profile never starts with a provider that fails because its home is missing (the
@@ -344,6 +355,8 @@ if (isolated) {
     process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
   }
 } else {
+  delete process.env.AGENT_NATIVE_DESKTOP_SMOKE;
+  if (qaQuarantined) delete process.env.AGENT_NATIVE_APP_URL_OVERRIDES;
   const shippedBaseDir = process.env.T3CODE_HOME ?? path.join(userHome, ".agent-native-desktop");
   process.env.T3CODE_HOME ??= shippedBaseDir;
   // First-launch provenance, captured before this launch writes any state: a
@@ -366,9 +379,10 @@ process.env.AGENT_NATIVE_PROOF_MODE = "1";
 if (isolated || desktopSmoke || qaQuarantined) {
   Object.assign(process.env, { T3CODE_TELEMETRY_ENABLED: "false", DO_NOT_TRACK: "1" });
 }
-// Proof/verify launches stay forced-disabled by default; normal shipped launches
+// Proof/verify/smoke/quarantined launches stay forced-disabled by default; normal shipped launches
 // keep the real updater enabled. Explicit operator opt-out is always honored.
-if (!proofUpdate && isolated) process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
+if (!proofUpdate && (isolated || desktopSmoke || qaQuarantined))
+  process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
 if (desktopSmoke) {
   const electronApp = require("electron").app;
   electronApp.commandLine.appendSwitch("proxy-server", "http://127.0.0.1:9");
