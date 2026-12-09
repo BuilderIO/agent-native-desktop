@@ -1,7 +1,11 @@
 import { webContents } from "electron";
 
 export const OAUTH_HANDOFF_HEADER = "X-Agent-Native-OAuth-Handoff";
-export const OAUTH_START_URL_PATTERN = "/_agent-native/connections/oauth/";
+const CONNECTION_OAUTH_PATH = "/_agent-native/connections/oauth/";
+const GOOGLE_SIGN_IN_PATH = "/_agent-native/google/auth-url";
+export const OAUTH_START_URL_FILTERS = [CONNECTION_OAUTH_PATH, GOOGLE_SIGN_IN_PATH].map(
+  (path) => `/*${path.slice(1)}*`,
+);
 const PENDING_TTL_MS = 30 * 60_000;
 const GOOGLE_AUTHORIZE_PATHS = new Set(["/o/oauth2/auth", "/o/oauth2/v2/auth"]);
 
@@ -33,8 +37,8 @@ export function isOAuthStartRequest(url: string, appOrigin: string): boolean {
   return (
     parsed !== null &&
     parsed.origin === appOrigin &&
-    parsed.pathname.includes(OAUTH_START_URL_PATTERN) &&
-    parsed.pathname.endsWith("/start")
+    (parsed.pathname.endsWith(GOOGLE_SIGN_IN_PATH) ||
+      (parsed.pathname.includes(CONNECTION_OAUTH_PATH) && parsed.pathname.endsWith("/start")))
   );
 }
 

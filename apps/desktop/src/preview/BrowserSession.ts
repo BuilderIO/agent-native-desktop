@@ -22,7 +22,7 @@ import {
   divertGoogleConsent,
   isOAuthStartRequest,
   OAUTH_HANDOFF_HEADER,
-  OAUTH_START_URL_PATTERN,
+  OAUTH_START_URL_FILTERS,
   systemBrowserOAuthScheme,
 } from "./SystemBrowserOAuth.ts";
 import {
@@ -1187,7 +1187,9 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               urls: [
                 ...TEAMS_URL_PATTERNS,
                 ...(appOrigin === "https://labs.agent-native.com" ? ["http://127.0.0.1:*/*"] : []),
-                ...(appOrigin === undefined ? [] : [`${appOrigin}/*${OAUTH_START_URL_PATTERN}*`]),
+                ...(appOrigin === undefined
+                  ? []
+                  : OAUTH_START_URL_FILTERS.map((path) => `${appOrigin}${path}`)),
               ],
             },
             ({ url, requestHeaders }, callback) => {
