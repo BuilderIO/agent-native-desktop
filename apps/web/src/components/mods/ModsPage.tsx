@@ -15,8 +15,9 @@ import {
   type StarterPrompt,
 } from "../onboarding/starterCatalog";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
+import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -85,7 +86,7 @@ export function ModsStore({
   const [detailOpen, setDetailOpen] = useState(false);
   const matching = discoverMods("all");
   const featured = matching.filter((mod) => mod.featured);
-  const recent = matching.filter((mod) => mod.isNew);
+  const recent = matching.filter((mod) => mod.isNew && !mod.featured);
   const other = matching.filter((mod) => !mod.featured && !mod.isNew);
   const installed = STARTER_MODS.filter((mod) => modStatus(state, mod.id) !== "available");
 
@@ -149,20 +150,19 @@ export function ModsStore({
           ) : null}
           {tab === "discover" ? (
             <>
-              {featured.length > 0 ? (
-                <ListingSection title={gt("Featured")} mods={featured} open={openDetail} />
-              ) : null}
-              {recent.length > 0 ? (
-                <ListingSection title={gt("New")} mods={recent} open={openDetail} />
-              ) : null}
-              {other.length > 0 ? (
-                <ListingSection title={gt("More plugins")} mods={other} open={openDetail} />
-              ) : null}
-              {matching.length === 0 ? (
+              {matching.length > 0 ? (
+                <DiscoverGrid
+                  mods={[...featured, ...recent, ...other]}
+                  state={state}
+                  readOnly={readOnly}
+                  open={openDetail}
+                  change={change}
+                />
+              ) : (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
                   <T>No plugins yet.</T>
                 </p>
-              ) : null}
+              )}
               {openPrompt ? (
                 <section className="space-y-3">
                   <h2 className="text-sm font-semibold">
@@ -261,42 +261,55 @@ export function ModsStore({
   );
 }
 
-function ListingSection({
-  title,
+function DiscoverGrid({
   mods,
+  state,
+  readOnly,
   open,
+  change,
 }: {
-  readonly title: string;
   readonly mods: readonly StarterModOption[];
+  readonly state: ModState;
+  readonly readOnly: boolean;
   readonly open: (mod: StarterModOption) => void;
+  readonly change: (id: string, status: Status) => void;
 }) {
   const m = useMessages();
   return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {mods.map((mod) => (
-          <button
-            type="button"
-            key={mod.id}
-            onClick={() => open(mod)}
-            className="flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <ModPreviewArt
-              modId={mod.id}
-              appCatalogId={mod.appCatalogId}
-              appIcon={mod.appIcon}
-              appName={m(mod.appName)}
+    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {mods.map((mod) => (
+        <li key={mod.id} className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
+          <ModPreviewArt
+            modId={mod.id}
+            appCatalogId={mod.appCatalogId}
+            appIcon={mod.appIcon}
+            appName={m(mod.appName)}
+            className="h-24 grayscale"
+          />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3">
+            <p className="col-span-full text-xs text-muted-foreground">{m(mod.appName)}</p>
+            <h3 className="text-sm">
+              <InlineButton
+                className="[--inline-button-text-align:start] [--inline-button-white-space:normal]"
+                onClick={() => open(mod)}
+              >
+                {m(mod.title)}
+              </InlineButton>
+            </h3>
+            <Switch
+              size="sm"
+              aria-label={m(mod.title)}
+              checked={modStatus(state, mod.id) === "installed"}
+              disabled={readOnly}
+              onCheckedChange={(checked) => change(mod.id, checked ? "installed" : "paused")}
             />
-            <div className="space-y-1 p-3">
-              <p className="text-xs text-muted-foreground">{m(mod.appName)}</p>
-              <h3 className="text-sm font-medium">{m(mod.title)}</h3>
-              <p className="text-xs leading-relaxed text-muted-foreground">{m(mod.tagline)}</p>
-            </div>
-          </button>
-        ))}
-      </div>
-    </section>
+            <p className="col-span-full text-xs leading-relaxed text-muted-foreground">
+              {m(mod.tagline)}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
