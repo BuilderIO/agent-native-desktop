@@ -14,6 +14,7 @@ import { BottomHint } from "./components/BottomHint.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
+import { RetryErrorBanner } from "./components/RetryErrorBanner.tsx";
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { UpdateBanner } from "./components/UpdateBanner.tsx";
@@ -23,7 +24,6 @@ import {
   saveCaptureSetup,
 } from "./lib/capture-preferences.ts";
 import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
-import { Button } from "./components/ui/button.tsx";
 import {
   desktopUpdateRestartMessage,
   isPermissionFailure,
@@ -508,12 +508,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 />
               )
             ) : (
-              <div className="error-banner" role="alert">
-                {failure.message}
-                <Button variant="outline" size="sm" onClick={retryFailure}>
-                  Try again
-                </Button>
-              </div>
+              <RetryErrorBanner
+                message={failure.message}
+                onRetry={retryFailure}
+                retryLabel="Try again"
+              />
             )}
           </>
         ) : null}
