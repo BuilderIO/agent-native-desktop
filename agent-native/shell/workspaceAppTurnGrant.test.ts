@@ -60,6 +60,7 @@ describe("guest turn grant mint", () => {
   it.each([
     [401, { grantId: "ignored" }, { code: "sign_in_required" }],
     [403, { grantId: "ignored" }, { code: "mint_refused", httpStatus: 403 }],
+    [404, {}, { code: "mint_refused", httpStatus: 404 }],
     [500, {}, { code: "mint_refused", httpStatus: 500 }],
     [200, {}, { code: "mint_refused", httpStatus: 200 }],
     [200, { grantId: " " }, { code: "mint_refused", httpStatus: 200 }],
