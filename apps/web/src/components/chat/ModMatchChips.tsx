@@ -114,7 +114,7 @@ function ModMatchChip({
         <span>
           {status === "paused"
             ? gt("Resume {name}", { name: m(mod.title) })
-            : gt("Apply existing mod: {name}", { name: m(mod.title) })}
+            : gt("Apply existing plugin: {name}", { name: m(mod.title) })}
         </span>
         <span className="text-xs font-normal text-muted-foreground">{m(mod.tagline)}</span>
       </span>

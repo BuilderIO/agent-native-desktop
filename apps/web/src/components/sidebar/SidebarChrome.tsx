@@ -15,7 +15,7 @@ import {
   type HistoryDirection,
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { cn } from "../../lib/utils";
+import { cn, isMacPlatform } from "../../lib/utils";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -57,6 +57,10 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       ? resolveEnvironmentIdentificationPillLabel(stageLabel)
       : null;
 
+  if (isElectron && isMacPlatform(navigator.platform) && backdropVariant === null) {
+    return <MacSidebarHeader pillLabel={pillLabel} />;
+  }
+
   return (
     <div
       className={cn(
@@ -93,6 +97,47 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     </div>
   );
 });
+
+/**
+ * Agent-Native: on macOS the traffic lights get the top row to themselves; the brand and the
+ * collapse, back and forward buttons sit on the row below.
+ */
+function MacSidebarHeader({ pillLabel }: { pillLabel: string | null }) {
+  const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const toggleShortcut = shortcutLabelForCommand(keybindings, "sidebar.toggle");
+  return (
+    <div className="drag-region flex shrink-0 flex-col">
+      <div aria-hidden="true" className="h-[var(--workspace-topbar-height)] shrink-0" />
+      <div className="flex h-9 shrink-0 items-center gap-1 pr-2 pl-1">
+        <SidebarBrand onBackdrop={false} belowTrafficLights />
+        {pillLabel ? (
+          <Badge data-environment-identification="pill" size="sm" variant="secondary">
+            {pillLabel}
+          </Badge>
+        ) : null}
+        <span className="flex-1" />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <SidebarTrigger
+                className="relative top-auto translate-y-0 [-webkit-app-region:no-drag]"
+                aria-label={gt("Toggle main sidebar")}
+              />
+            }
+          />
+          <TooltipPopup side="bottom">
+            {toggleShortcut
+              ? gt("Toggle main sidebar ({shortcut})", { shortcut: toggleShortcut })
+              : gt("Toggle main sidebar")}
+          </TooltipPopup>
+        </Tooltip>
+        <HistoryNavigationButton direction="back" onBackdrop={false} />
+        <HistoryNavigationButton direction="forward" onBackdrop={false} />
+      </div>
+    </div>
+  );
+}
 
 export function SidebarBrandWidthProbe({
   isElectron,
@@ -164,14 +209,21 @@ function HistoryNavigationButton({
   );
 }
 
-function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarBrand({
+  onBackdrop,
+  belowTrafficLights = false,
+}: {
+  onBackdrop: boolean;
+  belowTrafficLights?: boolean;
+}) {
   const gt = useGT();
   return (
     <Link
       aria-label={gt("Agent-Native home")}
       title={formatBuildVersion(APP_VERSION, APP_BUILT_AT)}
       className={cn(
-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+        "relative z-10 hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex [-webkit-app-region:no-drag]",
+        belowTrafficLights ? "ml-3" : "ml-[var(--workspace-titlebar-content-left)]",
         onBackdrop ? "text-white" : "text-foreground",
       )}
       to="/"

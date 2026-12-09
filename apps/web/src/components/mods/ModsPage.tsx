@@ -102,7 +102,7 @@ export function ModsStore({
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <PuzzleIcon aria-hidden="true" className="size-4 text-muted-foreground" />
         <span className="text-sm font-medium">
-          <T>Mods</T>
+          <T>Plugins</T>
         </span>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
@@ -110,16 +110,16 @@ export function ModsStore({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
               <h1 className="text-2xl font-semibold tracking-tight">
-                <T>Mod Store</T>
+                <T>Plugin Store</T>
               </h1>
               <p className="text-sm text-muted-foreground">
-                <T>Discover and manage first-party mods for your apps.</T>
+                <T>Discover and manage first-party plugins for your apps.</T>
               </p>
             </div>
             <Dialog>
               <DialogTrigger render={<Button variant="outline" />}>
                 <Share2Icon />
-                <T>Share your mod</T>
+                <T>Share your plugin</T>
               </DialogTrigger>
               <DialogPopup>
                 <DialogHeader>
@@ -128,8 +128,8 @@ export function ModsStore({
                   </DialogTitle>
                   <DialogDescription>
                     <T>
-                      In Phase 2, you can submit a mod for sharing within your organization. Review
-                      its permission manifest and who can install it before submitting.
+                      In Phase 2, you can submit a plugin for sharing within your organization.
+                      Review its permission manifest and who can install it before submitting.
                     </T>
                   </DialogDescription>
                 </DialogHeader>
@@ -142,7 +142,7 @@ export function ModsStore({
             </Dialog>
           </div>
           <ToggleGroup
-            aria-label={gt("Mod Store view")}
+            aria-label={gt("Plugin Store view")}
             value={[tab]}
             onValueChange={([value]) => {
               if (value === "discover" || value === "installed") setTab(value);
@@ -164,11 +164,11 @@ export function ModsStore({
                 <ListingSection title={gt("New")} mods={recent} open={openDetail} />
               ) : null}
               {other.length > 0 ? (
-                <ListingSection title={gt("More mods")} mods={other} open={openDetail} />
+                <ListingSection title={gt("More plugins")} mods={other} open={openDetail} />
               ) : null}
               {matching.length === 0 ? (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No mods for this app yet.</T>
+                  <T>No plugins for this app yet.</T>
                 </p>
               ) : null}
             </>
@@ -218,10 +218,10 @@ export function ModsStore({
           ) : (
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
               <p className="text-sm text-muted-foreground">
-                <T>No mods installed yet.</T>
+                <T>No plugins installed yet.</T>
               </p>
               <Button variant="outline" onClick={() => setTab("discover")}>
-                <T>Browse mods</T>
+                <T>Browse plugins</T>
               </Button>
             </div>
           )}

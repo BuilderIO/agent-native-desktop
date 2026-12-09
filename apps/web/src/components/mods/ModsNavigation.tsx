@@ -27,7 +27,7 @@ export function ModsNavigation({
   const gt = useGT();
   const navigate = useNavigate();
   const active = useLocation({ select: (location) => location.pathname === "/mods" });
-  const label = gt("Mods");
+  const label = gt("Plugins");
   const open = () => {
     hideWorkspaceApp();
     void navigate({ to: "/mods" });
@@ -54,7 +54,7 @@ export function ModsNavigation({
   return <ModsSection label={label} onOpen={open} />;
 }
 
-/** The sidebar's Mods section: the installed mods, and "+" for the Mod Store. */
+/** The sidebar's Mods section: the installed mods, and "+" for the Plugin Store. */
 function ModsSection({ label, onOpen }: { readonly label: string; readonly onOpen: () => void }) {
   const gt = useGT();
   const m = useMessages();
@@ -72,7 +72,7 @@ function ModsSection({ label, onOpen }: { readonly label: string; readonly onOpe
               render={
                 <button
                   type="button"
-                  aria-label={gt("Mod Store")}
+                  aria-label={gt("Plugin Store")}
                   className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
                   onClick={onOpen}
                 >
@@ -80,14 +80,14 @@ function ModsSection({ label, onOpen }: { readonly label: string; readonly onOpe
                 </button>
               }
             />
-            <TooltipPopup side="top">{gt("Mod Store")}</TooltipPopup>
+            <TooltipPopup side="top">{gt("Plugin Store")}</TooltipPopup>
           </Tooltip>
         }
       />
       <div className="flex flex-col gap-px px-2">
         {installed.length === 0 ? (
           <p className="px-2.5 py-1.5 text-xs text-sidebar-muted-foreground">
-            <T>No mods installed yet.</T>
+            <T>No plugins installed yet.</T>
           </p>
         ) : (
           installed.map((mod) => (

@@ -20,7 +20,7 @@ it("shows onboarding selections in Installed and opens the org sharing dialog", 
   await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
 
-  await screen.getByRole("button", { name: "Share your mod" }).click();
+  await screen.getByRole("button", { name: "Share your plugin" }).click();
   const dialog = page.getByRole("dialog", { name: "Coming soon: org sharing" });
   await expect.element(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();

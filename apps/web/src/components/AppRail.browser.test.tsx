@@ -25,7 +25,7 @@ it("orders the rail as Expand, New chat, Search, the host's actions, Chats, the 
       extraActions={
         <>
           <button type="button" aria-label="Assistant" />
-          <button type="button" aria-label="Mods" />
+          <button type="button" aria-label="Plugins" />
         </>
       }
       renderTooltip={tooltipOnControl}
@@ -41,7 +41,7 @@ it("orders the rail as Expand, New chat, Search, the host's actions, Chats, the 
     "New chat",
     "Search",
     "Assistant",
-    "Mods",
+    "Plugins",
     "Chats",
   ]);
   expect(labels.slice(labels.lastIndexOf("app") + 1)).toEqual(["Settings", "Usage"]);

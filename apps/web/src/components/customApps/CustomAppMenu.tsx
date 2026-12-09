@@ -237,7 +237,7 @@ export function CustomAppMenu({
   const removeMod = async (modId: string, commitSha: string) => {
     if (unavailable || !canRevertMod) return;
     const confirmed = await requestConfirmDialog(
-      gt("Remove mod {modId} from {appName}?", { modId, appName }),
+      gt("Remove plugin {modId} from {appName}?", { modId, appName }),
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -251,7 +251,7 @@ export function CustomAppMenu({
     if (result._tag === "Success" && result.value.conflicts.length > 0) {
       toastManager.add({
         type: "error",
-        title: gt("Removing mod needs conflict resolution"),
+        title: gt("Removing plugin needs conflict resolution"),
         description: gt(
           "Conflicting files: {files}. Ask the AI to resolve them, then publish again.",
           { files: result.value.conflicts.join(", ") },
@@ -390,11 +390,13 @@ export function CustomAppMenu({
               <MenuItem
                 disabled={unavailable || !projectRef}
                 title={
-                  !projectRef ? gt("Open a project in this environment to share a mod") : undefined
+                  !projectRef
+                    ? gt("Open a project in this environment to share a plugin")
+                    : undefined
                 }
                 onClick={shareAsMod}
               >
-                <T>Share as mod…</T>
+                <T>Share as plugin…</T>
               </MenuItem>
               <MenuItem
                 disabled={unavailable || resyncReason !== null}
@@ -417,7 +419,7 @@ export function CustomAppMenu({
             <MenuGroup>
               <MenuSeparator />
               <MenuGroupLabel>
-                <T>Installed mods</T>
+                <T>Installed plugins</T>
               </MenuGroupLabel>
               {record.installedMods.map((mod) => (
                 <MenuItem
