@@ -3496,6 +3496,7 @@
   "41ba9cc0a6a18087": "{change}: {error}",
   "6a88a2b74a1e3c0c": "Rückgängig machen angefragt",
   "c2cb04b212df8d6f": "Um Rückgängigmachen bitten",
+  "4f5b3165b9e91aa6": "Rückgängig machen: {label}",
   "49cc06e79f21f85a": "{seconds} s",
   "8603d41c52392f1d": "{minutes} Min. {seconds} s",
   "f2a955905704b91d": "{hours} Std. {minutes} Min.",

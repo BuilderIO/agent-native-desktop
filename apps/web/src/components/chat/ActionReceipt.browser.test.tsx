@@ -1,3 +1,5 @@
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import type { ReceiptSource } from "@t3tools/client-runtime/work-log/action-receipt";
 import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -18,7 +20,7 @@ const target = { threadId: ThreadId.make("thread"), itemId: TurnItemId.make("cal
 function Row(props: {
   readonly undo: NonNullable<ReceiptSource["receipt"]["undo"]>;
   readonly undone?: boolean;
-  readonly onSend?: (text: string) => Promise<void>;
+  readonly onSend?: TimelineRowSharedState["onSendAppMessage"];
   readonly additionalReceipts?: readonly ReceiptSource[];
   readonly label?: string;
 }) {
@@ -60,9 +62,10 @@ it("shows the app's error and stays clickable, then reads Undone once the app su
   await expect.element(screen.getByRole("alert")).toHaveTextContent("The event was deleted.");
   await expect.element(undo).toBeEnabled();
   const chip = screen.getByTestId("action-receipt").element().getBoundingClientRect();
-  const pill = undo.element().getBoundingClientRect();
-  expect(pill.left).toBeGreaterThanOrEqual(chip.right);
-  expect(Math.abs(pill.top + pill.height / 2 - (chip.top + chip.height / 2))).toBeLessThan(1);
+  const arrow = undo.element().getBoundingClientRect();
+  expect(arrow.right).toBeLessThanOrEqual(chip.right);
+  expect(arrow.left).toBeGreaterThan(chip.left + chip.width / 2);
+  expect(Math.abs(arrow.top + arrow.height / 2 - (chip.top + chip.height / 2))).toBeLessThan(1);
 
   await undo.click();
   await expect.element(screen.getByRole("button", { name: "Undone" })).toBeDisabled();
@@ -136,12 +139,29 @@ it("undoes a group in reverse order and retries only the change that failed", as
   expect(onSend).not.toHaveBeenCalled();
 });
 
-it("asks the agent when the app has no inverse action, and never claims it was undone", async () => {
+it("keeps undo tool instructions out of the chip tooltip and user bubble", async () => {
   undoReceipt.mockReset();
-  const onSend = vi.fn(async (_text: string) => {});
-  await using screen = await render(<Row undo={{ prompt: "Move them back" }} onSend={onSend} />);
-  await screen.getByRole("button", { name: "Ask to undo" }).click();
+  const prompt =
+    'Undo this Calendar event creation. Call manage-event with {"operation":"delete","eventId":"cev_example"}.';
+  const onSend = vi.fn<NonNullable<TimelineRowSharedState["onSendAppMessage"]>>(async () => {});
+  await using screen = await render(
+    <Row
+      label={'Created "Focus time" (Thu Dec 10, 2 to 3 PM)'}
+      undo={{ prompt }}
+      onSend={onSend}
+    />,
+  );
+  const undo = screen.getByTestId("action-receipt").getByRole("button", { name: "Ask to undo" });
+  await undo.hover();
+  await expect.element(screen.getByRole("tooltip")).toHaveTextContent(/^Ask to undo$/);
+  await undo.click();
   await expect.element(screen.getByRole("button", { name: "Asked to undo" })).toBeDisabled();
-  expect(onSend.mock.calls.map(([text]) => text)).toEqual(["Move them back"]);
+
+  const [text, , context] = onSend.mock.calls[0]!;
+  const message = { role: "user", text, context };
+  const bubble = resolveUserMessagePresentation(message).text;
+  expect(bubble).toBe("Undo: Focus time, Thu Dec 10, 2 to 3 PM");
+  expect(bubble).not.toMatch(/manage-event|eventId|cev_example|[{}]/);
+  expect(projectUserMessageForProvider(message)).toBe([bubble, prompt].join("\n\n"));
   expect(undoReceipt).not.toHaveBeenCalled();
 });

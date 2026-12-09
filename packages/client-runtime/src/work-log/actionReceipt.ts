@@ -1,6 +1,7 @@
 import type {
   ActionReceipt,
   ActionReceiptUndoInput,
+  OrchestrationMessageContext,
   OrchestrationV2TurnItem,
   RunId,
 } from "@t3tools/contracts";
@@ -24,6 +25,23 @@ export interface ReceiptRow extends ReceiptSource {
 
 function isCalendarReceipt(receipt: ActionReceipt): boolean {
   return receipt.appId === "calendar" || receipt.appId === "calendar-2";
+}
+
+export function actionReceiptUndoMessage(
+  receipt: ActionReceipt,
+  prompt: string,
+  resolve: MFunctionType = mFallback,
+): { readonly text: string; readonly context: OrchestrationMessageContext } {
+  const calendarLabel = isCalendarReceipt(receipt)
+    ? /^(?:Added|Created|Declined|Moved|Updated) ["“](.+)["”](?: \((.+)\))?$/.exec(receipt.label)
+    : null;
+  const label = calendarLabel
+    ? [calendarLabel[1], calendarLabel[2]].filter(Boolean).join(", ")
+    : receipt.label;
+  return {
+    text: resolve(msg("Undo: {label}"), { label: label.replace(/\s+/g, " ") }),
+    context: { version: 1, records: [], actionReceiptUndoPrompt: prompt },
+  };
 }
 
 export function actionReceiptGroupCopy(

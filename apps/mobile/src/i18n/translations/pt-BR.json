@@ -4356,6 +4356,7 @@
   "d161a7e41ed321f0": "Não foi possível desfazer",
   "6a88a2b74a1e3c0c": "Pedido para desfazer enviado",
   "c2cb04b212df8d6f": "Pedir para desfazer",
+  "4f5b3165b9e91aa6": "Desfazer: {label}",
   "011ded9c3aa4e4c8": "Desfeito",
   "c879aa80644d9d08": "Could not undo {failed} of {total} changes",
   "41ba9cc0a6a18087": "{change}: {error}",

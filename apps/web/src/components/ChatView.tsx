@@ -102,6 +102,7 @@ import {
   type PreviewAnnotationPayload,
   ProviderInstanceId,
   type ServerProvider,
+  type OrchestrationMessageContext,
   type ScopedThreadRef,
   type ThreadId,
   ProviderInteractionMode,
@@ -2093,7 +2094,11 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocusStable();
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
-  const sendAppMessage = async (text: string, target?: ScopedThreadRef) => {
+  const sendAppMessage = async (
+    text: string,
+    target?: ScopedThreadRef,
+    context?: OrchestrationMessageContext,
+  ) => {
     if (!isServerThread || activeThreadId === null) {
       if (target === undefined) throw new Error(gt("Messages from apps need a started thread."));
     }
@@ -2101,7 +2106,13 @@ export default function ChatView(props: ChatViewProps) {
       environmentId: target?.environmentId ?? environmentId,
       input: {
         threadId: target?.threadId ?? activeThreadId!,
-        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text,
+          attachments: [],
+          ...(context === undefined ? {} : { context }),
+        },
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         dispatchMode: "queue",

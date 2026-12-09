@@ -3495,6 +3495,7 @@
   "41ba9cc0a6a18087": "{change}: {error}",
   "6a88a2b74a1e3c0c": "Pedido para desfazer enviado",
   "c2cb04b212df8d6f": "Pedir para desfazer",
+  "4f5b3165b9e91aa6": "Desfazer: {label}",
   "49cc06e79f21f85a": "{seconds}s",
   "8603d41c52392f1d": "{minutes}min {seconds}s",
   "f2a955905704b91d": "{hours}h {minutes}min",
