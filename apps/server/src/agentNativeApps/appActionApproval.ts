@@ -1,6 +1,6 @@
 /**
  * Which app writes wait for the person. Sending, deleting and inviting reach other people or cannot
- * be taken back, so they ask; any other write an app holds for review is approved on their behalf.
+ * be taken back, so they ask. A review the app itself holds always needs the person's approval.
  */
 const ASKS = new Set([
   // Handing a free-form request to the app's own agent: what it will do is not known up front.

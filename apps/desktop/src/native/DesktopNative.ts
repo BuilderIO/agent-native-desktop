@@ -27,10 +27,15 @@ import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServ
 import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
+  currentAppUrlOverrides,
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
+  workspaceRpcAppId,
 } from "@agent-native/shell/appProfile";
+import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
+const rawSmokeOverrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
+const desktopSmokeEnabled = process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1";
 import {
   createAppSessionBindings,
   observeAppSessions,
@@ -280,7 +285,19 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: true,
     })),
   );
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const smokeOverrides = desktopSmokeEnabled
+    ? parseAppUrlOverrides(rawSmokeOverrides)
+    : new Map<string, string>();
+  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.map(
+    (entry) => {
+      const override =
+        smokeOverrides.get(workspaceRpcAppId(entry)) ??
+        (entry.appId === "clips"
+          ? currentAppUrlOverrides().get(workspaceRpcAppId(entry))
+          : undefined);
+      return override ? { ...entry, url: override } : entry;
+    },
+  );
   // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
   const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const fixture = createMeetingHostFixture(args);
@@ -1080,8 +1097,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       serviceBaseUrl: clipsOrigin.replace(/\/+$/, ""),
       settings: {
         services: createLocalFeatureConfigServices({ stateDir: environment.stateDir }),
-        openSignIn: async () => {
-          throw new Error("Sign-in is unavailable. Try reopening the app.");
+        openSignIn: async (_session, { assertCurrent }) => {
+          assertCurrent();
+          openApp("clips", new URL(clipsOrigin));
         },
       },
       preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),
@@ -1854,6 +1872,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           if (appId === "calendar") openCalendar();
           else if (appId === "voice") openApp("voice", new URL(voiceOrigin));
           else if (appId === "meeting-notes") openApp("meeting-notes", new URL(meetingOrigin));
+          else if (desktopSmokeEnabled && !smokeOverrides.has(appId)) return;
           else throw new Error("Unknown native app");
         },
         async testVoice(fixtureOrigin: string) {

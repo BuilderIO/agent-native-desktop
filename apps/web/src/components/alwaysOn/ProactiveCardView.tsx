@@ -83,7 +83,18 @@ export function ProactiveCardView({
   const chromeless = chromelessProp ?? inlinePreview !== undefined;
   const Glyph = KIND_ICONS[card.kind];
   const showOpen = card.app !== undefined && appName !== null && onOpenApp !== undefined;
-  const actions = onAction === undefined ? [] : (card.actions ?? []);
+  const appLabel = appName?.toLowerCase();
+  const actions = (onAction === undefined ? [] : (card.actions ?? []))
+    .map((action, actionIndex) => ({ action, actionIndex }))
+    .filter(({ action }) => {
+      if (!chromeless || !showOpen) return true;
+      const label = action.label.trim().toLowerCase();
+      const prompt = action.prompt.trim().toLowerCase().replace(/[.!]$/, "");
+      return (
+        prompt !== label ||
+        !["open", "review", "open " + appLabel, "review " + appLabel].includes(label)
+      );
+    });
   return (
     <section
       aria-label={card.title}
@@ -195,13 +206,13 @@ export function ProactiveCardView({
               <IconArrowUpRight aria-hidden="true" />
             </Button>
           ) : null}
-          {actions.slice(0, actions.length > 2 ? 2 : actions.length).map((action, index) => (
+          {actions.slice(0, 2).map(({ action, actionIndex }, index) => (
             <Button
               key={action.label}
               size={chromeless ? "sm-pill" : "sm-multiline"}
               variant={chromeless || index === 0 ? "secondary" : "ghost-muted"}
               disabled={actionPending}
-              onClick={() => onAction?.(action, index)}
+              onClick={() => onAction?.(action, actionIndex)}
               className="max-w-full"
             >
               <span className={chromeless ? "truncate" : "wrap-anywhere"}>
@@ -213,17 +224,18 @@ export function ProactiveCardView({
               </span>
             </Button>
           ))}
-          {workflow && onDismiss ? (
+          {onDismiss ? (
             <Button
-              size="sm-multiline"
+              size={chromeless ? "sm-pill" : "sm-multiline"}
               variant="ghost-muted"
               disabled={actionPending}
               onClick={onDismiss}
+              aria-label={gt("Dismiss card")}
             >
-              {gt("Dismiss card")}
+              {workflow ? gt("Dismiss card") : gt("Dismiss")}
             </Button>
           ) : null}
-          {actions.length > 2 || (onDismiss && !workflow) ? (
+          {actions.length > 2 ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -236,17 +248,14 @@ export function ProactiveCardView({
                 <IconDots aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {actions.slice(2).map((action, index) => (
+                {actions.slice(2).map(({ action, actionIndex }) => (
                   <DropdownMenuItem
                     key={action.label}
-                    onClick={() => onAction?.(action, index + 2)}
+                    onClick={() => onAction?.(action, actionIndex)}
                   >
                     {action.label}
                   </DropdownMenuItem>
                 ))}
-                {onDismiss ? (
-                  <DropdownMenuItem onClick={onDismiss}>{gt("Dismiss card")}</DropdownMenuItem>
-                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}

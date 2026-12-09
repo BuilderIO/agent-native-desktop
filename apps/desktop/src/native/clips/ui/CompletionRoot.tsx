@@ -15,6 +15,7 @@ export type CompletionState = {
   durationMs?: number;
   viewUrl?: string | null;
   savedLocally?: boolean;
+  uploadProgress?: number;
 };
 
 /**
@@ -117,6 +118,7 @@ export function CompletionRoot({ state }: { state: CompletionState }) {
         stage={state.doneStage ?? "finishing"}
         durationMs={state.durationMs ?? 0}
         savedLocally={state.savedLocally ?? false}
+        uploadProgress={state.uploadProgress}
         viewUrl={state.viewUrl ?? null}
         copied={copied}
         busy={busy}

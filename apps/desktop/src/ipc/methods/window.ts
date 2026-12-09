@@ -1,3 +1,4 @@
+import { currentAppUrlOverrides } from "@agent-native/shell/appProfile";
 import {
   ContextMenuItemSchema,
   ContextMenuSource,
@@ -131,6 +132,14 @@ export const getPrimaryPasteEnabled = DesktopIpc.makeSyncIpcMethod({
     const primaryPaste = yield* DesktopPrimaryPaste.DesktopPrimaryPaste;
     return primaryPaste.enabled;
   }),
+});
+
+export const getAppUrlOverrides = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.GET_APP_URL_OVERRIDES_CHANNEL,
+  result: Schema.Record(Schema.String, Schema.String),
+  handler: Effect.fn("desktop.ipc.window.getAppUrlOverrides")(() =>
+    Effect.sync(() => Object.fromEntries(currentAppUrlOverrides())),
+  ),
 });
 
 export const getPreferredSystemLanguages = DesktopIpc.makeSyncIpcMethod({

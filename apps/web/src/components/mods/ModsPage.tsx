@@ -159,7 +159,7 @@ export function ModsStore({
               ) : null}
               {matching.length === 0 ? (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No mods for this app yet.</T>
+                  <T>No mods yet.</T>
                 </p>
               ) : null}
             </>
@@ -211,9 +211,11 @@ export function ModsStore({
               <p className="text-sm text-muted-foreground">
                 <T>No mods installed yet.</T>
               </p>
-              <Button variant="outline" onClick={() => setTab("discover")}>
-                <T>Browse mods</T>
-              </Button>
+              {matching.length > 0 ? (
+                <Button variant="outline" onClick={() => setTab("discover")}>
+                  <T>Browse mods</T>
+                </Button>
+              ) : null}
             </div>
           )}
         </div>

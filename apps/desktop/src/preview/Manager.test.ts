@@ -7,8 +7,10 @@ import type {
   PreviewAnnotationPayload,
   PreviewAnnotationRect,
 } from "@t3tools/contracts";
+import { WORKSPACE_APP_SHELL_COMMANDS, type PreviewForwardedShortcut } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
+import { registerAppSession } from "@agent-native/shell/authPolicy";
 import { app, shell } from "electron";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -1063,6 +1065,87 @@ describe("PreviewManager", () => {
         );
         expect(agentPreventDefault).not.toHaveBeenCalled();
         expect(send).not.toHaveBeenCalled();
+      }),
+    ),
+  );
+
+  effectIt.effect("does not forward non-shell shortcuts from workspace app guests", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const appGuest = makeFaviconWebContents();
+        const send = vi.fn();
+        const appSession = {} as Electron.Session;
+        Object.assign(appGuest.webContents, {
+          hostWebContents: { isDestroyed: () => false, send },
+          session: appSession,
+        });
+        registerAppSession(appSession, "https://labs.agent-native.com");
+        fromId.mockReturnValue(appGuest.webContents);
+        getFocusedWebContents.mockReturnValue(appGuest.webContents as never);
+        yield* manager.createTab("tab_workspace_app");
+        yield* manager.registerWebview("tab_workspace_app", 42);
+
+        const cases = [
+          {
+            command: "commandPalette.toggle",
+            shortcut: "mod+k",
+            key: "k",
+            code: "KeyK",
+            mod: true,
+          },
+          {
+            command: "rightPanel.close",
+            shortcut: "escape",
+            key: "Escape",
+            code: "Escape",
+            mod: false,
+          },
+          { command: "preview.find", shortcut: "mod+f", key: "f", code: "KeyF", mod: true },
+          { command: "chat.new", shortcut: "mod+n", key: "n", code: "KeyN", mod: true },
+          { command: "terminal.close", shortcut: "mod+w", key: "w", code: "KeyW", mod: true },
+          { command: "terminal.toggle", shortcut: "mod+/", key: "/", code: "Slash", mod: true },
+          {
+            command: "thread.next",
+            shortcut: "arrowdown",
+            key: "ArrowDown",
+            code: "ArrowDown",
+            mod: false,
+          },
+        ] as const satisfies ReadonlyArray<{
+          command: PreviewForwardedShortcut["command"];
+          shortcut: string;
+          key: string;
+          code: string;
+          mod: boolean;
+        }>;
+        expect(
+          cases.every(({ command }) => !WORKSPACE_APP_SHELL_COMMANDS.includes(command as never)),
+        ).toBe(true);
+        yield* manager.setForwardedShortcuts(
+          cases.map(({ command, shortcut }) => ({
+            command,
+            shortcut: parseKeybindingShortcut(shortcut)!,
+          })),
+        );
+
+        const beforeInput = appGuest.listeners.get("before-input-event")!;
+        for (const { key, code, mod } of cases) {
+          const preventDefault = vi.fn();
+          beforeInput(
+            { preventDefault } as never,
+            {
+              type: "keyDown",
+              key,
+              code,
+              meta: mod,
+              control: false,
+              shift: false,
+              alt: false,
+            } as never,
+          );
+          expect(preventDefault).not.toHaveBeenCalled();
+          expect(send).not.toHaveBeenCalled();
+        }
       }),
     ),
   );

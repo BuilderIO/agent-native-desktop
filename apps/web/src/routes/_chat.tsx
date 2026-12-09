@@ -19,6 +19,7 @@ import {
   selectedWorkspaceAppKey,
   setOpenAppChatHandler,
   workspaceAppEntries,
+  workspaceAppLinkEntries,
   workspaceRpcAppId,
   shellAppKey,
   effectiveWorkspaceAppMode,
@@ -161,7 +162,7 @@ function ChatRouteLayout() {
     if (!window.desktopBridge || modalOpen || !legacyAppSurface || !shownThreadAppKey) return;
     const ref = parseScopedThreadKey(shownThreadAppKey);
     if (!ref || ref.environmentId !== primaryEnvironmentId) return;
-    const entry = workspaceAppEntries().find((candidate) => {
+    const entry = workspaceAppLinkEntries().find((candidate) => {
       if (
         workspaceRpcAppId(candidate) !== legacyAppSurface.appId &&
         candidate.appId !== legacyAppSurface.appId
@@ -209,7 +210,7 @@ function ChatRouteLayout() {
       if (!bridge) return;
       let opened = false;
       try {
-        const entry = workspaceAppEntries().find(
+        const entry = workspaceAppLinkEntries().find(
           (candidate) => shellAppKey(candidate) === request.appKey,
         );
         if (request.appKey === null) await closeWorkspaceApp();
@@ -362,7 +363,7 @@ function ChatRouteLayout() {
             className={
               visibleWorkspaceApp && !modalOpen
                 ? appMode === "panel"
-                  ? "w-1/2 min-w-0 shrink-0"
+                  ? "w-[31%] min-w-0 shrink"
                   : "hidden"
                 : "w-full min-w-0"
             }
@@ -383,7 +384,7 @@ function ChatRouteLayout() {
             className={
               visibleWorkspaceApp && !modalOpen
                 ? appMode === "panel"
-                  ? "relative h-full w-1/2 shrink-0 border-l border-border"
+                  ? "relative h-full min-w-[770px] flex-1 border-l border-border"
                   : "relative h-full min-w-0 flex-1"
                 : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"
             }

@@ -2,6 +2,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_WORKSPACE_ID,
+  isPreviewWorkspaceApp,
   resolveWorkspaceApps,
   workspaceRpcAppId,
   type ShellAppEntry,
@@ -33,26 +34,6 @@ export const LOCAL_BROWSER_APP: CatalogApp = {
   ready: true,
 };
 
-/** Every workspace app opens in the phone's app panel. */
-const PHONE_APP_IDS = [
-  "mail",
-  "calendar",
-  "content",
-  "tasks",
-  "crm",
-  "analytics",
-  "meeting-notes",
-  "voice",
-  "clips",
-  "slides",
-  "team-chat",
-  "social",
-  "design",
-  "brain",
-] as const;
-
-const PHONE_APP_ID_SET: ReadonlySet<string> = new Set(PHONE_APP_IDS);
-
 export interface PhoneApp {
   readonly app: string;
   readonly name: string;
@@ -63,8 +44,10 @@ export interface PhoneApp {
 }
 
 export interface CatalogApp extends PhoneApp {
-  /** False for apps not yet verified on a phone: shown in the grid, not openable. */
+  readonly preview?: boolean;
   readonly ready: boolean;
+  /** Lets the app use the Duo's otherwise occluded top-right corner. */
+  readonly supportsDuoEdgeToEdge?: boolean;
 }
 
 export interface WorkspaceAppGroup {
@@ -106,10 +89,28 @@ const toPhoneApp = (entry: ShellAppEntry): PhoneApp => ({
   workspaceName: entry.workspaceName,
 });
 
-const toCatalogApp = (entry: ShellAppEntry): CatalogApp => ({
-  ...toPhoneApp(entry),
-  ready: entry.workspaceId !== LABS_WORKSPACE_ID || PHONE_APP_ID_SET.has(entry.appId),
-});
+const DUO_EDGE_TO_EDGE_APP_IDS = new Set([
+  "mail",
+  "mail-2",
+  "calendar",
+  "calendar-2",
+  "content",
+  "content-2",
+  "team-chat",
+  "slack-2",
+]);
+
+const toCatalogApp = (entry: ShellAppEntry): CatalogApp => {
+  const supportsDuoEdgeToEdge =
+    DUO_EDGE_TO_EDGE_APP_IDS.has(entry.appId) ||
+    (entry.catalogId !== undefined && DUO_EDGE_TO_EDGE_APP_IDS.has(entry.catalogId));
+  return {
+    ...toPhoneApp(entry),
+    ready: true,
+    preview: isPreviewWorkspaceApp(entry),
+    ...(supportsDuoEdgeToEdge ? { supportsDuoEdgeToEdge: true } : {}),
+  };
+};
 
 interface CatalogSnapshot {
   readonly revision: number;
@@ -255,7 +256,7 @@ export const isKnownAppId = (appId: string): boolean =>
 const stripTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 
 /** Only an app the catalog knows (Labs or a connected workspace) may be shown. */
-export const findCatalogApp = (baseUrl: string): PhoneApp | undefined => {
+export const findCatalogApp = (baseUrl: string): CatalogApp | undefined => {
   const normalized = stripTrailingSlash(baseUrl);
   return getSnapshot().allApps.find(
     (candidate) =>
@@ -266,7 +267,7 @@ export const findCatalogApp = (baseUrl: string): PhoneApp | undefined => {
 export const findCatalogAppById = (appId: string): CatalogApp | undefined =>
   getSnapshot().allApps.find((candidate) => candidate.app === appId);
 
-const PINNED_APP_IDS = ["mail", "calendar", "tasks", "meeting-notes"];
+const PINNED_APP_IDS = ["mail", "calendar", "content", "team-chat"];
 
 export const pinnedApps: ReadonlyArray<CatalogApp> = PINNED_APP_IDS.flatMap((id) => {
   const app = allApps.find((candidate) => candidate.app === id);

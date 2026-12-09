@@ -1,6 +1,11 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { activeStarterModsByApp, changeModStatus, discoverMods, modStatus } from "./modState";
+
+vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../onboarding/starterCatalog")>()),
+  STARTER_MODS: (await import("./catalog.test-fixtures")).FIXTURE_MODS,
+}));
 
 it("moves a mod between installed, paused, and available without affecting other selections", () => {
   const id = "docs-editorial-seo";

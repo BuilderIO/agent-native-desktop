@@ -78,6 +78,12 @@ const PI_ARGUMENTS_WITHOUT_VALUES = new Set([
   "--verbose",
 ]);
 
+const PI_PROJECT_TRUST_ARGUMENTS = new Set(["--approve", "-a", "--no-approve", "-na"]);
+
+export function hasPiProjectTrustArgument(args: ReadonlyArray<string>): boolean {
+  return args.some((arg) => PI_PROJECT_TRUST_ARGUMENTS.has(arg));
+}
+
 export type PiLaunchArgsResolution =
   | { readonly ok: true; readonly args: ReadonlyArray<string> }
   | { readonly ok: false; readonly message: string };
@@ -259,6 +265,8 @@ export function buildPiRpcLaunch(input: {
   // T3 stops these processes as soon as they answer. They run --offline because Pi's startup
   // catalog refresh renews expired OAuth tokens, and a stop mid-request loses the rotated one.
   readonly shortLived?: boolean;
+  // Nobody chose a No project thread's folder, so skip its project files without the trust notice.
+  readonly noProject?: boolean | undefined;
   readonly disableExtensions?: boolean;
   readonly disableTools?: boolean;
   readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
@@ -283,6 +291,7 @@ export function buildPiRpcLaunch(input: {
         ? ["--session", input.sessionPath]
         : []),
     ...launchArgs,
+    ...(input.noProject === true && !hasPiProjectTrustArgument(launchArgs) ? ["--no-approve"] : []),
     ...(input.shortLived === true && !launchArgs.includes("--offline") ? ["--offline"] : []),
     // Restrictions must follow launch args so user flags cannot re-enable unattended tools/extensions.
     ...(input.disableExtensions === true ? ["--no-extensions"] : []),

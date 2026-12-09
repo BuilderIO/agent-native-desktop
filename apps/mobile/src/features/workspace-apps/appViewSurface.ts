@@ -14,6 +14,8 @@ export interface AppSurface {
   readonly splitCollapsed?: boolean;
   /** True in portrait drawer mode: the live app stays mounted underneath the flick-up chat drawer. */
   readonly drawerMode?: boolean;
+  /** Width reserved by the Duo status corner, for apps that opt into drawing beneath it. */
+  readonly duoCornerWidth?: number;
   /** While split, the chat column's right edge in window points: the chat's controls stay left of it. */
   readonly chatRight?: number;
   readonly latestReply: string | null;

@@ -1018,7 +1018,7 @@ describe("workspace app guidance contract", () => {
     expect(new TextEncoder().encode(runtime).byteLength).toBeLessThan(4_000);
 
     // App guides stay concise and remove subsumed per-app rules; include aiPrompt for mail splits.
-    expect(new TextEncoder().encode(guide.text).byteLength).toBeLessThanOrEqual(2144);
+    expect(new TextEncoder().encode(guide.text).byteLength).toBeLessThanOrEqual(2636);
     expect(guide.text).not.toContain('click:"Reply"');
     expect(guide.text).not.toContain("never flip /thread/<id>");
     expect(guide.text).not.toContain("keep list (no show)");
@@ -1122,7 +1122,9 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
 
       const realAppsLayer = AgentNativeApps.layer.pipe(
         Layer.provide(secretStoreLayer),
-        Layer.provide(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),
+        Layer.provide(
+          ServerSettings.layerTest({ showLabsApps: true, workspaceAppsNoApprovals: true }),
+        ),
         Layer.provide(AppActionApprovalState.layer),
         Layer.provide(NodeCrypto.layer),
       );

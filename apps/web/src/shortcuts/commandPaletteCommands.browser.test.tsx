@@ -144,14 +144,14 @@ describe("openCommandPalette", () => {
     setup();
     await using screen = await render(null, { router: "/pair" });
 
-    openCommandPalette({ open: "new-thread-in" });
+    openCommandPalette({ query: "launch checklist" });
     await screen.rerender(<MountedPalette />);
     expect(useCommandPaletteStore.getState()).toMatchObject({ open: false, openIntent: null });
 
-    openCommandPalette({ open: "new-thread-in" });
+    openCommandPalette({ query: "launch checklist" });
     expect(useCommandPaletteStore.getState()).toMatchObject({
       open: true,
-      openIntent: { kind: "new-thread-in" },
+      openIntent: { kind: "search", query: "launch checklist" },
     });
   });
 });

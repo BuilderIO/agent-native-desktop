@@ -1,4 +1,5 @@
 import type { RecoveryEntry } from "../../RecoveryStore.ts";
+import { desktopRecoveryCopy } from "../i18n/en-US.ts";
 
 export interface PendingBrowserRecordingUpload {
   kind: "browser";
@@ -35,6 +36,8 @@ export interface PendingNativeUpload {
   lastError?: string | null;
   retryCount: number;
   corrupt?: boolean;
+  recovery?: RecoveryEntry["recovery"];
+  verifying?: boolean;
 }
 
 export type PendingDesktopUpload = PendingNativeUpload | PendingBrowserRecordingUpload;
@@ -66,6 +69,7 @@ export function classifyRecordingRecoveryError(
 ) {
   if (options.storageRequired) return "storageRequired";
   if (options.incomplete) return "recordingIncomplete";
+  if (message === desktopRecoveryCopy.reviewFiles) return "reviewFiles";
   if (/audio.{0,80}(?:requires|needs|missing).{0,16}ffmpeg/i.test(message))
     return "audioNeedsFfmpeg";
   if (
@@ -127,6 +131,8 @@ export function pendingUploadsFromRecovery(
       hasCamera: false,
       retryCount: 0,
       corrupt: entry.phase === "capturing",
+      recovery: entry.recovery,
+      verifying: entry.phase === "verify",
       lastError:
         entry.phase === "refused"
           ? "Upload stopped. Your recording is saved on this device."

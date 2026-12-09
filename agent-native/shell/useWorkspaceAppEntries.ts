@@ -10,7 +10,7 @@ import {
   resolveWorkspaceApps,
   workspaceRpcAppId,
   setDesktopCatalog,
-  setDesktopLabsAppsEnabled,
+  isPreviewWorkspaceApp,
   type WorkspaceDescriptor,
   type ShellAppEntry,
 } from "./appProfile";
@@ -23,6 +23,7 @@ import {
   updateConnectedWorkspace,
 } from "./connectedWorkspaces";
 import { syncHostedWorkspaces } from "./workspaceConnection";
+import { appUrlOverrideGuardActive } from "./appUrlOverrides";
 
 const CATALOG_CACHE_KEY = "agent-native:dispatch-catalog:v1";
 
@@ -51,12 +52,47 @@ function readCachedCatalog(): WorkspaceDescriptor | null {
 
 setDesktopCatalog(readCachedCatalog());
 const labsEntries = () =>
-  resolveWorkspaceApps(withDispatchPane(desktopWorkspaces()), DESKTOP_ORIGIN_ALLOWLIST).entries;
-let defaults = labsEntries();
+  resolveWorkspaceApps(withDispatchPane(desktopWorkspaces(true)), DESKTOP_ORIGIN_ALLOWLIST).entries;
+const smokeOverrides =
+  (
+    globalThis as typeof globalThis & {
+      desktopBridge?: { smokeAppUrlOverrides?: Record<string, string> };
+    }
+  ).desktopBridge?.smokeAppUrlOverrides ?? {};
+const smokeOnly = appUrlOverrideGuardActive(Object.keys(smokeOverrides).length ? "set" : "");
+export function filterSmokeWorkspaceApps<T extends ShellAppEntry>(
+  apps: readonly T[],
+  overrides: Readonly<Record<string, string>>,
+  active: boolean,
+): readonly T[] {
+  return active
+    ? apps
+        .filter((entry) => Object.hasOwn(overrides, workspaceRpcAppId(entry)))
+        .map((entry) => ({ ...entry, url: overrides[workspaceRpcAppId(entry)]! }))
+    : apps;
+}
+
+export function filterObservedWorkspaceApps<T extends ShellAppEntry>(
+  apps: readonly T[],
+  overrides: Readonly<Record<string, string>> = smokeOverrides,
+  active = smokeOnly,
+) {
+  return filterSmokeWorkspaceApps(apps, overrides, active);
+}
+
+let showLabsApps = false;
+let defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
 let localEntries: readonly ShellAppEntry[] = [];
 let baseEntries: readonly ShellAppEntry[] = defaults;
-let entries: readonly ShellAppEntry[] = defaults;
-let urlOverrides: ReadonlyMap<string, string> = new Map();
+let allEntries: readonly ShellAppEntry[] = defaults;
+let entries: readonly ShellAppEntry[] = [];
+let urlOverrides: ReadonlyMap<string, string> = new Map(Object.entries(smokeOverrides));
+const hostUrlOverride = (entry: ShellAppEntry) =>
+  (
+    globalThis as typeof globalThis & {
+      desktopBridge?: { getAppUrlOverride?: (app: string) => string | null };
+    }
+  ).desktopBridge?.getAppUrlOverride?.(workspaceRpcAppId(entry));
 
 /**
  * Adopts the app list Dispatch gave for the signed-in workspace and caches it for the next launch.
@@ -71,8 +107,8 @@ export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null
   } catch {
     // Storage can be full or blocked; the list still applies for this session.
   }
-  defaults = labsEntries();
-  baseEntries = [...defaults, ...localEntries];
+  defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
+  baseEntries = [...defaults, ...filterSmokeWorkspaceApps(localEntries, smokeOverrides, smokeOnly)];
   setWorkspaceAppUrlOverrides(urlOverrides);
   return workspace;
 }
@@ -113,31 +149,31 @@ export function applyWorkspaceDispatchCatalog(value: unknown, entry: ShellAppEnt
 }
 
 export function setShowLabsApps(enabled: boolean): void {
-  setDesktopLabsAppsEnabled(enabled);
-  defaults = labsEntries();
-  baseEntries = [...defaults, ...localEntries];
+  showLabsApps = enabled;
+  defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
+  baseEntries = [...defaults, ...filterSmokeWorkspaceApps(localEntries, smokeOverrides, smokeOnly)];
   setWorkspaceAppUrlOverrides(urlOverrides);
 }
 
 /** Resolve a server-addressed installation even when its pane runs at a local override. */
 export function workspaceAppEntryFor(baseUrl: string, app?: string): ShellAppEntry | undefined {
   const matchingProfiles = new Set(
-    [...baseEntries, ...entries]
+    [...baseEntries, ...allEntries]
       .filter(
         (entry) => entry.url === baseUrl && (app === undefined || workspaceRpcAppId(entry) === app),
       )
       .map((entry) => entry.profileId),
   );
   if (matchingProfiles.size !== 1) return undefined;
-  return entries.find((entry) => matchingProfiles.has(entry.profileId));
+  return allEntries.find((entry) => matchingProfiles.has(entry.profileId));
 }
 
 export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {
   urlOverrides = overrides;
   const pins = getPinnedAppKeys();
-  entries = baseEntries
+  allEntries = baseEntries
     .map((entry) => {
-      const url = urlOverrides.get(entry.profileId);
+      const url = hostUrlOverride(entry) ?? urlOverrides.get(entry.profileId);
       return url && url !== entry.url ? { ...entry, url } : entry;
     })
     .toSorted((a, b) => {
@@ -145,6 +181,7 @@ export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, strin
       const right = pins.indexOf(appPinKey(b));
       return (left < 0 ? Infinity : left) - (right < 0 ? Infinity : right);
     });
+  entries = showLabsApps ? allEntries : allEntries.filter((entry) => !isPreviewWorkspaceApp(entry));
   for (const notify of listeners) notify();
 }
 const listeners = new Set<() => void>();
@@ -155,7 +192,7 @@ export function workspaceAppEntries(): readonly ShellAppEntry[] {
 }
 /** Every address an app answers links at: where its pane runs now, then its original deployment. */
 export function workspaceAppLinkEntries(): readonly ShellAppEntry[] {
-  return [...entries, ...baseEntries];
+  return [...allEntries, ...baseEntries];
 }
 export function subscribeWorkspaceApps(listener: () => void): () => void {
   listeners.add(listener);
@@ -188,7 +225,7 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
           }
         }
       localEntries = local;
-      baseEntries = [...defaults, ...local];
+      baseEntries = [...defaults, ...filterObservedWorkspaceApps(local)];
       setWorkspaceAppUrlOverrides(urlOverrides);
     });
   return () => {
@@ -200,7 +237,12 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
   };
 }
 export function useWorkspaceAppEntries(): readonly ShellAppEntry[] {
-  return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppEntries, () => defaults);
+  return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppEntries, workspaceAppEntries);
+}
+
+export function useInstalledWorkspaceAppEntries(): readonly ShellAppEntry[] {
+  const read = () => allEntries;
+  return useSyncExternalStore(subscribeWorkspaceApps, read, read);
 }
 
 let catalogOrder: { from: readonly ShellAppEntry[] | null; ordered: readonly ShellAppEntry[] } = {
@@ -219,13 +261,17 @@ export function workspaceAppCatalogEntries(): readonly ShellAppEntry[] {
   return catalogOrder.ordered;
 }
 export function useWorkspaceAppCatalogEntries(): readonly ShellAppEntry[] {
-  return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppCatalogEntries, () => defaults);
+  return useSyncExternalStore(
+    subscribeWorkspaceApps,
+    workspaceAppCatalogEntries,
+    workspaceAppCatalogEntries,
+  );
 }
 
 let lastConnectedWorkspaces = getConnectedWorkspaces();
 subscribeWorkspacePreferences(() => {
-  defaults = labsEntries();
-  baseEntries = [...defaults, ...localEntries];
+  defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
+  baseEntries = [...defaults, ...filterSmokeWorkspaceApps(localEntries, smokeOverrides, smokeOnly)];
   setWorkspaceAppUrlOverrides(urlOverrides);
   const connected = getConnectedWorkspaces();
   if (connected !== lastConnectedWorkspaces) {

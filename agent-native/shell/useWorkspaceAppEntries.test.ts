@@ -1,15 +1,45 @@
 import { expect, it, vi } from "vite-plus/test";
-import { parseDispatchCatalog, setDesktopCatalog } from "./appProfile";
+import { parseDispatchCatalog, setDesktopCatalog, workspaceRpcAppId } from "./appProfile";
 import {
   applyDispatchCatalog,
+  filterSmokeWorkspaceApps,
+  filterObservedWorkspaceApps,
   currentCatalogRows,
   setShowLabsApps,
   setWorkspaceAppUrlOverrides,
   workspaceAppCatalogEntries,
   workspaceAppEntries,
+  workspaceAppLinkEntries,
   workspaceAppEntryFor,
 } from "./useWorkspaceAppEntries";
 import { setPinnedApps } from "./connectedWorkspaces";
+
+it("hides every app without a validated smoke override and rewrites the retained URL", () => {
+  const [mail] = workspaceAppEntries();
+  expect(mail).toBeDefined();
+  const entries = [mail!, { ...mail!, appId: "unlisted-app", profileId: "unlisted" }];
+  expect(
+    filterSmokeWorkspaceApps(
+      entries,
+      { [workspaceRpcAppId(mail!)]: "http://127.0.0.1:3040/" },
+      true,
+    ),
+  ).toEqual([{ ...mail!, url: "http://127.0.0.1:3040/" }]);
+});
+
+it("filters newly observed catalogue entries under smoke overrides", () => {
+  const [mail] = workspaceAppEntries();
+  const [calendar] = workspaceAppEntries().filter((entry) => entry.appId === "calendar");
+  expect(mail).toBeDefined();
+  expect(calendar).toBeDefined();
+  expect(
+    filterObservedWorkspaceApps(
+      [mail!, calendar!],
+      { [workspaceRpcAppId(mail!)]: "http://127.0.0.1:4885" },
+      true,
+    ),
+  ).toEqual([{ ...mail!, url: "http://127.0.0.1:4885" }]);
+});
 
 it("keeps the full catalog for server sync and restores Labs apps without losing URL overrides", () => {
   const rows = [
@@ -21,18 +51,22 @@ it("keeps the full catalog for server sync and restores Labs apps without losing
     setShowLabsApps(false);
     applyDispatchCatalog(rows);
     const mail = workspaceAppEntries()[0]!;
+    const crm = workspaceAppLinkEntries().find((entry) => entry.appId === "crm")!;
+    setPinnedApps([crm]);
     setWorkspaceAppUrlOverrides(new Map([[mail.profileId, "http://127.0.0.1:4173/mail"]]));
     expect(workspaceAppEntryFor(mail.url)?.url).toBe("http://127.0.0.1:4173/mail");
     expect(workspaceAppEntryFor("http://127.0.0.1:4173/mail")?.profileId).toBe(mail.profileId);
     for (const enabled of [false, true, false, true]) {
       setShowLabsApps(enabled);
       expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(
-        enabled ? ["mail", "crm", "custom-app", "dispatch"] : ["mail", "custom-app", "dispatch"],
+        enabled ? ["crm", "mail", "custom-app", "dispatch"] : ["mail"],
       );
-      expect(workspaceAppEntries()[0]?.url).toBe("http://127.0.0.1:4173/mail");
+      expect(workspaceAppEntryFor(mail.url)?.url).toBe("http://127.0.0.1:4173/mail");
+      expect(workspaceAppEntryFor(crm.url)?.profileId).toBe(crm.profileId);
       expect(currentCatalogRows().map((row) => row.path)).toEqual(rows.map((row) => row.path));
     }
   } finally {
+    setPinnedApps([]);
     setDesktopCatalog(null);
     setWorkspaceAppUrlOverrides(new Map());
     setShowLabsApps(false);
@@ -94,5 +128,26 @@ it("keeps catalogue order for the @ menu while pinned apps lead the main list", 
     expect(workspaceAppCatalogEntries().map((entry) => entry.profileId)).toEqual(before);
   } finally {
     setPinnedApps([]);
+  }
+});
+
+it("opens an app at the local address the desktop gives it, and leaves other apps alone", () => {
+  const local = "http://127.0.0.1:4310/calendar-2";
+  vi.stubGlobal("desktopBridge", {
+    getAppUrlOverride: (app: string) => (app === "calendar" ? local : null),
+  });
+  try {
+    applyDispatchCatalog([
+      { path: "/mail-2", name: "Mail" },
+      { path: "/calendar-2", name: "Calendar" },
+    ]);
+    const urlOf = (app: string) => workspaceAppEntries().find((entry) => entry.appId === app)?.url;
+    expect(urlOf("calendar")).toBe(local);
+    expect(urlOf("mail")).toBe("https://labs.agent-native.com/mail-2");
+    expect(workspaceAppEntryFor(local, "calendar")?.appId).toBe("calendar");
+  } finally {
+    vi.unstubAllGlobals();
+    setDesktopCatalog(null);
+    setWorkspaceAppUrlOverrides(new Map());
   }
 });

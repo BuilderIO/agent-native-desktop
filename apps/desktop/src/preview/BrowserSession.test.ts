@@ -3,7 +3,9 @@ import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   encodeAppProfileId,
+  parseAppUrlOverrides,
   resolveWorkspaceApps,
+  setAppUrlOverrides,
 } from "@agent-native/shell/appProfile";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -291,6 +293,110 @@ describe("BrowserSession", () => {
         partitions[0],
       );
     }).pipe(Effect.provide(layer)),
+  );
+
+  const paneRequests = Effect.fn(function* (app: string) {
+    const service = yield* BrowserSession.BrowserSession;
+    const scope = JSON.stringify(["local", encodeAppProfileId("beta", app)]);
+    const partition = yield* service.getPartition(scope, true, "agent-native-app");
+    yield* service.getSession(scope, true, "agent-native-app");
+    const { webRequest } = sessions.get(partition)!;
+    const handler = webRequest.onBeforeRequest.mock.calls[0]![0];
+    const cancelled = (url: string, resourceType = "mainFrame") =>
+      Effect.callback<boolean>((resume) => {
+        handler(
+          { url, resourceType, webContentsId: 12 },
+          ({ cancel }: { readonly cancel: boolean }) => resume(Effect.succeed(cancel)),
+        );
+      });
+    return { partition, webRequest, cancelled };
+  });
+  const overrideApps = (raw: string) =>
+    Effect.acquireRelease(
+      Effect.sync(() => setAppUrlOverrides(parseAppUrlOverrides(raw))),
+      () => Effect.sync(() => setAppUrlOverrides(new Map())),
+    );
+
+  it.effect("loads an overridden app's exact local address and nothing else in its pane", () =>
+    Effect.gen(function* () {
+      yield* overrideApps("calendar=http://127.0.0.1:4310/calendar-2");
+      const { cancelled } = yield* paneRequests("calendar");
+      for (const [url, type] of [
+        ["http://127.0.0.1:4310/calendar-2"],
+        ["http://127.0.0.1:4310/calendar-2/week", "subFrame"],
+        ["http://127.0.0.1:4310/app.js", "script"],
+        ["ws://127.0.0.1:4310/", "webSocket"],
+        ["about:blank"],
+      ] as const)
+        assert.isFalse(yield* cancelled(url, type), url);
+      for (const [url, type] of [
+        ["http://127.0.0.1:4311/calendar-2"],
+        ["https://127.0.0.1:4310/calendar-2"],
+        ["http://localhost:4310/calendar-2"],
+        ["http://[::1]:4310/calendar-2"],
+        ["http://user:pass@127.0.0.1:4310/calendar-2"],
+        ["http://127.0.0.1:4311/data", "xhr"],
+        ["ws://127.0.0.1:4311/", "webSocket"],
+        ["https://labs.agent-native.com/calendar-2"],
+        ["https://example.com/pixel.png", "image"],
+        ["file:///etc/hosts"],
+      ] as const)
+        assert.isTrue(yield* cancelled(url, type), url);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("cancels a redirect from the allowed page to another local port", () =>
+    Effect.gen(function* () {
+      yield* overrideApps("calendar=http://127.0.0.1:4310/calendar-2");
+      const { cancelled } = yield* paneRequests("calendar");
+      // Electron asks again, with the new address, for each step of a redirect.
+      assert.isFalse(yield* cancelled("http://127.0.0.1:4310/leave"));
+      assert.isTrue(yield* cancelled("http://127.0.0.1:4311/landing"));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("keeps an overridden app out of the shared Labs session", () =>
+    Effect.gen(function* () {
+      const shared = yield* paneRequests("calendar");
+      yield* overrideApps("calendar=http://127.0.0.1:4310/calendar-2");
+      const calendar = yield* paneRequests("calendar");
+      const mail = yield* paneRequests("mail");
+      assert.strictEqual(mail.partition, shared.partition);
+      assert.notStrictEqual(calendar.partition, shared.partition);
+      // Only these two hooks carry Labs cookies to and from a local page.
+      const [filter] = calendar.webRequest.onBeforeSendHeaders.mock.calls[0]!;
+      assert.isFalse(filter.urls.includes("http://127.0.0.1:*/*"));
+      assert.strictEqual(calendar.webRequest.onHeadersReceived.mock.calls.length, 0);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("keeps another app's pane off every local page while an override is set", () =>
+    Effect.gen(function* () {
+      yield* overrideApps("calendar=http://localhost:4310");
+      const { cancelled } = yield* paneRequests("mail");
+      for (const url of [
+        "http://localhost:4310/",
+        "http://127.0.0.1:4310/",
+        "http://[::1]:4310/",
+        "http://localhost:4311/",
+      ])
+        assert.isTrue(yield* cancelled(url), url);
+      assert.isFalse(yield* cancelled("https://labs.agent-native.com/mail-2"));
+      assert.isFalse(yield* cancelled("https://example.com/"));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect.each(["", "calendar=https://example.com", "calendar=http://192.168.1.5:4310"])(
+    "changes nothing when no local override is set: %j",
+    (raw) =>
+      Effect.gen(function* () {
+        yield* overrideApps(raw);
+        const calendar = yield* paneRequests("calendar");
+        assert.strictEqual(calendar.partition, (yield* paneRequests("mail")).partition);
+        assert.isTrue(yield* calendar.cancelled("http://127.0.0.1:4310/calendar-2"));
+        assert.isFalse(yield* calendar.cancelled("https://labs.agent-native.com/calendar-2"));
+        assert.isFalse(yield* calendar.cancelled("https://example.com/"));
+      }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
   it.effect(

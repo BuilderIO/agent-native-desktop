@@ -43,11 +43,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
-import {
-  BUNDLED_CURATED_MODS,
-  buildCustomCommitMessage,
-  parseInstalledModsFromGitLog,
-} from "./modTrailers.ts";
+import { buildCustomCommitMessage, parseInstalledModsFromGitLog } from "./modTrailers.ts";
 
 const StoredRecord = Schema.Struct({
   ...CustomAppRecord.mapFields(Struct.omit(["localPreview", "installedMods"])).fields,
@@ -808,12 +804,19 @@ const make = Effect.gen(function* () {
       [0, 1],
     );
     if (dirty || merging.code === 0) {
-      yield* git(["add", "--all"], path, "stage changes");
-      yield* git(
-        ["commit", "-m", buildCustomCommitMessage(appId, summary, modTrailer)],
+      const reverting = yield* git(
+        ["rev-parse", "--verify", "--quiet", "REVERT_HEAD"],
         path,
-        "commit changes",
+        "read revert state",
+        [0, 1],
       );
+      const message = buildCustomCommitMessage(appId, summary, modTrailer);
+      const commitMessage =
+        reverting.code === 0
+          ? `${message}\n\nThis reverts commit ${reverting.stdout.trim()}.`
+          : message;
+      yield* git(["add", "--all"], path, "stage changes");
+      yield* git(["commit", "-m", commitMessage], path, "commit changes");
     }
     if ((yield* git(["status", "--porcelain"], path, "verify clean worktree")).stdout.trim())
       return yield* new CustomAppError({
@@ -893,9 +896,7 @@ const make = Effect.gen(function* () {
   }, catalogLock.withPermit);
   const listMods = Effect.fn("CustomApps.listMods")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
-    const all =
-      (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ??
-      BUNDLED_CURATED_MODS;
+    const all = (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ?? [];
     return {
       mods: appId === undefined ? all : all.filter((recipe) => recipe.app === appId),
     };

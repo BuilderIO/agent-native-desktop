@@ -38,15 +38,15 @@ describe("pinnedAppsStore", () => {
     expect(store1.isPinned("crm")).toBe(true);
     store1.movePin("crm", 1);
     expect(store1.getPinnedIds().slice(0, 2)).toEqual(["mail", "crm"]);
-    store1.togglePin("tasks");
-    expect(store1.isPinned("tasks")).toBe(false);
+    store1.togglePin("content");
+    expect(store1.isPinned("content")).toBe(false);
 
     // Simulate restart by creating a new store backed by the same storage.
     const store2 = createPinnedAppsStore({ storage });
     await store2.hydrate();
     expect(store2.getPinnedIds()).toEqual(read());
     expect(store2.getPinnedIds().slice(0, 2)).toEqual(["mail", "crm"]);
-    expect(store2.isPinned("tasks")).toBe(false);
+    expect(store2.isPinned("content")).toBe(false);
   });
 
   it("never removes the last pinned app", () => {

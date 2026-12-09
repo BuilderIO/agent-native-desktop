@@ -1,10 +1,11 @@
 import { NavigationContext, useIsFocused } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { use, useLayoutEffect, type ReactNode } from "react";
+import { use, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Keyboard, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   ReduceMotion,
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -17,12 +18,13 @@ import { useHardwareBack } from "../../lib/backHandler";
 import { FloatingIconButton } from "../bottom-row/ShellControls";
 import { AdaptiveWorkspaceContext } from "../layout/adaptive-workspace-context";
 
-const SPRING = {
-  damping: 28,
-  stiffness: 300,
+const CHAT_SIDEBAR_SPRING = {
+  damping: 34,
+  stiffness: 420,
+  mass: 0.75,
   overshootClamping: true,
   reduceMotion: ReduceMotion.System,
-};
+} as const;
 
 export function ChatSidebar(props: {
   readonly open: boolean;
@@ -38,13 +40,42 @@ export function ChatSidebar(props: {
   const width = Math.min(360, window.width - 52);
   const progress = useSharedValue(0);
   const open = focused && props.open;
+  const firstSync = useRef(true);
+  const gestureTarget = useRef<number | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the UI-thread position aligned with button actions and route focus
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the UI-thread position aligned with button actions and route focus without restarting active gesture springs
   useLayoutEffect(() => {
-    progress.set(focused ? withSpring(open ? 1 : 0, SPRING) : 0);
+    const target = focused && open ? 1 : 0;
+    if (firstSync.current) {
+      progress.set(target);
+      firstSync.current = false;
+      return;
+    }
+    if (!focused) {
+      gestureTarget.current = null;
+      cancelAnimation(progress);
+      progress.set(0);
+      return;
+    }
+    if (gestureTarget.current === target) {
+      gestureTarget.current = null;
+      return;
+    }
+    gestureTarget.current = null;
+    progress.set(withSpring(target, CHAT_SIDEBAR_SPRING));
   }, [focused, open, progress]);
 
-  const changeOpen = (next: boolean) => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels any running sidebar animation cleanly on unmount
+  useLayoutEffect(
+    () => () => {
+      gestureTarget.current = null;
+      cancelAnimation(progress);
+    },
+    [progress],
+  );
+
+  const changeOpen = (next: boolean, fromGesture = false) => {
+    if (fromGesture) gestureTarget.current = next ? 1 : 0;
     Keyboard.dismiss();
     props.onOpenChange(next);
   };
@@ -58,26 +89,42 @@ export function ChatSidebar(props: {
     enabled: focused && !open,
     activeOffsetX: [-10_000, 8],
     failOffsetY: [-14, 14],
+    onBegin: () => {
+      cancelAnimation(progress);
+    },
     onUpdate: ({ translationX }) => {
       progress.set(Math.max(0, Math.min(1, translationX / width)));
     },
     onDeactivate: ({ translationX, velocityX, canceled }) => {
       const commit = !canceled && translationX + Math.max(0, velocityX) * 0.16 > width * 0.35;
-      progress.set(withSpring(commit ? 1 : 0, SPRING));
-      if (commit) runOnJS(changeOpen)(true);
+      progress.set(
+        withSpring(commit ? 1 : 0, {
+          ...CHAT_SIDEBAR_SPRING,
+          velocity: width > 0 ? velocityX / width : 0,
+        }),
+      );
+      if (commit) runOnJS(changeOpen)(true, true);
     },
   });
   const dismissGesture = usePanGesture({
     enabled: open,
     activeOffsetX: [-8, 10_000],
     failOffsetY: [-14, 14],
+    onBegin: () => {
+      cancelAnimation(progress);
+    },
     onUpdate: ({ translationX }) => {
       progress.set(Math.max(0, Math.min(1, 1 + translationX / width)));
     },
     onDeactivate: ({ translationX, velocityX, canceled }) => {
       const commit = !canceled && translationX + Math.min(0, velocityX) * 0.16 < -width * 0.35;
-      progress.set(withSpring(commit ? 0 : 1, SPRING));
-      if (commit) runOnJS(changeOpen)(false);
+      progress.set(
+        withSpring(commit ? 0 : 1, {
+          ...CHAT_SIDEBAR_SPRING,
+          velocity: width > 0 ? velocityX / width : 0,
+        }),
+      );
+      if (commit) runOnJS(changeOpen)(false, true);
     },
   });
   const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
@@ -117,6 +164,7 @@ export function ChatSidebar(props: {
           </Animated.View>
           <GestureDetector gesture={dismissGesture}>
             <Animated.View
+              renderToHardwareTextureAndroid
               className="absolute bottom-0 left-0 top-0 border-r border-border bg-drawer"
               style={[{ width, paddingTop: insets.top, paddingLeft: insets.left }, panelStyle]}
             >

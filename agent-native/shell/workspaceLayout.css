@@ -1,9 +1,11 @@
-/* The route keeps both hosts mounted. Only its split state uses half-width
-   classes; override those widths here so the retained guests never move. */
-.workspace-app-layout:has(> .w-1\/2) > div:first-child {
+/* The route keeps both hosts mounted. Override the split-mode widths here so
+   the retained guests never move. */
+.workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2)) > div:first-child {
   width: var(--workspace-chat-width);
+  min-width: min(320px, 50%);
+  flex-shrink: 0;
 }
-.workspace-app-layout:has(> .w-1\/2) > div:last-child {
+.workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2)) > div:last-child {
   width: auto;
   min-width: 0;
   flex: 1;
@@ -19,7 +21,7 @@
   touch-action: none;
   -webkit-app-region: no-drag;
 }
-.workspace-app-layout:has(> .w-1\/2) > .workspace-chat-resizer {
+.workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2)) > .workspace-chat-resizer {
   display: block;
 }
 .workspace-chat-resizer::after {
@@ -47,10 +49,11 @@
 
 /* Chat tools belong to the chat's positioned root, never the window corner
    where the app owns its own controls. */
-.workspace-app-layout:has(> .w-1\/2) [data-workspace-titlebar-controls] {
+.workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2))
+  [data-workspace-titlebar-controls] {
   position: absolute;
 }
-.workspace-app-layout:has(> .w-1\/2) [data-chat-header] {
+.workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2)) [data-chat-header] {
   padding-inline-end: 7.5rem;
 }
 

@@ -1,3 +1,5 @@
+import { IS_AGENT_NATIVE } from "./branding";
+import { dispatchMenuAction } from "./shortcuts/dispatcher";
 import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
 
 import { dispatchCommandPalette, isCommandPaletteMounted } from "./commandPaletteStore";
@@ -18,9 +20,10 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   // store, it would pop a stale palette once the app shell mounts.
   if (!isCommandPaletteMounted()) return;
   if (detail.open === "new-thread-in") {
-    dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
+    if (IS_AGENT_NATIVE) dispatchMenuAction("chat.new");
+    else dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
   } else if (detail.open === "add-project") {
-    dispatchCommandPalette({ _tag: "OpenAddProject" });
+    if (!IS_AGENT_NATIVE) dispatchCommandPalette({ _tag: "OpenAddProject" });
   } else if (detail.query !== undefined) {
     dispatchCommandPalette({
       _tag: "OpenSearch",

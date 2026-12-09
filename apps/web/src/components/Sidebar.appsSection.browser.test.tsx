@@ -13,7 +13,7 @@ import { SidebarProvider } from "./ui/sidebar";
 
 import "~/index.css";
 
-// The apps section only renders in the desktop shell.
+// The desktop shell adds the native Browser row.
 vi.mock(import("../env"), async (original) => ({ ...(await original()), isElectron: true }));
 vi.mock("../state/entities", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
@@ -96,12 +96,14 @@ describe("sidebar apps section", () => {
 
     const header = screen.getByRole("button", { name: "Apps", exact: true });
     await expect.element(header).toHaveAttribute("aria-expanded", "true");
-    const lastApp = screen.getByRole("button", { name: "Decks", exact: true });
+    const docsApp = screen.getByRole("button", { name: "Docs", exact: true });
+    const designApp = screen.getByRole("button", { name: "Design", exact: true });
     const catalog = screen.container.querySelector<HTMLElement>('[data-slot="app-catalog"]')!;
     const chatViewport = screen.container.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
     )!;
-    await expect.element(lastApp).toBeVisible();
+    await expect.element(docsApp).toBeVisible();
+    await expect.element(designApp).not.toBeInTheDocument();
     // The chat list overflows on its own, while the apps sit outside it and inside the window.
     expect(chatViewport.scrollHeight).toBeGreaterThan(chatViewport.clientHeight);
     expect(chatViewport.contains(catalog)).toBe(false);
@@ -110,13 +112,14 @@ describe("sidebar apps section", () => {
 
     await header.click();
     await expect.element(header).toHaveAttribute("aria-expanded", "false");
-    await expect.element(lastApp).not.toBeInTheDocument();
+    await expect.element(docsApp).not.toBeInTheDocument();
     expect(catalog.getBoundingClientRect().height).toBeLessThan(expandedHeight);
     expect(useUiStateStore.getState().appsSectionCollapsed).toBe(true);
 
     await header.click();
     await expect.element(header).toHaveAttribute("aria-expanded", "true");
-    await expect.element(lastApp).toBeVisible();
+    await expect.element(docsApp).toBeVisible();
+    await expect.element(designApp).not.toBeInTheDocument();
     expect(useUiStateStore.getState().appsSectionCollapsed).toBe(false);
   });
 });

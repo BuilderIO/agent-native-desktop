@@ -15,6 +15,7 @@ import * as commandPalette from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import * as previewActions from "../components/preview/previewActionBus";
 import * as settings from "../hooks/useSettings";
+import * as scratchProjects from "../hooks/useScratchProject";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
@@ -26,6 +27,14 @@ import { Atom } from "effect/reactivity";
 import type { Project } from "../types";
 import { installChatRouteCommands } from "./chatRouteCommands";
 import * as dispatcher from "./dispatcher";
+
+const edition = vi.hoisted(() => ({ agentNative: false }));
+vi.mock(import("../branding"), async (original) => ({
+  ...(await original()),
+  get IS_AGENT_NATIVE() {
+    return edition.agentNative;
+  },
+}));
 
 function project(id: string): Project {
   return {
@@ -301,4 +310,50 @@ describe("preview commands", () => {
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
   });
+});
+
+describe("Agent-Native New Chat", () => {
+  it.each(["chat.new", "chat.newLocal", "chat.newWithoutProject", "menu", "beside-app"] as const)(
+    "opens a fresh general chat from %s with a remembered project",
+    async (entry) => {
+      using cleanup = new DisposableStack();
+      edition.agentNative = true;
+      cleanup.defer(() => {
+        edition.agentNative = false;
+      });
+      using _stored = vi.spyOn(storage, "getLocalStorageItem").mockReturnValue("local:active");
+      using projects = vi.spyOn(entities, "readProjects").mockReturnValue([project("active")]);
+      using openPicker = vi
+        .spyOn(commandPalette, "openCommandPalette")
+        .mockImplementation(() => {});
+      const startScratchThread = vi.fn().mockResolvedValue(undefined);
+      using _scratch = vi.spyOn(scratchProjects, "createScratchProjectActions").mockReturnValue({
+        scratchEnvironmentId: () => EnvironmentId.make("local"),
+        scratchWorkspaceRootFor: () => "/scratch",
+        openScratchProject: async () => null,
+        startScratchThread,
+      });
+      using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+      const router = { state: { matches: [] } } as unknown as AnyRouter;
+      cleanup.defer(installChatRouteCommands(router));
+
+      if (entry === "menu" || entry === "beside-app") {
+        dispatcher.dispatchMenuAction(entry === "menu" ? "chat.new" : NEW_CHAT_BESIDE_APP_ACTION);
+      } else {
+        const commands = Object.assign({}, ...register.mock.calls.map((call) => call[0]));
+        commands[entry]({
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+          repeat: false,
+        } as unknown as KeyboardEvent);
+      }
+
+      expect(startScratchThread).toHaveBeenCalledExactlyOnceWith("local", {
+        fresh: true,
+        originApp: null,
+      });
+      expect(projects).not.toHaveBeenCalled();
+      expect(openPicker).not.toHaveBeenCalled();
+    },
+  );
 });

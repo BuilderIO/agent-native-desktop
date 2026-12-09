@@ -49,3 +49,11 @@ it("keeps a real action alongside opening the live app", async () => {
   await expect.element(screen.getByRole("button", { name: "Send reply" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Open Calendar" })).toBeVisible();
 });
+
+it("keeps a review action when there is no separate open action", async () => {
+  const onPrimaryAction = vi.fn();
+  await using screen = await render(<AppCardView card={card} onPrimaryAction={onPrimaryAction} />);
+
+  await screen.getByRole("button", { name: "Review conflict" }).click();
+  expect(onPrimaryAction).toHaveBeenCalledOnce();
+});

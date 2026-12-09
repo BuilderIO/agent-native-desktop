@@ -17,6 +17,7 @@ import {
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { AlphaBadge } from "../AlphaBadge";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -199,6 +200,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- brand wordmark stays literal */}
         Agent-Native
       </span>
+      <AlphaBadge />
     </span>
   );
 }

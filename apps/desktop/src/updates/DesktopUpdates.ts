@@ -1199,7 +1199,6 @@ export const make = Effect.gen(function* () {
           enabled: Option.isNone(yield* resolveStateDisabledReason(state.channel)),
           busy: false,
           idleSeconds: yield* powerMonitor.getSystemIdleTime,
-          allWindowsHidden: yield* electronWindow.allHiddenOrMinimized,
         })
       )
         return;
@@ -1473,19 +1472,6 @@ export const make = Effect.gen(function* () {
         });
       }
 
-      if (mockUpdates) {
-        yield* electronUpdater.setFeedURL({
-          provider: "generic",
-          url: `http://localhost:${config.mockUpdateServerPort}`,
-        } as ElectronUpdater.ElectronUpdaterFeedUrl);
-      } else if (policy.feedUrl !== undefined) {
-        // The administrator's mirror replaces the GitHub feed baked into app-update.yml.
-        yield* electronUpdater.setFeedURL({
-          provider: "generic",
-          url: policy.feedUrl,
-        } as ElectronUpdater.ElectronUpdaterFeedUrl);
-      }
-
       const settings = yield* desktopSettings.get;
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
@@ -1498,6 +1484,19 @@ export const make = Effect.gen(function* () {
       );
       if (Option.isSome(disabledReason)) {
         return;
+      }
+
+      if (mockUpdates) {
+        yield* electronUpdater.setFeedURL({
+          provider: "generic",
+          url: `http://localhost:${config.mockUpdateServerPort}`,
+        } as ElectronUpdater.ElectronUpdaterFeedUrl);
+      } else if (policy.feedUrl !== undefined) {
+        // The administrator's mirror replaces the GitHub feed baked into app-update.yml.
+        yield* electronUpdater.setFeedURL({
+          provider: "generic",
+          url: policy.feedUrl,
+        } as ElectronUpdater.ElectronUpdaterFeedUrl);
       }
       yield* Ref.set(updaterConfiguredRef, true);
 

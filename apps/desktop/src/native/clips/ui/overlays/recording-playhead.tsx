@@ -528,6 +528,7 @@ export function RecordingPlayhead({
           segmentRefs.current.confirm = el;
         }}
         className="recording-playhead__segment recording-playhead__segment--confirm"
+        aria-hidden={!isConfirming}
       >
         <span className="recording-playhead__inline">
           <span className="recording-playhead__confirm-question">

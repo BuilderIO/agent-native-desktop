@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -198,6 +199,7 @@ export function settingsNavGroups(
     ...group,
     paths: group.paths.filter(
       (path) =>
+        (!IS_AGENT_NATIVE || path !== "/settings/projects") &&
         (path !== "/settings/secrets" || hasSecretProvidersEnvironment) &&
         (path !== "/settings/assistants" || assistantsEnabled),
     ),
@@ -654,10 +656,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "show-labs-apps",
-    title: msg("Show Labs apps"),
+    title: msg("Show preview apps"),
     to: "/settings/labs",
     scope: "environment",
-    desktopOnly: true,
     searchTerms: ["apps automations crm gtm forms product analytics scheduling"],
   },
   {
@@ -1819,12 +1820,28 @@ export function useSearchableSetting() {
   };
 }
 
+const HIDDEN_PROJECT_SETTINGS = new Set<string>([
+  "project-grouping",
+  "project-order",
+  "project-defaults",
+  "speech-project-dictionary",
+  "boring-sidebar",
+  "boring-sidebar-multiline",
+  "add-project-starts-in",
+  "ghq-clone-layout",
+  keybindingSearchAnchorId("chat.newLocal"),
+  keybindingSearchAnchorId("chat.newWithoutProject"),
+  keybindingSearchAnchorId("projectSearch.toggle"),
+]);
+
 export function filterAvailableSettingsSearchItems(
   availability: SettingsSearchAvailability,
 ): ReadonlyArray<SettingsSearchItem> {
   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
   return items.filter(
     (item) =>
+      (!IS_AGENT_NATIVE ||
+        (item.to !== "/settings/projects" && !HIDDEN_PROJECT_SETTINGS.has(item.id))) &&
       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
       (!item.environmentOnly || availability.hasEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&

@@ -861,6 +861,13 @@ export function runRecorderRuntime(nativeUi) {
     $("level").style.width = "0%";
     $("save").hidden = true;
   }
+  async function resetPreparation(current) {
+    const previews = { camera: !!cameraStream, mic: !!micStream };
+    setPhase("idle");
+    resetAfterCapture();
+    if (previews.camera) await enableCamera(true).catch(() => {});
+    if (previews.mic && current()) await enableMic(true).catch(() => {});
+  }
   async function upload() {
     if (!pendingBlob || phase === "uploading" || phase === "refused") return;
     const generation = captureGeneration;
@@ -896,7 +903,7 @@ export function runRecorderRuntime(nativeUi) {
       pendingMetadata = undefined;
       chunks = [];
       setPhase("idle");
-      setMessage("Recording uploaded. Your clip is ready.");
+      setMessage(result.verificationPending ? "" : "Recording uploaded. Your clip is ready.");
       $("start-label").textContent = "Start Recording";
       busy(false);
       $("copy").hidden = false;
@@ -1171,8 +1178,8 @@ export function runRecorderRuntime(nativeUi) {
         const proceed = await bridge.request("countdown");
         if (!current()) return;
         if (proceed === false) {
-          setPhase("idle");
-          resetAfterCapture();
+          await resetPreparation(current);
+          if (!current()) return;
           busy(false);
           $("start-label").textContent = "Start Recording";
           await bridge.request("idle");
@@ -1312,11 +1319,8 @@ export function runRecorderRuntime(nativeUi) {
         // A failed start returns the popover to idle with the camera and microphone previews still on: the source
         // keeps them across the failure, so its device rows read "Default mic" under the permission banner. Reset
         // everything first (a partially acquired display stream must not leak), then restore the previews it had.
-        const previews = { camera: !!cameraStream, mic: !!micStream };
-        setPhase("idle");
-        resetAfterCapture();
-        if (previews.camera) await enableCamera(true).catch(() => {});
-        if (previews.mic) await enableMic(true).catch(() => {});
+        await resetPreparation(current);
+        if (!current()) return;
         busy(false);
         $("start-label").textContent = "Start Recording";
         await bridge.request("idle").catch(() => {});

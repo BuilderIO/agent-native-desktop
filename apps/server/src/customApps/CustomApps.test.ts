@@ -20,7 +20,6 @@ import * as CustomApps from "./CustomApps.ts";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
-import { BUNDLED_CURATED_MODS } from "./modTrailers.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -171,6 +170,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (options: { realGit?: 
               break;
             }
             if (args.includes("MERGE_HEAD")) code = local.merging ? 0 : 1;
+            else if (args.includes("REVERT_HEAD")) code = 1;
             else if (args.some((arg) => arg.startsWith("refs/heads/mod/"))) code = 1;
             else stdout = sha;
             break;
@@ -352,6 +352,8 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (base: string,
   yield* labs.write("setups/index.json", "[]\n");
   yield* labs.commit("Add mail, a mod and the catalog script");
   yield* labs.git(base, "clone", "--filter=blob:none", "--no-checkout", labs.url, labs.clone);
+  yield* labs.git(labs.clone, "config", "--local", "user.name", "Fixture User");
+  yield* labs.git(labs.clone, "config", "--local", "user.email", "fixture@example.com");
   return labs;
 });
 
@@ -775,6 +777,76 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       }),
   );
 
+  it.effect(
+    "installs a curated mod, syncs upstream and restores the fixture after a resolved removal",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true });
+        const { fs, join } = fixture;
+        const labs = yield* cloneLabs(fixture.base, fixture.root);
+        const file = "templates/mail-2/app.tsx";
+        const original = "export const app = 1;\n";
+        const modified = "export const app = ['Action', 'Waiting', 'Reading'];\n";
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const { mod, modTrailer, record, path } = yield* apps.installMod(
+            "mail-2",
+            "mail-triage-lanes",
+          );
+          expect(mod.id).toBe("mail-triage-lanes");
+          expect(record.localPreview?.url).toBe("http://127.0.0.1:4321/mail-2");
+          expect(yield* fs.readFileString(join(path, file))).toBe(original);
+          yield* fs.writeFileString(join(path, file), modified);
+          const applied = yield* apps.publish("mail-2", "Add the triage board", modTrailer);
+          expect(applied.installedMods?.[0]?.id).toBe(modTrailer);
+
+          yield* labs.write("templates/mail-2/upstream.txt", "New upstream content\n");
+          yield* labs.commit("Update Mail");
+          const synced = yield* apps.resync("mail-2");
+          expect(synced.conflicts).toEqual([]);
+          expect(synced.record?.installedMods).toEqual(applied.installedMods);
+          expect(yield* fs.readFileString(join(path, file))).toBe(modified);
+
+          const draft = yield* apps.shareMod("mail-2");
+          expect(draft.sourcePath).toBe(path);
+          expect(yield* labs.git(draft.path, "rev-parse", "HEAD")).toBe(
+            yield* labs.git(path, "rev-parse", "origin/main"),
+          );
+          expect(
+            yield* labs.git(draft.sourcePath, "diff", "origin/main...HEAD", "--name-only"),
+          ).toBe(file);
+          const draftDir = join(draft.path, "mods", "mail-triage-draft");
+          const recipe =
+            "# Mail triage draft\n\nSeparate inbox threads into Action, Waiting, and Reading.\n";
+          yield* fs.makeDirectory(draftDir);
+          yield* fs.writeFileString(
+            join(draftDir, "mod.json"),
+            encodeJson(labsManifest("mail-triage-draft")),
+          );
+          yield* fs.writeFileString(join(draftDir, "MOD.md"), recipe);
+          expect(yield* apps.shareMod("mail-2")).toEqual(draft);
+
+          yield* fs.writeFileString(join(path, file), modified + "export const title = 'Mail';\n");
+          yield* apps.publish("mail-2", "Customize the inbox title");
+          const reverted = yield* apps.revertMod("mail-2", applied.build.sha);
+          expect(reverted.conflicts).toEqual([file]);
+          const restored = original + "export const title = 'Mail';\n";
+          yield* fs.writeFileString(join(path, file), restored);
+          yield* labs.git(path, "add", file);
+          const resolved = yield* apps.publish("mail-2", "Resolve the mod removal");
+          expect(resolved.installedMods).toBeUndefined();
+          expect(resolved.localPreview).toEqual(applied.localPreview);
+          expect(yield* fs.readFileString(join(path, file))).toBe(restored);
+          expect(yield* fs.readFileString(join(path, "templates/mail-2/upstream.txt"))).toBe(
+            "New upstream content\n",
+          );
+          expect(yield* fs.readFileString(join(draftDir, "MOD.md"))).toBe(recipe);
+          expect(yield* labs.git(path, "status", "--porcelain")).toBe("");
+          expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
   it.effect("keeps a share draft through revert until a remote has all of it", () =>
     Effect.gen(function* () {
       const fixture = yield* setup({ realGit: true });
@@ -1130,14 +1202,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
   );
 
   it.effect(
-    "lists bundled mods until cloned, then labs main's through git without misfiled recipes, and publishes and reverts a Mod commit locally",
+    "lists no mods until cloned, then labs main's through git without misfiled recipes, and publishes and reverts a Mod commit locally",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           expect(yield* apps.listMods()).toEqual({
-            mods: BUNDLED_CURATED_MODS,
+            mods: [],
           });
           expect(fixture.calls).toHaveLength(0);
 
@@ -1253,14 +1325,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           // An interrupted clone leaves .git without origin/main.
           yield* git(fixture.base, "init", clone);
           expect(yield* apps.listMods()).toEqual({
-            mods: BUNDLED_CURATED_MODS,
+            mods: [],
           });
           yield* fixture.fs.remove(clone, { recursive: true });
           yield* git(fixture.root, "clone", "--filter=blob:none", "--no-checkout", labs.url, clone);
           // Offline before the first listing, no recipe blob is on disk yet.
           yield* git(clone, "remote", "set-url", "origin", labs.offlineUrl);
           expect(yield* apps.listMods()).toEqual({
-            mods: BUNDLED_CURATED_MODS,
+            mods: [],
           });
           yield* git(clone, "remote", "set-url", "origin", labs.url);
           const first = { mods: [recipe("mail-triage-lanes", "1.0.0")] };
@@ -1325,7 +1397,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
-        expect(BUNDLED_CURATED_MODS.some((mod) => mod.id === "mail-labs-only")).toBe(false);
         fixture.local.labs = {
           "mods/mail-labs-only/mod.json": encodeJson(labsManifest("mail-labs-only")),
           "mods/mail-labs-only/MOD.md": "# mail-labs-only\n",

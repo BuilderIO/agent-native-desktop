@@ -89,7 +89,8 @@ export function AppCardView({
                 <IconArrowUpRight aria-hidden="true" />
               </Button>
             )}
-            {onPrimaryAction === undefined || primaryActionDuplicatesOpen ? null : (
+            {onPrimaryAction === undefined ||
+            (onExpand !== undefined && primaryActionDuplicatesOpen) ? null : (
               <Button size="sm-pill" variant="secondary" onClick={onPrimaryAction}>
                 {card.primaryAction.label}
               </Button>

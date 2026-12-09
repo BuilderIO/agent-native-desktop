@@ -56,6 +56,12 @@ export function parseSafeExternalUrl(rawUrl: unknown): Option.Option<string> {
 
   try {
     const url = new URL(rawUrl);
+    if (
+      process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1" &&
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    )
+      return Option.none();
     return SAFE_WEB_PROTOCOLS.has(url.protocol) ||
       isAppLaunchUrl(url) ||
       isRemoteEditorUrl(url) ||

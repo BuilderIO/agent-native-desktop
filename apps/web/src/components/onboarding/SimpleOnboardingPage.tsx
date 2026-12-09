@@ -198,8 +198,8 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   );
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const computerUseServed =
-    useServerConfigs().get(environmentId)?.environment.capabilities.computerUse === true;
+  const serverConfig = useServerConfigs().get(environmentId);
+  const computerUseServed = serverConfig?.environment.capabilities.computerUse === true;
   const computerUseUnasked = useEnvironmentSettings(
     environmentId,
     (settings) => settings.enableComputerUse && !settings.computerUseOnboardingCompleted,

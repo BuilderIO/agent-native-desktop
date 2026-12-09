@@ -59,3 +59,45 @@ it("says the preview failed instead of loading it signed out", async () => {
     Reflect.deleteProperty(window, "desktopBridge");
   }
 });
+
+it("reuses the exact workspace app partition and origin across multiple inline cards", async () => {
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  mocks.getPreviewConfig.mockClear();
+  mocks.getPreviewConfig.mockResolvedValue({
+    partition: "persist:t3code-preview-agent-native-app-mail-shared",
+  } as never);
+  const mailEntry = {
+    displayName: "Mail",
+    url: "https://mail.agent-native.com/",
+    profileId: "anapp-mail-shared",
+  } as never;
+  try {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <CardAppPreview
+          entry={mailEntry}
+          src="https://mail.agent-native.com/inbox/thread-1"
+          environmentId={"local" as EnvironmentId}
+        />
+        <CardAppPreview
+          entry={mailEntry}
+          src="https://mail.agent-native.com/inbox/thread-2"
+          environmentId={"local" as EnvironmentId}
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    await expect.poll(() => screen.container.querySelectorAll("webview").length).toBe(2);
+    const webviews = Array.from(screen.container.querySelectorAll("webview"));
+    for (const webview of webviews) {
+      expect(webview).toHaveAttribute(
+        "partition",
+        "persist:t3code-preview-agent-native-app-mail-shared",
+      );
+      expect(new URL(webview.getAttribute("src")!).origin).toBe("https://mail.agent-native.com");
+    }
+    expect(mocks.getPreviewConfig).toHaveBeenCalledWith("local", "anapp-mail-shared", false);
+  } finally {
+    Reflect.deleteProperty(window, "desktopBridge");
+  }
+});

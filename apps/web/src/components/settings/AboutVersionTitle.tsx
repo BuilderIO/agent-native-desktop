@@ -3,6 +3,7 @@ import { msg, T, useGT } from "gt-react";
 
 import { APP_BUILT_AT, APP_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { AlphaBadge } from "../AlphaBadge";
 import { InlineButton } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -51,6 +52,7 @@ export function AboutVersionTitle() {
           </TooltipPopup>
         </Tooltip>
       </code>
+      <AlphaBadge />
     </span>
   );
 }

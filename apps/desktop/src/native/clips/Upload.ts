@@ -13,6 +13,7 @@ const CHUNK_UPLOAD_RETRY_BASE_MS = 250;
 const CHUNK_UPLOAD_TIMEOUT_MS = 60_000;
 // Source recording-start-guard RECORDING_START_TIMEOUT_MS: a request that never answers is a failure, not a wait.
 const REQUEST_TIMEOUT_MS = 90_000;
+const RETRY_FINALIZE_TIMEOUT_MS = 15_000;
 const rawChunkRetry = (status: number) => status === 429 || status >= 500;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -54,11 +55,22 @@ export type ClipUploadCheckpoint = {
   width?: number;
   height?: number;
 } & (
-  | { state: "in-flight" | "refused" | "completed" }
+  | {
+      state:
+        | "in-flight"
+        | "waiting-storage"
+        | "verifying"
+        | "local-export"
+        | "refused"
+        | "completed";
+    }
   | { state: "boundary"; mode: "streaming" | "buffered"; offset: number; index: number }
 );
+type ClipUploadResult = { id: string; url: string; verificationPending?: true };
 export type ClipUploadRestoreResult =
   | { status: "completed"; id: string; url: string }
+  | { status: "processing" }
+  | { status: "storage-required" }
   | { status: "needs-local-export" }
   | { status: "stopped" };
 
@@ -91,6 +103,7 @@ export function createClipUpload(options: {
   isCurrent(): boolean;
   expectedIdentity?(): string | undefined;
   open(id: string): void;
+  onProgress?(fraction: number): void;
   save(bytes: ArrayBuffer, metadata: ClipUploadBackup): Promise<void>;
   /** Must atomically replace and durably sync checkpoint before resolving. */
   checkpoint?(checkpoint: ClipUploadCheckpoint): Promise<void>;
@@ -165,15 +178,16 @@ export function createClipUpload(options: {
         redirect: "error",
       });
     } catch (error) {
-      // A caller cancel must stay a cancel; anything else is the network and may be retried.
-      if (error instanceof Error && error.name === "AbortError") throw error;
-      if (error instanceof Error && error.name === "TimeoutError")
+      if (options.signal?.aborted) throw error;
+      const cause = signal.aborted ? signal.reason : error;
+      if (cause instanceof Error && cause.name === "TimeoutError")
         throw Object.assign(
           new Error(
             `The server did not answer within ${Math.ceil(bound / 1000)} seconds; the local recording was kept`,
           ),
           { network: true, timedOut: true },
         );
+      if (error instanceof Error && error.name === "AbortError") throw error;
       throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
         network: true,
       });
@@ -273,7 +287,7 @@ export function createClipUpload(options: {
   };
   // Source lib/upload-verification.ts `verifyFinalizeReceipt`: the same checks, and the same sentences a person
   // sees when one of them fails.
-  const verify = (state: Pending, receipt: Record<string, unknown>) => {
+  const verify = (state: Pending, receipt: Record<string, unknown>): "ready" | "verifying" => {
     if (receipt.status === "failed" || receipt.status === "waiting_storage")
       throw new Error("Recording could not finish saving; the local recording was kept");
     const ready = receipt.ok === true && receipt.finalized === true && receipt.status === "ready";
@@ -307,12 +321,11 @@ export function createClipUpload(options: {
       throw new Error(
         "Clip may be incomplete. The uploaded duration did not match the local recording; the local backup was kept.",
       );
-    if (!ready)
-      throw new Error(
-        "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
-      );
+    return ready ? "ready" : "verifying";
   };
-  const checkStatus = async (state: Pending) => {
+  const checkStatus = async (
+    state: Pending,
+  ): Promise<"uploading" | "ready" | "verifying" | "local-export"> => {
     await recheck(state);
     const result = await readJson(
       state.session,
@@ -324,18 +337,17 @@ export function createClipUpload(options: {
     if (result.recording.id !== state.id)
       throw new Error("Recording status did not match; the local recording was kept");
     if (result.recording.status === "uploading") {
-      if (options.checkpoint && result.recording.recoveryEnabled === false)
-        throw new Error("Recording recovery is disabled; the local recording was kept");
+      if (options.checkpoint && result.recording.recoveryEnabled === false) return "local-export";
       if (state.phase === "uncertain" || state.finalAcknowledged)
         throw new Error(
           "Recording creation was not confirmed; recover the retained local recording before continuing",
         );
-      return false;
+      return "uploading";
     }
     // Source `readyRecordingFromPublicPayload`: a status record is normalised into the same receipt shape before it
     // is verified, so both paths share one set of checks and one set of sentences.
     const recordStatus = result.recording.status;
-    verify(state, {
+    return verify(state, {
       ok: true,
       finalized: recordStatus === "ready",
       status: recordStatus,
@@ -343,7 +355,29 @@ export function createClipUpload(options: {
       sourceSizeBytes: result.recording.sourceSizeBytes,
       durationMs: result.recording.durationMs,
     });
-    return true;
+  };
+  const finish = async (
+    state: Pending,
+    status: "ready" | "verifying",
+  ): Promise<ClipUploadResult> => {
+    await recheck(state);
+    await checkpoint(state, { state: status === "ready" ? "completed" : "verifying" });
+    options.open(state.id);
+    pending = undefined;
+    return {
+      id: state.id,
+      url: `${appBase}/r/${encodeURIComponent(state.id)}`,
+      ...(status === "verifying" ? { verificationPending: true } : {}),
+    };
+  };
+  const finishRestore = async (
+    state: Pending,
+    status: "ready" | "verifying",
+  ): Promise<ClipUploadRestoreResult> => {
+    if (status === "ready") return { status: "completed", ...(await finish(state, status)) };
+    await checkpoint(state, { state: status });
+    pending = undefined;
+    return { status: "processing" };
   };
   const sameInput = (state: Pending, input: ClipUploadInput, sha256: string) => {
     const bytes = new Uint8Array(input.bytes);
@@ -428,13 +462,15 @@ export function createClipUpload(options: {
               (saved.index > 0 && (saved.index - 1) * chunkBytes >= saved.bytes)))
       )
         return exportOnly();
-      if (!["boundary", "in-flight", "completed"].includes(saved.state)) return exportOnly();
+      if (
+        !["boundary", "in-flight", "waiting-storage", "verifying", "completed"].includes(
+          saved.state,
+        )
+      )
+        return exportOnly();
       busy = true;
       activeKey = key;
       try {
-        // GET may itself be refused; a crash before recording that refusal must
-        // not leave a resumable checkpoint behind.
-        await options.checkpoint({ ...saved, state: "in-flight" });
         const session = options.session();
         let owner: { email: string; key: string };
         try {
@@ -465,23 +501,51 @@ export function createClipUpload(options: {
           index: saved.state === "boundary" ? saved.index : 0,
         };
         pending = state;
-        let ready: boolean;
+        let status: Awaited<ReturnType<typeof checkStatus>>;
         try {
-          ready = await checkStatus(state);
+          status = await checkStatus(state);
         } catch (error) {
           pending = undefined;
           throw error;
         }
-        if (ready) {
-          await recheck(state);
-          await checkpoint(state, { state: "completed" });
-          options.open(state.id);
+        if (status === "ready" || status === "verifying") return await finishRestore(state, status);
+        if (status === "local-export") {
+          await checkpoint(state, { state: status });
           pending = undefined;
-          return {
-            status: "completed",
-            id: state.id,
-            url: `${appBase}/r/${encodeURIComponent(state.id)}`,
-          };
+          return exportOnly();
+        }
+        if (saved.state === "waiting-storage") {
+          let result: Record<string, unknown>;
+          try {
+            result = await write(
+              state,
+              app("_agent-native/actions/finalize-recording"),
+              {
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: state.id }),
+              },
+              options.requestTimeoutMs ?? RETRY_FINALIZE_TIMEOUT_MS,
+            );
+          } catch (error) {
+            if (!record(error) || error.network !== true) throw error;
+            const reconciled = await checkStatus(state);
+            if (reconciled === "ready" || reconciled === "verifying")
+              return await finishRestore(state, reconciled);
+            throw error;
+          }
+          const receipt = record(result.result) ? result.result : result;
+          if (receipt.id !== state.id) throw new Error("Recording status did not match");
+          if (receipt.status === "waiting_storage" || receipt.storageSetupRequired === true) {
+            await checkpoint(state, { state: "waiting-storage" });
+            pending = undefined;
+            return { status: "storage-required" };
+          }
+          const verified = verify(state, {
+            ...receipt,
+            ok: true,
+            finalized: receipt.status === "ready",
+          });
+          return await finishRestore(state, verified);
         }
         if (saved.state !== "boundary") {
           pending = undefined;
@@ -491,7 +555,9 @@ export function createClipUpload(options: {
         await commitBoundary(state);
         busy = false;
         const result = await this.upload(input);
-        return { status: "completed", ...result };
+        return result.verificationPending
+          ? { status: "processing" }
+          : { status: "completed", ...result };
       } catch (error) {
         if (!fences.has(key))
           fence(key, new Error("Upload outcome is uncertain; the local recording was kept"));
@@ -501,7 +567,7 @@ export function createClipUpload(options: {
         busy = false;
       }
     },
-    async upload(input: ClipUploadInput): Promise<{ id: string; url: string }> {
+    async upload(input: ClipUploadInput): Promise<ClipUploadResult> {
       if (busy) throw new Error("An upload is already running");
       const sha256 = digest(new Uint8Array(input.bytes));
       const key = keyFor(input, sha256);
@@ -560,8 +626,13 @@ export function createClipUpload(options: {
           state.saved = true;
         }
         if (state.phase === "uncertain" || state.phase === "verify") {
-          const ready = await checkStatus(state);
-          if (!ready) state.phase = "chunks";
+          const status = await checkStatus(state);
+          if (status === "local-export") {
+            await checkpoint(state, { state: status });
+            throw new Error("Recording recovery is disabled; the local recording was kept");
+          }
+          if (status !== "uploading") return await finish(state, status);
+          state.phase = "chunks";
         }
         if (state.phase === "create" || state.phase === "chunks") {
           if (state.phase === "create") {
@@ -653,9 +724,14 @@ export function createClipUpload(options: {
             state.offset = end;
             state.index++;
             await commitBoundary(state);
+            options.onProgress?.(state.offset / state.bytes.byteLength);
           }
           state.phase = "verify";
           const receipt = await send(true, state.bytes.byteLength);
+          if (receipt.status === "waiting_storage" || receipt.storageSetupRequired === true) {
+            await checkpoint(state, { state: "waiting-storage" });
+            throw new Error("Video storage is not connected; the local recording was kept");
+          }
           if (
             receipt.ok !== true ||
             (receipt.finalized !== true && receipt.verificationPending !== true)
@@ -665,13 +741,11 @@ export function createClipUpload(options: {
             );
           state.finalAcknowledged = true;
           delete state.blocked;
-          verify(state, receipt);
+          const status = verify(state, receipt);
+          options.onProgress?.(1);
+          return await finish(state, status);
         }
-        await recheck(state);
-        await checkpoint(state, { state: "completed" });
-        options.open(state.id);
-        pending = undefined;
-        return { id: state.id, url: `${appBase}/r/${encodeURIComponent(state.id)}` };
+        throw new Error("Invalid recording upload state");
       } finally {
         if (pending?.blocked) fence(pending.key, pending.blocked);
         activeKey = undefined;

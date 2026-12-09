@@ -25,48 +25,4 @@ export interface StarterModOption {
   readonly defaultSelected?: boolean;
 }
 
-export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
-  {
-    id: "docs-editorial-seo",
-    featured: true,
-    permissions: {
-      data: msg("The open document and its headings"),
-      actions: msg("Check the outline and draft social copy in chat"),
-      triggers: msg("When you use the editorial tools"),
-    },
-    appCatalogId: "content-2",
-    appName: msg("Docs"),
-    appIcon: "file",
-    kind: "ui",
-    title: msg("Editorial SEO Suite"),
-    tagline: msg("Check headings for skipped levels and draft social copy from the open document."),
-  },
-  {
-    id: "mail-triage-lanes",
-    permissions: {
-      data: msg("Inbox threads and your lane choices"),
-      actions: msg("Move threads between private lanes"),
-      triggers: msg("When you open Board in Mail"),
-    },
-    appCatalogId: "mail-2",
-    appName: msg("Mail"),
-    appIcon: "mail",
-    kind: "ui",
-    title: msg("3-Lane Triage Board"),
-    tagline: msg("Sort inbox threads into Action, Waiting, and Reading."),
-  },
-  {
-    id: "content-undo-one-change",
-    permissions: {
-      data: msg("The open document and its version history"),
-      actions: msg("Revert individual block changes"),
-      triggers: msg("When you choose Undo this change"),
-    },
-    appCatalogId: "content-2",
-    appName: msg("Docs"),
-    appIcon: "file",
-    kind: "ui",
-    title: msg("Undo One Change"),
-    tagline: msg("Undo one saved edit and keep later changes."),
-  },
-];
+export const STARTER_MODS: ReadonlyArray<StarterModOption> = [];

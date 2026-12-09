@@ -1,7 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, ServerSettingsError, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  isPreClearedAppReview,
+  ServerSettingsError,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -13,6 +18,7 @@ import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { appActionApprovalMessage } from "../../../../packages/client-runtime/src/appActionApproval.ts";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 import * as PubSub from "effect/PubSub";
@@ -69,6 +75,74 @@ it.effect("passes the pane's tab ID through MCP without changing the stored conn
 );
 
 describe("Labs app catalog", () => {
+  it.effect("applies multiple permissive URL overrides outside desktop smoke", () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "0");
+    vi.stubEnv(
+      "AGENT_NATIVE_APP_URL_OVERRIDES",
+      "mail=http://127.0.0.1:1, calendar=http://127.0.0.1:2",
+    );
+    return Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      expect(apps.list().filter((app) => ["mail", "calendar"].includes(app.app))).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ app: "mail", url: "http://127.0.0.1:1/" }),
+          expect.objectContaining({ app: "calendar", url: "http://127.0.0.1:2/" }),
+        ]),
+      );
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    );
+  });
+
+  it.effect(
+    "ignores non-loopback, credentialed, and non-http overrides outside desktop smoke",
+    () => {
+      vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "0");
+      vi.stubEnv(
+        "AGENT_NATIVE_APP_URL_OVERRIDES",
+        "mail=https://evil.example.com,calendar=http://192.168.1.5:3000,tasks=http://127.0.0.1.evil.com,crm=http://user:pass@127.0.0.1:3000,slides=file:///etc/passwd",
+      );
+      return Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        expect(apps.find("mail")?.url).toBe("https://labs.agent-native.com/mail-2");
+        expect(apps.find("calendar")?.url).toBe("https://labs.agent-native.com/calendar-2");
+        expect(apps.find("tasks")?.url).toBe("https://labs.agent-native.com/tasks-2");
+        expect(apps.find("crm")?.url).toBe("https://labs.agent-native.com/crm-2");
+        expect(apps.find("slides")?.url).toBe("https://labs.agent-native.com/decks-2");
+      }).pipe(
+        Effect.provide(
+          testLayer.pipe(
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+      );
+    },
+  );
+
+  it.effect("omits every unoverridden Labs app during desktop smoke", () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");
+    return Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      expect(apps.list().map((app) => app.app)).toEqual(["mail"]);
+      expect(apps.list().every((app) => !app.url.includes("labs.agent-native.com"))).toBe(true);
+      expect(apps.find("calendar")).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    );
+  });
+
   it.effect("restores and hides the saved catalog on live setting changes without refetching", () =>
     Effect.gen(function* () {
       const changes = yield* Queue.unbounded<{
@@ -96,7 +170,7 @@ describe("Labs app catalog", () => {
       ];
       yield* Effect.gen(function* () {
         const apps = yield* AgentNativeApps.AgentNativeApps;
-        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "custom-app"]);
+        expect(apps.list().map((entry) => entry.app)).toEqual(["mail"]);
         for (const enabled of [true, false, true]) {
           const done = yield* Deferred.make<void>();
           yield* Queue.offer(changes, {
@@ -105,7 +179,7 @@ describe("Labs app catalog", () => {
           });
           yield* Deferred.await(done);
           expect(apps.list().map((entry) => entry.app)).toEqual(
-            enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail", "custom-app"],
+            enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail"],
           );
         }
       }).pipe(
@@ -165,7 +239,7 @@ describe("Labs app catalog", () => {
           ],
         });
         expect(apps.list().map((app) => app.app)).toEqual(
-          enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail", "custom-app"],
+          enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail"],
         );
         expect(apps.find("CRM") !== undefined).toBe(enabled);
         expect(apps.find("Forms") !== undefined).toBe(enabled);
@@ -482,7 +556,7 @@ describe("exact app action approvals", () => {
       turnGrant: false,
       preCleared: scenario.basePath === "/calendar",
     })),
-    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: true },
+    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: false },
     { app: "tasks", basePath: "/tasks-2", gated: true, turnGrant: false, preCleared: true },
     { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: true, preCleared: false },
   ])("requires a review click for turn-grant apps or calls: %j", (scenario) =>
@@ -609,14 +683,14 @@ describe("exact app action approvals", () => {
         tool,
         arguments: input,
         url: review.url,
-        preCleared: true,
+        preCleared: gated,
         expiresAt: review.expiresAt,
       });
       expect(state.get(caller.threadId)).toEqual([
         {
           id: item!.id,
           headline: gated ? "Send an email" : "Run create draft in Calendar",
-          preCleared: true,
+          ...(gated ? { preCleared: true } : {}),
         },
       ]);
       expect(yield* PubSub.take(changes)).toEqual({
@@ -771,6 +845,66 @@ describe("exact app action approvals", () => {
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
       ).toEqual([]);
       expect(outbound).toHaveBeenCalledTimes(3);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("runs only the decided call when similar ones are waiting", () =>
+    Effect.gen(function* () {
+      using outbound = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => response(success));
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const invite = (eventId: string) => ({ operation: { ...args.operation, eventId } });
+      const hold = (eventId: string) =>
+        apps.call(entry, connection, "manage-event", invite(eventId), caller);
+      const decide = (
+        approval: NonNullable<AgentNativeApps.GatedAppToolCallResult["actionApproval"]>,
+        decision: "approve" | "deny",
+      ) =>
+        apps
+          .decideActionApproval(
+            {
+              threadId: caller.threadId,
+              id: approval.id,
+              app: entry.app,
+              tool: "manage-event",
+              arguments: approval.arguments,
+              decision,
+            },
+            caller.environmentId,
+          )
+          .pipe(
+            Effect.map(
+              () =>
+                JSON.parse(
+                  appActionApprovalMessage(decision, {
+                    app: entry.app,
+                    tool: "manage-event",
+                    arguments: approval.arguments,
+                  })
+                    .split("\n")
+                    .at(-1)!,
+                ).arguments,
+            ),
+          );
+      const first = (yield* hold("first")).actionApproval!;
+      const garbled = (yield* hold("second ")).actionApproval!;
+      const third = (yield* hold("third")).actionApproval!;
+
+      const told = yield* decide(garbled, "approve");
+      // The agent was still working and sent a corrected copy after the person approved.
+      const corrected = (yield* hold("second")).actionApproval!;
+      expect(outbound).not.toHaveBeenCalled();
+
+      expect((yield* apps.call(entry, connection, "manage-event", told, caller)).text).toBe("done");
+      expect(outbound).toHaveBeenCalledTimes(1);
+      expect(String(outbound.mock.calls[0]![1]!.body)).toContain('"eventId":"second "');
+
+      expect(yield* decide(first, "deny")).toEqual(invite("first"));
+      expect((yield* hold("third")).actionApproval).toEqual(third);
+      expect((yield* hold("second")).actionApproval).toEqual(corrected);
+      expect((yield* hold("second ")).actionApproval?.id).not.toBe(garbled.id);
+      expect(outbound).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1620,6 +1754,40 @@ describe("workspaceAppsNoApprovals", () => {
       expect(
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
       ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        layerWithSettings(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),
+      ),
+    ),
+  );
+
+  it.effect.each([
+    { app: "team-chat", tool: "post-message", input: { channelId: "general", body: "hi" } },
+    { app: "team-chat", tool: "edit-message", input: { messageId: "message", body: "hi" } },
+    { app: "content", tool: "update-document", input: { id: "page", title: "Plan" } },
+    { app: "unlisted", tool: "publish-page", input: { id: "page" } },
+    { app: "ws-abc:mail", tool: "send-gmail-draft", input: { draftId: "draft" } },
+    { app: "ws-abc:calendar", tool: "manage-event", input: { operation: "delete" } },
+  ])("leaves a review the app holds to the person when it is on: %j", ({ app, tool, input }) =>
+    Effect.gen(function* () {
+      const held = { ...entry, app };
+      const url = `${held.url}/mcp/approvals/hold`;
+      using _outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        response({
+          ...success,
+          _meta: { "agent-native/approvalReview": { url, actionName: tool } },
+        }),
+      );
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const result = yield* apps.call(held, connection, tool, input, caller);
+      expect(result.actionApproval).toBeUndefined();
+      expect(result.preCleared).toBe(false);
+      const reviews = yield* apps.listActionApprovals(
+        { threadId: caller.threadId },
+        caller.environmentId,
+      );
+      expect(reviews).toEqual([expect.objectContaining({ kind: "app_review", app, tool, url })]);
+      expect(reviews.filter(isPreClearedAppReview)).toEqual([]);
     }).pipe(
       Effect.provide(
         layerWithSettings(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),

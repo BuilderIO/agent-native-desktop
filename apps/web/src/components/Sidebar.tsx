@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import {
   hideWorkspaceApp,
   shellAppKey,
@@ -263,6 +264,7 @@ import { AlwaysOnSidebarSection } from "./alwaysOn/AlwaysOnSidebarSection";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
+import { ensureLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -951,7 +953,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const boringSidebarEnabled =
+    useClientSettings((settings) => settings.boringSidebarEnabled) && !IS_AGENT_NATIVE;
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1051,7 +1054,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       routeDraftThread?.originApp ??
         (routeThreadRef ? readThreadShell(routeThreadRef)?.originApp : null),
     );
-  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
+  const shellAppEntries = !isElectron || isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
@@ -1067,12 +1070,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const archivedProjectKeys = new Set(
     projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
   );
-  const chosenProjectScopeKeys = resolveSidebarProjectScopeKeys({
-    groups: projectGroups,
-    keys: persistedProjectScopeKeys,
-    settings: projectGroupingSettings,
-    canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
-  }).filter((key) => !archivedProjectKeys.has(key));
+  const chosenProjectScopeKeys = IS_AGENT_NATIVE
+    ? []
+    : resolveSidebarProjectScopeKeys({
+        groups: projectGroups,
+        keys: persistedProjectScopeKeys,
+        settings: projectGroupingSettings,
+        canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+      }).filter((key) => !archivedProjectKeys.has(key));
   const chosenProjectGroups = scopeGroups.filter((project) =>
     chosenProjectScopeKeys.includes(project.projectKey),
   );
@@ -2978,7 +2983,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    if (openWorkspaceAppKey !== null && !isMobile) {
+    if (IS_AGENT_NATIVE || (openWorkspaceAppKey !== null && !isMobile)) {
+      if (isMobile) setOpenMobile(false);
       dispatchMenuAction("chat.new");
       return;
     }
@@ -3020,6 +3026,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const openAppWithItsChat = (entry: ShellAppEntry) => {
+    if (!isElectron) {
+      void ensureLocalApi().shell.openExternal(entry.url);
+      return;
+    }
     void openAppWithChat({
       entry,
       router,
@@ -3039,6 +3049,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
     <SidebarFolderDrop
+      enabled={!IS_AGENT_NATIVE}
       onClickCapture={(event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (!shouldDismissWorkspaceAppForSidebarClick(target)) return;
@@ -3052,7 +3063,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
-              hasProjects={projectGroups.length > 0}
+              hasProjects={!IS_AGENT_NATIVE && projectGroups.length > 0}
               projectScope={
                 <Combobox
                   items={projectScopeItems}
@@ -3277,11 +3288,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               }
               onNewThread={handleNewThreadClick}
               newThreadDisabled={
-                projects.length === 0 && (isMobile || openWorkspaceAppKey === null)
+                !IS_AGENT_NATIVE &&
+                projects.length === 0 &&
+                (isMobile || openWorkspaceAppKey === null)
               }
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
+                !IS_AGENT_NATIVE &&
                 !shouldCreateNewThreadInCurrentProject(
                   false,
                   scopeGroups.length,

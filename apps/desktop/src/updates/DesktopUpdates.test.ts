@@ -140,6 +140,40 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect(
+    "skips all updater initialization and update checks when proof-profile boot sets AGENT_NATIVE_DISABLE_AUTO_UPDATE=1",
+    () => {
+      const harness = makeHarness({
+        env: { AGENT_NATIVE_DISABLE_AUTO_UPDATE: "1" },
+        policy: {
+          mode: "auto",
+          allowNightly: true,
+          feedUrl: "https://updates.example.com",
+          message: null,
+        },
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          const desktopState = yield* DesktopState.DesktopState;
+          yield* updates.configure;
+          const state = yield* updates.getState;
+          assert.equal(state.enabled, false);
+          assert.equal(state.status, "disabled");
+          assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+          const checkResult = yield* updates.check("startup");
+          assert.isFalse(checkResult.checked);
+          assert.deepEqual(harness.feedUrls(), []);
+          assert.deepEqual(harness.autoDownloadValues(), []);
+          assert.equal(harness.listenerCount(), 0);
+          assert.equal(harness.checkCount(), 0);
+          assert.equal(harness.downloadCount(), 0);
+          assert.equal(harness.quitAndInstalls(), 0);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
   it.effect.each([false, true])(
     "installs on quit only after download completes (%s)",
     (downloaded) => {

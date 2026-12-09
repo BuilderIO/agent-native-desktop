@@ -181,10 +181,10 @@ export function OnboardingAppsStep({
         <Button
           size="lg"
           variant={connectedCount >= 3 ? "default" : "outline"}
-          disabled={busy || connectedCount === 0}
+          disabled={busy}
           onClick={onContinue}
         >
-          <T>Open workspace</T>
+          {connectedCount === 0 ? <T>Skip for now</T> : <T>Open workspace</T>}
         </Button>
       </div>
     </div>

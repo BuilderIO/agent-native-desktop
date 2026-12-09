@@ -188,10 +188,7 @@ function AppApprovalCard({
       const failure = squashAtomCommandFailure(result);
       setError(failure instanceof Error ? failure.message : gt("Could not decide this request."));
     } else {
-      await onSendAppMessage(
-        appActionApprovalMessage(decision, request.tool, request.app),
-        threadRef,
-      );
+      await onSendAppMessage(appActionApprovalMessage(decision, request), threadRef);
     }
     sending.current = false;
     setPending(false);
