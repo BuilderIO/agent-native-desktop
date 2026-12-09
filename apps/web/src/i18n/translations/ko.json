@@ -4640,8 +4640,6 @@
   "f716277e1c7c37e5": "여기에서는 거부했지만 {app}에 알리지 못했습니다",
   "5bc08a8c132821d7": "만료되기 전까지는 앱의 검토 페이지에서 여전히 승인할 수 있습니다.",
   "ffe2f562a570d175": "Could not tell the agent. Send it a message to continue.",
-  "2cb40583a54164f8": "Deny {tool} in {app}",
-  "18305afac5ef4a47": "Approve {tool} in {app}",
   "859406b68a0ac8c3": "Open this request in its thread to decide.",
   "4cd01a9d874fc069": "Calendar의 목록이 잘려 일부 변경 사항이 표시되지 않습니다.",
   "1dd9767157973dc9": [
@@ -4664,8 +4662,6 @@
     " min"
   ],
   "cc56385c4822c684": "Expired",
-  "b18ddcdea5477466": "Tool",
-  "5772a96c29d1b1e0": "Arguments",
   "7cb5e24fc7c27964": "Mail은 저장된 초안을 전송 시점의 내용 그대로 보내며, 이후 수정한 내용도 포함됩니다.",
   "7c5eb60743d53f71": "거부",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",

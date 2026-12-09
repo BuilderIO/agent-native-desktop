@@ -124,13 +124,13 @@ describe("threadPendingApprovals", () => {
     });
 
     const [item] = threadPendingApprovals(state);
+    expect(item?.approval.detail).toBeUndefined();
     expect(item).toMatchObject({
       runId: "run-3",
       approveOptionId: "send-now",
       denyOptionId: "cancel-send",
       approval: {
         appName: "Send reply to Jordan?",
-        detail: "mail_reply",
         options: [
           { decision: "accept", label: "Send now" },
           { decision: "decline", label: "Cancel" },
@@ -159,12 +159,12 @@ describe("threadPendingApprovals", () => {
 
     const items = threadPendingApprovals(state);
     expect(items).toHaveLength(1);
+    expect(items[0]?.approval.detail).toBeUndefined();
     expect(items[0]).toMatchObject({
       runId: null,
       approval: {
         requestId: "orphan-1",
         appName: "Pending without run",
-        detail: "Channel: #general\nMessage: Shipped",
         responseCapability: "not_resumable",
       },
     });
