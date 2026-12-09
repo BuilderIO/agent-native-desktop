@@ -23,6 +23,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render, stubGlobal } from "../../test/render";
+import { refreshTheme, setAppearanceMode } from "../hooks/useTheme";
+import { THEME_APPEARANCE_MODE_STORAGE_KEY } from "../themePalette";
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
 import { DesktopRailAppPicker } from "./DesktopAppRail";
 import { TooltipProvider } from "./ui/tooltip";
@@ -141,7 +143,7 @@ it("lists pinned apps in pin order before other apps without repeating an app", 
 
 it("keeps the unpinned rail dark when switching between Design and Team Chat", async () => {
   const root = document.documentElement;
-  const wasDark = root.classList.contains("dark");
+  const previousAppearance = localStorage.getItem(THEME_APPEARANCE_MODE_STORAGE_KEY);
   using _bridge = stubGlobal("desktopBridge", undefined);
   using _fetch = stubGlobal("fetch", async () => new Response(null, { status: 404 }));
   setShowLabsApps(true);
@@ -166,9 +168,10 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
     const probe = screen.container.querySelector("[data-rail-surface-probe]")!;
     const railBackground = () => getComputedStyle(rail.element()).backgroundColor;
 
-    root.classList.remove("dark");
+    setAppearanceMode("light");
+    expect(getComputedStyle(root).colorScheme).toBe("light");
     const lightSurface = getComputedStyle(probe).backgroundColor;
-    root.classList.add("dark");
+    setAppearanceMode("dark");
     await vi.waitFor(() => {
       expect(getComputedStyle(root).colorScheme).toBe("dark");
       expect(getComputedStyle(probe).backgroundColor).not.toBe(lightSurface);
@@ -196,7 +199,12 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
     await vi.waitFor(() => expect(railBackground()).toBe(teamChatBackground));
   } finally {
     hideWorkspaceApp();
-    root.classList.toggle("dark", wasDark);
+    if (previousAppearance === null) {
+      localStorage.removeItem(THEME_APPEARANCE_MODE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, previousAppearance);
+    }
+    refreshTheme();
     setShowLabsApps(false);
   }
 });
