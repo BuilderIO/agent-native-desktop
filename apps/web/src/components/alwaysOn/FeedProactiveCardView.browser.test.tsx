@@ -97,3 +97,35 @@ it("shows an autonomous receipt with an ask-first action while the rule is activ
   await screen.rerender(renderReceipt(false));
   await expect.element(revoke).not.toBeInTheDocument();
 });
+
+it("replaces an open-only action with the inline card's Open button", async () => {
+  const onFeedAction = vi.fn().mockResolvedValue(true);
+  const onOpenApp = vi.fn();
+  await using screen = await render(
+    <FeedProactiveCardContent
+      item={{
+        ...item,
+        card: {
+          ...item.card,
+          app: { appId: "mail", path: "/card/digest" },
+          actions: [
+            { label: "Review Mail", prompt: "Review Mail." },
+            { label: "Draft reply", prompt: "Draft a reply for the organizer." },
+          ],
+        },
+      }}
+      appName="Mail"
+      onOpenApp={onOpenApp}
+      inlinePreview={<div>Inbox preview</div>}
+      ruleActive={false}
+      canManageRules
+      onFeedAction={onFeedAction}
+    />,
+  );
+
+  await expect.element(screen.getByRole("button", { name: "Review Mail" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Open Mail" }).click();
+  expect(onOpenApp).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Draft reply" }).click();
+  expect(onFeedAction).toHaveBeenCalledWith({ action: "accept", itemId: item.id, actionIndex: 1 });
+});

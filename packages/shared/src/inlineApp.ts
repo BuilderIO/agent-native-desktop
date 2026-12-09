@@ -2,7 +2,7 @@
 export const INLINE_APP_HEIGHT_MESSAGE = "agent-native:inline-height";
 
 export function clampInlineAppHeight(height = 300): number {
-  return Math.min(720, Math.max(160, Math.ceil(height)));
+  return Math.min(720, Math.max(80, Math.ceil(height)));
 }
 
 /** The clamped height in an inline app's message, or null for any other message. */
