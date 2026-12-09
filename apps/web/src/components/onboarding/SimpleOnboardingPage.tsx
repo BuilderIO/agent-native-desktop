@@ -60,7 +60,7 @@ import {
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";
 import { ComputerUseOnboardingStep } from "./ComputerUseOnboardingStep";
-import { OnboardingAccountStep } from "./OnboardingAccountStep";
+import { canCheckAgentNativeAccount, OnboardingAccountStep } from "./OnboardingAccountStep";
 import { OnboardingAppsStep } from "./OnboardingAppsStep";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -180,7 +180,7 @@ interface SimpleOnboardingPageProps {
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
 }
 
-type OnboardingStage = "account" | "plan" | "apps" | "computer-use";
+type OnboardingStage = "plan" | "computer-use" | "account" | "apps";
 
 export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboardingPageProps) {
   const gt = useGT();
@@ -191,7 +191,7 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
     environmentId,
     (settings) => settings.providerInstances,
   );
-  const [stage, setStage] = useState<OnboardingStage>("account");
+  const [stage, setStage] = useState<OnboardingStage>("plan");
   const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
@@ -214,6 +214,10 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude, builder];
   const firstConnected = summaries.find((item) => item.status === "connected");
 
+  // Apps need an Agent-Native account; AI accounts do not, so the account step sits between them.
+  const hasAccountStep = canCheckAgentNativeAccount();
+  const beforeApps: OnboardingStage = hasAccountStep ? "account" : "apps";
+
   const completeAll = async () => {
     if (finishing) return;
     setFinishing(true);
@@ -223,7 +227,7 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
     setConnectedPlan(plan);
     setActivePlan(null);
-    setStage(plan !== undefined && offerComputerUse ? "computer-use" : "apps");
+    setStage(plan !== undefined && offerComputerUse ? "computer-use" : beforeApps);
   };
 
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
@@ -254,8 +258,8 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
           >
             {stage !== "computer-use" && activePlan === null ? (
               <StepIndicator
-                current={stage === "account" ? 0 : stage === "plan" ? 1 : 2}
-                total={3}
+                current={stage === "plan" ? 0 : stage === "account" ? 1 : hasAccountStep ? 2 : 1}
+                total={hasAccountStep ? 3 : 2}
               />
             ) : null}
 
@@ -297,19 +301,20 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
             {stage === "account" ? (
               <OnboardingAccountStep
                 environmentId={environmentId}
-                onContinue={() => setStage("plan")}
+                onContinue={() => setStage("apps")}
+                onSkip={() => void completeAll()}
               />
             ) : stage === "computer-use" ? (
               <ComputerUseOnboardingStep
                 environmentId={environmentId}
                 busy={finishing}
-                onDone={() => setStage("apps")}
+                onDone={() => setStage(beforeApps)}
               />
             ) : stage === "apps" ? (
               <OnboardingAppsStep
                 environmentId={environmentId}
                 busy={finishing}
-                onBack={() => setStage("plan")}
+                onBack={() => setStage(hasAccountStep ? "account" : "plan")}
                 onContinue={() => void completeAll()}
               />
             ) : activePlan === null ? (

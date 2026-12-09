@@ -10,8 +10,6 @@ import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, CheckCircle2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { isElectron } from "../../env";
-import { ensureLocalApi } from "../../localApi";
 import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -29,16 +27,23 @@ function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
   return bridge.getPreviewConfig(environmentId, profileId);
 }
 
+/** The account can only be read from the desktop's Dispatch partition, so other hosts skip this step. */
+export function canCheckAgentNativeAccount() {
+  return window.desktopBridge?.preview !== undefined && DISPATCH_ENTRY !== undefined;
+}
+
 /** Signs in through Dispatch's own pane, so the account step shares Labs auth instead of adding its own. */
 export function OnboardingAccountStep({
   environmentId,
   onContinue,
+  onSkip,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onContinue: () => void;
+  readonly onSkip: () => void;
 }) {
   const gt = useGT();
-  const bridge = isElectron ? window.desktopBridge?.preview : undefined;
+  const bridge = window.desktopBridge?.preview;
   const [checkCount, setCheckCount] = useState(0);
   const [result, setResult] = useState<{
     readonly check: number;
@@ -51,7 +56,6 @@ export function OnboardingAccountStep({
         ? result.account
         : { status: "checking" };
   const [signingIn, setSigningIn] = useState(false);
-  const [openError, setOpenError] = useState(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the Dispatch partition's session, which lives outside React
   useEffect(() => {
@@ -66,17 +70,7 @@ export function OnboardingAccountStep({
     };
   }, [bridge, environmentId, checkCount]);
 
-  function signIn() {
-    if (!DISPATCH_ENTRY) return;
-    setOpenError(false);
-    if (isElectron) {
-      setSigningIn(true);
-    } else {
-      void ensureLocalApi()
-        .shell.openExternal(DISPATCH_ENTRY.url)
-        .catch(() => setOpenError(true));
-    }
-  }
+  const signIn = () => setSigningIn(true);
 
   if (signingIn && DISPATCH_ENTRY) {
     return (
@@ -143,11 +137,6 @@ export function OnboardingAccountStep({
           <T>Could not check your account.</T>
         </p>
       ) : null}
-      {openError ? (
-        <p role="alert" className="text-sm text-destructive">
-          <T>Could not open the app. Please try again.</T>
-        </p>
-      ) : null}
       <Button size="lg" className="w-full" disabled={!DISPATCH_ENTRY} onClick={signIn}>
         <T>Sign in or create account</T>
       </Button>
@@ -157,7 +146,7 @@ export function OnboardingAccountStep({
             <T>Retry</T>
           </Button>
         ) : null}
-        <Button size="xs" variant="ghost-subtle" onClick={onContinue}>
+        <Button size="xs" variant="ghost-subtle" onClick={onSkip}>
           <T>Skip for now</T>
         </Button>
       </div>
