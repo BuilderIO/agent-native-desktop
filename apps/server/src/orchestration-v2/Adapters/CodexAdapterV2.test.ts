@@ -128,6 +128,33 @@ describe("CodexAdapterV2 context usage", () => {
   });
 });
 
+describe("CodexAdapterV2 desktop smoke isolation", () => {
+  it("disables account connectors and external stdio MCP servers while retaining T3 MCP", () => {
+    const params = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: ThreadId.make("desktop-smoke"),
+      mcpSession: {
+        environmentId: EnvironmentId.make("desktop-smoke-environment"),
+        threadId: ThreadId.make("desktop-smoke"),
+        providerSessionId: "desktop-smoke-session",
+        providerInstanceId: ProviderInstanceId.make("codexAgent"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer local-test",
+        browserToolsAvailable: false,
+      },
+      stdioMcpServers: ["project-server"],
+      configuredMcpServers: ["project-server", "account-server", "remote-project-server"],
+      connectorOverrides: { "apps.mail.enabled": false },
+      desktopSmoke: true,
+    });
+
+    assert.isDefined(params.config["mcp_servers.t3-code"]);
+    assert.equal(params.config["mcp_servers.project-server.enabled"], false);
+    assert.equal(params.config["mcp_servers.account-server.enabled"], false);
+    assert.equal(params.config["mcp_servers.remote-project-server.enabled"], false);
+    assert.equal(params.config["apps.mail.enabled"], false);
+  });
+});
+
 describe("CodexAdapterV2 workspace connectors", () => {
   it.effect.each([
     { listFails: false, cached: false },

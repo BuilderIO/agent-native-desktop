@@ -689,7 +689,10 @@ export const parseAppUrlOverrides = (raw: string): ReadonlyMap<string, string> =
       .flatMap(([app, url]) => {
         if (!app || !url) return [];
         const parsed = new URL(url);
-        return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+        return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+          parsed.username === "" &&
+          parsed.password === "" &&
+          ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
           ? [[app, parsed.toString()] as const]
           : [];
       }),

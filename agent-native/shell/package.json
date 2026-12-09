@@ -12,6 +12,7 @@
     "./layoutPreferences": "./layoutPreferences.ts",
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
+    "./appUrlOverrides": "./appUrlOverrides.ts",
     "./appIconKeys": "./appIconKeys.ts",
     "./surfaceVisibility": "./workspaceAppSurfaceVisibility.ts",
     "./appShortcuts": "./appShortcuts.ts",

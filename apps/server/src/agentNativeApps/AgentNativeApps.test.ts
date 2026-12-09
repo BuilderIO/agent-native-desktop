@@ -75,6 +75,74 @@ it.effect("passes the pane's tab ID through MCP without changing the stored conn
 );
 
 describe("Labs app catalog", () => {
+  it.effect("applies multiple permissive URL overrides outside desktop smoke", () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "0");
+    vi.stubEnv(
+      "AGENT_NATIVE_APP_URL_OVERRIDES",
+      "mail=http://127.0.0.1:1, calendar=http://127.0.0.1:2",
+    );
+    return Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      expect(apps.list().filter((app) => ["mail", "calendar"].includes(app.app))).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ app: "mail", url: "http://127.0.0.1:1/" }),
+          expect.objectContaining({ app: "calendar", url: "http://127.0.0.1:2/" }),
+        ]),
+      );
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    );
+  });
+
+  it.effect(
+    "ignores non-loopback, credentialed, and non-http overrides outside desktop smoke",
+    () => {
+      vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "0");
+      vi.stubEnv(
+        "AGENT_NATIVE_APP_URL_OVERRIDES",
+        "mail=https://evil.example.com,calendar=http://192.168.1.5:3000,tasks=http://127.0.0.1.evil.com,crm=http://user:pass@127.0.0.1:3000,slides=file:///etc/passwd",
+      );
+      return Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        expect(apps.find("mail")?.url).toBe("https://labs.agent-native.com/mail-2");
+        expect(apps.find("calendar")?.url).toBe("https://labs.agent-native.com/calendar-2");
+        expect(apps.find("tasks")?.url).toBe("https://labs.agent-native.com/tasks-2");
+        expect(apps.find("crm")?.url).toBe("https://labs.agent-native.com/crm-2");
+        expect(apps.find("slides")?.url).toBe("https://labs.agent-native.com/decks-2");
+      }).pipe(
+        Effect.provide(
+          testLayer.pipe(
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+      );
+    },
+  );
+
+  it.effect("omits every unoverridden Labs app during desktop smoke", () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    vi.stubEnv("AGENT_NATIVE_APP_URL_OVERRIDES", "mail=http://127.0.0.1:4885");
+    return Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      expect(apps.list().map((app) => app.app)).toEqual(["mail"]);
+      expect(apps.list().every((app) => !app.url.includes("labs.agent-native.com"))).toBe(true);
+      expect(apps.find("calendar")).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    );
+  });
+
   it.effect("restores and hides the saved catalog on live setting changes without refetching", () =>
     Effect.gen(function* () {
       const changes = yield* Queue.unbounded<{

@@ -138,6 +138,7 @@ export default defineConfig({
       entry: ["src/boot.ts", "src/compileCache.ts", "src/serverCompileCache.ts"],
       clean: false,
       deps: {
+        alwaysBundle: (id) => id === "@agent-native/shell/appUrlOverrides",
         neverBundle: (id) => id === "./main.cjs" || id === "./compileCache.cjs",
       },
     },

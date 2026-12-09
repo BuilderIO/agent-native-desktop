@@ -775,6 +775,29 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD));
   });
 
+  it("keeps only T3's MCP server and disables Claude account connectors in desktop smoke", () => {
+    const threadId = ThreadId.make("thread-claude-desktop-smoke");
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession: mcpSessionFor(threadId),
+      readOnlySandbox: false,
+      desktopSmoke: true,
+    });
+
+    assert.deepEqual(overrides.mcpServers, T3_MCP_SERVERS);
+    assert.equal(overrides.strictMcpConfig, true);
+    assert.deepEqual(ClaudeAdapterV2.claudeWorkspaceDisallowedTools([], true), [
+      "mcp__claude_ai_*__*",
+    ]);
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession: undefined,
+        readOnlySandbox: false,
+        desktopSmoke: true,
+      }),
+      { mcpServers: {}, strictMcpConfig: true },
+    );
+  });
+
   it("invalidates live-query reuse when MCP credentials rotate, workspace denies change, or tracked folders change", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = mcpSessionFor(threadId);

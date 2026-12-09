@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   REQUEST_TIMEOUT_MS,
@@ -12,6 +12,8 @@ import {
 } from "./AgentNativeAppClient.ts";
 
 const MCP = "https://labs.agent-native.com/decks-2/mcp";
+
+beforeEach(() => vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "0"));
 
 function fakeFetch(
   respond: (url: string, body: Record<string, unknown>) => Response,
@@ -34,6 +36,29 @@ describe("mcpUrlFor", () => {
 });
 
 describe("device authorization", () => {
+  it("refuses live Labs sign-in calls in desktop smoke mode", async () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    const fetch = vi.fn(async () => json({}));
+    await expect(startDeviceAuthorization(MCP, fetch)).rejects.toMatchObject({ kind: "forbidden" });
+    await expect(pollDeviceAuthorization(MCP, "d", fetch)).rejects.toMatchObject({
+      kind: "forbidden",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+  it("refuses redirects for smoke sign-in start and poll", async () => {
+    vi.stubEnv("AGENT_NATIVE_DESKTOP_SMOKE", "1");
+    const loopbackMcp = "http://127.0.0.1:4173/mcp";
+    const requests: RequestInit[] = [];
+    const fetch = async (_url: string, init?: RequestInit) => {
+      requests.push(init ?? {});
+      return json({ device_code: "d", verification_uri_complete: `${loopbackMcp}/connect` });
+    };
+    await startDeviceAuthorization(loopbackMcp, fetch);
+    await pollDeviceAuthorization(loopbackMcp, "d", fetch);
+    expect(requests.map((request) => request.redirect)).toEqual(["error", "error"]);
+    vi.unstubAllEnvs();
+  });
   it("refuses an approval page on another origin", async () => {
     const fetch = fakeFetch(() =>
       json({ device_code: "d", verification_uri_complete: "https://evil.test/mcp/connect?x=1" }),
