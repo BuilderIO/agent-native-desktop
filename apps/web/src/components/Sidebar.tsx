@@ -3064,8 +3064,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
+        fill={!chatsSectionCollapsed || isSearchingThreads}
         fixedHeader={
-          <SidebarGroup className="z-[1]">
+          <SidebarGroup className="z-[1] -mt-1.5 mb-0.5">
             <SidebarThreadHeader
               // Agent-Native: the project filter only shows while one is on, so it can always be cleared.
               hasProjects={scopedProjectGroups.length > 0}
@@ -3831,6 +3832,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       />
       {isElectron ? <ModsNavigation /> : null}
+      {chatsSectionCollapsed && !isSearchingThreads ? (
+        <div aria-hidden="true" className="flex-1" />
+      ) : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

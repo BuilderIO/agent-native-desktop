@@ -12,7 +12,6 @@ import type { ReactElement, ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
-import { SidebarMenuButton } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { modStatus } from "./modState";
 
@@ -91,10 +90,15 @@ function ModsSection({ label, onOpen }: { readonly label: string; readonly onOpe
           </p>
         ) : (
           installed.map((mod) => (
-            <SidebarMenuButton key={mod.id} onClick={onOpen}>
-              <PuzzleIcon aria-hidden="true" />
-              <span className="truncate">{m(mod.title)}</span>
-            </SidebarMenuButton>
+            <button
+              key={mod.id}
+              type="button"
+              onClick={onOpen}
+              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-ui text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <PuzzleIcon aria-hidden="true" className="size-4 shrink-0 text-icon" />
+              <span className="min-w-0 flex-1 truncate">{m(mod.title)}</span>
+            </button>
           ))
         )}
       </div>

@@ -695,9 +695,12 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
 function SidebarContent({
   className,
   fixedHeader,
+  fill = true,
   ...props
 }: React.ComponentProps<"div"> & {
   fixedHeader?: React.ReactNode;
+  /** Agent-Native: false lets the content shrink to its rows, so a folded list does not leave a gap. */
+  fill?: boolean;
 }) {
   return (
     <>
@@ -709,7 +712,10 @@ function SidebarContent({
         // Rows provide keyboard access; exclude the viewport from tab order to flatten VoiceOver's WebKit
         // interaction boundary.
         viewportTabIndex={-1}
-        className="h-auto min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]"
+        className={cn(
+          "h-auto min-h-0 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]",
+          fill ? "flex-1" : "flex-none",
+        )}
       >
         <div
           className={cn(
@@ -774,6 +780,8 @@ const sidebarMenuButtonVariants = cva(
         default:
           "h-8 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-1.5 text-sm",
         icon: "size-8 justify-center rounded-[var(--control-radius)] p-0",
+        // Agent-Native: the facelift's 28px footer buttons.
+        "icon-sm": "size-7 justify-center rounded-[7px] p-0",
         lg: "h-12 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-sm group-data-[collapsible=icon]:p-0!",
         sm: "h-7 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-xs",
       },

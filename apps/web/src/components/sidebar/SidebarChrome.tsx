@@ -1,7 +1,9 @@
 import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import { APP_BUILT_AT, APP_VERSION } from "../../branding";
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { ShellIcon } from "@agent-native/shell";
+import { IconArrowLeft, IconArrowRight, IconLayoutSidebarLeftCollapse } from "@tabler/icons-react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -106,6 +108,7 @@ function MacSidebarHeader({ pillLabel }: { pillLabel: string | null }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const toggleShortcut = shortcutLabelForCommand(keybindings, "sidebar.toggle");
+  const { toggleSidebar } = useSidebar();
   return (
     <div className="drag-region flex shrink-0 flex-col">
       <div aria-hidden="true" className="h-[var(--workspace-topbar-height)] shrink-0" />
@@ -117,25 +120,76 @@ function MacSidebarHeader({ pillLabel }: { pillLabel: string | null }) {
           </Badge>
         ) : null}
         <span className="flex-1" />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <SidebarTrigger
-                className="relative top-auto translate-y-0 [-webkit-app-region:no-drag]"
-                aria-label={gt("Toggle main sidebar")}
-              />
+        <div className="flex items-center gap-0.5">
+          <HeaderIconButton
+            label={gt("Toggle main sidebar")}
+            tooltip={
+              toggleShortcut
+                ? gt("Toggle main sidebar ({shortcut})", { shortcut: toggleShortcut })
+                : gt("Toggle main sidebar")
             }
+            icon={IconLayoutSidebarLeftCollapse}
+            onClick={toggleSidebar}
           />
-          <TooltipPopup side="bottom">
-            {toggleShortcut
-              ? gt("Toggle main sidebar ({shortcut})", { shortcut: toggleShortcut })
-              : gt("Toggle main sidebar")}
-          </TooltipPopup>
-        </Tooltip>
-        <HistoryNavigationButton direction="back" onBackdrop={false} />
-        <HistoryNavigationButton direction="forward" onBackdrop={false} />
+          <MacHistoryButton direction="back" />
+          <MacHistoryButton direction="forward" />
+        </div>
       </div>
     </div>
+  );
+}
+
+/** The brand row's 28px icon buttons, in the sidebar icon color. */
+function HeaderIconButton({
+  label,
+  tooltip,
+  icon,
+  onClick,
+  disabled = false,
+}: {
+  label: string;
+  tooltip: string;
+  icon: ComponentProps<typeof ShellIcon>["icon"];
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <SidebarMenuButton
+            aria-label={label}
+            disabled={disabled}
+            onClick={onClick}
+            size="icon-sm"
+            className="[-webkit-app-region:no-drag]"
+          >
+            <ShellIcon icon={icon} />
+          </SidebarMenuButton>
+        }
+      />
+      <TooltipPopup side="bottom">{tooltip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function MacHistoryButton({ direction }: { direction: HistoryDirection }) {
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const enabled = useCanNavigateHistory(direction);
+  const gt = useGT();
+  const label = direction === "back" ? gt("Go back") : gt("Go forward");
+  const shortcutLabel = shortcutLabelForCommand(
+    keybindings,
+    direction === "back" ? "navigation.back" : "navigation.forward",
+  );
+  return (
+    <HeaderIconButton
+      label={label}
+      tooltip={shortcutLabel ? `${label} (${shortcutLabel})` : label}
+      icon={direction === "back" ? IconArrowLeft : IconArrowRight}
+      disabled={!enabled}
+      onClick={() => navigateHistory(direction)}
+    />
   );
 }
 
@@ -278,7 +332,7 @@ function SidebarUtilityItem({
       <Tooltip>
         <TooltipTrigger
           render={
-            <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+            <SidebarMenuButton aria-label={label} onClick={onClick} size="icon-sm">
               {icon}
             </SidebarMenuButton>
           }

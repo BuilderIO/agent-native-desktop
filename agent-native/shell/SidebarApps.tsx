@@ -131,7 +131,7 @@ export function SidebarApps({
               const count = group.entries.length;
               return (
                 <div key={group.id} role="group" aria-label={name} data-workspace-group={group.id}>
-                  <div className="group/ws relative flex h-7 items-center gap-1 pr-2.5 pl-3 text-[11px] font-[550] text-sidebar-muted-foreground">
+                  <div className="group/ws relative flex h-7 items-center gap-1 rounded-lg pr-2.5 pl-3 text-[11px] font-[550] text-sidebar-muted-foreground hover:bg-hover">
                     {renderTooltip(
                       isPinnedGroup ? labels.pinnedHint : group.workspace!.address,
                       <button
@@ -274,8 +274,8 @@ function SidebarAppRow({
             iconButton,
             "absolute top-0.5 right-1 size-7 rounded-[7px] hover:bg-hover hover:text-sidebar-foreground",
             pinned
-              ? "text-sidebar-muted-foreground"
-              : "text-icon opacity-0 focus-visible:opacity-100 group-hover/app:opacity-100 group-focus-within/app:opacity-100",
+              ? "text-side-icon"
+              : "text-side-icon opacity-0 focus-visible:opacity-100 group-hover/app:opacity-100 group-focus-within/app:opacity-100",
           ].join(" ")}
         >
           <ShellIcon icon={pinned ? IconPinFilled : IconPin} size={14} />

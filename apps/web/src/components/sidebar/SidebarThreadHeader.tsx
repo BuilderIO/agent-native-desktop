@@ -93,7 +93,7 @@ export function SidebarThreadHeader({
             className="flex shrink-0 cursor-pointer"
             onClick={() => openCommandPalette()}
           >
-            <kbd className="rounded-sm bg-foreground/5 px-1.25 font-sans text-2xs/4 font-medium text-faint">
+            <kbd className="rounded-sm bg-white/5 px-1.25 font-sans text-2xs/4 font-medium text-faint">
               {commandPaletteShortcutLabel}
             </kbd>
           </button>
