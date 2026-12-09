@@ -5,6 +5,8 @@ import {
   connectedWorkspaceId,
   getConnectedWorkspaces,
   getPinnedAppKeys,
+  hideWorkspaceApp,
+  openWorkspaceApp,
   removeConnectedWorkspace,
   setPinnedApps,
   setShowLabsApps,
@@ -21,6 +23,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render, stubGlobal } from "../../test/render";
+import { refreshTheme, setAppearanceMode } from "../hooks/useTheme";
+import { THEME_APPEARANCE_MODE_STORAGE_KEY } from "../themePalette";
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
 import { DesktopRailAppPicker } from "./DesktopAppRail";
 import { TooltipProvider } from "./ui/tooltip";
@@ -133,6 +137,74 @@ it("lists pinned apps in pin order before other apps without repeating an app", 
   } finally {
     removeConnectedWorkspace(origin);
     setPinnedApps([]);
+    setShowLabsApps(false);
+  }
+});
+
+it("keeps the unpinned rail dark when switching between Design and Team Chat", async () => {
+  const root = document.documentElement;
+  const previousAppearance = localStorage.getItem(THEME_APPEARANCE_MODE_STORAGE_KEY);
+  using _bridge = stubGlobal("desktopBridge", undefined);
+  using _fetch = stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+  setShowLabsApps(true);
+  setPinnedApps([]);
+  try {
+    await using screen = await render(
+      withCopy(
+        <TooltipProvider>
+          <div data-rail-surface-probe="" style={{ backgroundColor: "var(--background)" }} />
+          <WorkspaceAppRail
+            onExpand={() => {}}
+            onOpen={(entry, mode) => void openWorkspaceApp(entry, mode, { persist: false })}
+            renderTooltip={(_label, control) => control}
+            renderAppPicker={(entries, onSelect) => (
+              <DesktopRailAppPicker entries={entries} onSelect={onSelect} />
+            )}
+          />
+        </TooltipProvider>,
+      ),
+    );
+    const rail = screen.getByRole("navigation", { name: "Apps", exact: true });
+    const probe = screen.container.querySelector("[data-rail-surface-probe]")!;
+    const railBackground = () => getComputedStyle(rail.element()).backgroundColor;
+
+    setAppearanceMode("light");
+    expect(getComputedStyle(root).colorScheme).toBe("light");
+    const lightSurface = getComputedStyle(probe).backgroundColor;
+    setAppearanceMode("dark");
+    await vi.waitFor(() => {
+      expect(getComputedStyle(root).colorScheme).toBe("dark");
+      expect(getComputedStyle(probe).backgroundColor).not.toBe(lightSurface);
+    });
+    const darkSurface = getComputedStyle(probe).backgroundColor;
+
+    const selectApp = async (name: "Design" | "Team Chat") => {
+      await rail.getByRole("combobox", { name: "Apps", exact: true }).click();
+      await page.getByRole("option", { name, exact: false }).click();
+      const activeApp = rail.getByRole("button", { name, exact: true });
+      await expect.element(activeApp).toHaveAttribute("aria-current", "page");
+      expect(rail.element().querySelectorAll("button[data-app-id]")).toHaveLength(1);
+    };
+
+    await selectApp("Design");
+    await vi.waitFor(() => expect(railBackground()).toBe(darkSurface));
+    const designBackground = railBackground();
+
+    await selectApp("Team Chat");
+    await vi.waitFor(() => expect(railBackground()).toBe(darkSurface));
+    const teamChatBackground = railBackground();
+    expect(designBackground).toBe(teamChatBackground);
+
+    await selectApp("Design");
+    await vi.waitFor(() => expect(railBackground()).toBe(teamChatBackground));
+  } finally {
+    hideWorkspaceApp();
+    if (previousAppearance === null) {
+      localStorage.removeItem(THEME_APPEARANCE_MODE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, previousAppearance);
+    }
+    refreshTheme();
     setShowLabsApps(false);
   }
 });
