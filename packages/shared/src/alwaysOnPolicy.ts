@@ -358,13 +358,19 @@ export function previewsAppInline(card: Pick<ProactiveCard, "kind" | "app">): bo
  * `embedded=1` and `inline=1` drop the app's chrome and `inlineCard=1` asks for its card layout. `agentSidebar=closed` keeps the app's own agent chat shut:
  * the host owns chat, and an open app chat also reads a card's `?thread=` as its own deep link.
  */
-export function inlineCardPreviewUrl(url: string): string {
+export function inlineCardPreviewUrl(
+  url: string,
+  options?: { readonly colorScheme?: "light" | "dark" | undefined },
+): string {
   const target = new URL(url);
   if (target.protocol !== "http:" && target.protocol !== "https:") return url;
   target.searchParams.set("embedded", "1");
   target.searchParams.set("inline", "1");
   target.searchParams.set("inlineCard", "1");
   target.searchParams.set("agentSidebar", "closed");
+  if (options?.colorScheme === "light" || options?.colorScheme === "dark") {
+    target.searchParams.set("colorScheme", options.colorScheme);
+  }
   return target.href;
 }
 
