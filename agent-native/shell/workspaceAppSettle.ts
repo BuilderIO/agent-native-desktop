@@ -240,6 +240,8 @@ export function waitForWorkspaceAppScreen(
     const lapse = () => {
       if (!finished && options?.retry && !retried && !snapshot().writePending) {
         retried = true;
+        waitForRequests = true;
+        waitForChange = previousContent !== undefined;
         try {
           options.retry();
         } catch {

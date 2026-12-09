@@ -533,6 +533,38 @@ it.each(["same revision", "stale cached receipt", "edit during wait", "no write 
   },
 );
 
+it("waits for the refetched view instead of settling on the unchanged pane", async () => {
+  vi.useFakeTimers();
+  try {
+    const { guest } = setupScreenAckGuest();
+    const screen = "x".repeat(80);
+    let busy = true;
+    let contentKey = "before";
+    const pending = waitForWorkspaceAppScreen(
+      () => ({ busy, screen, contentKey }),
+      "before",
+      1200,
+      150,
+      true,
+      { retry: vi.fn(), retryMs: 1500 },
+    );
+    const resolved = vi.fn();
+    void pending.then(resolved);
+    await vi.advanceTimersByTimeAsync(1200);
+    busy = false;
+    guest.dispatchEvent(new Event("agent-native:pane-request-state"));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(resolved).not.toHaveBeenCalled();
+    contentKey = "after";
+    guest.dispatchEvent(new Event("agent-native:pane-request-state"));
+    await vi.advanceTimersByTimeAsync(150);
+    await expect(pending).resolves.toBe("dom-settled");
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([false, true])(
   "refetches once when the first window lapses before the write rendered (writePending: %s)",
   async (writePending) => {
