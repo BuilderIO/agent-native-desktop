@@ -2984,6 +2984,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    // Agent-Native: with no project yet, Home starts a project-less chat.
+    if (projects.length === 0 && openWorkspaceAppKey === null) {
+      if (isMobile) setOpenMobile(false);
+      void router.navigate({ to: "/" });
+      return;
+    }
     if (openWorkspaceAppKey !== null && !isMobile) {
       dispatchMenuAction("chat.new");
       return;
@@ -3319,7 +3325,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     type="button"
                     aria-label={gt("New chat")}
                     className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
-                    disabled={projects.length === 0 && (isMobile || openWorkspaceAppKey === null)}
                     onClick={handleNewThreadClick}
                   >
                     <ShellIcon icon={IconPlus} size={14} />

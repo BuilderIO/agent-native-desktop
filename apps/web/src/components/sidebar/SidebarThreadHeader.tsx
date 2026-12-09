@@ -10,7 +10,6 @@ import {
 import { openCommandPalette } from "~/commandPaletteBus";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { Kbd } from "../ui/kbd";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
@@ -48,8 +47,8 @@ export function SidebarThreadHeader({
 
   return (
     <div className="flex items-center gap-1">
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-field pr-1.5 pl-2.5 text-sm font-medium text-sidebar-muted-foreground inset-ring inset-ring-edge focus-within:text-sidebar-foreground focus-within:inset-ring-ring">
-        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-field pr-1.5 pl-2.5 text-ui text-faint inset-ring inset-ring-edge focus-within:text-sidebar-foreground focus-within:inset-ring-ring">
+        <SearchIcon className="size-3.5 shrink-0 text-side-icon" />
         <SidebarInput
           ref={searchInputRef}
           nativeInput
@@ -68,6 +67,7 @@ export function SidebarThreadHeader({
               ? `sidebar-thread-search-result-${activeSearchResultIndex}`
               : undefined
           }
+          quiet
           className="min-w-0 flex-1"
         />
         {isSearching ? (
@@ -93,7 +93,9 @@ export function SidebarThreadHeader({
             className="flex shrink-0 cursor-pointer"
             onClick={() => openCommandPalette()}
           >
-            <Kbd>{commandPaletteShortcutLabel}</Kbd>
+            <kbd className="rounded-sm bg-foreground/5 px-1.25 font-sans text-2xs/4 font-medium text-faint">
+              {commandPaletteShortcutLabel}
+            </kbd>
           </button>
         ) : null}
       </div>

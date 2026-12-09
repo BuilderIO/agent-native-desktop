@@ -228,19 +228,33 @@ function SidebarBrand({
       )}
       to="/"
     >
-      <SidebarBrandMark onBackdrop={onBackdrop} />
+      <SidebarBrandMark onBackdrop={onBackdrop} large={belowTrafficLights} />
     </Link>
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarBrandMark({
+  onBackdrop,
+  large = false,
+}: {
+  onBackdrop: boolean;
+  /** The brand row below the macOS traffic lights: 13px, 550, foreground, a 19px mark. */
+  large?: boolean;
+}) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <T3Wordmark aria-hidden className="h-[1cap] w-auto shrink-0" />
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-baseline",
+        large
+          ? "items-center gap-1.75 text-ui font-emphasis"
+          : "gap-1 text-sm font-medium tracking-tight",
+      )}
+    >
+      <T3Wordmark aria-hidden className={cn("w-auto shrink-0", large ? "h-[11px]" : "h-[1cap]")} />
       <span
         className={cn(
           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
+          onBackdrop ? "text-white/70" : large ? "text-foreground" : "text-muted-foreground",
         )}
       >
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- brand wordmark stays literal */}

@@ -630,11 +630,21 @@ function SidebarRail({
   );
 }
 
-function SidebarInput({ className, ...props }: Omit<InputProps, "unstyled" | "variant">) {
+function SidebarInput({
+  className,
+  quiet = false,
+  ...props
+}: Omit<InputProps, "unstyled" | "variant"> & {
+  /** Agent-Native: 13px regular text over a faint placeholder, for the sidebar's search field. */
+  quiet?: boolean;
+}) {
   return (
     <Input
       className={cn(
-        "[&_[data-slot=input]]:h-auto [&_[data-slot=input]]:p-0 [&_[data-slot=input]]:font-medium [&_[data-slot=input]]:text-sidebar-foreground [&_[data-slot=input]]:text-sm [&_[data-slot=input]]:leading-normal [&_[data-slot=input]]:placeholder:text-sidebar-muted-foreground",
+        "[&_[data-slot=input]]:h-auto [&_[data-slot=input]]:p-0 [&_[data-slot=input]]:text-sidebar-foreground [&_[data-slot=input]]:leading-normal",
+        quiet
+          ? "[&_[data-slot=input]]:text-ui [&_[data-slot=input]]:font-normal [&_[data-slot=input]]:placeholder:text-faint"
+          : "[&_[data-slot=input]]:font-medium [&_[data-slot=input]]:text-sm [&_[data-slot=input]]:placeholder:text-sidebar-muted-foreground",
         className,
       )}
       unstyled

@@ -202,6 +202,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
   --text-5xs--line-height: 1;
+  /* Agent-Native: the facelift's base UI text (13px) and its emphasis weight (550). */
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: calc(1.25 / 0.8125);
+  --font-weight-emphasis: 550;
   /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
      (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
@@ -303,6 +307,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* Agent-Native: the shell theme's field surface and inset edge, for fields on the sidebar. */
   --color-field: var(--field);
   --color-edge: var(--edge);
+  --color-faint: var(--faint);
+  --color-working: var(--working);
+  --color-side-icon: var(--side-icon);
+  --color-icon: var(--icon);
   --color-sidebar-row-hover: var(--sidebar-row-hover);
   --color-sidebar-row-active: var(--sidebar-row-active);
   --color-sidebar-row-selected: var(--sidebar-row-selected);

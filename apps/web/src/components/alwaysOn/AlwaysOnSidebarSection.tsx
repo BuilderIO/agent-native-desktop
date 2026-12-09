@@ -4,10 +4,12 @@ import {
   SidebarSectionTitle,
 } from "@agent-native/shell";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
-import { IconDots, IconPlus, IconRobot, IconSettings } from "@tabler/icons-react";
+import { IconCircle, IconDots, IconPlus, IconSettings } from "@tabler/icons-react";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect } from "react";
+
+import { useUiStateStore } from "../../uiStateStore";
 
 import { cn } from "../../lib/utils";
 import { unreadCountForBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
@@ -19,9 +21,9 @@ import { useCreateAssistant } from "./AssistantCreateButton";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 const ROW_CLASS =
-  "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 pointer-coarse:pe-10 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground";
+  "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 pointer-coarse:pe-10 text-left text-ui text-sidebar-foreground hover:bg-sidebar-row-hover aria-[current=page]:bg-sidebar-row-active aria-[current=page]:font-emphasis";
 
-/** The Agents section: the bots, each a long-running chat, above the thread list. It never folds, so the Assistant stays in view. */
+/** The Agents section: the bots, each a long-running chat, above the thread list. */
 export function AlwaysOnSidebarSection() {
   const gt = useGT();
   const navigate = useNavigate();
@@ -32,6 +34,8 @@ export function AlwaysOnSidebarSection() {
   const { environmentId, state } = alwaysOn;
   const openBot = useOpenAlwaysOnBot(environmentId);
   const createAssistant = useCreateAssistant();
+  const collapsed = useUiStateStore((store) => store.agentsSectionCollapsed);
+  const setCollapsed = useUiStateStore((store) => store.setAgentsSectionCollapsed);
 
   const activeThreadId = typeof params.threadId === "string" ? params.threadId : null;
   const activeBot =
@@ -55,10 +59,13 @@ export function AlwaysOnSidebarSection() {
 
   const unreadTotal = state?.unreadCount ?? 0;
   return (
-    <section aria-label={gt("Agents")} className="flex flex-col pt-1">
+    <section aria-label={gt("Agents")} className="flex flex-col pt-1.5">
       <SidebarSectionTitle
         label={gt("Agents")}
         divider={false}
+        listId="sidebar-agents-list"
+        collapsed={collapsed}
+        onCollapsedChange={setCollapsed}
         action={
           createAssistant ? (
             <Tooltip>
@@ -79,7 +86,12 @@ export function AlwaysOnSidebarSection() {
           ) : null
         }
       />
-      <div className="flex flex-col gap-px px-2 pb-2" data-testid="always-on-sidebar">
+      <div
+        id="sidebar-agents-list"
+        hidden={collapsed || undefined}
+        className="flex flex-col gap-px px-2 pb-2"
+        data-testid="always-on-sidebar"
+      >
         {defaultBot === null ? (
           <button
             type="button"
@@ -95,7 +107,7 @@ export function AlwaysOnSidebarSection() {
                   }))
             }
           >
-            <IconRobot aria-hidden="true" className="size-4 shrink-0" />
+            <ShellIcon icon={IconCircle} className="shrink-0 text-icon" />
             <span className="min-w-0 flex-1 truncate">{gt("Assistant")}</span>
           </button>
         ) : (
@@ -120,7 +132,7 @@ export function AlwaysOnSidebarSection() {
                   onClick={() => void openBot(bot)}
                 >
                   {bot.isDefault ? (
-                    <IconRobot aria-hidden="true" className="size-4 shrink-0" />
+                    <ShellIcon icon={IconCircle} className="shrink-0 text-icon" />
                   ) : (
                     <AlwaysOnBotGlyph icon={bot.icon} className="size-4 shrink-0" />
                   )}
@@ -131,7 +143,7 @@ export function AlwaysOnSidebarSection() {
                       aria-label={gt("{count, plural, one {# new} other {# new}}", {
                         count: unread,
                       })}
-                      className="mr-1 size-1.5 shrink-0 rounded-full bg-primary pointer-fine:group-hover/row:invisible pointer-fine:group-focus-within/row:invisible"
+                      className="mr-1 size-1.5 shrink-0 rounded-full bg-working pointer-fine:group-hover/row:invisible pointer-fine:group-focus-within/row:invisible"
                     />
                   ) : null}
                 </button>

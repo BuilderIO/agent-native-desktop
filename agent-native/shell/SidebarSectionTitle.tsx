@@ -5,7 +5,7 @@ import { ShellIcon } from "./icons";
 
 /** A section header's "+" control; hosts render their own trigger (a button or a menu trigger) with it. */
 export const SIDEBAR_SECTION_ADD_TRIGGER_CLASS =
-  "flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-icon transition-colors hover:bg-hover hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-default disabled:opacity-50 data-popup-open:bg-hover";
+  "flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-icon transition-colors hover:bg-hover hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand data-popup-open:bg-hover";
 
 /**
  * A sidebar section's hairline and title row (Agents, Chats, Apps, Mods): the title, a fold
