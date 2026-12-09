@@ -40,7 +40,7 @@ it("loads the card in the app's desktop session once the session resolves", asyn
     expect(webview).toHaveAttribute("partition", "persist:calendar-qa");
     expect(webview).toHaveAttribute(
       "src",
-      "https://calendar.example/?date=2026-12-07&embedded=1&inline=1&inlineCard=1&agentSidebar=closed",
+      "https://calendar.example/?date=2026-12-07&embedded=1&inline=1&inlineCard=1&agentSidebar=closed&colorScheme=light",
     );
   } finally {
     Reflect.deleteProperty(window, "desktopBridge");
@@ -97,6 +97,28 @@ it("reuses the exact workspace app partition and origin across multiple inline c
       expect(new URL(webview.getAttribute("src")!).origin).toBe("https://mail.agent-native.com");
     }
     expect(mocks.getPreviewConfig).toHaveBeenCalledWith("local", "anapp-mail-shared", false);
+  } finally {
+    Reflect.deleteProperty(window, "desktopBridge");
+  }
+});
+
+it("waits on desktop instead of falling back to an unpartitioned iframe when environmentId is missing", async () => {
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  try {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <CardAppPreview
+          entry={
+            { displayName: "Calendar", url: "https://calendar.example/", profileId: "cal" } as never
+          }
+          src="https://calendar.example/?date=2026-12-07"
+          environmentId={null}
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    expect(screen.container.querySelector("iframe, webview")).toBeNull();
+    expect(screen.container.querySelector("[data-slot=skeleton]")).not.toBeNull();
   } finally {
     Reflect.deleteProperty(window, "desktopBridge");
   }

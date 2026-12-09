@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
 
-import { INLINE_APP_HEIGHT_MESSAGE, inlineAppHeightFromMessage } from "./inlineApp.ts";
+import {
+  INLINE_APP_HEIGHT_MESSAGE,
+  INLINE_APP_THEME_MESSAGE,
+  inlineAppHeightFromMessage,
+  inlineAppThemeUpdate,
+  isInlineAppThemeUpdate,
+} from "./inlineApp.ts";
 
 it("reads only an inline app's height message and keeps it in bounds", () => {
   const type = INLINE_APP_HEIGHT_MESSAGE;
@@ -16,5 +22,32 @@ it("reads only an inline app's height message and keeps it in bounds", () => {
     { type, height: NaN },
   ]) {
     assert.isNull(inlineAppHeightFromMessage(other));
+  }
+});
+
+it("builds and validates inline app theme update messages", () => {
+  const dark = inlineAppThemeUpdate("dark");
+  const light = inlineAppThemeUpdate("light");
+  assert.deepStrictEqual(dark, {
+    type: INLINE_APP_THEME_MESSAGE,
+    theme: "dark",
+    isDark: true,
+  });
+  assert.deepStrictEqual(light, {
+    type: INLINE_APP_THEME_MESSAGE,
+    theme: "light",
+    isDark: false,
+  });
+  assert.isTrue(isInlineAppThemeUpdate(dark));
+  assert.isTrue(isInlineAppThemeUpdate(light));
+  for (const invalid of [
+    null,
+    "dark",
+    { type: INLINE_APP_THEME_MESSAGE, theme: "dark", isDark: false },
+    { type: INLINE_APP_THEME_MESSAGE, theme: "light", isDark: true },
+    { type: INLINE_APP_THEME_MESSAGE, theme: "system", isDark: false },
+    { type: "other", theme: "dark", isDark: true },
+  ]) {
+    assert.isFalse(isInlineAppThemeUpdate(invalid));
   }
 });
