@@ -97,23 +97,42 @@ export function runRecorderRuntime(nativeUi) {
   let regionCleanup = () => {};
   const release = () => {
     clearInterval(timer);
+    timer = undefined;
     clearInterval(meterTimer);
+    meterTimer = undefined;
     compositorCleanup();
     compositorCleanup = () => {};
     sourceEndedCleanup();
     sourceEndedCleanup = () => {};
     endRegionUi();
-    for (const stream of streams) stopStream(stream);
+    for (const stream of Array.from(streams)) stopStream(stream);
+    streams.clear();
+    const preview = $("preview");
+    if (preview) {
+      try {
+        if (typeof preview.pause === "function") preview.pause();
+      } catch {}
+      preview.srcObject = null;
+    }
+    const bubbleVideo = $("bubble-video");
+    if (bubbleVideo) {
+      try {
+        if (typeof bubbleVideo.pause === "function") bubbleVideo.pause();
+      } catch {}
+      bubbleVideo.srcObject = null;
+    }
     if (audioContext) void audioContext.close().catch(() => {});
     audioContext = undefined;
     if (captureAudioContext) void captureAudioContext.close().catch(() => {});
     captureAudioContext = undefined;
   };
-  window.addEventListener("unload", () => {
+  const onUnload = () => {
     disposed = true;
     unsubscribe();
     release();
-  });
+  };
+  window.addEventListener("pagehide", onUnload);
+  window.addEventListener("unload", onUnload);
   if (mode === "controls") {
     let paused = false;
     $("pause").onclick = () =>
@@ -149,6 +168,7 @@ export function runRecorderRuntime(nativeUi) {
   }
   let cameraStream;
   let micStream;
+  let previewBubbleRequested = false;
   let recorder;
   let chunks = [];
   let recordedBytes = 0;
@@ -741,27 +761,65 @@ export function runRecorderRuntime(nativeUi) {
         $(id).value = previous;
     }
   }
+  const currentCameraDeviceId = () => {
+    const track = cameraStream && cameraStream.getVideoTracks()[0];
+    const settings = track && typeof track.getSettings === "function" ? track.getSettings() : null;
+    return (settings && settings.deviceId) || $("camera-device").value || "";
+  };
+  const syncCameraPreview = (enabled) => {
+    if (!window.recorderUi) return;
+    if (enabled) {
+      previewBubbleRequested = true;
+      void bridge
+        .request("cameraPreview", { enabled: true, cameraDeviceId: currentCameraDeviceId() })
+        .catch(() => {});
+      return;
+    }
+    if (!previewBubbleRequested) return;
+    previewBubbleRequested = false;
+    void bridge.request("cameraPreview", { enabled: false }).catch(() => {});
+  };
   async function enableCamera(enabled) {
     const generation = ++cameraGeneration;
     stopStream(cameraStream);
     cameraStream = undefined;
+    try {
+      if (typeof $("preview").pause === "function") $("preview").pause();
+    } catch {}
     $("preview").srcObject = null;
     $("preview").hidden = true;
     toggleLabel("camera", false);
-    if (!enabled) return;
+    if (!enabled) {
+      $("camera").removeAttribute("data-pending");
+      syncCameraPreview(false);
+      return;
+    }
+    $("camera").setAttribute("data-pending", "true");
     const deviceId = $("camera-device").value;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: deviceId ? { deviceId: { exact: deviceId } } : true,
-      audio: false,
-    });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: deviceId ? { deviceId: { exact: deviceId } } : true,
+        audio: false,
+      });
+    } catch (error) {
+      if (generation === cameraGeneration) {
+        $("camera").removeAttribute("data-pending");
+        syncCameraPreview(false);
+      }
+      if (disposed || generation !== cameraGeneration) return;
+      throw error;
+    }
     if (disposed || generation !== cameraGeneration) {
       stopStream(stream);
       return;
     }
+    $("camera").removeAttribute("data-pending");
     cameraStream = keep(stream);
     $("preview").srcObject = stream;
     $("preview").hidden = false;
     toggleLabel("camera", true);
+    if (phase === "idle") syncCameraPreview(true);
     void loadDevices().catch(showError);
   }
   async function enableMic(enabled) {
@@ -771,16 +829,28 @@ export function runRecorderRuntime(nativeUi) {
     micStream = undefined;
     toggleLabel("mic", false);
     $("mic-label").textContent = "Microphone off";
-    if (!enabled) return;
+    if (!enabled) {
+      $("mic").removeAttribute("data-pending");
+      return;
+    }
+    $("mic").setAttribute("data-pending", "true");
     const deviceId = $("mic-device").value;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
-      video: false,
-    });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+        video: false,
+      });
+    } catch (error) {
+      if (generation === micGeneration) $("mic").removeAttribute("data-pending");
+      if (disposed || generation !== micGeneration) return;
+      throw error;
+    }
     if (disposed || generation !== micGeneration) {
       stopStream(stream);
       return;
     }
+    $("mic").removeAttribute("data-pending");
     micStream = keep(stream);
     toggleLabel("mic", true);
     $("mic-label").textContent = "Microphone level";
@@ -797,6 +867,7 @@ export function runRecorderRuntime(nativeUi) {
       micStream = undefined;
       toggleLabel("mic", false);
       $("mic-label").textContent = "Microphone off";
+      if (disposed || generation !== micGeneration) return;
       throw error;
     }
     if (disposed || generation !== micGeneration) return;
@@ -847,18 +918,25 @@ export function runRecorderRuntime(nativeUi) {
       if (generation === sourceGeneration) $("source").disabled = false;
     }
   }
-  function resetAfterCapture() {
+  function releaseMediaPreviews() {
     release();
     cameraStream = undefined;
     micStream = undefined;
     cameraGeneration++;
     micGeneration++;
+    $("camera").removeAttribute("data-pending");
+    $("mic").removeAttribute("data-pending");
     toggleLabel("camera", false);
     toggleLabel("mic", false);
     $("preview").srcObject = null;
     $("preview").hidden = true;
     $("mic-label").textContent = "Microphone off";
     $("level").style.width = "0%";
+    $("level").parentElement.setAttribute("aria-valuenow", "0");
+    syncCameraPreview(false);
+  }
+  function resetAfterCapture() {
+    releaseMediaPreviews();
     $("save").hidden = true;
   }
   async function resetPreparation(current) {
@@ -1288,6 +1366,7 @@ export function runRecorderRuntime(nativeUi) {
       watchEnded(sourceStream || capture);
       recorder.start(1000);
       setPhase("recording");
+      previewBubbleRequested = false;
       if (!window.recorderUi) stopMeter();
       await bridge.request("recording", {
         ...(regionCapture
@@ -1343,6 +1422,19 @@ export function runRecorderRuntime(nativeUi) {
       resetAfterCapture();
       busy(false);
       $("start-label").textContent = "Start Recording";
+      return;
+    }
+    if (action === "hide" && (phase === "failed" || phase === "refused")) {
+      closeMicConfirm();
+      releaseMediaPreviews();
+      return;
+    }
+    if (action === "camera-off") {
+      await enableCamera(false);
+      return;
+    }
+    if (action === "refreshState") {
+      if (window.recorderUi && phase === "idle" && cameraStream) syncCameraPreview(true);
       return;
     }
     if (action === "revoke") {
@@ -1401,10 +1493,6 @@ export function runRecorderRuntime(nativeUi) {
     }
     if (!recorder) return;
 
-    if (action === "camera-off") {
-      await enableCamera(false);
-      return;
-    }
     if (action === "toggle-pause") action = phase === "paused" ? "resume" : "pause";
     if (action === "restart" && (phase === "recording" || phase === "paused")) {
       restartSetup = { camera: !!cameraStream, mic: !!micStream, title: readTitle() };
@@ -1448,11 +1536,13 @@ export function runRecorderRuntime(nativeUi) {
   };
   $("camera").onclick = () => {
     clearError();
-    void enableCamera(!cameraStream).catch(reportCameraFailure);
+    const activeOrPending = !!cameraStream || $("camera").getAttribute("data-pending") === "true";
+    void enableCamera(!activeOrPending).catch(reportCameraFailure);
   };
   $("mic").onclick = () => {
     clearError();
-    void enableMic(!micStream).catch((error) => showError(error, "microphone"));
+    const activeOrPending = !!micStream || $("mic").getAttribute("data-pending") === "true";
+    void enableMic(!activeOrPending).catch((error) => showError(error, "microphone"));
   };
   $("camera-device").onchange = () => {
     if (cameraStream) {
@@ -1480,6 +1570,7 @@ export function runRecorderRuntime(nativeUi) {
       closeMicConfirm();
     });
   $("close").onclick = () => {
+    if (recorder && recorder.state !== "inactive") return;
     resetAfterCapture();
     void bridge.request("close").catch(showError);
   };

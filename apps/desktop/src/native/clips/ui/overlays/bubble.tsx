@@ -107,6 +107,10 @@ export function Bubble() {
       if (!alive || !value || typeof value !== "object") return;
       const data = value as BubbleState & { hover?: boolean };
       if (data.cutout !== undefined || data.cameraDeviceId !== undefined) setCutoutReady(false);
+      if (data.cameraDeviceId !== undefined) {
+        setError(false);
+        setReady(false);
+      }
       if (data.cutout === false) setCutoutReady(false);
       if (typeof data.hover === "boolean") {
         if (timer.current) window.clearTimeout(timer.current);
@@ -140,6 +144,18 @@ export function Bubble() {
     if (!stateLoaded) return;
     let stopped = false;
     let stream: MediaStream | undefined;
+    const stopTracks = () => {
+      stopped = true;
+      stream?.getTracks().forEach((track) => track.stop());
+      stream = undefined;
+      const video = videoRef.current;
+      if (video) {
+        video.pause();
+        video.srcObject = null;
+      }
+    };
+    window.addEventListener("pagehide", stopTracks);
+    window.addEventListener("unload", stopTracks);
     void navigator.mediaDevices
       .getUserMedia({
         video: state.cameraDeviceId ? { deviceId: { exact: state.cameraDeviceId } } : true,
@@ -150,6 +166,7 @@ export function Bubble() {
           value.getTracks().forEach((track) => track.stop());
           return;
         }
+        setError(false);
         stream = value;
         const video = videoRef.current;
         if (video) {
@@ -161,8 +178,9 @@ export function Bubble() {
         if (!stopped) setError(true);
       });
     return () => {
-      stopped = true;
-      stream?.getTracks().forEach((track) => track.stop());
+      window.removeEventListener("pagehide", stopTracks);
+      window.removeEventListener("unload", stopTracks);
+      stopTracks();
     };
   }, [state.cameraDeviceId, stateLoaded]);
 
