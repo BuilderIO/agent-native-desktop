@@ -42,7 +42,7 @@ import {
   type PendingAppActionApproval,
   type ThreadId,
 } from "@t3tools/contracts";
-import { appActionAsksThePerson } from "./appActionApproval.ts";
+import { appActionAsksThePerson, appToolIsUndeclaredWrite } from "./appActionApproval.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -1236,7 +1236,8 @@ const make = Effect.gen(function* () {
         const gated =
           !hostedReview &&
           caller.serverIssuedInverse !== true &&
-          appActionAsksThePerson(tool, snapshot) &&
+          (appActionAsksThePerson(tool, snapshot) ||
+            appToolIsUndeclaredWrite(cachedDescription(entry)?.value.tools, tool)) &&
           !(yield* readNoApprovals());
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({

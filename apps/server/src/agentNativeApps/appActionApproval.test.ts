@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { appActionAsksThePerson } from "./appActionApproval.ts";
+import { appActionAsksThePerson, appToolIsUndeclaredWrite } from "./appActionApproval.ts";
 
 describe("appActionAsksThePerson", () => {
   it.each<[string, Record<string, unknown>, boolean]>([
@@ -308,5 +308,29 @@ describe("appActionAsksThePerson", () => {
         notify: true,
       }),
     ).toBe(false);
+  });
+});
+
+describe("appToolIsUndeclaredWrite", () => {
+  const tools = [
+    { name: "get-thing", annotations: { readOnlyHint: true } },
+    { name: "rename-channel", annotations: { readOnlyHint: false, destructiveHint: true } },
+    { name: "set-status", annotations: { readOnlyHint: false, destructiveHint: false } },
+    { name: "add-channel-member" },
+  ];
+
+  it.each([
+    ["get-thing", false],
+    ["rename-channel", false],
+    ["set-status", true],
+    ["add-channel-member", true],
+    ["not-listed", false],
+    ["navigate", false],
+  ])("%s -> %s", (tool, expected) => {
+    expect(appToolIsUndeclaredWrite(tools, tool)).toBe(expected);
+  });
+
+  it("asks when the listing is unknown", () => {
+    expect(appToolIsUndeclaredWrite(undefined, "set-status")).toBe(true);
   });
 });

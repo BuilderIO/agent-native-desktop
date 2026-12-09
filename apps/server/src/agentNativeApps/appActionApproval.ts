@@ -2,6 +2,9 @@
  * Which app writes wait for the person. Sending, deleting and inviting reach other people or cannot
  * be taken back, so they ask. A review the app itself holds always needs the person's approval.
  */
+import type { AgentNativeAppTool } from "./AgentNativeAppClient.ts";
+import { PANE_TAB_TOOLS } from "./appNavigate.ts";
+
 const ASKS = new Set([
   // Handing a free-form request to the app's own agent: what it will do is not known up front.
   "ask",
@@ -169,6 +172,20 @@ const rawWriteAsks = (value: unknown): boolean => {
   return (
     rawRequestAsks(value as Record<string, unknown>) === true ||
     Object.values(value).some(rawWriteAsks)
+  );
+};
+
+export const appToolIsUndeclaredWrite = (
+  tools: ReadonlyArray<AgentNativeAppTool> | undefined,
+  tool: string,
+): boolean => {
+  if (PANE_TAB_TOOLS.has(tool)) return false;
+  if (tools === undefined) return true;
+  const annotations = tools.find((candidate) => candidate.name === tool)?.annotations;
+  return (
+    tools.some((candidate) => candidate.name === tool) &&
+    annotations?.readOnlyHint !== true &&
+    annotations?.destructiveHint !== true
   );
 };
 
