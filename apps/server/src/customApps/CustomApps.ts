@@ -43,11 +43,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
-import {
-  BUNDLED_CURATED_MODS,
-  buildCustomCommitMessage,
-  parseInstalledModsFromGitLog,
-} from "./modTrailers.ts";
+import { buildCustomCommitMessage, parseInstalledModsFromGitLog } from "./modTrailers.ts";
 
 const StoredRecord = Schema.Struct({
   ...CustomAppRecord.mapFields(Struct.omit(["localPreview", "installedMods"])).fields,
@@ -900,9 +896,7 @@ const make = Effect.gen(function* () {
   }, catalogLock.withPermit);
   const listMods = Effect.fn("CustomApps.listMods")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
-    const all =
-      (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ??
-      BUNDLED_CURATED_MODS;
+    const all = (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ?? [];
     return {
       mods: appId === undefined ? all : all.filter((recipe) => recipe.app === appId),
     };

@@ -1,13 +1,11 @@
-import type { EnvironmentId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PauseIcon, PlayIcon, PuzzleIcon, Share2Icon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { usePrimarySettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
-import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "../../state/environments";
-import { localPreviewAvailable } from "../customApps/customApp.logic";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
   MOD_COMPATIBILITY,
@@ -30,14 +28,12 @@ import {
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { LOCAL_TRIAGE_MOD_ID, LocalTriageModActions } from "./LocalTriageModActions";
 import { changeModStatus, discoverMods, modStatus, type ModState } from "./modState";
 
 type Status = ReturnType<typeof modStatus>;
 
 export function ModsPage() {
   const environmentId = usePrimaryEnvironmentId();
-  const environmentUrl = useEnvironmentHttpBaseUrl(environmentId);
   const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
@@ -47,9 +43,6 @@ export function ModsPage() {
     <ModsStore
       state={{ enabledStarterMods, pausedStarterMods }}
       readOnly={environmentId === null || saving}
-      localEnvironmentId={
-        isElectron && localPreviewAvailable(environmentUrl) ? environmentId : null
-      }
       save={(patch) => {
         setSaving(true);
         updateSettings(patch, {
@@ -64,12 +57,10 @@ export function ModsPage() {
 export function ModsStore({
   state,
   readOnly = false,
-  localEnvironmentId = null,
   save,
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
-  readonly localEnvironmentId?: EnvironmentId | null;
   readonly save: (state: ModState) => void;
 }) {
   const gt = useGT();
@@ -168,7 +159,7 @@ export function ModsStore({
               ) : null}
               {matching.length === 0 ? (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No mods for this app yet.</T>
+                  <T>No mods yet.</T>
                 </p>
               ) : null}
             </>
@@ -220,9 +211,11 @@ export function ModsStore({
               <p className="text-sm text-muted-foreground">
                 <T>No mods installed yet.</T>
               </p>
-              <Button variant="outline" onClick={() => setTab("discover")}>
-                <T>Browse mods</T>
-              </Button>
+              {matching.length > 0 ? (
+                <Button variant="outline" onClick={() => setTab("discover")}>
+                  <T>Browse mods</T>
+                </Button>
+              ) : null}
             </div>
           )}
         </div>
@@ -236,14 +229,6 @@ export function ModsStore({
               readOnly={readOnly}
               change={(status) => change(detail, status)}
               uninstall={() => void uninstall(detail)}
-              localActions={
-                detail.id === LOCAL_TRIAGE_MOD_ID && localEnvironmentId ? (
-                  <LocalTriageModActions
-                    environmentId={localEnvironmentId}
-                    onOpen={() => setDetailOpen(false)}
-                  />
-                ) : null
-              }
             />
           ) : null}
         </SheetPopup>
@@ -296,14 +281,12 @@ function ModDetail({
   readOnly,
   change,
   uninstall,
-  localActions,
 }: {
   readonly mod: StarterModOption;
   readonly status: Status;
   readonly readOnly: boolean;
   readonly change: (status: Status) => void;
   readonly uninstall: () => void;
-  readonly localActions: ReactNode;
 }) {
   const m = useMessages();
   return (
@@ -323,7 +306,6 @@ function ModDetail({
           appName={m(mod.appName)}
           className="rounded-xl border"
         />
-        {localActions}
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">
             <T>Compatible app versions</T>

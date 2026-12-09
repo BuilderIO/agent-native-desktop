@@ -1,9 +1,14 @@
 import "~/index.css";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ModsStore } from "./ModsPage";
+
+vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../onboarding/starterCatalog")>()),
+  STARTER_MODS: (await import("./catalog.test-fixtures")).FIXTURE_MODS,
+}));
 
 it("shows onboarding selections in Installed and opens the org sharing dialog", async () => {
   await using screen = await render(
