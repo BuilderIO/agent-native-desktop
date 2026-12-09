@@ -167,6 +167,7 @@ export const workspaceApps = [
   { app: "mail", name: "Mail" },
   { app: "calendar", name: "Calendar" },
   { app: "tasks", name: "Tasks" },
+  { app: "content", name: "Docs" },
   { app: "meeting-notes", name: "Meeting Notes" },
 ];
 
@@ -189,6 +190,21 @@ From: GitHub <notifications@github.com> | To: user@example.com
 Subject: Build passed | Body: The build passed. Can you review the changes?
 Message-ID: <build-1@github.com> | References: <build-1@github.com>
 Reply | Archive`;
+
+const docsPage = {
+  id: "page-notes",
+  title: "Release notes",
+  bodyRevision: "0123456789abcdef0123456789abcdef",
+  contentJson: JSON.stringify({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "Riley will verify the links by November 16." }],
+      },
+    ],
+  }),
+};
 
 // The pane fixture models the agreed app_open contract while its implementation lands separately.
 export function workspaceAppResult(name: string, args: Record<string, unknown>) {
@@ -264,6 +280,25 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
     };
   if (name === "agent_native_app_call") {
     const input = args.arguments as Record<string, unknown> | undefined;
+    if (args.app === "content") {
+      if (args.tool === "view-screen")
+        return {
+          status: "ok",
+          structured: { currentPage: { id: docsPage.id, title: docsPage.title } },
+        };
+      if (args.tool === "get-content-page" && input?.pageId === docsPage.id)
+        return { status: "ok", structured: { page: docsPage } };
+      if (
+        args.tool === "update-content-page" &&
+        input?.pageId === docsPage.id &&
+        input.expectedBodyRevision === docsPage.bodyRevision &&
+        typeof input.contentJson === "string"
+      )
+        return {
+          status: "ok",
+          structured: { page: { ...docsPage, contentJson: input.contentJson } },
+        };
+    }
     if (args.app === "tasks") {
       const suggestion = args.suggest === undefined ? {} : { suggest: args.suggest };
       if (args.tool === "list-workspace-data")
