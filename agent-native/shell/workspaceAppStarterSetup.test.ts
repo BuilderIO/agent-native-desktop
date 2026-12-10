@@ -87,11 +87,19 @@ describe("desktop Dispatch starter setup", () => {
   });
 
   it("preserves an explicit opt-out and the absence of an override", async () => {
-    guest()
-      .mockResolvedValueOnce(Response.json({ ok: true }))
-      .mockResolvedValueOnce(Response.json({ overrides: { "mail-priority-inbox": false } }));
+    const fetch = guest().mockResolvedValueOnce(
+      Response.json({ overrides: { "mail-priority-inbox": false } }),
+    );
     await expect(
       requestDispatchStarterSetup(origin, DISPATCH_STARTER_SETUP_IDS, { operation: "read" }),
     ).resolves.toEqual({ status: "ready", overrides: { "mail-priority-inbox": false } });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "/dispatch/_agent-native/actions/get-starter-setup-overrides",
+      expect.objectContaining({
+        method: "GET",
+        credentials: "same-origin",
+        headers: expect.objectContaining({ "X-Agent-Native-Frontend": "1" }),
+      }),
+    );
   });
 });
