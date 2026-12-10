@@ -21,6 +21,10 @@ const DISPATCH_ENTRY = resolveWorkspaceApps(
   DESKTOP_ORIGIN_ALLOWLIST,
 ).entries.find((entry) => entry.catalogId === "dispatch");
 
+const ACCOUNT_SIGN_IN_ENTRY = DISPATCH_ENTRY
+  ? { ...DISPATCH_ENTRY, displayName: "Agent-Native" }
+  : undefined;
+
 function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
   const bridge = window.desktopBridge?.preview;
   if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
@@ -72,7 +76,7 @@ export function OnboardingAccountStep({
 
   const signIn = () => setSigningIn(true);
 
-  if (signingIn && DISPATCH_ENTRY) {
+  if (signingIn && ACCOUNT_SIGN_IN_ENTRY) {
     return (
       <div className="absolute inset-0 z-20 flex min-h-0 flex-col bg-background">
         <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={null} />
@@ -91,7 +95,7 @@ export function OnboardingAccountStep({
         </div>
         <div className="relative min-h-0 flex-1">
           <WorkspaceAppSurface
-            entry={DISPATCH_ENTRY}
+            entry={ACCOUNT_SIGN_IN_ENTRY}
             environmentId={environmentId}
             getConfig={getPreviewConfig}
           />
