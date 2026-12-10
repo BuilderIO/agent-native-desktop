@@ -35,6 +35,7 @@ it.effect("uses the app account APIs for onboarding and Assistant suggestions", 
             mail: { accounts: [{ status: "needs_reauth" }, { status: "connected" }] },
             calendar: { status: "checking" },
             content: { readiness: "reconnect" },
+            merge: { repos: [], work: [], feed: [], pollSeconds: 60 },
           };
           return { isError: false, text: "", structured: response[entry.app] };
         }),
@@ -46,11 +47,13 @@ it.effect("uses the app account APIs for onboarding and Assistant suggestions", 
       calendar: "syncing",
       content: "reconnect",
       slack: "not_connected",
+      github: "connected",
     });
     expect(calls.toSorted()).toEqual([
       "calendar:get-google-calendar-connection",
       "content:get-notion-sync-connection",
       "mail:get-mail-connection-state",
+      "merge:get-dashboard",
     ]);
 
     calls.length = 0;
