@@ -104,6 +104,7 @@ import {
 } from "./workspaceAppScreen";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import {
+  DISPATCH_STARTER_SETUP_APPS,
   DISPATCH_STARTER_SETUP_IDS,
   isDispatchStarterSetupId,
   requestDispatchStarterSetup,
@@ -1068,7 +1069,7 @@ export async function applyWorkspaceStarterSetups(
         });
         results.push(result);
         if (result.status !== "applied" || result.id !== id || result.enabled !== enabled) return;
-        notifyWorkspaceStarterSetup(environmentId, id.startsWith("mail-") ? "mail-2" : "slack-2");
+        notifyWorkspaceStarterSetup(environmentId, DISPATCH_STARTER_SETUP_APPS[id]);
       }
     });
   } catch {
@@ -1079,7 +1080,7 @@ export async function applyWorkspaceStarterSetups(
 
 function notifyWorkspaceStarterSetup(
   environmentId: EnvironmentId,
-  catalogId: "mail-2" | "slack-2",
+  catalogId: (typeof DISPATCH_STARTER_SETUP_APPS)[keyof typeof DISPATCH_STARTER_SETUP_APPS],
 ) {
   const entry = workspaceAppLinkEntries().find(
     (app) =>
@@ -1097,8 +1098,10 @@ function notifyWorkspaceStarterSetup(
       .executeJavaScript?.(`(() => {
         const path = ${JSON.stringify(`/${catalogId}`)};
         if (location.origin === ${JSON.stringify(LABS_ORIGIN)} &&
-            (location.pathname === path || location.pathname.startsWith(path + "/")))
+            (location.pathname === path || location.pathname.startsWith(path + "/"))) {
           window.dispatchEvent(new Event("agent-native:starter-mods"));
+          window.dispatchEvent(new Event("agentNative:refresh-data"));
+        }
       })()`)
       .catch(() => {
         // An app that closed during the request loads its current flags when it next opens.

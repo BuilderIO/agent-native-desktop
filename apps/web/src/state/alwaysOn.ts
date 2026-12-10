@@ -16,7 +16,7 @@ export function useAlwaysOnStateForEnvironment(environmentId: EnvironmentId | nu
 
 export interface AlwaysOnView {
   readonly environmentId: EnvironmentId | null;
-  /** The setting for the whole assistant; everything else hides when it is off. */
+  /** Whether the built-in assistant and its background features are enabled. */
   readonly enabled: boolean;
   readonly proactiveEnabled: boolean;
   readonly appCardsEnabled: boolean;
@@ -36,9 +36,7 @@ export function useAlwaysOn(): AlwaysOnView {
     environment !== null &&
     environment.connection.phase === "connected" &&
     environment.serverConfig !== null;
-  const query = useAlwaysOnStateForEnvironment(
-    enabled && connected ? environment.environmentId : null,
-  );
+  const query = useAlwaysOnStateForEnvironment(connected ? environment.environmentId : null);
   return {
     environmentId: environment?.environmentId ?? null,
     enabled,

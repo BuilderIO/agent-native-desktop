@@ -1,9 +1,17 @@
 import { act, fakeTimers, render } from "../../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
-import type { DesktopNativeApproval, DesktopVoiceResult } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type DesktopNativeApproval,
+  type DesktopVoiceResult,
+} from "@t3tools/contracts";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "../../../hooks/useSettings";
 
 import "~/index.css";
 
@@ -424,6 +432,35 @@ it("shows an honest empty approvals state and workspace catalog, then refreshes 
   state.snapshot.mockResolvedValue({ status: "unavailable", apps: [], selected: null });
   state.workspaceListener?.();
   await expect.element(page.getByText("Catalog unavailable")).toBeVisible();
+});
+
+it("hides Add local workspace until Connect workspaces is enabled in Labs", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: false });
+  try {
+    {
+      await using _screen = await setup();
+      await expect.element(page.getByText("Design workspace")).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Add local workspace", exact: true }))
+        .not.toBeInTheDocument();
+      await expect
+        .element(page.getByRole("button", { name: "Retry local", exact: true }))
+        .not.toBeInTheDocument();
+    }
+
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: true });
+    {
+      await using _screen = await setup();
+      await expect
+        .element(page.getByRole("button", { name: "Add local workspace", exact: true }))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Retry local", exact: true }))
+        .toBeVisible();
+    }
+  } finally {
+    __resetClientSettingsPersistenceForTests();
+  }
 });
 
 it("keeps approval read failures visible and retries instead of showing an empty success", async () => {

@@ -6,6 +6,7 @@ export type StarterModKind = "ai" | "ui";
 
 export const MOD_PUBLISHER = "Agent-Native";
 export const MOD_COMPATIBILITY = msg("Agent-Native app generation 2");
+export const LOCAL_AGENT_TAGS_ID = "local-agent-tags";
 
 export interface StarterModOption {
   readonly featured?: boolean;
@@ -64,6 +65,62 @@ export const STARTER_PROMPTS: ReadonlyArray<StarterPrompt> = [
 
 // Only the flag-backed Labs setups and the live Tasks review belong in the installable catalog.
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
+  {
+    id: LOCAL_AGENT_TAGS_ID,
+    appCatalogId: "dispatch",
+    appName: msg("Agent-Native"),
+    appIcon: "apps",
+    kind: "ai",
+    title: msg("Local Agent Tags"),
+    tagline: msg("Send the open Mail, Docs, Team Chat, or Merge context to a named assistant."),
+    permissions: {
+      data: msg("Your request and the selected app’s visible content"),
+      actions: msg("Send a private message to the selected assistant’s chat"),
+      triggers: msg("When you tag an assistant from the app menu"),
+    },
+  },
+  {
+    id: "calendar-focus-blocks",
+    appCatalogId: "calendar-2",
+    appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ui",
+    title: msg("Focus Blocks"),
+    tagline: msg("Find two-hour openings and review a focus block before saving it."),
+    permissions: {
+      data: msg("Calendar availability"),
+      actions: msg("Suggest available time and open the event editor"),
+      triggers: msg("When you look for focus time in Calendar"),
+    },
+  },
+  {
+    id: "calendar-meeting-briefs",
+    appCatalogId: "calendar-2",
+    appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ai",
+    title: msg("Pre-Meeting Briefs"),
+    tagline: msg("Generate a private prep brief directly from a calendar event."),
+    permissions: {
+      data: msg("The calendar event and relevant information from connected apps"),
+      actions: msg("Save a private prep brief"),
+      triggers: msg("When you request a brief from a calendar event"),
+    },
+  },
+  {
+    id: "meetings-to-tasks",
+    appCatalogId: "meeting-notes-2",
+    appName: msg("Meetings"),
+    appIcon: "notes",
+    kind: "ai",
+    title: msg("Meetings to Tasks"),
+    tagline: msg("Turn saved meeting action items into task proposals for review."),
+    permissions: {
+      data: msg("Saved action items from your meeting notes"),
+      actions: msg("Prepare task proposals for you to review"),
+      triggers: msg("When you send meeting action items for review"),
+    },
+  },
   {
     id: "mail-priority-inbox",
     appCatalogId: "mail-2",

@@ -262,6 +262,7 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { AlwaysOnSidebarSection } from "./alwaysOn/AlwaysOnSidebarSection";
+import { useCreateAssistant } from "./alwaysOn/useCreateAssistant";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
@@ -1094,6 +1095,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const allThreads = useQuietThreadShells();
   const { environmentId: alwaysOnEnvironmentId, state: alwaysOnState } = useAlwaysOn();
+  const createAssistant = useCreateAssistant();
   const botThreadIds = new Set(
     alwaysOnState?.bots.flatMap((bot) => (bot.threadId === null ? [] : [bot.threadId])) ?? [],
   );
@@ -3289,6 +3291,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Combobox>
               }
               onNewThread={handleNewThreadClick}
+              onNewAssistant={IS_AGENT_NATIVE ? createAssistant : null}
               newThreadDisabled={
                 !IS_AGENT_NATIVE &&
                 projects.length === 0 &&
@@ -3323,7 +3326,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
         <SidebarSectionTitle
           label={gt("Chats")}
           listId="sidebar-chats-list"
@@ -3336,6 +3338,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           hidden={chatsSectionCollapsed && !isSearchingThreads}
           role="presentation"
         >
+          {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <TooltipProvider

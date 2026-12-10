@@ -15,13 +15,19 @@ import {
   useWorkspaceSettingsTarget,
   workspaceAppEntries,
   type ConnectedWorkspace,
+  type ShellAppEntry,
 } from "@agent-native/shell";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { GTProvider } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render, stubGlobal } from "../../test/render";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "../hooks/useSettings";
 import { refreshTheme, setAppearanceMode } from "../hooks/useTheme";
 import { THEME_APPEARANCE_MODE_STORAGE_KEY } from "../themePalette";
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
@@ -48,9 +54,13 @@ const recipesWorkspace = (origin: string): ConnectedWorkspace => ({
   })),
 });
 
-function SidebarFixture() {
+function SidebarFixture({
+  onOpen = () => undefined,
+}: {
+  readonly onOpen?: (entry: ShellAppEntry) => void;
+}) {
   const entries = useWorkspaceAppEntries();
-  return <WorkspaceSidebarApps entries={entries} onOpen={() => undefined} />;
+  return <WorkspaceSidebarApps entries={entries} onOpen={onOpen} />;
 }
 
 const withCopy = (node: ReactNode) => (
@@ -211,10 +221,62 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
   }
 });
 
-it("opens Settings › Connections at the workspace from its gear", async () => {
+it("shows Adding apps as Coming soon with the Design shortcut and hides workspace management by default", async () => {
+  const origin = "https://sidebar-default-gate.example";
+  const workspace = recipesWorkspace(origin);
+  using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: false });
+  connectWorkspace(workspace);
+  const onOpen = vi.fn();
+  try {
+    await using _screen = await render(withCopy(<SidebarFixture onOpen={onOpen} />));
+    await expect
+      .element(page.getByRole("button", { name: "Manage Recipes Co", exact: true }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Manage Labs", exact: true }))
+      .not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Add apps", exact: true }).click();
+    await expect.element(page.getByText("Adding apps", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Coming soon", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: /Connect a workspace/ }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: /Add local workspace/ }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: /Manage workspaces/ }))
+      .not.toBeInTheDocument();
+
+    await page.getByRole("menuitem", { name: /Create new app/ }).click();
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ catalogId: "design" }));
+  } finally {
+    __resetClientSettingsPersistenceForTests();
+    removeConnectedWorkspace(origin);
+  }
+});
+
+it("restores workspace add and manage menu entries when Connect workspaces is enabled", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: true });
+  try {
+    await using _screen = await render(withCopy(<SidebarFixture />));
+    await page.getByRole("button", { name: "Connect a workspace", exact: true }).click();
+    await expect.element(page.getByRole("menuitem", { name: /Connect a workspace/ })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: /Add local workspace/ })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: /Create new app/ })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: /Manage workspaces/ })).toBeVisible();
+  } finally {
+    __resetClientSettingsPersistenceForTests();
+  }
+});
+
+it("opens Settings › Connections at the workspace from its gear when Connect workspaces is enabled", async () => {
   const origin = "https://sidebar-gear.example";
   const workspace = recipesWorkspace(origin);
   using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: true });
   connectWorkspace(workspace);
   const opened = vi.fn();
   setWorkspaceSettingsHandler(opened);
@@ -236,6 +298,7 @@ it("opens Settings › Connections at the workspace from its gear", async () => 
     expect(opened).toHaveBeenCalledTimes(1);
     expect(seen).toHaveBeenLastCalledWith(workspace.workspaceId);
   } finally {
+    __resetClientSettingsPersistenceForTests();
     setWorkspaceSettingsHandler(null);
     removeConnectedWorkspace(origin);
   }
