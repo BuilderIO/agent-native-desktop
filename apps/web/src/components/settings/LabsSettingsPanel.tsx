@@ -47,6 +47,7 @@ export function LabsSettingsPanel() {
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
         {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}
+        {IS_AGENT_NATIVE && isElectron ? <LocalAppEditingRow /> : null}
         {!IS_AGENT_NATIVE ? <BoringSidebarRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -247,6 +248,31 @@ function WorkspaceConnectionsRow() {
             updateSettings({ workspaceConnectionsEnabled: Boolean(checked) })
           }
           aria-label={gt("Connect workspaces")}
+        />
+      }
+    />
+  );
+}
+
+function LocalAppEditingRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("local-app-editing-beta")}
+      settingKeys={["localAppEditingEnabled"]}
+      description={gt("Edit and preview Labs app code on this desktop.")}
+      control={
+        <ScopedSwitch
+          settingKeys={["localAppEditingEnabled"]}
+          checked={settings.localAppEditingEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ localAppEditingEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Local app editing")}
         />
       }
     />

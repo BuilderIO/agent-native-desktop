@@ -14,6 +14,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as CustomApps from "./CustomApps.ts";
@@ -60,7 +61,9 @@ const withEnv = <A, E, R>(
   );
 };
 // realGit runs git for real (gh, pnpm and python3 stay faked), against a labs remote the test makes.
-const setup = Effect.fn("CustomAppsTest.setup")(function* (options: { realGit?: boolean } = {}) {
+const setup = Effect.fn("CustomAppsTest.setup")(function* (
+  options: { realGit?: boolean; localAppEditingEnabled?: boolean } = {},
+) {
   const fs = yield* FileSystem.FileSystem;
   const { join } = yield* Path.Path;
   const realRunner = yield* ProcessRunner.make();
@@ -268,6 +271,9 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (options: { realGit?: 
     Layer.provide(previews),
     Layer.provide(runner),
     Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
+    Layer.provide(
+      ServerSettings.layerTest({ localAppEditingEnabled: options.localAppEditingEnabled ?? true }),
+    ),
   );
   const stored = Effect.map(
     fs.readFileString(`${root}/state.json`),
@@ -358,6 +364,22 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (base: string,
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (local-only)", (it) => {
+  it.effect("refuses local editing before starting any process when the lab is off", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ localAppEditingEnabled: false });
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect((yield* apps.prepare("mail-2").pipe(Effect.flip)).reason).toBe(
+          "local_editing_disabled",
+        );
+        expect(
+          (yield* apps.installMod("mail-2", "mail-triage-lanes").pipe(Effect.flip)).reason,
+        ).toBe("local_editing_disabled");
+        expect(fixture.calls).toEqual([]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect(
     "prepares once, commits locally without pushing, stops to prod, and cleans up preview registry",
     () =>

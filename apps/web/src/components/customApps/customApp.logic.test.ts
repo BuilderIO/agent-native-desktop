@@ -6,7 +6,6 @@ import {
   customAppRecordId,
   customAppUrl,
   localPreviewAvailable,
-  isCustomAppActive,
 } from "./customApp.logic";
 
 const prod = "https://labs.agent-native.com/mail-2";
@@ -42,7 +41,6 @@ describe("custom app selection (local-only)", () => {
       customDisabledReason: null,
       changesDisabledReason: null,
       showSwitchToProduction: true,
-      rowStatus: null,
     });
 
     expect(customAppMenuState({ ...record, previewMode: "local-server" }).status).toBe(
@@ -55,7 +53,6 @@ describe("custom app selection (local-only)", () => {
       customDisabledReason: null,
       changesDisabledReason: null,
       showSwitchToProduction: false,
-      rowStatus: null,
     });
 
     const unsaved: CustomAppRecord = {
@@ -74,7 +71,6 @@ describe("custom app selection (local-only)", () => {
     for (const mode of ["prod", "custom"] as const) {
       const state = customAppMenuState({ ...current, mode });
       expect(state.conflicts).toEqual(current.conflicts);
-      expect(state.rowStatus).toBe("Conflicts");
     }
   });
 
@@ -106,14 +102,6 @@ describe("custom app selection (local-only)", () => {
     expect(state.customDisabledReason).toBe("Ask the AI to change this app");
     expect(state.changesDisabledReason).toBe(state.customDisabledReason);
     expect(state.showSwitchToProduction).toBe(false);
-    expect(state.rowStatus).toBeNull();
     expect(state.conflicts).toEqual([]);
-  });
-
-  it("marks custom mode as active only when a local preview is running", () => {
-    expect(isCustomAppActive(record)).toBe(true);
-    expect(isCustomAppActive(baseRecord)).toBe(false);
-    expect(isCustomAppActive({ ...record, mode: "prod" })).toBe(false);
-    expect(isCustomAppActive(undefined)).toBe(false);
   });
 });

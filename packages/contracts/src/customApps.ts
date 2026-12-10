@@ -172,6 +172,7 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "labs_access_denied",
     "unknown_mod",
     "wrong_app",
+    "local_editing_disabled",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
   /** Last lines of the failed command's output, so the person and agent see the real reason. */
@@ -197,6 +198,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return "This GitHub account does not have access to the Labs repository.";
       case "unknown_mod":
         return "No curated mod has that id. Call custom_app_list_mods to see the recipes.";
+      case "local_editing_disabled":
+        return "Enable Local app editing in Settings → Labs to change an app on this desktop.";
       case "wrong_app":
         return "That mod is for a different app. custom_app_list_mods shows the app each recipe changes.";
       case "command":
