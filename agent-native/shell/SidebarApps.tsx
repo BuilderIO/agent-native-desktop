@@ -24,7 +24,6 @@ export interface SidebarAppsLabels {
   readonly unpinTooltip: string;
   readonly manage: (workspaceName: string) => string;
   readonly manageTooltip: string;
-  readonly allPinned: string;
   readonly noApps: string;
 }
 
@@ -125,6 +124,9 @@ export function SidebarApps({
         {collapsed
           ? null
           : groups.map((group) => {
+              if (group.entries.length === 0 && group.workspace && group.workspace.appCount > 0) {
+                return null;
+              }
               const isFolded = folded.has(group.id);
               const isPinnedGroup = group.id === PINNED_GROUP_ID;
               const name = isPinnedGroup ? labels.pinned : group.workspace!.name;
@@ -178,11 +180,7 @@ export function SidebarApps({
                         )}
                   </div>
                   {isFolded ? null : count === 0 ? (
-                    <p className="pt-1 pr-[18px] pb-2 pl-10 text-xs text-faint">
-                      {group.workspace && group.workspace.appCount > 0
-                        ? labels.allPinned
-                        : labels.noApps}
-                    </p>
+                    <p className="pt-1 pr-[18px] pb-2 pl-10 text-xs text-faint">{labels.noApps}</p>
                   ) : (
                     <ul className="flex flex-col gap-px" role="list">
                       {group.entries.map((entry) => (

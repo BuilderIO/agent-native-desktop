@@ -354,7 +354,6 @@ const SIDEBAR_APPS_LABELS: SidebarAppsLabels = {
   unpinTooltip: "Unpin",
   manage: (workspace) => `Manage ${workspace}`,
   manageTooltip: "Manage workspace",
-  allPinned: "Every app here is pinned",
   noApps: "No apps in this workspace yet",
 };
 

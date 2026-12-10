@@ -53,7 +53,9 @@ export function AlwaysOnRailButton({
   const params = useParams({ strict: false });
   const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
   const state = alwaysOn.state;
-  const bot = alwaysOn.enabled ? state?.bots.find((candidate) => candidate.isDefault) : undefined;
+  if (!alwaysOn.enabled) return null;
+
+  const bot = state?.bots.find((candidate) => candidate.isDefault);
   const name = bot
     ? alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
         assistant: gt("Assistant"),
@@ -77,7 +79,7 @@ export function AlwaysOnRailButton({
         if (bot !== undefined) void openBot(bot);
         else
           void navigate({
-            to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/threads",
+            to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/labs",
           });
       }}
       className={

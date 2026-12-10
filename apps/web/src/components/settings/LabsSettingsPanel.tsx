@@ -36,6 +36,7 @@ import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPoli
 import { isElectron } from "~/env";
 import { ComputerUseSetupDialog } from "../computerUse/ComputerUseSetupDialog";
 import { BrowserMemoryEntries } from "./BrowserMemoryEntries";
+import { AlwaysOnSettingsRows } from "../alwaysOn/AlwaysOnSettingsRows";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -43,6 +44,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
+        <AlwaysOnSettingsRows />
         <ShowPreviewAppsRow />
         {isElectron ? <AiBrowserRow /> : null}
         {!IS_AGENT_NATIVE ? <BoringSidebarRow /> : null}

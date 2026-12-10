@@ -1,8 +1,6 @@
 import { IS_AGENT_NATIVE } from "../branding";
 import {
   hideWorkspaceApp,
-  SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
-  ShellIcon,
   SidebarSectionTitle,
   shellAppKey,
   useWorkspaceApp,
@@ -12,7 +10,6 @@ import {
 import { openAppWithChat } from "../appChatStore";
 import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { IconPlus } from "@tabler/icons-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
@@ -272,8 +269,7 @@ import { ensureLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { Kbd } from "./ui/kbd";
-import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
+import { TooltipProvider } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -3046,6 +3042,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
@@ -3291,6 +3288,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </ComboboxPopup>
                 </Combobox>
               }
+              onNewThread={handleNewThreadClick}
+              newThreadDisabled={
+                !IS_AGENT_NATIVE &&
+                projects.length === 0 &&
+                (isMobile || openWorkspaceAppKey === null)
+              }
+              newThreadShortcutLabel={newThreadShortcutLabel}
+              newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
+              showNewThreadInProjectHint={
+                !IS_AGENT_NATIVE &&
+                !shouldCreateNewThreadInCurrentProject(
+                  false,
+                  scopeGroups.length,
+                  projectGroups.length,
+                )
+              }
               commandPaletteShortcutLabel={shortcutLabelForCommand(
                 keybindings,
                 "commandPalette.toggle",
@@ -3311,34 +3324,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
-        {/* Agent-Native: Chats gets the same section header as Agents, Apps and Mods. */}
         <SidebarSectionTitle
           label={gt("Chats")}
           listId="sidebar-chats-list"
           collapsed={chatsSectionCollapsed}
           onCollapsedChange={setChatsSectionCollapsed}
-          action={
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={gt("New chat")}
-                    className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
-                    onClick={handleNewThreadClick}
-                  >
-                    <ShellIcon icon={IconPlus} size={14} />
-                  </button>
-                }
-              />
-              <TooltipPopup side="top">
-                <span className="flex items-center gap-1.5">
-                  {gt("New chat")}
-                  {newThreadShortcutLabel ? <Kbd>{newThreadShortcutLabel}</Kbd> : null}
-                </span>
-              </TooltipPopup>
-            </Tooltip>
-          }
         />
         <SidebarGroup
           id="sidebar-chats-list"
@@ -3830,10 +3820,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null
         }
       />
-      {isElectron ? <ModsNavigation /> : null}
       {chatsSectionCollapsed && !isSearchingThreads ? (
         <div aria-hidden="true" className="flex-1" />
       ) : null}
+      {isElectron ? <ModsNavigation /> : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

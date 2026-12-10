@@ -984,7 +984,6 @@ const make = Effect.gen(function* () {
         `${next.alwaysOnAgentEnabled}|${next.alwaysOnProactiveEnabled}|${next.alwaysOnAppCardsEnabled}|${next.alwaysOn.frequency}`,
     ),
     Stream.changes,
-    Stream.drop(1),
     Stream.runForEach(() =>
       startup.pipe(
         Effect.andThen(sync),

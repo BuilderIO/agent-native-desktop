@@ -133,7 +133,6 @@ export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) 
   const setChatsSectionCollapsed = useUiStateStore((state) => state.setChatsSectionCollapsed);
   return (
     <WorkspaceAppRail
-      onExpand={onExpand}
       onOpen={(entry) =>
         void openAppWithChat({
           entry,
@@ -162,7 +161,6 @@ export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) 
         );
       }}
       onSettings={() => dispatchMenuAction("open-settings")}
-      onUsage={() => void router.navigate({ to: "/usage" })}
       chatsDot={chatsDot}
       extraActions={
         <>
@@ -175,13 +173,11 @@ export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) 
       )}
       renderTooltip={renderTooltip}
       labels={{
-        expand: gt("Expand sidebar"),
         newChat: gt("New chat"),
         search: gt("Search", { $context: "search field placeholder" }),
         searchTooltip: gt("Search", { $context: "search field placeholder" }),
         chats: gt("Chats"),
         settings: gt("Settings"),
-        usage: gt("Usage"),
         app: (entry) =>
           gt("{app} · {workspace}", { app: entry.displayName, workspace: entry.workspaceName }),
       }}

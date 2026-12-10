@@ -145,7 +145,7 @@ export function AssistantsSettings() {
   if (!enabled) {
     return (
       <Navigate
-        to="/settings/threads"
+        to="/settings/labs"
         search={{ machine: environmentId ?? undefined }}
         hash={environmentId === null ? "" : "always-on-agent"}
         replace
