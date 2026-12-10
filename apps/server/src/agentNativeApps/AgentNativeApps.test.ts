@@ -53,18 +53,16 @@ const response = (result: unknown) =>
   });
 const success = { content: [{ type: "text", text: "done" }] };
 const toolListing = [
-  ...[
-    "manage-event",
-    "create-event",
-    "send-email",
-    "create-draft",
-    "delete-event",
-    "delete-gmail-snippet",
-    "manage-gmail-thread",
-  ].map((name) => ({ name, annotations: { destructiveHint: true } })),
+  ...["manage-event", "create-event", "create-draft", "manage-gmail-thread"].map((name) => ({
+    name,
+    annotations: { destructiveHint: true, "agent-native/declaresApproval": true },
+  })),
+  ...["send-email", "delete-event", "delete-gmail-snippet", "rename-channel"].map((name) => ({
+    name,
+    annotations: { destructiveHint: true },
+  })),
   { name: "list-resource-shares", annotations: { readOnlyHint: true } },
   { name: "read", annotations: { readOnlyHint: true } },
-  { name: "rename-channel", annotations: { readOnlyHint: false, destructiveHint: false } },
 ];
 const declareTools = (app: typeof entry) =>
   Effect.gen(function* () {

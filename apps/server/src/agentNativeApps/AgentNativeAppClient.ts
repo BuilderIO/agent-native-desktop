@@ -27,7 +27,11 @@ export interface AgentNativeAppTool {
   readonly name: string;
   readonly description?: string;
   readonly inputSchema?: unknown;
-  readonly annotations?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
+  readonly annotations?: {
+    readonly readOnlyHint?: boolean;
+    readonly destructiveHint?: boolean;
+    readonly "agent-native/declaresApproval"?: boolean;
+  };
   readonly _meta?: unknown;
 }
 
