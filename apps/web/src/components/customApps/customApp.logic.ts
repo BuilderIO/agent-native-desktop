@@ -37,7 +37,6 @@ export function customAppMenuState(record: CustomAppRecord | undefined) {
   return {
     conflicts,
     showSwitchToProduction: record?.mode === "custom",
-    rowStatus: conflicts.length ? "Conflicts" : null,
     status: !record
       ? "No custom version"
       : `My version · ${
@@ -56,8 +55,4 @@ export function customAppMenuState(record: CustomAppRecord | undefined) {
         : null,
     changesDisabledReason: !record ? missingReason : null,
   };
-}
-
-export function isCustomAppActive(record: CustomAppRecord | undefined): boolean {
-  return record?.mode === "custom" && Boolean(record.localPreview);
 }

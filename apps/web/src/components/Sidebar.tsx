@@ -13,8 +13,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { CustomAppBadge } from "./customApps/CustomAppBadge";
-import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { isBrowserOrigin } from "../browser/browserOrigin";
 import { ModsNavigation } from "./mods/ModsNavigation";
@@ -3307,10 +3305,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   projectGroups.length,
                 )
               }
-              commandPaletteShortcutLabel={shortcutLabelForCommand(
-                keybindings,
-                "commandPalette.toggle",
-              )}
+              commandPaletteShortcutLabel={
+                IS_AGENT_NATIVE && isElectron
+                  ? null
+                  : shortcutLabelForCommand(keybindings, "commandPalette.toggle")
+              }
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={(value) => {
@@ -3807,21 +3806,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}
-        renderBadge={(entry) =>
-          primaryEnvironmentId && entry.catalogId ? (
-            <CustomAppBadge environmentId={primaryEnvironmentId} appId={entry.catalogId} />
-          ) : null
-        }
-        renderAction={(entry) =>
-          primaryEnvironmentId && entry.catalogId ? (
-            <CustomAppMenu
-              environmentId={primaryEnvironmentId}
-              appId={entry.catalogId}
-              appName={entry.displayName}
-              showRowStatus
-            />
-          ) : null
-        }
       />
       {chatsSectionCollapsed && !isSearchingThreads ? (
         <div aria-hidden="true" className="flex-1" />

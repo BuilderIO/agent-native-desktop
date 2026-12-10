@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DesktopPreviewColorScheme } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
@@ -52,6 +53,7 @@ interface Props {
   nativePictureInPicture: boolean;
   profileName: string | undefined;
   findShortcutLabel?: string | null;
+  children?: ReactNode;
   move?: { readonly label: string; readonly onMove: () => void };
 }
 
@@ -92,6 +94,7 @@ export function PreviewMoreMenu({
   nativePictureInPicture,
   profileName,
   findShortcutLabel,
+  children,
   move,
 }: Props) {
   const gt = useGT();
@@ -190,6 +193,7 @@ export function PreviewMoreMenu({
             </Button>
           </span>
         </MenuItem>
+        {children}
         <MenuSeparator />
         <MenuGroup>
           {profileName ? (

@@ -40,6 +40,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
@@ -148,6 +149,25 @@ export class CustomApps extends Context.Service<
 >()("t3/customApps/CustomApps") {}
 
 const make = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const requireEditing = settings.getSettings.pipe(
+    Effect.map((settings) => settings.localAppEditingEnabled),
+    Effect.orElseSucceed(() => false),
+    Effect.filterOrFail(
+      Boolean,
+      () =>
+        new CustomAppError({
+          operation: "edit",
+          reason: "local_editing_disabled",
+        }),
+    ),
+  );
+  const withEditing =
+    <Args extends readonly unknown[], A>(
+      run: (...args: Args) => Effect.Effect<A, CustomAppError>,
+    ) =>
+    (...args: Args) =>
+      requireEditing.pipe(Effect.flatMap(() => run(...args)));
   const previews = yield* LocalAppPreview.LocalAppPreview;
   const config = yield* ServerConfig.ServerConfig;
   const paths = yield* Path.Path;
@@ -1305,19 +1325,19 @@ const make = Effect.gen(function* () {
   );
   return CustomApps.of({
     status,
-    fork,
+    fork: withEditing(fork),
     githubAuth: githubAuth(),
-    githubSignIn: githubSignIn(),
-    prepare,
+    githubSignIn: requireEditing.pipe(Effect.andThen(githubSignIn())),
+    prepare: withEditing(prepare),
     stop,
-    publish,
+    publish: withEditing(publish),
     listMods,
-    installMod,
-    revertMod,
-    select,
-    resync,
-    revert,
-    shareMod,
+    installMod: withEditing(installMod),
+    revertMod: withEditing(revertMod),
+    select: withEditing(select),
+    resync: withEditing(resync),
+    revert: withEditing(revert),
+    shareMod: withEditing(shareMod),
     changes: Stream.unwrap(
       load().pipe(lock.withPermit, Effect.as(SubscriptionRef.changes(snapshots))),
     ),

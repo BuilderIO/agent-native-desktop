@@ -2738,7 +2738,6 @@ export function WorkspaceAppSurface({
   prewarmed = false,
   visible = true,
   appSettings,
-  appHeaderAction,
   appHeaderMenu,
   starterMods,
   onLoadStateChange,
@@ -2758,9 +2757,6 @@ export function WorkspaceAppSurface({
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   /** The app's own native settings, rendered inside its pane. Null when the app has none. */
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
-  appHeaderAction?:
-    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
-    | undefined;
   /** The header's More menu, which the host draws because its menu primitive lives there. */
   appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
   starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
@@ -3453,7 +3449,6 @@ export function WorkspaceAppSurface({
             <span className="min-w-0 truncate">{entry.displayName}</span>
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
-            {appHeaderAction?.(entry, environmentId)}
             {foreignSignInKey === key
               ? tooltip(
                   `Back to ${entry.displayName}`,
@@ -3598,7 +3593,6 @@ export function WorkspaceAppHost({
   mode = "fullPage",
   visible = true,
   appSettings,
-  appHeaderAction,
   appHeaderMenu,
   starterMods,
 }: {
@@ -3607,9 +3601,6 @@ export function WorkspaceAppHost({
   mode?: WorkspaceAppMode;
   visible?: boolean;
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
-  appHeaderAction?:
-    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
-    | undefined;
   appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
   starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
@@ -3673,7 +3664,6 @@ export function WorkspaceAppHost({
         mode={mode}
         visible={visible}
         appSettings={appSettings}
-        appHeaderAction={appHeaderAction}
         appHeaderMenu={appHeaderMenu}
         starterMods={starterMods}
       />
@@ -3750,7 +3740,6 @@ export function WorkspaceAppHost({
               prewarmed={app.prewarmed === true && inEnvironment}
               visible={visible}
               appSettings={appSettings}
-              appHeaderAction={appHeaderAction}
               appHeaderMenu={appHeaderMenu}
               starterMods={inEnvironment ? starterMods : undefined}
               onLoadStateChange={reportLoadState}

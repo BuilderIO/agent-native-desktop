@@ -1,4 +1,6 @@
-import { CustomAppPreviewMenu } from "../customApps/CustomAppPreviewMenu";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { CustomAppMenu } from "../customApps/CustomAppMenu";
+import { CustomAppPreviewSync } from "../customApps/CustomAppPreviewSync";
 import { catalogAppNameForProfile } from "@agent-native/shell";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -296,6 +298,9 @@ export function PreviewView({
   const browserDefaults = useBrowserDefaults();
   // IPC interprets undefined profile ids as all profiles.
   const activeProfileId = snapshot?.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
+  const customAppEntry = useWorkspaceAppEntries().find(
+    (entry) => entry.profileId === activeProfileId,
+  );
   const activeProfileName = previewProfileName(browserDefaults.profiles, activeProfileId, messages);
   const panelRect = useBrowserSurfaceStore((state) =>
     runtimeTabId ? (state.byTabId[runtimeTabId]?.rect ?? null) : null,
@@ -1108,9 +1113,9 @@ export function PreviewView({
           <>
             {library.enabled ? <BrowserSiteAccess threadRef={threadRef} url={url} /> : null}
             {library.bookmarkButton}
-            <CustomAppPreviewMenu
+            <CustomAppPreviewSync
               environmentId={threadRef.environmentId}
-              profileId={activeProfileId}
+              entry={customAppEntry}
               sessionKey={runtimeTabId}
               url={url}
               enabled={
@@ -1145,7 +1150,9 @@ export function PreviewView({
                 deviceToolbarVisible={viewport._tag !== "fill"}
                 onToggleDeviceToolbar={handleToggleDeviceToolbar}
                 nativePictureInPicture={desktopOverlay?.pictureInPicture ?? false}
-              />
+              >
+                <CustomAppMenu environmentId={threadRef.environmentId} entry={customAppEntry} />
+              </PreviewMoreMenu>
             ) : null}
           </>
         }
