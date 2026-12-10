@@ -153,7 +153,9 @@ it("keeps undo tool instructions out of the chip tooltip and user bubble", async
   );
   const undo = screen.getByTestId("action-receipt").getByRole("button", { name: "Ask to undo" });
   await undo.hover();
-  await expect.element(screen.getByRole("tooltip")).toHaveTextContent(/^Ask to undo$/);
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe("Ask to undo"),
+  );
   await undo.click();
   await expect.element(screen.getByRole("button", { name: "Asked to undo" })).toBeDisabled();
 
