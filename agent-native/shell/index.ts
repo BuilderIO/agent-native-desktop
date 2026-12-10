@@ -22,6 +22,7 @@ export {
   DISPATCH_STARTER_SETUP_IDS,
   isDispatchStarterSetupId,
   type DispatchStarterSetupChange,
+  type DispatchStarterSetupId,
   type DispatchStarterSetupOverrides,
 } from "./workspaceAppStarterSetup";
 

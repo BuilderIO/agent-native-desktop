@@ -33,7 +33,7 @@ export interface SidebarAppsProps {
   readonly onOpen: (entry: ShellAppEntry) => void;
   readonly isPinned: (entry: ShellAppEntry) => boolean;
   readonly onTogglePin: (entry: ShellAppEntry) => void;
-  readonly onManageWorkspace: (workspaceId: string) => void;
+  readonly onManageWorkspace?: ((workspaceId: string) => void) | undefined;
   readonly renderTooltip: (label: string, control: ReactElement) => ReactNode;
   /** The Apps "+" control, a menu trigger owned by the host. */
   readonly addAction?: ReactNode;
@@ -153,7 +153,7 @@ export function SidebarApps({
                     <span
                       className={[
                         "ml-auto text-[11px] font-[450] text-faint tabular-nums",
-                        isPinnedGroup
+                        isPinnedGroup || !onManageWorkspace
                           ? null
                           : "group-hover/ws:invisible group-focus-within/ws:invisible",
                       ]
@@ -162,7 +162,7 @@ export function SidebarApps({
                     >
                       {count > 0 ? count : null}
                     </span>
-                    {isPinnedGroup
+                    {isPinnedGroup || !onManageWorkspace
                       ? null
                       : renderTooltip(
                           labels.manageTooltip,

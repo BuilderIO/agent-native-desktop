@@ -46,6 +46,7 @@ export function LabsSettingsPanel() {
       <SettingsSection id="beta" title={gt("Beta")}>
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
+        {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}
         {!IS_AGENT_NATIVE ? <BoringSidebarRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -216,6 +217,36 @@ function AiBrowserOptionRow({
           checked={checked}
           onCheckedChange={(next) => updateSettings({ [settingKey]: Boolean(next) })}
           aria-label={label}
+        />
+      }
+    />
+  );
+}
+
+function WorkspaceConnectionsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("workspace-connections-beta")}
+      description={
+        <T>
+          Connect hosted or local workspaces, add their apps to the sidebar, and manage them in{" "}
+          <Link to="/settings/connections" className="underline underline-offset-2">
+            Environments
+          </Link>
+          . Existing app connections stay active when off.
+        </T>
+      }
+      control={
+        <Switch
+          checked={settings.workspaceConnectionsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ workspaceConnectionsEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Connect workspaces")}
         />
       }
     />

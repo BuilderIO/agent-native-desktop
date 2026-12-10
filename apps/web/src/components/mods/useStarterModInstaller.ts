@@ -6,6 +6,7 @@ import {
   onWorkspaceAppGuestReady,
   readWorkspaceStarterSetups,
   type DispatchStarterSetupChange,
+  type DispatchStarterSetupId,
   type DispatchStarterSetupOverrides,
 } from "@agent-native/shell";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
@@ -28,6 +29,7 @@ type Status = ReturnType<typeof modStatus>;
 type ModChange = { readonly id: string; readonly status: Status };
 type RemoteState = {
   readonly overrides: DispatchStarterSetupOverrides;
+  readonly available?: readonly DispatchStarterSetupId[] | undefined;
   readonly resolved: boolean;
   readonly checking: boolean;
   readonly saving: boolean;
@@ -70,7 +72,12 @@ async function refreshRemoteState(environmentId: EnvironmentId) {
   });
   const result = await readWorkspaceStarterSetups(environmentId);
   if (result.status === "ready") {
-    setRemoteState(environmentId, { overrides: result.overrides, resolved: true, checking: false });
+    setRemoteState(environmentId, {
+      overrides: result.overrides,
+      available: result.available,
+      resolved: true,
+      checking: false,
+    });
   } else {
     setRemoteState(environmentId, {
       checking: false,
@@ -201,6 +208,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
   return {
     state,
     ready,
+    available: remote.available,
     resolved: remote.resolved,
     saving: remote.saving,
     checking: remote.checking,

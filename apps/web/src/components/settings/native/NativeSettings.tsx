@@ -12,6 +12,7 @@ import type {
   NativePermissionList,
 } from "@t3tools/contracts";
 import { m, type MessageResolver } from "../../../i18n/messages";
+import { useClientSettings } from "../../../hooks/useSettings";
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
@@ -128,6 +129,9 @@ const permissionsQuery = Atom.make(
 export function NativeSettings() {
   const gt = useGT();
   const resolve = useMessages();
+  const workspaceConnectionsEnabled = useClientSettings(
+    (settings) => settings.workspaceConnectionsEnabled,
+  );
   const api = window.desktopBridge?.native;
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -199,29 +203,31 @@ export function NativeSettings() {
         title={gt("Workspaces")}
         id="native-workspaces"
         headerAction={
-          <div className="flex gap-2">
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!bridge?.workspaces.retryLocal}
-              onClick={() => {
-                setWorkspaceError(null);
-                void bridge?.workspaces
-                  .retryLocal?.()
-                  .catch(() => setWorkspaceError(gt("Could not retry local workspaces.")));
-              }}
-            >
-              <T>Retry local</T>
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!bridge?.workspaces.addLocal || connectingLocal}
-              onClick={() => void addLocal()}
-            >
-              <T>Add local workspace</T>
-            </Button>
-          </div>
+          workspaceConnectionsEnabled ? (
+            <div className="flex gap-2">
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={!bridge?.workspaces.retryLocal}
+                onClick={() => {
+                  setWorkspaceError(null);
+                  void bridge?.workspaces
+                    .retryLocal?.()
+                    .catch(() => setWorkspaceError(gt("Could not retry local workspaces.")));
+                }}
+              >
+                <T>Retry local</T>
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!bridge?.workspaces.addLocal || connectingLocal}
+                onClick={() => void addLocal()}
+              >
+                <T>Add local workspace</T>
+              </Button>
+            </div>
+          ) : undefined
         }
       >
         {workspaceError && <SettingsRow title={workspaceError} role="alert" />}
