@@ -382,6 +382,11 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["brain-2", "brain", "Brain", "brain"],
   ["forms-2", "forms", "Forms", "forms"],
 ];
+/** OAuth runs in the Electron main process, outside the signed-in renderer catalog. */
+export const BUILDER_LABS_MOUNT_PATHS = KNOWN_LABS_APPS.filter(([catalogId]) =>
+  isBuilderOnlyLabsApp(catalogId),
+).map(([catalogId]) => `/${catalogId}`);
+
 /** Shown when Dispatch gives a Labs app no description of its own. */
 const KNOWN_LABS_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "mail-2": "Inbox and replies",
