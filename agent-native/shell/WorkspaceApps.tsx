@@ -128,9 +128,6 @@ const headerButton =
 /** A 28px icon button in the app pane header (Dispatch `.ib`). */
 const paneButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-icon transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand [-webkit-app-region:no-drag]";
-/** The pane header's Chat chip, shown while the chat column is closed. */
-const chatChip =
-  "-ml-1.5 flex h-[30px] shrink-0 cursor-pointer items-center gap-[7px] rounded-lg pr-2.5 pl-[7px] text-foreground transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand [-webkit-app-region:no-drag]";
 const retryButton =
   "inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -3403,10 +3400,9 @@ export function WorkspaceAppSurface({
                   aria-label="Open chat"
                   data-opens-chat=""
                   onClick={openThisAppChat}
-                  className={chatChip}
+                  className={paneButton}
                 >
-                  <ShellIcon icon={IconMessage} className="text-icon" />
-                  Chat
+                  <ShellIcon icon={IconMessage} />
                 </button>,
               )}
               <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" />

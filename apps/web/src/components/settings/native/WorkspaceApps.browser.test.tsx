@@ -2225,12 +2225,10 @@ it("restores the same chat instead of creating a new one when closing and reopen
       await act(async () => {
         expect(toggleWorkspaceAppChat()).toBe("fullPage");
       });
-      const openChatBtn = screen.container.querySelector<HTMLButtonElement>(
-        'button[data-opens-chat][aria-label="Open chat"]',
-      );
-      expect(openChatBtn).not.toBeNull();
+      const openChat = screen.getByRole("button", { name: "Open chat", exact: true });
+      await expect.element(openChat).toHaveAccessibleName("Open chat");
       await act(async () => {
-        openChatBtn!.click();
+        (openChat.element() as HTMLButtonElement).click();
       });
       expect(currentWorkspaceAppMode()).toBe("panel");
 

@@ -103,7 +103,7 @@ it("moves a pinned app out of its workspace into Pinned and back when unpinned",
   }
 });
 
-it("lists pinned apps in pin order before other apps without repeating an app", async () => {
+it("keeps pinned apps above the footer and lists them first in the picker", async () => {
   const origin = "https://rail-picker.example";
   const workspace = recipesWorkspace(origin);
   using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
@@ -120,6 +120,7 @@ it("lists pinned apps in pin order before other apps without repeating an app", 
           <WorkspaceAppRail
             onExpand={() => {}}
             onOpen={() => {}}
+            onSettings={() => {}}
             renderTooltip={(_label, control) => control}
             renderAppPicker={(apps, onSelect) => (
               <DesktopRailAppPicker entries={[...apps, pantry]} onSelect={onSelect} />
@@ -128,6 +129,16 @@ it("lists pinned apps in pin order before other apps without repeating an app", 
         </TooltipProvider>,
       ),
     );
+    const bounds = (name: string, role: "button" | "combobox" = "button") =>
+      page.getByRole(role, { name, exact: true }).element().getBoundingClientRect();
+    const launcher = bounds("Apps", "combobox");
+    const settings = bounds("Settings");
+    expect(bounds("Pantry").top).toBeGreaterThan(bounds("Chats").bottom);
+    expect(bounds("Recipes").top).toBeGreaterThan(bounds("Pantry").bottom);
+    expect(launcher.top).toBeGreaterThan(bounds("Recipes").bottom);
+    expect(settings.top).toBeGreaterThan(launcher.bottom);
+    expect(settings.top - launcher.bottom).toBeLessThanOrEqual(12);
+
     await page.getByRole("combobox", { name: "Apps", exact: true }).click();
     const options = await page.getByRole("option").all();
     const remaining = entries.filter((entry) => entry !== pantry && entry !== recipes);
