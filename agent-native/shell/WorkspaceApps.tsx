@@ -1074,7 +1074,9 @@ export async function applyWorkspaceStarterSetups(
         });
         results.push(result);
         if (result.status !== "applied" || result.id !== id || result.enabled !== enabled) return;
-        notifyWorkspaceStarterSetup(environmentId, DISPATCH_STARTER_SETUP_APPS[id]);
+        for (const appId of DISPATCH_STARTER_SETUP_APPS[id]) {
+          notifyWorkspaceStarterSetup(environmentId, appId);
+        }
       }
     });
   } catch {
@@ -1085,7 +1087,7 @@ export async function applyWorkspaceStarterSetups(
 
 function notifyWorkspaceStarterSetup(
   environmentId: EnvironmentId,
-  catalogId: (typeof DISPATCH_STARTER_SETUP_APPS)[keyof typeof DISPATCH_STARTER_SETUP_APPS],
+  catalogId: (typeof DISPATCH_STARTER_SETUP_APPS)[keyof typeof DISPATCH_STARTER_SETUP_APPS][number],
 ) {
   const entry = workspaceAppLinkEntries().find(
     (app) =>

@@ -58,6 +58,7 @@ import {
 import { CustomAppMenu } from "../components/customApps/CustomAppMenu";
 import { useCustomWorkspaceApps } from "../components/customApps/useCustomWorkspaceApps";
 import { activeStarterModsByApp } from "../components/mods/modState";
+import { ASSISTANT_MENTIONS_MOD } from "../components/onboarding/starterCatalog";
 import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
 import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
@@ -95,8 +96,6 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
   if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
   return bridge.getPreviewConfig(environmentId, profileId);
 };
-
-const ASSISTANT_MENTIONS_MOD = "local-assistant-mentions";
 
 function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: boolean) {
   const navigate = useNavigate();

@@ -1,14 +1,15 @@
 // @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
 
 export const DISPATCH_STARTER_SETUP_APPS = {
-  "mail-priority-inbox": "mail-2",
-  "mail-split-pane": "mail-2",
-  "mail-compose-dock": "mail-2",
-  "slack-priority-feed": "slack-2",
-  "tasks-meeting-follow-ups": "tasks-2",
-  "calendar-focus-blocks": "calendar-2",
-  "calendar-meeting-briefs": "calendar-2",
-  "meetings-to-tasks": "meeting-notes-2",
+  "mail-priority-inbox": ["mail-2"],
+  "mail-split-pane": ["mail-2"],
+  "mail-compose-dock": ["mail-2"],
+  "slack-priority-feed": ["slack-2"],
+  "tasks-meeting-follow-ups": ["tasks-2"],
+  "calendar-focus-blocks": ["calendar-2"],
+  "calendar-meeting-briefs": ["calendar-2"],
+  "meetings-to-tasks": ["meeting-notes-2"],
+  "local-assistant-mentions": ["content-2", "slack-2"],
 } as const;
 export type DispatchStarterSetupId = keyof typeof DISPATCH_STARTER_SETUP_APPS;
 export const DISPATCH_STARTER_SETUP_IDS = Object.keys(
