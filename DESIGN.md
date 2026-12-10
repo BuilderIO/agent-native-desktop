@@ -2,4 +2,4 @@
 
 ## Open question
 
-Should the `agent-native-app-close-blocked` event carry a reason (unsafe-to-preserve, actual unsaved state, or timeout)? The shell receives only `{guestId}`, so it cannot tell them apart. Until a typed reason exists, the shell uses a neutral message that does not tell the user to save.
+Should close-blocked feedback stay status-only or include a recovery action once the host can distinguish unsafe-to-preserve content, actual unsaved state, and timeout? The shell currently receives only `{guestId}`; keep the status-only message until a reason is available.

@@ -477,7 +477,7 @@ describe("workspace app per-guest cache", () => {
     ]);
   });
 
-  it("refuses a new app when an unsaved hidden guest vetoes eviction", async () => {
+  it("refuses a new app when a hidden guest vetoes eviction", async () => {
     const closeGuest = vi.fn(async () => false);
     const app = await setup(
       undefined,
@@ -495,6 +495,7 @@ describe("workspace app per-guest cache", () => {
     expect(closeGuest).toHaveBeenCalled();
     expect(app.useWorkspaceAppCache().map((cached) => cached.entry.appId)).toEqual(before);
     expect(app.selection()).toBe(JSON.stringify(["beta", app.entries[5]!.appId]));
+    expect(app.useWorkspaceAppError()).toBe("The app could not be closed, so it remains open.");
   });
 
   it("closes the selected guest only through the per-guest veto", async () => {
@@ -524,9 +525,7 @@ describe("workspace app per-guest cache", () => {
     await app.closeWorkspaceApp();
     expect(closeGuest).toHaveBeenCalledWith(7);
     expect(app.useWorkspaceAppCache()).toHaveLength(1);
-    const message = app.useWorkspaceAppError();
-    expect(message).toBeTruthy();
-    expect(message).not.toMatch(/save|unsaved/i);
+    expect(app.useWorkspaceAppError()).toBe("The app could not be closed, so it remains open.");
   });
 
   it("a retained switch supersedes an older capacity request", async () => {
@@ -601,6 +600,9 @@ describe("workspace app per-guest cache", () => {
     );
     await app.openWorkspaceApp(app.entries[0]!);
     expect(app.useWorkspaceApp()).toBeNull();
+    expect(app.useWorkspaceAppError()).toBe(
+      "This app is still open in another desktop connection.",
+    );
     expect(app.useWorkspaceAppCache()[0]?.environmentId).toBe("first");
     expect(app.useWorkspaceAppCache()[0]?.guestId).toBe(7);
     expect(closeGuest).toHaveBeenCalledExactlyOnceWith(7);
