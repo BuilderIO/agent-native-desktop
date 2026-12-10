@@ -1,14 +1,15 @@
 import {
-  DESKTOP_WORKSPACES,
+  DESKTOP_NATIVE_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
 import type { OffRecordAction, OffRecordNotice } from "@agent-native/native/meeting-surfaces";
 
 export function isMeetingRecordingAppUrl(address: string): boolean {
-  const entry = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
-    (candidate) => candidate.appId === "meeting-notes",
-  );
+  const entry = resolveWorkspaceApps(
+    DESKTOP_NATIVE_WORKSPACES,
+    DESKTOP_ORIGIN_ALLOWLIST,
+  ).entries.find((candidate) => candidate.appId === "meeting-notes");
   if (!entry) return false;
   try {
     const url = new URL(address);

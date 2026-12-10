@@ -441,6 +441,19 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   },
 ];
 
+/** Electron needs fixed routes for its native integrations before the launcher knows the account. */
+export const DESKTOP_NATIVE_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = DESKTOP_WORKSPACES.map(
+  (workspace) => ({
+    ...workspace,
+    apps: [
+      ...workspace.apps,
+      ...KNOWN_LABS_APPS.filter(([id]) => id === "meeting-notes-2" || id === "voice-2").map(
+        ([catalogId, appId, displayName, icon]) => labsApp(catalogId, appId, displayName, icon),
+      ),
+    ],
+  }),
+);
+
 /**
  * Dispatch never lists itself, but "show my apps" opens its /apps pane, so the shell adds it to the
  * panes it can open. The agent's installed-app list stays Dispatch's own answer.

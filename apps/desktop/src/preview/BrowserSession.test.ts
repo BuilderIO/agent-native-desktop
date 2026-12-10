@@ -1193,7 +1193,7 @@ describe("BrowserSession", () => {
         const service = yield* BrowserSession.BrowserSession;
         const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
         const clips = entries.find((entry) => entry.appId === "clips")!;
-        const other = entries.find((entry) => entry.appId === "meeting-notes")!;
+        const other = entries.find((entry) => entry.appId === "calendar")!;
         const own = yield* service.getSession(
           JSON.stringify(["qa-env", clips.profileId]),
           true,

@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import { registerAppSession } from "@agent-native/shell/authPolicy";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
-  DESKTOP_WORKSPACES,
+  DESKTOP_NATIVE_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
@@ -54,7 +54,7 @@ it("releases a destroyed guest immediately and keeps listening to its replacemen
 describe("native workspace routing", () => {
   it("routes app actions and cookies to the shared session without mixing app paths", async () => {
     const routes = createNativeAppRoutes(
-      resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
+      resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
     );
     const fetch = vi.fn(async () => new Response("{}"));
     const get = vi.fn(async () => []);
@@ -105,7 +105,7 @@ describe("native workspace routing", () => {
 });
 
 it("maps every saved Labs app profile to its catalog URL instead of a beta host", () => {
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const routes = createNativeAppRoutes(entries);
   for (const entry of entries.filter(
     (candidate) => new URL(candidate.url).origin === "https://labs.agent-native.com",
@@ -118,7 +118,7 @@ it("maps every saved Labs app profile to its catalog URL instead of a beta host"
 });
 
 it("uses explicit catalog paths for native actions, cookies and navigation on the shared origin", async () => {
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const routes = createNativeAppRoutes(entries);
   const fetch = vi.fn(async () => new Response("{}"));
   const get = vi.fn(async () => []);
@@ -146,7 +146,7 @@ it("uses explicit catalog paths for native actions, cookies and navigation on th
 });
 
 it("brokers native fetches through the supplied factory and never falls back to raw fetch", async () => {
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const rawFetch = vi.fn(async () => new Response("raw"));
   const brokerFetch = vi.fn(async () => new Response("brokered"));
   const disposeBroker = vi.fn();
@@ -182,7 +182,7 @@ it("brokers native fetches through the supplied factory and never falls back to 
 });
 
 it("tombstones disposed routes and never resurrects a broker or raw fallback", async () => {
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const rawFetch = vi.fn(async () => new Response("raw"));
   const disposeBroker = vi.fn();
   const createCookieFetch = vi.fn(() => ({
@@ -206,7 +206,7 @@ it("tombstones disposed routes and never resurrects a broker or raw fallback", a
 
 it("keeps the native host free of per-app beta URLs for every Labs catalog app", () => {
   const host = NodeFS.readFileSync(new URL("./DesktopNative.ts", import.meta.url), "utf8");
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   for (const entry of entries.filter(
     (app) => new URL(app.url).origin === "https://labs.agent-native.com",
   )) {
@@ -216,7 +216,7 @@ it("keeps the native host free of per-app beta URLs for every Labs catalog app",
 
 it("classifies menu activation separately from note and event deep links", () => {
   const routes = createNativeAppRoutes(
-    resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
+    resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
   );
   for (const appId of ["voice", "meeting-notes", "calendar", "clips"]) {
     const home = routes.route(new URL(routes.appUrl(appId)), appId);
@@ -234,7 +234,7 @@ it("classifies menu activation separately from note and event deep links", () =>
 
 it("hands a window the raw session behind an app adapter", () => {
   const routes = createNativeAppRoutes(
-    resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
+    resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
   );
   const raw = { cookies: {} } as unknown as Session;
   const adapter = routes.session(raw, routes.appUrl("meeting-notes"));
@@ -351,7 +351,7 @@ it("releases destroyed guest listeners before the desktop host shuts down", () =
 });
 
 it("uses direct session fetch only for the configured QA app", async () => {
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(DESKTOP_NATIVE_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const brokerFetch = vi.fn(async () => new Response("broker"));
   const createCookieFetch = vi.fn(() => ({ fetch: brokerFetch, dispose() {} }));
   const raw = {
