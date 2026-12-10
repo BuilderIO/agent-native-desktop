@@ -344,8 +344,33 @@ function MeetingFollowUps() {
   );
 }
 
+function AssistantMentions() {
+  return (
+    <>
+      <PreviewBar>
+        <HashIcon />
+        launch
+      </PreviewBar>
+      <div className="space-y-2 px-3 py-2">
+        <div className="font-medium">Jordan</div>
+        <p className="text-muted-foreground">Can someone share the latest onboarding deck?</p>
+        <div className="rounded-lg border border-border/70 bg-card px-2 py-1.5">
+          <span className="rounded bg-info/13 px-1 text-info-foreground">@Claude</span> Can you find
+          the latest version?
+        </div>
+        <div className="font-medium">
+          Claude <span className="ml-1 rounded bg-muted px-1 text-muted-foreground">APP</span>
+        </div>
+        <p className="text-muted-foreground">Found Onboarding deck v4.</p>
+      </div>
+    </>
+  );
+}
+
 function previewContent(modId: string) {
   switch (modId) {
+    case "local-assistant-mentions":
+      return { content: <AssistantMentions />, wash: "bg-info/8" };
     case "mail-priority-inbox":
       return { content: <PriorityInbox />, wash: "bg-info/8" };
     case "mail-split-pane":

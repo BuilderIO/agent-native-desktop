@@ -5,6 +5,7 @@ type MsgText = string;
 export type StarterModKind = "ai" | "ui";
 
 export const MOD_PUBLISHER = "Agent-Native";
+export const ASSISTANT_MENTIONS_MOD = "local-assistant-mentions";
 export const MOD_COMPATIBILITY = msg("Agent-Native app generation 2");
 
 export interface StarterModOption {
@@ -29,6 +30,21 @@ export interface StarterModOption {
 
 // Only the flag-backed Labs setups and the live Tasks review belong in the installable catalog.
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
+  {
+    id: ASSISTANT_MENTIONS_MOD,
+    requiresCatalog: true,
+    appCatalogId: "dispatch",
+    appName: msg("Agent-Native"),
+    appIcon: "apps",
+    kind: "ai",
+    title: msg("Assistant Mentions"),
+    tagline: msg("Tag a named desktop assistant in a Docs comment or Team Chat thread."),
+    permissions: {
+      data: msg("The comment or message you post and its originating discussion"),
+      actions: msg("Open a discussion chat with your assistant and prepare a reply"),
+      triggers: msg("When you post a mention of one of your assistants"),
+    },
+  },
   {
     id: "calendar-focus-blocks",
     requiresCatalog: true,
