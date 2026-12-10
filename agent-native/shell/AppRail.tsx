@@ -181,62 +181,66 @@ export function WorkspaceAppRail({
           />
         ) : null,
       )}
-      {visibleGroups.length || renderAppPicker ? rule : null}
-      <div
-        ref={listRef}
-        data-slot="collapsed-app-rail-apps"
-        data-more-below={moreBelow || undefined}
-        onScroll={measure}
-        className="flex min-h-0 w-full flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none] data-more-below:[mask-image:linear-gradient(to_bottom,#000_calc(100%-48px),transparent)]"
-      >
-        {visibleGroups.map((group, index) => (
-          <Fragment key={group.id}>
-            {index > 0 ? (
-              <span
-                aria-hidden="true"
-                className="mx-auto my-1 h-px w-4 shrink-0 bg-hairline opacity-70"
-              />
-            ) : null}
-            <ul
-              aria-label={group.id === PINNED_GROUP_ID ? undefined : group.workspace!.name}
-              className="flex flex-col items-center gap-0.5"
-            >
-              {group.entries.map((entry) => {
-                const active = shellAppKey(entry) === selectedKey;
-                return (
-                  <li key={shellAppKey(entry)}>
-                    {renderTooltip(
-                      labels.app(entry),
-                      <button
-                        type="button"
-                        aria-label={entry.displayName}
-                        aria-current={active ? "page" : undefined}
-                        data-app-id={entry.catalogId ?? entry.appId}
-                        data-workspace-id={entry.workspaceId}
-                        onClick={() => selectApp(entry)}
-                        className={[railButton, active ? "bg-sidebar-row-active" : null]
-                          .filter(Boolean)
-                          .join(" ")}
-                      >
-                        <AppMark
-                          entry={entry}
-                          size={22}
-                          className={renderAppPicker && !active ? "grayscale" : undefined}
-                        />
-                      </button>,
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </Fragment>
-        ))}
+      <div className="mt-auto flex min-h-0 w-full flex-col items-center gap-1">
+        {visibleGroups.length || renderAppPicker ? rule : null}
+        <div
+          ref={listRef}
+          data-slot="collapsed-app-rail-apps"
+          data-more-below={moreBelow || undefined}
+          onScroll={measure}
+          className="flex min-h-0 w-full flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none] data-more-below:[mask-image:linear-gradient(to_bottom,#000_calc(100%-48px),transparent)]"
+        >
+          {visibleGroups.map((group, index) => (
+            <Fragment key={group.id}>
+              {index > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="mx-auto my-1 h-px w-4 shrink-0 bg-hairline opacity-70"
+                />
+              ) : null}
+              <ul
+                aria-label={group.id === PINNED_GROUP_ID ? undefined : group.workspace!.name}
+                className="flex flex-col items-center gap-0.5"
+              >
+                {group.entries.map((entry) => {
+                  const active = shellAppKey(entry) === selectedKey;
+                  const muted = Boolean(renderAppPicker) && !active;
+                  return (
+                    <li key={shellAppKey(entry)}>
+                      {renderTooltip(
+                        labels.app(entry),
+                        <button
+                          type="button"
+                          aria-label={entry.displayName}
+                          aria-current={active ? "page" : undefined}
+                          data-app-id={entry.catalogId ?? entry.appId}
+                          data-workspace-id={entry.workspaceId}
+                          onClick={() => selectApp(entry)}
+                          className={[railButton, active ? "bg-sidebar-row-active" : null]
+                            .filter(Boolean)
+                            .join(" ")}
+                        >
+                          <AppMark
+                            entry={entry}
+                            size={22}
+                            framed={!muted}
+                            className={muted ? "grayscale" : undefined}
+                          />
+                        </button>,
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Fragment>
+          ))}
+        </div>
+        {renderAppPicker?.(
+          groups.flatMap((group) => group.entries),
+          selectApp,
+        )}
       </div>
-      {renderAppPicker?.(
-        groups.flatMap((group) => group.entries),
-        selectApp,
-      )}
-      <div className="mt-auto flex flex-col items-center gap-0.5 pt-1">
+      <div className="flex shrink-0 flex-col items-center gap-0.5 pt-1">
         {action(labels.settings, IconSettings, onSettings)}
         {action(labels.usage, IconChartBar, onUsage)}
       </div>
