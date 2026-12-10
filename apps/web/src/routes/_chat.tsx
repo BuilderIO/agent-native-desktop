@@ -55,7 +55,6 @@ import {
   WorkspaceAppLauncherProvider,
   type WorkspaceAppLauncher,
 } from "../components/chat/workspaceAppLauncher";
-import { CustomAppMenu } from "../components/customApps/CustomAppMenu";
 import { useCustomWorkspaceApps } from "../components/customApps/useCustomWorkspaceApps";
 import { activeStarterModsByApp } from "../components/mods/modState";
 import { ASSISTANT_MENTIONS_MOD } from "../components/onboarding/starterCatalog";
@@ -471,7 +470,6 @@ function ChatRouteLayout() {
               visible={!!visibleWorkspaceApp && !modalOpen}
               appSettings={renderWorkspaceAppSettings}
               starterMods={starterMods}
-              appHeaderAction={renderCustomAppMenu}
               appHeaderMenu={renderAppPaneMenu}
             />
           </div>
@@ -494,15 +492,6 @@ function ChatRouteLayout() {
 const renderAppPaneMenu: WorkspaceAppHeaderMenu = (entry, pane) => (
   <AppPaneMoreMenu entry={entry} mode={pane.mode} triggerClassName={pane.className} />
 );
-
-const renderCustomAppMenu = (entry: ShellAppEntry, environmentId: EnvironmentId | null) =>
-  environmentId && entry.workspaceId === LABS_WORKSPACE_ID && entry.catalogId ? (
-    <CustomAppMenu
-      environmentId={environmentId}
-      appId={entry.catalogId}
-      appName={entry.displayName}
-    />
-  ) : null;
 
 // Per-app native settings render inside the app's own pane (per-app settings placement decision).
 const renderWorkspaceAppSettings = (entry: ShellAppEntry) => {

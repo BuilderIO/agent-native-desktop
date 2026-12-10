@@ -11,6 +11,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readPreparedConnection } from "~/state/session";
+import { primaryServerSettingsAtom } from "~/state/server";
 import { customAppRecordId, customAppUrl, localPreviewAvailable } from "./customApp.logic";
 import { listCustomApps } from "./customAppsState";
 
@@ -20,6 +21,9 @@ export async function resolveCustomAppEntry(environmentId: EnvironmentId, entry:
   const prod = apps.find((app) => shellAppKey(app) === shellAppKey(entry)) ?? entry;
   const appId = customAppRecordId(prod);
   if (!appId) return entry;
+  if (!appAtomRegistry.get(primaryServerSettingsAtom).localAppEditingEnabled) {
+    return { ...entry, url: prod.url };
+  }
   const result = await runAtomCommand(appAtomRegistry, listCustomApps, {
     environmentId,
     input: { appId },

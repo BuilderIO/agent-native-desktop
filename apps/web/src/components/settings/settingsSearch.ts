@@ -529,6 +529,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "local-app-editing-beta",
+    title: msg("Local app editing"),
+    to: "/settings/labs",
+    desktopOnly: true,
+    agentNativeOnly: true,
+    scope: "environment",
+  },
+  {
     id: "workspace-connections-beta",
     title: msg("Connect workspaces"),
     to: "/settings/labs",
