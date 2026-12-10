@@ -687,7 +687,7 @@ async function makeRoom(protectedKeys: ReadonlySet<string>, request: number): Pr
     if (!(await retireApp(victim))) {
       if (request !== selectionRequest) return false;
       setCacheError(
-        "The app has unsaved changes or is not responding. Save your changes before opening another app.",
+        "The app did not allow itself to be closed, so it is still open. Try again in a moment.",
       );
       return false;
     }
@@ -2552,7 +2552,7 @@ export async function closeWorkspaceApp() {
     if (!cached || !(await retireApp(cached)) || request !== selectionRequest) {
       if (request === selectionRequest)
         setCacheError(
-          "The app has unsaved changes or is not responding. Save your changes before closing.",
+          "The app did not allow itself to be closed, so it is still open. Try again in a moment.",
         );
       return;
     }
@@ -3207,12 +3207,12 @@ export function WorkspaceAppSurface({
     const closeBlocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId: number }>).detail;
       if (detail?.guestId !== webviewId()) return;
-      // A vetoed close means unsaved state: warn without covering the save
-      // controls, and never offer a reload.
+      // A vetoed close may be legitimate local state or an app that cannot be
+      // preserved: warn without covering the guest's controls, never offer a reload.
       setWarning({
         key,
         message:
-          "The app has unsaved changes or is not responding. Save your changes before closing.",
+          "The app did not allow itself to be closed, so it is still open. Try again in a moment.",
       });
     };
     guest.addEventListener("dom-ready", ready);

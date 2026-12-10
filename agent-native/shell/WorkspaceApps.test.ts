@@ -512,6 +512,23 @@ describe("workspace app per-guest cache", () => {
     expect(app.useWorkspaceAppCache()).toHaveLength(0);
   });
 
+  it("reports a vetoed close without telling the user to save", async () => {
+    const closeGuest = vi.fn(async () => false);
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    await app.openWorkspaceApp(app.entries[0]!);
+    app.registerWorkspaceAppGuest(app.entries[0]!, 7);
+    await app.closeWorkspaceApp();
+    expect(closeGuest).toHaveBeenCalledWith(7);
+    expect(app.useWorkspaceAppCache()).toHaveLength(1);
+    const message = app.useWorkspaceAppError();
+    expect(message).toBeTruthy();
+    expect(message).not.toMatch(/save|unsaved/i);
+  });
+
   it("a retained switch supersedes an older capacity request", async () => {
     let finish!: (closed: boolean) => void;
     const closeGuest = vi.fn(
