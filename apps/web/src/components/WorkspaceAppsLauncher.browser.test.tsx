@@ -1,6 +1,16 @@
-import { getPinnedAppKeys, togglePinnedApp, workspaceAppEntries } from "@agent-native/shell";
+import {
+  getPinnedAppKeys,
+  setWorkspaceSettingsHandler,
+  togglePinnedApp,
+  workspaceAppEntries,
+} from "@agent-native/shell";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "../hooks/useSettings";
 import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
 import "~/index.css";
 
@@ -84,4 +94,33 @@ it("collapses large workspace groups and searches every app", async () => {
   await screen.getByRole("searchbox", { name: "Search apps" }).fill("Large App 12");
   expect(group?.querySelectorAll("[data-app-id]")).toHaveLength(1);
   await expect.element(screen.getByRole("button", { name: "Large App 12" })).toBeVisible();
+});
+
+it("hides workspace manage controls until Connect workspaces is enabled", async () => {
+  const entries = workspaceAppEntries();
+  const opened = vi.fn();
+  setWorkspaceSettingsHandler(opened);
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: false });
+  try {
+    {
+      await using screen = await render(
+        <WorkspaceAppsLauncher entries={entries} onOpen={vi.fn()} />,
+      );
+      await expect
+        .element(screen.getByRole("button", { name: "Manage Labs", exact: true }))
+        .not.toBeInTheDocument();
+    }
+
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: true });
+    {
+      await using screen = await render(
+        <WorkspaceAppsLauncher entries={entries} onOpen={vi.fn()} />,
+      );
+      await screen.getByRole("button", { name: "Manage Labs", exact: true }).click();
+      expect(opened).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    __resetClientSettingsPersistenceForTests();
+    setWorkspaceSettingsHandler(null);
+  }
 });

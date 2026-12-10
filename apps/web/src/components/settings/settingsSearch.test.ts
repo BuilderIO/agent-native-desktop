@@ -187,8 +187,33 @@ describe("searchSettings", () => {
       "days-before-auto-settle",
       "linked-environments",
       "agent-feedback",
+      "workspaces",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
+  });
+
+  it("routes Connect workspaces to Labs and hides Workspaces management search until enabled", () => {
+    const availability = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    for (const enabled of [false, true]) {
+      const items = filterAvailableSettingsSearchItems({
+        ...availability,
+        workspaceConnectionsEnabled: enabled,
+      });
+      expect(searchSettings("connect workspace", items)).toContainEqual(
+        expect.objectContaining({
+          id: "workspace-connections-beta",
+          to: "/settings/labs",
+        }),
+      );
+      expect(items.some((item) => item.id === "workspaces")).toBe(enabled);
+    }
   });
 
   it("finds linked environments on a remote host without local maintenance access", () => {

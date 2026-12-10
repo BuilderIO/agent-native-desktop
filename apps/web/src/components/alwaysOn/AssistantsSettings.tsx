@@ -10,7 +10,6 @@ import {
   type DesktopWorkspaceMetadata,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { Navigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, CopyIcon, PlusIcon } from "lucide-react";
 import { useId, useState, useSyncExternalStore } from "react";
@@ -93,7 +92,7 @@ function openExternalUrl(url: string) {
 
 export function AssistantsSettings() {
   const gt = useGT();
-  const { environmentId, enabled, state, error } = useAlwaysOn();
+  const { environmentId, state, error } = useAlwaysOn();
   const { upsertBot } = useAlwaysOnCommands();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editor, setEditor] = useState<{ bot: AlwaysOnBot | null } | null>(null);
@@ -141,17 +140,6 @@ export function AssistantsSettings() {
     }
     return true;
   };
-
-  if (!enabled) {
-    return (
-      <Navigate
-        to="/settings/labs"
-        search={{ machine: environmentId ?? undefined }}
-        hash={environmentId === null ? "" : "always-on-agent"}
-        replace
-      />
-    );
-  }
 
   return (
     <SettingsPageContainer searchTargetFallbacks={{ "local-assistants": "assistants" }}>

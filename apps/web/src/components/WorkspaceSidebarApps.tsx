@@ -20,6 +20,7 @@ import { IconDeviceLaptop, IconPlus, IconSettings, IconWorld } from "@tabler/ico
 import { useGT } from "gt-react";
 import { useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 
+import { useClientSettings } from "../hooks/useSettings";
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
 import { Badge } from "./ui/badge";
 import { toastManager } from "./ui/toast";
@@ -46,15 +47,17 @@ async function addLocalWorkspace(): Promise<"ok" | "cancelled" | "unavailable" |
 
 /** The Apps "+" menu (ENG-14728, ref/08): connect a hosted workspace, add a local one, or manage them. */
 function AddAppsMenu({
+  workspaceConnectionsEnabled,
   onConnect,
   onOpenDesign,
 }: {
+  readonly workspaceConnectionsEnabled: boolean;
   readonly onConnect: () => void;
   readonly onOpenDesign: (() => void) | undefined;
 }) {
   const gt = useGT();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const label = gt("Connect a workspace");
+  const label = workspaceConnectionsEnabled ? gt("Connect a workspace") : gt("Add apps");
   const addLocal = async () => {
     const result = await addLocalWorkspace();
     if (result === "unavailable")
@@ -89,52 +92,93 @@ function AddAppsMenu({
             className="menu-popup"
             data-variant="soft"
             data-color="gray"
-            style={{ "--menu-min-width": "320px" } as CSSProperties}
+            style={
+              {
+                "--menu-min-width": workspaceConnectionsEnabled ? "320px" : "260px",
+              } as CSSProperties
+            }
           >
-            <Menu.Group>
-              <Menu.GroupLabel className="menu-group-label">
-                {gt("Add apps from a workspace")}
-              </Menu.GroupLabel>
-              <Menu.Item className={item} onClick={onConnect}>
-                <span className="menu-item-leading">
-                  <ShellIcon icon={IconWorld} />
-                </span>
-                <MenuItemText
-                  title={gt("Connect a workspace…")}
-                  detail={gt("Adds the apps from another Agent-Native workspace")}
-                />
-              </Menu.Item>
-              <Menu.Item className={item} onClick={() => void addLocal()}>
-                <span className="menu-item-leading">
-                  <ShellIcon icon={IconDeviceLaptop} />
-                </span>
-                <MenuItemText
-                  title={gt("Add local workspace")}
-                  detail={gt("A workspace running on this Mac")}
-                />
-              </Menu.Item>
-            </Menu.Group>
-            <Menu.Separator className="menu-separator" />
-            <Menu.Item className={item} onClick={onOpenDesign} disabled={!onOpenDesign}>
-              <span className="menu-item-leading text-muted-foreground">
-                <ShellIcon icon={IconPlus} />
-              </span>
-              <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                <span className="text-muted-foreground">
+            {workspaceConnectionsEnabled ? (
+              <>
+                <Menu.Group>
+                  <Menu.GroupLabel className="menu-group-label">
+                    {gt("Add apps from a workspace")}
+                  </Menu.GroupLabel>
+                  <Menu.Item className={item} onClick={onConnect}>
+                    <span className="menu-item-leading">
+                      <ShellIcon icon={IconWorld} />
+                    </span>
+                    <MenuItemText
+                      title={gt("Connect a workspace…")}
+                      detail={gt("Adds the apps from another Agent-Native workspace")}
+                    />
+                  </Menu.Item>
+                  <Menu.Item className={item} onClick={() => void addLocal()}>
+                    <span className="menu-item-leading">
+                      <ShellIcon icon={IconDeviceLaptop} />
+                    </span>
+                    <MenuItemText
+                      title={gt("Add local workspace")}
+                      detail={gt("A workspace running on this Mac")}
+                    />
+                  </Menu.Item>
+                </Menu.Group>
+                <Menu.Separator className="menu-separator" />
+                <Menu.Item className={item} onClick={onOpenDesign} disabled={!onOpenDesign}>
+                  <span className="menu-item-leading text-muted-foreground">
+                    <ShellIcon icon={IconPlus} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      <MenuItemText
+                        title={gt("Create new app")}
+                        detail={gt("Use Design for now")}
+                      />
+                    </span>
+                    <Badge size="sm" variant="secondary">
+                      {gt("Coming soon")}
+                    </Badge>
+                  </span>
+                </Menu.Item>
+                <Menu.Separator className="menu-separator" />
+                <Menu.Item className={item} onClick={() => openWorkspaceSettings()}>
+                  <span className="menu-item-leading">
+                    <ShellIcon icon={IconSettings} />
+                  </span>
+                  <MenuItemText
+                    title={gt("Manage workspaces")}
+                    detail={gt("Settings › Connections")}
+                  />
+                </Menu.Item>
+              </>
+            ) : onOpenDesign ? (
+              <Menu.Group>
+                <Menu.GroupLabel className="menu-group-label flex items-center justify-between gap-2">
+                  <span>{gt("Adding apps")}</span>
+                  <Badge size="sm" variant="secondary">
+                    {gt("Coming soon")}
+                  </Badge>
+                </Menu.GroupLabel>
+                <Menu.Item className={item} onClick={onOpenDesign}>
+                  <span className="menu-item-leading text-muted-foreground">
+                    <ShellIcon icon={IconPlus} />
+                  </span>
                   <MenuItemText title={gt("Create new app")} detail={gt("Use Design for now")} />
+                </Menu.Item>
+              </Menu.Group>
+            ) : (
+              <Menu.Item className={item} disabled>
+                <span className="menu-item-leading text-muted-foreground">
+                  <ShellIcon icon={IconPlus} />
                 </span>
-                <Badge size="sm" variant="secondary">
-                  {gt("Coming soon")}
-                </Badge>
-              </span>
-            </Menu.Item>
-            <Menu.Separator className="menu-separator" />
-            <Menu.Item className={item} onClick={() => openWorkspaceSettings()}>
-              <span className="menu-item-leading">
-                <ShellIcon icon={IconSettings} />
-              </span>
-              <MenuItemText title={gt("Manage workspaces")} detail={gt("Settings › Connections")} />
-            </Menu.Item>
+                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{gt("Adding apps")}</span>
+                  <Badge size="sm" variant="secondary">
+                    {gt("Coming soon")}
+                  </Badge>
+                </span>
+              </Menu.Item>
+            )}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
@@ -160,6 +204,9 @@ export function WorkspaceSidebarApps({
   readonly entries: readonly ShellAppEntry[];
 }) {
   const gt = useGT();
+  const workspaceConnectionsEnabled = useClientSettings(
+    (settings) => settings.workspaceConnectionsEnabled,
+  );
   const groups = useWorkspaceAppGroups();
   const pins = useSyncExternalStore(
     subscribeWorkspacePreferences,
@@ -183,7 +230,7 @@ export function WorkspaceSidebarApps({
         groups={groups}
         isPinned={(entry) => pins.includes(appPinKey(entry))}
         onTogglePin={togglePinnedApp}
-        onManageWorkspace={openWorkspaceSettings}
+        onManageWorkspace={workspaceConnectionsEnabled ? openWorkspaceSettings : undefined}
         renderTooltip={renderTooltip}
         renderBadge={(entry) => (
           <>
@@ -197,6 +244,7 @@ export function WorkspaceSidebarApps({
         )}
         addAction={
           <AddAppsMenu
+            workspaceConnectionsEnabled={workspaceConnectionsEnabled}
             onConnect={() => setConnectOpen(true)}
             onOpenDesign={design ? () => props.onOpen(design) : undefined}
           />
@@ -214,7 +262,9 @@ export function WorkspaceSidebarApps({
           noApps: gt("No apps in this workspace yet"),
         }}
       />
-      <ConnectWorkspaceDialog open={connectOpen} onOpenChange={setConnectOpen} />
+      {workspaceConnectionsEnabled ? (
+        <ConnectWorkspaceDialog open={connectOpen} onOpenChange={setConnectOpen} />
+      ) : null}
     </>
   );
 }

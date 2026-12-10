@@ -40,6 +40,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { IS_AGENT_NATIVE } from "../../branding";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import {
@@ -153,7 +154,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const searchableItems = useAvailableSettingsSearchItems();
   const hasSecretProviders = useHasSecretProvidersEnvironment();
   const assistantsEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
-  const navGroups = settingsNavGroups(hasSecretProviders, assistantsEnabled);
+  const navGroups = settingsNavGroups(hasSecretProviders, assistantsEnabled || IS_AGENT_NATIVE);
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
