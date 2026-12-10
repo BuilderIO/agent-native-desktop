@@ -201,6 +201,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
   return {
     state,
     ready,
+    resolved: remote.resolved,
     saving: remote.saving,
     checking: remote.checking,
     error: remote.error,

@@ -26,42 +26,6 @@ export interface StarterModOption {
   readonly defaultEnabled?: boolean;
 }
 
-export interface StarterPrompt {
-  readonly id: string;
-  readonly appName: MsgText;
-  readonly title: MsgText;
-  readonly tagline: MsgText;
-  readonly prompt: string;
-}
-
-// IDs follow the Labs setups catalog. The wording describes one manual run.
-export const STARTER_PROMPTS: ReadonlyArray<StarterPrompt> = [
-  {
-    id: "calendar-focus-blocks",
-    appName: msg("Calendar"),
-    title: msg("Focus Blocks"),
-    tagline: msg("Find openings for deep work and review any meeting conflicts."),
-    prompt:
-      "Look at my calendar for the next five weekdays. Find a two-hour focus block between 9am and 5pm each day, with 15-minute buffers where possible. Show me the proposed blocks and any conflicts before changing my calendar.",
-  },
-  {
-    id: "calendar-meeting-briefs",
-    appName: msg("Calendar"),
-    title: msg("Pre-Meeting Briefs"),
-    tagline: msg("Draft a brief using recent emails, past notes, and open tasks."),
-    prompt:
-      "Ask which upcoming meeting I want to prepare for if it is unclear. Gather relevant recent emails, previous meeting notes, and open tasks for its participants from connected apps. Draft a three-bullet brief in this chat for me to review.",
-  },
-  {
-    id: "meetings-to-tasks",
-    appName: msg("Meetings"),
-    title: msg("Meetings to Tasks"),
-    tagline: msg("Draft tasks with suggested owners and dates from a meeting recap."),
-    prompt:
-      "Ask which finalized meeting recap I want to review if it is unclear. Extract concrete action items and suggest an owner and due date for each where the recap supports them. Show me the proposed tasks in this chat before creating anything.",
-  },
-];
-
 // Only the flag-backed Labs setups and the live Tasks review belong in the installable catalog.
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   {
