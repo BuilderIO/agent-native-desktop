@@ -1,5 +1,8 @@
 import { expect, it } from "vite-plus/test";
-import { attachWorkspaceAppChatBridge } from "./workspaceAppChat";
+import {
+  attachWorkspaceAppChatBridge,
+  type WorkspaceAppAssistantMention,
+} from "./workspaceAppChat";
 
 it("relays only the pane's own submitChat to the composer and confirms delivery", async () => {
   const origin = "https://apps.example.com";
@@ -8,6 +11,9 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
   const deliveries: Array<{ prompt: string; submit: boolean; reveal: boolean }> = [];
   let delivered: (() => void) | undefined;
   let accepted = true;
+  let roster: Array<{ handle: string; name: string }> = [{ handle: "claude", name: "Claude" }];
+  let publishRoster: (() => void) | undefined;
+  const mentions: WorkspaceAppAssistantMention[] = [];
   let runningListener: ((running: boolean) => void) | undefined;
   const guest = new EventTarget();
   const marks = new Map<string, string>();
@@ -44,6 +50,19 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
   });
   const stop = attachWorkspaceAppChatBridge(pane, {
     baseUrl: origin + "/tasks",
+    assistantMentions: {
+      roster: () => roster,
+      subscribe: (listener) => {
+        publishRoster = listener;
+        return () => {
+          publishRoster = undefined;
+        };
+      },
+      deliver: async (mention) => {
+        mentions.push(mention);
+        return true;
+      },
+    },
     subscribeRunning: (listener) => {
       runningListener = listener;
       return () => {
@@ -133,6 +152,26 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
       { submitMessageId: "large", delivered: false, reason: "payload-too-large" },
     ]);
     expect(deliveries).toHaveLength(3);
+    const source = { conversationId: "repo:pull:2", label: "Pull request 2" };
+    const assistantMention = { handle: "claude", source, deliveryId: "saved-comment-1" };
+    expect(marks.get("data-agent-native-assistants")).toBe(JSON.stringify(roster));
+    await confirm({
+      message: "Explain this change",
+      submitMessageId: "known-assistant",
+      assistantMention,
+    });
+    expect(mentions).toEqual([{ ...assistantMention, prompt: "Explain this change" }]);
+    expect(deliveries).toHaveLength(3);
+    roster = [];
+    publishRoster?.();
+    await confirm({
+      message: "Explain again",
+      submitMessageId: "opted-out",
+      assistantMention,
+    });
+    expect(marks.get("data-agent-native-assistants")).toBe("[]");
+    expect(mentions).toHaveLength(1);
+    expect(events.at(-2)?.detail).toEqual({ isRunning: false });
   } finally {
     stop();
   }
