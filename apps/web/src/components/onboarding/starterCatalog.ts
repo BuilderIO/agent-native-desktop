@@ -6,11 +6,11 @@ export type StarterModKind = "ai" | "ui";
 
 export const MOD_PUBLISHER = "Agent-Native";
 export const MOD_COMPATIBILITY = msg("Agent-Native app generation 2");
-export const LOCAL_AGENT_TAGS_ID = "local-agent-tags";
 
 export interface StarterModOption {
   readonly featured?: boolean;
   readonly isNew?: boolean;
+  readonly requiresCatalog?: boolean;
   readonly permissions: {
     readonly data: MsgText;
     readonly actions: MsgText;
@@ -30,21 +30,8 @@ export interface StarterModOption {
 // Only the flag-backed Labs setups and the live Tasks review belong in the installable catalog.
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   {
-    id: LOCAL_AGENT_TAGS_ID,
-    appCatalogId: "dispatch",
-    appName: msg("Agent-Native"),
-    appIcon: "apps",
-    kind: "ai",
-    title: msg("Local Agent Tags"),
-    tagline: msg("Send the open Mail, Docs, Team Chat, or Merge context to a named assistant."),
-    permissions: {
-      data: msg("Your request and the selected app’s visible content"),
-      actions: msg("Send a private message to the selected assistant’s chat"),
-      triggers: msg("When you tag an assistant from the app menu"),
-    },
-  },
-  {
     id: "calendar-focus-blocks",
+    requiresCatalog: true,
     appCatalogId: "calendar-2",
     appName: msg("Calendar"),
     appIcon: "calendar",
@@ -59,6 +46,7 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "calendar-meeting-briefs",
+    requiresCatalog: true,
     appCatalogId: "calendar-2",
     appName: msg("Calendar"),
     appIcon: "calendar",
@@ -73,6 +61,7 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   },
   {
     id: "meetings-to-tasks",
+    requiresCatalog: true,
     appCatalogId: "meeting-notes-2",
     appName: msg("Meetings"),
     appIcon: "notes",

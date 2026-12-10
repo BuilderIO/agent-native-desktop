@@ -1,6 +1,8 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Static sample app content inside an aria-hidden preview. */
 import {
   ArrowDownWideNarrowIcon,
+  ArrowLeftIcon,
+  CalendarDaysIcon,
   ChevronDownIcon,
   HashIcon,
   InboxIcon,
@@ -227,11 +229,91 @@ function PriorityFeed() {
   );
 }
 
+const week = [
+  { label: "Mon 8", event: "Standup" },
+  { label: "Tue 9", event: "Focus", meeting: "Roadmap" },
+  { label: "Wed 10", event: "Planning" },
+  { label: "Thu 11", event: "Focus", meeting: "Design review" },
+  { label: "Fri 12", event: "Sync" },
+];
+
+function CalendarWeek({ brief = false }: { readonly brief?: boolean }) {
+  return (
+    <>
+      <PreviewBar>
+        <CalendarDaysIcon />
+        June 2026
+      </PreviewBar>
+      <div className="grid min-h-0 flex-1 grid-cols-5 divide-x divide-border/55">
+        {week.map(({ label, event, meeting }) => {
+          const focus = !brief && event === "Focus";
+          const title = brief ? (meeting ?? event) : event;
+          return (
+            <div key={label} className="min-w-0">
+              <div className="truncate border-b border-border/55 px-1.5 py-1.5 text-center text-muted-foreground">
+                {label}
+              </div>
+              <div
+                className={cn(
+                  "mx-1 truncate rounded-md px-1.5 py-1 font-medium",
+                  focus
+                    ? "mt-2 h-14 bg-success/17 text-success-foreground"
+                    : "mt-1.5 bg-muted/65 text-muted-foreground",
+                )}
+              >
+                {title}
+                {focus && <div className="mt-0.5 truncate font-normal">2 hours</div>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {brief && (
+        <div className="absolute top-12 right-3 w-2/3 overflow-hidden rounded-lg border border-border/65 bg-popover shadow-md">
+          <PreviewBar className="h-6 bg-guest/13">
+            <span className="truncate">Pre-meeting brief</span>
+          </PreviewBar>
+          <div className="space-y-1 px-3 py-2">
+            <div className="truncate font-semibold">Roadmap review</div>
+            <ul className="list-disc space-y-0.5 pl-3 text-muted-foreground">
+              <li>Design is ready for handoff</li>
+              <li>Decide who owns the rollout</li>
+            </ul>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 const meetingTasks = [
   { title: "Share launch checklist", owner: "Maya" },
   { title: "Confirm rollout dates", owner: "Alex" },
   { title: "Schedule design review", owner: "Jamie" },
 ];
+
+function MeetingsToTasks() {
+  return (
+    <>
+      <PreviewBar>
+        <ArrowLeftIcon />
+        Launch planning
+      </PreviewBar>
+      <div className="mx-3 mt-2 rounded-lg bg-warning/13 px-3 py-2">
+        <div className="font-semibold text-warning-foreground">Action items</div>
+        <ul className="mt-1.5 space-y-1">
+          {meetingTasks.map(({ title, owner }) => (
+            <li key={title} className="flex items-center gap-1.5">
+              <span className="size-2.5 shrink-0 rounded-xs border border-muted-foreground/55" />
+              <span className="min-w-0 truncate">{title}</span>
+              <span className="ml-auto shrink-0 text-muted-foreground">{owner}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
 
 function MeetingFollowUps() {
   return (
@@ -272,6 +354,12 @@ function previewContent(modId: string) {
       return { content: <DockedCompose />, wash: "bg-info/8" };
     case "slack-priority-feed":
       return { content: <PriorityFeed />, wash: "bg-guest/7" };
+    case "calendar-focus-blocks":
+      return { content: <CalendarWeek />, wash: "bg-success/7" };
+    case "calendar-meeting-briefs":
+      return { content: <CalendarWeek brief />, wash: "bg-guest/7" };
+    case "meetings-to-tasks":
+      return { content: <MeetingsToTasks />, wash: "bg-info/7" };
     case "tasks-meeting-follow-ups":
       return { content: <MeetingFollowUps />, wash: "bg-success/7" };
     default:

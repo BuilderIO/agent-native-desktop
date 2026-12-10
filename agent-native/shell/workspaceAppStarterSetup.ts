@@ -33,7 +33,11 @@ export type DispatchStarterSetupOverrides = Readonly<
 >;
 
 export type DispatchStarterSetupReply =
-  | { readonly status: "ready"; readonly overrides: DispatchStarterSetupOverrides }
+  | {
+      readonly status: "ready";
+      readonly overrides: DispatchStarterSetupOverrides;
+      readonly available?: readonly DispatchStarterSetupId[] | undefined;
+    }
   | { readonly status: "applied"; readonly id: DispatchStarterSetupId; readonly enabled: boolean }
   | { readonly status: "sign-in-required" | "unavailable" };
 
@@ -122,7 +126,20 @@ export async function requestDispatchStarterSetup(
       if (typeof raw[id] !== "boolean") return { status: "unavailable" };
       overrides[id] = raw[id];
     }
-    return { status: "ready", overrides };
+    const reported = "available" in result ? result.available : undefined;
+    if (
+      reported !== undefined &&
+      (!Array.isArray(reported) || reported.some((id) => typeof id !== "string"))
+    ) {
+      return { status: "unavailable" };
+    }
+    return {
+      status: "ready",
+      overrides,
+      ...(reported === undefined
+        ? {}
+        : { available: allowedIds.filter((id) => reported.includes(id)) }),
+    };
   } catch {
     return { status: "unavailable" };
   }

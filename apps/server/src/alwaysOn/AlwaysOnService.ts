@@ -440,8 +440,8 @@ const make = Effect.gen(function* () {
       const bots = yield* store.listBots;
       const bot = bots.find((entry) => entry.handle === input.handle);
       if (
+        !current.alwaysOnAgentEnabled ||
         bot === undefined ||
-        (!current.alwaysOnAgentEnabled && (bot.isDefault || input.senderIsOwner !== true)) ||
         (input.senderIsOwner !== true && bot.allowTeammateMentions !== true)
       ) {
         return yield* new AlwaysOnError({

@@ -25,13 +25,16 @@ type Status = ReturnType<typeof modStatus>;
 
 export function ModsPage() {
   const gt = useGT();
-  const { state, ready, resolved, saving, checking, error, refresh, change } =
+  const { state, ready, available, resolved, saving, checking, error, refresh, change } =
     useStarterModInstaller({
       observe: true,
     });
   return (
     <ModsStore
       state={state}
+      catalog={STARTER_MODS.filter(
+        (mod) => !mod.requiresCatalog || available?.some((id) => id === mod.id),
+      )}
       readOnly={!ready || !resolved || saving || checking || !!error}
       checking={ready && (checking || (!resolved && !error))}
       change={(id, status) => void change(id, status)}
@@ -50,6 +53,7 @@ export function ModsPage() {
 export function ModsStore({
   state,
   readOnly = false,
+  catalog = STARTER_MODS,
   checking = false,
   change,
   issue,
@@ -57,6 +61,7 @@ export function ModsStore({
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
+  readonly catalog?: readonly StarterModOption[];
   readonly checking?: boolean;
   readonly change: (id: string, status: Status) => void;
   readonly issue?: string | undefined;
@@ -68,8 +73,8 @@ export function ModsStore({
   const [app, setApp] = useState("all");
   const [detail, setDetail] = useState<StarterModOption | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const apps = new Map(STARTER_MODS.map((mod) => [mod.appCatalogId, mod.appName]));
-  const matching = discoverMods(app);
+  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, mod.appName]));
+  const matching = discoverMods(apps.has(app) ? app : "all", catalog);
   const featured = matching.filter((mod) => mod.featured);
   const recent = matching.filter((mod) => mod.isNew && !mod.featured);
   const other = matching.filter((mod) => !mod.featured && !mod.isNew);
@@ -106,10 +111,13 @@ export function ModsStore({
               </p>
             </div>
             <div className="ml-auto">
-              <Select value={app} onValueChange={(value) => value && setApp(value)}>
+              <Select
+                value={apps.has(app) ? app : "all"}
+                onValueChange={(value) => value && setApp(value)}
+              >
                 <SelectTrigger aria-label={gt("Filter by app")} size="sm">
                   <SelectValue>
-                    {app === "all" ? <T>All apps</T> : m(apps.get(app) ?? "")}
+                    {apps.has(app) ? m(apps.get(app) ?? "") : <T>All apps</T>}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
