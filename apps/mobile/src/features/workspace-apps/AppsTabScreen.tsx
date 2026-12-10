@@ -26,21 +26,11 @@ import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
-import { useWorkspaceState } from "../../state/workspace";
-import {
-  setChatBackend,
-  startNewAgentNativeChat,
-  useChatBackend,
-} from "../agent-native-chat/chatBackend";
-import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
-import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
 import { AppTile, CreateAppComingSoonRow } from "./AppsHomeSection";
 import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
-import { setPendingApp } from "./companionStore";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
-import { beginLaunch } from "./launchTimings";
 import {
   getReadyApps,
   splitPinnedWorkspaceApps,
@@ -50,7 +40,7 @@ import {
   type CatalogApp,
 } from "./mobileApps";
 import { openAppsStore, pinnedAppsStore, useOpenAppIds, usePinnedAppIds } from "./pinnedAppsStore";
-import { appViewPool } from "./warmRuntime";
+import { useOpenWorkspaceApp } from "./useOpenWorkspaceApp";
 
 function RunningAppCard(props: {
   readonly app: CatalogApp;
@@ -110,10 +100,7 @@ function RunningAppCard(props: {
  */
 export function AppsTabScreen() {
   const gt = useGT();
-  const { startNewTask } = useAdaptiveWorkspaceLayout();
-  const selectTab = useSelectWorkspaceTab();
-  const chatBackend = useChatBackend();
-  const { state } = useWorkspaceState();
+  const open = useOpenWorkspaceApp();
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
@@ -133,19 +120,6 @@ export function AppsTabScreen() {
   if (showRecipes) {
     return <MobileRecipesScreen onBack={() => setShowRecipes(false)} />;
   }
-
-  const open = (app: CatalogApp) => {
-    beginLaunch(app.baseUrl);
-    appViewPool.prepare(app.baseUrl);
-    setPendingApp(app);
-    if (chatBackend === "servers" && state.hasConnections) {
-      startNewTask();
-      return;
-    }
-    setChatBackend("agent-native");
-    startNewAgentNativeChat();
-    selectTab("threads");
-  };
 
   const runningApps = openIds.flatMap((id) => {
     const match = visibleReadyApps.find((app) => app.app === id);

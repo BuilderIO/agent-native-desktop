@@ -44,6 +44,7 @@ export interface PhoneApp {
 }
 
 export interface CatalogApp extends PhoneApp {
+  readonly catalogId?: string;
   readonly preview?: boolean;
   readonly ready: boolean;
   /** Lets the app use the Duo's otherwise occluded top-right corner. */
@@ -107,6 +108,7 @@ const toCatalogApp = (entry: ShellAppEntry): CatalogApp => {
   return {
     ...toPhoneApp(entry),
     ready: true,
+    ...(entry.catalogId ? { catalogId: entry.catalogId } : {}),
     preview: isPreviewWorkspaceApp(entry),
     ...(supportsDuoEdgeToEdge ? { supportsDuoEdgeToEdge: true } : {}),
   };
