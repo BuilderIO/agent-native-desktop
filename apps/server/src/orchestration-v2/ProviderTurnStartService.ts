@@ -1,6 +1,6 @@
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   CommandId,
@@ -789,10 +789,7 @@ export const layer: Layer.Layer<
           : yield* Effect.result(
               providerAuth.tryHandlePromptCommand({
                 instanceId: authInstanceId,
-                text: projectComposerContextForProvider({
-                  text: providerMessage.text,
-                  records: providerMessage.context?.records ?? [],
-                }),
+                text: projectUserMessageForProvider(providerMessage),
                 hasAttachments: false,
                 // A scheduled delivery keeps its task author's createdBy.
                 sentByPerson:
@@ -1086,10 +1083,7 @@ export const layer: Layer.Layer<
       let resumeFellBack = false;
       const messageText = withMessageSenderNote(
         providerMessage,
-        projectComposerContextForProvider({
-          text: providerMessage.text,
-          records: providerMessage.context?.records ?? [],
-        }),
+        projectUserMessageForProvider(providerMessage),
       );
       const slashCommand = isSlashCommandMessage(providerMessage);
       const goalDriver =

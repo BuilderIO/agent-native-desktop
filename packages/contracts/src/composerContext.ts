@@ -315,6 +315,8 @@ export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  /** The app’s undo instructions, supplied to the provider without displaying them in chat. */
+  actionReceiptUndoPrompt: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(400))),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

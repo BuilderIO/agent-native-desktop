@@ -3494,6 +3494,7 @@
   "41ba9cc0a6a18087": "{change}: {error}",
   "6a88a2b74a1e3c0c": "실행 취소 요청됨",
   "c2cb04b212df8d6f": "실행 취소 요청",
+  "4f5b3165b9e91aa6": "실행 취소: {label}",
   "49cc06e79f21f85a": "{seconds}초",
   "8603d41c52392f1d": "{minutes}분 {seconds}초",
   "f2a955905704b91d": "{hours}시간 {minutes}분",
