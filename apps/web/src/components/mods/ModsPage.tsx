@@ -336,7 +336,7 @@ function ModDetail({
         <SheetDescription>{m(mod.tagline)}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
-        <ModPreviewArt modId={mod.id} className="h-32 rounded-xl border" />
+        <ModPreviewArt modId={mod.id} className="h-40 rounded-xl border" />
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">
             <T>Compatible app versions</T>
