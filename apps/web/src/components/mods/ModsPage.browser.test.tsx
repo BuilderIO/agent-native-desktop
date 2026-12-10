@@ -68,3 +68,26 @@ it("turns a Discover card on and off without opening its details", async () => {
   await toggle.click();
   await expect.element(toggle).not.toBeChecked();
 });
+
+it("filters Discover and Installed by the same app", async () => {
+  await using screen = await render(
+    <ModsStore
+      state={{ enabledStarterMods: ["docs-editorial-seo"], pausedStarterMods: [] }}
+      change={() => undefined}
+    />,
+  );
+  const filter = screen.getByRole("combobox", { name: "Filter by app" });
+  await expect.element(filter).toHaveTextContent("All apps");
+  await filter.click();
+  await page.getByRole("option", { name: "Mail", exact: true }).click();
+  await expect.element(screen.getByRole("switch", { name: "3-Lane Triage Board" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("switch", { name: "Editorial SEO Suite" }))
+    .not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Installed", exact: true }).click();
+  await expect.element(screen.getByText("No installed mods for this app.")).toBeVisible();
+  await filter.click();
+  await page.getByRole("option", { name: "Docs", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
+});
