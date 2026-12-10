@@ -309,11 +309,13 @@ export function AppMark({
   entry,
   size = 18,
   color,
+  framed = true,
   className,
 }: {
   entry: ShellAppEntry;
   size?: AppMarkSize | undefined;
   color?: string | undefined;
+  framed?: boolean | undefined;
   className?: string | undefined;
 }) {
   const spec = APP_MARK_SIZES[size];
@@ -329,8 +331,8 @@ export function AppMark({
       style={style}
       className={[
         "inline-flex shrink-0 items-center justify-center text-(--app-mark-color)",
-        "bg-[color-mix(in_srgb,var(--app-mark-color)_15%,var(--card))]",
-        "shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--app-mark-color)_35%,var(--card))]",
+        framed &&
+          "bg-[color-mix(in_srgb,var(--app-mark-color)_15%,var(--card))] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--app-mark-color)_35%,var(--card))]",
         color ? "" : appIconTone(entry).mark,
         className,
       ]
