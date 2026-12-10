@@ -24,6 +24,7 @@ const APPS = [
   { key: "calendar", catalogId: "calendar-2" },
   { key: "content", catalogId: "content-2" },
   { key: "slack", catalogId: "slack-2" },
+  { key: "github", catalogId: "merge-2" },
 ] as const satisfies ReadonlyArray<{ key: keyof AlwaysOnConnectionsResult; catalogId: string }>;
 
 function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
@@ -53,6 +54,7 @@ export function OnboardingAppsStep({
     calendar: gt("Google Calendar"),
     content: gt("Notion"),
     slack: gt("Slack"),
+    github: gt("GitHub"),
   };
 
   function connect(entry: ShellAppEntry) {
@@ -94,12 +96,15 @@ export function OnboardingAppsStep({
     );
   }
 
-  const appStatuses = APPS.map((app) => ({
-    ...app,
-    status: query.error
+  // A row needs its app in this workspace's catalog; Merge is absent until Dispatch lists it.
+  const appStatuses = APPS.flatMap((app) => {
+    const entry = entries.find((candidate) => candidate.catalogId === app.catalogId);
+    if (!entry) return [];
+    const status = query.error
       ? "unknown"
-      : (query.data?.[app.key] ?? (query.isPending ? "checking" : "unknown")),
-  }));
+      : (query.data?.[app.key] ?? (query.isPending ? "checking" : "unknown"));
+    return [{ ...app, entry, status }];
+  });
   const connectedCount = appStatuses.filter(
     ({ status }) => status === "connected" || status === "syncing",
   ).length;
@@ -107,13 +112,12 @@ export function OnboardingAppsStep({
   return (
     <div className="mt-6 flex flex-col gap-4">
       <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-        {appStatuses.map(({ key, catalogId, status }) => {
-          const entry = entries.find((candidate) => candidate.catalogId === catalogId);
+        {appStatuses.map(({ key, entry, status }) => {
           const canRetry = status === "unknown" || status === "reconnect";
           const connectedLabel = status === "connected" ? gt("Connected") : gt("Connecting");
           return (
             <li key={key} className="flex min-h-16 items-center gap-3 px-3 py-2.5">
-              {entry ? <AppIconBadge entry={entry} size="md" /> : null}
+              <AppIconBadge entry={entry} size="md" />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-foreground">{names[key]}</div>
                 {canRetry || key === "slack" ? (
@@ -143,7 +147,7 @@ export function OnboardingAppsStep({
                 ) : status === "checking" ? (
                   <Spinner size="sm" tone="muted" />
                 ) : null}
-                {entry && (status === "not_connected" || canRetry) ? (
+                {status === "not_connected" || canRetry ? (
                   <Button
                     size="sm"
                     variant="outline"

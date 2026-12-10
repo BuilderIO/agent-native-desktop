@@ -493,6 +493,7 @@ export const AlwaysOnConnectionsResult = Schema.Struct({
   calendar: AlwaysOnServiceConnection,
   content: Schema.optionalKey(AlwaysOnServiceConnection),
   slack: Schema.optionalKey(AlwaysOnServiceConnection),
+  github: Schema.optionalKey(AlwaysOnServiceConnection),
 });
 export type AlwaysOnConnectionsResult = typeof AlwaysOnConnectionsResult.Type;
 
