@@ -171,6 +171,10 @@ export function ModsStore({
                   <ul className="divide-y rounded-xl border bg-card">
                     {STARTER_PROMPTS.map((prompt) => (
                       <li key={prompt.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                        <ModPreviewArt
+                          modId={prompt.id}
+                          className="w-full rounded-lg border sm:w-88"
+                        />
                         <div className="min-w-40 flex-1 space-y-1">
                           <p className="text-xs text-muted-foreground">{m(prompt.appName)}</p>
                           <h3 className="text-sm font-medium">{m(prompt.title)}</h3>
@@ -279,13 +283,7 @@ function DiscoverGrid({
     <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {mods.map((mod) => (
         <li key={mod.id} className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-          <ModPreviewArt
-            modId={mod.id}
-            appCatalogId={mod.appCatalogId}
-            appIcon={mod.appIcon}
-            appName={m(mod.appName)}
-            className="h-24 grayscale"
-          />
+          <ModPreviewArt modId={mod.id} />
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3">
             <p className="col-span-full text-xs text-muted-foreground">{m(mod.appName)}</p>
             <h3 className="text-sm">
@@ -338,13 +336,7 @@ function ModDetail({
         <SheetDescription>{m(mod.tagline)}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
-        <ModPreviewArt
-          modId={mod.id}
-          appCatalogId={mod.appCatalogId}
-          appIcon={mod.appIcon}
-          appName={m(mod.appName)}
-          className="rounded-xl border"
-        />
+        <ModPreviewArt modId={mod.id} className="h-32 rounded-xl border" />
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">
             <T>Compatible app versions</T>
