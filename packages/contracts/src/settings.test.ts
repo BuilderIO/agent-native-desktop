@@ -43,15 +43,15 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 
 describe("Assistant settings", () => {
-  it("enables Assistant when settings omit it, including on existing servers", () => {
-    expect(decodeServerSettings({}).alwaysOnAgentEnabled).toBe(true);
+  it("defaults Assistants off when settings omit the opt-in", () => {
+    expect(decodeServerSettings({}).alwaysOnAgentEnabled).toBe(false);
     expect(decodeServerSettings({ alwaysOnProactiveEnabled: false }).alwaysOnAgentEnabled).toBe(
-      true,
+      false,
     );
   });
 
-  it("honors an explicit opt-out", () => {
-    expect(decodeServerSettings({ alwaysOnAgentEnabled: false }).alwaysOnAgentEnabled).toBe(false);
+  it("honors an explicit opt-in", () => {
+    expect(decodeServerSettings({ alwaysOnAgentEnabled: true }).alwaysOnAgentEnabled).toBe(true);
   });
 });
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);

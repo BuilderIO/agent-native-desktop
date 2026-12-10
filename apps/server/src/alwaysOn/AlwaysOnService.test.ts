@@ -9,6 +9,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -40,6 +41,55 @@ const card = (prompt: string): ProactiveCard => ({
   app: { appId: "calendar", path: "/?calendarId=work" },
   actions: [{ label: "Prepare agenda", prompt }],
 });
+
+it.effect("creates the default assistant on the first settings change that enables it", () =>
+  Effect.gen(function* () {
+    const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
+    const enabled = yield* Deferred.make<typeof DEFAULT_SERVER_SETTINGS>();
+    const dependencies = Layer.mergeAll(
+      storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-assistant-opt-in-" }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Ref.get(settings),
+        streamChanges: Stream.fromEffect(Deferred.await(enabled)),
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({}),
+      Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        ensureScratchProject: Effect.fail(
+          new ManagedProjectFolders.ScratchUnavailableError({ baseDir: "/unused" }),
+        ),
+      }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+    );
+    yield* Effect.gen(function* () {
+      const assistant = yield* AlwaysOnService;
+      assert.lengthOf((yield* assistant.state).bots, 0);
+      const next = yield* Ref.updateAndGet(settings, (current) => ({
+        ...current,
+        alwaysOnAgentEnabled: true,
+      }));
+      yield* Deferred.succeed(enabled, next);
+      const state = yield* assistant.subscribe.pipe(
+        Stream.filter(({ bots }) => bots.length > 0),
+        Stream.runHead,
+      );
+      assert.strictEqual(
+        state._tag === "Some" ? state.value.bots[0]?.id : null,
+        ALWAYS_ON_DEFAULT_BOT_ID,
+      );
+    }).pipe(
+      Effect.provide(
+        layer.pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+  }),
+);
 
 it.effect(
   "queues only accepted or explicitly graduated card actions and stops after revocation",
@@ -157,7 +207,7 @@ it.effect("routes assistant mentions across apps according to the sharing settin
       storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-assistant-mentions-" }),
       Layer.mock(ServerSettings.ServerSettingsService)({
-        getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+        getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, alwaysOnAgentEnabled: true }),
         streamChanges: Stream.empty,
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({

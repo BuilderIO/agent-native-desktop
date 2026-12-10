@@ -44,7 +44,7 @@ export function AlwaysOnSettingsRows() {
           settingKeys={["alwaysOnAgentEnabled"]}
           checked={settings.alwaysOnAgentEnabled}
           onCheckedChange={(checked) => updateSettings({ alwaysOnAgentEnabled: Boolean(checked) })}
-          aria-label={gt("Always-on assistant")}
+          aria-label={gt("Assistants")}
         />
       }
     >

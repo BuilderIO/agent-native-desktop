@@ -1,8 +1,9 @@
 import { useGT } from "gt-react";
-import { SearchIcon, XIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -16,6 +17,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
+  onNewThread: (event: ReactMouseEvent) => void;
+  newThreadDisabled: boolean;
+  newThreadShortcutLabel: string | null | undefined;
+  newThreadInProjectShortcutLabel: string | null | undefined;
+  showNewThreadInProjectHint: boolean;
   commandPaletteShortcutLabel: string | null;
   searchInputRef: RefObject<HTMLInputElement | null>;
   searchQuery: string;
@@ -30,6 +36,11 @@ export interface SidebarThreadHeaderProps {
 export function SidebarThreadHeader({
   hasProjects,
   projectScope,
+  onNewThread,
+  newThreadDisabled,
+  newThreadShortcutLabel,
+  newThreadInProjectShortcutLabel,
+  showNewThreadInProjectHint,
   commandPaletteShortcutLabel,
   searchInputRef,
   searchQuery,
@@ -44,6 +55,10 @@ export function SidebarThreadHeader({
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
+
+  const newThreadLabel = newThreadShortcutLabel
+    ? gt("New chat ({shortcut})", { shortcut: newThreadShortcutLabel })
+    : gt("New chat");
 
   return (
     <div className="flex items-center gap-1">
@@ -99,7 +114,33 @@ export function SidebarThreadHeader({
           </button>
         ) : null}
       </div>
-      {hasProjects ? <div className="flex shrink-0 items-center">{projectScope}</div> : null}
+      <div className="flex shrink-0 items-center">
+        {hasProjects ? projectScope : null}
+        <SidebarHeaderIconButton
+          label={gt("New chat")}
+          data-opens-chat=""
+          tooltip={
+            showNewThreadInProjectHint ? (
+              <span className="flex flex-col gap-0.5">
+                <span>{newThreadLabel}</span>
+                <span className="text-muted-foreground">
+                  {newThreadInProjectShortcutLabel
+                    ? gt("New thread in current project: Shift+click ({shortcut})", {
+                        shortcut: newThreadInProjectShortcutLabel,
+                      })
+                    : gt("New thread in current project: Shift+click")}
+                </span>
+              </span>
+            ) : (
+              newThreadLabel
+            )
+          }
+          disabled={newThreadDisabled}
+          onClick={onNewThread}
+        >
+          <SquarePenIcon />
+        </SidebarHeaderIconButton>
+      </div>
     </div>
   );
 }

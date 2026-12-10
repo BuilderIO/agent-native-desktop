@@ -11,17 +11,15 @@ const { WorkspaceAppRail, appPinKey, getPinnedAppKeys, setPinnedApps, workspaceA
 const tooltipOnControl = (label: string, control: ReactElement) =>
   cloneElement(control as ReactElement<{ "data-tooltip"?: string }>, { "data-tooltip": label });
 
-it("orders the rail as Expand, New chat, Search, the host's actions, Chats, the app marks, then Settings and Usage", async () => {
+it("orders the rail as New chat, Search, the host's actions, Chats, the app marks, then Settings", async () => {
   const onNewChat = vi.fn();
   await using screen = await render(
     <WorkspaceAppRail
-      onExpand={() => {}}
       onOpen={() => {}}
       onNewChat={onNewChat}
       onSearch={() => {}}
       onChats={() => {}}
       onSettings={() => {}}
-      onUsage={() => {}}
       extraActions={
         <>
           <button type="button" aria-label="Assistant" />
@@ -37,14 +35,13 @@ it("orders the rail as Expand, New chat, Search, the host's actions, Chats, the 
   );
   const firstApp = labels.indexOf("app");
   expect(labels.slice(0, firstApp)).toEqual([
-    "Expand sidebar",
     "New chat",
     "Search",
     "Assistant",
     "Plugins",
     "Chats",
   ]);
-  expect(labels.slice(labels.lastIndexOf("app") + 1)).toEqual(["Settings", "Usage"]);
+  expect(labels.slice(labels.lastIndexOf("app") + 1)).toEqual(["Settings"]);
   expect(rail.getBoundingClientRect().width).toBe(56);
   await screen.getByRole("button", { name: "New chat" }).click();
   expect(onNewChat).toHaveBeenCalledTimes(1);
@@ -56,7 +53,7 @@ it("lists pinned apps first, in pin order, with their workspace in the tooltip",
   setPinnedApps([second!, first!]);
   try {
     await using screen = await render(
-      <WorkspaceAppRail onExpand={() => {}} onOpen={() => {}} renderTooltip={tooltipOnControl} />,
+      <WorkspaceAppRail onOpen={() => {}} renderTooltip={tooltipOnControl} />,
     );
     const apps = [...screen.container.querySelectorAll<HTMLElement>("[data-app-id]")];
     expect(apps.slice(0, 2).map((app) => app.getAttribute("aria-label"))).toEqual([
@@ -75,22 +72,12 @@ it("lists pinned apps first, in pin order, with their workspace in the tooltip",
 
 it("marks Chats with the live dot over the unread one", async () => {
   await using screen = await render(
-    <WorkspaceAppRail
-      onExpand={() => {}}
-      onOpen={() => {}}
-      chatsDot="live"
-      renderTooltip={tooltipOnControl}
-    />,
+    <WorkspaceAppRail onOpen={() => {}} chatsDot="live" renderTooltip={tooltipOnControl} />,
   );
   const chats = screen.getByRole("button", { name: "Chats" }).element();
   expect(chats.querySelector('[data-chats-dot="live"]')).not.toBeNull();
   await screen.rerender(
-    <WorkspaceAppRail
-      onExpand={() => {}}
-      onOpen={() => {}}
-      chatsDot={null}
-      renderTooltip={tooltipOnControl}
-    />,
+    <WorkspaceAppRail onOpen={() => {}} chatsDot={null} renderTooltip={tooltipOnControl} />,
   );
   expect(chats.querySelector("[data-chats-dot]")).toBeNull();
 });

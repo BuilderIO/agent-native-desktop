@@ -2,7 +2,8 @@ import { EnvironmentId, ThreadId, type AlwaysOnBot } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { AssistantCreateButton } from "./AssistantCreateButton";
+import { useCreateAssistant } from "./useCreateAssistant";
+import { Button } from "../ui/button";
 
 const mocks = vi.hoisted(() => ({
   upsertBot: vi.fn(),
@@ -35,10 +36,16 @@ const defaultBot = {
 } as unknown as AlwaysOnBot;
 const newBot = { ...defaultBot, id: "new", name: "Nova", isDefault: false } as AlwaysOnBot;
 
-describe("AssistantCreateButton", () => {
+function CreateAssistantControl() {
+  const create = useCreateAssistant();
+  if (!create) return null;
+  return <Button onClick={() => void create()}>New assistant</Button>;
+}
+
+describe("useCreateAssistant", () => {
   it("creates a uniquely named assistant and opens its chat in one click", async () => {
     mocks.upsertBot.mockResolvedValue({ _tag: "Success", value: { bot: newBot } });
-    await using screen = await render(<AssistantCreateButton visible />);
+    await using screen = await render(<CreateAssistantControl />);
 
     await screen.getByRole("button", { name: "New assistant" }).click();
 
@@ -49,10 +56,5 @@ describe("AssistantCreateButton", () => {
     );
     expect(input.name).not.toBe(defaultBot.name);
     expect(mocks.openBot).toHaveBeenCalledWith(newBot);
-  });
-
-  it("does not render outside Assistant", async () => {
-    await using screen = await render(<AssistantCreateButton visible={false} />);
-    expect(screen.container.querySelector('button[aria-label="New assistant"]')).toBeNull();
   });
 });
