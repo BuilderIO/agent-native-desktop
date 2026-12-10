@@ -34,6 +34,11 @@ export interface AppsLauncherProps {
   readonly pins?: readonly string[];
   /** Connected workspaces in connection order, so one with no apps still gets its group. */
   readonly connected?: readonly ConnectedWorkspace[];
+  readonly renderSearchInput: (props: {
+    readonly label: string;
+    readonly value: string;
+    readonly onValueChange: (value: string) => void;
+  }) => ReactNode;
   readonly renderBadge?: (entry: ShellAppEntry) => ReactNode;
   readonly onTogglePin?: (entry: ShellAppEntry) => void;
   readonly labels: AppsLauncherLabels;
@@ -46,6 +51,7 @@ export function AppsLauncher({
   pins = [],
   connected = [],
   onTogglePin,
+  renderSearchInput,
   renderBadge,
   labels,
 }: AppsLauncherProps) {
@@ -71,20 +77,20 @@ export function AppsLauncher({
       className={["flex w-full flex-col", className].filter(Boolean).join(" ")}
       data-slot="apps-launcher"
     >
-      <h2 className="mt-10 mb-0.5 ml-2 text-[17px] leading-snug font-semibold tracking-[-0.01em] text-foreground">
-        {labels.heading}
-      </h2>
-      {entries.length > 8 ? (
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-          placeholder={labels.searchPlaceholder}
-          aria-label={labels.searchPlaceholder}
-          autoComplete="off"
-          className="mx-2 mb-1 h-8 rounded-lg border border-border/70 bg-input/50 px-2.5 text-sm text-foreground outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-brand"
-        />
-      ) : null}
+      <div className="mt-10 mb-0.5 flex items-center justify-between gap-3 ps-2">
+        <h2 className="min-w-0 truncate text-[17px] leading-snug font-semibold tracking-[-0.01em] text-foreground">
+          {labels.heading}
+        </h2>
+        {entries.length > 8 ? (
+          <div className="w-56 max-w-[65%] shrink-0">
+            {renderSearchInput({
+              label: labels.searchPlaceholder,
+              value: query,
+              onValueChange: setQuery,
+            })}
+          </div>
+        ) : null}
+      </div>
       {groups.map((group) => {
         const filteredEntries = searching
           ? group.entries.filter((entry) =>
