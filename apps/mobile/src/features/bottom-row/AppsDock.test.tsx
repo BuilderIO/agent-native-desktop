@@ -69,7 +69,6 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: fixtures.themeAppearance }),
 }));
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
-vi.mock("../workspace-apps/AppsHomeSection", () => ({ CreateAppComingSoonRow: () => null }));
 vi.mock("../workspace-apps/usePreviewAppSettings", () => ({
   usePreviewAppSettings: () => ({ showPreviewApps: false }),
 }));
@@ -83,7 +82,7 @@ vi.mock("../workspace-apps/mobileApps", () => ({
   useWorkspaceAppGroups: () => [
     { workspaceId: "labs", workspaceName: "Labs", apps: fixtures.ready },
   ],
-  withoutLocalBrowser: (apps: ReadonlyArray<{ app: string }>) =>
+  visibleLauncherApps: (apps: ReadonlyArray<{ app: string }>) =>
     apps.filter((app) => app.app !== "browser"),
 }));
 vi.mock("../workspace-apps/pinnedAppsStore", () => ({
@@ -107,6 +106,7 @@ it("offers Settings in the apps popover without a running-count label", () => {
     }),
   );
   expect(markup).toContain('aria-label="Settings"');
+  expect(markup.indexOf('aria-label="Settings"')).toBeGreaterThan(markup.indexOf(">Mail<"));
   expect(markup).not.toContain("running");
   expect(markup).not.toContain("Browser");
 });

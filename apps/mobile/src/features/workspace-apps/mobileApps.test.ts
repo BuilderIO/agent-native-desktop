@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   LOCAL_BROWSER_APP,
   splitPinnedWorkspaceApps,
-  withoutLocalBrowser,
+  visibleLauncherApps,
   type WorkspaceAppGroup,
 } from "./mobileApps";
 
@@ -42,10 +42,15 @@ describe("splitPinnedWorkspaceApps", () => {
   });
 });
 
-it("hides Browser from workspace app lists while retaining its native app definition", () => {
-  expect(withoutLocalBrowser([LOCAL_BROWSER_APP, app("mail")]).map((item) => item.app)).toEqual([
-    "mail",
-  ]);
+it("hides Browser and both local and connected Dispatch entries from the launcher", () => {
+  expect(
+    visibleLauncherApps([
+      LOCAL_BROWSER_APP,
+      app("dispatch"),
+      app("connected:dispatch"),
+      app("mail"),
+    ]).map((item) => item.app),
+  ).toEqual(["mail"]);
   expect(LOCAL_BROWSER_APP.name).toBe("Browser");
 });
 

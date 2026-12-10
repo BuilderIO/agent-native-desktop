@@ -28,7 +28,7 @@ import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
-import { AppTile, CreateAppComingSoonRow } from "./AppsHomeSection";
+import { AppTile } from "./AppsHomeSection";
 import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 import {
@@ -36,7 +36,7 @@ import {
   splitPinnedWorkspaceApps,
   useReadyApps,
   useWorkspaceAppGroups,
-  withoutLocalBrowser,
+  visibleLauncherApps,
   type CatalogApp,
 } from "./mobileApps";
 import { openAppsStore, pinnedAppsStore, useOpenAppIds, usePinnedAppIds } from "./pinnedAppsStore";
@@ -106,7 +106,7 @@ export function AppsTabScreen() {
   const readyApps = useReadyApps();
   const { showPreviewApps } = usePreviewAppSettings();
   const groups = useWorkspaceAppGroups();
-  const visibleReadyApps = withoutLocalBrowser(readyApps).filter(
+  const visibleReadyApps = visibleLauncherApps(readyApps).filter(
     (app) => showPreviewApps || !app.preview,
   );
   const { width: windowWidth } = useWindowDimensions();
@@ -128,7 +128,7 @@ export function AppsTabScreen() {
   const trimmed = query.trim().toLowerCase();
   const visibleGroups = groups
     .map((group) => {
-      const enabledApps = withoutLocalBrowser(group.apps).filter(
+      const enabledApps = visibleLauncherApps(group.apps).filter(
         (app) => showPreviewApps || !app.preview,
       );
       return {
@@ -146,7 +146,6 @@ export function AppsTabScreen() {
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(visibleGroups, pinnedIds);
   const hasMultipleWorkspaces = groups.length > 1;
-  const design = readyApps.find((app) => app.app === "design");
 
   return (
     <>
@@ -203,10 +202,6 @@ export function AppsTabScreen() {
               }}
             />
           </View>
-
-          {trimmed.length === 0 && design ? (
-            <CreateAppComingSoonRow onOpenDesign={() => open(design)} />
-          ) : null}
 
           {runningApps.length > 0 && trimmed.length === 0 ? (
             <View className="gap-2.5">

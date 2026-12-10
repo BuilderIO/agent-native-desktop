@@ -19,10 +19,14 @@ export const LOCAL_BROWSER_APP_URL = "agent-native://browser";
 export const isLocalBrowserAppUrl = (url: string | null | undefined): boolean =>
   url === LOCAL_BROWSER_APP_URL;
 
-/** Browser remains a native surface, but it is not listed with workspace apps. */
-export const withoutLocalBrowser = <T extends { readonly app: string }>(
-  apps: ReadonlyArray<T>,
-): ReadonlyArray<T> => apps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+export const visibleLauncherApps = (apps: ReadonlyArray<CatalogApp>): ReadonlyArray<CatalogApp> =>
+  apps.filter(
+    ({ app, catalogId }) =>
+      app !== LOCAL_BROWSER_APP_ID &&
+      app !== "dispatch" &&
+      !app.endsWith(":dispatch") &&
+      catalogId !== "dispatch",
+  );
 
 export const LOCAL_BROWSER_APP: CatalogApp = {
   app: LOCAL_BROWSER_APP_ID,

@@ -771,6 +771,10 @@ export function AgentNativeBottomRow() {
                   setAppsPopoverOpen(false);
                   setConnectWorkspaceOpen(true);
                 }}
+                onOpenSettings={() => {
+                  setAppsPopoverOpen(false);
+                  selectTab("settings");
+                }}
                 onClose={() => setAppsPopoverOpen(false)}
               />
             </View>

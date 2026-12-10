@@ -308,7 +308,6 @@ vi.mock("../workspace-apps/ConnectWorkspaceSheet", () => ({
 }));
 
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
-vi.mock("../workspace-apps/AppsHomeSection", () => ({ CreateAppComingSoonRow: () => null }));
 vi.mock("../workspace-apps/usePreviewAppSettings", () => ({
   usePreviewAppSettings: () => ({ showPreviewApps: false }),
 }));
