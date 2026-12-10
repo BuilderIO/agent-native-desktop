@@ -335,13 +335,26 @@ export const AlwaysOnUpsertBotInput = Schema.Union([
 ]);
 export type AlwaysOnUpsertBotInput = typeof AlwaysOnUpsertBotInput.Type;
 
+export const AlwaysOnMentionSource = Schema.Struct({
+  conversationId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,200}$/)),
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+});
+
+export const AlwaysOnDiscussionMention = Schema.Struct({
+  handle: AlwaysOnBotHandle,
+  source: AlwaysOnMentionSource,
+  deliveryId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,160}$/)),
+});
+export const decodeAlwaysOnDiscussionMention = Schema.decodeUnknownSync(AlwaysOnDiscussionMention);
+
 export const AlwaysOnBotMentionInput = Schema.Struct({
   app: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/)),
   handle: AlwaysOnBotHandle,
-  deliveryId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,160}$/)),
+  deliveryId: AlwaysOnDiscussionMention.fields.deliveryId,
   sender: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   /** Set only by a trusted connector after verifying the workspace sender is the owner. */
   senderIsOwner: Schema.optionalKey(Schema.Boolean),
+  source: Schema.optionalKey(AlwaysOnMentionSource),
   text: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
 });
 export type AlwaysOnBotMentionInput = typeof AlwaysOnBotMentionInput.Type;

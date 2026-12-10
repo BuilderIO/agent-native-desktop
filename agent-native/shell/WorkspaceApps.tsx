@@ -67,7 +67,12 @@ import {
   workspaceAppLinkEntries,
   subscribeWorkspaceApps,
 } from "./useWorkspaceAppEntries";
-import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
+import {
+  attachWorkspaceAppChatBridge,
+  subscribeWorkspaceAppAssistantMentions,
+  workspaceAppAssistantMentions,
+  workspaceAppChatTarget,
+} from "./workspaceAppChat";
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 import {
   appFocusBlock,
@@ -2954,6 +2959,22 @@ export function WorkspaceAppSurface({
       | null;
     if (!current?.partition || !guest?.getURL || !guest.executeJavaScript) return;
     let target: ReturnType<typeof workspaceAppChatTarget> = null;
+    const mentionAppId =
+      entry.workspaceId === LABS_WORKSPACE_ID &&
+      URL.parse(entry.url)?.origin === LABS_ORIGIN &&
+      (catalogId === "content-2" || catalogId === "slack-2" || catalogId === "merge-2")
+        ? catalogId
+        : null;
+    const activeMentionTarget = () => {
+      if (!active || !visible || !mentionAppId) return null;
+      const page = URL.parse(guest.getURL?.() ?? "");
+      if (
+        !page ||
+        (page.pathname !== `/${mentionAppId}` && !page.pathname.startsWith(`/${mentionAppId}/`))
+      )
+        return null;
+      return workspaceAppAssistantMentions(environmentId);
+    };
     return attachWorkspaceAppChatBridge(
       guest as Parameters<typeof attachWorkspaceAppChatBridge>[0],
       {
@@ -2966,9 +2987,26 @@ export function WorkspaceAppSurface({
           return target.deliver(request);
         },
         subscribeRunning: (listener) => target?.subscribeRunning(listener) ?? (() => {}),
+        assistantMentions: mentionAppId
+          ? {
+              roster: () => activeMentionTarget()?.assistants ?? [],
+              subscribe: subscribeWorkspaceAppAssistantMentions,
+              deliver: async (mention) =>
+                (await activeMentionTarget()?.deliver(mentionAppId, key, mention)) ?? false,
+            }
+          : undefined,
       },
     );
-  }, [entry.url, environmentId, current?.partition, active, visible]);
+  }, [
+    entry.url,
+    entry.workspaceId,
+    catalogId,
+    key,
+    environmentId,
+    current?.partition,
+    active,
+    visible,
+  ]);
   const entryUrl = entry.url;
   const guestDisplayName = useEffectEvent(() => entry.displayName);
   const guestSurfaceCacheKey = useEffectEvent(() => surfaceCacheKey);

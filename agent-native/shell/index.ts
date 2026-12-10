@@ -51,7 +51,12 @@ export { workspaceAppInteract } from "./workspaceAppInteraction";
 export { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 export { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 
-export { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "./workspaceAppChat";
+export {
+  registerWorkspaceAppAssistantMentions,
+  registerWorkspaceAppChatTarget,
+  type WorkspaceAppAssistantMention,
+  type WorkspaceAppChatRequest,
+} from "./workspaceAppChat";
 
 export {
   previousTurnText,
