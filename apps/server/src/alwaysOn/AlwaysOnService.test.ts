@@ -56,6 +56,7 @@ it.effect("creates the default assistant on the first settings change that enabl
       Layer.mock(ThreadManagement.ThreadManagementService)({}),
       Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/unused",
         ensureScratchProject: Effect.fail(
           new ManagedProjectFolders.ScratchUnavailableError({ baseDir: "/unused" }),
         ),

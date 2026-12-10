@@ -44,15 +44,15 @@ describe("deriveAlwaysOnStatus", () => {
     expect(deriveAlwaysOnStatus([machine("m4")])).toEqual({ kind: "unsupported", label: "Mac m4" });
   });
 
-  it("shows Assistant on a supported machine with default server settings", () => {
-    expect(deriveAlwaysOnStatus([machine("m4", { alwaysOn: true })])).toEqual({
+  it("shows Assistant on a supported machine that opts in", () => {
+    expect(deriveAlwaysOnStatus([machine("m4", { alwaysOn: true, enabled: true })])).toEqual({
       kind: "ready",
       environmentId: "m4",
     });
   });
 
-  it("reports a machine with the Agent switched off", () => {
-    expect(deriveAlwaysOnStatus([machine("m4", { alwaysOn: true, enabled: false })])).toEqual({
+  it("reports a supported machine as off with default server settings", () => {
+    expect(deriveAlwaysOnStatus([machine("m4", { alwaysOn: true })])).toEqual({
       kind: "off",
       environmentId: "m4",
       label: "Mac m4",
@@ -64,7 +64,7 @@ describe("deriveAlwaysOnStatus", () => {
       deriveAlwaysOnStatus([
         machine("old"),
         machine("off", { alwaysOn: true, enabled: false }),
-        machine("m5", { alwaysOn: true }),
+        machine("m5", { alwaysOn: true, enabled: true }),
       ]),
     ).toEqual({ kind: "ready", environmentId: "m5" });
   });
