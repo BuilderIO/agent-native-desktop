@@ -86,6 +86,22 @@ describe("desktop Dispatch starter setup", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("only advertises workflow switches the client knows", async () => {
+    guest().mockResolvedValueOnce(
+      Response.json({
+        available: ["calendar-focus-blocks", "unknown-setup", "meetings-to-tasks"],
+        overrides: { "calendar-focus-blocks": true },
+      }),
+    );
+    await expect(
+      requestDispatchStarterSetup(origin, DISPATCH_STARTER_SETUP_IDS, { operation: "read" }),
+    ).resolves.toEqual({
+      status: "ready",
+      available: ["calendar-focus-blocks", "meetings-to-tasks"],
+      overrides: { "calendar-focus-blocks": true },
+    });
+  });
+
   it("preserves an explicit opt-out and the absence of an override", async () => {
     const fetch = guest().mockResolvedValueOnce(
       Response.json({ overrides: { "mail-priority-inbox": false } }),

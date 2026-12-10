@@ -46,7 +46,11 @@ export function WorkspacesSettingsCard({
   };
 
   return (
-    <section aria-labelledby="workspaces-settings-title" className="flex flex-col gap-2.5">
+    <section
+      id="workspaces"
+      aria-labelledby="workspaces-settings-title"
+      className="flex flex-col gap-2.5"
+    >
       <div className="flex flex-col gap-1 px-1">
         <h3 id="workspaces-settings-title" className="text-[13px] font-semibold text-foreground">
           {labels.title}

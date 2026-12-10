@@ -65,8 +65,10 @@ export interface SettingsSearchItem {
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
+  readonly agentNativeOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   readonly assistantsOnly?: boolean;
+  readonly workspaceConnectionsOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -102,6 +104,7 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly assistantsEnabled?: boolean;
+  readonly workspaceConnectionsEnabled?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -524,6 +527,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Resume after usage limits"),
     to: "/settings/threads",
     searchTerms: [msg("usage quota rate limit reset recover continue")],
+  },
+  {
+    id: "workspace-connections-beta",
+    title: msg("Connect workspaces"),
+    to: "/settings/labs",
+    agentNativeOnly: true,
+    searchTerms: [
+      msg("beta connect workspace add local workspace manage workspaces additional apps"),
+    ],
   },
   {
     id: "boring-sidebar",
@@ -1617,6 +1629,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["bot", "mention", "sharing", "handle"],
   },
   {
+    id: "workspaces",
+    title: msg("Workspaces"),
+    to: "/settings/connections",
+    desktopOnly: true,
+    agentNativeOnly: true,
+    workspaceConnectionsOnly: true,
+    searchTerms: [msg("connect workspace manage workspaces disconnect reconnect apps sidebar")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -1835,6 +1856,7 @@ export function filterAvailableSettingsSearchItems(
     (item) =>
       (!IS_AGENT_NATIVE ||
         (item.to !== "/settings/projects" && !HIDDEN_PROJECT_SETTINGS.has(item.id))) &&
+      (!item.agentNativeOnly || IS_AGENT_NATIVE) &&
       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
       (!item.environmentOnly || availability.hasEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
@@ -1851,7 +1873,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
-      (!item.assistantsOnly || availability.assistantsEnabled === true),
+      (!item.assistantsOnly || availability.assistantsEnabled === true) &&
+      (!item.workspaceConnectionsOnly || availability.workspaceConnectionsEnabled === true),
   );
 }
 

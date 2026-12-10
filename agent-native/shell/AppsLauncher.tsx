@@ -6,7 +6,7 @@ import { ShellIcon } from "./icons";
 import { useWorkspaceAppTooltip } from "./WorkspaceApps";
 
 import { shellAppKey, type ConnectedWorkspace, type ShellAppEntry } from "./appProfile";
-import { PINNED_GROUP_ID, groupWorkspaceApps, openWorkspaceSettings } from "./workspaceAppGroups";
+import { PINNED_GROUP_ID, groupWorkspaceApps } from "./workspaceAppGroups";
 
 export interface AppsLauncherLabels {
   readonly heading: ReactNode;
@@ -41,6 +41,7 @@ export interface AppsLauncherProps {
   }) => ReactNode;
   readonly renderBadge?: (entry: ShellAppEntry) => ReactNode;
   readonly onTogglePin?: (entry: ShellAppEntry) => void;
+  readonly onManageWorkspace?: ((workspaceId: string) => void) | undefined;
   readonly labels: AppsLauncherLabels;
 }
 
@@ -51,6 +52,7 @@ export function AppsLauncher({
   pins = [],
   connected = [],
   onTogglePin,
+  onManageWorkspace,
   renderSearchInput,
   renderBadge,
   labels,
@@ -108,13 +110,13 @@ export function AppsLauncher({
           <section key={group.id} data-workspace-group={group.id}>
             <div className="mt-4 mb-1 ml-2 flex h-5 items-center justify-between gap-2 text-[11px] font-[550] text-faint">
               <span className="min-w-0 truncate">{group.workspace?.name ?? labels.pinned}</span>
-              {group.workspace
+              {group.workspace && onManageWorkspace
                 ? tooltip(
                     labels.manageTooltip,
                     <button
                       type="button"
                       aria-label={labels.manage(group.workspace.name)}
-                      onClick={() => openWorkspaceSettings(group.id)}
+                      onClick={() => onManageWorkspace(group.id)}
                       className="flex size-5 cursor-pointer items-center justify-center rounded-[5px] text-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                     >
                       <ShellIcon icon={IconSettings} size={12} />
