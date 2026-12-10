@@ -76,6 +76,12 @@ const PROBES = {
     tool: "get-connection-status",
     read: (value: unknown) => readAccounts(value, "connections"),
   },
+  // Merge has no status tool; its dashboard only answers once a GitHub account is linked.
+  github: {
+    app: "merge",
+    tool: "get-dashboard",
+    read: (value: unknown) => (arrayField(value, "repos") === undefined ? "unknown" : "connected"),
+  },
 } as const;
 
 const probe = Effect.fn("AlwaysOn.probeConnection")(
@@ -118,16 +124,17 @@ export const readAlwaysOnConnections = Effect.fn("AlwaysOn.readConnections")(fun
   onboarding = false,
 ) {
   if (onboarding) {
-    const { mail, calendar, content, slack } = yield* Effect.all(
+    const { mail, calendar, content, slack, github } = yield* Effect.all(
       {
         mail: probe(environmentId, "mail"),
         calendar: probe(environmentId, "calendar"),
         content: probe(environmentId, "content"),
         slack: probe(environmentId, "slack"),
+        github: probe(environmentId, "github"),
       },
-      { concurrency: 4 },
+      { concurrency: 5 },
     );
-    return { mail, calendar, content, slack } satisfies AlwaysOnConnectionsResult;
+    return { mail, calendar, content, slack, github } satisfies AlwaysOnConnectionsResult;
   }
   const [mail, calendar] = yield* Effect.all(
     [probe(environmentId, "mail"), probe(environmentId, "calendar")],
