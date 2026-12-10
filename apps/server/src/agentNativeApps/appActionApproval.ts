@@ -181,11 +181,11 @@ export const appToolIsUndeclaredWrite = (
 ): boolean => {
   if (PANE_TAB_TOOLS.has(tool)) return false;
   if (tools === undefined) return true;
-  const annotations = tools.find((candidate) => candidate.name === tool)?.annotations;
+  const listed = tools.find((candidate) => candidate.name === tool);
   return (
-    tools.some((candidate) => candidate.name === tool) &&
-    annotations?.readOnlyHint !== true &&
-    annotations?.destructiveHint !== true
+    listed !== undefined &&
+    listed.annotations?.readOnlyHint !== true &&
+    listed.annotations?.["agent-native/declaresApproval"] !== true
   );
 };
 
