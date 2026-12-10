@@ -3,6 +3,7 @@ import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  parseDispatchCatalog,
   WorkspaceAppHost,
   WorkspaceAppSurface,
   WorkspaceAppLayout,
@@ -42,7 +43,18 @@ import "~/index.css";
 // id is faked.
 const closeWorkspaceApps = vi.fn(async () => true);
 const closeWorkspaceApp = vi.fn(async () => true);
-const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+const builderCatalog = parseDispatchCatalog(
+  {
+    builder: true,
+    apps: [
+      ...DESKTOP_WORKSPACES[0]!.apps.map((app) => ({ path: app.startPath, name: app.displayName })),
+      { path: "/meeting-notes-2", name: "Meetings" },
+      { path: "/voice-2", name: "Dictation" },
+    ],
+  },
+  true,
+)!;
+const entries = resolveWorkspaceApps([builderCatalog], DESKTOP_ORIGIN_ALLOWLIST).entries;
 
 const guestIds = new WeakMap<Element, number>();
 let nextGuestId = 1;
