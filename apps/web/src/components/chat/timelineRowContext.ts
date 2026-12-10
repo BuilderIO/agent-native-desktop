@@ -2,6 +2,7 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import type {
+  OrchestrationMessageContext,
   ProviderApprovalDecision,
   ResponseContextRecord,
   RuntimeRequestId,
@@ -68,7 +69,13 @@ export interface TimelineRowSharedState {
   activeThreadEnvironmentId: EnvironmentId;
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;
-  onSendAppMessage: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
+  onSendAppMessage:
+    | ((
+        text: string,
+        target?: ScopedThreadRef,
+        context?: OrchestrationMessageContext,
+      ) => Promise<void>)
+    | undefined;
   onScrollToEnd: (() => void) | undefined;
   onAppFullscreenChange: (rowId: string, fullscreen: boolean) => void;
   onRunShellCommand: ((command: string) => void) | undefined;

@@ -7,17 +7,12 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   actionReceiptGroupCopy,
+  actionReceiptUndoMessage,
   undoActionReceipts,
   type ReceiptRow,
   type ReceiptSource,
 } from "@t3tools/client-runtime/work-log/action-receipt";
-import {
-  IconApps,
-  IconArrowBackUp,
-  IconCheck,
-  IconChevronDown,
-  IconMessage,
-} from "@tabler/icons-react";
+import { IconApps, IconArrowBackUp, IconCheck, IconChevronDown } from "@tabler/icons-react";
 import { useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 
@@ -39,94 +34,16 @@ export function ActionReceiptRow(props: ReceiptRow) {
     additionalReceipts === undefined
       ? undefined
       : actionReceiptGroupCopy(sources, entry?.displayName, resolve);
-  const { canOperateThread } = use(TimelineRowCtx);
+  const gt = useGT();
+  const { activeThreadEnvironmentId, canOperateThread, onSendAppMessage, threadRef } =
+    use(TimelineRowCtx);
   const [expanded, setExpanded] = useState(false);
-  const icon = entry ? (
-    <AppIcon entry={entry} size={15} className="shrink-0" />
-  ) : (
-    <IconApps aria-hidden="true" size={15} className="shrink-0" />
-  );
-  return (
-    <div className="flex flex-wrap items-center gap-2 px-1 py-0.5">
-      {group === undefined ? (
-        <span
-          data-testid="action-receipt"
-          className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-sm text-muted-foreground"
-        >
-          {icon}
-          <span className="truncate">{receipt.label}</span>
-        </span>
-      ) : (
-        <Button
-          data-testid="action-receipt"
-          size="sm"
-          variant="outline"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {icon}
-          <span className="truncate">{group.label}</span>
-          <IconChevronDown aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
-        </Button>
-      )}
-      {receipt.undo === undefined || !canOperateThread ? null : "prompt" in receipt.undo ? (
-        <AskToUndo undo={receipt.undo} />
-      ) : (
-        <InstantUndo
-          label={additionalReceipts === undefined ? receipt.undo.label : undefined}
-          sources={sources}
-        />
-      )}
-      {canOperateThread && group?.undoNotice !== undefined && (
-        <p className="basis-full text-sm text-muted-foreground">{group.undoNotice}</p>
-      )}
-      {expanded && additionalReceipts !== undefined && (
-        <ul className="basis-full list-disc space-y-1 pl-6 text-sm text-muted-foreground">
-          {sources.map((source) => (
-            <li key={source.target.itemId}>{source.receipt.label}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function usePillAction(action: () => Promise<void>) {
-  const gt = useGT();
-  const [phase, setPhase] = useState<"idle" | "running" | "done">("idle");
-  const [error, setError] = useState<string | null>(null);
-  const run = async () => {
-    setPhase("running");
-    setError(null);
-    try {
-      await action();
-      setPhase("done");
-    } catch (cause) {
-      setPhase("idle");
-      setError((cause instanceof Error && cause.message) || gt("Could not undo"));
-    }
-  };
-  return { phase, error, run };
-}
-
-function UndoError({ error }: { readonly error: string | null }) {
-  return error === null ? null : (
-    <span role="alert" className="min-w-0 text-sm text-muted-foreground">
-      {error}
-    </span>
-  );
-}
-
-/** Runs the app's own inverse action. It reads "Undone" only once the app reported success. */
-function InstantUndo({
-  label,
-  sources,
-}: {
-  readonly label: string | undefined;
-  readonly sources: ReadonlyArray<ReceiptSource>;
-}) {
-  const gt = useGT();
-  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const undo = receipt.undo;
+  const prompt = undo !== undefined && "prompt" in undo ? undo.prompt : undefined;
+  const canUndo =
+    canOperateThread &&
+    undo !== undefined &&
+    (prompt === undefined || onSendAppMessage !== undefined);
   const undoReceipt = useAtomCommand(serverEnvironment.undoActionReceipt, {
     reportFailure: false,
     reportDefect: false,
@@ -139,9 +56,23 @@ function InstantUndo({
   const pending = sources.filter(
     (source) => !source.undone && !undone.includes(source.target.itemId),
   );
-  const done = pending.length === 0;
+  const [asked, setAsked] = useState(false);
+  const [promptError, setPromptError] = useState<string | null>(null);
+  const done = prompt === undefined ? pending.length === 0 : asked;
   const run = async () => {
     setRunning(true);
+    if (prompt !== undefined && onSendAppMessage !== undefined) {
+      setPromptError(null);
+      const message = actionReceiptUndoMessage(receipt, prompt, resolve);
+      try {
+        await onSendAppMessage(message.text, threadRef ?? undefined, message.context);
+        setAsked(true);
+      } catch (cause) {
+        setPromptError((cause instanceof Error && cause.message) || gt("Could not undo"));
+      }
+      setRunning(false);
+      return;
+    }
     setFailures([]);
     const result = await undoActionReceipts(
       pending,
@@ -165,24 +96,86 @@ function InstantUndo({
   const errors = failures.filter(({ source }) =>
     pending.some((item) => item.target.itemId === source.target.itemId),
   );
+  const undoLabel =
+    prompt === undefined
+      ? done
+        ? gt("Undone", { $context: "a change was reversed" })
+        : ((additionalReceipts === undefined ? undo?.label : undefined) ?? gt("Undo"))
+      : done
+        ? gt("Asked to undo")
+        : gt("Ask to undo");
+  const icon = entry ? (
+    <AppIcon entry={entry} size={15} className="shrink-0" />
+  ) : (
+    <IconApps aria-hidden="true" size={15} className="shrink-0" />
+  );
   return (
-    <>
-      <Button
-        size="sm-pill"
-        variant="outline"
-        disabled={done || running}
-        aria-busy={running}
-        onClick={() => void run()}
+    <div className="flex flex-wrap items-center gap-2 px-1 py-0.5">
+      <div
+        data-testid="action-receipt"
+        className="inline-flex h-7 max-w-full items-center gap-1 rounded-lg border border-border bg-card px-1 text-sm text-muted-foreground"
       >
-        {running ? (
-          <Spinner />
-        ) : done ? (
-          <IconCheck aria-hidden="true" />
+        {group === undefined ? (
+          <span className="flex min-w-0 items-center gap-1.5 px-1.5">
+            {icon}
+            <span className="truncate">{receipt.label}</span>
+          </span>
         ) : (
-          <IconArrowBackUp aria-hidden="true" />
+          <div className="min-w-0 overflow-hidden">
+            <Button
+              size="compact"
+              variant="ghost-muted"
+              className="max-w-full"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {icon}
+              <span className="truncate">{group.label}</span>
+              <IconChevronDown aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
+            </Button>
+          </div>
         )}
-        {done ? gt("Undone", { $context: "a change was reversed" }) : (label ?? gt("Undo"))}
-      </Button>
+        {canUndo && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  aria-label={undoLabel}
+                  disabled={done || running}
+                  aria-busy={running}
+                  onClick={() => void run()}
+                />
+              }
+            >
+              {running ? (
+                <Spinner />
+              ) : done ? (
+                <IconCheck aria-hidden="true" />
+              ) : (
+                <IconArrowBackUp aria-hidden="true" />
+              )}
+            </TooltipTrigger>
+            <TooltipPopup>{undoLabel}</TooltipPopup>
+          </Tooltip>
+        )}
+      </div>
+      {canOperateThread && group?.undoNotice !== undefined && (
+        <p className="basis-full text-sm text-muted-foreground">{group.undoNotice}</p>
+      )}
+      {expanded && additionalReceipts !== undefined && (
+        <ul className="basis-full list-disc space-y-1 pl-6 text-sm text-muted-foreground">
+          {sources.map((source) => (
+            <li key={source.target.itemId}>{source.receipt.label}</li>
+          ))}
+        </ul>
+      )}
+      {promptError !== null && (
+        <span role="alert" className="basis-full text-sm text-muted-foreground">
+          {promptError}
+        </span>
+      )}
       {errors.length > 0 && (
         <div role="alert" className="basis-full space-y-1 text-sm text-muted-foreground">
           {sources.length > 1 && (
@@ -202,49 +195,6 @@ function InstantUndo({
           ))}
         </div>
       )}
-    </>
-  );
-}
-
-/** For a change with no inverse action. The agent may not manage it, so this never reads "Undone". */
-function AskToUndo({
-  undo,
-}: {
-  readonly undo: { readonly label?: string; readonly prompt: string };
-}) {
-  const gt = useGT();
-  const { onSendAppMessage, threadRef } = use(TimelineRowCtx);
-  const { phase, error, run } = usePillAction(async () => {
-    await onSendAppMessage?.(undo.prompt, threadRef ?? undefined);
-  });
-  if (onSendAppMessage === undefined) return null;
-  return (
-    <>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              size="sm-pill"
-              variant="outline"
-              disabled={phase !== "idle"}
-              aria-busy={phase === "running"}
-              onClick={() => void run()}
-            />
-          }
-        >
-          {phase === "running" ? (
-            <Spinner />
-          ) : phase === "done" ? (
-            <IconCheck aria-hidden="true" />
-          ) : (
-            <IconMessage aria-hidden="true" />
-          )}
-          {phase === "done" ? gt("Asked to undo") : (undo.label ?? gt("Ask to undo"))}
-        </TooltipTrigger>
-        {/* The prompt is what a click sends, so it can be read first. */}
-        <TooltipPopup>{undo.prompt}</TooltipPopup>
-      </Tooltip>
-      <UndoError error={error} />
-    </>
+    </div>
   );
 }

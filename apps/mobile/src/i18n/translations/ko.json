@@ -4356,6 +4356,7 @@
   "d161a7e41ed321f0": "실행 취소하지 못했습니다",
   "6a88a2b74a1e3c0c": "실행 취소 요청됨",
   "c2cb04b212df8d6f": "실행 취소 요청",
+  "4f5b3165b9e91aa6": "실행 취소: {label}",
   "011ded9c3aa4e4c8": "실행 취소됨",
   "c879aa80644d9d08": "Could not undo {failed} of {total} changes",
   "41ba9cc0a6a18087": "{change}: {error}",

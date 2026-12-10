@@ -3493,6 +3493,7 @@
   "41ba9cc0a6a18087": "{change}: {error}",
   "6a88a2b74a1e3c0c": "元に戻すよう依頼しました",
   "c2cb04b212df8d6f": "元に戻すよう依頼",
+  "4f5b3165b9e91aa6": "元に戻す: {label}",
   "49cc06e79f21f85a": "{seconds}秒",
   "8603d41c52392f1d": "{minutes}分{seconds}秒",
   "f2a955905704b91d": "{hours}時間{minutes}分",

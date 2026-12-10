@@ -17,7 +17,9 @@ import {
   type AssistantCitation,
   type EnvironmentId,
   type MessageId,
+  type OrchestrationMessageContext,
   type OrchestrationV2TurnItem,
+  type ScopedThreadRef,
   type RunAttemptId,
   type ServerProviderSkill,
   type RunId,
@@ -315,7 +317,11 @@ interface MessagesTimelineProps {
   availableRevertTurnCounts?: ReadonlySet<number> | undefined;
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
   onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
-  onSendAppMessage?: (text: string) => Promise<void>;
+  onSendAppMessage?: (
+    text: string,
+    target?: ScopedThreadRef,
+    context?: OrchestrationMessageContext,
+  ) => Promise<void>;
   onScrollToEnd?: () => void;
   onRunShellCommand?: (command: string) => void;
   isRevertingCheckpoint: boolean;
