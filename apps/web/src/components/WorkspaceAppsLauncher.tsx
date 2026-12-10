@@ -11,9 +11,13 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { Badge } from "./ui/badge";
+import { Input } from "./ui/input";
 
 export function WorkspaceAppsLauncher(
-  props: Omit<AppsLauncherProps, "pins" | "connected" | "onTogglePin" | "labels" | "renderBadge">,
+  props: Omit<
+    AppsLauncherProps,
+    "pins" | "connected" | "onTogglePin" | "labels" | "renderBadge" | "renderSearchInput"
+  >,
 ) {
   const gt = useGT();
   const pins = useSyncExternalStore(
@@ -33,6 +37,17 @@ export function WorkspaceAppsLauncher(
       pins={pins}
       connected={connected}
       onTogglePin={togglePinnedApp}
+      renderSearchInput={({ label, value, onValueChange }) => (
+        <Input
+          type="search"
+          size="sm"
+          aria-label={label}
+          placeholder={label}
+          autoComplete="off"
+          value={value}
+          onChange={(event) => onValueChange(event.currentTarget.value)}
+        />
+      )}
       renderBadge={(entry) =>
         isPreviewWorkspaceApp(entry) ? (
           <Badge size="sm" variant="secondary">
