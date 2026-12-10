@@ -66,26 +66,27 @@ export async function requestDispatchStarterSetup(
     cache: "no-store",
   } satisfies RequestInit;
   try {
-    const capability = await fetch("/dispatch/_agent-native/ui-capability", {
-      ...options,
-      signal: AbortSignal.timeout(4000),
-    });
-    if (capability.status === 401) return { status: "sign-in-required" };
-    if (!capability.ok) return { status: "unavailable" };
-
     const change =
       request.operation === "apply" ? { id: request.id, enabled: request.enabled } : null;
+    if (change) {
+      const capability = await fetch("/dispatch/_agent-native/ui-capability", {
+        ...options,
+        signal: AbortSignal.timeout(4000),
+      });
+      if (capability.status === 401) return { status: "sign-in-required" };
+      if (!capability.ok) return { status: "unavailable" };
+    }
     const response = await fetch(
       change
         ? "/dispatch/_agent-native/actions/apply-starter-setup?frontend=1"
-        : "/dispatch/_agent-native/actions/get-starter-setup-overrides?frontend=1",
+        : "/dispatch/_agent-native/actions/get-starter-setup-overrides",
       {
         ...options,
         method: change ? "POST" : "GET",
         headers: {
           accept: "application/json",
-          "content-type": "application/json",
           "X-Agent-Native-Frontend": "1",
+          ...(change ? { "content-type": "application/json" } : {}),
         },
         ...(change ? { body: JSON.stringify(change) } : {}),
         signal: AbortSignal.timeout(4000),
