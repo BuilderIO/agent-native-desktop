@@ -5,6 +5,7 @@ export const DISPATCH_STARTER_SETUP_IDS = [
   "mail-split-pane",
   "mail-compose-dock",
   "slack-priority-feed",
+  "tasks-meeting-follow-ups",
 ] as const;
 
 export type DispatchStarterSetupId = (typeof DISPATCH_STARTER_SETUP_IDS)[number];
