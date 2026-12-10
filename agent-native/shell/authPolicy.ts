@@ -1,4 +1,9 @@
-import { desktopWorkspaces, isConnectedWorkspaceOrigin, LABS_ORIGIN } from "./appProfile.ts";
+import {
+  BUILDER_LABS_MOUNT_PATHS,
+  desktopWorkspaces,
+  isConnectedWorkspaceOrigin,
+  LABS_ORIGIN,
+} from "./appProfile.ts";
 
 export const CRM_ORIGIN = "https://beta.crm-2.agent-native.com";
 const isAuthOrigin = (origin: string) =>
@@ -84,11 +89,15 @@ function appBasePath(pageUrl: string, origin: string): string | undefined {
   try {
     const page = new URL(pageUrl);
     if (page.origin !== origin || page.username || page.password) return undefined;
-    return desktopWorkspaces(true)
+    const catalogPaths = desktopWorkspaces()
       .flatMap((workspace) => workspace.apps)
       .filter((app) => app.origin === origin && app.startPath !== "/")
-      .map((app) => app.startPath)
-      .find((base) => page.pathname === base || page.pathname.startsWith(`${base}/`));
+      .map((app) => app.startPath);
+    const mountedPaths =
+      origin === LABS_ORIGIN ? [...catalogPaths, ...BUILDER_LABS_MOUNT_PATHS] : catalogPaths;
+    return mountedPaths.find(
+      (base) => page.pathname === base || page.pathname.startsWith(`${base}/`),
+    );
   } catch {
     return undefined;
   }

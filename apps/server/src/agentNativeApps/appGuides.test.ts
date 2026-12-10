@@ -27,7 +27,7 @@ describe("workspace app guides", () => {
         })),
       ),
       { app: "brain", name: "Brain" },
-      { app: "product-analytics", name: "Product Analytics" },
+      { app: "meeting-notes", name: "Meeting Notes" },
     ]);
     expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(4096);
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2636);
@@ -70,7 +70,6 @@ describe("workspace app guides", () => {
     // Team-dmg app guardrails restored within the size cap.
     expect(allApps.text).toContain("never guess ids");
     expect(allApps.text).toContain("never /recording/<id>");
-    expect(allApps.text).toContain("CRM Reports has no insights");
     expect(context.deliveredTools).toEqual([
       {
         app: "mail",

@@ -17,7 +17,7 @@ import { Spinner } from "../ui/spinner";
 type AccountState = DesktopPreviewAccount | { readonly status: "checking" };
 
 const DISPATCH_ENTRY = resolveWorkspaceApps(
-  withDispatchPane(desktopWorkspaces(true)),
+  withDispatchPane(desktopWorkspaces()),
   DESKTOP_ORIGIN_ALLOWLIST,
 ).entries.find((entry) => entry.catalogId === "dispatch");
 

@@ -1,4 +1,3 @@
-import { usePreviewAppSettings } from "../workspace-apps/usePreviewAppSettings";
 import * as Haptics from "expo-haptics";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
@@ -169,8 +168,7 @@ export function WideAppsDock(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const { showPreviewApps } = usePreviewAppSettings();
-  const pinned = withoutLocalBrowser(allPinned).filter((app) => showPreviewApps || !app.preview);
+  const pinned = withoutLocalBrowser(allPinned);
   const openIds = useOpenAppIds();
   const buttonSize = Math.min(44, Math.max(36, props.height - 10));
 
@@ -297,11 +295,10 @@ export function WideAppsPopover(props: {
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const rawGroups = useWorkspaceAppGroups();
-  const { showPreviewApps } = usePreviewAppSettings();
   const groups = rawGroups
     .map((group) => ({
       ...group,
-      apps: withoutLocalBrowser(group.apps).filter((app) => showPreviewApps || !app.preview),
+      apps: withoutLocalBrowser(group.apps),
     }))
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
@@ -538,8 +535,7 @@ export function PhonePinnedAppsTray(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const { showPreviewApps } = usePreviewAppSettings();
-  const pinned = withoutLocalBrowser(allPinned).filter((app) => showPreviewApps || !app.preview);
+  const pinned = withoutLocalBrowser(allPinned);
   const openIds = useOpenAppIds();
 
   if (!props.visible) return null;

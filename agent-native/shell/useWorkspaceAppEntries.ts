@@ -10,7 +10,9 @@ import {
   resolveWorkspaceApps,
   workspaceRpcAppId,
   setDesktopCatalog,
-  isPreviewWorkspaceApp,
+  LABS_WORKSPACE_ID,
+  isBuilderOnlyLabsApp,
+  withoutBuilderOnlyLabsApps,
   type WorkspaceDescriptor,
   type ShellAppEntry,
 } from "./appProfile";
@@ -29,22 +31,26 @@ const CATALOG_CACHE_KEY = "agent-native:dispatch-catalog:v1";
 
 /** Dispatch's rows reduced to what `parseDispatchCatalog` reads, so the cache goes through the same checks. */
 const cacheRows = (workspace: WorkspaceDescriptor) =>
-  workspace.apps.map((app) => ({
-    path: app.startPath,
-    name: app.displayName,
-    ...(app.icon ? { icon: app.icon } : {}),
-  }));
+  workspace.apps
+    .filter(
+      (app) => workspace.workspaceId !== LABS_WORKSPACE_ID || !isBuilderOnlyLabsApp(app.catalogId),
+    )
+    .map((app) => ({
+      path: app.startPath,
+      name: app.displayName,
+      ...(app.icon ? { icon: app.icon } : {}),
+    }));
 /** The server's rows plus what only this client shows, so a cached launch keeps descriptions. */
 const storedRows = (workspace: WorkspaceDescriptor) =>
-  cacheRows(workspace).map((row, index) => {
-    const description = workspace.apps[index]!.description;
+  cacheRows(workspace).map((row) => {
+    const description = workspace.apps.find((app) => app.startPath === row.path)?.description;
     return description ? { ...row, description } : row;
   });
 
 function readCachedCatalog(): WorkspaceDescriptor | null {
   try {
     const raw = globalThis.localStorage?.getItem(CATALOG_CACHE_KEY);
-    return raw ? parseDispatchCatalog(JSON.parse(raw), true) : null;
+    return raw ? parseDispatchCatalog(JSON.parse(raw)) : null;
   } catch {
     return null;
   }
@@ -52,7 +58,7 @@ function readCachedCatalog(): WorkspaceDescriptor | null {
 
 setDesktopCatalog(readCachedCatalog());
 const labsEntries = () =>
-  resolveWorkspaceApps(withDispatchPane(desktopWorkspaces(true)), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  resolveWorkspaceApps(withDispatchPane(desktopWorkspaces()), DESKTOP_ORIGIN_ALLOWLIST).entries;
 const smokeOverrides =
   (
     globalThis as typeof globalThis & {
@@ -80,7 +86,6 @@ export function filterObservedWorkspaceApps<T extends ShellAppEntry>(
   return filterSmokeWorkspaceApps(apps, overrides, active);
 }
 
-let showLabsApps = false;
 let defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
 let localEntries: readonly ShellAppEntry[] = [];
 let baseEntries: readonly ShellAppEntry[] = defaults;
@@ -96,14 +101,16 @@ const hostUrlOverride = (entry: ShellAppEntry) =>
 
 /**
  * Adopts the app list Dispatch gave for the signed-in workspace and caches it for the next launch.
- * An unusable answer keeps the last good list. Returns the adopted workspace, or null.
+ * An unusable answer keeps public apps available and drops session-only entries.
  */
 export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null {
   const workspace = parseDispatchCatalog(value, true);
-  if (!workspace) return null;
-  setDesktopCatalog(workspace);
+  const current = desktopWorkspaces()[0]!;
+  if (!workspace && !current.apps.some((app) => isBuilderOnlyLabsApp(app.catalogId))) return null;
+  setDesktopCatalog(workspace ?? withoutBuilderOnlyLabsApps(current));
   try {
-    globalThis.localStorage?.setItem(CATALOG_CACHE_KEY, JSON.stringify(storedRows(workspace)));
+    if (workspace)
+      globalThis.localStorage?.setItem(CATALOG_CACHE_KEY, JSON.stringify(storedRows(workspace)));
   } catch {
     // Storage can be full or blocked; the list still applies for this session.
   }
@@ -115,7 +122,7 @@ export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null
 
 /** The current Labs list in the shape the server's catalog takes. */
 export function currentCatalogRows() {
-  return cacheRows(desktopWorkspaces(true)[0]!);
+  return cacheRows(desktopWorkspaces()[0]!);
 }
 
 export function currentWorkspaceCatalogInput() {
@@ -148,13 +155,6 @@ export function applyWorkspaceDispatchCatalog(value: unknown, entry: ShellAppEnt
   return true;
 }
 
-export function setShowLabsApps(enabled: boolean): void {
-  showLabsApps = enabled;
-  defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
-  baseEntries = [...defaults, ...filterSmokeWorkspaceApps(localEntries, smokeOverrides, smokeOnly)];
-  setWorkspaceAppUrlOverrides(urlOverrides);
-}
-
 /** Resolve a server-addressed installation even when its pane runs at a local override. */
 export function workspaceAppEntryFor(baseUrl: string, app?: string): ShellAppEntry | undefined {
   const matchingProfiles = new Set(
@@ -181,7 +181,9 @@ export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, strin
       const right = pins.indexOf(appPinKey(b));
       return (left < 0 ? Infinity : left) - (right < 0 ? Infinity : right);
     });
-  entries = showLabsApps ? allEntries : allEntries.filter((entry) => !isPreviewWorkspaceApp(entry));
+  entries = allEntries.filter(
+    (entry) => entry.catalogId !== "dispatch" || entry.workspaceId !== LABS_WORKSPACE_ID,
+  );
   for (const notify of listeners) notify();
 }
 const listeners = new Set<() => void>();

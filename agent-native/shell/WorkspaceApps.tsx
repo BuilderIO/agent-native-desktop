@@ -41,6 +41,7 @@ import {
   LABS_WORKSPACE_ID,
   shellAppKey,
   workspaceRpcAppId,
+  workspaceCatalogReadScript,
   type ShellAppEntry,
 } from "./appProfile";
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -947,7 +948,7 @@ export async function readDispatchCatalog(entry: ShellAppEntry): Promise<unknown
   if (!guest?.getURL || !guest.executeJavaScript) return null;
   if (new URL(guest.getURL()).origin !== new URL(entry.url).origin) return null;
   return guest.executeJavaScript(
-    `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((response) => response.ok ? response.json() : null, () => null)`,
+    workspaceCatalogReadScript(DISPATCH_CATALOG_PATH, new URL(entry.url).origin === LABS_ORIGIN),
   );
 }
 
