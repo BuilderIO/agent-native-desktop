@@ -84,7 +84,7 @@ function appBasePath(pageUrl: string, origin: string): string | undefined {
   try {
     const page = new URL(pageUrl);
     if (page.origin !== origin || page.username || page.password) return undefined;
-    return desktopWorkspaces(true)
+    return desktopWorkspaces()
       .flatMap((workspace) => workspace.apps)
       .filter((app) => app.origin === origin && app.startPath !== "/")
       .map((app) => app.startPath)

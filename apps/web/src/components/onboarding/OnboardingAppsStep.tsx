@@ -48,7 +48,7 @@ export function OnboardingAppsStep({
   const query = useAssistantConnectionQuery(environmentId, true);
   const [activeApp, setActiveApp] = useState<ShellAppEntry | null>(null);
   const [openError, setOpenError] = useState(false);
-  const entries = resolveWorkspaceApps(desktopWorkspaces(true), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const names = {
     mail: gt("Gmail"),
     calendar: gt("Google Calendar"),

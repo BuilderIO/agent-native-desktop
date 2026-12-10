@@ -21,7 +21,6 @@ import {
   normalizeWorkspaceOrigin,
   connectedWorkspaceId,
   parseDispatchCatalog,
-  isPreviewWorkspaceApp,
   resolveWorkspaceApps,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
@@ -50,7 +49,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -375,15 +373,6 @@ const make = Effect.gen(function* () {
   });
   const random = yield* SecureRandom.SecureRandom;
   const clock = yield* Clock.Clock;
-  const settingsChanges = Option.isSome(serverSettings)
-    ? yield* serverSettings.value.subscribeChanges
-    : Stream.empty;
-  let showLabsApps = Option.isSome(serverSettings)
-    ? yield* serverSettings.value.getSettings.pipe(
-        Effect.map((settings) => settings.showLabsApps),
-        Effect.orElseSucceed(() => false),
-      )
-    : false;
   const rawOverrides = environment.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
   const desktopSmoke = environment.AGENT_NATIVE_DESKTOP_SMOKE === "1";
   const overrides = parseOverridesForMode(rawOverrides, desktopSmoke);
@@ -395,11 +384,7 @@ const make = Effect.gen(function* () {
         ...workspaces.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
       ],
     })
-      .entries.filter((entry) =>
-        smokeOverridesOnly
-          ? overrides.has(workspaceRpcAppId(entry))
-          : showLabsApps || entry.appId === "dispatch" || !isPreviewWorkspaceApp(entry),
-      )
+      .entries.filter((entry) => !smokeOverridesOnly || overrides.has(workspaceRpcAppId(entry)))
       .map((entry): AgentNativeAppEntry => {
         const app = workspaceRpcAppId(entry);
         const override = overrides.get(app);
@@ -417,7 +402,7 @@ const make = Effect.gen(function* () {
         };
       });
   const parseCatalogInput = (input: AppCatalogSetInput): ReadonlyArray<WorkspaceDescriptor> => {
-    const labs = parseDispatchCatalog(input.apps, true);
+    const labs = parseDispatchCatalog(input.apps);
     const connected = (input.workspaces ?? []).flatMap((workspace) => {
       try {
         const origin = normalizeWorkspaceOrigin(workspace.origin);
@@ -461,12 +446,6 @@ const make = Effect.gen(function* () {
       )
     : DESKTOP_WORKSPACES;
   let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(workspaces);
-  yield* Stream.runForEach(settingsChanges, (settings) =>
-    Effect.sync(() => {
-      showLabsApps = settings.showLabsApps;
-      entries = toEntries(workspaces);
-    }),
-  ).pipe(Effect.forkScoped);
   const pending = new Map<string, PendingApproval>();
   const descriptions = new Map<
     string,
@@ -983,7 +962,7 @@ const make = Effect.gen(function* () {
     }),
     list: () => entries.filter((entry) => !entry.app.endsWith(":dispatch")),
     setCatalog: Effect.fn("AgentNativeApps.setCatalog")(function* (input) {
-      if (parseDispatchCatalog(input.apps, true) === null && input.workspaces === undefined) return;
+      if (parseDispatchCatalog(input.apps) === null && input.workspaces === undefined) return;
       workspaces = parseCatalogInput(input);
       entries = toEntries(workspaces);
       yield* store.set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input))).pipe(Effect.ignore);

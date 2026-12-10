@@ -1,4 +1,4 @@
-import type { ConnectedWorkspace } from "@agent-native/shell/appProfile";
+import { LABS_ORIGIN, type ConnectedWorkspace } from "@agent-native/shell/appProfile";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("expo-file-system", () => ({
@@ -139,6 +139,20 @@ describe("discoverMobileWorkspace", () => {
 });
 
 describe("connectedWorkspacesStore + mobileApps + pinning", () => {
+  it("drops Builder-only launcher apps when the Labs session is lost", () => {
+    const { storage } = memoryWorkspaceStorage();
+    const store = createConnectedWorkspacesStore({ storage, syncShell: false });
+    const apps = [
+      { path: "/merge-2", name: "Merge" },
+      { path: "/brain-2", name: "Brain" },
+      { path: "/social", name: "Social" },
+    ];
+    expect(store.applyWorkspaceCatalog(LABS_ORIGIN, { apps, builder: true })).toBe(true);
+    expect(store.getLabsWorkspace()?.apps.map((app) => app.appId)).toEqual(["merge", "brain"]);
+    expect(store.applyWorkspaceCatalog(LABS_ORIGIN, null)).toBe(false);
+    expect(store.getLabsWorkspace()?.apps.map((app) => app.appId)).toEqual(["merge"]);
+  });
+
   it("persists connected workspaces and updates apps when signed-in catalog arrives", async () => {
     const { storage, read } = memoryWorkspaceStorage();
     const store1 = createConnectedWorkspacesStore({ storage, syncShell: false });
@@ -167,7 +181,7 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     expect(store2.getConnectedWorkspaces()).toEqual(read());
   });
 
-  it("exposes Labs Chat (slack-2), Social, and connected Fleet & Community apps for pinning and opening", async () => {
+  it("exposes Labs Chat (slack-2), Merge, and connected Fleet & Community apps for pinning and opening", async () => {
     for (const appId of ["mail", "calendar", "content", "team-chat"]) {
       expect(
         getAllApps().find((app) => app.app === appId)?.supportsDuoEdgeToEdge,
@@ -195,7 +209,7 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     const fleetId = `${workspace.workspaceId}:fleet`;
     const communityId = `${workspace.workspaceId}:community`;
     expect(isKnownAppId("team-chat")).toBe(true);
-    expect(isKnownAppId("social")).toBe(true);
+    expect(isKnownAppId("merge")).toBe(true);
     expect(isKnownAppId(fleetId)).toBe(true);
     expect(isKnownAppId(communityId)).toBe(true);
     expect(findCatalogApp(`${VALID_ORIGIN}/fleet`)?.app).toBe(fleetId);
@@ -208,11 +222,11 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     const pins = createPinnedAppsStore({ storage: pinStorage });
     const opens = createOpenAppsStore();
     expect(pins.isPinned("team-chat")).toBe(true);
-    pins.togglePin("social");
+    pins.togglePin("merge");
     pins.togglePin(fleetId);
     pins.togglePin(communityId);
     opens.recordOpen(fleetId);
-    expect(pins.isPinned("social")).toBe(true);
+    expect(pins.isPinned("merge")).toBe(true);
     expect(pins.isPinned(fleetId)).toBe(true);
     expect(pins.isPinned(communityId)).toBe(true);
     expect(opens.getOpenIds()).toContain(fleetId);
@@ -224,7 +238,7 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     expect(pins.isPinned(fleetId)).toBe(false);
     expect(pins.isPinned(communityId)).toBe(false);
     expect(pins.isPinned("team-chat")).toBe(true);
-    expect(pins.isPinned("social")).toBe(true);
+    expect(pins.isPinned("merge")).toBe(true);
     expect(opens.getOpenIds()).not.toContain(fleetId);
   });
 });

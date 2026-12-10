@@ -8,7 +8,7 @@ import {
   DESKTOP_WORKSPACES,
   resolveWorkspaceApps,
 } from "./appProfile";
-import { CATALOG_REFRESH_MS, createWorkspaceAppSync } from "./workspaceAppSync.logic";
+import { createWorkspaceAppSync } from "./workspaceAppSync.logic";
 
 const [mail, calendar] = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
 
@@ -54,15 +54,12 @@ describe("workspace app sync", () => {
     expect(deps.connect).toHaveBeenCalledTimes(2);
   });
 
-  it("refreshes the catalog from Dispatch at most once per window and sends it to the server", async () => {
-    const { deps, sync, advance } = setup([]);
+  it("refreshes the Labs catalog after a new pane load so account changes are reflected", async () => {
+    const { deps, sync } = setup([]);
     await sync(mail!);
     await sync(calendar!);
-    expect(deps.readCatalog).toHaveBeenCalledTimes(1);
-    expect(deps.pushCatalog).toHaveBeenCalledWith([{ path: "/forms-2", name: "Forms" }], mail);
-    advance(CATALOG_REFRESH_MS);
-    await sync(mail!);
     expect(deps.readCatalog).toHaveBeenCalledTimes(2);
+    expect(deps.pushCatalog).toHaveBeenCalledWith([{ path: "/forms-2", name: "Forms" }], mail);
   });
 
   it("keeps the last list and retries on the next load when Dispatch gives no usable answer", async () => {

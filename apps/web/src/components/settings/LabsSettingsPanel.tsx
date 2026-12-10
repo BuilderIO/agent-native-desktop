@@ -45,7 +45,6 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         <AlwaysOnSettingsRows />
-        <ShowPreviewAppsRow />
         {isElectron ? <AiBrowserRow /> : null}
         {!IS_AGENT_NATIVE ? <BoringSidebarRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
@@ -59,29 +58,6 @@ export function LabsSettingsPanel() {
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
-  );
-}
-
-function ShowPreviewAppsRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("show-labs-apps")}
-      settingKeys={["showLabsApps"]}
-      description={gt("Show early-access apps in the app list and make them available to agents.")}
-      control={
-        <ScopedSwitch
-          settingKeys={["showLabsApps"]}
-          checked={settings.showLabsApps}
-          onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
-          aria-label={gt("Show preview apps")}
-        />
-      }
-    />
   );
 }
 

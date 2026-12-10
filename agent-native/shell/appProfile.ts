@@ -310,13 +310,59 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
-const LAUNCH_CATALOG_IDS = new Set(["mail-2", "calendar-2", "content-2", "slack-2"]);
+const PREVIEW_CATALOG_IDS = new Set(["tasks-2", "merge-2"]);
+const BUILDER_CATALOG_IDS = new Set([
+  "analytics",
+  "brain",
+  "decks",
+  "slides",
+  "meetings",
+  "meeting-notes",
+  "dictation",
+  "voice",
+]);
+const PAUSED_CATALOG_IDS = new Set([
+  "automations",
+  "crm",
+  "gtm",
+  "social",
+  "product-analytics",
+  "journeys",
+  "scheduling",
+  "forum",
+  "forums",
+]);
+
+export function isBuilderOnlyLabsApp(catalogId: string | undefined): boolean {
+  return BUILDER_CATALOG_IDS.has((catalogId ?? "").replace(/-2$/, ""));
+}
+
+export function withoutBuilderOnlyLabsApps(workspace: WorkspaceDescriptor): WorkspaceDescriptor {
+  return {
+    ...workspace,
+    apps: workspace.apps.filter((app) => !isBuilderOnlyLabsApp(app.catalogId)),
+  };
+}
+
+function allowedLabsCatalogId(id: string, builder: boolean): boolean {
+  return !PAUSED_CATALOG_IDS.has(id.replace(/-2$/, "")) && (builder || !isBuilderOnlyLabsApp(id));
+}
+
+/** Read Labs membership from the signed-in pane without passing session details to the host. */
+export function workspaceCatalogReadScript(path: string, labs: boolean): string {
+  const catalog = `fetch(${JSON.stringify(path)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then(r => r.ok ? r.json() : null, () => null)`;
+  if (!labs) return catalog;
+  return `Promise.all([${catalog}, fetch("/dispatch/_agent-native/auth/session", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).catch(() => null)]).then(([apps, session]) => ({
+    apps: Array.isArray(apps) ? apps : apps?.apps,
+    builder: typeof session?.email === "string" && /^[^@\\s]+@builder\\.io$/i.test(session.email.trim())
+  }))`;
+}
 
 export function isPreviewWorkspaceApp(app: {
   readonly workspaceId: string;
   readonly catalogId?: string;
 }): boolean {
-  return app.workspaceId === LABS_WORKSPACE_ID && !LAUNCH_CATALOG_IDS.has(app.catalogId ?? "");
+  return app.workspaceId === LABS_WORKSPACE_ID && PREVIEW_CATALOG_IDS.has(app.catalogId ?? "");
 }
 
 /** Labs apps the desktop already knew: Dispatch's id -> the stable app id, name and icon used here. */
@@ -325,21 +371,16 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["calendar-2", "calendar", "Calendar", "calendar"],
   ["content-2", "content", "Docs", "file"],
   ["tasks-2", "tasks", "Tasks", "checklist"],
+  ["merge-2", "merge", "Merge", "git-pull-request"],
   ["slack-2", "team-chat", "Team Chat", "hash"],
-  ["crm-2", "crm", "CRM", "users"],
   ["analytics-2", "analytics", "Analytics", "chart-bar"],
   ["meeting-notes-2", "meeting-notes", "Meetings", "notes"],
   ["voice-2", "voice", "Dictation", "microphone"],
   ["clips", "clips", "Clips", "video"],
   ["decks-2", "slides", "Decks", "presentation"],
   ["design", "design", "Design", "palette"],
-  ["social", "social", "Social", "share"],
   ["brain-2", "brain", "Brain", "brain"],
-  ["automations-2", "automations", "Automations", "bolt"],
-  ["gtm-2", "gtm", "GTM", "table"],
   ["forms-2", "forms", "Forms", "forms"],
-  ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
-  ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
 ];
 /** Shown when Dispatch gives a Labs app no description of its own. */
 const KNOWN_LABS_DESCRIPTIONS: Readonly<Record<string, string>> = {
@@ -347,6 +388,7 @@ const KNOWN_LABS_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "calendar-2": "Meetings and scheduling",
   "content-2": "Documents and notes",
   "tasks-2": "Tasks and to-dos",
+  "merge-2": "GitHub pull requests, reviews, and notifications",
   "slack-2": "Channels and messages",
   "analytics-2": "Dashboards and data",
   "meeting-notes-2": "Notes and recordings",
@@ -354,19 +396,14 @@ const KNOWN_LABS_DESCRIPTIONS: Readonly<Record<string, string>> = {
   clips: "Screen recordings",
   "decks-2": "Decks and presentations",
   design: "Screens and prototypes",
-  social: "Posts and scheduling",
   "brain-2": "Company decisions",
   "forms-2": "Forms and responses",
   dispatch: "Chat across your apps",
 };
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",
-  "gtm-2": "table",
   "slack-2": "hash",
-  "scheduling-2": "calendar-time",
   "brain-2": "brain",
-  "automations-2": "bolt",
-  "product-analytics-2": "chart-line",
 };
 
 const labsApp = (
@@ -393,8 +430,8 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   {
     workspaceId: LABS_WORKSPACE_ID,
     displayName: LABS_WORKSPACE_NAME,
-    apps: KNOWN_LABS_APPS.map(([catalogId, appId, displayName, icon]) =>
-      labsApp(catalogId, appId, displayName, icon),
+    apps: KNOWN_LABS_APPS.filter(([id]) => allowedLabsCatalogId(id, false)).map(
+      ([catalogId, appId, displayName, icon]) => labsApp(catalogId, appId, displayName, icon),
     ),
   },
 ];
@@ -427,21 +464,27 @@ const SUPERSEDED_LABS_CATALOG_IDS = new Set(["fleet-2"]);
  * own mount path, so Dispatch can name apps but never point the desktop at another site.
  * Null when the answer is not a usable list.
  */
-export function parseDispatchCatalog(
-  value: unknown,
-  showLabsApps = false,
-): WorkspaceDescriptor | null {
-  const workspace = parseWorkspaceDispatchCatalog(value, {
-    origin: LABS_ORIGIN,
-    workspaceId: LABS_WORKSPACE_ID,
-    displayName: LABS_WORKSPACE_NAME,
-  });
-  return workspace ? filterWorkspaceApps(workspace, showLabsApps) : null;
+export function parseDispatchCatalog(value: unknown, live = false): WorkspaceDescriptor | null {
+  const workspace = parseWorkspaceDispatchCatalog(
+    value,
+    {
+      origin: LABS_ORIGIN,
+      workspaceId: LABS_WORKSPACE_ID,
+      displayName: LABS_WORKSPACE_NAME,
+    },
+    live &&
+      typeof value === "object" &&
+      value !== null &&
+      "builder" in value &&
+      value.builder === true,
+  );
+  return workspace;
 }
 
 export function parseWorkspaceDispatchCatalog(
   value: unknown,
   workspace: Pick<ConnectedWorkspace, "origin" | "workspaceId" | "displayName">,
+  builder = false,
 ): WorkspaceDescriptor | null {
   if (normalizeAllowedOrigin(workspace.origin) === null) return null;
   const isLabs = workspace.origin === LABS_ORIGIN;
@@ -466,7 +509,8 @@ export function parseWorkspaceDispatchCatalog(
       !path.startsWith("/") ||
       !CATALOG_ID.test(catalogId) ||
       catalogId === "dispatch" ||
-      (isLabs && SUPERSEDED_LABS_CATALOG_IDS.has(catalogId))
+      (isLabs &&
+        (SUPERSEDED_LABS_CATALOG_IDS.has(catalogId) || !allowedLabsCatalogId(catalogId, builder)))
     )
       continue;
     const match = isLabs ? known.get(catalogId) : undefined;
@@ -504,20 +548,6 @@ export function parseWorkspaceDispatchCatalog(
   return apps.length === 0
     ? null
     : { workspaceId: workspace.workspaceId, displayName: workspace.displayName, apps };
-}
-
-export function filterWorkspaceApps(
-  workspace: WorkspaceDescriptor,
-  showLabsApps: boolean,
-): WorkspaceDescriptor {
-  return showLabsApps
-    ? workspace
-    : {
-        ...workspace,
-        apps: workspace.apps.filter(
-          (app) => !isPreviewWorkspaceApp({ ...app, workspaceId: workspace.workspaceId }),
-        ),
-      };
 }
 
 /** The workspace and app a profile id names, from its encoding alone, so any catalog app resolves. */
@@ -633,10 +663,8 @@ export function isConnectedWorkspaceOrigin(origin: string): boolean {
 }
 
 /** The catalog this process shows: the last list Dispatch gave it, else the fallback. */
-export function desktopWorkspaces(showLabsApps = false): ReadonlyArray<WorkspaceDescriptor> {
-  return [currentLabsWorkspace, ...connectedWorkspaces].map((workspace) =>
-    filterWorkspaceApps(workspace, showLabsApps),
-  );
+export function desktopWorkspaces(): ReadonlyArray<WorkspaceDescriptor> {
+  return [currentLabsWorkspace, ...connectedWorkspaces];
 }
 
 export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
@@ -654,7 +682,7 @@ export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
 };
 export function catalogAppNameForProfile(profileId: string): string | undefined {
   return resolveWorkspaceApps(
-    [...desktopWorkspaces(true), ...SYNTHETIC_WORKSPACES],
+    [...desktopWorkspaces(), ...SYNTHETIC_WORKSPACES],
     DESKTOP_ORIGIN_ALLOWLIST,
   ).entries.find((entry) => entry.profileId === profileId)?.displayName;
 }

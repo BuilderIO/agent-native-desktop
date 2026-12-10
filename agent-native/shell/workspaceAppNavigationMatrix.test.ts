@@ -836,7 +836,6 @@ async function setupShell() {
   });
   const apps = await import("./WorkspaceApps");
   // The matrix covers routing to preview apps such as Tasks and Notes.
-  (await import("./useWorkspaceAppEntries")).setShowLabsApps(true);
   const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const environmentId = EnvironmentId.make("matrix-env");
   apps.setWorkspaceAppEnvironment(environmentId);

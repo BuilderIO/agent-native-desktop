@@ -1,3 +1,4 @@
+import { LABS_ORIGIN, workspaceCatalogReadScript } from "@agent-native/shell/appProfile";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
@@ -74,14 +75,15 @@ const CATALOG_REFRESH_MS = 5 * 60_000;
 const SIGN_IN_PATH_PATTERN = /\/(sign-in|signin|login)(\/|\?|$)/i;
 const lastCatalogSyncByOrigin = new Map<string, number>();
 
-const READ_DISPATCH_CATALOG_SCRIPT = `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null), () => null)`;
-
 function refreshWorkspaceCatalogFromWebView(
   origin: string,
   pageUrl: string,
   evaluate: (expression: string) => Promise<unknown>,
 ) {
-  if (SIGN_IN_PATH_PATTERN.test(pageUrl)) return;
+  if (SIGN_IN_PATH_PATTERN.test(pageUrl)) {
+    if (origin === LABS_ORIGIN) connectedWorkspacesStore.applyWorkspaceCatalog(origin, null);
+    return;
+  }
   const connected = connectedWorkspacesStore
     .getConnectedWorkspaces()
     .find((ws) => ws.origin === origin);
@@ -90,17 +92,18 @@ function refreshWorkspaceCatalogFromWebView(
     connected.apps.length <= 1 &&
     connected.apps.every((app) => app.appId === "dispatch");
   const lastSync = lastCatalogSyncByOrigin.get(origin) ?? 0;
-  if (!onlyDispatch && Date.now() - lastSync < CATALOG_REFRESH_MS) return;
+  if (origin !== LABS_ORIGIN && !onlyDispatch && Date.now() - lastSync < CATALOG_REFRESH_MS) return;
   lastCatalogSyncByOrigin.set(origin, Date.now());
-  void evaluate(READ_DISPATCH_CATALOG_SCRIPT)
+  void evaluate(workspaceCatalogReadScript(DISPATCH_CATALOG_PATH, origin === LABS_ORIGIN))
     .then((payload) => {
-      if (payload) {
+      if (payload || origin === LABS_ORIGIN) {
         connectedWorkspacesStore.applyWorkspaceCatalog(origin, payload);
       } else if (onlyDispatch) {
         lastCatalogSyncByOrigin.delete(origin);
       }
     })
     .catch(() => {
+      if (origin === LABS_ORIGIN) connectedWorkspacesStore.applyWorkspaceCatalog(origin, null);
       if (onlyDispatch) lastCatalogSyncByOrigin.delete(origin);
     });
 }
