@@ -34,10 +34,10 @@ describe("pinnedAppsStore", () => {
   it("persists pin, unpin, and reorder across restarts", async () => {
     const { storage, read } = memoryStorage();
     const store1 = createPinnedAppsStore({ storage });
-    store1.togglePin("crm");
-    expect(store1.isPinned("crm")).toBe(true);
-    store1.movePin("crm", 1);
-    expect(store1.getPinnedIds().slice(0, 2)).toEqual(["mail", "crm"]);
+    store1.togglePin("merge");
+    expect(store1.isPinned("merge")).toBe(true);
+    store1.movePin("merge", 1);
+    expect(store1.getPinnedIds().slice(0, 2)).toEqual(["mail", "merge"]);
     store1.togglePin("content");
     expect(store1.isPinned("content")).toBe(false);
 
@@ -45,7 +45,7 @@ describe("pinnedAppsStore", () => {
     const store2 = createPinnedAppsStore({ storage });
     await store2.hydrate();
     expect(store2.getPinnedIds()).toEqual(read());
-    expect(store2.getPinnedIds().slice(0, 2)).toEqual(["mail", "crm"]);
+    expect(store2.getPinnedIds().slice(0, 2)).toEqual(["mail", "merge"]);
     expect(store2.isPinned("content")).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe("pinnedAppsStore", () => {
   it("ignores unknown app ids and does not overwrite edits made before hydration", async () => {
     const { storage } = memoryStorage(["calendar", "unknown-app"]);
     const store = createPinnedAppsStore({ storage });
-    store.setPinnedIds(["tasks", "mail", "bogus"]);
+    store.setPinnedIds(["tasks", "mail", "bogus", "crm"]);
     await store.hydrate();
     expect(store.getPinnedIds()).toEqual(["tasks", "mail"]);
   });

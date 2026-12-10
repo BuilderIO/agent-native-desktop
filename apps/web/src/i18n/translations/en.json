@@ -9287,8 +9287,6 @@
   "8c6311d0a8ed5dcb": "When you ask, agents show you a short report about Agent-Native and send it if you approve.",
   "c62b3399e18a9e4a": "Agents also report Agent-Native problems they hit on their own, such as an Agent-Native tool that failed.",
   "45fa271ea0e1ac8e": "Beta",
-  "e9780ed91b08feed": "Show early-access apps in the app list and make them available to agents.",
-  "15f9825b1a32e799": "Show preview apps",
   "737ab9791ee0b604": "A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.",
   "b761230844a32cff": "Send the open page and your tab titles with each message, so you can ask about what you are looking at.",
   "26eddcb7037d2b3f": "Chat sees my pages",

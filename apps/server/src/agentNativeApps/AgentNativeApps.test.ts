@@ -1,19 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  isPreClearedAppReview,
-  ServerSettingsError,
-  ThreadId,
-} from "@t3tools/contracts";
+import { isPreClearedAppReview, ServerSettingsError, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import * as Stream from "effect/Stream";
-import * as Queue from "effect/Queue";
 import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -136,8 +130,8 @@ describe("Labs app catalog", () => {
         expect(apps.find("mail")?.url).toBe("https://labs.agent-native.com/mail-2");
         expect(apps.find("calendar")?.url).toBe("https://labs.agent-native.com/calendar-2");
         expect(apps.find("tasks")?.url).toBe("https://labs.agent-native.com/tasks-2");
-        expect(apps.find("crm")?.url).toBe("https://labs.agent-native.com/crm-2");
-        expect(apps.find("slides")?.url).toBe("https://labs.agent-native.com/decks-2");
+        expect(apps.find("crm")).toBeUndefined();
+        expect(apps.find("slides")).toBeUndefined();
       }).pipe(
         Effect.provide(
           testLayer.pipe(
@@ -167,64 +161,6 @@ describe("Labs app catalog", () => {
     );
   });
 
-  it.effect("restores and hides the saved catalog on live setting changes without refetching", () =>
-    Effect.gen(function* () {
-      const changes = yield* Queue.unbounded<{
-        settings: typeof DEFAULT_SERVER_SETTINGS;
-        done: Deferred.Deferred<void>;
-      }>();
-      const settingsLayer = Layer.mock(ServerSettings.ServerSettingsService)({
-        getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
-        subscribeChanges: Effect.succeed(
-          Stream.fromQueue(changes).pipe(
-            Stream.flatMap(({ settings, done }) =>
-              Stream.concat(
-                Stream.make(settings),
-                Stream.fromEffectDrain(Deferred.succeed(done, undefined)),
-              ),
-            ),
-          ),
-        ),
-      });
-      const rows = [
-        { path: "/mail-2", name: "Mail" },
-        { path: "/crm-2", name: "CRM" },
-        { path: "/forms-2", name: "Forms" },
-        { path: "/custom-app", name: "Custom app" },
-      ];
-      yield* Effect.gen(function* () {
-        const apps = yield* AgentNativeApps.AgentNativeApps;
-        expect(apps.list().map((entry) => entry.app)).toEqual(["mail"]);
-        for (const enabled of [true, false, true]) {
-          const done = yield* Deferred.make<void>();
-          yield* Queue.offer(changes, {
-            settings: { ...DEFAULT_SERVER_SETTINGS, showLabsApps: enabled },
-            done,
-          });
-          yield* Deferred.await(done);
-          expect(apps.list().map((entry) => entry.app)).toEqual(
-            enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail"],
-          );
-        }
-      }).pipe(
-        Effect.provide(
-          AgentNativeApps.layer.pipe(
-            Layer.provide(settingsLayer),
-            Layer.provide(
-              Layer.mock(ServerSecretStore.ServerSecretStore)({
-                get: (key) =>
-                  key === "agent-native-desktop-catalog"
-                    ? Effect.succeedSome(new TextEncoder().encode(JSON.stringify(rows)))
-                    : Effect.succeedNone,
-              }),
-            ),
-            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-          ),
-        ),
-      );
-    }),
-  );
-
   // K-DISP-1-2: "show my apps" opens Dispatch's /apps pane. The agent still may not call Dispatch
   // as an app, but a pane open must find it, or the agent reports that it could not open the pane.
   it.effect("opens the Dispatch pane by name without listing Dispatch as an app", () =>
@@ -248,11 +184,12 @@ describe("Labs app catalog", () => {
   );
 
   it.effect.each([false, true])(
-    "excludes Labs apps unless enabled (%s), including the fallback",
+    "applies catalog visibility independently of the legacy preference (%s)",
     (enabled) =>
       Effect.gen(function* () {
         const apps = yield* AgentNativeApps.AgentNativeApps;
-        expect(apps.find("crm") !== undefined).toBe(enabled);
+        expect(apps.find("crm")).toBeUndefined();
+        expect(apps.find("merge")).toBeDefined();
         expect(apps.list().some((app) => app.app === "mail")).toBe(true);
         yield* apps.setCatalog({
           apps: [
@@ -262,11 +199,9 @@ describe("Labs app catalog", () => {
             { path: "/custom-app", name: "Custom app" },
           ],
         });
-        expect(apps.list().map((app) => app.app)).toEqual(
-          enabled ? ["mail", "crm", "forms", "custom-app"] : ["mail"],
-        );
-        expect(apps.find("CRM") !== undefined).toBe(enabled);
-        expect(apps.find("Forms") !== undefined).toBe(enabled);
+        expect(apps.list().map((app) => app.app)).toEqual(["mail", "forms", "custom-app"]);
+        expect(apps.find("CRM")).toBeUndefined();
+        expect(apps.find("Forms")).toBeDefined();
       }).pipe(
         Effect.provide(
           testLayer.pipe(

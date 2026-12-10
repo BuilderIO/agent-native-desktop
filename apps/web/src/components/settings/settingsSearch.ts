@@ -655,13 +655,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
   },
   {
-    id: "show-labs-apps",
-    title: msg("Show preview apps"),
-    to: "/settings/labs",
-    scope: "environment",
-    searchTerms: ["apps automations crm gtm forms product analytics scheduling"],
-  },
-  {
     id: "ai-browser",
     title: msg("Browser"),
     to: "/settings/labs",

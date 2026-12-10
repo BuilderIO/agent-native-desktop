@@ -9,7 +9,6 @@ import {
   openWorkspaceApp,
   removeConnectedWorkspace,
   setPinnedApps,
-  setShowLabsApps,
   workspaceAppLinkEntries,
   setWorkspaceSettingsHandler,
   useWorkspaceAppEntries,
@@ -65,7 +64,6 @@ it("moves a pinned app out of its workspace into Pinned and back when unpinned",
   const workspace = recipesWorkspace(origin);
   using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
   connectWorkspace(workspace);
-  setShowLabsApps(true);
   setPinnedApps([]);
   try {
     await using screen = await render(withCopy(<SidebarFixture />));
@@ -99,7 +97,6 @@ it("moves a pinned app out of its workspace into Pinned and back when unpinned",
   } finally {
     removeConnectedWorkspace(origin);
     setPinnedApps([]);
-    setShowLabsApps(false);
   }
 });
 
@@ -108,7 +105,6 @@ it("keeps pinned apps above the footer and lists them first in the picker", asyn
   const workspace = recipesWorkspace(origin);
   using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync: async () => {} } });
   connectWorkspace(workspace);
-  setShowLabsApps(true);
   const entries = workspaceAppEntries();
   const recipes = entries.find((entry) => entry.appId === "recipes-2")!;
   const pantry = entries.find((entry) => entry.appId === "pantry-2")!;
@@ -147,7 +143,6 @@ it("keeps pinned apps above the footer and lists them first in the picker", asyn
   } finally {
     removeConnectedWorkspace(origin);
     setPinnedApps([]);
-    setShowLabsApps(false);
   }
 });
 
@@ -156,7 +151,6 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
   const previousAppearance = localStorage.getItem(THEME_APPEARANCE_MODE_STORAGE_KEY);
   using _bridge = stubGlobal("desktopBridge", undefined);
   using _fetch = stubGlobal("fetch", async () => new Response(null, { status: 404 }));
-  setShowLabsApps(true);
   setPinnedApps([]);
   try {
     await using screen = await render(
@@ -214,7 +208,6 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
       localStorage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, previousAppearance);
     }
     refreshTheme();
-    setShowLabsApps(false);
   }
 });
 

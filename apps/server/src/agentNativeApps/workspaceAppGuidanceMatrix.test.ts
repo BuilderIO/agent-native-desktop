@@ -1122,9 +1122,7 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
 
       const realAppsLayer = AgentNativeApps.layer.pipe(
         Layer.provide(secretStoreLayer),
-        Layer.provide(
-          ServerSettings.layerTest({ showLabsApps: true, workspaceAppsNoApprovals: true }),
-        ),
+        Layer.provide(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),
         Layer.provide(AppActionApprovalState.layer),
         Layer.provide(NodeCrypto.layer),
       );
@@ -1217,10 +1215,12 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
         AgentNativeApps.AgentNativeApps,
         Effect.gen(function* () {
           const real = yield* AgentNativeApps.AgentNativeApps;
+          const find = (name: string) => APPS.find((app) => app.app === name.trim().toLowerCase());
           return AgentNativeApps.AgentNativeApps.of({
             ...real,
             list: () => APPS,
-            find: (name) => APPS.find((candidate) => candidate.app === name.trim().toLowerCase()),
+            find,
+            findPane: find,
           });
         }),
       ).pipe(Layer.provide(realAppsLayer));

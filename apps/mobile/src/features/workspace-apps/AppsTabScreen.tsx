@@ -1,5 +1,4 @@
 import * as Haptics from "expo-haptics";
-import { usePreviewAppSettings } from "./usePreviewAppSettings";
 import { Image } from "expo-image";
 import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
@@ -104,11 +103,8 @@ export function AppsTabScreen() {
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
-  const { showPreviewApps } = usePreviewAppSettings();
   const groups = useWorkspaceAppGroups();
-  const visibleReadyApps = withoutLocalBrowser(readyApps).filter(
-    (app) => showPreviewApps || !app.preview,
-  );
+  const visibleReadyApps = withoutLocalBrowser(readyApps);
   const { width: windowWidth } = useWindowDimensions();
   const wideGrid = windowWidth >= 600;
   const tileWidth = wideGrid ? "20%" : "25%";
@@ -128,9 +124,7 @@ export function AppsTabScreen() {
   const trimmed = query.trim().toLowerCase();
   const visibleGroups = groups
     .map((group) => {
-      const enabledApps = withoutLocalBrowser(group.apps).filter(
-        (app) => showPreviewApps || !app.preview,
-      );
+      const enabledApps = withoutLocalBrowser(group.apps);
       return {
         ...group,
         apps:

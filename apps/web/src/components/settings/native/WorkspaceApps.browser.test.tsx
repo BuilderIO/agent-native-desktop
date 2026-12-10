@@ -3,6 +3,8 @@ import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  applyDispatchCatalog,
+  parseDispatchCatalog,
   WorkspaceAppHost,
   WorkspaceAppSurface,
   WorkspaceAppLayout,
@@ -42,7 +44,16 @@ import "~/index.css";
 // id is faked.
 const closeWorkspaceApps = vi.fn(async () => true);
 const closeWorkspaceApp = vi.fn(async () => true);
-const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+const builderCatalogInput = {
+  builder: true,
+  apps: [
+    ...DESKTOP_WORKSPACES[0]!.apps.map((app) => ({ path: app.startPath, name: app.displayName })),
+    { path: "/meeting-notes-2", name: "Meetings" },
+    { path: "/voice-2", name: "Dictation" },
+  ],
+};
+const builderCatalog = parseDispatchCatalog(builderCatalogInput, true)!;
+const entries = resolveWorkspaceApps([builderCatalog], DESKTOP_ORIGIN_ALLOWLIST).entries;
 
 const guestIds = new WeakMap<Element, number>();
 let nextGuestId = 1;
@@ -79,6 +90,15 @@ async function flushFirstPaint() {
   await act(async () => {
     await Promise.resolve();
   });
+}
+
+function installBuilderCatalog(): Disposable {
+  applyDispatchCatalog(builderCatalogInput);
+  return {
+    [Symbol.dispose]() {
+      applyDispatchCatalog(null);
+    },
+  };
 }
 
 function installBridge() {
@@ -861,6 +881,7 @@ it("fences a late probe from a superseded aborted navigation", async () => {
 
 it("clears the Meetings loader after reopening a note and after App Reload", async () => {
   installBridge();
+  using _catalog = installBuilderCatalog();
   const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;
   const noteUrl = new URL("meeting/qa-note", meetings.url.replace(/\/$/, "") + "/").href;
   const surface = (entry: typeof meetings) => (
@@ -1820,6 +1841,7 @@ it("renders an app's own settings inside its pane when the host supplies them", 
 
 it("opens an app's own settings when a native request targets that app", async () => {
   installBridge();
+  using _catalog = installBuilderCatalog();
   const voice = entries.find((entry) => entry.appId === "voice")!;
   const surface = (extra: { active?: boolean; visible?: boolean } = {}) => (
     <WorkspaceAppSurface

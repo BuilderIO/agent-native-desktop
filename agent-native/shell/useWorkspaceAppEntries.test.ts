@@ -1,3 +1,4 @@
+import { DESKTOP_WORKSPACES } from "./appProfile";
 import { expect, it, vi } from "vite-plus/test";
 import { parseDispatchCatalog, setDesktopCatalog, workspaceRpcAppId } from "./appProfile";
 import {
@@ -5,7 +6,6 @@ import {
   filterSmokeWorkspaceApps,
   filterObservedWorkspaceApps,
   currentCatalogRows,
-  setShowLabsApps,
   setWorkspaceAppUrlOverrides,
   workspaceAppCatalogEntries,
   workspaceAppEntries,
@@ -41,35 +41,28 @@ it("filters newly observed catalogue entries under smoke overrides", () => {
   ).toEqual([{ ...mail!, url: "http://127.0.0.1:4885" }]);
 });
 
-it("keeps the full catalog for server sync and restores Labs apps without losing URL overrides", () => {
-  const rows = [
-    { path: "/mail-2", name: "Mail" },
-    { path: "/crm-2", name: "CRM" },
-    { path: "/custom-app", name: "Custom app" },
-  ];
+it("keeps Builder-only apps in the live launcher, out of the persisted agent catalog", () => {
   try {
-    setShowLabsApps(false);
-    applyDispatchCatalog(rows);
-    const mail = workspaceAppEntries()[0]!;
-    const crm = workspaceAppLinkEntries().find((entry) => entry.appId === "crm")!;
-    setPinnedApps([crm]);
-    setWorkspaceAppUrlOverrides(new Map([[mail.profileId, "http://127.0.0.1:4173/mail"]]));
-    expect(workspaceAppEntryFor(mail.url)?.url).toBe("http://127.0.0.1:4173/mail");
-    expect(workspaceAppEntryFor("http://127.0.0.1:4173/mail")?.profileId).toBe(mail.profileId);
-    for (const enabled of [false, true, false, true]) {
-      setShowLabsApps(enabled);
-      expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(
-        enabled ? ["crm", "mail", "custom-app", "dispatch"] : ["mail"],
-      );
-      expect(workspaceAppEntryFor(mail.url)?.url).toBe("http://127.0.0.1:4173/mail");
-      expect(workspaceAppEntryFor(crm.url)?.profileId).toBe(crm.profileId);
-      expect(currentCatalogRows().map((row) => row.path)).toEqual(rows.map((row) => row.path));
-    }
+    const apps = [
+      { path: "/mail-2", name: "Mail" },
+      { path: "/analytics-2", name: "Analytics" },
+      { path: "/crm-2", name: "CRM" },
+      { path: "/merge-2", name: "Merge" },
+    ];
+    applyDispatchCatalog({ apps, builder: true });
+    expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual([
+      "mail",
+      "analytics",
+      "merge",
+    ]);
+    expect(currentCatalogRows().map((row) => row.path)).toEqual(["/mail-2", "/merge-2"]);
+    applyDispatchCatalog({ apps, builder: false });
+    expect(workspaceAppLinkEntries().some((entry) => entry.appId === "analytics")).toBe(false);
+    expect(workspaceAppEntries().some((entry) => entry.appId === "crm")).toBe(false);
   } finally {
-    setPinnedApps([]);
-    setDesktopCatalog(null);
-    setWorkspaceAppUrlOverrides(new Map());
-    setShowLabsApps(false);
+    applyDispatchCatalog(
+      DESKTOP_WORKSPACES[0]!.apps.map((app) => ({ path: app.startPath, name: app.displayName })),
+    );
   }
 });
 
@@ -95,7 +88,6 @@ it("uses the resolved app identity when installations share an override URL", ()
   } finally {
     setDesktopCatalog(null);
     setWorkspaceAppUrlOverrides(new Map());
-    setShowLabsApps(false);
   }
 });
 

@@ -6,9 +6,6 @@ import {
   useWorkspaceAppMode,
   useWorkspaceAppError,
   applyWorkspaceAppMode,
-  resolveWorkspaceApps,
-  DESKTOP_WORKSPACES,
-  DESKTOP_ORIGIN_ALLOWLIST,
   LABS_WORKSPACE_ID,
   openWorkspaceApp,
   openWorkspaceAppSettings,
@@ -257,9 +254,10 @@ function ChatRouteLayout() {
   useEffect(
     () =>
       window.desktopBridge?.native.onOpenApp((appId) => {
-        const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
         handleNativeOpenApp(appId, {
-          entries,
+          entries: workspaceAppLinkEntries().filter(
+            (entry) => entry.workspaceId === LABS_WORKSPACE_ID,
+          ),
           modalOpen,
           // The app host is hidden behind a modal route, so showing an app means leaving it.
           dismissModal: () => {
