@@ -744,7 +744,7 @@ export async function openWorkspaceApp(
     if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
       if (!(await retireApp(previous)) || request !== selectionRequest || !canCommit()) {
         setCacheError(
-          "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
+          "This app is still open in another desktop connection. Close it there before reopening it here.",
         );
         return null;
       }

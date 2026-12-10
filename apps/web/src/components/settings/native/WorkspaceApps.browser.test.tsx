@@ -1375,8 +1375,11 @@ it("shows a dismissible non-blocking warning for a close veto and keeps it on re
     dispatchCloseBlocked(guest);
   });
   const warning = appSurface(screen.container, entry).querySelector('[role="alert"]');
-  expect(warning?.textContent).toContain("unsaved changes");
-  // The dirty guest must stay interactive: the warning is a banner, not a full overlay.
+  expect(warning?.textContent).toContain(
+    "The app did not allow itself to be closed, so it is still open. Try again in a moment.",
+  );
+  expect(warning?.textContent?.toLowerCase()).not.toContain("save");
+  // The guest stays interactive: the warning is a banner, not a full overlay.
   expect(warning?.getAttribute("class") ?? "").not.toContain("inset-0");
   const dismiss = warning?.querySelector('button[aria-label="Dismiss"]');
   expect(dismiss).not.toBeNull();
@@ -1793,6 +1796,15 @@ it("keeps the selected guest and saved selection when the per-guest close vetoes
   expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
   expect(layoutStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
   expect(loadedGuest(screen.container, mail).isSameNode(guest)).toBe(true);
+
+  await act(async () => {
+    dispatchCloseBlocked(guest);
+  });
+  const alert = appSurface(screen.container, mail).querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain(
+    "The app did not allow itself to be closed, so it is still open. Try again in a moment.",
+  );
+  expect(alert?.textContent?.toLowerCase()).not.toContain("save");
 });
 
 it("renders an app's own settings inside its pane when the host supplies them", async () => {
