@@ -1551,7 +1551,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   /** The Assistant chat and your own bots in the sidebar. Off hides them; their threads stay. */
-  alwaysOnAgentEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  alwaysOnAgentEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Bots wake on their schedule and share cards. Off keeps them reply-only. */
   alwaysOnProactiveEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Cards open the real Mail or Calendar view beside the chat. Off shows text cards only. */

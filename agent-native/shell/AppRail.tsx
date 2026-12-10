@@ -1,6 +1,4 @@
 import {
-  IconChartBar,
-  IconLayoutSidebarLeftExpand,
   IconMessage,
   IconPlus,
   IconSearch,
@@ -21,26 +19,22 @@ import {
 } from "./WorkspaceApps";
 
 export interface WorkspaceAppRailLabels {
-  readonly expand: string;
   readonly newChat: string;
   readonly search: string;
   /** Tooltip on Search, e.g. "Search  ⌘K". */
   readonly searchTooltip: string;
   readonly chats: string;
   readonly settings: string;
-  readonly usage: string;
   /** Tooltip on an app mark, e.g. "Mail · Labs". */
   readonly app: (entry: ShellAppEntry) => string;
 }
 
 const DEFAULT_LABELS: WorkspaceAppRailLabels = {
-  expand: "Expand sidebar",
   newChat: "New chat",
   search: "Search",
   searchTooltip: "Search",
   chats: "Chats",
   settings: "Settings",
-  usage: "Usage",
   app: (entry) => `${entry.displayName} · ${entry.workspaceName}`,
 };
 
@@ -58,26 +52,22 @@ const hasMoreBelow = (list: HTMLElement | null) =>
 
 /** The collapsed sidebar: a 56px column of sidebar actions and app marks. */
 export function WorkspaceAppRail({
-  onExpand,
   onOpen,
   onNewChat,
   onSearch,
   onChats,
   onSettings,
-  onUsage,
   chatsDot = null,
   extraActions,
   renderAppPicker,
   labels = DEFAULT_LABELS,
   renderTooltip,
 }: {
-  onExpand: () => void;
   onOpen: (entry: ShellAppEntry, mode: WorkspaceAppMode) => void;
   onNewChat?: () => void;
   onSearch?: () => void;
   onChats?: () => void;
   onSettings?: () => void;
-  onUsage?: () => void;
   chatsDot?: RailChatsDot;
   /** Host actions after Search in the top group, styled with `RAIL_BUTTON_CLASS`. */
   extraActions?: ReactNode;
@@ -142,12 +132,6 @@ export function WorkspaceAppRail({
       data-slot="collapsed-app-rail"
       className="flex h-dvh w-14 shrink-0 flex-col items-center gap-1 bg-sidebar pt-(--workspace-topbar-height) pb-2"
     >
-      {renderTooltip(
-        labels.expand,
-        <button type="button" aria-label={labels.expand} onClick={onExpand} className={railButton}>
-          <ShellIcon icon={IconLayoutSidebarLeftExpand} size={16} />
-        </button>,
-      )}
       <div className="flex flex-col items-center gap-0.5">
         {action(labels.newChat, IconPlus, onNewChat)}
         {renderTooltip(
@@ -242,7 +226,6 @@ export function WorkspaceAppRail({
       </div>
       <div className="flex shrink-0 flex-col items-center gap-0.5 pt-1">
         {action(labels.settings, IconSettings, onSettings)}
-        {action(labels.usage, IconChartBar, onUsage)}
       </div>
     </nav>
   );

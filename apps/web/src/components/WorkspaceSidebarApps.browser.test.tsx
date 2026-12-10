@@ -84,9 +84,9 @@ it("moves a pinned app out of its workspace into Pinned and back when unpinned",
     const recipes = workspaceAppEntries().find((entry) => entry.appId === "recipes-2")!;
     expect(getPinnedAppKeys()).toEqual([appPinKey(recipes)]);
 
-    // Pinning the last app leaves the workspace with the "every app is pinned" note.
     await page.getByRole("button", { name: "Pin Pantry", exact: true }).click();
-    await expect.element(page.getByText("Every app here is pinned")).toBeInTheDocument();
+    await vi.waitFor(() => expect(group()).toBeNull());
+    await expect.element(page.getByRole("group", { name: "Pinned", exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Unpin Recipes", exact: true }).click();
     await vi.waitFor(() =>
@@ -118,7 +118,6 @@ it("keeps pinned apps above the footer and lists them first in the picker", asyn
       withCopy(
         <TooltipProvider>
           <WorkspaceAppRail
-            onExpand={() => {}}
             onOpen={() => {}}
             onSettings={() => {}}
             renderTooltip={(_label, control) => control}
@@ -165,7 +164,6 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
         <TooltipProvider>
           <div data-rail-surface-probe="" style={{ backgroundColor: "var(--background)" }} />
           <WorkspaceAppRail
-            onExpand={() => {}}
             onOpen={(entry, mode) => void openWorkspaceApp(entry, mode, { persist: false })}
             renderTooltip={(_label, control) => control}
             renderAppPicker={(entries, onSelect) => (

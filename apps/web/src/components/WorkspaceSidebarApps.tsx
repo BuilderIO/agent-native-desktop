@@ -211,7 +211,6 @@ export function WorkspaceSidebarApps({
           unpinTooltip: gt("Unpin", { $context: "verb, unpins an app" }),
           manage: (workspace) => gt("Manage {workspace}", { workspace }),
           manageTooltip: gt("Manage workspace"),
-          allPinned: gt("Every app here is pinned"),
           noApps: gt("No apps in this workspace yet"),
         }}
       />

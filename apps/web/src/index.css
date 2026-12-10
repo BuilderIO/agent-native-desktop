@@ -2844,6 +2844,20 @@ code {
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
   .workspace-app-layout:has(> [data-app-split-chat])
+  [data-chat-header]
+  [aria-current="page"] {
+  color: var(--shell-app-on-surface, var(--foreground));
+}
+
+[data-guest-surface]
+  [data-sidebar-state="collapsed"]:has(> [data-slot="collapsed-app-rail"])
+  > [data-sidebar-control] {
+  --control-icon-color: var(--shell-app-on-surface-muted, var(--muted-foreground));
+}
+
+[data-guest-surface]
+  [data-sidebar-state="collapsed"]
+  .workspace-app-layout:has(> [data-app-split-chat])
   :is([data-workspace-titlebar-controls], [data-chat-beside-app-controls])
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]) {
   --control-icon-color: var(--shell-app-on-surface-muted, var(--muted-foreground));

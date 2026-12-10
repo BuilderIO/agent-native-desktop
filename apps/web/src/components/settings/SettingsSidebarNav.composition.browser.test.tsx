@@ -114,7 +114,7 @@ it("moves Tab through every settings section", async () => {
   await using _screen = await renderNav();
   await userEvent.click(page.getByRole("combobox", { name: "Search settings" }));
 
-  const sections = settingsNavGroups(false, true)
+  const sections = settingsNavGroups(false, false)
     .flatMap((group) => group.paths)
     .map((to) => SETTINGS_SECTION_LABELS[to]);
   const tabbed: string[] = [];

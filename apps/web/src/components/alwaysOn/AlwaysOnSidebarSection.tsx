@@ -17,7 +17,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AlwaysOnBotGlyph } from "./alwaysOnIcons";
-import { useCreateAssistant } from "./AssistantCreateButton";
+import { useCreateAssistant } from "./useCreateAssistant";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 const ROW_CLASS =
@@ -53,7 +53,9 @@ export function AlwaysOnSidebarSection() {
     void commands.feedAction({ environmentId, input: { botId: activeBotId, action: "read" } });
   }, [commands, environmentId, activeBotId, activeUnread]);
 
-  const defaultBot = alwaysOn.enabled ? (state?.bots.find((bot) => bot.isDefault) ?? null) : null;
+  if (!alwaysOn.enabled) return null;
+
+  const defaultBot = state?.bots.find((bot) => bot.isDefault) ?? null;
   const expanded = activeBot !== null || pathname === "/assistant";
   const bots = defaultBot === null ? [] : expanded ? (state?.bots ?? []) : [defaultBot];
 
@@ -96,12 +98,12 @@ export function AlwaysOnSidebarSection() {
           <button
             type="button"
             className={ROW_CLASS}
-            disabled={alwaysOn.enabled && environmentId !== null && alwaysOn.error === null}
+            disabled={environmentId !== null && alwaysOn.error === null}
             onClick={() =>
               void (environmentId === null
                 ? navigate({ to: "/settings/connections" })
                 : navigate({
-                    to: "/settings/threads",
+                    to: "/settings/labs",
                     search: { machine: environmentId },
                     hash: "always-on-agent",
                   }))

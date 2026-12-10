@@ -43,8 +43,32 @@ describe("Sidebar", () => {
 
     const sidebar = screen.container.querySelector<HTMLElement>('[data-slot="sidebar"]')!;
     await vi.waitFor(() => expect(sidebar.inert).toBe(true));
-    const trigger = screen.container.querySelector('[data-slot="sidebar-trigger"]');
+    const trigger = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')!;
     await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    await userEvent.click(trigger);
+    await vi.waitFor(() => expect(sidebar.inert).toBe(false));
+  });
+
+  it("resizes the sidebar in both directions from the divider", async () => {
+    await page.viewport(1280, 800);
+    await using screen = await render(<Harness />, { router: false /* no routes involved */ });
+    const wrapper = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!;
+    const sidebar = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!;
+    const rail = screen.getByRole("button", { name: "Resize Sidebar" });
+    const width = () => sidebar.getBoundingClientRect().width;
+    const initialWidth = width();
+    const drag = async (delta: number) => {
+      await userEvent.dragAndDrop(rail, wrapper, {
+        sourcePosition: { x: 8, y: 100 },
+        targetPosition: { x: width() + delta - 1, y: 100 },
+      });
+    };
+
+    await drag(72);
+    await vi.waitFor(() => expect(width()).toBe(initialWidth + 72));
+    await drag(-48);
+    await vi.waitFor(() => expect(width()).toBe(initialWidth + 24));
   });
 
   it("abandons a rail drag when the sidebar collapses mid-drag", async () => {

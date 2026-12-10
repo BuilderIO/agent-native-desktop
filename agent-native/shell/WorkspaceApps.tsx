@@ -61,7 +61,6 @@ import {
 } from "./intentRouter";
 import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
 import {
-  useWorkspaceAppEntries,
   workspaceAppEntries,
   workspaceAppEntryFor,
   workspaceAppLinkEntries,
@@ -2756,9 +2755,6 @@ export function WorkspaceAppSurface({
   starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
-  // The workspace name only tells apps apart once more than one workspace lists apps.
-  const multipleWorkspaces =
-    new Set(useWorkspaceAppEntries().map((candidate) => candidate.workspaceId)).size > 1;
   const appSettingsContent = appSettings?.(entry) ?? null;
   // A request-opened panel carries the selection generation it opened at, so a later open,
   // close or environment change expires it by derivation; a deliberate gear toggle survives.
@@ -3410,12 +3406,7 @@ export function WorkspaceAppSurface({
           ) : null}
           <span className="flex min-w-0 items-center gap-2.5">
             <AppMark entry={entry} size={22} />
-            <span className="min-w-0 truncate">
-              {entry.displayName}
-              {multipleWorkspaces ? (
-                <span className="font-[450] text-faint"> · {entry.workspaceName}</span>
-              ) : null}
-            </span>
+            <span className="min-w-0 truncate">{entry.displayName}</span>
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
             {appHeaderAction?.(entry, environmentId)}
