@@ -51,6 +51,8 @@ export interface AppsLauncherProps {
   readonly labels: AppsLauncherLabels;
 }
 
+export const COLLAPSED_APP_COUNT = 8;
+
 export function AppsLauncher({
   entries,
   onOpen,
@@ -112,10 +114,10 @@ export function AppsLauncher({
             })
           : group.entries;
         if (searching && filteredEntries.length === 0) return null;
-        const expandable = !searching && filteredEntries.length > 8;
+        const expandable = !searching && filteredEntries.length > COLLAPSED_APP_COUNT;
         const expanded = expandedGroups.has(group.id);
         const visibleEntries =
-          expandable && !expanded ? filteredEntries.slice(0, 8) : filteredEntries;
+          expandable && !expanded ? filteredEntries.slice(0, COLLAPSED_APP_COUNT) : filteredEntries;
         return (
           <section key={group.id} data-workspace-group={group.id}>
             <div className="mt-4 mb-1 ml-2 flex h-5 items-center justify-between gap-2 text-[11px] font-[550] text-faint">
