@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off
 // Boots a packaged desktop app on an empty profile, as a first-time user gets it, and checks the
 // first-touch contract: the app keeps its Dock tile, shows only the Clips menu bar item until the
-// Meetings lab is turned on, marks app sessions as the desktop app, sends Google sign-in to the
-// system browser, and logs no uncaught errors across onboarding and settings. Every app the
-// profile loads points at a local fake app server, so the run needs no account and no network.
+// Meetings lab is turned on, marks app sessions as the desktop app (the marker the app server keys
+// its system-browser Google sign-in on), and logs no uncaught errors across onboarding and
+// settings. Every app the profile loads points at a local fake app server, so the run needs no
+// account and no network.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -217,59 +218,6 @@ const runProfile = async (meetingsLab: boolean) => {
       await NodeTimersPromises.setTimeout(1_000);
     }
     await page.screenshot({ path: NodePath.join(artifactsDir, `${label}-2-after-onboarding.png`) });
-    if (!meetingsLab) {
-      step = "checking the Google sign-in handoff";
-      await app.evaluate(({ shell }) => {
-        const opened: string[] = [];
-        Object.assign(globalThis, { __firstTouchOpened: opened });
-        shell.openExternal = async (url: string) => {
-          opened.push(url);
-        };
-      });
-      const state = `${Buffer.from(JSON.stringify({ hs: "agentnative-app" })).toString("base64url")}.sig`;
-      const consent = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-      consent.searchParams.set("state", state);
-      consent.searchParams.set("redirect_uri", `${fake.origin}/_agent-native/google/callback`);
-      await app.evaluate(() =>
-        (
-          globalThis as { __agentNativeNative?: { testOpenApp: (appId: string) => void } }
-        ).__agentNativeNative?.testOpenApp("meeting-notes"),
-      );
-      const navigated = await waitFor(
-        () =>
-          app!.evaluate(
-            ({ webContents }, { origin, target }) => {
-              const view = webContents
-                .getAllWebContents()
-                .find(
-                  (contents) => !contents.isDestroyed() && contents.getURL().startsWith(origin),
-                );
-              if (!view) return false;
-              void view.loadURL(target).catch(() => undefined);
-              return true;
-            },
-            { origin: fake.origin, target: consent.href },
-          ),
-        (found) => found,
-        "an app view on the fake app server",
-      ).catch(() => false);
-      check(navigated, `${label}: an app view is open to start Google sign-in from`);
-      if (navigated) {
-        const opened = await waitFor(
-          () =>
-            app!.evaluate(
-              () => (globalThis as { __firstTouchOpened?: string[] }).__firstTouchOpened ?? [],
-            ),
-          (urls) => urls.length > 0,
-          "Google sign-in to open in the system browser",
-        ).catch(() => []);
-        check(
-          opened.some((url) => url.startsWith("https://accounts.google.com/")),
-          `${label}: Google sign-in opens in the system browser`,
-        );
-      }
-    }
-
     await dismissDialogs(page, `${label} after onboarding`);
     await page.keyboard.press(platform === "darwin" ? "Meta+Comma" : "Control+Comma");
     await NodeTimersPromises.setTimeout(1_500);
