@@ -59,7 +59,10 @@ describe("per-app menu bar ownership", () => {
       },
     });
     expect(bars.preferences()).toEqual({ meetings: true, clips: true, calendar: false });
-    expect([...live].map((tray) => tray.icon)).toEqual(["notes", "record"]);
+    // A fresh install shows Clips only: meeting notes wait for the Meetings lab.
+    expect([...live].map((tray) => tray.icon)).toEqual(["record"]);
+    bars.setMeetingsLab(true);
+    expect([...live].map((tray) => tray.icon).sort()).toEqual(["notes", "record"]);
     all.find((tray) => tray.icon === "record")!.rightClicks[0]!();
     const recordingMenu = all.find((tray) => tray.icon === "record")!.menu as { click(): void }[];
     recordingMenu[0]!.click();
@@ -83,6 +86,8 @@ describe("per-app menu bar ownership", () => {
     expect(live.size).toBe(0);
     bars.setPreferences(menuBarDefaults);
     expect(live.size).toBe(2);
+    bars.setMeetingsLab(false);
+    expect([...live].map((tray) => tray.icon)).toEqual(["record"]);
     bars.dispose();
     bars.dispose();
     expect(live.size).toBe(0);
@@ -225,7 +230,8 @@ describe("clips menu-bar recording state", () => {
         calls.push("open");
       },
     });
-    const clips = trays[1]!;
+    expect(trays).toHaveLength(1);
+    const clips = trays[0]!;
     expect(clips.icon).toBe("idle-image");
     bars.clipsTray.setRecording(true, "⏸ 00:07");
     expect(clips.images).toEqual(["recording-image"]);
