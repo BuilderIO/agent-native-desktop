@@ -76,10 +76,10 @@ const startFakeAppServer = async (meetingsLab: boolean): Promise<FakeAppServer> 
 };
 
 const waitFor = async <T>(read: () => Promise<T>, done: (value: T) => boolean, what: string) => {
-  const deadline = Date.now() + STEP_TIMEOUT_MS;
+  const deadline = performance.now() + STEP_TIMEOUT_MS;
   let value = await read();
   while (!done(value)) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    if (performance.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
     await NodeTimersPromises.setTimeout(500);
     value = await read();
   }
