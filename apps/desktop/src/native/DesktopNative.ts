@@ -75,6 +75,7 @@ import {
   createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
 import { bootDesktopMeetingCapture, createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { type NativeLabs, nativeLabsOff, readNativeLabs } from "./NativeLabs.ts";
 import { makeMeetingTimelineFile } from "./MeetingTimelineFile.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
 import { desktopGatewayPortFrom, installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
@@ -429,6 +430,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     startupLoginMessage = undefined;
   };
   let wantsVoice = saved.voice;
+  let labs: NativeLabs = nativeLabsOff;
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootDesktopMeetingCapture> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
@@ -1703,6 +1705,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     enable: async (requestSignal) => {
       requestSignal.throwIfAborted();
+      await refreshLabs();
+      if (!labs.voice) throw new Error("Turn on Voice dictation in Clips Labs first");
+      requestSignal.throwIfAborted();
       await voiceActivation.enable(async (_runtime, activationSignal) => {
         const signal = AbortSignal.any([requestSignal, activationSignal]);
         signal.throwIfAborted();
@@ -2143,10 +2148,34 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           report(error);
         }
       }
-      if (changed && !disposed) await menuSession?.refresh().catch(report);
+      if (changed && !disposed) {
+        await refreshLabs();
+        await menuSession?.refresh().catch(report);
+      }
     } finally {
       resolvingBackground = false;
     }
+  };
+  const restored = new Set<string>();
+  let labsEpoch = 0;
+  const refreshLabs = async () => {
+    const epoch = ++labsEpoch;
+    let next = nativeLabsOff;
+    try {
+      next = await readNativeLabs(selectSession(clipsOrigin), clipsOrigin);
+    } catch {
+      // No signed-in Clips session yet: both features stay off.
+    }
+    if (disposed || epoch !== labsEpoch) return;
+    const previous = labs;
+    labs = next;
+    menuBar.setMeetingsLab(next.meetings);
+    if (hostReady && next.meetings && !previous.meetings) menuSession?.start();
+    // With the lab off, the detection permission reads "denied", so a refresh revokes meeting detection.
+    if (hostReady && !next.meetings && previous.meetings) void menuSession?.refresh().catch(report);
+    if (next.voice && !previous.voice) restored.delete(voiceOrigin);
+    if (!next.voice && previous.voice && enabled)
+      await voiceControls.setEnabled(false, new AbortController().signal).catch(reportVoice);
   };
   const backgroundResolution = yield* Effect.sleep("1 second").pipe(
     Effect.andThen(Effect.promise(() => resolveMissingBackground().catch(report))),
@@ -2181,6 +2210,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         cached.delete(origin);
         cachedMain.delete(origin);
         recorder?.reconcileSession();
+        void refreshLabs();
       }
     }
     void (fixture?.attach(session, routes.entryFor(origin)!.url) ?? Promise.resolve())
@@ -2221,7 +2251,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     session: () => selectSession(meetingOrigin),
     ...(fixture ? { newNoteTitle: "QA test menu note" } : {}),
     detection: {
-      permission: async () => "granted",
+      permission: async () => (labs.meetings ? "granted" : "denied"),
       enable: enableMeeting,
       revoke: async () => {
         await meeting?.revoke();
@@ -2335,7 +2365,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const stopMeetingWindowFocus = observeMeetingWindowFocus(Electron.app, mainWindow, (focused) => {
     try {
       meeting?.setAppFocused(focused);
-      if (focused) void meeting?.recheckViewedReminder().catch(report);
+      if (focused) {
+        void meeting?.recheckViewedReminder().catch(report);
+        void refreshLabs();
+      }
     } catch (failure) {
       logMeeting(
         `main window focus -> meetings failed: ${failure instanceof Error ? failure.message : "unknown"}`,
@@ -2345,8 +2378,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   Electron.powerMonitor.on("resume", meetingSystemResumed);
   hostReady = true;
   const releaseMeetingDockMenu = meeting.installDockMenu();
-  menuSession.start();
-  const restored = new Set<string>();
+  void refreshLabs();
   const restoreFor = (contents: Electron.WebContents) => {
     meetingHost?.refreshOwner();
     const main = mainWindow();
@@ -2388,7 +2420,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         report(failure);
       }
     }
-    if (origin === voiceOrigin && wantsVoice) {
+    if (origin === voiceOrigin && wantsVoice && labs.voice) {
       restored.add(origin);
       void voiceActivation
         .enable(async (_runtime, signal) => {

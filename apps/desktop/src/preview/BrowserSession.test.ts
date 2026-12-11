@@ -58,6 +58,7 @@ const { appListeners } = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: {
+    getVersion: () => "0.2.821",
     on: (eventName: string, listener: (...args: unknown[]) => void) => {
       appListeners.set(eventName, listener);
     },
@@ -292,6 +293,21 @@ describe("BrowserSession", () => {
         ),
         partitions[0],
       );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("marks Agent-Native app sessions for desktop sign-in and leaves previews native", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      const scope = JSON.stringify(["local", encodeAppProfileId("beta", "dispatch")]);
+      yield* service.getSession(scope, true, "agent-native-app");
+      const appSession = sessions.get(yield* service.getPartition(scope, true, "agent-native-app"));
+      assert.deepStrictEqual(appSession?.setUserAgent.mock.calls, [
+        ["Mozilla/5.0 Electron/41.5.0 t3code/0.0.27 AgentNativeDesktop/0.2.821"],
+      ]);
+      yield* service.getSession("preview-scope");
+      const preview = sessions.get(yield* service.getPartition("preview-scope"));
+      assert.strictEqual(preview?.setUserAgent.mock.calls.length, 0);
     }).pipe(Effect.provide(layer)),
   );
 

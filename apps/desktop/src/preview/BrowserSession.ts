@@ -26,6 +26,7 @@ import {
   systemBrowserOAuthScheme,
 } from "./SystemBrowserOAuth.ts";
 import {
+  app,
   BrowserWindow,
   desktopCapturer,
   session,
@@ -788,6 +789,11 @@ export const make = Effect.gen(function* BrowserSessionMake() {
         try: () => {
           const browserSession = session.fromPartition(partition);
           if (appOrigin !== undefined) {
+            // Agent-Native apps send Google sign-in to the system browser only for this marker. Previews keep the
+            // native User-Agent for Turnstile.
+            browserSession.setUserAgent(
+              `${browserSession.getUserAgent()} AgentNativeDesktop/${app.getVersion()}`,
+            );
             registerAppSession(browserSession, appOrigin);
             registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();

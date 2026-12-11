@@ -86,7 +86,7 @@ export function settingsBridge(): SettingsBridge {
 const messages = {
   refused: "The request was refused. No further action was taken.",
   approval_required: "Workspace approval is required before this can continue.",
-  session_changed: "The active account changed. Reopen settings to continue.",
+  session_changed: "The active account changed. Try again.",
   unauthenticated: "Sign in to continue.",
   outcome_uncertain:
     "The change may have been saved. Reload settings to check before trying again.",

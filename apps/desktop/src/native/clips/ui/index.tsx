@@ -590,6 +590,17 @@ if (route === "popover") {
       .request("settingsNavigate", { destination })
       .catch(() => {});
   };
+  // These windows are frameless, so Escape is their close button.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (
+      document.querySelector(
+        '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]',
+      )
+    )
+      return;
+    navigate("close");
+  });
   createRoot(element("recorder-root")).render(
     route === "settings" ? (
       <SettingsRoot
