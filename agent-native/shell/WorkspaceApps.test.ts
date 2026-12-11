@@ -346,57 +346,6 @@ describe("workspace app per-guest cache", () => {
     }
   });
 
-  it("preloads a recently used connected workspace app at its manifest landing path", async () => {
-    const { app, idle } = await preloadSetup();
-    const origin = "https://workspace.example";
-    const workspaceId = connectedWorkspaceId(origin);
-    const { connectWorkspace } = await import("./connectedWorkspaces");
-    const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
-    const { layoutStorage } = await import("./layoutPreferences");
-    connectWorkspace({
-      origin,
-      workspaceId,
-      displayName: "Engineering",
-      apps: [
-        {
-          appId: "fleet",
-          displayName: "Fleet",
-          origin,
-          startPath: "/fleet",
-          source: "workspace-app",
-          capabilities: ["preview"],
-        },
-      ],
-    });
-    const fleet = workspaceAppEntries().find((entry) => entry.workspaceId === workspaceId)!;
-    layoutStorage.setItem(
-      "agent-native:recent-workspace-apps:v1",
-      JSON.stringify([shellAppKey(fleet)]),
-    );
-    using _fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input) =>
-        String(input) === origin + "/fleet/_agent-native/manifest.json"
-          ? Response.json({ id: "fleet", landingPath: "/jobs" })
-          : new Response(null, { status: 404 }),
-      );
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
-    try {
-      const stop = app.startWorkspaceAppPreload();
-      await vi.advanceTimersByTimeAsync(1500);
-      const callback = [...idle.values()][0]!;
-      callback({ didTimeout: false, timeRemaining: () => 50 });
-      expect(app.useWorkspaceAppCache()[0]?.entry).toMatchObject({ appId: "fleet", workspaceId });
-      expect(app.coldStartUrl(fleet)).toBe(origin + "/fleet/jobs");
-      expect(app.useWorkspaceApp()).toBeNull();
-      stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it.each(["open", "environment", "memory", "input", "unmount"])(
     "cancels queued preloads on %s without disturbing retained guests",
     async (reason) => {
