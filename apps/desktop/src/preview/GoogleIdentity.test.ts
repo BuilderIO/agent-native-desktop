@@ -11,7 +11,7 @@ import { session } from "electron";
 import { CRM_ORIGIN, registerAppNavigationReporter } from "@agent-native/shell/authPolicy";
 
 vi.mock("electron", () => ({
-  app: { on: () => {}, removeListener: () => {} },
+  app: { getVersion: () => "0.0.0", on: () => {}, removeListener: () => {} },
   BrowserWindow: {},
   session: { fromPartition: vi.fn() },
 }));
@@ -73,6 +73,8 @@ function navigationFixture(origin: string) {
         onHeadersReceived: vi.fn(),
       },
       storagePath: null,
+      getUserAgent: () => "Mozilla/5.0 Electron/44.0.0",
+      setUserAgent: vi.fn(),
       setPermissionRequestHandler: vi.fn(),
       setPermissionCheckHandler: vi.fn(),
       setDisplayMediaRequestHandler: vi.fn(),
