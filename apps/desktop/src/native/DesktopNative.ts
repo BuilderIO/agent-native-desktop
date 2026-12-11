@@ -61,6 +61,8 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { openAppWindow } from "./OpenAppWindow.ts";
 import * as Channels from "../ipc/channels.ts";
 import type { CalendarEvent } from "@agent-native/native/calendar";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -189,6 +191,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const args = yield* HostProcess.Arguments;
   const windowOwner = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
   const macPermissions = yield* MacPermissions.MacPermissions;
@@ -1059,29 +1062,36 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   ) => {
     const target = routes.route(requested, appId);
     const nativeOrigin = routes.appUrl(appId);
-    const main = mainWindow();
-    if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     const activationOnly = routes.activationOnly(appId, target);
-    if (activationOnly) pendingPaths.delete(nativeOrigin);
-    else pendingPaths.set(nativeOrigin, target.href);
-    main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
-    // Starting to take notes from the widget navigates the window without revealing it, so the call
-    // keeps the screen. Everything the user actually pressed still reveals the app.
-    if (choice.reveal !== false) main.showInactive();
-    if (activationOnly) return;
-    for (const contents of Electron.webContents.getAllWebContents()) {
-      if (
-        !contents.isDestroyed() &&
-        contents.getType() === "webview" &&
-        contents.hostWebContents === main.webContents &&
-        routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
-      ) {
-        pendingPaths.delete(nativeOrigin);
-        if (contents.getURL() !== target.href)
-          void navigateAppGuest(contents, target.href).catch(report);
-        return;
+    const open = (main: Electron.BrowserWindow) => {
+      if (activationOnly) pendingPaths.delete(nativeOrigin);
+      else pendingPaths.set(nativeOrigin, target.href);
+      main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
+      if (activationOnly) return;
+      for (const contents of Electron.webContents.getAllWebContents()) {
+        if (
+          !contents.isDestroyed() &&
+          contents.getType() === "webview" &&
+          contents.hostWebContents === main.webContents &&
+          routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
+        ) {
+          pendingPaths.delete(nativeOrigin);
+          if (contents.getURL() !== target.href)
+            void navigateAppGuest(contents, target.href).catch(report);
+          return;
+        }
       }
-    }
+    };
+    // Starting to take notes from the widget navigates the window without revealing it, so the call
+    // keeps the screen. Everything the user actually pressed reveals the app, creating the window when
+    // it was closed.
+    openAppWindow({
+      main: mainWindow(),
+      reveal: choice.reveal !== false,
+      revealOrCreate: () => Effect.runPromiseWith(context)(desktopWindow.revealOrCreateMain),
+      open,
+      report,
+    });
   };
   const openCalendar = (event?: CalendarEvent) => {
     const target = event ? new URL("/home", calendarOrigin) : new URL(calendarOrigin);
