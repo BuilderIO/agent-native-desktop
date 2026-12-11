@@ -1308,4 +1308,79 @@ describe("what a card shows before it is approved", () => {
     );
     await expect.element(approve()).toBeEnabled();
   });
+
+  it("exposes only an opaque review id for loaded, approvable app reviews", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _calendar = await signedInApp(calendarApp, reviews.moves.view);
+    await using screen = await render(wrap(context, card(calendarRequest("moves"))));
+    const group = page.getByRole("group", { name: "Update 3 events" });
+    await expect.element(approve()).toBeEnabled();
+    expect(group.element().getAttribute("data-approval-review-id")).toBe(reviews.moves.view.id);
+    expect(group.element().querySelector("pre, code")).toBeNull();
+    expect(group.element().textContent).not.toContain("evt-review");
+
+    // A desktop_action gate or foreign URL review must never emit an approval review id.
+    await screen.rerender(wrap(context, card(gate)));
+    await expect.element(approve()).toBeEnabled();
+    expect(
+      page
+        .getByRole("group", { name: "Invite a@example.com to this event" })
+        .element()
+        .getAttribute("data-approval-review-id"),
+    ).toBeNull();
+
+    await screen.rerender(
+      wrap(
+        context,
+        card({
+          ...calendarRequest("moves"),
+          kind: "app_review",
+          url: `https://foreign.invalid/mcp/approvals/${reviews.moves.view.id}`,
+        }),
+      ),
+    );
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(
+      page
+        .getByRole("group", { name: "Update 3 events" })
+        .element()
+        .getAttribute("data-approval-review-id"),
+    ).toBeNull();
+  });
+
+  it("omits the opaque review id while loading or when a review is blocked", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    let resolveReview!: (value: WorkspaceAppReviewRead) => void;
+    readReview.mockReturnValue(
+      new Promise((resolve) => {
+        resolveReview = resolve;
+      }),
+    );
+    await using screen = await render(wrap(context, card(calendarRequest("moves"))));
+    const group = page.getByRole("group", { name: "Update 3 events" });
+    await expect.element(approve()).toBeDisabled();
+    expect(group.element().getAttribute("data-approval-review-id")).toBeNull();
+
+    // Missing notice blocks Calendar manage-event, so the opaque id stays absent.
+    await act(async () => resolveReview({ ...shown, notice: null }));
+    await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+    expect(group.element().getAttribute("data-approval-review-id")).toBeNull();
+
+    // Replacing the URL clears the id until the replacement review loads as pending.
+    const next = {
+      ...calendarRequest("manyDeletes"),
+      id: calendarRequest("moves").id,
+    };
+    readReview.mockResolvedValue({ ...shown, notice: reviews.manyDeletes.view.notice });
+    await screen.rerender(wrap(context, card(next)));
+    await expect.element(approve()).toBeEnabled();
+    expect(
+      page
+        .getByRole("group", { name: "Delete 11 events" })
+        .element()
+        .getAttribute("data-approval-review-id"),
+    ).toBe(reviews.manyDeletes.view.id);
+  });
 });
