@@ -3353,8 +3353,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         <SidebarSectionTitle
           label={gt("Chats")}
           action={
-            IS_AGENT_NATIVE && !isSearchingThreads ? (
-              createAssistant && !hasSidebarAssistants ? (
+            IS_AGENT_NATIVE && createAssistant && !isSearchingThreads ? (
+              !hasSidebarAssistants ? (
                 <Menu>
                   <MenuTrigger
                     render={
