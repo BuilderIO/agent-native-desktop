@@ -84,6 +84,7 @@
       "corepack": true,
       "env": {
         "APP_VARIANT": "preview",
+        "MOBILE_VERSION_POLICY": "appVersion",
         "T3CODE_IOS_PERSONAL_TEAM": "1",
         "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID": "com.agentnative.mobile.workspace",
         "T3CODE_EAS_OWNER": "steve8708",
