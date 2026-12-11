@@ -207,7 +207,8 @@ export function WorkspaceSidebarApps({
   const workspaceConnectionsEnabled = useClientSettings(
     (settings) => settings.workspaceConnectionsEnabled,
   );
-  const groups = useWorkspaceAppGroups();
+  const appsLabel = gt("Apps");
+  const groups = useWorkspaceAppGroups(appsLabel);
   const pins = useSyncExternalStore(
     subscribeWorkspacePreferences,
     getPinnedAppKeys,
@@ -250,7 +251,7 @@ export function WorkspaceSidebarApps({
           />
         }
         labels={{
-          apps: gt("Apps"),
+          apps: appsLabel,
           pinned: gt("Pinned"),
           pinnedHint: gt("Apps you pinned, from any workspace"),
           pin: (entry) => gt("Pin {app}", { app: entry.displayName }),

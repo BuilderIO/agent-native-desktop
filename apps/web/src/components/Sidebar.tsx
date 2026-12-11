@@ -1,6 +1,8 @@
 import { IS_AGENT_NATIVE } from "../branding";
 import {
   hideWorkspaceApp,
+  SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
+  ShellIcon,
   SidebarSectionTitle,
   shellAppKey,
   useWorkspaceApp,
@@ -79,7 +81,16 @@ import {
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 
-import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon, SettingsIcon } from "lucide-react";
+import { IconPlus } from "@tabler/icons-react";
+import {
+  BotIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  SettingsIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -248,6 +259,8 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { Button } from "./ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import {
   Combobox,
@@ -259,7 +272,10 @@ import {
   ComboboxTrigger,
   useComboboxFilter,
 } from "./ui/combobox";
-import { AlwaysOnSidebarSection } from "./alwaysOn/AlwaysOnSidebarSection";
+import {
+  AlwaysOnSidebarSection,
+  isSidebarAssistantVisible,
+} from "./alwaysOn/AlwaysOnSidebarSection";
 import { useCreateAssistant } from "./alwaysOn/useCreateAssistant";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
@@ -1092,7 +1108,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const allThreads = useQuietThreadShells();
-  const { environmentId: alwaysOnEnvironmentId, state: alwaysOnState } = useAlwaysOn();
+  const {
+    environmentId: alwaysOnEnvironmentId,
+    state: alwaysOnState,
+    enabled: alwaysOnEnabled,
+  } = useAlwaysOn();
+  const hasSidebarAssistants =
+    (alwaysOnState?.bots.some((bot) => isSidebarAssistantVisible(bot, alwaysOnEnabled)) ?? false) &&
+    alwaysOnEnvironmentId !== null;
   const createAssistant = useCreateAssistant();
   const botThreadIds = new Set(
     alwaysOnState?.bots.flatMap((bot) => (bot.threadId === null ? [] : [bot.threadId])) ?? [],
@@ -3289,7 +3312,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Combobox>
               }
               onNewThread={handleNewThreadClick}
-              onNewAssistant={IS_AGENT_NATIVE ? createAssistant : null}
               newThreadDisabled={
                 !IS_AGENT_NATIVE &&
                 projects.length === 0 &&
@@ -3325,8 +3347,57 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        {isSearchingThreads ? null : (
+          <AlwaysOnSidebarSection onNewAssistant={IS_AGENT_NATIVE ? createAssistant : null} />
+        )}
         <SidebarSectionTitle
           label={gt("Chats")}
+          action={
+            IS_AGENT_NATIVE && !isSearchingThreads ? (
+              createAssistant && !hasSidebarAssistants ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={gt("Create")}
+                        className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
+                      />
+                    }
+                  >
+                    <ShellIcon icon={IconPlus} size={14} />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem onClick={handleNewThreadClick}>
+                      <SquarePenIcon />
+                      {gt("New chat")}
+                    </MenuItem>
+                    <MenuItem onClick={() => void createAssistant()}>
+                      <BotIcon />
+                      {gt("New assistant")}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={gt("New chat")}
+                        data-opens-chat=""
+                        className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
+                        onClick={handleNewThreadClick}
+                      />
+                    }
+                  >
+                    <ShellIcon icon={IconPlus} size={14} />
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">{gt("New chat")}</TooltipPopup>
+                </Tooltip>
+              )
+            ) : null
+          }
           listId="sidebar-chats-list"
           collapsed={chatsSectionCollapsed}
           onCollapsedChange={setChatsSectionCollapsed}
@@ -3337,7 +3408,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           hidden={chatsSectionCollapsed && !isSearchingThreads}
           role="presentation"
         >
-          {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <TooltipProvider

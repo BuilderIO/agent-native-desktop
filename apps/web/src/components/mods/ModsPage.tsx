@@ -40,7 +40,7 @@ export function ModsPage() {
       change={(id, status) => void change(id, status)}
       issue={
         error === "sign-in-required"
-          ? gt("Sign in to a Labs app to check your installed mods.")
+          ? gt("Sign in to a built-in app to check your installed mods.")
           : error === "unavailable"
             ? gt("Could not check your installed mods.")
             : undefined

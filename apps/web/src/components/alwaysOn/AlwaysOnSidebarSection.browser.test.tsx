@@ -1,5 +1,10 @@
 import { EnvironmentId, ThreadId, type AlwaysOnBot } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { registerMenuAction } from "../../shortcuts/dispatcher";
+import Sidebar from "../Sidebar";
+import { SidebarProvider } from "../ui/sidebar";
 
 import { render } from "../../../test/render";
 import { AlwaysOnSidebarSection } from "./AlwaysOnSidebarSection";
@@ -8,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   state: null as unknown,
   openBot: vi.fn(),
+  createAssistant: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -26,6 +32,11 @@ vi.mock("../../state/alwaysOn", () => ({
   }),
   unreadCountForBot: () => 0,
 }));
+vi.mock("../../branding", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../branding")>()),
+  IS_AGENT_NATIVE: true,
+}));
+vi.mock("./useCreateAssistant", () => ({ useCreateAssistant: () => mocks.createAssistant }));
 vi.mock("./useOpenAlwaysOnBot", () => ({ useOpenAlwaysOnBot: () => mocks.openBot }));
 
 const defaultBot = {
@@ -55,11 +66,12 @@ function setup() {
 }
 
 describe("AlwaysOnSidebarSection", () => {
-  it("shows Assistant with a neutral robot icon and omits Updates", async () => {
+  it("shows Assistant in its own section and omits Updates", async () => {
     setup();
     mocks.params = {};
     await using screen = await render(<AlwaysOnSidebarSection />, { router: "/assistant" });
 
+    expect(screen.getByRole("heading", { name: "Assistants" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Assistant" })).toBeInTheDocument();
     expect(screen.container.querySelector("svg.text-warning")).toBeNull();
     expect(screen.container.querySelector("svg[aria-hidden='true']")).toBeInTheDocument();
@@ -71,33 +83,61 @@ describe("AlwaysOnSidebarSection", () => {
     expect(buttonNames).not.toContain("Memory & skills");
   });
 
-  it("keeps assistant creation and memory controls out of the sidebar", async () => {
-    setup();
-    mocks.state = { bots: [defaultBot, secondaryBot], feed: [], unreadCount: 0 };
-    mocks.params = { environmentId: "local", threadId: "research-thread" };
-    await using otherBotScreen = await render(<AlwaysOnSidebarSection />, {
-      router: "/threads/local/research-thread",
-    });
-    const otherBotActions = [...otherBotScreen.container.querySelectorAll("button")].map((button) =>
-      button.textContent?.trim(),
-    );
-    expect(otherBotActions).not.toContain("New assistant");
-    expect(otherBotActions).not.toContain("Memory & skills");
+  it("keeps quick compose by Search and splits creation actions once an assistant exists", async () => {
+    mocks.params = {};
+    mocks.state = { bots: [], feed: [], unreadCount: 0 };
+    mocks.createAssistant.mockClear().mockResolvedValue(undefined);
+    const openChat = vi.fn();
+    using stack = new DisposableStack();
+    stack.defer(registerMenuAction("chat.new", openChat));
 
-    mocks.params = { environmentId: "local", threadId: "juno-thread" };
-    await using screen = await render(<AlwaysOnSidebarSection />, {
-      router: "/threads/local/juno-thread",
-    });
-
-    const assistantActions = [...screen.container.querySelectorAll("button")].map((button) =>
-      button.textContent?.trim(),
+    const shell = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
     );
-    expect(assistantActions).not.toContain("New assistant");
-    expect(assistantActions).not.toContain("Memory & skills");
-    expect(screen.getByRole("button", { name: "Main assistant" })).toBeInTheDocument();
+    await using screen = await render(shell());
+    const chatsHeader = screen
+      .getByRole("button", { name: "Chats", exact: true })
+      .element()
+      .closest('[data-slot="sidebar-section-header"]');
+    await screen.getByRole("button", { name: "New chat", exact: true }).click();
+    expect(openChat).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: "Assistants" })).not.toBeInTheDocument();
+
+    const createMenu = screen.getByRole("button", { name: "Create", exact: true });
+    expect(chatsHeader).toContainElement(createMenu.element());
+    await createMenu.click();
+    await page.getByRole("menuitem", { name: "New chat" }).click();
+    expect(openChat).toHaveBeenCalledTimes(2);
+    await createMenu.click();
+    await page.getByRole("menuitem", { name: "New assistant" }).click();
+    expect(mocks.createAssistant).toHaveBeenCalledOnce();
+
+    await screen.unmount();
+    mocks.state = { bots: [secondaryBot], feed: [], unreadCount: 0 };
+    await using withAssistant = await render(shell());
+    const assistants = withAssistant.getByRole("region", { name: "Assistants" });
+    expect(assistants).toBeVisible();
+    expect(
+      withAssistant.getByRole("button", { name: "Create", exact: true }),
+    ).not.toBeInTheDocument();
+    const populatedChatsHeader = withAssistant
+      .getByRole("button", { name: "Chats", exact: true })
+      .element()
+      .closest('[data-slot="sidebar-section-header"]');
+    const chatPlus = withAssistant
+      .getByRole("button", { name: "New chat", exact: true })
+      .all()
+      .find((button) => populatedChatsHeader?.contains(button.element()));
+    expect(chatPlus).toBeDefined();
+    await chatPlus?.click();
+    await assistants.getByRole("button", { name: "New assistant" }).click();
+    expect(openChat).toHaveBeenCalledTimes(3);
+    expect(mocks.createAssistant).toHaveBeenCalledTimes(2);
   });
 
-  it("opens the selected assistant editor from its pinned row", async () => {
+  it("opens the selected assistant editor from its row", async () => {
     setup();
     mocks.state = { bots: [defaultBot, secondaryBot], feed: [], unreadCount: 0 };
     mocks.params = { environmentId: "local", threadId: "juno-thread" };

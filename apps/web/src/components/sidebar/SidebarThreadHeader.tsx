@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { BotIcon, PlusIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -11,7 +11,6 @@ import {
 import { openCommandPalette } from "~/commandPaletteBus";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
@@ -19,7 +18,6 @@ export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
   onNewThread: (event?: ReactMouseEvent) => void;
-  onNewAssistant?: (() => Promise<void>) | null;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
@@ -39,7 +37,6 @@ export function SidebarThreadHeader({
   hasProjects,
   projectScope,
   onNewThread,
-  onNewAssistant,
   newThreadDisabled,
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
@@ -119,50 +116,30 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
-        {onNewAssistant ? (
-          <Menu>
-            <MenuTrigger
-              render={<Button size="icon-sm" variant="ghost-muted" aria-label={gt("Create")} />}
-            >
-              <PlusIcon />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem disabled={newThreadDisabled} onClick={() => onNewThread()}>
-                <SquarePenIcon />
-                {gt("New chat")}
-              </MenuItem>
-              <MenuItem onClick={() => void onNewAssistant()}>
-                <BotIcon />
-                {gt("New assistant")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        ) : (
-          <SidebarHeaderIconButton
-            label={gt("New chat")}
-            data-opens-chat=""
-            tooltip={
-              showNewThreadInProjectHint ? (
-                <span className="flex flex-col gap-0.5">
-                  <span>{newThreadLabel}</span>
-                  <span className="text-muted-foreground">
-                    {newThreadInProjectShortcutLabel
-                      ? gt("New thread in current project: Shift+click ({shortcut})", {
-                          shortcut: newThreadInProjectShortcutLabel,
-                        })
-                      : gt("New thread in current project: Shift+click")}
-                  </span>
+        <SidebarHeaderIconButton
+          label={gt("New chat")}
+          data-opens-chat=""
+          tooltip={
+            showNewThreadInProjectHint ? (
+              <span className="flex flex-col gap-0.5">
+                <span>{newThreadLabel}</span>
+                <span className="text-muted-foreground">
+                  {newThreadInProjectShortcutLabel
+                    ? gt("New thread in current project: Shift+click ({shortcut})", {
+                        shortcut: newThreadInProjectShortcutLabel,
+                      })
+                    : gt("New thread in current project: Shift+click")}
                 </span>
-              ) : (
-                newThreadLabel
-              )
-            }
-            disabled={newThreadDisabled}
-            onClick={onNewThread}
-          >
-            <SquarePenIcon />
-          </SidebarHeaderIconButton>
-        )}
+              </span>
+            ) : (
+              newThreadLabel
+            )
+          }
+          disabled={newThreadDisabled}
+          onClick={onNewThread}
+        >
+          <SquarePenIcon />
+        </SidebarHeaderIconButton>
       </div>
     </div>
   );

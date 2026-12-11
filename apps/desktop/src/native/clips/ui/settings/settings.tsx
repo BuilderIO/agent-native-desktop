@@ -66,7 +66,11 @@ export function Settings(props: SettingsProps) {
           },
         ]
       : []),
-    { id: "labs", label: "Labs", icon: <IconFlask size={16} stroke={1.7} aria-hidden="true" /> },
+    {
+      id: "labs",
+      label: "Preview features",
+      icon: <IconFlask size={16} stroke={1.7} aria-hidden="true" />,
+    },
     {
       id: "advanced",
       label: "Advanced",

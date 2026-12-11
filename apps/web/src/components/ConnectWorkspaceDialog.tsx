@@ -73,15 +73,13 @@ export function ConnectWorkspaceDialog({
     } catch (cause) {
       const code = cause instanceof WorkspaceConnectionError ? cause.code : undefined;
       setError(
-        code === "duplicate"
+        code === "duplicate" || code === "built-in"
           ? gt("This workspace is already connected.")
-          : code === "built-in"
-            ? gt("Labs is already connected.")
-            : code === "not-workspace"
-              ? gt("This URL is not an Agent-Native workspace.")
-              : code === "invalid-url" || code === "unreachable"
-                ? gt("Could not reach this workspace. Check the URL and try again.")
-                : gt("Could not connect this workspace. Try again."),
+          : code === "not-workspace"
+            ? gt("This URL is not an Agent-Native workspace.")
+            : code === "invalid-url" || code === "unreachable"
+              ? gt("Could not reach this workspace. Check the URL and try again.")
+              : gt("Could not connect this workspace. Try again."),
       );
     }
     setBusy(false);
