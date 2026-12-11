@@ -239,6 +239,14 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
         blocked={blocked}
       />
     );
+  const reviewId =
+    request.kind === "app_review" &&
+    app !== null &&
+    review !== null &&
+    blocked === null &&
+    isWorkspaceAppApprovalUrl(app.url, request.url)
+      ? new URL(request.url).pathname.split("/").at(-1)?.toLowerCase()
+      : undefined;
   return (
     <Alert
       variant="default"
@@ -246,6 +254,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
       role="group"
       aria-label={headline}
       data-app-approval={request.kind}
+      data-approval-review-id={reviewId}
     >
       <ShieldIcon aria-hidden />
       <AlertTitle>
