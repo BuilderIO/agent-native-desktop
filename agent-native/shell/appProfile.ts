@@ -370,15 +370,15 @@ const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> 
   ["mail-2", "mail", "Mail", "mail"],
   ["calendar-2", "calendar", "Calendar", "calendar"],
   ["content-2", "content", "Docs", "file"],
+  ["slack-2", "team-chat", "Team Chat", "hash"],
+  ["clips", "clips", "Clips", "video"],
+  ["design", "design", "Design", "palette"],
   ["tasks-2", "tasks", "Tasks", "checklist"],
   ["merge-2", "merge", "Merge", "git-pull-request"],
-  ["slack-2", "team-chat", "Team Chat", "hash"],
   ["analytics-2", "analytics", "Analytics", "chart-bar"],
   ["meeting-notes-2", "meeting-notes", "Meetings", "notes"],
   ["voice-2", "voice", "Dictation", "microphone"],
-  ["clips", "clips", "Clips", "video"],
   ["decks-2", "slides", "Decks", "presentation"],
-  ["design", "design", "Design", "palette"],
   ["brain-2", "brain", "Brain", "brain"],
   ["forms-2", "forms", "Forms", "forms"],
 ];
@@ -563,9 +563,16 @@ export function parseWorkspaceDispatchCatalog(
       source: "workspace-app",
     });
   }
-  return apps.length === 0
-    ? null
-    : { workspaceId: workspace.workspaceId, displayName: workspace.displayName, apps };
+  if (apps.length === 0) return null;
+  // Labs apps open in the order Desktop leads with, so the core apps stay on the first launcher row
+  // whatever order Dispatch lists them in; apps Desktop does not know keep Dispatch's order after them.
+  const knownOrder = new Map(KNOWN_LABS_APPS.map(([catalogId], index) => [catalogId, index]));
+  const rank = (app: AppDescriptor) => knownOrder.get(app.catalogId ?? "") ?? knownOrder.size;
+  return {
+    workspaceId: workspace.workspaceId,
+    displayName: workspace.displayName,
+    apps: isLabs ? apps.toSorted((a, b) => rank(a) - rank(b)) : apps,
+  };
 }
 
 /** The workspace and app a profile id names, from its encoding alone, so any catalog app resolves. */

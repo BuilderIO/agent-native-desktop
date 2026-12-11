@@ -278,11 +278,11 @@ it("maps the fallback apps onto the shared Labs origin with stable app identitie
     "/mail-2",
     "/calendar-2",
     "/content-2",
-    "/tasks-2",
-    "/merge-2",
     "/slack-2",
     "/clips",
     "/design",
+    "/tasks-2",
+    "/merge-2",
     "/forms-2",
   ]);
   for (const entry of entries) {
@@ -325,12 +325,12 @@ describe("Dispatch catalog", () => {
       "calendar-2",
       "content-2",
       "slack-2",
-      "design",
       "clips",
+      "design",
       "tasks-2",
       "merge-2",
     ];
-    const builderIds = ["analytics-2", "brain-2", "decks-2", "meeting-notes-2", "voice-2"];
+    const builderIds = ["analytics-2", "meeting-notes-2", "voice-2", "decks-2", "brain-2"];
     const paused = [
       "crm-2",
       "automations-2",

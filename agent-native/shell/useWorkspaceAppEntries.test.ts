@@ -52,8 +52,8 @@ it("keeps Builder-only apps in the live launcher, out of the persisted agent cat
     applyDispatchCatalog({ apps, builder: true });
     expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual([
       "mail",
-      "analytics",
       "merge",
+      "analytics",
     ]);
     expect(currentCatalogRows().map((row) => row.path)).toEqual(["/mail-2", "/merge-2"]);
     applyDispatchCatalog({ apps, builder: false });
