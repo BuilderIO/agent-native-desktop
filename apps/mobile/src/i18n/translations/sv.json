@@ -955,6 +955,7 @@
   "d4d76679622159b1": "Röstinspelningar är begränsade till fem minuter.",
   "c89f26f6281ae8e3": "Kunde inte skicka ljud från mikrofonen.",
   "a632405c369fa0cb": "Kunde inte slutföra livetranskriberingen.",
+  "4f5b3165b9e91aa6": "Ångra: {label}",
   "91434a4f64d21fcd": "{count} {app} changes",
   "e1c977b91e9c6968": "{count} app changes",
   "28606120a851c47e": "Added {count} focus blocks",
@@ -2019,6 +2020,7 @@
   "94f4575e5e521062": "Show pinned apps",
   "58bd53673434bd5b": "Appar",
   "d18d1a8fa5741bb6": "Håll ned för att fästa",
+  "8a135e63b19b5636": "Inställningar",
   "175257f0e58a0e31": "Chattar",
   "9c8c38042cc5524b": "Back to apps",
   "573a9e6b17f4e9e3": "Reload",
@@ -4367,10 +4369,9 @@
   "2c7ebf843a3b1ae2": "Fel",
   "342a892bf3b5424d": "Inte startad",
   "d161a7e41ed321f0": "Det gick inte att ångra",
+  "011ded9c3aa4e4c8": "Ångrat",
   "6a88a2b74a1e3c0c": "Bad om att ångra",
   "c2cb04b212df8d6f": "Be om att ångra",
-  "4f5b3165b9e91aa6": "Ångra: {label}",
-  "011ded9c3aa4e4c8": "Ångrat",
   "c879aa80644d9d08": "Could not undo {failed} of {total} changes",
   "41ba9cc0a6a18087": "{change}: {error}",
   "fd7ccbd22673580a": "Tokendelning med ChatGPT är aktiv",
@@ -4672,7 +4673,6 @@
   "a692462e128f4fa1": "Review needed",
   "d3443fc8bed1f602": "Open review",
   "5d73d7ff63ce3e58": "Could not open this review.",
-  "8d712e3b01096e79": "Details",
   "f15f3f96daff8ede": [
     {
       "i": 1,
@@ -5203,6 +5203,7 @@
   "6dd1f458bcd6a2ea": "Genererar om…",
   "de30fdae5b3fea98": "Generera om titel",
   "97d24138000f3db2": "Försök förbereda arbetsytan igen",
+  "8d712e3b01096e79": "Details",
   "93435595c79fd659": "Användningsgränsen har nåtts. Försök igen efter {resetTime}.",
   "5a2d803b3ea43f18": "Användningsgränsen har nåtts.",
   "d5365c5e28a18442": "{summary}: {message}",
@@ -5588,9 +5589,6 @@
       "v": "v"
     }
   ],
-  "832428ddafdb8e14": "Skapa ny app",
-  "e2026d3940df7dac": "Använd Design tills vidare",
-  "9b4f6ec9e1cd5517": "Kommer snart",
   "dd8e870dc4bd38ec": "Håll ned för alternativ eller för att lossa",
   "f42c93d4cc98e7ae": "Håll ned för alternativ eller för att fästa",
   "376adb75343b6687": "Öppna i ny chatt",

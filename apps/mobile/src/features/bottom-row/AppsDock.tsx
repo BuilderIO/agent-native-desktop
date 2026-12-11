@@ -17,7 +17,6 @@ import { T, useGT } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Chip } from "../../components/ui/Chip";
-import { CreateAppComingSoonRow } from "../workspace-apps/AppsHomeSection";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
@@ -27,7 +26,7 @@ import { AppGlyph } from "../workspace-apps/AppGlyph";
 import {
   splitPinnedWorkspaceApps,
   useWorkspaceAppGroups,
-  withoutLocalBrowser,
+  visibleLauncherApps,
   type CatalogApp,
 } from "../workspace-apps/mobileApps";
 import {
@@ -168,7 +167,7 @@ export function WideAppsDock(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const pinned = withoutLocalBrowser(allPinned);
+  const pinned = visibleLauncherApps(allPinned);
   const openIds = useOpenAppIds();
   const buttonSize = Math.min(44, Math.max(36, props.height - 10));
 
@@ -286,7 +285,7 @@ export function WideAppsPopover(props: {
   readonly maxHeight?: number;
   readonly onSelectApp: (app: CatalogApp) => void;
   readonly onConnectWorkspace?: () => void;
-  readonly onOpenSettings?: () => void;
+  readonly onOpenSettings: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -298,12 +297,11 @@ export function WideAppsPopover(props: {
   const groups = rawGroups
     .map((group) => ({
       ...group,
-      apps: withoutLocalBrowser(group.apps),
+      apps: visibleLauncherApps(group.apps),
     }))
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
   const showGroupHeaders = groups.length > 1;
-  const design = rawGroups.flatMap((group) => group.apps).find((app) => app.app === "design");
   const appSections = [
     ...(pinnedApps.length > 0
       ? [{ key: "pinned", title: gt("Pinned"), showTitle: true, apps: pinnedApps }]
@@ -351,25 +349,6 @@ export function WideAppsPopover(props: {
             <Text className="text-2xs text-foreground-muted">
               <T>Hold to pin</T>
             </Text>
-            {props.onOpenSettings ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Settings")}
-                hitSlop={6}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => {});
-                  props.onOpenSettings?.();
-                }}
-                className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
-              >
-                <SymbolView
-                  name="gearshape"
-                  size={13}
-                  tintColorClassName="accent-icon"
-                  type="monochrome"
-                />
-              </Pressable>
-            ) : null}
             {props.onConnectWorkspace ? (
               <Pressable
                 accessibilityRole="button"
@@ -414,14 +393,6 @@ export function WideAppsPopover(props: {
           style={props.maxHeight ? { maxHeight: props.maxHeight } : undefined}
           contentContainerClassName="gap-2"
         >
-          {props.onConnectWorkspace && design ? (
-            <CreateAppComingSoonRow
-              onOpenDesign={() => {
-                props.onClose();
-                props.onSelectApp(design);
-              }}
-            />
-          ) : null}
           {appSections.map((section) => (
             <View key={section.key}>
               {section.showTitle ? (
@@ -521,6 +492,22 @@ export function WideAppsPopover(props: {
             </View>
           ))}
         </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Settings")}
+          onPress={props.onOpenSettings}
+          className="mt-2 min-h-11 flex-row items-center gap-2 rounded-xl bg-subtle px-3 active:opacity-70"
+        >
+          <SymbolView
+            name="gearshape"
+            size={16}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+          <Text className="text-sm font-t3-medium text-foreground">
+            <T>Settings</T>
+          </Text>
+        </Pressable>
       </GlassSurface>
     </Animated.View>
   );
@@ -535,7 +522,7 @@ export function PhonePinnedAppsTray(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const pinned = withoutLocalBrowser(allPinned);
+  const pinned = visibleLauncherApps(allPinned);
   const openIds = useOpenAppIds();
 
   if (!props.visible) return null;

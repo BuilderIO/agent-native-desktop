@@ -6,29 +6,13 @@ import { T, useGT } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Chip } from "../../components/ui/Chip";
-import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { AppGlyph } from "./AppGlyph";
-import { useReadyApps, withoutLocalBrowser, type CatalogApp } from "./mobileApps";
+import { useReadyApps, visibleLauncherApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
-
-export function CreateAppComingSoonRow(props: { readonly onOpenDesign: () => void }) {
-  const gt = useGT();
-  return (
-    <View className="overflow-hidden rounded-xl">
-      <ListActionRow
-        icon="square.grid.2x2"
-        label={gt("Create new app")}
-        description={gt("Use Design for now")}
-        detail={gt("Coming soon")}
-        onPress={props.onOpenDesign}
-      />
-    </View>
-  );
-}
 
 export function AppTile(props: {
   readonly app: CatalogApp;
@@ -112,7 +96,7 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
   const readyApps = useReadyApps();
-  const visibleApps = withoutLocalBrowser(showAll ? readyApps : pinned);
+  const visibleApps = visibleLauncherApps(showAll ? readyApps : pinned);
 
   return (
     <View className="gap-3 px-4 pb-3 pt-1">
