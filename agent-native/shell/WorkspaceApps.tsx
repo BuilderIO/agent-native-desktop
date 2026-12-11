@@ -129,6 +129,7 @@ import {
 } from "./workspaceAppUiCapability";
 import { syncHostedWorkspaces } from "./workspaceConnection";
 const storageKey = "agent-native.workspace-app";
+const workspaceAppCloseBlockedMessage = "The app could not be closed, so it remains open.";
 const headerButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
 /** A 28px icon button in the app pane header (Dispatch `.ib`). */
@@ -631,7 +632,7 @@ async function allowLegacyAppClose(): Promise<boolean> {
   }
 }
 
-// A guest that vetoes close has unsaved state, so it must stay mounted.
+// A guest that vetoes close must stay mounted.
 async function closeGuest(guestId: number | null): Promise<boolean> {
   if (guestId == null) return false;
   const native = desktopNative();
@@ -693,9 +694,7 @@ async function makeRoom(protectedKeys: ReadonlySet<string>, request: number): Pr
     if (request !== selectionRequest) return false;
     if (!(await retireApp(victim))) {
       if (request !== selectionRequest) return false;
-      setCacheError(
-        "The app has unsaved changes or is not responding. Save your changes before opening another app.",
-      );
+      setCacheError(workspaceAppCloseBlockedMessage);
       return false;
     }
     if (request !== selectionRequest) return false;
@@ -750,9 +749,7 @@ export async function openWorkspaceApp(
     const previous = cachedApps.find((app) => shellAppKey(app.entry) === key);
     if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
       if (!(await retireApp(previous)) || request !== selectionRequest || !canCommit()) {
-        setCacheError(
-          "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
-        );
+        setCacheError("This app is still open in another desktop connection.");
         return null;
       }
     }
@@ -2561,10 +2558,7 @@ export async function closeWorkspaceApp() {
     }
     const cached = cachedApps.find((app) => shellAppKey(app.entry) === shellAppKey(current));
     if (!cached || !(await retireApp(cached)) || request !== selectionRequest) {
-      if (request === selectionRequest)
-        setCacheError(
-          "The app has unsaved changes or is not responding. Save your changes before closing.",
-        );
+      if (request === selectionRequest) setCacheError(workspaceAppCloseBlockedMessage);
       return;
     }
     cachedApps = removeCachedApp(cachedApps, current);
@@ -3247,12 +3241,10 @@ export function WorkspaceAppSurface({
     const closeBlocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId: number }>).detail;
       if (detail?.guestId !== webviewId()) return;
-      // A vetoed close means unsaved state: warn without covering the save
-      // controls, and never offer a reload.
+      // A veto may have different causes, so report only that the guest remains open.
       setWarning({
         key,
-        message:
-          "The app has unsaved changes or is not responding. Save your changes before closing.",
+        message: workspaceAppCloseBlockedMessage,
       });
     };
     guest.addEventListener("dom-ready", ready);
