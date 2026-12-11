@@ -32,7 +32,6 @@ import {
   type CSSProperties,
 } from "react";
 
-import { createAppManifestCache } from "./appCapabilityManifest";
 import { AppMark } from "./AppIcon";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
@@ -54,7 +53,6 @@ import {
   type SurfaceGuest,
 } from "./guestSurface";
 import { ShellIcon } from "./icons";
-import { manifestRoutePath } from "./intentRouter";
 import {
   classifyAppIntent,
   isAppsListRequest,
@@ -388,7 +386,6 @@ let cachedApps: CachedWorkspaceApp[] =
 let cacheEnvironment: EnvironmentId | null = null;
 const retiringApps = new Map<string, Promise<boolean>>();
 let cacheClock = 0;
-const appManifests = createAppManifestCache();
 const APP_RECENCY_KEY = "agent-native:recent-workspace-apps:v1";
 
 function recentAppKeys(): string[] {
@@ -447,7 +444,6 @@ export function startWorkspaceAppPreload(): () => void {
     return () => {};
   const environment = cacheEnvironment;
   const entries = workspaceAppEntries();
-  for (const entry of entries) void appManifests.load(entry);
   const queue = recentWorkspaceApps(entries);
   const isPinnedRun = getPinnedAppKeys().length > 0;
   let timer: number | undefined;
@@ -737,7 +733,6 @@ export async function openWorkspaceApp(
   pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
-  void appManifests.load(validated);
   if (hasPerGuestClose()) {
     const request = nextSelectionRequest();
     setCacheError(null);
@@ -1478,14 +1473,9 @@ export function coldStartUrl(
       /* Missing storage uses the app's default page. */
     }
   }
-  const manifest = entry.profileId
-    ? appManifests.peek({ profileId: entry.profileId, url: entry.url })
+  const path = Object.hasOwn(LEGACY_LANDING_PATHS, entry.appId)
+    ? LEGACY_LANDING_PATHS[entry.appId]
     : undefined;
-  const path = manifest
-    ? manifest.landing
-    : Object.hasOwn(LEGACY_LANDING_PATHS, entry.appId)
-      ? LEGACY_LANDING_PATHS[entry.appId]
-      : undefined;
   return path ? resolveWorkspaceAppPath(entry.url, path) : entry.url;
 }
 
@@ -1692,18 +1682,9 @@ export function beginWorkspaceAppRouting(
       const entry = installedEntry(app);
       if (!entry) return false;
       const appsList = isAppsListRequest(message);
-      const manifest = appsList
-        ? undefined
-        : (appManifests.peek(entry) ?? (await appManifests.load(entry)));
       if (!isCurrent()) return false;
-      const legacy = manifest ? null : classifyAppIntent(message, new Date(), selected?.appId);
-      const path = appsList
-        ? "/apps"
-        : legacy?.appId === app
-          ? legacy.deepLink
-          : manifest
-            ? manifestRoutePath(manifest, message)
-            : undefined;
+      const legacy = appsList ? null : classifyAppIntent(message, new Date(), selected?.appId);
+      const path = appsList ? "/apps" : legacy?.appId === app ? legacy.deepLink : undefined;
       const url = path === undefined ? undefined : resolveWorkspaceAppPath(entry.url, path);
       if (app === openApp && !path) return true;
       try {
