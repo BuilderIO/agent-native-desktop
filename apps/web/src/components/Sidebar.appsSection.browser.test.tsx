@@ -103,7 +103,7 @@ describe("sidebar apps section", () => {
       '[data-slot="scroll-area-viewport"]',
     )!;
     await expect.element(docsApp).toBeVisible();
-    await expect.element(designApp).not.toBeInTheDocument();
+    await expect.element(designApp).toBeInTheDocument();
     // The chat list overflows on its own, while the apps sit outside it and inside the window.
     expect(chatViewport.scrollHeight).toBeGreaterThan(chatViewport.clientHeight);
     expect(chatViewport.contains(catalog)).toBe(false);
@@ -119,7 +119,7 @@ describe("sidebar apps section", () => {
     await header.click();
     await expect.element(header).toHaveAttribute("aria-expanded", "true");
     await expect.element(docsApp).toBeVisible();
-    await expect.element(designApp).not.toBeInTheDocument();
+    await expect.element(designApp).toBeInTheDocument();
     expect(useUiStateStore.getState().appsSectionCollapsed).toBe(false);
   });
 });

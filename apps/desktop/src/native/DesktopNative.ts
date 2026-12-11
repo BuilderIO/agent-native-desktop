@@ -28,7 +28,7 @@ import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBa
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
   currentAppUrlOverrides,
-  DESKTOP_WORKSPACES,
+  DESKTOP_NATIVE_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
   workspaceRpcAppId,
@@ -288,16 +288,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const smokeOverrides = desktopSmokeEnabled
     ? parseAppUrlOverrides(rawSmokeOverrides)
     : new Map<string, string>();
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.map(
-    (entry) => {
-      const override =
-        smokeOverrides.get(workspaceRpcAppId(entry)) ??
-        (entry.appId === "clips"
-          ? currentAppUrlOverrides().get(workspaceRpcAppId(entry))
-          : undefined);
-      return override ? { ...entry, url: override } : entry;
-    },
-  );
+  const catalog = resolveWorkspaceApps(
+    DESKTOP_NATIVE_WORKSPACES,
+    DESKTOP_ORIGIN_ALLOWLIST,
+  ).entries.map((entry) => {
+    const override =
+      smokeOverrides.get(workspaceRpcAppId(entry)) ??
+      (entry.appId === "clips"
+        ? currentAppUrlOverrides().get(workspaceRpcAppId(entry))
+        : undefined);
+    return override ? { ...entry, url: override } : entry;
+  });
   // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
   const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const fixture = createMeetingHostFixture(args);

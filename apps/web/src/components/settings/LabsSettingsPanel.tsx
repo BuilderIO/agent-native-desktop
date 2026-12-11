@@ -45,8 +45,9 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         <AlwaysOnSettingsRows />
-        <ShowPreviewAppsRow />
         {isElectron ? <AiBrowserRow /> : null}
+        {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}
+        {IS_AGENT_NATIVE && isElectron ? <LocalAppEditingRow /> : null}
         {!IS_AGENT_NATIVE ? <BoringSidebarRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -59,29 +60,6 @@ export function LabsSettingsPanel() {
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
-  );
-}
-
-function ShowPreviewAppsRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("show-labs-apps")}
-      settingKeys={["showLabsApps"]}
-      description={gt("Show early-access apps in the app list and make them available to agents.")}
-      control={
-        <ScopedSwitch
-          settingKeys={["showLabsApps"]}
-          checked={settings.showLabsApps}
-          onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
-          aria-label={gt("Show preview apps")}
-        />
-      }
-    />
   );
 }
 
@@ -240,6 +218,61 @@ function AiBrowserOptionRow({
           checked={checked}
           onCheckedChange={(next) => updateSettings({ [settingKey]: Boolean(next) })}
           aria-label={label}
+        />
+      }
+    />
+  );
+}
+
+function WorkspaceConnectionsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("workspace-connections-beta")}
+      description={
+        <T>
+          Connect hosted or local workspaces, add their apps to the sidebar, and manage them in{" "}
+          <Link to="/settings/connections" className="underline underline-offset-2">
+            Environments
+          </Link>
+          . Existing app connections stay active when off.
+        </T>
+      }
+      control={
+        <Switch
+          checked={settings.workspaceConnectionsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ workspaceConnectionsEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Connect workspaces")}
+        />
+      }
+    />
+  );
+}
+
+function LocalAppEditingRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("local-app-editing-beta")}
+      settingKeys={["localAppEditingEnabled"]}
+      description={gt("Edit and preview Labs app code on this desktop.")}
+      control={
+        <ScopedSwitch
+          settingKeys={["localAppEditingEnabled"]}
+          checked={settings.localAppEditingEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ localAppEditingEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Local app editing")}
         />
       }
     />

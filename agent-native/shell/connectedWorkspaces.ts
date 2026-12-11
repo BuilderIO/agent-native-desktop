@@ -12,7 +12,7 @@ export const WORKSPACE_PREFERENCES_KEY = "agent-native:workspace-preferences:v1"
 type PreferencesStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export function appPinKey(entry: Pick<ShellAppEntry, "workspaceId" | "appId" | "url">): string {
-  const workspace = desktopWorkspaces(true).find(
+  const workspace = desktopWorkspaces().find(
     (candidate) => candidate.workspaceId === entry.workspaceId,
   );
   const origin = workspace?.apps[0]?.origin ?? new URL(entry.url).origin;

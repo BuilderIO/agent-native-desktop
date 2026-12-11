@@ -8,6 +8,8 @@ import {
 } from "@agent-native/shell";
 import { IconDots, IconLayoutSidebarLeftCollapse, IconRefresh } from "@tabler/icons-react";
 import { useGT } from "gt-react";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { CustomAppMenu } from "../customApps/CustomAppMenu";
 
 /**
  * The app pane header's More menu (ENG-14731). It holds the pane actions that already existed
@@ -23,6 +25,7 @@ export function AppPaneMoreMenu({
   triggerClassName: string;
 }) {
   const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
   return (
     <Menu.Root>
       <Menu.Trigger aria-label={gt("More")} className={triggerClassName}>
@@ -45,6 +48,7 @@ export function AppPaneMoreMenu({
                 {gt("Hide chat")}
               </Menu.Item>
             ) : null}
+            <CustomAppMenu environmentId={environmentId} entry={entry} />
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

@@ -26,6 +26,7 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
   const connected = new Set<string>();
   const attempts = new Map<string, number>();
   const running = new Set<string>();
+  const catalogReads = new Set<string>();
 
   const authorize = async (app: string, entry: ShellAppEntry) => {
     let result = await deps.connect(app);
@@ -36,20 +37,27 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
   const syncCatalog = async (entry: ShellAppEntry) => {
     const origin = new URL(entry.url).origin;
     const now = deps.now();
+    if (catalogReads.has(origin)) return;
     const previous = catalogAt.get(origin);
-    if (previous !== undefined && now - previous < CATALOG_REFRESH_MS) return;
+    if (origin !== LABS_ORIGIN && previous !== undefined && now - previous < CATALOG_REFRESH_MS)
+      return;
     catalogAt.set(origin, now);
-    const value =
-      origin === LABS_ORIGIN
-        ? await deps.readCatalog(entry).catch(() => null)
-        : await authorize(`${entry.workspaceId}:dispatch`, entry).then((result) =>
-            result.status === "connected" && result.catalog?.length
-              ? result.catalog
-              : deps.readCatalog(entry).catch(() => null),
-          );
-    const rows = deps.applyCatalog(value, entry);
-    if (rows) await deps.pushCatalog(rows, entry);
-    else catalogAt.delete(origin);
+    catalogReads.add(origin);
+    try {
+      const value =
+        origin === LABS_ORIGIN
+          ? await deps.readCatalog(entry).catch(() => null)
+          : await authorize(`${entry.workspaceId}:dispatch`, entry).then((result) =>
+              result.status === "connected" && result.catalog?.length
+                ? result.catalog
+                : deps.readCatalog(entry).catch(() => null),
+            );
+      const rows = deps.applyCatalog(value, entry);
+      if (rows) await deps.pushCatalog(rows, entry);
+      else catalogAt.delete(origin);
+    } finally {
+      catalogReads.delete(origin);
+    }
   };
 
   const connect = async (entry: ShellAppEntry) => {

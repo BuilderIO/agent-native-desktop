@@ -1,42 +1,45 @@
 import { isElectron } from "~/env";
-import { LABS_WORKSPACE_ID, useWorkspaceAppEntries, type ShellAppEntry } from "@agent-native/shell";
+import { LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { useEnvironmentQuery } from "~/state/query";
-import { CustomAppMenu } from "./CustomAppMenu";
+import { usePrimarySettings } from "~/hooks/useSettings";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
 import { customAppUrl, localPreviewAvailable } from "./customApp.logic";
 import { customAppsState } from "./customAppsState";
 
 interface Props {
   environmentId: EnvironmentId;
-  profileId: string;
+  entry: ShellAppEntry | undefined;
   sessionKey: string | null;
   url: string;
   enabled: boolean;
   navigate: (url: string) => Promise<unknown>;
 }
 
-export function CustomAppPreviewMenu(props: Props) {
-  const app = useWorkspaceAppEntries().find((entry) => entry.profileId === props.profileId);
+export function CustomAppPreviewSync(props: Props) {
+  const app = props.entry;
   return app?.workspaceId === LABS_WORKSPACE_ID && app.catalogId ? (
-    <AppPreviewMenu {...props} app={app} appId={app.catalogId} />
+    <AppPreviewSync {...props} app={app} appId={app.catalogId} />
   ) : null;
 }
 
-function AppPreviewMenu({ app, appId, ...props }: Props & { app: ShellAppEntry; appId: string }) {
+function AppPreviewSync({ app, appId, ...props }: Props & { app: ShellAppEntry; appId: string }) {
   const gt = useGT();
-  const state = useEnvironmentQuery(
-    customAppsState({ environmentId: props.environmentId, input: {} }),
-  );
   const primaryId = usePrimaryEnvironmentId();
   const localConnection = localPreviewAvailable(useEnvironmentHttpBaseUrl(props.environmentId));
-  const allowLocal = isElectron && props.environmentId === primaryId && localConnection;
-  const target = state.isSuccess
-    ? customAppUrl(app.url, state.data?.apps[appId], allowLocal)
-    : null;
+  const editingEnabled = usePrimarySettings((settings) => settings.localAppEditingEnabled);
+  const allowLocal =
+    editingEnabled && isElectron && props.environmentId === primaryId && localConnection;
+  const state = useEnvironmentQuery(
+    allowLocal ? customAppsState({ environmentId: props.environmentId, input: {} }) : null,
+  );
+  const target =
+    allowLocal && !state.isSuccess
+      ? null
+      : customAppUrl(app.url, state.data?.apps[appId], allowLocal);
   const navigate = useEffectEvent((url: string) => {
     if (URL.canParse(props.url) && new URL(props.url).origin === new URL(url).origin) return;
     void props.navigate(url).catch((error: unknown) => {
@@ -51,7 +54,5 @@ function AppPreviewMenu({ app, appId, ...props }: Props & { app: ShellAppEntry; 
   useEffect(() => {
     if (props.enabled && props.sessionKey && target) navigate(target);
   }, [props.enabled, props.sessionKey, target]);
-  return (
-    <CustomAppMenu environmentId={props.environmentId} appId={appId} appName={app.displayName} />
-  );
+  return null;
 }

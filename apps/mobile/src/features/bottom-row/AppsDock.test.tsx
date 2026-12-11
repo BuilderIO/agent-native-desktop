@@ -69,9 +69,6 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: fixtures.themeAppearance }),
 }));
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
-vi.mock("../workspace-apps/usePreviewAppSettings", () => ({
-  usePreviewAppSettings: () => ({ showPreviewApps: false }),
-}));
 vi.mock("../workspace-apps/AppGlyph", () => ({ AppGlyph: () => null }));
 vi.mock("../workspace-apps/mobileApps", () => ({
   splitPinnedWorkspaceApps: (groups: ReadonlyArray<{ apps: ReadonlyArray<unknown> }>) => ({

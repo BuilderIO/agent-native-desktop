@@ -3,6 +3,7 @@ import {
   getConnectedWorkspaces,
   getPinnedAppKeys,
   isPreviewWorkspaceApp,
+  openWorkspaceSettings,
   subscribeWorkspacePreferences,
   togglePinnedApp,
   type AppsLauncherProps,
@@ -10,16 +11,26 @@ import {
 import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
+import { useClientSettings } from "../hooks/useSettings";
 import { Badge } from "./ui/badge";
 import { Input } from "./ui/input";
 
 export function WorkspaceAppsLauncher(
   props: Omit<
     AppsLauncherProps,
-    "pins" | "connected" | "onTogglePin" | "labels" | "renderBadge" | "renderSearchInput"
+    | "pins"
+    | "connected"
+    | "onTogglePin"
+    | "onManageWorkspace"
+    | "labels"
+    | "renderBadge"
+    | "renderSearchInput"
   >,
 ) {
   const gt = useGT();
+  const workspaceConnectionsEnabled = useClientSettings(
+    (settings) => settings.workspaceConnectionsEnabled,
+  );
   const pins = useSyncExternalStore(
     subscribeWorkspacePreferences,
     getPinnedAppKeys,
@@ -37,6 +48,7 @@ export function WorkspaceAppsLauncher(
       pins={pins}
       connected={connected}
       onTogglePin={togglePinnedApp}
+      onManageWorkspace={workspaceConnectionsEnabled ? openWorkspaceSettings : undefined}
       renderSearchInput={({ label, value, onValueChange }) => (
         <Input
           type="search"

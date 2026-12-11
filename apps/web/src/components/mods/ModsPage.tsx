@@ -4,22 +4,19 @@ import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
-import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
   MOD_COMPATIBILITY,
   MOD_PUBLISHER,
   STARTER_MODS,
-  STARTER_PROMPTS,
   type StarterModOption,
-  type StarterPrompt,
 } from "../onboarding/starterCatalog";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { discoverMods, modStatus, type ModState } from "./modState";
 import { useStarterModInstaller } from "./useStarterModInstaller";
@@ -28,28 +25,19 @@ type Status = ReturnType<typeof modStatus>;
 
 export function ModsPage() {
   const gt = useGT();
-  const { state, ready, saving, checking, error, refresh, change } = useStarterModInstaller({
-    observe: true,
-  });
-  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
-
-  const openPrompt = async (prompt: StarterPrompt) => {
-    if (!defaultProjectRef) return;
-    try {
-      if (await handleNewThread(defaultProjectRef, { fresh: true, prompt: prompt.prompt })) return;
-    } catch {
-      // The draft was not opened. Leave the listing available to retry.
-    }
-    toastManager.add({ type: "error", title: gt("Could not open the chat draft") });
-  };
-
+  const { state, ready, available, resolved, saving, checking, error, refresh, change } =
+    useStarterModInstaller({
+      observe: true,
+    });
   return (
     <ModsStore
       state={state}
-      readOnly={!ready || saving || checking}
-      checking={checking}
+      catalog={STARTER_MODS.filter(
+        (mod) => !mod.requiresCatalog || available?.some((id) => id === mod.id),
+      )}
+      readOnly={!ready || !resolved || saving || checking || !!error}
+      checking={ready && (checking || (!resolved && !error))}
       change={(id, status) => void change(id, status)}
-      openPrompt={defaultProjectRef ? (prompt) => void openPrompt(prompt) : undefined}
       issue={
         error === "sign-in-required"
           ? gt("Sign in to a Labs app to check your installed mods.")
@@ -65,30 +53,32 @@ export function ModsPage() {
 export function ModsStore({
   state,
   readOnly = false,
+  catalog = STARTER_MODS,
   checking = false,
   change,
-  openPrompt,
   issue,
   retry,
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
+  readonly catalog?: readonly StarterModOption[];
   readonly checking?: boolean;
   readonly change: (id: string, status: Status) => void;
-  readonly openPrompt?: ((prompt: StarterPrompt) => void) | undefined;
   readonly issue?: string | undefined;
   readonly retry?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const [tab, setTab] = useState<"discover" | "installed">("discover");
+  const [app, setApp] = useState("all");
   const [detail, setDetail] = useState<StarterModOption | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const matching = discoverMods("all");
+  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, mod.appName]));
+  const matching = discoverMods(apps.has(app) ? app : "all", catalog);
   const featured = matching.filter((mod) => mod.featured);
   const recent = matching.filter((mod) => mod.isNew && !mod.featured);
   const other = matching.filter((mod) => !mod.featured && !mod.isNew);
-  const installed = STARTER_MODS.filter((mod) => modStatus(state, mod.id) !== "available");
+  const installed = matching.filter((mod) => modStatus(state, mod.id) !== "available");
 
   const openDetail = (mod: StarterModOption) => {
     setDetail(mod);
@@ -106,7 +96,7 @@ export function ModsStore({
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <PuzzleIcon aria-hidden="true" className="size-4 text-muted-foreground" />
         <span className="text-sm font-medium">
-          <T>Plugins</T>
+          <T>Mods</T>
         </span>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
@@ -114,15 +104,39 @@ export function ModsStore({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
               <h1 className="text-2xl font-semibold tracking-tight">
-                <T>Plugin Store</T>
+                <T>Mod Store</T>
               </h1>
               <p className="text-sm text-muted-foreground">
-                <T>Discover and manage first-party plugins for your apps.</T>
+                <T>Turn on first-party mods for your apps.</T>
               </p>
+            </div>
+            <div className="ml-auto">
+              <Select
+                value={apps.has(app) ? app : "all"}
+                onValueChange={(value) => value && setApp(value)}
+              >
+                <SelectTrigger aria-label={gt("Filter by app")} size="sm">
+                  <SelectValue>
+                    {apps.has(app) ? m(apps.get(app) ?? "") : <T>All apps</T>}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="all">
+                    <T>All apps</T>
+                  </SelectItem>
+                  {[...apps]
+                    .sort(([, a], [, b]) => m(a).localeCompare(m(b)))
+                    .map(([id, name]) => (
+                      <SelectItem key={id} value={id}>
+                        {m(name)}
+                      </SelectItem>
+                    ))}
+                </SelectPopup>
+              </Select>
             </div>
           </div>
           <ToggleGroup
-            aria-label={gt("Plugin Store view")}
+            aria-label={gt("Mod Store view")}
             value={[tab]}
             onValueChange={([value]) => {
               if (value === "discover" || value === "installed") setTab(value);
@@ -160,34 +174,9 @@ export function ModsStore({
                 />
               ) : (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No plugins yet.</T>
+                  <T>No mods yet.</T>
                 </p>
               )}
-              {openPrompt ? (
-                <section className="space-y-3">
-                  <h2 className="text-sm font-semibold">
-                    <T>Chat templates</T>
-                  </h2>
-                  <ul className="divide-y rounded-xl border bg-card">
-                    {STARTER_PROMPTS.map((prompt) => (
-                      <li key={prompt.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                        <ModPreviewArt
-                          modId={prompt.id}
-                          className="w-full rounded-lg border sm:w-88"
-                        />
-                        <div className="min-w-40 flex-1 space-y-1">
-                          <p className="text-xs text-muted-foreground">{m(prompt.appName)}</p>
-                          <h3 className="text-sm font-medium">{m(prompt.title)}</h3>
-                          <p className="text-xs text-muted-foreground">{m(prompt.tagline)}</p>
-                        </div>
-                        <Button size="sm" variant="outline" onClick={() => openPrompt(prompt)}>
-                          <T>Open chat draft</T>
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ) : null}
             </>
           ) : installed.length > 0 ? (
             <ul className="divide-y rounded-xl border bg-card">
@@ -236,12 +225,18 @@ export function ModsStore({
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
               {!issue ? (
                 <p className="text-sm text-muted-foreground" role="status">
-                  {checking ? <T>Checking installed plugins…</T> : <T>No plugins installed yet.</T>}
+                  {checking ? (
+                    <T>Checking installed mods…</T>
+                  ) : app === "all" ? (
+                    <T>No mods installed yet.</T>
+                  ) : (
+                    <T>No installed mods for this app.</T>
+                  )}
                 </p>
               ) : null}
               {matching.length > 0 ? (
                 <Button variant="outline" onClick={() => setTab("discover")}>
-                  <T>Browse plugins</T>
+                  <T>Browse mods</T>
                 </Button>
               ) : null}
             </div>

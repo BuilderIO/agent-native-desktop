@@ -19,11 +19,15 @@ function guest(href = `${origin}/dispatch/apps`) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("desktop Dispatch starter setup", () => {
-  it("uses a same-origin cookie session and checks the exact write response", async () => {
+  it.each([
+    change,
+    { operation: "apply", id: "tasks-meeting-follow-ups", enabled: true },
+    { operation: "apply", id: "tasks-meeting-follow-ups", enabled: false },
+  ] as const)("writes $id=$enabled with a same-origin cookie session", async (change) => {
     const fetch = guest();
     fetch
       .mockResolvedValueOnce(Response.json({ ok: true }))
-      .mockResolvedValueOnce(Response.json({ id: change.id, enabled: false }));
+      .mockResolvedValueOnce(Response.json({ id: change.id, enabled: change.enabled }));
     const run = new Function(
       `return (${requestDispatchStarterSetup.toString()})`,
     )() as typeof requestDispatchStarterSetup;
@@ -31,7 +35,7 @@ describe("desktop Dispatch starter setup", () => {
     expect(await run(origin, DISPATCH_STARTER_SETUP_IDS, change)).toEqual({
       status: "applied",
       id: change.id,
-      enabled: false,
+      enabled: change.enabled,
     });
     const [capability, action] = fetch.mock.calls;
     expect(capability).toEqual([
@@ -45,7 +49,7 @@ describe("desktop Dispatch starter setup", () => {
         credentials: "same-origin",
         mode: "same-origin",
         redirect: "error",
-        body: JSON.stringify({ id: change.id, enabled: false }),
+        body: JSON.stringify({ id: change.id, enabled: change.enabled }),
       }),
     ]);
     expect(new Headers(action?.[1]?.headers).has("authorization")).toBe(false);
@@ -82,12 +86,36 @@ describe("desktop Dispatch starter setup", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("only advertises workflow switches the client knows", async () => {
+    guest().mockResolvedValueOnce(
+      Response.json({
+        available: ["calendar-focus-blocks", "unknown-setup", "meetings-to-tasks"],
+        overrides: { "calendar-focus-blocks": true },
+      }),
+    );
+    await expect(
+      requestDispatchStarterSetup(origin, DISPATCH_STARTER_SETUP_IDS, { operation: "read" }),
+    ).resolves.toEqual({
+      status: "ready",
+      available: ["calendar-focus-blocks", "meetings-to-tasks"],
+      overrides: { "calendar-focus-blocks": true },
+    });
+  });
+
   it("preserves an explicit opt-out and the absence of an override", async () => {
-    guest()
-      .mockResolvedValueOnce(Response.json({ ok: true }))
-      .mockResolvedValueOnce(Response.json({ overrides: { "mail-priority-inbox": false } }));
+    const fetch = guest().mockResolvedValueOnce(
+      Response.json({ overrides: { "mail-priority-inbox": false } }),
+    );
     await expect(
       requestDispatchStarterSetup(origin, DISPATCH_STARTER_SETUP_IDS, { operation: "read" }),
     ).resolves.toEqual({ status: "ready", overrides: { "mail-priority-inbox": false } });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "/dispatch/_agent-native/actions/get-starter-setup-overrides",
+      expect.objectContaining({
+        method: "GET",
+        credentials: "same-origin",
+        headers: expect.objectContaining({ "X-Agent-Native-Frontend": "1" }),
+      }),
+    );
   });
 });

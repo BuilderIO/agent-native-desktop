@@ -6,6 +6,7 @@ import {
   parseWorkspaceDispatchCatalog,
   setConnectedDesktopWorkspaces,
   validatedConnectedWorkspace,
+  withoutBuilderOnlyLabsApps,
   type ConnectedWorkspace,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
@@ -121,7 +122,16 @@ export function createConnectedWorkspacesStore(options: {
     applyWorkspaceCatalog(origin: string, payload: unknown): boolean {
       if (origin === LABS_ORIGIN) {
         const parsed = parseDispatchCatalog(payload, true);
-        if (!parsed) return false;
+        if (!parsed) {
+          if (labsWorkspace) {
+            const publicWorkspace = withoutBuilderOnlyLabsApps(labsWorkspace);
+            if (publicWorkspace.apps.length !== labsWorkspace.apps.length) {
+              labsWorkspace = publicWorkspace;
+              emit();
+            }
+          }
+          return false;
+        }
         labsWorkspace = parsed;
         emit();
         return true;

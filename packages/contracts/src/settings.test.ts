@@ -569,6 +569,19 @@ describe("server model preferences", () => {
   });
 });
 
+describe("ClientSettings workspace connections Labs gate", () => {
+  it("defaults off and honors explicit opt-in patches", () => {
+    expect(decodeClientSettings({}).workspaceConnectionsEnabled).toBe(false);
+    expect(
+      decodeClientSettings({ workspaceConnectionsEnabled: true }).workspaceConnectionsEnabled,
+    ).toBe(true);
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("workspaceConnectionsEnabled");
+    expect(decodeClientSettingsPatch({ workspaceConnectionsEnabled: true })).toEqual({
+      workspaceConnectionsEnabled: true,
+    });
+  });
+});
+
 describe("removed sidebar working shelf setting", () => {
   it("drops a stored opt-in instead of failing to decode", () => {
     expect(decodeClientSettings({ sidebarWorkingShelfEnabled: true })).not.toHaveProperty(

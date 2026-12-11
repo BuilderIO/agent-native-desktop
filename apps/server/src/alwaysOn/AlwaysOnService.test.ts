@@ -201,6 +201,94 @@ it.effect(
     }),
 );
 
+it.effect("uses approval-required assistant chats scoped to each app discussion", () =>
+  Effect.gen(function* () {
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagement.ThreadManagementSendInput>>([]);
+    const launches = yield* Ref.make<
+      ReadonlyArray<Parameters<ThreadLaunch.ThreadLaunchService["Service"]["launch"]>[0]>
+    >([]);
+    const dependencies = Layer.mergeAll(
+      storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-assistant-discussion-" }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, alwaysOnAgentEnabled: false }),
+        streamChanges: Stream.empty,
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: (threadId) =>
+          Ref.get(launches).pipe(
+            Effect.map((all) => {
+              if (threadId === THREAD) return shell;
+              const opened = all.find((launch) => launch.threadId === threadId);
+              return opened
+                ? { ...liveThreadShell(threadId), runtimeMode: opened.runtimeMode }
+                : null;
+            }),
+          ),
+        hasReceipt: (id) =>
+          Ref.get(sends).pipe(Effect.map((all) => all.some((send) => send.commandId === id))),
+        sendToThread: (input) =>
+          Ref.update(sends, (all) => [...all, input]).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ThreadLaunch.ThreadLaunchService)({
+        launch: (input) =>
+          Ref.update(launches, (all) => [...all, input]).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/unused",
+        ensureScratchProject: Effect.succeed({ projectId: shell.projectId }),
+      }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+    );
+    yield* Effect.gen(function* () {
+      const assistants = yield* AlwaysOnService;
+      const store = yield* AlwaysOnStore;
+      const bot = yield* assistants.upsertBot({
+        name: "Claude",
+        handle: "claude",
+        icon: "bot",
+        instructions: "Summarize the request.",
+        proactive: false,
+        wakes: [],
+      });
+      yield* store.bindBotThread({ id: bot.id, threadId: THREAD, projectId: shell.projectId });
+      const input = {
+        app: "content-2",
+        handle: "claude",
+        deliveryId: "comment-1",
+        source: { label: "Launch feedback", conversationId: "page:discussion" },
+        sender: "Desktop",
+        senderIsOwner: true,
+        text: "Summarize this feedback.",
+      } as const;
+      const threadId = yield* assistants.receiveMention(input);
+      assert.notStrictEqual(threadId, THREAD);
+      assert.strictEqual(yield* assistants.receiveMention(input), threadId);
+      assert.strictEqual(
+        yield* assistants.receiveMention({ ...input, deliveryId: "comment-2" }),
+        threadId,
+      );
+      const slackThread = yield* assistants.receiveMention({ ...input, app: "slack-2" });
+      assert.notStrictEqual(slackThread, threadId);
+      assert.strictEqual(
+        (yield* Effect.flip(assistants.receiveMention({ ...input, senderIsOwner: false }))).code,
+        "notFound",
+      );
+      const opened = yield* Ref.get(launches);
+      assert.lengthOf(opened, 2);
+      assert.deepEqual(
+        opened.map((launch) => launch.runtimeMode),
+        ["approval-required", "approval-required"],
+      );
+      assert.strictEqual(opened[0]?.title, "Claude · Launch feedback");
+      assert.lengthOf(yield* Ref.get(sends), 3);
+      assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("routes assistant mentions across apps according to the sharing setting", () =>
   Effect.gen(function* () {
     const sends = yield* Ref.make<ReadonlyArray<ThreadManagement.ThreadManagementSendInput>>([]);

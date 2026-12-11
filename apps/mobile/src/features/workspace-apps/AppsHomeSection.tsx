@@ -1,5 +1,4 @@
 import * as Haptics from "expo-haptics";
-import { usePreviewAppSettings } from "./usePreviewAppSettings";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { T, useGT } from "gt-react-native";
@@ -97,10 +96,7 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
   const readyApps = useReadyApps();
-  const { showPreviewApps } = usePreviewAppSettings();
-  const visibleApps = visibleLauncherApps(showAll ? readyApps : pinned).filter(
-    (app) => showPreviewApps || !app.preview,
-  );
+  const visibleApps = visibleLauncherApps(showAll ? readyApps : pinned);
 
   return (
     <View className="gap-3 px-4 pb-3 pt-1">

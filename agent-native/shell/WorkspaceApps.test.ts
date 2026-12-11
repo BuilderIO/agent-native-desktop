@@ -69,9 +69,7 @@ async function setup(
     native ? { native } : close ? { native: { closeWorkspaceApps: close } } : undefined,
   );
   const apps = await import("./WorkspaceApps");
-  const { setShowLabsApps } = await import("./useWorkspaceAppEntries");
-  setShowLabsApps?.(true);
-  const entries = resolveWorkspaceApps(desktopWorkspaces(true), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const { layoutStorage } = await import("./layoutPreferences");
   const selection = () => layoutStorage.getItem("agent-native.workspace-app") ?? undefined;
   return { ...apps, entries, selection };
@@ -240,8 +238,8 @@ describe("workspace app per-guest cache", () => {
   async function preloadSetup() {
     const app = await setup(undefined, undefined, perGuestNative());
     const { layoutStorage } = await import("./layoutPreferences");
-    const entries = ["mail", "calendar", "tasks", "analytics", "slides", "meeting-notes"].map(
-      (id) => app.entries.find((entry) => entry.appId === id)!,
+    const entries = ["mail", "calendar", "tasks", "merge", "design", "clips"].map((id) =>
+      app.entries.find((entry) => entry.appId === id)!,
     );
     layoutStorage.setItem(
       "agent-native:recent-workspace-apps:v1",
@@ -289,9 +287,9 @@ describe("workspace app per-guest cache", () => {
         expect(app.selection()).toBeUndefined();
       }
       expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual([
-        "meeting-notes",
-        "slides",
-        "analytics",
+        "clips",
+        "design",
+        "merge",
         "tasks",
         "calendar",
         "mail",
@@ -315,7 +313,14 @@ describe("workspace app per-guest cache", () => {
   it("warms the first eight saved pins together at startup even after an early open", async () => {
     const { app, events, idle } = await preloadSetup();
     const { setPinnedApps } = await import("./connectedWorkspaces");
-    const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+    const { applyDispatchCatalog, workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+    applyDispatchCatalog([
+      ...workspaceAppEntries().map((entry) => ({
+        path: new URL(entry.url).pathname,
+        name: entry.displayName,
+      })),
+      { path: "/fixture-app", name: "Fixture app" },
+    ]);
     const pins = workspaceAppEntries().slice(-10).reverse();
     expect(pins).toHaveLength(10);
     setPinnedApps(pins);
@@ -733,7 +738,6 @@ it("retains vetoed dynamic guests when the catalog is temporarily unavailable", 
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
     workspaceAppLinkEntries: () => rows,
-    setShowLabsApps: () => {},
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -772,7 +776,6 @@ it("restores a persisted dynamic selection when its catalog arrives", async () =
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
     workspaceAppLinkEntries: () => rows,
-    setShowLabsApps: () => {},
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -794,7 +797,7 @@ it.each([
   { relaunch: true, restored: false },
   { relaunch: false, restored: true },
 ])("relaunch=$relaunch brings the open app back: $restored", async ({ relaunch, restored }) => {
-  const mail = resolveWorkspaceApps(desktopWorkspaces(true), DESKTOP_ORIGIN_ALLOWLIST).entries[0]!;
+  const mail = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries[0]!;
   const app = await setup(
     undefined,
     { key: "agent-native.workspace-app", value: shellAppKey(mail) },
@@ -1527,7 +1530,6 @@ it("routes only available apps in the pane's environment and preserves full-wind
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => [],
     workspaceAppLinkEntries: () => [],
-    setShowLabsApps: () => {},
     subscribeWorkspaceApps: () => () => {},
   }));
   const unavailable = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
@@ -1625,8 +1627,10 @@ it("opens Dispatch /apps on cold start, over an open pane, and when keyword pre-
   app.setWorkspaceAppEnvironment(environmentId);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
 
-  const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
-  const dispatchEntry = workspaceAppEntries().find((candidate) => candidate.appId === "dispatch")!;
+  const { workspaceAppEntries, workspaceAppLinkEntries } = await import("./useWorkspaceAppEntries");
+  const dispatchEntry = workspaceAppLinkEntries().find(
+    (candidate) => candidate.appId === "dispatch",
+  )!;
   const designEntry = workspaceAppEntries().find((candidate) => candidate.appId === "design")!;
   expect(dispatchEntry).toBeDefined();
   expect(app.coldStartUrl(dispatchEntry)).toBe("https://labs.agent-native.com/dispatch/apps");

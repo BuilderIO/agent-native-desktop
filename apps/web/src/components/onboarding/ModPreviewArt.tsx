@@ -1,9 +1,12 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Static sample app content inside an aria-hidden preview. */
 import {
+  ArrowDownWideNarrowIcon,
   ArrowLeftIcon,
   CalendarDaysIcon,
+  ChevronDownIcon,
   HashIcon,
   InboxIcon,
+  MessageSquareIcon,
   PlusIcon,
   SearchIcon,
   XIcon,
@@ -39,46 +42,65 @@ function PreviewBar({
 
 function PriorityGroup({
   high,
+  count,
   children,
 }: {
   readonly high: boolean;
+  readonly count: number;
   readonly children: ReactNode;
 }) {
   return (
-    <div className="space-y-1">
-      <div
-        className={cn(
-          "inline-flex rounded-full px-2 py-0.5 font-semibold",
-          high ? "bg-error/14 text-error-foreground" : "bg-warning/16 text-warning-foreground",
-        )}
-      >
-        {high ? "High" : "Medium"}
+    <div>
+      <div className="flex items-center gap-1.5 px-2 py-1">
+        <ChevronDownIcon className="size-2.5 shrink-0 text-muted-foreground" />
+        <span className={cn("size-1.5 shrink-0 rounded-full", high ? "bg-error" : "bg-warning")} />
+        <span className="font-semibold">{high ? "High" : "Medium"}</span>
+        <span className="ml-auto text-muted-foreground">{count}</span>
       </div>
       {children}
     </div>
   );
 }
 
+const priorityMail = [
+  { sender: "Maya", subject: "Approval needed by 3 pm", time: "9:12" },
+  { sender: "Alex", subject: "Customer launch is blocked", time: "8:48" },
+];
+
 function PriorityInbox() {
   return (
     <>
       <PreviewBar>
-        Priority Inbox
-        <SearchIcon className="ml-auto" />
+        <InboxIcon />
+        Inbox
+        <span className="ml-auto flex items-center gap-1 rounded-md bg-info/12 px-1.5 py-0.5 text-info-foreground">
+          <ArrowDownWideNarrowIcon className="size-2.5" />
+          Priority
+        </span>
+        <SearchIcon />
       </PreviewBar>
-      <div className="space-y-2.5 px-3 py-2">
-        <PriorityGroup high>
-          {mail.slice(0, 2).map(({ sender, subject }) => (
-            <div key={subject} className="flex min-w-0 items-center gap-2 pl-1">
-              <span className="w-9 shrink-0 text-muted-foreground">{sender}</span>
-              <span className="truncate font-medium">{subject}</span>
+      <div className="divide-y divide-border/55 px-2 pt-0.5">
+        <PriorityGroup high count={2}>
+          {priorityMail.map(({ sender, subject, time }, index) => (
+            <div
+              key={subject}
+              className={cn(
+                "flex h-7 min-w-0 items-center gap-2 rounded-md px-2",
+                index === 0 && "bg-info/9",
+              )}
+            >
+              <span className="size-1.5 shrink-0 rounded-full bg-info" />
+              <span className="w-8 shrink-0 font-medium">{sender}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold">{subject}</span>
+              <span className="shrink-0 text-muted-foreground">{time}</span>
             </div>
           ))}
         </PriorityGroup>
-        <PriorityGroup high={false}>
-          <div className="flex min-w-0 items-center gap-2 pl-1">
-            <span className="w-9 shrink-0 text-muted-foreground">Jamie</span>
-            <span className="truncate font-medium">Research notes</span>
+        <PriorityGroup high={false} count={1}>
+          <div className="flex h-6 min-w-0 items-center gap-2 px-2 text-muted-foreground">
+            <span className="size-1.5 shrink-0" />
+            <span className="w-8 shrink-0">Jamie</span>
+            <span className="min-w-0 truncate">Weekly project notes</span>
           </div>
         </PriorityGroup>
       </div>
@@ -140,7 +162,7 @@ function DockedCompose() {
         </div>
       </div>
       <div className="absolute right-3 bottom-0 flex w-2/3 flex-col overflow-hidden rounded-t-lg border border-border/65 bg-popover shadow-md">
-        <PreviewBar className="h-6 bg-warning/13">
+        <PreviewBar className="h-6 bg-info/12">
           <span className="mr-auto truncate">New message</span>
           <XIcon />
         </PreviewBar>
@@ -160,25 +182,46 @@ function DockedCompose() {
   );
 }
 
+const priorityChannels = [
+  { channel: "launch", preview: "Maya mentioned you", count: 2 },
+  { channel: "design", preview: "Alex replied to your thread", count: 1 },
+];
+
 function PriorityFeed() {
   return (
     <>
-      <PreviewBar>Priority Feed</PreviewBar>
-      <div className="space-y-2.5 px-3 py-2">
-        <PriorityGroup high>
-          <div className="flex items-center gap-1 pl-1 font-medium">
-            <HashIcon className="size-2.5 text-muted-foreground" />
-            launch
-          </div>
-          <div className="flex items-center gap-1 pl-1 font-medium">
-            <HashIcon className="size-2.5 text-muted-foreground" />
-            design
-          </div>
+      <PreviewBar>
+        <MessageSquareIcon />
+        Priority
+        <span className="ml-auto rounded-md bg-guest/15 px-1.5 py-0.5 font-medium">Unreads</span>
+      </PreviewBar>
+      <div className="divide-y divide-border/55 px-2 pt-0.5">
+        <PriorityGroup high count={2}>
+          {priorityChannels.map(({ channel, preview, count }, index) => (
+            <div
+              key={channel}
+              className={cn(
+                "flex min-w-0 items-center gap-2 rounded-md px-2 py-1",
+                index === 0 && "bg-guest/11",
+              )}
+            >
+              <span className="grid size-6 shrink-0 place-items-center rounded-md bg-guest/12">
+                <HashIcon className="size-3 text-guest" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{channel}</div>
+                <div className="truncate text-muted-foreground">{preview}</div>
+              </div>
+              <span className="shrink-0 rounded-full bg-guest/18 px-1.5 font-semibold">
+                {count}
+              </span>
+            </div>
+          ))}
         </PriorityGroup>
-        <PriorityGroup high={false}>
-          <div className="flex items-center gap-1 pl-1 font-medium">
-            <HashIcon className="size-2.5 text-muted-foreground" />
-            team
+        <PriorityGroup high={false} count={1}>
+          <div className="flex items-center gap-1.5 px-2 text-muted-foreground">
+            <HashIcon className="size-2.5 shrink-0" />
+            <span className="truncate">team · Weekly recap</span>
           </div>
         </PriorityGroup>
       </div>
@@ -301,14 +344,39 @@ function MeetingFollowUps() {
   );
 }
 
+function AssistantMentions() {
+  return (
+    <>
+      <PreviewBar>
+        <HashIcon />
+        launch
+      </PreviewBar>
+      <div className="space-y-2 px-3 py-2">
+        <div className="font-medium">Jordan</div>
+        <p className="text-muted-foreground">Can someone share the latest onboarding deck?</p>
+        <div className="rounded-lg border border-border/70 bg-card px-2 py-1.5">
+          <span className="rounded bg-info/13 px-1 text-info-foreground">@Claude</span> Can you find
+          the latest version?
+        </div>
+        <div className="font-medium">
+          Claude <span className="ml-1 rounded bg-muted px-1 text-muted-foreground">APP</span>
+        </div>
+        <p className="text-muted-foreground">Found Onboarding deck v4.</p>
+      </div>
+    </>
+  );
+}
+
 function previewContent(modId: string) {
   switch (modId) {
+    case "local-assistant-mentions":
+      return { content: <AssistantMentions />, wash: "bg-info/8" };
     case "mail-priority-inbox":
-      return { content: <PriorityInbox />, wash: "bg-error/7" };
+      return { content: <PriorityInbox />, wash: "bg-info/8" };
     case "mail-split-pane":
       return { content: <ReadingPane />, wash: "bg-guest/7" };
     case "mail-compose-dock":
-      return { content: <DockedCompose />, wash: "bg-warning/8" };
+      return { content: <DockedCompose />, wash: "bg-info/8" };
     case "slack-priority-feed":
       return { content: <PriorityFeed />, wash: "bg-guest/7" };
     case "calendar-focus-blocks":
@@ -316,7 +384,7 @@ function previewContent(modId: string) {
     case "calendar-meeting-briefs":
       return { content: <CalendarWeek brief />, wash: "bg-guest/7" };
     case "meetings-to-tasks":
-      return { content: <MeetingsToTasks />, wash: "bg-warning/8" };
+      return { content: <MeetingsToTasks />, wash: "bg-info/7" };
     case "tasks-meeting-follow-ups":
       return { content: <MeetingFollowUps />, wash: "bg-success/7" };
     default:

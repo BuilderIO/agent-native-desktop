@@ -97,7 +97,7 @@ describe("AlwaysOnSidebarSection", () => {
     expect(screen.getByRole("button", { name: "Main assistant" })).toBeInTheDocument();
   });
 
-  it("links directly to assistant management from the options menu", async () => {
+  it("opens the selected assistant editor from its pinned row", async () => {
     setup();
     mocks.state = { bots: [defaultBot, secondaryBot], feed: [], unreadCount: 0 };
     mocks.params = { environmentId: "local", threadId: "juno-thread" };
@@ -106,7 +106,7 @@ describe("AlwaysOnSidebarSection", () => {
     });
 
     await screen.getByRole("button", { name: "Researcher options" }).click();
-    expect(screen.getByRole("menuitem", { name: "Manage assistants" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem").elements()).toHaveLength(1);
+    await screen.getByRole("menuitem", { name: "Edit assistant" }).click();
+    await expect.element(screen.getByRole("dialog", { name: "Edit Researcher" })).toBeVisible();
   });
 });

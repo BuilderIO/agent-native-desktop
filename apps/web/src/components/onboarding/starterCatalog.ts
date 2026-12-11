@@ -5,11 +5,13 @@ type MsgText = string;
 export type StarterModKind = "ai" | "ui";
 
 export const MOD_PUBLISHER = "Agent-Native";
+export const ASSISTANT_MENTIONS_MOD = "local-assistant-mentions";
 export const MOD_COMPATIBILITY = msg("Agent-Native app generation 2");
 
 export interface StarterModOption {
   readonly featured?: boolean;
   readonly isNew?: boolean;
+  readonly requiresCatalog?: boolean;
   readonly permissions: {
     readonly data: MsgText;
     readonly actions: MsgText;
@@ -26,44 +28,68 @@ export interface StarterModOption {
   readonly defaultEnabled?: boolean;
 }
 
-export interface StarterPrompt {
-  readonly id: string;
-  readonly appName: MsgText;
-  readonly title: MsgText;
-  readonly tagline: MsgText;
-  readonly prompt: string;
-}
-
-// IDs follow the Labs setups catalog. The wording describes one manual run.
-export const STARTER_PROMPTS: ReadonlyArray<StarterPrompt> = [
+// Only the flag-backed Labs setups and the live Tasks review belong in the installable catalog.
+export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
+  {
+    id: ASSISTANT_MENTIONS_MOD,
+    requiresCatalog: true,
+    appCatalogId: "dispatch",
+    appName: msg("Agent-Native"),
+    appIcon: "apps",
+    kind: "ai",
+    title: msg("Assistant Mentions"),
+    tagline: msg("Tag a named desktop assistant in a Docs comment or Team Chat thread."),
+    permissions: {
+      data: msg("The comment or message you post and its originating discussion"),
+      actions: msg("Open a discussion chat with your assistant and prepare a reply"),
+      triggers: msg("When you post a mention of one of your assistants"),
+    },
+  },
   {
     id: "calendar-focus-blocks",
+    requiresCatalog: true,
+    appCatalogId: "calendar-2",
     appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ui",
     title: msg("Focus Blocks"),
-    tagline: msg("Find openings for deep work and review any meeting conflicts."),
-    prompt:
-      "Look at my calendar for the next five weekdays. Find a two-hour focus block between 9am and 5pm each day, with 15-minute buffers where possible. Show me the proposed blocks and any conflicts before changing my calendar.",
+    tagline: msg("Find two-hour openings and review a focus block before saving it."),
+    permissions: {
+      data: msg("Calendar availability"),
+      actions: msg("Suggest available time and open the event editor"),
+      triggers: msg("When you look for focus time in Calendar"),
+    },
   },
   {
     id: "calendar-meeting-briefs",
+    requiresCatalog: true,
+    appCatalogId: "calendar-2",
     appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ai",
     title: msg("Pre-Meeting Briefs"),
-    tagline: msg("Draft a brief using recent emails, past notes, and open tasks."),
-    prompt:
-      "Ask which upcoming meeting I want to prepare for if it is unclear. Gather relevant recent emails, previous meeting notes, and open tasks for its participants from connected apps. Draft a three-bullet brief in this chat for me to review.",
+    tagline: msg("Generate a private prep brief directly from a calendar event."),
+    permissions: {
+      data: msg("The calendar event and relevant information from connected apps"),
+      actions: msg("Save a private prep brief"),
+      triggers: msg("When you request a brief from a calendar event"),
+    },
   },
   {
     id: "meetings-to-tasks",
+    requiresCatalog: true,
+    appCatalogId: "meeting-notes-2",
     appName: msg("Meetings"),
+    appIcon: "notes",
+    kind: "ai",
     title: msg("Meetings to Tasks"),
-    tagline: msg("Draft tasks with suggested owners and dates from a meeting recap."),
-    prompt:
-      "Ask which finalized meeting recap I want to review if it is unclear. Extract concrete action items and suggest an owner and due date for each where the recap supports them. Show me the proposed tasks in this chat before creating anything.",
+    tagline: msg("Turn saved meeting action items into task proposals for review."),
+    permissions: {
+      data: msg("Saved action items from your meeting notes"),
+      actions: msg("Prepare task proposals for you to review"),
+      triggers: msg("When you send meeting action items for review"),
+    },
   },
-];
-
-// Only the flag-backed Labs setups and the live Tasks review belong in the installable catalog.
-export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
   {
     id: "mail-priority-inbox",
     appCatalogId: "mail-2",

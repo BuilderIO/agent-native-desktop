@@ -13,8 +13,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { CustomAppBadge } from "./customApps/CustomAppBadge";
-import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { isBrowserOrigin } from "../browser/browserOrigin";
 import { ModsNavigation } from "./mods/ModsNavigation";
@@ -262,6 +260,7 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { AlwaysOnSidebarSection } from "./alwaysOn/AlwaysOnSidebarSection";
+import { useCreateAssistant } from "./alwaysOn/useCreateAssistant";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
@@ -1094,6 +1093,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const allThreads = useQuietThreadShells();
   const { environmentId: alwaysOnEnvironmentId, state: alwaysOnState } = useAlwaysOn();
+  const createAssistant = useCreateAssistant();
   const botThreadIds = new Set(
     alwaysOnState?.bots.flatMap((bot) => (bot.threadId === null ? [] : [bot.threadId])) ?? [],
   );
@@ -3289,6 +3289,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Combobox>
               }
               onNewThread={handleNewThreadClick}
+              onNewAssistant={IS_AGENT_NATIVE ? createAssistant : null}
               newThreadDisabled={
                 !IS_AGENT_NATIVE &&
                 projects.length === 0 &&
@@ -3304,10 +3305,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   projectGroups.length,
                 )
               }
-              commandPaletteShortcutLabel={shortcutLabelForCommand(
-                keybindings,
-                "commandPalette.toggle",
-              )}
+              commandPaletteShortcutLabel={
+                IS_AGENT_NATIVE && isElectron
+                  ? null
+                  : shortcutLabelForCommand(keybindings, "commandPalette.toggle")
+              }
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={(value) => {
@@ -3323,7 +3325,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
         <SidebarSectionTitle
           label={gt("Chats")}
           listId="sidebar-chats-list"
@@ -3336,6 +3337,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           hidden={chatsSectionCollapsed && !isSearchingThreads}
           role="presentation"
         >
+          {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <TooltipProvider
@@ -3804,21 +3806,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}
-        renderBadge={(entry) =>
-          primaryEnvironmentId && entry.catalogId ? (
-            <CustomAppBadge environmentId={primaryEnvironmentId} appId={entry.catalogId} />
-          ) : null
-        }
-        renderAction={(entry) =>
-          primaryEnvironmentId && entry.catalogId ? (
-            <CustomAppMenu
-              environmentId={primaryEnvironmentId}
-              appId={entry.catalogId}
-              appName={entry.displayName}
-              showRowStatus
-            />
-          ) : null
-        }
       />
       {chatsSectionCollapsed && !isSearchingThreads ? (
         <div aria-hidden="true" className="flex-1" />

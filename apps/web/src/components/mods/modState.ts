@@ -22,8 +22,8 @@ export function changeModStatus(
   return { enabledStarterMods: active, pausedStarterMods: paused };
 }
 
-export function discoverMods(appId: string): readonly StarterModOption[] {
-  return STARTER_MODS.filter((mod) => appId === "all" || mod.appCatalogId === appId);
+export function discoverMods(appId: string, catalog = STARTER_MODS): readonly StarterModOption[] {
+  return catalog.filter((mod) => appId === "all" || mod.appCatalogId === appId);
 }
 
 export function activeStarterModsByApp(

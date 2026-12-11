@@ -41,6 +41,7 @@ import {
   LABS_WORKSPACE_ID,
   shellAppKey,
   workspaceRpcAppId,
+  workspaceCatalogReadScript,
   type ShellAppEntry,
 } from "./appProfile";
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -66,7 +67,12 @@ import {
   workspaceAppLinkEntries,
   subscribeWorkspaceApps,
 } from "./useWorkspaceAppEntries";
-import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
+import {
+  attachWorkspaceAppChatBridge,
+  subscribeWorkspaceAppAssistantMentions,
+  workspaceAppAssistantMentions,
+  workspaceAppChatTarget,
+} from "./workspaceAppChat";
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 import {
   appFocusBlock,
@@ -103,6 +109,7 @@ import {
 } from "./workspaceAppScreen";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import {
+  DISPATCH_STARTER_SETUP_APPS,
   DISPATCH_STARTER_SETUP_IDS,
   isDispatchStarterSetupId,
   requestDispatchStarterSetup,
@@ -947,7 +954,7 @@ export async function readDispatchCatalog(entry: ShellAppEntry): Promise<unknown
   if (!guest?.getURL || !guest.executeJavaScript) return null;
   if (new URL(guest.getURL()).origin !== new URL(entry.url).origin) return null;
   return guest.executeJavaScript(
-    `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((response) => response.ok ? response.json() : null, () => null)`,
+    workspaceCatalogReadScript(DISPATCH_CATALOG_PATH, new URL(entry.url).origin === LABS_ORIGIN),
   );
 }
 
@@ -1067,7 +1074,9 @@ export async function applyWorkspaceStarterSetups(
         });
         results.push(result);
         if (result.status !== "applied" || result.id !== id || result.enabled !== enabled) return;
-        notifyWorkspaceStarterSetup(environmentId, id.startsWith("mail-") ? "mail-2" : "slack-2");
+        for (const appId of DISPATCH_STARTER_SETUP_APPS[id]) {
+          notifyWorkspaceStarterSetup(environmentId, appId);
+        }
       }
     });
   } catch {
@@ -1078,7 +1087,7 @@ export async function applyWorkspaceStarterSetups(
 
 function notifyWorkspaceStarterSetup(
   environmentId: EnvironmentId,
-  catalogId: "mail-2" | "slack-2",
+  catalogId: (typeof DISPATCH_STARTER_SETUP_APPS)[keyof typeof DISPATCH_STARTER_SETUP_APPS][number],
 ) {
   const entry = workspaceAppLinkEntries().find(
     (app) =>
@@ -1096,8 +1105,10 @@ function notifyWorkspaceStarterSetup(
       .executeJavaScript?.(`(() => {
         const path = ${JSON.stringify(`/${catalogId}`)};
         if (location.origin === ${JSON.stringify(LABS_ORIGIN)} &&
-            (location.pathname === path || location.pathname.startsWith(path + "/")))
+            (location.pathname === path || location.pathname.startsWith(path + "/"))) {
           window.dispatchEvent(new Event("agent-native:starter-mods"));
+          window.dispatchEvent(new Event("agentNative:refresh-data"));
+        }
       })()`)
       .catch(() => {
         // An app that closed during the request loads its current flags when it next opens.
@@ -2727,7 +2738,6 @@ export function WorkspaceAppSurface({
   prewarmed = false,
   visible = true,
   appSettings,
-  appHeaderAction,
   appHeaderMenu,
   starterMods,
   onLoadStateChange,
@@ -2747,9 +2757,6 @@ export function WorkspaceAppSurface({
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   /** The app's own native settings, rendered inside its pane. Null when the app has none. */
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
-  appHeaderAction?:
-    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
-    | undefined;
   /** The header's More menu, which the host draws because its menu primitive lives there. */
   appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
   starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
@@ -2953,6 +2960,22 @@ export function WorkspaceAppSurface({
       | null;
     if (!current?.partition || !guest?.getURL || !guest.executeJavaScript) return;
     let target: ReturnType<typeof workspaceAppChatTarget> = null;
+    const mentionAppId =
+      entry.workspaceId === LABS_WORKSPACE_ID &&
+      URL.parse(entry.url)?.origin === LABS_ORIGIN &&
+      (catalogId === "content-2" || catalogId === "slack-2" || catalogId === "merge-2")
+        ? catalogId
+        : null;
+    const activeMentionTarget = () => {
+      if (!active || !visible || !mentionAppId) return null;
+      const page = URL.parse(guest.getURL?.() ?? "");
+      if (
+        !page ||
+        (page.pathname !== `/${mentionAppId}` && !page.pathname.startsWith(`/${mentionAppId}/`))
+      )
+        return null;
+      return workspaceAppAssistantMentions(environmentId);
+    };
     return attachWorkspaceAppChatBridge(
       guest as Parameters<typeof attachWorkspaceAppChatBridge>[0],
       {
@@ -2965,9 +2988,26 @@ export function WorkspaceAppSurface({
           return target.deliver(request);
         },
         subscribeRunning: (listener) => target?.subscribeRunning(listener) ?? (() => {}),
+        assistantMentions: mentionAppId
+          ? {
+              roster: () => activeMentionTarget()?.assistants ?? [],
+              subscribe: subscribeWorkspaceAppAssistantMentions,
+              deliver: async (mention) =>
+                (await activeMentionTarget()?.deliver(mentionAppId, key, mention)) ?? false,
+            }
+          : undefined,
       },
     );
-  }, [entry.url, environmentId, current?.partition, active, visible]);
+  }, [
+    entry.url,
+    entry.workspaceId,
+    catalogId,
+    key,
+    environmentId,
+    current?.partition,
+    active,
+    visible,
+  ]);
   const entryUrl = entry.url;
   const guestDisplayName = useEffectEvent(() => entry.displayName);
   const guestSurfaceCacheKey = useEffectEvent(() => surfaceCacheKey);
@@ -3409,7 +3449,6 @@ export function WorkspaceAppSurface({
             <span className="min-w-0 truncate">{entry.displayName}</span>
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
-            {appHeaderAction?.(entry, environmentId)}
             {foreignSignInKey === key
               ? tooltip(
                   `Back to ${entry.displayName}`,
@@ -3554,7 +3593,6 @@ export function WorkspaceAppHost({
   mode = "fullPage",
   visible = true,
   appSettings,
-  appHeaderAction,
   appHeaderMenu,
   starterMods,
 }: {
@@ -3563,9 +3601,6 @@ export function WorkspaceAppHost({
   mode?: WorkspaceAppMode;
   visible?: boolean;
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
-  appHeaderAction?:
-    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
-    | undefined;
   appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
   starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
@@ -3629,7 +3664,6 @@ export function WorkspaceAppHost({
         mode={mode}
         visible={visible}
         appSettings={appSettings}
-        appHeaderAction={appHeaderAction}
         appHeaderMenu={appHeaderMenu}
         starterMods={starterMods}
       />
@@ -3706,7 +3740,6 @@ export function WorkspaceAppHost({
               prewarmed={app.prewarmed === true && inEnvironment}
               visible={visible}
               appSettings={appSettings}
-              appHeaderAction={appHeaderAction}
               appHeaderMenu={appHeaderMenu}
               starterMods={inEnvironment ? starterMods : undefined}
               onLoadStateChange={reportLoadState}
