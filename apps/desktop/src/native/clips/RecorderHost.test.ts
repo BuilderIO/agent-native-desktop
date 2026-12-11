@@ -1763,6 +1763,63 @@ describe("recorder surfaces", () => {
       expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
     },
   );
+  const settingsOnly = {
+    services: {} as import("./SettingsServices.ts").SettingsServices,
+    openSignIn: async () => {},
+    login: { get: () => false, set: () => {} },
+    accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+  };
+  it("replaces a settings window whose account changed with sign-in instead of a dead end", async () => {
+    await using f = await fixture(false, settingsOnly);
+    await f.host.show();
+    await f.invoke(0, "settings");
+    const stale = f.windows[1]!;
+    expect(stale.webContents.getURL()).toMatch(/#settings$/);
+    f.fetch.mockResolvedValue(new Response(null, { status: 401 }));
+    f.replaceSession();
+    await expect(f.invoke(1, "settings", { operation: "snapshot" })).resolves.toEqual({
+      ok: false,
+      code: "session_changed",
+    });
+    expect(stale.isDestroyed()).toBe(true);
+    await vi.waitFor(() => expect(f.windows).toHaveLength(3));
+    const signIn = f.windows[2]!;
+    expect(signIn.webContents.getURL()).toMatch(/#sign-in$/);
+    await vi.waitFor(() => expect(signIn.showInactive).toHaveBeenCalledOnce());
+    expect(signIn.isDestroyed()).toBe(false);
+    await expect(
+      f.invoke(2, "settingsNavigate", { destination: "close" }),
+    ).resolves.toBeUndefined();
+    expect(signIn.isDestroyed()).toBe(true);
+  });
+  it.each([false, true])(
+    "closes a frameless settings window on request with staleAccount=%s",
+    async (stale) => {
+      await using f = await fixture(false, settingsOnly);
+      await f.host.show();
+      await f.invoke(0, "settings");
+      const settings = f.windows[1]!;
+      if (stale) f.replaceSession();
+      const fetches = f.fetch.mock.calls.length;
+      await expect(
+        f.invoke(1, "settingsNavigate", { destination: "close" }),
+      ).resolves.toBeUndefined();
+      expect(settings.isDestroyed()).toBe(true);
+      expect(f.windows).toHaveLength(2);
+      expect(f.fetch.mock.calls.length).toBe(fetches);
+    },
+  );
+  it("keeps the app in the Dock when recorder windows join every workspace", async () => {
+    await using f = await fixture(false, settingsOnly);
+    await f.host.show();
+    await f.invoke(0, "settings");
+    expect(f.windows.length).toBeGreaterThan(1);
+    for (const window of f.windows)
+      expect(window.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
+  });
   it("keeps capture bound when a background session notification leaves the selected session unchanged", async () => {
     await using f = await fixture();
     await f.host.show();

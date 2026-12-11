@@ -630,7 +630,11 @@ export async function createRecorderHost(options: {
           applyCaptureExclusion(mode, window, true);
         })
         .catch(() => {});
-      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      // Without skipTransformProcessType Electron briefly turns the app into a UIElement, which drops its Dock tile.
+      window.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("will-navigate", (event) => event.preventDefault());
       if (mode === "popover")
@@ -1093,9 +1097,24 @@ export async function createRecorderHost(options: {
       return;
     }
     if (mode === "settings" || mode === "sign-in") {
+      const closing =
+        command === "settingsNavigate" &&
+        object(payload) &&
+        Object.keys(payload).length === 1 &&
+        payload.destination === "close";
       if (!settingsHost || !settingsCurrent()) {
+        // The account behind this window changed, so it can never recover in place. Replace it with
+        // whatever the current account needs (sign-in or the popover) instead of a dead-end error.
+        closeSettingsScope();
+        if (closing) return;
+        void show().catch(options.onError);
         if (command === "settings") return { ok: false, code: "session_changed" };
         throw new Error("Recorder workspace changed");
+      }
+      if (closing) {
+        windows.get(mode)?.destroy();
+        windows.delete(mode);
+        return;
       }
       if (
         command === "settingsResize" &&
