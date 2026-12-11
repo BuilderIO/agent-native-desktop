@@ -107,7 +107,7 @@ it("hides workspace manage controls until Connect workspaces is enabled", async 
         <WorkspaceAppsLauncher entries={entries} onOpen={vi.fn()} />,
       );
       await expect
-        .element(screen.getByRole("button", { name: "Manage Labs", exact: true }))
+        .element(screen.getByRole("button", { name: "Manage Apps", exact: true }))
         .not.toBeInTheDocument();
     }
 
@@ -116,7 +116,7 @@ it("hides workspace manage controls until Connect workspaces is enabled", async 
       await using screen = await render(
         <WorkspaceAppsLauncher entries={entries} onOpen={vi.fn()} />,
       );
-      await screen.getByRole("button", { name: "Manage Labs", exact: true }).click();
+      await screen.getByRole("button", { name: "Manage Apps", exact: true }).click();
       expect(opened).toHaveBeenCalledTimes(1);
     }
   } finally {

@@ -5,11 +5,17 @@ import { AppMark } from "./AppIcon";
 import { ShellIcon } from "./icons";
 import { useWorkspaceAppTooltip } from "./WorkspaceApps";
 
-import { shellAppKey, type ConnectedWorkspace, type ShellAppEntry } from "./appProfile";
+import {
+  LABS_WORKSPACE_ID,
+  shellAppKey,
+  type ConnectedWorkspace,
+  type ShellAppEntry,
+} from "./appProfile";
 import { PINNED_GROUP_ID, groupWorkspaceApps } from "./workspaceAppGroups";
 
 export interface AppsLauncherLabels {
   readonly heading: ReactNode;
+  readonly builtInApps?: string;
   readonly pinned: ReactNode;
   /** A workspace whose apps are all in Pinned. */
   readonly allPinned: ReactNode;
@@ -67,7 +73,7 @@ export function AppsLauncher({
     const pin = rootRef.current?.querySelector<HTMLElement>(`[data-pin-key="${CSS.escape(key)}"]`);
     if (pin && pin !== document.activeElement) pin.focus();
   });
-  const groups = groupWorkspaceApps(entries, pins, connected);
+  const groups = groupWorkspaceApps(entries, pins, connected, labels.builtInApps);
   const [query, setQuery] = useState("");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const searching = query.trim().length > 0;
@@ -95,11 +101,15 @@ export function AppsLauncher({
       </div>
       {groups.map((group) => {
         const filteredEntries = searching
-          ? group.entries.filter((entry) =>
-              `${entry.displayName} ${entry.workspaceName}`
+          ? group.entries.filter((entry) => {
+              const workspaceName =
+                entry.workspaceId === LABS_WORKSPACE_ID
+                  ? (labels.builtInApps ?? entry.workspaceName)
+                  : entry.workspaceName;
+              return `${entry.displayName} ${workspaceName}`
                 .toLocaleLowerCase()
-                .includes(normalizedQuery),
-            )
+                .includes(normalizedQuery);
+            })
           : group.entries;
         if (searching && filteredEntries.length === 0) return null;
         const expandable = !searching && filteredEntries.length > 8;

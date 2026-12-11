@@ -348,7 +348,7 @@ function CustomAppVersionSubmenu({
         ) : null}
         {accessUnreadable ? (
           <MenuGroup>
-            <MenuGroupLabel>{gt("Could not verify Labs repository access")}</MenuGroupLabel>
+            <MenuGroupLabel>{gt("Could not verify app repository access")}</MenuGroupLabel>
           </MenuGroup>
         ) : null}
         {hasLabsAccess && !record && state.isSuccess ? (

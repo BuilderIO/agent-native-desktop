@@ -21,7 +21,7 @@ const UNDO_TOAST_MS = 4000;
 /** Settings › Connections › Workspaces (ENG-14728, ref/10). Desktop only: workspaces need the bridge. */
 export function WorkspacesSettings() {
   const gt = useGT();
-  const workspaces = useWorkspaceSummaries();
+  const workspaces = useWorkspaceSummaries(gt("Apps"));
   const openApp = useWorkspaceApp();
   const [busy, setBusy] = useState<string | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);

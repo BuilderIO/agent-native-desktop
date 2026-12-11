@@ -28,6 +28,7 @@ export function WorkspaceAppsLauncher(
   >,
 ) {
   const gt = useGT();
+  const appsLabel = gt("Apps");
   const workspaceConnectionsEnabled = useClientSettings(
     (settings) => settings.workspaceConnectionsEnabled,
   );
@@ -68,7 +69,8 @@ export function WorkspaceAppsLauncher(
         ) : null
       }
       labels={{
-        heading: gt("Apps"),
+        heading: appsLabel,
+        builtInApps: appsLabel,
         pinned: gt("Pinned"),
         allPinned: gt("Every app here is pinned"),
         noApps: gt("No apps in this workspace yet"),
