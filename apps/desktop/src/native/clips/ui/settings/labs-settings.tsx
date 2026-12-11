@@ -16,7 +16,7 @@ export interface LabsSettingsProps {
 export function LabsSettings({ signedIn, labs, error, onLabEnabledChange }: LabsSettingsProps) {
   return (
     <div className="mx-auto grid w-full max-w-[620px] gap-7 pb-4">
-      <SettingsGroup label="Labs">
+      <SettingsGroup label="Preview features">
         {labs.map((lab) => {
           // The backend only returns enabled state per key; resolve the source's own
           // display names locally rather than rendering raw keys like "clips.video-editing".

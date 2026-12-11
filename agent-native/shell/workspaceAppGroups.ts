@@ -53,6 +53,7 @@ const hostOf = (url: string) => {
 export function summarizeWorkspaces(
   entries: readonly ShellAppEntry[],
   connected: readonly ConnectedWorkspace[],
+  builtInName?: string,
 ): WorkspaceSummary[] {
   const counts = new Map<string, number>();
   const names = new Map<string, string>();
@@ -67,7 +68,7 @@ export function summarizeWorkspaces(
   if (counts.has(LABS_WORKSPACE_ID))
     summaries.push({
       workspaceId: LABS_WORKSPACE_ID,
-      name: names.get(LABS_WORKSPACE_ID)!,
+      name: builtInName ?? names.get(LABS_WORKSPACE_ID)!,
       address: hostOf(LABS_ORIGIN),
       origin: null,
       kind: "labs",
@@ -105,6 +106,7 @@ export function groupWorkspaceApps(
   entries: readonly ShellAppEntry[],
   pins: readonly string[],
   connected: readonly ConnectedWorkspace[],
+  builtInName?: string,
 ): WorkspaceAppGroup[] {
   const pinIndex = new Map(pins.map((key, index) => [key, index]));
   const pinned: { entry: ShellAppEntry; index: number }[] = [];
@@ -126,7 +128,7 @@ export function groupWorkspaceApps(
       workspace: null,
       entries: pinned.toSorted((a, b) => a.index - b.index).map(({ entry }) => entry),
     });
-  for (const workspace of summarizeWorkspaces(entries, connected))
+  for (const workspace of summarizeWorkspaces(entries, connected, builtInName))
     groups.push({
       id: workspace.workspaceId,
       workspace,
@@ -138,7 +140,7 @@ export function groupWorkspaceApps(
 const readPins = getPinnedAppKeys;
 const readConnected = getConnectedWorkspaces;
 
-export function useWorkspaceAppGroups(): WorkspaceAppGroup[] {
+export function useWorkspaceAppGroups(builtInName?: string): WorkspaceAppGroup[] {
   const entries = useWorkspaceAppEntries();
   const pins = useSyncExternalStore(subscribeWorkspacePreferences, readPins, readPins);
   const connected = useSyncExternalStore(
@@ -146,17 +148,17 @@ export function useWorkspaceAppGroups(): WorkspaceAppGroup[] {
     readConnected,
     readConnected,
   );
-  return groupWorkspaceApps(entries, pins, connected);
+  return groupWorkspaceApps(entries, pins, connected, builtInName);
 }
 
-export function useWorkspaceSummaries(): WorkspaceSummary[] {
+export function useWorkspaceSummaries(builtInName?: string): WorkspaceSummary[] {
   const entries = useInstalledWorkspaceAppEntries();
   const connected = useSyncExternalStore(
     subscribeWorkspacePreferences,
     readConnected,
     readConnected,
   );
-  return summarizeWorkspaces(entries, connected);
+  return summarizeWorkspaces(entries, connected, builtInName);
 }
 
 let workspaceSettingsHandler: (() => void) | null = null;

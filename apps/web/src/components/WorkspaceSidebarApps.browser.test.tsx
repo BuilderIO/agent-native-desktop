@@ -1,4 +1,5 @@
 import {
+  LABS_WORKSPACE_ID,
   WorkspaceAppRail,
   appPinKey,
   connectWorkspace,
@@ -148,7 +149,11 @@ it("keeps pinned apps above the footer and lists them first in the picker", asyn
     const options = await page.getByRole("option").all();
     const remaining = entries.filter((entry) => entry !== pantry && entry !== recipes);
     expect(options.map((option) => option.element().textContent)).toEqual(
-      [pantry, recipes, ...remaining].map((entry) => entry.displayName + entry.workspaceName),
+      [pantry, recipes, ...remaining].map(
+        (entry) =>
+          entry.displayName +
+          (entry.workspaceId === LABS_WORKSPACE_ID ? "Apps" : entry.workspaceName),
+      ),
     );
   } finally {
     removeConnectedWorkspace(origin);
@@ -234,7 +239,7 @@ it("shows Adding apps as Coming soon with the Design shortcut and hides workspac
       .element(page.getByRole("button", { name: "Manage Recipes Co", exact: true }))
       .not.toBeInTheDocument();
     await expect
-      .element(page.getByRole("button", { name: "Manage Labs", exact: true }))
+      .element(page.getByRole("button", { name: "Manage Apps", exact: true }))
       .not.toBeInTheDocument();
 
     await page.getByRole("button", { name: "Add apps", exact: true }).click();

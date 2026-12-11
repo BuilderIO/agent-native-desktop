@@ -131,55 +131,59 @@ export function SidebarApps({
               const isPinnedGroup = group.id === PINNED_GROUP_ID;
               const name = isPinnedGroup ? labels.pinned : group.workspace!.name;
               const count = group.entries.length;
+              // A lone group named like the section would print the same title twice.
+              const untitled = groups.length === 1 && name === labels.apps;
               return (
                 <div key={group.id} role="group" aria-label={name} data-workspace-group={group.id}>
-                  <div className="group/ws relative flex h-7 items-center gap-1 rounded-lg pr-2.5 pl-3 text-[11px] font-[550] text-sidebar-muted-foreground hover:bg-hover">
-                    {renderTooltip(
-                      isPinnedGroup ? labels.pinnedHint : group.workspace!.address,
-                      <button
-                        type="button"
-                        aria-expanded={!isFolded}
-                        onClick={() => toggleGroup(group.id)}
-                        className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-[5px] transition-colors hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                  {untitled ? null : (
+                    <div className="group/ws relative flex h-7 items-center gap-1 rounded-lg pr-2.5 pl-3 text-[11px] font-[550] text-sidebar-muted-foreground hover:bg-hover">
+                      {renderTooltip(
+                        isPinnedGroup ? labels.pinnedHint : group.workspace!.address,
+                        <button
+                          type="button"
+                          aria-expanded={!isFolded}
+                          onClick={() => toggleGroup(group.id)}
+                          className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-[5px] transition-colors hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                        >
+                          <ShellIcon
+                            icon={isFolded ? IconChevronRight : IconChevronDown}
+                            size={12}
+                            className="text-faint"
+                          />
+                          <span className="truncate">{name}</span>
+                        </button>,
+                      )}
+                      <span
+                        className={[
+                          "ml-auto text-[11px] font-[450] text-faint tabular-nums",
+                          isPinnedGroup || !onManageWorkspace
+                            ? null
+                            : "group-hover/ws:invisible group-focus-within/ws:invisible",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
                       >
-                        <ShellIcon
-                          icon={isFolded ? IconChevronRight : IconChevronDown}
-                          size={12}
-                          className="text-faint"
-                        />
-                        <span className="truncate">{name}</span>
-                      </button>,
-                    )}
-                    <span
-                      className={[
-                        "ml-auto text-[11px] font-[450] text-faint tabular-nums",
-                        isPinnedGroup || !onManageWorkspace
-                          ? null
-                          : "group-hover/ws:invisible group-focus-within/ws:invisible",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      {count > 0 ? count : null}
-                    </span>
-                    {isPinnedGroup || !onManageWorkspace
-                      ? null
-                      : renderTooltip(
-                          labels.manageTooltip,
-                          <button
-                            type="button"
-                            aria-label={labels.manage(name)}
-                            onClick={() => onManageWorkspace(group.id)}
-                            className={[
-                              iconButton,
-                              "absolute top-1 right-1.5 size-5 rounded-[5px] text-faint opacity-0 hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/ws:opacity-100 group-focus-within/ws:opacity-100",
-                            ].join(" ")}
-                          >
-                            <ShellIcon icon={IconSettings} size={12} />
-                          </button>,
-                        )}
-                  </div>
-                  {isFolded ? null : count === 0 ? (
+                        {count > 0 ? count : null}
+                      </span>
+                      {isPinnedGroup || !onManageWorkspace
+                        ? null
+                        : renderTooltip(
+                            labels.manageTooltip,
+                            <button
+                              type="button"
+                              aria-label={labels.manage(name)}
+                              onClick={() => onManageWorkspace(group.id)}
+                              className={[
+                                iconButton,
+                                "absolute top-1 right-1.5 size-5 rounded-[5px] text-faint opacity-0 hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/ws:opacity-100 group-focus-within/ws:opacity-100",
+                              ].join(" ")}
+                            >
+                              <ShellIcon icon={IconSettings} size={12} />
+                            </button>,
+                          )}
+                    </div>
+                  )}
+                  {isFolded && !untitled ? null : count === 0 ? (
                     <p className="pt-1 pr-[18px] pb-2 pl-10 text-xs text-faint">{labels.noApps}</p>
                   ) : (
                     <ul className="flex flex-col gap-px" role="list">
