@@ -3,16 +3,15 @@ import {
   desktopWorkspaces,
   resolveWorkspaceApps,
   withDispatchPane,
-  WorkspaceAppSurface,
 } from "@agent-native/shell";
 import type { DesktopPreviewAccount, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, CheckCircle2Icon } from "lucide-react";
+import { CheckCircle2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { OnboardingAppPane } from "./OnboardingAppPane";
 
 type AccountState = DesktopPreviewAccount | { readonly status: "checking" };
 
@@ -24,12 +23,6 @@ const DISPATCH_ENTRY = resolveWorkspaceApps(
 const ACCOUNT_SIGN_IN_ENTRY = DISPATCH_ENTRY
   ? { ...DISPATCH_ENTRY, displayName: "Agent-Native" }
   : undefined;
-
-function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
-  const bridge = window.desktopBridge?.preview;
-  if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
-  return bridge.getPreviewConfig(environmentId, profileId);
-}
 
 /** The account can only be read from the desktop's Dispatch partition, so other hosts skip this step. */
 export function canCheckAgentNativeAccount() {
@@ -77,30 +70,25 @@ export function OnboardingAccountStep({
   const signIn = () => setSigningIn(true);
 
   if (signingIn && ACCOUNT_SIGN_IN_ENTRY) {
+    const returnToSetup = () => {
+      setSigningIn(false);
+      setCheckCount((count) => count + 1);
+    };
     return (
-      <div className="absolute inset-0 z-20 flex min-h-0 flex-col bg-background">
-        <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={null} />
-        <div className="border-b border-border p-2">
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            onClick={() => {
-              setSigningIn(false);
-              setCheckCount((count) => count + 1);
-            }}
-          >
-            <ArrowLeftIcon className="size-3.5" />
-            <T>Back to setup</T>
-          </Button>
-        </div>
-        <div className="relative min-h-0 flex-1">
-          <WorkspaceAppSurface
-            entry={ACCOUNT_SIGN_IN_ENTRY}
-            environmentId={environmentId}
-            getConfig={getPreviewConfig}
-          />
-        </div>
-      </div>
+      <OnboardingAppPane
+        entry={ACCOUNT_SIGN_IN_ENTRY}
+        environmentId={environmentId}
+        onBack={returnToSetup}
+        onAppNavigation={(path) => {
+          // The embedded callback sets the Dispatch cookie. Only the new account read can confirm it.
+          if (
+            path === "/_agent-native/google/callback" ||
+            path === "/dispatch/_agent-native/google/callback"
+          ) {
+            returnToSetup();
+          }
+        }}
+      />
     );
   }
 
