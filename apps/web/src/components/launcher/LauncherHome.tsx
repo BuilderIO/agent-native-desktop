@@ -1,5 +1,5 @@
 import type { ShellAppEntry } from "@agent-native/shell";
-import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { T, useGT } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -11,37 +11,77 @@ import {
   MessagesSquareIcon,
   MessageSquarePlusIcon,
   PinIcon,
+  PlusIcon,
   PuzzleIcon,
   RefreshCwIcon,
   SettingsIcon,
+  StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AppTile, FeatureArt } from "./StoreArt";
-import { EditorMods, StoreMods } from "./StoreMods";
+import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
+import { EditorMods, SourceMods, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
   clearError,
+  setEditor,
   editors,
   localPackage,
   preferences,
   recordLaunch,
   removeEditor,
+  t3App,
   togglePin,
   useLibrary,
 } from "./library";
+import snapshot from "./stars.json";
 
+import { useSourceChat } from "./useSourceChat";
+import { hasSource, source } from "./sourceClient";
 const publisher = "ArtCraft";
+const stars: Readonly<Record<string, number>> = snapshot.stars;
+const compactCount = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
+const starCount = (app: ArtcraftApp) => stars[repo(app)];
+function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
+  const gt = useGT();
+  const count = starCount(app);
+  if (count === undefined) return null;
+  const description = gt("{count} GitHub stars on {date}", {
+    count: count.toLocaleString(),
+    date: snapshot.asOf,
+  });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums" />
+        }
+      >
+        <span className="sr-only">{description}</span>
+        <StarIcon aria-hidden="true" className="size-3" />
+        <span aria-hidden="true">{compactCount.format(count)}</span>
+      </TooltipTrigger>
+      <TooltipPopup>{description}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 type Props = {
+  readonly alongside?: boolean;
   readonly entries: readonly ShellAppEntry[];
   readonly onOpenApp: (app: ShellAppEntry) => void;
   readonly onOpenMods: () => void;
@@ -59,7 +99,7 @@ const match = (app: App, q: string) =>
     label(app),
     ...("appId" in app
       ? [app.workspaceName, app.description]
-      : [app.summary, app.category, "ArtCraft"]),
+      : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]),
   ]
     .join(" ")
     .toLowerCase()
@@ -116,7 +156,39 @@ function AppAction({
 function Updates() {
   const { library, busy, tabs } = useLibrary();
   const gt = useGT();
-  const installed = editors.filter((app) => library.installed[app.id] && localPackage(app));
+  const installed = editors.filter(
+    (app) => library.installed[app.id] && (app.id === t3App.id ? hasSource : localPackage(app)),
+  );
+  const [upstream, setUpstream] = useState<Awaited<ReturnType<typeof source>>>({});
+  const [checking, setChecking] = useState(false);
+  const [issue, setIssue] = useState("");
+  const showSource = hasSource && !!library.installed[t3App.id];
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the locally cached update report without starting an upstream request.
+  useEffect(() => {
+    if (!showSource) return;
+    let live = true;
+    void source({ action: "updates" }).then(
+      (result) => {
+        if (live) setUpstream(result);
+      },
+      (error: unknown) => {
+        if (live) setIssue(String(error));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [showSource]);
+  async function check(frequency: "daily" | "manual" | "weekly" | "now") {
+    setChecking(true);
+    setIssue("");
+    try {
+      setUpstream(await source({ action: "updates", frequency }));
+    } catch (error) {
+      setIssue(String(error));
+    }
+    setChecking(false);
+  }
   return (
     <div className="space-y-5">
       <p className="max-w-xl text-sm text-muted-foreground">
@@ -131,7 +203,10 @@ function Updates() {
         </div>
       ) : null}
       {installed.map((app) => {
+        const isT3 = app.id === t3App.id;
         const saved = library.installed[app.id]!;
+        const scheduleValue = isT3 ? (upstream.schedule ?? "weekly") : saved.schedule;
+        const checkedAt = isT3 ? upstream.checkedAt : saved.checkedAt;
         const running = tabs.find((t) => t.app.id === app.id);
         return (
           <section key={app.id} className="flex flex-wrap items-center gap-3 border-b pb-5">
@@ -142,16 +217,25 @@ function Updates() {
                 <span className="text-xs font-normal text-muted-foreground">{saved.version}</span>
               </h3>
               <p className="text-xs text-muted-foreground">
-                {running && running.version !== saved.version
-                  ? gt("Reopen to finish updating")
-                  : gt("Last checked {time}", { time: new Date(saved.checkedAt).toLocaleString() })}
+                {isT3 && issue
+                  ? issue
+                  : isT3 && upstream.available
+                    ? gt("Upstream {version} awaits review.", { version: upstream.available })
+                    : !checkedAt
+                      ? gt("No check yet")
+                      : running && running.version !== saved.version
+                        ? gt("Reopen to finish updating")
+                        : gt("Last checked {time}", { time: new Date(checkedAt).toLocaleString() })}
               </p>
             </div>
             <Select
-              value={saved.schedule}
+              value={scheduleValue}
+              disabled={isT3 && checking}
               onValueChange={(schedule) => {
-                if (schedule === "weekly" || schedule === "daily" || schedule === "manual")
-                  preferences(app.id, { schedule });
+                if (schedule === "weekly" || schedule === "daily" || schedule === "manual") {
+                  if (isT3) void check(schedule);
+                  else preferences(app.id, { schedule });
+                }
               }}
             >
               <SelectTrigger
@@ -159,9 +243,9 @@ function Updates() {
                 aria-label={gt("Check for {name} updates", { name: app.name })}
               >
                 <SelectValue>
-                  {saved.schedule === "weekly"
+                  {scheduleValue === "weekly"
                     ? gt("Weekly")
-                    : saved.schedule === "daily"
+                    : scheduleValue === "daily"
                       ? gt("Daily")
                       : gt("Manually")}
                 </SelectValue>
@@ -181,10 +265,13 @@ function Updates() {
             <Button
               variant="outline"
               size="sm"
-              disabled={!!busy}
-              onClick={() => void acquire(app, "check")}
+              disabled={!!busy || checking || (!!running && !isT3)}
+              title={
+                running && !isT3 ? gt("Close the app before checking for updates.") : undefined
+              }
+              onClick={() => (isT3 ? void check("now") : void acquire(app, "check"))}
             >
-              {busy === app.id ? <T>Checking…</T> : <T>Check now</T>}
+              {busy === app.id || (isT3 && checking) ? <T>Checking…</T> : <T>Check now</T>}
             </Button>
           </section>
         );
@@ -198,6 +285,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const installed = library.installed[app.id];
   const running = tabs.some((t) => t.app.id === app.id);
   const pinned = library.pins.includes(app.id);
+  const sourceApp = app.id === t3App.id;
   async function remove() {
     if (
       await requestConfirmDialog(
@@ -233,18 +321,23 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
         <AppAction app={app} />
       </div>
       <div className="flex flex-wrap items-center gap-3 border-y py-4 text-xs text-muted-foreground">
+        <GitHubStars app={app} />
         <span>{app.category}</span>
         <span>·</span>
         <span>
-          {localPackage(app)
-            ? gt("Desktop download · {version}", {
-                version: installed?.version ?? app.web!.version,
-              })
-            : app.url
-              ? gt("Hosted app")
-              : app.web
-                ? gt("Requires Agent Native desktop")
-                : gt("Source only")}
+          {sourceApp
+            ? canLaunch(app)
+              ? gt("Mods")
+              : gt("Requires Agent Native on an Apple silicon Mac")
+            : localPackage(app)
+              ? gt("Desktop download · {version}", {
+                  version: installed?.version ?? app.web!.version,
+                })
+              : app.url
+                ? gt("Hosted app")
+                : app.web
+                  ? gt("Requires Agent Native desktop")
+                  : gt("Source only")}
         </span>
         <a
           className="ml-auto inline-flex items-center gap-1 hover:underline"
@@ -256,7 +349,9 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
           <ExternalLinkIcon className="size-3" />
         </a>
       </div>
-      {canLaunch(app) ? (
+      {sourceApp && canLaunch(app) ? (
+        <SourceMods query="" />
+      ) : canLaunch(app) ? (
         <section className="space-y-4">
           <Title>{gt("Mods for {name}", { name: app.name })}</Title>
           {!installed ? (
@@ -267,7 +362,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
           <EditorMods app={app} />
         </section>
       ) : null}
-      {installed ? (
+      {installed && !sourceApp ? (
         running ? (
           <p className="text-sm text-muted-foreground">
             <T>Close the editor before removing it.</T>
@@ -287,6 +382,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   );
 }
 export function LauncherHome({
+  alongside = false,
   entries,
   onOpenApp,
   onOpenMods,
@@ -296,9 +392,35 @@ export function LauncherHome({
 }: Props) {
   const gt = useGT();
   const { library, busy, error } = useLibrary();
+  const [creating, setCreating] = useState(false);
+  const [creationError, setCreationError] = useState(false);
+  const chat = useSourceChat();
+  const home = useNavigateToLauncher();
+  async function createApp() {
+    if (creating) return;
+    setCreating(true);
+    setCreationError(false);
+    try {
+      const { workspace } = await source({ action: "create" });
+      if (!workspace) setCreationError(true);
+      else {
+        await chat(workspace, "");
+        setEditor(null, true);
+      }
+    } catch {
+      setCreationError(true);
+    }
+    setCreating(false);
+  }
   const [page, setPage] = useState<Page>("home");
   const [detail, setDetail] = useState<ArtcraftApp | null>(null);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"stars" | "name">("stars");
+  const available = editors.filter(canLaunch).sort((a, b) => {
+    const diff = sort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
+    return diff || a.name.localeCompare(b.name);
+  });
+  const sourceOnly = editors.filter((app) => !canLaunch(app));
   const query = search.trim().toLowerCase();
   const builtin = entries
     .filter((a) => a.appId !== "browser")
@@ -307,7 +429,10 @@ export function LauncherHome({
   const mine: App[] = [...installed, ...builtin];
   const pinned = library.pins.flatMap((id) => mine.filter((a) => key(a) === id));
   const recent = library.recent.flatMap((id) => mine.filter((a) => key(a) === id));
-  const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))].slice(0, 8);
+  const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))].slice(
+    0,
+    alongside ? mine.length : 8,
+  );
   const pages = {
     home: gt("My Apps"),
     store: gt("App Store"),
@@ -324,8 +449,10 @@ export function LauncherHome({
     if ("appId" in app) {
       recordLaunch(key(app));
       onOpenApp(app);
-    } else if (library.installed[app.id]) void acquire(app, "open");
-    else setDetail(app);
+    } else if (library.installed[app.id]) {
+      if (alongside) void home().then(() => acquire(app, "open"));
+      else void acquire(app, "open");
+    } else setDetail(app);
   }
   function nav(id: Page, icon: ReactNode) {
     return navItem(pages[id], icon, () => go(id), id === page && !detail);
@@ -353,7 +480,7 @@ export function LauncherHome({
       </Tooltip>
     );
   }
-  function row(app: App) {
+  function row(app: App, position?: number) {
     return (
       <div
         key={key(app)}
@@ -363,13 +490,19 @@ export function LauncherHome({
           onClick={() => ("appId" in app ? open(app) : setDetail(app))}
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         >
+          {position !== undefined ? (
+            <span className="w-4 shrink-0 text-center text-ui font-medium text-muted-foreground tabular-nums">
+              {position}
+            </span>
+          ) : null}
           <AppTile app={app} />
           <span className="min-w-0">
             <span className="block truncate font-semibold tracking-tight group-hover:underline">
               {label(app)}
             </span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {"appId" in app ? app.workspaceName : app.category}
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="truncate">{"appId" in app ? app.workspaceName : app.category}</span>
+              {"appId" in app ? null : <GitHubStars app={app} />}
             </span>
           </span>
         </button>
@@ -388,13 +521,37 @@ export function LauncherHome({
       </div>
     );
   }
-  function list(items: readonly App[]) {
+  function list(items: readonly App[], numbered = false) {
     return (
       <div className="grid min-w-0 gap-x-7 @lg:grid-cols-2 @4xl:grid-cols-3">
-        {items.filter((app) => match(app, query)).map(row)}
+        {items
+          .filter((app) => match(app, query))
+          .map((app, i) => row(app, numbered ? i + 1 : undefined))}
       </div>
     );
   }
+  const sourceCard = canLaunch(t3App) ? (
+    <section className="flex items-center gap-3 rounded-2xl border bg-linear-to-r from-muted/70 to-card p-4 @xl:gap-4 @xl:px-5">
+      <button
+        type="button"
+        className="group flex min-w-0 flex-1 items-center gap-3 text-left @xl:gap-4"
+        onClick={() => setDetail(t3App)}
+      >
+        <AppTile app={t3App} />
+        <span className="min-w-0 space-y-1">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold tracking-tight group-hover:underline">{t3App.name}</span>
+            <Badge variant="outline">
+              <T>Mods</T>
+            </Badge>
+            <GitHubStars app={t3App} />
+          </span>
+          <span className="block text-sm text-muted-foreground">{t3App.summary}</span>
+        </span>
+      </button>
+      <AppAction app={t3App} />
+    </section>
+  ) : null;
   const feature = editors.find((app) => app.id === "figcraft")!;
   const hero = (
     <div
@@ -430,28 +587,42 @@ export function LauncherHome({
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
       data-testid="launcher-home"
     >
-      <aside className="flex w-14 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar/80 px-1.5 py-5 sm:w-48 sm:px-3 lg:w-56">
-        {navItem(gt("New chat"), <MessageSquarePlusIcon />, onNewChat)}
-        {navItem(gt("Chats"), <MessagesSquareIcon />, onChats)}
-        <div className="mx-2 my-2 border-t" />
-        {nav("home", <LayoutGridIcon />)}
-        {nav("store", <CompassIcon />)}
-        {nav("mods", <PuzzleIcon />)}
-        {nav("updates", <RefreshCwIcon />)}
-        <div className="mt-auto flex flex-col gap-1 pt-5">
-          <Button
-            variant="ghost"
-            className="sm:justify-start"
-            onClick={onOpenSettings}
-            aria-label={gt("Settings")}
-          >
-            <SettingsIcon />
-            <span className="max-sm:hidden">
-              <T>Settings</T>
-            </span>
-          </Button>
-        </div>
-      </aside>
+      {!alongside ? (
+        <aside className="flex w-14 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar/80 px-1.5 py-5 sm:w-48 sm:px-3 lg:w-56">
+          {navItem(gt("New chat"), <MessageSquarePlusIcon />, onNewChat)}
+          {navItem(gt("Chats"), <MessagesSquareIcon />, onChats)}
+          <div className="mx-2 my-2 border-t" />
+          {nav("home", <LayoutGridIcon />)}
+          {nav("store", <CompassIcon />)}
+          {nav("mods", <PuzzleIcon />)}
+          {nav("updates", <RefreshCwIcon />)}
+          {hasSource
+            ? navItem(
+                creating ? gt("Creating…") : gt("Create new app"),
+                <PlusIcon />,
+                () => void createApp(),
+              )
+            : null}
+          {creationError ? (
+            <p role="alert" className="px-3 text-xs text-destructive">
+              {gt("Could not start a new app. Try again.")}
+            </p>
+          ) : null}
+          <div className="mt-auto flex flex-col gap-1 pt-5">
+            <Button
+              variant="ghost"
+              className="sm:justify-start"
+              onClick={onOpenSettings}
+              aria-label={gt("Settings")}
+            >
+              <SettingsIcon />
+              <span className="max-sm:hidden">
+                <T>Settings</T>
+              </span>
+            </Button>
+          </div>
+        </aside>
+      ) : null}
       <main
         key={detail?.id ?? page}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
@@ -460,7 +631,7 @@ export function LauncherHome({
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className={cn("font-bold", styles.title)}>{pages[page]}</h1>
-              {page !== "updates" ? (
+              {page !== "updates" && !alongside ? (
                 <div className="w-52 max-w-full">
                   <Input
                     type="search"
@@ -503,7 +674,7 @@ export function LauncherHome({
             <StoreMods onManage={onOpenMods} query={query} />
           ) : query ? (
             <>
-              {list([...builtin, ...editors])}
+              {list([...builtin, ...available, ...sourceOnly])}
               {![...builtin, ...editors].some((a) => match(a, query)) ? (
                 <p className="text-muted-foreground">
                   <T>No apps found.</T>
@@ -532,44 +703,82 @@ export function LauncherHome({
                   ))}
                 </div>
               ) : null}
-              {recent.length ? (
-                <section>
-                  <Title>
-                    <T>Recently opened</T>
-                  </Title>
-                  {list(recent.slice(0, 6))}
-                </section>
+              {!alongside ? (
+                <>
+                  {!library.installed[t3App.id] ? sourceCard : null}
+                  {recent.length ? (
+                    <section>
+                      <Title>
+                        <T>Recently opened</T>
+                      </Title>
+                      {list(recent.slice(0, 6))}
+                    </section>
+                  ) : null}
+                  {mine.length > mainApps.length ? (
+                    <section>
+                      <Title>
+                        <T>More apps</T>
+                      </Title>
+                      {list(mine.filter((a) => !mainApps.includes(a)))}
+                    </section>
+                  ) : null}
+                  {!library.installed.figcraft ? hero : null}
+                  <section>
+                    <Title
+                      action={
+                        <Button variant="link" size="sm" onClick={() => go("store")}>
+                          <T>See all</T>
+                          <ChevronRightIcon />
+                        </Button>
+                      }
+                    >
+                      <T>Explore apps</T>
+                    </Title>
+                    {list(
+                      available
+                        .filter(
+                          (a) =>
+                            !library.installed[a.id] && a.id !== t3App.id && a.id !== "figcraft",
+                        )
+                        .slice(0, 6),
+                    )}
+                  </section>
+                </>
               ) : null}
-              {mine.length > mainApps.length ? (
-                <section>
-                  <Title>
-                    <T>More apps</T>
-                  </Title>
-                  {list(mine.filter((a) => !mainApps.includes(a)))}
-                </section>
-              ) : null}
-              {!library.installed.figcraft ? hero : null}
-              <section>
-                <Title
-                  action={
-                    <Button variant="link" size="sm" onClick={() => go("store")}>
-                      <T>See all</T>
-                      <ChevronRightIcon />
-                    </Button>
-                  }
-                >
-                  <T>Explore apps</T>
-                </Title>
-                {list(
-                  editors
-                    .filter((a) => !library.installed[a.id] && canLaunch(a) && a.id !== "figcraft")
-                    .slice(0, 6),
-                )}
-              </section>
             </>
           ) : (
             <>
+              {sourceCard}
               {hero}
+              <section>
+                <Title
+                  action={
+                    <Select
+                      value={sort}
+                      onValueChange={(value) => {
+                        if (value === "stars" || value === "name") setSort(value);
+                      }}
+                    >
+                      <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                        <SelectValue>
+                          {sort === "stars" ? gt("GitHub stars") : gt("Name")}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value="stars">
+                          <T>GitHub stars</T>
+                        </SelectItem>
+                        <SelectItem value="name">
+                          <T>Name</T>
+                        </SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  }
+                >
+                  <T>Open-source apps</T>
+                </Title>
+                {list(available, sort === "stars")}
+              </section>
               {builtin.length ? (
                 <section>
                   <Title>
@@ -578,13 +787,7 @@ export function LauncherHome({
                   {list(builtin)}
                 </section>
               ) : null}
-              <section>
-                <Title>
-                  <T>Creative tools</T>
-                </Title>
-                {list(editors.filter(canLaunch))}
-              </section>
-              {editors.some((a) => !canLaunch(a)) ? (
+              {sourceOnly.length ? (
                 <section>
                   <Title>
                     <T>More open-source projects</T>
@@ -592,7 +795,7 @@ export function LauncherHome({
                   <p className="mt-1 text-xs text-muted-foreground">
                     <T>Source links only. These projects cannot launch here yet.</T>
                   </p>
-                  {list(editors.filter((a) => !canLaunch(a)))}
+                  {list(sourceOnly)}
                 </section>
               ) : null}
             </>

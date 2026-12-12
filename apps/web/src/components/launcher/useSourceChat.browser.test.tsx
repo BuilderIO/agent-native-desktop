@@ -1,0 +1,123 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { EnvironmentId, type ProjectId } from "@t3tools/contracts";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+
+import { render, stubGlobal } from "../../../test/render";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { useSourceChat } from "./useSourceChat";
+
+const fixtures = vi.hoisted(() => ({
+  projects: [] as EnvironmentProject[],
+  create: vi.fn(
+    async ({
+      environmentId,
+      input,
+    }: {
+      environmentId: EnvironmentId;
+      input: { projectId: ProjectId; title: string; workspaceRoot: string };
+    }) => {
+      fixtures.projects.push({
+        environmentId,
+        id: input.projectId,
+        title: input.title,
+        workspaceRoot: input.workspaceRoot,
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+        repositoryIdentity: null,
+        scripts: [],
+        defaultModelSelection: null,
+      });
+      return { _tag: "Success", value: undefined };
+    },
+  ),
+}));
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  readProjects: () => fixtures.projects,
+  waitForProject: async (ref) => fixtures.projects.find((item) => item.id === ref.projectId)!,
+}));
+vi.mock(import("../../state/shell"), async (original) => ({
+  ...(await original()),
+  useEnvironmentShellHasSnapshot: () => true,
+}));
+vi.mock(import("../../state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironment: () =>
+    ({
+      environmentId: EnvironmentId.make("local"),
+      connection: { phase: "connected" },
+      serverConfig: { environment: { platform: { os: "darwin" } } },
+    }) as never,
+}));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => fixtures.create }));
+
+function OpenSource() {
+  const open = useSourceChat();
+  return (
+    <>
+      <button onClick={() => void open("/work/managed/figcraft", "Make the tabs compact")}>
+        Open source
+      </button>
+      <button onClick={() => void open("/work/managed/figcraft", "")}>Blank chat</button>
+    </>
+  );
+}
+
+it("creates the managed project once, reuses it for fresh unsent local drafts and leaves other drafts intact", async () => {
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <OpenSource />
+    </GTProvider>,
+  );
+  const open = screen.getByRole("button", { name: "Open source" });
+  const store = useComposerDraftStore.getState();
+  using cleanup = new DisposableStack();
+  await open.click();
+  await vi.waitFor(() =>
+    expect(fixtures.create).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "local",
+      input: expect.objectContaining({
+        workspaceRoot: "/work/managed/figcraft",
+        createWorkspaceRootIfMissing: false,
+        defaultModelSelection: null,
+      }),
+    }),
+  );
+  const projectRef = {
+    environmentId: EnvironmentId.make("local"),
+    projectId: fixtures.projects[0]!.id,
+  };
+  const draft = () => store.getDraftSessionByProjectRef(projectRef);
+  await vi.waitFor(() =>
+    expect(draft()).toMatchObject({
+      ...projectRef,
+      envMode: "local",
+      environmentSelection: "manual",
+      runtimeMode: "approval-required",
+      worktreePath: null,
+    }),
+  );
+  const first = draft()!.draftId;
+  cleanup.defer(() => store.clearDraftThread(first));
+  expect(store.getComposerDraft(first)).toMatchObject({
+    prompt: "Make the tabs compact",
+    runtimeMode: "approval-required",
+  });
+  expect(screen.router?.state.location.pathname).toBe("/draft/" + first);
+  store.setPrompt(first, "Keep these notes");
+  await open.click();
+  await vi.waitFor(() => expect(draft()?.draftId).not.toBe(first));
+  const next = draft()!.draftId;
+  cleanup.defer(() => store.clearDraftThread(next));
+  expect(fixtures.create).toHaveBeenCalledTimes(1);
+  expect(store.getComposerDraft(first)?.prompt).toBe("Keep these notes");
+  expect(store.getComposerDraft(next)?.prompt).toBe("Make the tabs compact");
+  await screen.getByRole("button", { name: "Blank chat" }).click();
+  await vi.waitFor(() => expect(draft()?.draftId).not.toBe(next));
+  const blank = draft()!.draftId;
+  cleanup.defer(() => store.clearDraftThread(blank));
+  expect(store.getComposerDraft(blank)?.prompt ?? "").toBe("");
+  expect(store.getComposerDraft(next)?.prompt).toBe("Make the tabs compact");
+});

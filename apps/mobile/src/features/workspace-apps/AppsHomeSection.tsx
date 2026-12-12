@@ -9,6 +9,7 @@ import { Chip } from "../../components/ui/Chip";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { AppGlyph } from "./AppGlyph";
 import { useReadyApps, visibleLauncherApps, type CatalogApp } from "./mobileApps";
@@ -96,7 +97,8 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
   const readyApps = useReadyApps();
-  const visibleApps = visibleLauncherApps(showAll ? readyApps : pinned);
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const visibleApps = visibleLauncherApps(showAll ? readyApps : pinned, { browserEnabled });
 
   return (
     <View className="gap-3 px-4 pb-3 pt-1">

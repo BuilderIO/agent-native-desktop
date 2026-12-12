@@ -542,6 +542,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "launcher-chat-style",
+    title: msg("Sidebar chat style"),
+    to: "/settings/labs",
+    agentNativeOnly: true,
+    searchTerms: [
+      msg("Appearance"),
+      msg("Automatic"),
+      "Claude",
+      "ChatGPT",
+      "Agent Native",
+      "Codex",
+    ],
+  },
+  {
     id: "local-app-editing-beta",
     title: msg("Local app editing"),
     to: "/settings/labs",

@@ -1,6 +1,10 @@
 import { createContext, useSyncExternalStore } from "react";
 import * as Schema from "effect/Schema";
-import { subscribeLocalStorageKey, writeLocalStorageValue } from "../hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  subscribeLocalStorageKey,
+  writeLocalStorageValue,
+} from "../hooks/useLocalStorage";
 
 export const LauncherSideChatContext = createContext(false);
 
@@ -27,6 +31,26 @@ export function useLauncherPreview() {
 
 export function setLauncherPreview(enabled: boolean) {
   writeLocalStorageValue(key, enabled ? 1 : 0, 0, mode);
+}
+
+const chatStyleKey = "agent-native:launcher-chat-style";
+const chatStyle = Schema.Literals(["auto", "claude", "chatgpt", "native"]);
+export type LauncherChatStyle = typeof chatStyle.Type;
+
+export function readLauncherChatStyle(): LauncherChatStyle {
+  return readLocalStorageValue(chatStyleKey, "auto", chatStyle);
+}
+
+function subscribeChatStyle(listener: () => void) {
+  return subscribeLocalStorageKey(chatStyleKey, listener);
+}
+
+export function useLauncherChatStyle(): LauncherChatStyle {
+  return useSyncExternalStore(subscribeChatStyle, readLauncherChatStyle, readLauncherChatStyle);
+}
+
+export function setLauncherChatStyle(style: LauncherChatStyle) {
+  writeLocalStorageValue(chatStyleKey, style, "auto", chatStyle);
 }
 
 type Location = { pathname: string; search: { newThread?: boolean } };

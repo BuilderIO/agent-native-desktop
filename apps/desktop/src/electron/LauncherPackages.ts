@@ -8,6 +8,7 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
+import { figcraftTabsScript } from "./FigcraftTabs.ts";
 
 interface Release {
   readonly version: string;
@@ -247,7 +248,11 @@ export function createLauncherPackages(
           : (NodeStream.Readable.toWeb(
               await app.zip.openReadStreamPromise(entry),
             ) as ReadableStream<Uint8Array>);
-      return new Response(body, {
+      const script = body && figcraftTabsScript(url, app, origin);
+      const content = script
+        ? (await new Response(body).text()).replace("</body>", () => script + "</body>")
+        : body;
+      return new Response(content, {
         headers: {
           "Content-Type": Option.getOrElse(Mime.getType(name), () => "application/octet-stream"),
           "Content-Security-Policy": policy,

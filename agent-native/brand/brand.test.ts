@@ -8,6 +8,27 @@ import { transformStage } from "./transform.ts";
 import { scan } from "./scan.ts";
 import { brand } from "./brand.ts";
 
+NodeTest.test("launcher branding preserves the T3 Code catalog entry", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-launcher-"));
+  try {
+    const client = NodePath.join(dir, "apps/server/dist/client");
+    await NodeFSP.mkdir(client, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ build: { appId: "com.agentnative.launcher.preview" } }),
+    );
+    const catalog = NodePath.join(client, "catalog.js");
+    const server = NodePath.join(dir, "apps/server/dist/server.js");
+    await NodeFSP.writeFile(catalog, 'const name = "T3 Code";');
+    await NodeFSP.writeFile(server, 'const name = "T3 Code";');
+    await transformStage(dir);
+    NodeAssert.equal(await NodeFSP.readFile(catalog, "utf8"), 'const name = "T3 Code";');
+    NodeAssert.equal(await NodeFSP.readFile(server, "utf8"), 'const name = "Agent-Native";');
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
 NodeTest.test(
   "transforms a copied stage and preserves notices, security and internal identifiers",
   async () => {

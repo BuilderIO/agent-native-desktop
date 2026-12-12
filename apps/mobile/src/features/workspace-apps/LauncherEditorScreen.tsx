@@ -22,7 +22,7 @@ export function LauncherEditorScreen({ route }: StaticScreenProps<{ id: string }
   const insets = useSafeAreaInsets();
   const { apps, change, failed, disabled } = useLauncherEditors();
   const editor = launcherEnabled
-    ? editors.find((entry) => entry.id === route.params.id && entry.url)
+    ? editors.find((entry) => entry.id === route.params.id)
     : undefined;
   const mode = editor && apps[editor.id];
   const guides = mode === "guides";

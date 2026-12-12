@@ -1,5 +1,6 @@
 import { useGT, useMessages, T } from "gt-react";
-import { useState } from "react";
+import { RefreshCwIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -7,7 +8,18 @@ import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
 import { modStatus } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
-import { acquire, canLaunch, designMods, editors, toggleMod, useLibrary } from "./library";
+import {
+  acquire,
+  canLaunch,
+  designMods,
+  editors,
+  selectSourceMod,
+  t3App,
+  toggleMod,
+  useLibrary,
+} from "./library";
+import { hasSource, source, type SourceMod } from "./sourceClient";
+import { T3ModCard } from "./T3ModCard";
 import { ModArt, AppTile } from "./StoreArt";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 export function EditorMods({ app }: { readonly app: ArtcraftApp }) {
@@ -38,6 +50,94 @@ export function EditorMods({ app }: { readonly app: ArtcraftApp }) {
         );
       })}
     </div>
+  );
+}
+export function SourceMods({ query }: { readonly query: string }) {
+  const gt = useGT();
+  const { busy } = useLibrary();
+  const [catalog, setCatalog] = useState<SourceMod[] | "error" | null>(null);
+  const loading = catalog === null;
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
+  function refresh() {
+    if (syncing || busy || loading) return;
+    setSyncing(true);
+    setOffline(false);
+    void source({ action: "sync" }).then(
+      ({ mods }) => {
+        setCatalog(mods ?? []);
+        setSyncing(false);
+      },
+      () => {
+        setOffline(true);
+        setSyncing(false);
+      },
+    );
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load built-in and previously synced mods without contacting GitHub on mount.
+  useEffect(() => {
+    if (!loading) return;
+    let current = true;
+    void source({ action: "catalog" }).then(
+      ({ mods }) => {
+        if (current) setCatalog(mods ?? []);
+      },
+      () => {
+        if (current) setCatalog("error");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [loading]);
+
+  const title = gt("Mods for {name}", { name: t3App.name });
+  const results = Array.isArray(catalog)
+    ? catalog.filter((mod) =>
+        [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
+      )
+    : [];
+  if (query && !results.length && !title.toLowerCase().includes(query)) return null;
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center gap-2">
+        <AppTile app={t3App} small />
+        <h2 className="mr-auto text-lg font-semibold tracking-tight">{title}</h2>
+        <Button
+          size="icon-sm"
+          variant="ghost-muted"
+          disabled={loading || syncing || !!busy}
+          aria-label={gt("Refresh T3 Code mods")}
+          title={gt("Refresh T3 Code mods")}
+          onClick={refresh}
+        >
+          <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
+        </Button>
+      </div>
+      {offline ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {gt("Could not refresh team mods. Check your GitHub connection and team access.")}
+        </p>
+      ) : null}
+      {catalog === "error" ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          <T>Could not load T3 Code mods. Refresh to try again.</T>
+        </p>
+      ) : (
+        <fieldset
+          disabled={!!busy || syncing}
+          className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
+        >
+          {results.map((mod) => (
+            <T3ModCard
+              key={mod.name + mod.patch}
+              mod={mod}
+              onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
+            />
+          ))}
+        </fieldset>
+      )}
+    </section>
   );
 }
 function BuiltInMods({
@@ -114,7 +214,7 @@ export function StoreMods({
 }) {
   const gt = useGT();
   const { library, busy } = useLibrary();
-  const available = editors.filter(canLaunch);
+  const available = editors.filter((app) => app.id !== t3App.id && canLaunch(app));
   const [choice, setChoice] = useState(
     () => available.find((app) => library.installed[app.id])?.id ?? available[0]!.id,
   );
@@ -123,6 +223,7 @@ export function StoreMods({
   const m = useMessages();
   return (
     <div className="space-y-9">
+      {hasSource ? <SourceMods query={query} /> : null}
       {!query ||
       designMods.some((mod) =>
         [m(mod.name), m(mod.summary), app.name].join(" ").toLowerCase().includes(query),

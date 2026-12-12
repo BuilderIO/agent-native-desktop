@@ -17,6 +17,25 @@ afterEach(() => {
   vi.resetModules();
 });
 
+describe("launcher chat appearance", () => {
+  it("follows the provider by default and remembers the chosen style across restarts", async () => {
+    const storage = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    };
+    vi.stubGlobal("window", { localStorage, dispatchEvent: vi.fn() });
+    const { readLauncherChatStyle, setLauncherChatStyle } = await import("./appLauncher");
+    expect(readLauncherChatStyle()).toBe("auto");
+    for (const style of ["claude", "chatgpt", "native", "auto"] as const) {
+      setLauncherChatStyle(style);
+      vi.resetModules();
+      expect((await import("./appLauncher")).readLauncherChatStyle()).toBe(style);
+    }
+    expect([...storage.keys()]).toEqual(["agent-native:launcher-chat-style"]);
+  });
+});
+
 describe("launcher startup", () => {
   const home = { pathname: "/", search: {} };
 

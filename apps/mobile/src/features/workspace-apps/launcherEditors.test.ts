@@ -5,17 +5,25 @@ import { vi } from "vite-plus/test";
 import { MobileDatabase, type StoredPreferencesJson } from "../../persistence/mobile-database";
 import { MobileSecureStorage } from "../../persistence/mobile-secure-storage";
 import { MobilePreferencesStore, layer } from "../../persistence/mobile-preferences";
-import { editorUrl, editors, updateEditor } from "./launcherEditors";
+import { editorUrl, updateEditor } from "./launcherEditors";
 
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 describe("mobile editor launcher", () => {
-  it("ships live web editors without treating release archives as hosted apps", () => {
-    expect(editors.find(({ id }) => id === "excalidraw")?.url).toBe("https://excalidraw.com/");
-    expect(editors.find(({ id }) => id === "solidcraft")?.url).toBe("https://app.solidcraft.io/");
-    expect(editors.find(({ id }) => id === "artcraft")?.url).toBe("https://app.getartcraft.com/");
-    expect(editors.some(({ url }) => url.endsWith(".zip"))).toBe(false);
+  it("only offers touch editors, even when a package host is configured", async () => {
+    vi.stubEnv("EXPO_PUBLIC_LAUNCHER_WEB_BASE", "https://{id}.apps.test/{version}/index.html");
+    vi.resetModules();
+    try {
+      const { editors } = await import("./launcherEditors");
+      expect(editors.map(({ id, url }) => [id, url])).toEqual([
+        ["excalidraw", "https://excalidraw.com/"],
+        ["jspaint", "https://jspaint.app/"],
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("only resolves packages on separate versioned HTTPS hosts", () => {

@@ -1,6 +1,8 @@
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { openApps } from "./openApps";
+import { hasSource, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
@@ -22,10 +24,24 @@ const excalidraw: ArtcraftApp = {
   url: "https://excalidraw.com/",
   source: "https://github.com/excalidraw/excalidraw",
 };
+export const t3App: ArtcraftApp = {
+  id: "t3",
+  name: "T3 Code",
+  get summary() {
+    return m(msg("Customize the code editor and agent workspace."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/pingdotgg/t3code",
+};
 export const editors = [
   artcraftCatalog[0]!,
   artcraftCatalog[1]!,
   excalidraw,
+  t3App,
+  ...openApps,
   ...artcraftCatalog.slice(2),
 ];
 export const designMods = [
@@ -46,6 +62,7 @@ export const designMods = [
   },
 ] as const;
 export function canLaunch(app: ArtcraftApp) {
+  if (app.id === t3App.id) return hasSource;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -62,6 +79,7 @@ type Session = {
   error: string;
   sideChat: boolean;
   drawer: boolean;
+  requestedMod: SourceMod | null;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -97,6 +115,7 @@ let session: Session = {
   error: "",
   sideChat: false,
   drawer: false,
+  requestedMod: null,
 };
 const subscribers = new Set<() => void>();
 function subscribe(fn: () => void) {
@@ -125,8 +144,11 @@ function patch(next: Partial<Session>) {
   }
   for (const fn of subscribers) fn();
 }
+export function selectSourceMod(mod: SourceMod | null) {
+  if (session.active === t3App.id) patch({ requestedMod: mod, drawer: true });
+}
 export function setEditor(id: string | null, sideChat = false) {
-  patch({ active: id, sideChat, drawer: false, error: "" });
+  patch({ active: id, requestedMod: null, sideChat, drawer: false, error: "" });
 }
 export function toggleDrawer() {
   patch({ drawer: !session.drawer });
@@ -135,6 +157,7 @@ export function clearError() {
   patch({ error: "" });
 }
 export function closeEditor(id: string) {
+  if (id === t3App.id) void source({ action: "close" }).catch(() => {});
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
     ...(session.active === id ? { active: null, sideChat: false, drawer: false } : {}),
@@ -172,16 +195,19 @@ export function toggleMod(id: string, mod: string, enabled: boolean) {
 export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check", modId?: string) {
   if (session.busy || !canLaunch(app)) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
-  if (action === "open" && current) {
+  if ((action === "open" || app.id === t3App.id) && current) {
     recordLaunch(app.id);
     setEditor(app.id);
+    if (app.id === t3App.id) toggleDrawer();
     return;
   }
   patch({ busy: app.id, error: "" });
   try {
     const old = session.library.installed[app.id];
-    const result =
-      app.web && runtime
+    const t3 = app.id === t3App.id ? await source({ action: "open" }) : null;
+    const result = t3
+      ? { url: "", version: t3.version ?? "", checkedAt: old?.checkedAt ?? 0 }
+      : app.web && runtime
         ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
         : { url: app.url, version: "web", checkedAt: Date.now() };
     const library = session.library;
@@ -197,12 +223,13 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       busy: null,
     });
     if (modId) toggleMod(app.id, modId, true);
-    if (action === "open") {
+    if (action === "open" || app.id === t3App.id) {
       recordLaunch(app.id);
       patch({
         tabs: [...session.tabs, { app, url: result.url, version: result.version }],
         active: app.id,
-        drawer: false,
+        requestedMod: null,
+        drawer: app.id === t3App.id,
         sideChat: false,
       });
     }

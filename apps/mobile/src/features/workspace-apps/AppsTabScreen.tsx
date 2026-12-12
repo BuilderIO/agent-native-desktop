@@ -28,6 +28,7 @@ import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
 import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
 import { AppTile } from "./AppsHomeSection";
@@ -107,7 +108,8 @@ export function AppsTabScreen() {
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
   const groups = useWorkspaceAppGroups();
-  const visibleReadyApps = visibleLauncherApps(readyApps);
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const visibleReadyApps = visibleLauncherApps(readyApps, { browserEnabled });
   const { width: windowWidth } = useWindowDimensions();
   const wideGrid = windowWidth >= 600;
   const tileWidth = wideGrid ? "20%" : "25%";
@@ -150,26 +152,28 @@ export function AppsTabScreen() {
     return match ? [match] : [];
   });
   const trimmed = query.trim().toLowerCase();
-  const visibleGroups = groups
-    .map((group) => {
-      const enabledApps = visibleLauncherApps(group.apps);
-      return {
-        ...group,
-        apps:
-          trimmed.length === 0
-            ? enabledApps
-            : enabledApps.filter(
-                (app) =>
-                  app.name.toLowerCase().includes(trimmed) ||
-                  group.workspaceName.toLowerCase().includes(trimmed),
-              ),
-      };
-    })
-    .filter((group) => group.apps.length > 0);
+  // Keep the disconnect menu reachable when all compatible apps are pinned or filtered out.
+  const keepConnectedWorkspaces = launcherEnabled && tab === "library" && !trimmed;
+  const visibleGroups = groups.map((group) => {
+    const enabledApps = visibleLauncherApps(group.apps, { browserEnabled });
+    return {
+      ...group,
+      apps:
+        trimmed.length === 0
+          ? enabledApps
+          : enabledApps.filter(
+              (app) =>
+                app.name.toLowerCase().includes(trimmed) ||
+                group.workspaceName.toLowerCase().includes(trimmed),
+            ),
+    };
+  });
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(
     visibleGroups,
     tab === "store" ? [] : pinnedIds,
+    keepConnectedWorkspaces,
   );
+  const hasWorkspaceResults = pinnedApps.length > 0 || unpinnedGroups.length > 0;
   const hasMultipleWorkspaces = groups.length > 1;
 
   return (
@@ -232,7 +236,7 @@ export function AppsTabScreen() {
               tab={tab}
               query={trimmed}
               tileWidth={tileWidth}
-              hasWorkspaceResults={pinnedApps.length > 0 || unpinnedGroups.length > 0}
+              hasWorkspaceResults={hasWorkspaceResults}
             />
           ) : null}
           {tab === "mods" ? recipeCard : null}
@@ -266,7 +270,7 @@ export function AppsTabScreen() {
             </View>
           ) : null}
 
-          {tab === "mods" ? null : visibleGroups.length === 0 ? (
+          {tab === "mods" ? null : !hasWorkspaceResults ? (
             !launcherEnabled && (
               <View className="items-center py-8">
                 <Text className="text-sm text-foreground-muted">
@@ -313,7 +317,7 @@ export function AppsTabScreen() {
                       )}
                     </Text>
                     <View className="flex-row items-center gap-2">
-                      {groupIndex === 0 ? (
+                      {groupIndex === 0 && group.apps.length > 0 ? (
                         <Text className="text-2xs text-foreground-muted">
                           <T>Hold for options</T>
                         </Text>

@@ -1,27 +1,9 @@
 import { DESKTOP_ORIGIN_ALLOWLIST } from "@agent-native/shell/appProfile";
-import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import type { Preferences } from "../../persistence/mobile-preferences";
 
 export type LauncherApps = NonNullable<Preferences["launcherApps"]>;
 export type EditorMode = LauncherApps[string];
-
-const editorIcons: Readonly<Record<string, string>> = {
-  excalidraw: "hexagon",
-  figcraft: "diamond",
-  photocraft: "palette",
-  vectorcraft: "signature",
-  gridcraft: "table",
-  deckcraft: "presentation",
-  filmcraft: "video",
-  cadcraft: "cube",
-  solidcraft: "cube",
-  artcraft: "wand",
-  soundcraft: "microphone",
-  pdfcraft: "file",
-  mailcraft: "mail",
-  notecraft: "notes",
-  wordcraft: "article",
-};
 
 export function editorUrl(
   { id, url, web }: Pick<ArtcraftApp, "id" | "url" | "web">,
@@ -48,21 +30,25 @@ export function editorUrl(
   }
 }
 
+// A public URL or hosted desktop package does not establish touch support.
 export const editors = [
   {
     id: "excalidraw",
     name: "Excalidraw",
     category: "Whiteboard",
+    icon: "hexagon",
     url: "https://excalidraw.com/",
   },
-  ...artcraftCatalog,
-].map((app) => ({
-  id: app.id,
-  name: app.name,
-  category: app.category,
-  icon: editorIcons[app.id] ?? "apps",
-  url: editorUrl(app, process.env.EXPO_PUBLIC_LAUNCHER_WEB_BASE),
-}));
+  {
+    id: "jspaint",
+    name: "JS Paint",
+    category: "Drawing",
+    icon: "palette",
+    url: "https://jspaint.app/",
+  },
+]
+  .map((app) => ({ ...app, url: editorUrl(app, process.env.EXPO_PUBLIC_LAUNCHER_WEB_BASE) }))
+  .filter((app) => app.url);
 
 export function updateEditor(
   apps: LauncherApps | undefined,

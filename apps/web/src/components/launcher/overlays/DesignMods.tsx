@@ -161,7 +161,7 @@ function Overlay({ appId, tools }: { appId: string; tools: Tool[] }) {
       <div
         className={
           appId === "figcraft"
-            ? "absolute inset-x-11 top-[40px] bottom-[68px] overflow-hidden @min-[760px]:right-[240px] @min-[760px]:left-[296px]"
+            ? "absolute inset-x-11 top-[var(--figcraft-top,40px)] bottom-[68px] overflow-hidden @min-[760px]:right-[240px] @min-[760px]:left-[296px]"
             : "absolute inset-0 overflow-hidden"
         }
       >

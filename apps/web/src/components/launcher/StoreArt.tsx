@@ -1,8 +1,11 @@
+import { OpenAppIcon } from "./openAppIcons";
+import { openApps } from "./openApps";
 import { AppMark, type ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { BoxesIcon, PencilLineIcon } from "lucide-react";
 import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
+import t3Icon from "../../../../../assets/prod/t3-black-web-icon-192x192.png";
 import featuredArt from "./featured.svg";
 import gridArt from "./grid.svg";
 import guidesArt from "./guides.svg";
@@ -17,7 +20,11 @@ export function AppTile({
   readonly small?: boolean;
 }) {
   if ("appId" in app) return <AppMark entry={app} size={small ? 22 : 44} />;
-  const image = artcraftIcons[app.id];
+  // T3 Tools, Inc. reserves its app icon. Keep it in the private preview only (TRADEMARK.md).
+  const previewT3 = app.id === "t3" && import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1";
+  if (!previewT3 && (app.id === "t3" || openApps.some((item) => item.id === app.id)))
+    return <OpenAppIcon id={app.id} small={small} />;
+  const image = previewT3 ? t3Icon : artcraftIcons[app.id];
   return image ? (
     <img
       alt=""

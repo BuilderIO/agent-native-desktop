@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -56,5 +57,27 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       handler: (id, event) => invoke(event, () => packages.remove(id)),
     }),
   );
+  if (
+    process.versions.electron &&
+    (yield* HostProcess.Platform) === "darwin" &&
+    (yield* HostProcess.Architecture) === "arm64"
+  ) {
+    const { createSourceLauncher, sourceRequest } = yield* Effect.promise(
+      () => import("../../electron/SourceLauncher.ts"),
+    );
+    const launcher = createSourceLauncher(directory);
+    yield* Effect.addFinalizer(() => Effect.promise(() => launcher.dispose()));
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.LAUNCHER_SOURCE_CHANNEL,
+        payload: sourceRequest,
+        result: Schema.Unknown,
+        handler: (request, event) =>
+          invoke(event, () =>
+            launcher.handle(request, event?.sender as Electron.WebContents | undefined),
+          ),
+      }),
+    );
+  }
   return packages.serve;
 });

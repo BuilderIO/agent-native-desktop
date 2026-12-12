@@ -36,6 +36,13 @@ exposeClerkBridge({ passkeys: true });
 
 if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.origin}/`)) {
   contextBridge.exposeInMainWorld("launcherPackages", {
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.
+    ...(process.platform === "darwin" && process.arch === "arm64"
+      ? {
+          source: (request: unknown) =>
+            ipcRenderer.invoke(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request),
+        }
+      : {}),
     ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
       ipcRenderer.invoke(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
     remove: (id: string) => ipcRenderer.invoke(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),

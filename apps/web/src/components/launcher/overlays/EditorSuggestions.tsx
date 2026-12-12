@@ -1,5 +1,15 @@
 import { useGT } from "gt-react";
-import { ArrowUpLeftIcon, Grid2X2Icon, LightbulbIcon, PaletteIcon } from "lucide-react";
+import {
+  Grid2X2Icon,
+  LightbulbIcon,
+  PaletteIcon,
+  BookOpenIcon,
+  CalendarDaysIcon,
+  ListChecksIcon,
+  Rows3Icon,
+  PinIcon,
+  MailOpenIcon,
+} from "lucide-react";
 import { useState } from "react";
 import {
   composerDraftHasUserContent,
@@ -63,7 +73,52 @@ export function EditorSuggestions({
   const hasDraft = useComposerDraftStore((store) =>
     composerDraftHasUserContent(store.getComposerDraft(target)),
   );
-  if (!app || hasDraft) return null;
+  if (hasDraft) return null;
+  if (!app || app.id === "t3") {
+    if (last) return null;
+    const prompts = app
+      ? [
+          { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
+          { Icon: PinIcon, label: gt("Pin favorite projects") },
+          { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
+        ]
+      : [
+          { Icon: BookOpenIcon, label: gt("Build a reading list") },
+          { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
+          { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
+        ];
+    return (
+      <div
+        className="mb-3 flex flex-col items-start gap-2"
+        data-editor-suggestions=""
+        role="group"
+        aria-label={gt("Suggested prompts")}
+      >
+        <p className="mb-1 text-sm font-medium">
+          {app ? gt("What would you change in T3 Code?") : gt("What would you like to build?")}
+        </p>
+        {prompts.map(({ Icon, label }) => (
+          <Button
+            key={label}
+            size="sm-pill"
+            variant="outline"
+            className="max-w-full min-w-0"
+            onClick={() => {
+              if (
+                !composerDraftHasUserContent(
+                  useComposerDraftStore.getState().getComposerDraft(target),
+                )
+              )
+                onPick(label);
+            }}
+          >
+            <Icon />
+            <span className="truncate">{label}</span>
+          </Button>
+        ))}
+      </div>
+    );
+  }
   if (last) {
     const recipe = last.role === "assistant" && !last.streaming ? recipeFromReply(last.text) : null;
     return recipe ? <ProposedRecipe key={app.id + last.id} appId={app.id} recipe={recipe} /> : null;
@@ -100,13 +155,18 @@ export function EditorSuggestions({
     },
   ];
   return (
-    <div className="mb-3 grid gap-0.5" role="group" aria-label={gt("Suggested prompts")}>
+    <div
+      className="mb-3 flex flex-col items-start gap-2"
+      data-editor-suggestions=""
+      role="group"
+      aria-label={gt("Suggested prompts")}
+    >
       {ideas.map(({ Icon, label, prompt }) => (
         <Button
           key={label}
-          size="sm"
-          variant="ghost-muted"
-          className="min-w-0 justify-start"
+          size="sm-pill"
+          variant="outline"
+          className="max-w-full min-w-0"
           onClick={() => {
             if (
               !composerDraftHasUserContent(
@@ -117,8 +177,7 @@ export function EditorSuggestions({
           }}
         >
           <Icon />
-          <span className="flex-1 truncate text-left">{label}</span>
-          <ArrowUpLeftIcon />
+          <span className="truncate">{label}</span>
         </Button>
       ))}
     </div>

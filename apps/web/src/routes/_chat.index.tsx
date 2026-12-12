@@ -1,11 +1,3 @@
-import {
-  openWorkspaceApp,
-  reportWorkspaceAppError,
-  useWorkspaceApp,
-  useWorkspaceAppEntries,
-  useWorkspaceAppMode,
-  type ShellAppEntry,
-} from "@agent-native/shell";
 import { IS_AGENT_NATIVE } from "../branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -14,10 +6,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { getLastChatHref } from "../components/sidebar/mainAppLocation";
 import { isLauncherHome, isLauncherIndex, useLauncherPreview } from "../lib/appLauncher";
-import { ensureLocalApi } from "../localApi";
-import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
@@ -37,53 +26,9 @@ import {
 } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 
-const LauncherHome = lazy(async () => ({
-  default: (await import("~/components/launcher/LauncherHome")).LauncherHome,
+const LauncherLanding = lazy(async () => ({
+  default: (await import("~/components/launcher/LauncherLanding")).LauncherLanding,
 }));
-
-function LauncherLanding() {
-  const entries = useWorkspaceAppEntries();
-  const activeApp = useWorkspaceApp();
-  const mode = useWorkspaceAppMode();
-  const router = useRouter();
-  const gt = useGT();
-
-  if (activeApp && mode === "panel") return <NoProjectsHero />;
-
-  const open = (entry: ShellAppEntry) => {
-    const launch = isElectron
-      ? openWorkspaceApp(entry, "fullPage", { persist: false })
-      : ensureLocalApi().shell.openExternal(entry.url);
-    void launch.catch(() => {
-      reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName }));
-    });
-  };
-
-  return (
-    <div
-      {...workspaceAreaProps("home", 1, gt("Apps"))}
-      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
-    >
-      <div className="min-h-0 min-w-0 flex-1">
-        <Suspense fallback={null}>
-          <LauncherHome
-            entries={entries}
-            onOpenApp={open}
-            onChats={() => {
-              const href = getLastChatHref();
-              if (href) void router.navigate({ href });
-              else dispatchMenuAction("chat.new");
-            }}
-            onNewChat={() => dispatchMenuAction("chat.new")}
-            onOpenMods={() => void router.navigate({ to: "/mods" })}
-            onOpenSettings={() => dispatchMenuAction("open-settings")}
-          />
-        </Suspense>
-      </div>
-    </div>
-  );
-}
-
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const search = Route.useSearch();
@@ -96,7 +41,9 @@ function ChatIndexRouteView() {
   }
 
   return launcherPreview && isLauncherIndex({ pathname: "/", search }) ? (
-    <LauncherLanding />
+    <Suspense fallback={null}>
+      <LauncherLanding />
+    </Suspense>
   ) : (
     <IndexDraftLanding />
   );

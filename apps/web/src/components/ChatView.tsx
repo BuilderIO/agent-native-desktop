@@ -164,7 +164,9 @@ import {
   useState,
 } from "react";
 import { lazy, Suspense } from "react";
-import { LauncherSideChatContext } from "../lib/appLauncher";
+import { SidebarBrand } from "./launcher/SidebarBrand";
+import { sidebarAppearance } from "./launcher/sidebarAppearance";
+import { LauncherSideChatContext, useLauncherChatStyle } from "../lib/appLauncher";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -1513,6 +1515,12 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const stylePreference = useLauncherChatStyle();
+  const { appearance, showAcp, override } = sidebarAppearance(
+    launcherChat || (workspaceCompact && !embedded && IS_AGENT_NATIVE) ? stylePreference : "native",
+    selectedProvider,
+    selectedProviderEntry?.acpRegistryAgentId,
+  );
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -3748,6 +3756,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-sidebar-style={appearance ?? undefined}
         data-app-split-chat={browserChatBeside ? "true" : undefined}
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
@@ -3785,26 +3794,38 @@ export default function ChatView(props: ChatViewProps) {
               : null}
             {inlineRightPanelOwnsTitleBar && !browserApp ? threadPanelHeaderControl : null}
             {browserChatBeside && !shouldUsePlanSidebarSheet ? browserChatCloseControl : null}
-            <ChatHeader
-              activeThreadEnvironmentId={activeThread.environmentId}
-              activeThreadId={activeThread.id}
-              isServerThread={isServerThread}
-              activeThreadTitle={alwaysOnBotDisplayName({
-                isDefault: activeThread.id === ALWAYS_ON_DEFAULT_THREAD_ID,
-                name: activeThread.title,
-              })}
-              activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
-              activeProject={activeProject ?? null}
-              parentThreadLink={headerParentThreadLink}
-              onOpenThread={onOpenRelatedThreadStable}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
-              besideApp={compactComposer}
-              onNewThreadInProject={handleNewThreadInActiveProjectStable}
-              {...(activeDraftLogicalProjectKey && !IS_AGENT_NATIVE
-                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                : {})}
-              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-            />
+            {appearance ? (
+              <SidebarBrand
+                appearance={appearance}
+                showAcp={showAcp}
+                provider={override ? selectedProviderEntry?.displayName : undefined}
+                newChat={
+                  !isServerThread && launcherChat ? handleNewThreadInActiveProjectStable : undefined
+                }
+              />
+            ) : null}
+            {!appearance || isServerThread ? (
+              <ChatHeader
+                activeThreadEnvironmentId={activeThread.environmentId}
+                activeThreadId={activeThread.id}
+                isServerThread={isServerThread}
+                activeThreadTitle={alwaysOnBotDisplayName({
+                  isDefault: activeThread.id === ALWAYS_ON_DEFAULT_THREAD_ID,
+                  name: activeThread.title,
+                })}
+                activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
+                activeProject={activeProject ?? null}
+                parentThreadLink={headerParentThreadLink}
+                onOpenThread={onOpenRelatedThreadStable}
+                rightPanelOpen={inlineRightPanelOwnsTitleBar}
+                besideApp={compactComposer}
+                onNewThreadInProject={handleNewThreadInActiveProjectStable}
+                {...(activeDraftLogicalProjectKey && !IS_AGENT_NATIVE
+                  ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+                  : {})}
+                {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              />
+            ) : null}
             {chatBesideAppControls}
           </header>
         )}
@@ -4044,6 +4065,22 @@ export default function ChatView(props: ChatViewProps) {
                       onSendAppMessage={sendAppMessageStable}
                     />
                     <div className="relative">
+                      {launcherChat &&
+                      composerMounted &&
+                      !isWorking &&
+                      !queuedRunEdit.isEditing &&
+                      !activePendingApproval &&
+                      !activePendingUserInput ? (
+                        <Suspense fallback={null}>
+                          <EditorSuggestions
+                            target={composerDraftTarget}
+                            last={timelineMessages.at(-1)}
+                            onPick={(prompt) =>
+                              void deliverAppChat({ prompt, submit: false, reveal: true })
+                            }
+                          />
+                        </Suspense>
+                      ) : null}
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
@@ -4073,22 +4110,6 @@ export default function ChatView(props: ChatViewProps) {
                                   ) : null
                                 }
                               />
-                            ) : null}
-                            {launcherChat &&
-                            composerMounted &&
-                            !isWorking &&
-                            !queuedRunEdit.isEditing &&
-                            !activePendingApproval &&
-                            !activePendingUserInput ? (
-                              <Suspense fallback={null}>
-                                <EditorSuggestions
-                                  target={composerDraftTarget}
-                                  last={timelineMessages.at(-1)}
-                                  onPick={(prompt) =>
-                                    void deliverAppChat({ prompt, submit: false, reveal: true })
-                                  }
-                                />
-                              </Suspense>
                             ) : null}
                             {composerMounted && isServerThread && isAlwaysOnThread ? (
                               <AssistantSuggestionChips

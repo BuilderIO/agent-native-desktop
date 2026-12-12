@@ -1,6 +1,12 @@
 import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
-import { useLauncherPreview, setLauncherPreview } from "../../lib/appLauncher";
-import { IS_AGENT_NATIVE } from "../../branding";
+import {
+  setLauncherChatStyle,
+  setLauncherPreview,
+  useLauncherChatStyle,
+  useLauncherPreview,
+  type LauncherChatStyle,
+} from "../../lib/appLauncher";
+import { APP_BASE_NAME, IS_AGENT_NATIVE } from "../../branding";
 import { msg } from "gt-react";
 import { useState } from "react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -9,6 +15,8 @@ import { Link } from "@tanstack/react-router";
 import { AgentFeedbackMode, type BrowserSitePolicy } from "@t3tools/contracts";
 import { withoutSitePolicy } from "@t3tools/shared/browserSitePolicy";
 import { T, useGT, useMessages } from "gt-react";
+import { Radio as RadioPrimitive } from "@base-ui/react/radio";
+import { ArrowUpIcon, CheckIcon } from "lucide-react";
 
 import {
   BROWSER_SITE_POLICIES,
@@ -18,6 +26,7 @@ import {
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
+import { RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
@@ -47,6 +56,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         {IS_AGENT_NATIVE ? <AppLauncherRow /> : null}
+        {IS_AGENT_NATIVE ? <LauncherChatStyleRow /> : null}
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
         {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}
@@ -92,6 +102,93 @@ function AppLauncherRow() {
         </>
       }
     />
+  );
+}
+
+const chatPreviews = {
+  claude: {
+    panel: "bg-[#faf9f5] dark:bg-[#191919]",
+    composer: "rounded-md bg-white dark:bg-[#303030]",
+    send: "rounded-sm bg-[#d97757] text-white",
+  },
+  chatgpt: {
+    panel: "bg-white dark:bg-[#191919]",
+    composer: "rounded-full bg-white dark:bg-[#303030]",
+    send: "rounded-full bg-neutral-950 text-white dark:bg-white dark:text-neutral-950",
+  },
+  native: {
+    panel: "bg-muted/50",
+    composer: "rounded-lg bg-card",
+    send: "rounded-full bg-primary text-primary-foreground",
+  },
+};
+
+function ChatStylePreview({ choice }: { readonly choice: Exclude<LauncherChatStyle, "auto"> }) {
+  const { panel, composer, send } = chatPreviews[choice];
+  return (
+    <span aria-hidden className={`flex h-16 flex-col justify-end gap-1 px-2.5 pb-2 ${panel}`}>
+      <span className="ms-1 h-1 w-3/5 rounded-full bg-foreground/20" />
+      <span className="ms-1 h-1 w-2/5 rounded-full bg-foreground/15" />
+      <span className={`mt-1 flex justify-end border p-1 shadow-xs ${composer}`}>
+        <ArrowUpIcon className={`size-3.5 p-0.5 ${send}`} />
+      </span>
+    </span>
+  );
+}
+
+function LauncherChatStyleRow() {
+  const style = useLauncherChatStyle();
+  const gt = useGT();
+  const setting = useSearchableSetting()("launcher-chat-style");
+  const options = [
+    { id: "auto", label: gt("Automatic") },
+    { id: "claude", label: "Claude" },
+    { id: "chatgpt", label: "ChatGPT" },
+    { id: "native", label: APP_BASE_NAME },
+  ] as const;
+  return (
+    <SettingsRow
+      {...setting}
+      description={gt("Automatic follows your provider. Styles only change how chat looks.")}
+    >
+      <RadioGroup
+        aria-label={setting.title}
+        value={style}
+        onValueChange={(value) => {
+          const option = options.find((item) => item.id === value);
+          if (option) setLauncherChatStyle(option.id);
+        }}
+        className="mt-3 mb-2 grid grid-cols-2 @min-[32rem]/settings-row:grid-cols-4"
+      >
+        {options.map(({ id, label }) => (
+          <RadioPrimitive.Root
+            key={id}
+            value={id}
+            className="relative cursor-pointer overflow-hidden rounded-lg border bg-card outline-none hover:border-foreground/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-checked:border-primary data-checked:inset-ring-1 data-checked:inset-ring-primary"
+          >
+            {id === "auto" ? (
+              <span className="relative block">
+                <ChatStylePreview choice="chatgpt" />
+                <span className="absolute inset-0 [clip-path:inset(0_50%_0_0)]">
+                  <ChatStylePreview choice="claude" />
+                </span>
+              </span>
+            ) : (
+              <ChatStylePreview choice={id} />
+            )}
+            <span className="block border-t px-1 py-1.5 text-center text-xs font-medium">
+              {label}
+            </span>
+            <RadioPrimitive.Indicator
+              aria-hidden
+              className="absolute end-1.5 top-1.5 grid size-4 place-items-center rounded-full bg-primary text-primary-foreground"
+            >
+              <CheckIcon className="size-3" />
+            </RadioPrimitive.Indicator>
+          </RadioPrimitive.Root>
+        ))}
+      </RadioGroup>
+    </SettingsRow>
   );
 }
 

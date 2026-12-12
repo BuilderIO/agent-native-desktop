@@ -13,7 +13,7 @@ vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/runtime", async () => {
   const { Effect, Layer } = await import("effect");
   const { MobilePreferencesStore } = await import("../../persistence/mobile-preferences");
-  let prefs: Preferences = {};
+  let prefs: Preferences = { launcherApps: { solidcraft: "guides" } };
   return {
     layer: Layer.mock(MobilePreferencesStore, {
       load: Effect.sync(() => prefs),
@@ -97,14 +97,14 @@ vi.mock("./AppsHomeSection", () => ({
 it("adds an editor, opens it without a chat bridge, and applies guides across views", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
-  const section = (tab: LauncherTab) =>
+  const section = (tab: LauncherTab, query = "") =>
     act(async () =>
       root.render(
-        <LauncherCatalog tab={tab} tileWidth="25%" query="" hasWorkspaceResults={false} />,
+        <LauncherCatalog tab={tab} tileWidth="25%" query={query} hasWorkspaceResults={false} />,
       ),
     );
-  const editor = () =>
-    act(async () => root.render(<LauncherEditorScreen route={{ params: { id: "excalidraw" } }} />));
+  const editor = (id = "excalidraw") =>
+    act(async () => root.render(<LauncherEditorScreen route={{ params: { id } }} />));
   const select = async (label: string) => {
     const button = Array.from(container.querySelectorAll("button")).find(
       (node) => node.textContent === label,
@@ -114,9 +114,23 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
   };
   try {
     await section("store");
-    expect(container.textContent).toContain("Get SolidCraft");
-    expect(container.textContent).toContain("Get ArtCraft");
-    expect(container.textContent).not.toContain("Get StencilCraft");
+    expect(container.textContent).not.toContain("SolidCraft");
+    await section("store", "figcraft");
+    expect(container.textContent).toContain("No matching apps");
+    await section("mods");
+    expect(container.textContent).not.toContain("SolidCraft");
+    await section("library");
+    expect(container.textContent).not.toContain("SolidCraft");
+    await editor("solidcraft");
+    expect(container.querySelector("[data-editor]")).toBeNull();
+    await section("store");
+    await select("Get JS Paint");
+    await section("library");
+    await select("JS Paint");
+    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "jspaint" });
+    await editor("jspaint");
+    expect(webView.mock.lastCall?.[0].source).toEqual({ uri: "https://jspaint.app/" });
+    await section("store");
     await select("Get Excalidraw");
     await select("Open Excalidraw");
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "excalidraw" });
@@ -124,7 +138,7 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await select("Excalidraw");
     await section("library");
     await select("Excalidraw");
-    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenCalledTimes(3);
     await editor();
     const web = webView.mock.lastCall?.[0];
     expect(web.source).toEqual({ uri: "https://excalidraw.com/" });

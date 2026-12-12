@@ -1,7 +1,6 @@
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
-import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -24,17 +23,13 @@ export function LauncherCatalog(props: {
   readonly hasWorkspaceResults: boolean;
 }) {
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
-  const showUnavailable = expanded || props.query !== "";
   const navigation = useNavigation();
   const { apps, change, disabled, failed } = useLauncherEditors();
   const open = (id: string) => navigation.navigate("LauncherEditor", { id });
   const matches = editors.filter((app) =>
     [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
-  const available = matches.filter((app) => app.url);
-  const installed = available.filter((app) => apps[app.id]);
-  const unavailable = matches.filter((app) => !app.url);
+  const installed = matches.filter((app) => apps[app.id]);
   const error = failed ? (
     <Text className="text-sm text-danger">
       <T>Could not save your changes.</T>
@@ -101,7 +96,7 @@ export function LauncherCatalog(props: {
         </View>
         {error}
         <SettingsSection>
-          {available.map((editor) => (
+          {matches.map((editor) => (
             <View key={editor.id} className="flex-row items-center pr-3">
               <View className="min-w-0 flex-1">
                 <ListToggleRow
@@ -137,7 +132,7 @@ export function LauncherCatalog(props: {
           <T>No matching apps</T>
         </Text>
       ) : null}
-      {available.length ? (
+      {matches.length ? (
         <View>
           <Text className="text-xl font-t3-bold text-foreground">
             <T>Creative apps</T>
@@ -145,7 +140,7 @@ export function LauncherCatalog(props: {
           <Text className="mb-1 mt-1 text-sm text-foreground-muted">
             <T>Get adds a web app to My Apps. Internet required.</T>
           </Text>
-          {available.map((editor) => (
+          {matches.map((editor) => (
             <View
               key={editor.id}
               className="flex-row items-center gap-3 border-b border-border-subtle py-3 last:border-b-0"
@@ -199,36 +194,6 @@ export function LauncherCatalog(props: {
               />
             </View>
           ))}
-        </View>
-      ) : null}
-      {unavailable.length ? (
-        <View className="gap-3">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showUnavailable }}
-            disabled={props.query !== ""}
-            onPress={() => setExpanded(!expanded)}
-            className="min-h-11 flex-row items-center justify-between rounded-xl bg-subtle px-3 active:opacity-70"
-          >
-            <Text className="text-sm font-t3-medium text-foreground-muted">
-              <T>Unavailable on this device</T>
-            </Text>
-            {props.query === "" ? (
-              <SymbolView
-                name={expanded ? "chevron.up" : "chevron.down"}
-                size={13}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
-            ) : null}
-          </Pressable>
-          {showUnavailable &&
-            unavailable.map((editor) => (
-              <View key={editor.id} className="flex-row items-center gap-3">
-                <AppGlyph icon={editor.icon} size={20} variant="badge" badgeSize={36} />
-                <Text className="font-t3-medium text-foreground-muted">{editor.name}</Text>
-              </View>
-            ))}
         </View>
       ) : null}
     </>

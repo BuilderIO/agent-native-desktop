@@ -1,0 +1,130 @@
+import * as Electron from "electron";
+import { expect, it, vi } from "vite-plus/test";
+import { createT3View } from "./T3View.ts";
+
+const mocks = vi.hoisted(() => {
+  class Window {
+    static fromWebContents = () => owner;
+    static popup: Window;
+    contentView = {
+      children: new Set<View>(),
+      addChildView: (view: View) => this.contentView.children.add(view),
+      removeChildView: (view: View) => this.contentView.children.delete(view),
+    };
+    webContents = { getZoomFactor: () => 1.25, isDestroyed: () => false };
+    getContentBounds = () => ({ x: 50, y: 80, width: 900, height: 650 });
+    isDestroyed = () => false;
+    on = vi.fn();
+    once(_event: "closed", close: () => void) {
+      this.destroy = close;
+    }
+    destroy = () => {};
+    constructor() {
+      Window.popup = this;
+    }
+  }
+  const owner = new Window();
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  class View {
+    bounds?: Electron.Rectangle;
+    setBounds(rect: Electron.Rectangle) {
+      this.bounds = rect;
+    }
+    webContents = {
+      on: vi.fn(),
+      setWindowOpenHandler: vi.fn<Electron.WebContents["setWindowOpenHandler"]>(),
+      session: { fetch },
+      getZoomFactor: () => 1.25,
+      loadURL: vi.fn(),
+      close: vi.fn(),
+      isDestroyed: () => false,
+    };
+  }
+  const electron = {
+    BrowserWindow: Window,
+    WebContentsView: View,
+    session: {
+      fromPartition: () => ({
+        setPermissionCheckHandler: vi.fn(),
+        setPermissionRequestHandler: vi.fn(),
+        on: vi.fn(),
+        webRequest: { onBeforeRequest: vi.fn() },
+      }),
+    },
+    shell: { openExternal: vi.fn(async () => {}) },
+  };
+  return { electron, owner, fetch };
+});
+
+vi.mock("electron", () => mocks.electron);
+vi.mock("./ElectronWindow.ts", () => ({
+  isBackgroundProof: () => true,
+  registerAuxiliaryWindow: vi.fn(),
+}));
+
+const url = "http://127.0.0.1:4000/pair#token=fixture";
+const owner = mocks.owner.webContents as Electron.WebContents;
+const rect = { x: 40, y: 80, width: 520, height: 400 };
+const popup = () => mocks.electron.BrowserWindow.popup;
+
+function setup() {
+  mocks.fetch.mockReset().mockImplementation(async () => Response.json({ authenticated: true }));
+  const t3 = createT3View();
+  return { ...t3, [Symbol.dispose]: t3.dispose };
+}
+
+it("keeps one live guest across standalone activation, zoomed embedding and modal changes", async () => {
+  using t3 = setup();
+  await Promise.all([t3.load(url), t3.load(url)]);
+  t3.popOut();
+  const [view] = popup().contentView.children;
+  expect(view?.bounds).toEqual({ x: 0, y: 0, width: 900, height: 650 });
+  t3.bounds(owner, rect);
+  expect(mocks.owner.contentView.children.size).toBe(0);
+  popup().destroy();
+  expect([...mocks.owner.contentView.children]).toEqual([view]);
+  expect(view?.bounds).toEqual({ x: 50, y: 100, width: 650, height: 500 });
+  t3.bounds(owner, null);
+  expect(mocks.owner.contentView.children.size).toBe(0);
+  t3.bounds(owner, rect);
+  t3.popOut();
+  t3.bounds(owner, null);
+  popup().destroy();
+  expect(mocks.owner.contentView.children.size).toBe(0);
+  await t3.load(url);
+  t3.bounds(owner, rect);
+  expect([...mocks.owner.contentView.children]).toEqual([view]);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(view?.webContents.loadURL.mock.calls).toEqual([["http://127.0.0.1:4000"]]);
+});
+
+it("keeps the new guest when an older pairing fails and hides credentials in failures", async () => {
+  using t3 = setup();
+  const pending = Promise.withResolvers<Response>();
+  mocks.fetch.mockReturnValueOnce(pending.promise);
+  t3.bounds(owner, rect);
+  const original = t3.load(url);
+  await t3.load(url.replace("4000", "4001"));
+  pending.reject(new Error(url));
+  await expect(original).rejects.toThrow(/^Unable to open local T3 Code\.$/);
+  const [view] = mocks.owner.contentView.children;
+  expect(view?.webContents.loadURL.mock.calls).toEqual([["http://127.0.0.1:4001"]]);
+  t3.dispose();
+  expect(mocks.owner.contentView.children.size).toBe(0);
+});
+
+it("rejects untrusted pairing targets and prevents non-web popup launches", async () => {
+  using t3 = setup();
+  for (const host of ["127.0.0.1.invalid", "127.0.0.1@example.org", "user@127.0.0.1"]) {
+    await expect(t3.load(url.replace("127.0.0.1", host))).rejects.toThrow("Invalid local");
+  }
+  expect(mocks.fetch).not.toHaveBeenCalled();
+  await t3.load(url);
+  t3.bounds(owner, rect);
+  const [view] = mocks.owner.contentView.children;
+  const open = view!.webContents.setWindowOpenHandler.mock.calls[0]![0];
+  for (const target of [url, "file:///tmp/example", "custom://app", "https://user@example.org/"]) {
+    expect(open({ url: target } as Electron.HandlerDetails)).toEqual({ action: "deny" });
+  }
+  expect(Electron.shell.openExternal).not.toHaveBeenCalled();
+});
