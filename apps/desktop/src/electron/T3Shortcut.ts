@@ -7,7 +7,6 @@ import * as NodeUtil from "node:util";
 
 const flag = "--launcher-open-t3";
 const name = "T3 (Agent Native).app";
-const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 function launcherHome() {
   if (
@@ -62,6 +61,7 @@ export async function installT3Shortcut(): Promise<string> {
 }
 
 async function install(home: string) {
+  const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
   const applications = NodePath.join(home, "Applications");
   await NodeFSP.mkdir(applications, { recursive: true });
   if (!(await NodeFSP.lstat(applications)).isDirectory())
