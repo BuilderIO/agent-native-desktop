@@ -135,111 +135,113 @@ export function ModsStore({
               </p>
             </div>
             <div className="ml-auto flex items-center gap-2">
-            <Dialog
-              onOpenChange={(open) => {
-                if (open) {
-                  setWaitlistEmail(signedInEmail ?? "");
-                  setWaitlistState("idle");
-                }
-              }}
-            >
-              <DialogTrigger render={<Button variant="outline" />}>
-                <Share2Icon />
-                <T>Share your mod</T>
-              </DialogTrigger>
-              <DialogPopup>
-                <DialogHeader>
-                  <DialogTitle>
-                    <T>Mod sharing coming soon</T>
-                  </DialogTitle>
-                  <DialogDescription>
-                    <T>Get an email when you can share your mods with your team.</T>
-                  </DialogDescription>
-                </DialogHeader>
-                {waitlistState === "joined" ? (
-                  <>
-                    <p
-                      role="status"
-                      className="rounded-lg border bg-muted/40 px-3 py-2 text-sm font-medium"
-                    >
-                      <CheckIcon aria-hidden="true" className="mr-2 inline size-4 text-primary" />
-                      <T>You're on the list</T>
-                    </p>
-                    <DialogFooter>
-                      <DialogClose render={<Button />}>
-                        <T>Done</T>
-                      </DialogClose>
-                    </DialogFooter>
-                  </>
-                ) : waitlistState === "offline" ? (
-                  <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-                    <T>
-                      Saved on this device. We couldn't reach the server, so your signup hasn't been
-                      sent yet.
-                    </T>
-                  </p>
-                ) : (
-                  <form
-                    className="space-y-3"
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      const email = waitlistEmail.trim();
-                      setWaitlistState("submitting");
-                      try {
-                        const response = await fetch("/api/mod-sharing-waitlist", {
-                          method: "POST",
-                          headers: { "content-type": "application/json" },
-                          body: JSON.stringify({ email }),
-                        });
-                        if (!response.ok) {
-                          setWaitlistState("error");
-                          return;
-                        }
-                        setWaitlistState("joined");
-                      } catch {
-                        try {
-                          const key = "t3:mod-sharing-waitlist:pending";
-                          const pending = JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
-                          localStorage.setItem(
-                            key,
-                            JSON.stringify([...new Set([...pending, email])]),
-                          );
-                          setWaitlistState("offline");
-                        } catch {
-                          setWaitlistState("error");
-                        }
-                      }
-                    }}
-                  >
-                    <label htmlFor="mod-sharing-waitlist-email" className="text-sm font-medium">
-                      <T>Email address</T>
-                    </label>
-                    <Input
-                      id="mod-sharing-waitlist-email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      maxLength={254}
-                      value={waitlistEmail}
-                      onChange={(event) => setWaitlistEmail(event.target.value)}
-                    />
-                    {waitlistState === "error" ? (
-                      <p role="alert" className="text-sm text-destructive">
-                        <T>Couldn't save your signup. Please try again.</T>
+              <Dialog
+                onOpenChange={(open) => {
+                  if (open) {
+                    setWaitlistEmail(signedInEmail ?? "");
+                    setWaitlistState("idle");
+                  }
+                }}
+              >
+                <DialogTrigger render={<Button variant="outline" />}>
+                  <Share2Icon />
+                  <T>Share your mod</T>
+                </DialogTrigger>
+                <DialogPopup>
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Mod sharing coming soon</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>Get an email when you can share your mods with your team.</T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  {waitlistState === "joined" ? (
+                    <>
+                      <p
+                        role="status"
+                        className="rounded-lg border bg-muted/40 px-3 py-2 text-sm font-medium"
+                      >
+                        <CheckIcon aria-hidden="true" className="mr-2 inline size-4 text-primary" />
+                        <T>You're on the list</T>
                       </p>
-                    ) : null}
-                    <DialogFooter>
-                      <DialogClose render={<Button variant="ghost" type="button" />}>
-                        <T>Cancel</T>
-                      </DialogClose>
-                      <Button type="submit" disabled={waitlistState === "submitting"}>
-                        {waitlistState === "submitting" ? <T>Joining…</T> : <T>Join waitlist</T>}
-                      </Button>
-                    </DialogFooter>
-                  </form>
-                )}
-              </DialogPopup>
-            </Dialog>
+                      <DialogFooter>
+                        <DialogClose render={<Button />}>
+                          <T>Done</T>
+                        </DialogClose>
+                      </DialogFooter>
+                    </>
+                  ) : waitlistState === "offline" ? (
+                    <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                      <T>
+                        Saved on this device. We couldn't reach the server, so your signup hasn't
+                        been sent yet.
+                      </T>
+                    </p>
+                  ) : (
+                    <form
+                      className="space-y-3"
+                      onSubmit={async (event) => {
+                        event.preventDefault();
+                        const email = waitlistEmail.trim();
+                        setWaitlistState("submitting");
+                        try {
+                          const response = await fetch("/api/mod-sharing-waitlist", {
+                            method: "POST",
+                            headers: { "content-type": "application/json" },
+                            body: JSON.stringify({ email }),
+                          });
+                          if (!response.ok) {
+                            setWaitlistState("error");
+                            return;
+                          }
+                          setWaitlistState("joined");
+                        } catch {
+                          try {
+                            const key = "t3:mod-sharing-waitlist:pending";
+                            const pending = JSON.parse(
+                              localStorage.getItem(key) ?? "[]",
+                            ) as string[];
+                            localStorage.setItem(
+                              key,
+                              JSON.stringify([...new Set([...pending, email])]),
+                            );
+                            setWaitlistState("offline");
+                          } catch {
+                            setWaitlistState("error");
+                          }
+                        }
+                      }}
+                    >
+                      <label htmlFor="mod-sharing-waitlist-email" className="text-sm font-medium">
+                        <T>Email address</T>
+                      </label>
+                      <Input
+                        id="mod-sharing-waitlist-email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        maxLength={254}
+                        value={waitlistEmail}
+                        onChange={(event) => setWaitlistEmail(event.target.value)}
+                      />
+                      {waitlistState === "error" ? (
+                        <p role="alert" className="text-sm text-destructive">
+                          <T>Couldn't save your signup. Please try again.</T>
+                        </p>
+                      ) : null}
+                      <DialogFooter>
+                        <DialogClose render={<Button variant="ghost" type="button" />}>
+                          <T>Cancel</T>
+                        </DialogClose>
+                        <Button type="submit" disabled={waitlistState === "submitting"}>
+                          {waitlistState === "submitting" ? <T>Joining…</T> : <T>Join waitlist</T>}
+                        </Button>
+                      </DialogFooter>
+                    </form>
+                  )}
+                </DialogPopup>
+              </Dialog>
               <Select
                 value={apps.has(app) ? app : "all"}
                 onValueChange={(value) => value && setApp(value)}
