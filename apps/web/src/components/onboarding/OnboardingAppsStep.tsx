@@ -3,7 +3,6 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   desktopWorkspaces,
   resolveWorkspaceApps,
-  WorkspaceAppSurface,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { AlwaysOnConnectionsResult, EnvironmentId } from "@t3tools/contracts";
@@ -14,9 +13,9 @@ import { useState } from "react";
 import { isElectron } from "../../env";
 import { ensureLocalApi } from "../../localApi";
 import { useAssistantConnectionQuery } from "../alwaysOn/useAlwaysOnConnections";
-import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { OnboardingAppPane } from "./OnboardingAppPane";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const APPS = [
@@ -26,12 +25,6 @@ const APPS = [
   { key: "slack", catalogId: "slack-2" },
   { key: "github", catalogId: "merge-2" },
 ] as const satisfies ReadonlyArray<{ key: keyof AlwaysOnConnectionsResult; catalogId: string }>;
-
-function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
-  const bridge = window.desktopBridge?.preview;
-  if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
-  return bridge.getPreviewConfig(environmentId, profileId);
-}
 
 export function OnboardingAppsStep({
   environmentId,
@@ -70,29 +63,14 @@ export function OnboardingAppsStep({
 
   if (activeApp) {
     return (
-      <div className="absolute inset-0 z-20 flex min-h-0 flex-col bg-background">
-        <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={null} />
-        <div className="border-b border-border p-2">
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            onClick={() => {
-              setActiveApp(null);
-              query.refresh();
-            }}
-          >
-            <ArrowLeftIcon className="size-3.5" />
-            <T>Back to setup</T>
-          </Button>
-        </div>
-        <div className="relative min-h-0 flex-1">
-          <WorkspaceAppSurface
-            entry={activeApp}
-            environmentId={environmentId}
-            getConfig={getPreviewConfig}
-          />
-        </div>
-      </div>
+      <OnboardingAppPane
+        entry={activeApp}
+        environmentId={environmentId}
+        onBack={() => {
+          setActiveApp(null);
+          query.refresh();
+        }}
+      />
     );
   }
 

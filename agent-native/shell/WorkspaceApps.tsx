@@ -2716,6 +2716,8 @@ export function WorkspaceAppSurface({
   appHeaderMenu,
   starterMods,
   onLoadStateChange,
+  showHeader = true,
+  onAppNavigation,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
@@ -2724,6 +2726,10 @@ export function WorkspaceAppSurface({
   staged?: boolean;
   /** A pinned guest can confirm its first paint while transparent. */
   prewarmed?: boolean;
+  /** Setup supplies its own controls instead of workspace chat and close. */
+  showHeader?: boolean;
+  /** Committed same-origin main-frame documents. Never forward query strings or fragments. */
+  onAppNavigation?: ((pathname: string) => void) | undefined;
   /** Reports whether this app has painted, failed, or is still loading, so the host can swap it in once it is ready. */
   onLoadStateChange?: ((appKey: string, state: WorkspaceAppLoadState) => void) | undefined;
   /** The host is on screen (not hidden behind a modal route). Guest webviews stay mounted either way. */
@@ -2984,6 +2990,7 @@ export function WorkspaceAppSurface({
     visible,
   ]);
   const entryUrl = entry.url;
+  const reportAppNavigation = useEffectEvent((path: string) => onAppNavigation?.(path));
   const guestDisplayName = useEffectEvent(() => entry.displayName);
   const guestSurfaceCacheKey = useEffectEvent(() => surfaceCacheKey);
   const rememberGuestPage = useEffectEvent((url: string) => rememberWorkspaceAppPage(entry, url));
@@ -3173,22 +3180,15 @@ export function WorkspaceAppSurface({
       clearReady();
       setViewError((error) => (error?.key === key ? null : error));
       setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
-      const host = (() => {
-        try {
-          const parsed = new URL(url);
-          return parsed.protocol === "https:" ? parsed.host : null;
-        } catch {
-          return null;
-        }
-      })();
-      const appOrigin = (() => {
-        try {
-          return new URL(entryUrl).origin;
-        } catch {
-          return null;
-        }
-      })();
-      const leftApp = host !== null && appOrigin !== null && `https://${host}` !== appOrigin;
+      const page = URL.parse(url);
+      const appOrigin = URL.parse(entryUrl)?.origin;
+      // Electron's webview did-navigate can omit the HTTP status.
+      const status = details.httpResponseCode ?? 200;
+      if (page && page.origin === appOrigin && status >= 200 && status < 300) {
+        reportAppNavigation(page.pathname);
+      }
+      const leftApp =
+        page?.protocol === "https:" && appOrigin !== undefined && page.origin !== appOrigin;
       setForeignSignInKey((current) => {
         if (leftApp) return key;
         return current === key ? null : current;
@@ -3395,7 +3395,7 @@ export function WorkspaceAppSurface({
       data-workspace-app-environment={environmentId ?? undefined}
       data-app-mode={mode}
     >
-      {active || staged ? (
+      {showHeader && (active || staged) ? (
         <header
           className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center gap-2.5 border-b border-hairline pr-2.5 pl-3.5 text-[13px] font-[550]"
           data-workspace-app-header
