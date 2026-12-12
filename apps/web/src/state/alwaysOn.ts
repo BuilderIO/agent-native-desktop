@@ -1,4 +1,4 @@
-import type { AlwaysOnBot, AlwaysOnBotId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnBotId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 
 import { useAtomCommand } from "./use-atom-command";
@@ -7,9 +7,16 @@ import { usePrimaryEnvironment } from "./environments";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
 
+export function useAlwaysOnStateForEnvironment(environmentId: EnvironmentId | null) {
+  return useEnvironmentQuery(
+    environmentId === null ? null : serverEnvironment.alwaysOnLive({ environmentId, input: {} }),
+    useMessages(),
+  );
+}
+
 export interface AlwaysOnView {
   readonly environmentId: EnvironmentId | null;
-  /** The Labs switch for the whole assistant; everything else hides when it is off. */
+  /** Whether the built-in assistant and its background features are enabled. */
   readonly enabled: boolean;
   readonly proactiveEnabled: boolean;
   readonly appCardsEnabled: boolean;
@@ -29,12 +36,7 @@ export function useAlwaysOn(): AlwaysOnView {
     environment !== null &&
     environment.connection.phase === "connected" &&
     environment.serverConfig !== null;
-  const query = useEnvironmentQuery(
-    enabled && connected
-      ? serverEnvironment.alwaysOnLive({ environmentId: environment.environmentId, input: {} })
-      : null,
-    useMessages(),
-  );
+  const query = useAlwaysOnStateForEnvironment(connected ? environment.environmentId : null);
   return {
     environmentId: environment?.environmentId ?? null,
     enabled,
@@ -60,9 +62,6 @@ export function useAlwaysOnCommands() {
     feedAction: useAtomCommand(serverEnvironment.alwaysOnFeedAction, {
       label: "always-on feed action",
     }),
-    setupHermes: useAtomCommand(serverEnvironment.setupAlwaysOnHermes, {
-      label: "always-on set up hermes",
-    }),
     wakeNow: useAtomCommand(serverEnvironment.wakeAlwaysOnBot, {
       label: "always-on wake now",
     }),
@@ -71,8 +70,4 @@ export function useAlwaysOnCommands() {
 
 export function unreadCountForBot(state: AlwaysOnState, botId: AlwaysOnBotId): number {
   return state.feed.filter((item) => item.botId === botId && item.readAt === null).length;
-}
-
-export function defaultAlwaysOnBot(state: AlwaysOnState): AlwaysOnBot | null {
-  return state.bots.find((bot) => bot.isDefault) ?? state.bots[0] ?? null;
 }

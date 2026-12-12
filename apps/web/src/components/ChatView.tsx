@@ -1,9 +1,12 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
 import {
+  ChatAppReopenButton,
   useWorkspaceApp,
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
+import { useThreadReopenApp } from "../appChatStore";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { m } from "../i18n/messages";
@@ -99,6 +102,7 @@ import {
   type PreviewAnnotationPayload,
   ProviderInstanceId,
   type ServerProvider,
+  type OrchestrationMessageContext,
   type ScopedThreadRef,
   type ThreadId,
   ProviderInteractionMode,
@@ -294,7 +298,7 @@ import {
   toggleWorkspaceAppChat,
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
-import { WorkspaceAppsLauncher } from "./WorkspaceAppsCatalog";
+import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQueryRefresh } from "../state/query";
@@ -1285,6 +1289,10 @@ export default function ChatView(props: ChatViewProps) {
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
   const handleNewThreadInActiveProject = () => {
+    if (IS_AGENT_NATIVE) {
+      dispatchMenuAction("chat.new");
+      return;
+    }
     startNewThreadForProject(activeProjectRef, handleNewThread);
   };
   const handleNewThreadInActiveProjectStable = useStableCallback(handleNewThreadInActiveProject);
@@ -2086,7 +2094,11 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocusStable();
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
-  const sendAppMessage = async (text: string, target?: ScopedThreadRef) => {
+  const sendAppMessage = async (
+    text: string,
+    target?: ScopedThreadRef,
+    context?: OrchestrationMessageContext,
+  ) => {
     if (!isServerThread || activeThreadId === null) {
       if (target === undefined) throw new Error(gt("Messages from apps need a started thread."));
     }
@@ -2094,7 +2106,13 @@ export default function ChatView(props: ChatViewProps) {
       environmentId: target?.environmentId ?? environmentId,
       input: {
         threadId: target?.threadId ?? activeThreadId!,
-        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text,
+          attachments: [],
+          ...(context === undefined ? {} : { context }),
+        },
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         dispatchMode: "queue",
@@ -2355,6 +2373,7 @@ export default function ChatView(props: ChatViewProps) {
 
   const workspaceApp = useWorkspaceApp();
   const workspaceAppMode = useWorkspaceAppMode();
+  const reopenAppKey = useThreadReopenApp(activeThreadKey, activeThread?.originApp);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
@@ -3656,13 +3675,23 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!compactComposer && !browserApp && !inlineRightPanelOwnsTitleBar}
-      showTerminalControl={!compactComposer && !browserApp}
+      showThreadPanelControl={
+        !isAlwaysOnThread && !compactComposer && !browserApp && !inlineRightPanelOwnsTitleBar
+      }
+      showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
       showRightPanelControl={!compactComposer && !browserApp}
-      onNewChatBesideApp={compactComposer ? startNewChatBesideApp : undefined}
-      onCloseChatBesideApp={compactComposer ? toggleWorkspaceAppChat : undefined}
     />
   );
+  const chatBesideAppControls = compactComposer ? (
+    <PanelLayoutControls
+      {...panelToggleControlProps}
+      showThreadPanelControl={false}
+      showTerminalControl={false}
+      showRightPanelControl={false}
+      onNewChatBesideApp={isDraftHeroState ? undefined : startNewChatBesideApp}
+      onCloseChatBesideApp={toggleWorkspaceAppChat}
+    />
+  ) : null;
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const browserChatCloseControl = (
     <ThreadPanelHeaderControl
@@ -3671,6 +3700,9 @@ export default function ChatView(props: ChatViewProps) {
       onCloseChatBesideApp={toggleRightPanelMaximizedStable}
     />
   );
+  // Agent-Native: once the chat's app pane is closed, the header offers that app back (ENG-14731).
+  const chatAppReopenControl =
+    embedded || shellAppEntries.length === 0 ? null : <ChatAppReopenButton appKey={reopenAppKey} />;
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
       showMaximizeControl={!shouldUsePlanSidebarSheet}
@@ -3681,6 +3713,7 @@ export default function ChatView(props: ChatViewProps) {
       chatToggle={browserApp}
     >
       {panelToggleControls}
+      {chatAppReopenControl}
     </WorkspaceTitlebarControls>
   );
   const workspaceFileDropHandlers = makeWorkspaceFileDropHandlers({
@@ -3702,10 +3735,11 @@ export default function ChatView(props: ChatViewProps) {
           state={deviceState}
         />
       )}
-      {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+      {rightPanelControlsAtRoot && !embedded && !compactComposer ? panelLayoutControls : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          "flex min-h-0 flex-col overflow-x-hidden",
+          browserChatBeside ? "min-w-[320px]" : "min-w-0",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
@@ -3722,12 +3756,17 @@ export default function ChatView(props: ChatViewProps) {
               "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               isElectron
                 ? cn(
-                    "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
+                    "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center",
+                    compactComposer ? "pl-3 pr-2.5 sm:pl-5" : "px-3 sm:px-5",
                     reserveTitleBarControlInset &&
                       !inlineRightPanelOwnsTitleBar &&
+                      !compactComposer &&
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
-                : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+                : cn(
+                    "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start)",
+                    compactComposer ? "pr-2.5" : "pr-(--workspace-gutter-end)",
+                  ),
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
@@ -3737,7 +3776,9 @@ export default function ChatView(props: ChatViewProps) {
                 className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
               />
             ) : null}
-            {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+            {!compactComposer && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
+              ? panelLayoutControls
+              : null}
             {inlineRightPanelOwnsTitleBar && !browserApp ? threadPanelHeaderControl : null}
             {browserChatBeside && !shouldUsePlanSidebarSheet ? browserChatCloseControl : null}
             <ChatHeader
@@ -3753,12 +3794,14 @@ export default function ChatView(props: ChatViewProps) {
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              besideApp={compactComposer}
               onNewThreadInProject={handleNewThreadInActiveProjectStable}
-              {...(activeDraftLogicalProjectKey
+              {...(activeDraftLogicalProjectKey && !IS_AGENT_NATIVE
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
+            {chatBesideAppControls}
           </header>
         )}
 
@@ -3909,6 +3952,7 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
+                  onScrollToEnd={scrollToEnd}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || compactComposer}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
@@ -3939,13 +3983,17 @@ export default function ChatView(props: ChatViewProps) {
               }}
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
-              className={
+              className={cn(
+                "scrollbar-gutter-both",
                 isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex items-center [@media(max-height:34rem)]:items-end"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
-              }
+                  ? "pointer-events-none absolute inset-0 z-20 flex min-h-0 items-start overflow-auto"
+                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
+              )}
             >
-              <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
+              <div
+                ref={draftHeroTransitionGroupRef}
+                className="chat-composer-lane my-auto min-h-0 w-full"
+              >
                 <div
                   data-chat-composer-stack="true"
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
@@ -4281,14 +4329,19 @@ export default function ChatView(props: ChatViewProps) {
                     </div>
                     {isDraftHeroState && shellAppEntries.length > 0 ? (
                       <WorkspaceAppsLauncher
-                        className="mt-3"
+                        className="pointer-events-auto mt-3"
                         entries={shellAppEntries}
                         onOpen={openWorkspaceApp}
                       />
                     ) : null}
                     <div
                       aria-hidden
-                      className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      className={cn(
+                        "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]",
+                        // Starts behind the card's rounded corners so no message text shows below it.
+                        !isDraftHeroState &&
+                          "relative before:absolute before:inset-x-0 before:-top-4 before:bottom-0 before:-z-10 before:bg-background",
+                      )}
                     />
                   </div>
                 </div>

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, type EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveAlwaysOnStatus } from "./alwaysOnStatus";
@@ -12,7 +12,12 @@ function machine(
     readonly loaded?: boolean;
   } = {},
 ) {
-  const { phase = "connected", alwaysOn, enabled = true, loaded = true } = options;
+  const {
+    phase = "connected",
+    alwaysOn,
+    enabled = DEFAULT_SERVER_SETTINGS.alwaysOnAgentEnabled,
+    loaded = true,
+  } = options;
   return {
     environmentId: id as EnvironmentId,
     label: `Mac ${id}`,
@@ -39,8 +44,15 @@ describe("deriveAlwaysOnStatus", () => {
     expect(deriveAlwaysOnStatus([machine("m4")])).toEqual({ kind: "unsupported", label: "Mac m4" });
   });
 
-  it("reports a machine with the Agent switched off", () => {
-    expect(deriveAlwaysOnStatus([machine("m4", { alwaysOn: true, enabled: false })])).toEqual({
+  it("shows Assistant on a supported machine that opts in", () => {
+    expect(deriveAlwaysOnStatus([machine("m4", { alwaysOn: true, enabled: true })])).toEqual({
+      kind: "ready",
+      environmentId: "m4",
+    });
+  });
+
+  it("reports a supported machine as off with default server settings", () => {
+    expect(deriveAlwaysOnStatus([machine("m4", { alwaysOn: true })])).toEqual({
       kind: "off",
       environmentId: "m4",
       label: "Mac m4",
@@ -52,7 +64,7 @@ describe("deriveAlwaysOnStatus", () => {
       deriveAlwaysOnStatus([
         machine("old"),
         machine("off", { alwaysOn: true, enabled: false }),
-        machine("m5", { alwaysOn: true }),
+        machine("m5", { alwaysOn: true, enabled: true }),
       ]),
     ).toEqual({ kind: "ready", environmentId: "m5" });
   });

@@ -93,6 +93,39 @@ describe("workspace preferences", () => {
     expect(restarted.getPinnedAppKeys()).toEqual([]);
   });
 
+  it("undoes a disconnect at the workspace's old index with its pins in their old order", () => {
+    const secondOrigin = "https://second.example";
+    const second: ConnectedWorkspace = {
+      ...workspace,
+      origin: secondOrigin,
+      workspaceId: connectedWorkspaceId(secondOrigin),
+      displayName: "Second",
+      apps: workspace.apps.map((app) => ({ ...app, origin: secondOrigin })),
+    };
+    const labsEntry = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST)
+      .entries[0]!;
+    const disk = storage();
+    const prefs = createWorkspacePreferences(disk);
+    prefs.connectWorkspace(workspace);
+    prefs.connectWorkspace(second);
+    prefs.togglePinnedApp(entry);
+    prefs.togglePinnedApp(labsEntry);
+    const before = prefs.getPinnedAppKeys();
+    prefs.removeConnectedWorkspace(origin);
+    expect(prefs.getPinnedAppKeys()).toEqual([appPinKey(labsEntry)]);
+
+    prefs.restoreConnectedWorkspace(workspace, 0, before);
+    expect(prefs.getConnectedWorkspaces().map((candidate) => candidate.origin)).toEqual([
+      origin,
+      secondOrigin,
+    ]);
+    expect(prefs.getPinnedAppKeys()).toEqual(before);
+    expect(() => prefs.restoreConnectedWorkspace(workspace, 0, before)).toThrow(
+      "workspace-already-connected",
+    );
+    expect(createWorkspacePreferences(disk).getConnectedWorkspaces()[0]).toEqual(workspace);
+  });
+
   it("restores only validated origins and app paths from saved data", () => {
     const disk = storage();
     disk.setItem(

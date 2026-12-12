@@ -4,6 +4,9 @@ import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 
 import { PANE_TAB_TOOLS } from "./appNavigate.ts";
 
+const MAX_GUIDE_BYTES = 3564;
+const MAX_GUIDE_BYTES_WITH_DOCS = 4096;
+
 export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
@@ -22,12 +25,23 @@ manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:archive|
     ],
   },
   calendar: {
-    text: `calendar:list-events {from,to};create-event {title,startAt,endAt};manage-event {operation:create|update|delete,eventId?,...}(ISO;own cal:omit/"workspace-own-calendar";no guests,sendUpdates:"none";update both times,same id);update-calendar-view-settings. navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery};/week/YYYY/MM/DD,/day/YYYY/MM/DD,month=/month/YYYY/MM.`,
+    text: `calendar:list-events {from,to};create-event {title,startAt,endAt};manage-event {operation:create|update|delete,eventId?,...}(ISO;own cal:omit/"workspace-own-calendar";no guests,sendUpdates:"none";update both times,same id);update-calendar-view-settings. navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery};/week/YYYY/MM/DD,/day/YYYY/MM/DD,month=/month/YYYY/MM.
+Several events=ONE manage-event {operation:"update",updates:[{eventId,startAt,endAt}]} with every event the request changes;after approval change nothing else. Clear a day/move meetings=only those the user organizes with guests,to free times;leave solo blocks(focus,notes) unless they say everything or name them;never move meetings others organize. Request clear:call it,don't ask first;else one short question. Say what you left. Never guess he/she:"Ines organizes it, so it's up to them".`,
     tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
   },
   analytics: {
     text: `analytics:search-workspace {text};get-project {projectId}. Charts/queries:edit notebook via app_tools,not html_render/chat.`,
     tools: ["search-workspace", "get-project", "navigate", "view-screen"],
+  },
+  content: {
+    text: `content (Docs). For open notes to turn/convert/pull/suggest/show/lay out as tasks, to-dos, action items, next steps or a checklist: view-screen for currentPage.id, then get-content-page {pageId}. Preserve notes, append an unchecked TipTap taskList with stated owners/due dates, and call update-content-page {pageId,contentJson:string,expectedBodyRevision:bodyRevision} before replying. Use Tasks only when named as the destination and available. create-content-page for requested new pages. navigate to show.`,
+    tools: [
+      "view-screen",
+      "get-content-page",
+      "update-content-page",
+      "create-content-page",
+      "navigate",
+    ],
   },
   tasks: {
     text: `tasks:list-workspace-data {}(ids;no guesses). create-issue {teamId,title,assigneeId:currentMemberId};update-issue {issueId,title?,description?,priority?,status?}(high=2;todo|in_progress|done|canceled). Draft:app_open {path:"/my-issues",click:"New issue"}(keep unsaved;never create-issue). manage-saved-view,manage-label,manage-custom-field. /my-issues,/inbox,/reviews,/issue/<id>,/view/<id>.`,
@@ -42,6 +56,7 @@ export function appGuideToolReadonly(app: string, tool: string): boolean | undef
     tool === "list-mail-for-chat" ||
     tool === "read-mail-thread" ||
     tool === "get-mail-split-config" ||
+    tool === "get-content-page" ||
     tool === "list-events" ||
     tool === "list-workspace-data" ||
     (app === "analytics" && (tool === "search-workspace" || tool === "get-project")) ||
@@ -68,11 +83,17 @@ export function buildAppGuideContext(
   }>,
   disconnected: ReadonlyArray<{ app: string; name: string }> = [],
 ) {
-  if (apps.length === 0) return { text: "", deliveredTools: [] };
+  const hasDocs =
+    apps.some(({ app }) => app === "content") || disconnected.some(({ app }) => app === "content");
+  if (apps.length === 0 && !hasDocs) return { text: "", deliveredTools: [] };
+  const maxGuideBytes = hasDocs ? MAX_GUIDE_BYTES_WITH_DOCS : MAX_GUIDE_BYTES;
+  const inventory = apps.map(({ app, name }) => `${app} (${name})`).join(",");
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nRead:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;agent_native_apps;agent_native_app_open;app_tools {app,query}.`,
+    `<workspace_apps>\n${inventory ? inventory + ".\n" : ""}Read:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;agent_native_apps;agent_native_app_open;app_tools {app,query}.\nTag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.`,
   ];
+  // The open-page workflow applies before the app connects or returns its manifest.
+  if (hasDocs) sections.push(guides.content.text);
   if (apps.some(({ app, manifest }) => !manifest && app === "meeting-notes"))
     sections.push(
       "meeting-notes:todos:list-meeting-action-items;/action-items. Folder(incl Customer calls):list-meeting-lists {search};get-meeting-list {id};/list/<id>;never guess ids(/view/customer-calls=overview);report redirects.",
@@ -94,7 +115,7 @@ export function buildAppGuideContext(
   const identities: string[] = [];
   const withinBudget = (line: string) =>
     new TextEncoder().encode([...sections, line, "</workspace_apps>"].join("\n")).byteLength <=
-    3072;
+    maxGuideBytes;
 
   for (const { app, name, context, manifest, tools } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
@@ -120,7 +141,7 @@ export function buildAppGuideContext(
       const line = `${app}: ${new TextDecoder().decode(bytes.slice(0, 400), { stream: true })}`;
       if ((manifest || tools?.length) && withinBudget(line)) sections.push(line);
     } else {
-      sections.push(guide.text);
+      if (app !== "content") sections.push(guide.text);
       deliveredTools.push({ app, tools: guide.tools });
     }
     if (context && Object.keys(context).length) {
@@ -133,19 +154,14 @@ export function buildAppGuideContext(
   }
   if (disconnected.length > 0) {
     const disconnectedLine = `Not connected:${disconnected.map(({ name }) => name).join(",")}. Show my apps:grid opens beside chat itself;answer from the lists in one line,no tool,never say it cannot open.`;
-    if (
-      new TextEncoder().encode([...sections, disconnectedLine, "</workspace_apps>"].join("\n"))
-        .byteLength <= 3072
-    )
-      sections.push(disconnectedLine);
+    if (withinBudget(disconnectedLine)) sections.push(disconnectedLine);
   }
   for (const identity of identities) {
-    if (
-      new TextEncoder().encode([...sections, identity, "</workspace_apps>"].join("\n"))
-        .byteLength <= 3072
-    )
-      sections.push(identity);
+    if (withinBudget(identity)) sections.push(identity);
   }
+  const linkLine =
+    "Link emails,events,messages,docs you name to their exact URL;clicks open beside chat.";
+  if (withinBudget(linkLine)) sections.push(linkLine);
   sections.push("</workspace_apps>");
   return { text: sections.join("\n"), deliveredTools };
 }

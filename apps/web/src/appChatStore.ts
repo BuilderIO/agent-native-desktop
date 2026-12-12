@@ -16,7 +16,12 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { m } from "~/i18n/messages";
 import { useComposerDraftStore, type DraftId } from "./composerDraftStore";
-import { resolveAppChat, type AppChatRef } from "./lib/appChat.logic";
+import {
+  resolveAppChat,
+  resolveReopenAppChat,
+  type AppChatChoice,
+  type AppChatRef,
+} from "./lib/appChat.logic";
 import type { NewThreadHandler } from "./hooks/useHandleNewThread";
 import { readThreadShell } from "./state/entities";
 import { buildThreadRouteParams } from "./threadRoutes";
@@ -28,6 +33,11 @@ interface AppChatStoreState {
   /** The app each thread last showed beside it, or null when it last showed chat only. */
   readonly lastAppByThread: Readonly<Record<string, string | null>>;
   readonly rememberThreadApp: (threadKey: string, appKey: string | null) => void;
+  /** The app each thread showed most recently, kept after its pane closes so the chat can reopen it. */
+  readonly lastShownAppByThread: Readonly<Record<string, string>>;
+  /** The chat-list icon of a thread started with an @-tag; display only, unlike originApp. */
+  readonly iconAppByThread: Readonly<Record<string, string>>;
+  readonly rememberThreadIconApp: (threadKey: string, appKey: string) => void;
 }
 
 const THREAD_APP_LIMIT = 500;
@@ -43,15 +53,29 @@ const useAppChatStore = create<AppChatStoreState>()(
           return { currentByApp: { ...state.currentByApp, [appKey]: chat } };
         }),
       lastAppByThread: {},
+      lastShownAppByThread: {},
+      iconAppByThread: {},
+      rememberThreadIconApp: (threadKey, appKey) =>
+        set((state) =>
+          state.iconAppByThread[threadKey] === undefined
+            ? { iconAppByThread: withThreadEntry(state.iconAppByThread, threadKey, appKey) }
+            : state,
+        ),
       rememberThreadApp: (threadKey, appKey) =>
         set((state) => {
-          if (state.lastAppByThread[threadKey] === appKey) return state;
-          const kept = Object.entries(state.lastAppByThread).filter(([key]) => key !== threadKey);
+          const shownChanged = appKey !== null && state.lastShownAppByThread[threadKey] !== appKey;
+          if (state.lastAppByThread[threadKey] === appKey && !shownChanged) return state;
           return {
-            lastAppByThread: Object.fromEntries([
-              ...kept.slice(Math.max(0, kept.length + 1 - THREAD_APP_LIMIT)),
-              [threadKey, appKey],
-            ]),
+            lastAppByThread: withThreadEntry(state.lastAppByThread, threadKey, appKey),
+            ...(shownChanged
+              ? {
+                  lastShownAppByThread: withThreadEntry(
+                    state.lastShownAppByThread,
+                    threadKey,
+                    appKey,
+                  ),
+                }
+              : {}),
           };
         }),
     }),
@@ -61,10 +85,25 @@ const useAppChatStore = create<AppChatStoreState>()(
       partialize: (state) => ({
         currentByApp: state.currentByApp,
         lastAppByThread: state.lastAppByThread,
+        lastShownAppByThread: state.lastShownAppByThread,
+        iconAppByThread: state.iconAppByThread,
       }),
     },
   ),
 );
+
+/** Moves the thread's entry to the newest end, dropping the oldest past THREAD_APP_LIMIT. */
+function withThreadEntry<T>(
+  entries: Readonly<Record<string, T>>,
+  threadKey: string,
+  value: T,
+): Record<string, T> {
+  const kept = Object.entries(entries).filter(([key]) => key !== threadKey);
+  return Object.fromEntries([
+    ...kept.slice(Math.max(0, kept.length + 1 - THREAD_APP_LIMIT)),
+    [threadKey, value],
+  ]);
+}
 
 function sameAppChat(left: AppChatRef, right: AppChatRef): boolean {
   if (left.kind === "draft") return right.kind === "draft" && left.draftId === right.draftId;
@@ -110,6 +149,38 @@ export function readThreadApp(threadKey: string | null): string | null | undefin
   return threadKey ? useAppChatStore.getState().lastAppByThread[threadKey] : undefined;
 }
 
+/** Sets a thread's chat-list icon once; later calls keep the first app. */
+export function rememberThreadIconApp(threadKey: string, appKey: string): void {
+  useAppChatStore.getState().rememberThreadIconApp(threadKey, appKey);
+}
+
+export function readThreadIconApp(threadKey: string): string | undefined {
+  return useAppChatStore.getState().iconAppByThread[threadKey];
+}
+
+export function useThreadIconApp(threadKey: string): string | undefined {
+  return useAppChatStore((state) => state.iconAppByThread[threadKey]);
+}
+
+/** The app the thread showed most recently, even after its pane closed. */
+export function readThreadLastShownApp(threadKey: string | null): string | undefined {
+  return threadKey ? useAppChatStore.getState().lastShownAppByThread[threadKey] : undefined;
+}
+
+/**
+ * The app a chat's header offers to reopen once its pane is closed: the app it showed last, else the
+ * app the chat was started from. Null when the chat never used an app.
+ */
+export function useThreadReopenApp(
+  threadKey: string | null,
+  originApp: string | null | undefined,
+): string | null {
+  const lastShown = useAppChatStore((state) =>
+    threadKey ? state.lastShownAppByThread[threadKey] : undefined,
+  );
+  return lastShown ?? originApp ?? null;
+}
+
 /**
  * Show the app's own chat: the one it last showed while that still belongs to it, else a new one
  * started for the app, which becomes its current chat.
@@ -120,16 +191,10 @@ interface AppChatNavigation {
   readonly handleNewThread: NewThreadHandler;
 }
 
-export async function showAppChat(
+async function navigateToAppChatChoice(
   input: AppChatNavigation & { readonly appKey: string },
+  choice: AppChatChoice,
 ): Promise<void> {
-  const drafts = useComposerDraftStore.getState();
-  const choice = resolveAppChat({
-    appKey: input.appKey,
-    remembered: useAppChatStore.getState().currentByApp[input.appKey],
-    readDraft: (draftId) => drafts.getDraftSession(draftId),
-    readThread: (threadRef) => readThreadShell(threadRef),
-  });
   // The app's own chat now shows that app, so selecting it must not switch to an app it showed before.
   if (choice.kind === "thread") {
     rememberThreadApp(scopedThreadKey(choice.threadRef), input.appKey);
@@ -147,6 +212,39 @@ export async function showAppChat(
   }
   if (!input.projectRef) return;
   await input.handleNewThread(input.projectRef, { fresh: true, originApp: input.appKey });
+}
+
+export async function showAppChat(
+  input: AppChatNavigation & { readonly appKey: string },
+): Promise<void> {
+  const drafts = useComposerDraftStore.getState();
+  const choice = resolveAppChat({
+    appKey: input.appKey,
+    remembered: useAppChatStore.getState().currentByApp[input.appKey],
+    readDraft: (draftId) => drafts.getDraftSession(draftId),
+    readThread: (threadRef) => readThreadShell(threadRef),
+  });
+  await navigateToAppChatChoice(input, choice);
+}
+
+export async function reopenAppChat(
+  input: AppChatNavigation & {
+    readonly appKey: string;
+    readonly currentChat: AppChatRef | null;
+  },
+): Promise<void> {
+  const drafts = useComposerDraftStore.getState();
+  const choice = resolveReopenAppChat({
+    appKey: input.appKey,
+    current: input.currentChat,
+    remembered: useAppChatStore.getState().currentByApp[input.appKey],
+    readDraft: (draftId) => drafts.getDraftSession(draftId),
+    readPromotedDraftRedirect: (draftId) => drafts.getPromotedDraftRedirect(draftId),
+    hasDraftForThread: (threadRef) => drafts.getDraftThreadByRef(threadRef) !== null,
+    readThread: (threadRef) => readThreadShell(threadRef),
+  });
+  if (choice.kind === "keep") return;
+  await navigateToAppChatChoice(input, choice);
 }
 
 export async function openAppWithChat(

@@ -12,6 +12,7 @@
     "./layoutPreferences": "./layoutPreferences.ts",
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
+    "./appUrlOverrides": "./appUrlOverrides.ts",
     "./appIconKeys": "./appIconKeys.ts",
     "./surfaceVisibility": "./workspaceAppSurfaceVisibility.ts",
     "./appShortcuts": "./appShortcuts.ts",
@@ -22,16 +23,19 @@
     "./workspaceBridge": "./workspaceBridge.ts",
     "./workspaceCatalog": "./workspaceCatalog.ts",
     "./voice": "./voice/index.ts",
-    "./voice/pill": "./voice/VoicePill.tsx"
+    "./voice/pill": "./voice/VoicePill.tsx",
+    "./theme.css": "./theme/index.css",
+    "./icons": "./icons.tsx",
+    "./appTags": "./appTags.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@agent-native/design-system": "0.237.2",
     "@t3tools/contracts": "workspace:*",
     "@tabler/icons-react": "3.50.0",
-    "lucide-react": "^0.564.0",
     "react": "catalog:"
   },
   "devDependencies": {

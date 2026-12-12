@@ -13,6 +13,7 @@ import {
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
+import { AlwaysOnFeedActionInput } from "./alwaysOn.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -101,7 +102,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.alwaysOnEnsureBot]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnDeleteBot]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnFeedAction]: AuthOrchestrationOperateScope,
-  [WS_METHODS.alwaysOnSetupHermes]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnWakeNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnMemoryEdit]: AuthOrchestrationOperateScope,
   [WS_METHODS.alwaysOnSkillEdit]: AuthOrchestrationOperateScope,
@@ -129,6 +129,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.fleetBoardDisconnect]: AuthSettingsWriteScope,
   [WS_METHODS.fleetBoardUpdatePreferences]: AuthSettingsWriteScope,
   [WS_METHODS.appActionApprovalDecide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.actionReceiptUndo]: AuthOrchestrationOperateScope,
   // A link lets every agent here reach the other environment: Settings' bar.
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
@@ -140,6 +141,7 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
+const decodeAlwaysOnFeedAction = Schema.decodeUnknownSync(AlwaysOnFeedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 
 export function clientRpcRequiredScopes(
@@ -163,6 +165,11 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.peerLinksPairLink && input !== undefined) {
     const held = mcpClientScopes(decodeLinkPairing(input).access);
     return [AuthAccessWriteScope, ...held];
+  }
+  if (method === WS_METHODS.alwaysOnFeedAction && input !== undefined) {
+    const { action } = decodeAlwaysOnFeedAction(input);
+    if (action === "graduate" || action === "revoke")
+      return [AuthOrchestrationOperateScope, AuthSettingsWriteScope];
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];

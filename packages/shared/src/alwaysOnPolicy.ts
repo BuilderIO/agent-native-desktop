@@ -2,6 +2,9 @@ import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   type AlwaysOnFrequency,
   type AlwaysOnSettings,
+  type ModelSelection,
+  ProviderInstanceId,
+  type ProactiveCard,
   type ProactiveUrgency,
 } from "@t3tools/contracts";
 
@@ -328,3 +331,108 @@ export function isSafeAlwaysOnAppPath(path: string): boolean {
     !/[\u0000- \u007f]/.test(path)
   );
 }
+
+export function isContentPagePath(path: string): boolean {
+  if (!isSafeAlwaysOnAppPath(path)) return false;
+  return /^\/page\/[^/]+\/?$/.test(new URL(path, "https://app.invalid").pathname);
+}
+
+export function isSlackThreadPath(path: string): boolean {
+  if (!isSafeAlwaysOnAppPath(path)) return false;
+  const target = new URL(path, "https://app.invalid");
+  return Boolean(target.searchParams.get("channel") && target.searchParams.get("thread"));
+}
+
+/** Cards whose app page has an inline card layout; other cards only offer to open the app. */
+export function previewsAppInline(card: Pick<ProactiveCard, "kind" | "app">): boolean {
+  if (card.app === undefined || !isSafeAlwaysOnAppPath(card.app.path)) return false;
+  if (card.kind === "slack_watch") return isSlackThreadPath(card.app.path);
+  if (card.kind === "app_view") {
+    return card.app.appId === "content" && isContentPagePath(card.app.path);
+  }
+  return card.kind === "calendar_glance" || card.kind === "mail_digest";
+}
+
+/**
+ * The URL an inline card loads: the app's own page at the card's path, marked as a card.
+ * `embedded=1` and `inline=1` drop the app's chrome and `inlineCard=1` asks for its card layout. `agentSidebar=closed` keeps the app's own agent chat shut:
+ * the host owns chat, and an open app chat also reads a card's `?thread=` as its own deep link.
+ */
+export function inlineCardPreviewUrl(
+  url: string,
+  options?: { readonly colorScheme?: "light" | "dark" | undefined },
+): string {
+  const target = new URL(url);
+  if (target.protocol !== "http:" && target.protocol !== "https:") return url;
+  target.searchParams.set("embedded", "1");
+  target.searchParams.set("inline", "1");
+  target.searchParams.set("inlineCard", "1");
+  target.searchParams.set("agentSidebar", "closed");
+  if (options?.colorScheme === "light" || options?.colorScheme === "dark") {
+    target.searchParams.set("colorScheme", options.colorScheme);
+  }
+  return target.href;
+}
+
+/** Stable target identity only. Message IDs, drafts, and card titles vary between repeats. */
+export function alwaysOnCardPattern(botId: string, card: ProactiveCard) {
+  const appId = card.app?.appId ?? card.kind;
+  const path = card.app?.path;
+  const params =
+    path !== undefined && isSafeAlwaysOnAppPath(path)
+      ? new URL(path, "https://app.invalid").searchParams
+      : new URLSearchParams();
+  const mailDomain =
+    appId === "mail" ? /^[^@,;\s]+@([a-z\d.-]+)$/i.exec(params.get("to") ?? "")?.[1] : undefined;
+  const scopes = [
+    ["channelId", params.get("channelId") ?? params.get("channel")],
+    ["senderDomain", (params.get("senderDomain") ?? mailDomain)?.toLowerCase()],
+    ["calendarId", params.get("calendarId")],
+    ["ruleId", params.get("ruleId")],
+  ].flatMap(([name, value]) =>
+    name && value && /^[A-Za-z0-9@.#_+-]{1,160}$/.test(value) ? [[name, value]] : [],
+  );
+  return {
+    key: [botId, card.kind, appId, ...scopes.flat()].map(encodeURIComponent).join(":"),
+    label: [appId, ...scopes.map(([, value]) => value)].join(" · "),
+  };
+}
+
+export function canGraduateAlwaysOnPattern(acceptCount: number, graduated: boolean): boolean {
+  return acceptCount >= 3 && !graduated;
+}
+
+/** Slack watch is a read-only subscription. Ambiguous labels cannot name a repeatable action. */
+export function alwaysOnRepeatableAction(card: ProactiveCard, label: string): number | undefined {
+  if (card.kind === "slack_watch" || card.app?.appId === "slack") return undefined;
+  const index = card.actions?.findIndex((action) => action.label === label) ?? -1;
+  return index >= 0 && card.actions?.findLastIndex((action) => action.label === label) === index
+    ? index
+    : undefined;
+}
+
+export const selectNativeAssistantModel = <
+  P extends {
+    readonly instanceId: string;
+    readonly enabled: boolean;
+    readonly status: string;
+    readonly models: ReadonlyArray<{
+      readonly slug: string;
+      readonly isDefault?: boolean | undefined;
+    }>;
+  },
+>(
+  configured: ModelSelection | null,
+  providers: ReadonlyArray<P>,
+): ModelSelection | undefined => {
+  if (configured !== null && configured.instanceId !== "hermes") return configured;
+  for (const provider of providers) {
+    if (!provider.enabled || provider.status !== "ready" || provider.instanceId === "hermes")
+      continue;
+    const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
+    if (model !== undefined) {
+      return { instanceId: ProviderInstanceId.make(provider.instanceId), model: model.slug };
+    }
+  }
+  return undefined;
+};

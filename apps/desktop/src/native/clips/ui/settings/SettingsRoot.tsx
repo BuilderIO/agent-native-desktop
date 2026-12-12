@@ -1,6 +1,7 @@
 import { IconRefresh } from "@tabler/icons-react";
 import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import { Settings, type SettingsTab } from "./settings.tsx";
+import { RetryErrorBanner } from "../components/RetryErrorBanner.tsx";
 import { SettingsActionButton } from "./settings-ui.tsx";
 import { updateButtonEmphasis, updateButtonLabel } from "./settings-copy.ts";
 import { settingsTabAvailable } from "./settings-tabs.ts";
@@ -166,14 +167,7 @@ export function SettingsRoot({
         ? { operation: "native", command }
         : { operation: "native", command, payload },
     );
-  const viewError = error ? (
-    <div className="error-banner" role="alert">
-      {error}{" "}
-      <button type="button" onClick={() => void load()}>
-        Retry
-      </button>
-    </div>
-  ) : null;
+  const viewError = error ? <RetryErrorBanner message={error} onRetry={() => void load()} /> : null;
   if (!state) return <div className="app">{viewError ?? <p role="status">Loading…</p>}</div>;
   const snapshot = state;
   // Source app.tsx:7772-7783 resets a tab its settingsTabIsAvailable omits (the current Clips

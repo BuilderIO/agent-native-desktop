@@ -1,3 +1,8 @@
+import * as AppActionApprovalState from "./AppActionApprovalState.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ActionReceipts from "./ActionReceipts.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { McpSchema, McpServer } from "effect/ai";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
@@ -45,6 +50,7 @@ import * as Events from "../orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as TurnGrants from "./TurnGrants.ts";
 import { callAppTool, type AgentNativeAppTool } from "./AgentNativeAppClient.ts";
+import { loadMcpBridge } from "../../../../packages/provider-pi/src/server/mcpBridge.testkit.ts";
 import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 
@@ -77,14 +83,14 @@ const unbound: McpInvocationScope = {
   requestNamespace: "credential",
   thread: { ...invocation.thread!, providerSessionId: "credential", originatingRunId: undefined },
 };
-type GrantDriver = "codex" | "claudeAgent";
+type GrantDriver = "codex" | "claudeAgent" | "pi";
 const callFor =
   (driver: GrantDriver) =>
   (callId = "call-1", args: unknown = { tool: "list-events", arguments: { a: 1, b: 2 } }) => ({
     metadata:
       driver === "codex"
         ? { callId, threadId: "native-thread" }
-        : { "claudecode/toolUseId": callId },
+        : { [driver === "pi" ? "agent-native/piToolCallId" : "claudecode/toolUseId"]: callId },
     arguments: args,
     decodeArguments: Option.some,
   });
@@ -364,7 +370,111 @@ const fixtureFor = (driver: GrantDriver) =>
     };
   });
 
-describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (driver) => {
+/** Runs the real agent_native_app_call handler and reports the grant header the app was sent. */
+const callThroughHandler = (
+  f: Effect.Success<ReturnType<typeof fixtureFor>>,
+  raw: Record<string, unknown>,
+  metadata: Record<string, unknown> | undefined,
+  entry: AgentNativeApps.AgentNativeAppEntry = app,
+  listing?: ReadonlyArray<AgentNativeAppTool>,
+) =>
+  Effect.gen(function* () {
+    const client = McpSchema.McpServerClient.of({
+      clientId: 1,
+      clientCapabilities: {},
+      clientInfo: { name: "test", version: "1" },
+      protocolVersion: "2025-06-18",
+      initializePayload: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1" },
+      },
+      requestMetadata: metadata,
+      getClient: Effect.die("unused"),
+    });
+    const headers: Array<string | null> = [];
+    const result = yield* McpServer.McpServer.pipe(
+      Effect.flatMap((server) =>
+        server.callTool({ name: "agent_native_app_call", arguments: raw }),
+      ),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, unbound),
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provide(
+        McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, handlersLayer).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: (threadId) =>
+                Effect.succeed({
+                  ...liveThreadShell(threadId),
+                  providerInstanceId: unbound.thread!.providerInstanceId,
+                }),
+            }),
+          ),
+          Layer.provide(Layer.mock(ActionReceipts.ActionReceipts)({})),
+          Layer.provide(Layer.succeedContext(f.context)),
+          Layer.provide(
+            Layer.mock(AgentNativeApps.AgentNativeApps)({
+              list: () => [entry],
+              find: () => entry,
+              findPane: () => entry,
+              connect: () =>
+                Effect.succeed({
+                  status: "connected" as const,
+                  connection: { mcpUrl: entry.mcpUrl, headers: {} },
+                }),
+              markRead: () => true,
+              trackHeld: () => false,
+              lastTools: () => listing,
+              manifest: () => Effect.undefined,
+              describe: () =>
+                Effect.succeed({
+                  instructions: "",
+                  tools: listing ?? [{ name: "list-events", annotations: { readOnlyHint: true } }],
+                }),
+              call: (_app, connection, tool, args, caller) =>
+                Effect.gen(function* () {
+                  const grant =
+                    caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
+                  const valid = grant === undefined ? false : yield* grant.isValid;
+                  return yield* Effect.promise(() =>
+                    callAppTool(
+                      connection,
+                      tool,
+                      args,
+                      async (_url, init) => {
+                        headers.push(new Headers(init?.headers).get("x-agent-native-turn-grant"));
+                        return Response.json({ result: { content: [] } });
+                      },
+                      undefined,
+                      grant?.id,
+                      grant === undefined ? undefined : async () => valid,
+                    ),
+                  );
+                }),
+            }),
+          ),
+          // A read brings its app forward; this one has no pane to show it in.
+          Layer.provide(
+            Layer.mock(Broker.PreviewAutomationBroker)({
+              invoke: () =>
+                Effect.succeed({
+                  app: "calendar",
+                  status: "error",
+                  code: "pane_not_available",
+                  message: "No pane here.",
+                } as never),
+            }),
+          ),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "turn-grant-codec-" })),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+    return { result, headers };
+  });
+
+describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)", (driver) => {
   const call = callFor(driver);
   const item = itemFor(driver);
   const session = sessionFor(driver);
@@ -443,6 +553,32 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
       expect(grant?.id).toBe(allowed ? "grant-1" : undefined);
       expect(yield* sentHeader(grant, tool)).toBe(allowed ? "grant-1" : null);
       expect(f.mints).toBe(allowed ? 1 : 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    ["team-chat", "/slack-2", "send-drafts"],
+    ["team-chat", "/slack-2", "reply-to-message"],
+    ["content", "/content-2", "delete-content-comment"],
+  ] as const)("requires exact tool metadata for %s at %s to mint for %s", ([appId, path, tool]) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const entry = { ...app, app: appId, url: `https://apps.example${path}` };
+      const proof = call("call-1", { tool, arguments: { id: "draft-1" } });
+      f.setItems([item("call-1", "turn-1", proof.arguments)]);
+      const marked = { name: tool, _meta: { "agent-native/userTurn": "approval" } };
+      const other = { ...marked, name: "other-action" };
+      for (const listing of [undefined, [{ name: tool }], [other, { name: tool }]]) {
+        expect(yield* f.prepare(unbound, entry, proof, listing)).toBeUndefined();
+      }
+      expect(
+        yield* f.prepare(unbound, { ...entry, url: entry.url + "/elsewhere" }, proof, [marked]),
+      ).toBeUndefined();
+      expect(f.mints).toBe(0);
+      const prepared = yield* f.prepare(unbound, entry, proof, [marked]);
+      const grant = prepared === undefined ? undefined : yield* prepared;
+      expect(yield* sentHeader(grant, tool)).toBe("grant-1");
+      expect(f.mints).toBe(1);
     }).pipe(Effect.scoped),
   );
 
@@ -603,99 +739,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
         const f = yield* fixture;
         const raw = { app: "calendar", tool: "list-events", arguments: {}, ...optional };
         f.setItems([item("call-1", "turn-1", raw)]);
-        const client = McpSchema.McpServerClient.of({
-          clientId: 1,
-          clientCapabilities: {},
-          clientInfo: { name: "test", version: "1" },
-          protocolVersion: "2025-06-18",
-          initializePayload: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "test", version: "1" },
-          },
-          requestMetadata: call().metadata,
-          getClient: Effect.die("unused"),
-        });
-        const headers: Array<string | null> = [];
-        const result = yield* McpServer.McpServer.pipe(
-          Effect.flatMap((server) =>
-            server.callTool({ name: "agent_native_app_call", arguments: raw }),
-          ),
-          Effect.provideService(McpInvocationContext.McpInvocationContext, unbound),
-          Effect.provideService(McpSchema.McpServerClient, client),
-          Effect.provide(
-            McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, handlersLayer).pipe(
-              Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-              Layer.provide(
-                Layer.mock(ThreadManagement.ThreadManagementService)({
-                  getThreadShell: (threadId) =>
-                    Effect.succeed({
-                      ...liveThreadShell(threadId),
-                      providerInstanceId: unbound.thread!.providerInstanceId,
-                    }),
-                }),
-              ),
-              Layer.provide(Layer.succeedContext(f.context)),
-              Layer.provide(
-                Layer.mock(AgentNativeApps.AgentNativeApps)({
-                  list: () => [app],
-                  find: () => app,
-                  findPane: () => app,
-                  connect: () =>
-                    Effect.succeed({
-                      status: "connected" as const,
-                      connection: { mcpUrl: app.mcpUrl, headers: {} },
-                    }),
-                  markRead: () => true,
-                  trackHeld: () => false,
-                  lastTools: () => undefined,
-                  manifest: () => Effect.undefined,
-                  describe: () =>
-                    Effect.succeed({
-                      instructions: "",
-                      tools: [{ name: "list-events", annotations: { readOnlyHint: true } }],
-                    }),
-                  call: (_app, connection, tool, args, caller) =>
-                    Effect.gen(function* () {
-                      const grant =
-                        caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
-                      const valid = grant === undefined ? false : yield* grant.isValid;
-                      return yield* Effect.promise(() =>
-                        callAppTool(
-                          connection,
-                          tool,
-                          args,
-                          async (_url, init) => {
-                            headers.push(
-                              new Headers(init?.headers).get("x-agent-native-turn-grant"),
-                            );
-                            return Response.json({ result: { content: [] } });
-                          },
-                          undefined,
-                          grant?.id,
-                          grant === undefined ? undefined : async () => valid,
-                        ),
-                      );
-                    }),
-                }),
-              ),
-              // A read brings its app forward; this one has no pane to show it in.
-              Layer.provide(
-                Layer.mock(Broker.PreviewAutomationBroker)({
-                  invoke: () =>
-                    Effect.succeed({
-                      app: "calendar",
-                      status: "error",
-                      code: "pane_not_available",
-                      message: "No pane here.",
-                    } as never),
-                }),
-              ),
-              Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "turn-grant-codec-" })),
-              Layer.provide(NodeServices.layer),
-            ),
-          ),
-        );
+        const { result, headers } = yield* callThroughHandler(f, raw, call().metadata);
         expect(result.isError).not.toBe(true);
         expect(headers).toEqual(["grant-1"]);
         expect(f.mints).toBe(1);
@@ -711,13 +755,21 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
     { "claudecode/toolUseId": "" },
     { "claudecode/toolUseId": 1 },
     { "claudecode/toolUseId": "x".repeat(513) },
+    { "agent-native/piToolCallId": "" },
+    { "agent-native/piToolCallId": 1 },
+    { "agent-native/piToolCallId": "x".repeat(513) },
+    { "claudecode/toolUseId": "call-1", "agent-native/piToolCallId": "call-1" },
+    { callId: "call-1", threadId: "native-thread", "agent-native/piToolCallId": "call-1" },
+    { callId: "call-1", threadId: "native-thread", "claudecode/toolUseId": "call-1" },
   ])("refuses malformed identity %j", (metadata) =>
     Effect.gen(function* () {
       const f = yield* fixture;
       f.setItems([item()]);
-      expect(
-        yield* f.get(unbound, app, { ...call(), metadata } as TurnGrants.HostedAppInvocation),
-      ).toBeUndefined();
+      const pending = yield* f
+        .get(unbound, app, { ...call(), metadata } as TurnGrants.HostedAppInvocation)
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("500 millis");
+      expect(yield* Fiber.join(pending)).toBeUndefined();
       expect(f.mints).toBe(0);
     }).pipe(Effect.scoped),
   );
@@ -953,7 +1005,8 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
     Effect.gen(function* () {
       const f = yield* fixture;
       f.setItems([item()]);
-      expect(yield* f.get(unbound, app, call("call-1", { tool: "delete" }))).toBeUndefined();
+      const changed = { tool: "list-events", arguments: { a: 1, b: 3 } };
+      expect(yield* f.get(unbound, app, call("call-1", changed))).toBeUndefined();
       expect(f.mints).toBe(0);
       expect(yield* f.get(unbound, app, call())).toBe("grant-1");
     }).pipe(Effect.scoped),
@@ -1165,6 +1218,112 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
       f.setRuns([run("one"), run("two")]);
       expect(yield* f.get()).toBeUndefined();
       expect(f.mints).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("app grants for Pi's own calls", () => {
+  const raw = { app: "calendar", tool: "list-events", arguments: { day: "friday" } };
+  const callFromPi = (piCallId: string, args: Record<string, unknown>) =>
+    Effect.promise(async () => {
+      const bridge = await loadMcpBridge({
+        extraTools: [{ name: "agent_native_app_call", description: "Call an app." }],
+      });
+      await bridge.tools
+        .find((tool) => tool.name === "mcp__t3-code__agent_native_app_call")!
+        .execute(piCallId, args);
+      return bridge.requests.at(-1)!.params as {
+        arguments: Record<string, unknown>;
+        _meta?: Record<string, unknown>;
+      };
+    });
+
+  it.effect("carries a call from T3's Pi extension through to the app's grant header", () =>
+    Effect.gen(function* () {
+      const f = yield* fixtureFor("pi");
+      f.setItems([itemFor("pi")("call-1", "turn-1", raw)]);
+      const request = yield* callFromPi("call-1", raw);
+      const { result, headers } = yield* callThroughHandler(f, request.arguments, request._meta);
+      expect(result.isError).not.toBe(true);
+      expect(headers).toEqual(["grant-1"]);
+      // The same item can't vouch for a second request.
+      const reused = yield* callThroughHandler(f, request.arguments, request._meta);
+      expect(reused.headers).toEqual([null]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("carries Calendar grants through the root loopback smoke override", () =>
+    Effect.gen(function* () {
+      const f = yield* fixtureFor("pi");
+      const entry = yield* AgentNativeApps.AgentNativeApps.pipe(
+        Effect.map((apps) => apps.find("calendar")!),
+        Effect.provide(
+          AgentNativeApps.layer.pipe(
+            Layer.provide(AppActionApprovalState.layer),
+            Layer.provide(
+              Layer.mock(ServerSecretStore.ServerSecretStore)({
+                get: () => Effect.succeedNone,
+              }),
+            ),
+            Layer.provide(NodeCrypto.layer),
+          ),
+        ),
+        Effect.provideService(HostProcess.Environment, {
+          AGENT_NATIVE_DESKTOP_SMOKE: "1",
+          AGENT_NATIVE_APP_URL_OVERRIDES: "calendar=http://127.0.0.1:8141",
+        }),
+      );
+      expect(entry.mcpUrl).toBe("http://127.0.0.1:8141/mcp");
+      const tools = ["rsvp-event", "manage-event"].map((name) => ({
+        name,
+        _meta: { "agent-native/userTurn": "direct" },
+      }));
+      const send = (tool: string, callId: string, runId: string) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool, arguments: {} };
+          f.setItems([itemFor("pi")(callId, runId, args)]);
+          const request = yield* callFromPi(callId, args);
+          return yield* callThroughHandler(f, request.arguments, request._meta, entry, tools);
+        });
+
+      expect((yield* send("rsvp-event", "call-1", "turn-1")).headers).toEqual(["grant-1"]);
+      expect((yield* send("manage-event", "call-2", "turn-1")).headers).toEqual(["grant-1"]);
+      expect(f.mints).toBe(1);
+
+      f.setRuns([run("turn-2")]);
+      f.setMint(Effect.succeed({ grantId: "grant-2" }));
+      expect((yield* send("rsvp-event", "call-3", "turn-2")).headers).toEqual(["grant-2"]);
+      expect(f.mints).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("ignores a call id the model put in the arguments", () =>
+    Effect.gen(function* () {
+      const f = yield* fixtureFor("pi");
+      const forged = {
+        ...raw,
+        arguments: {
+          "agent-native/piToolCallId": "call-1",
+          _meta: { "agent-native/piToolCallId": "call-1" },
+        },
+      };
+      f.setItems([itemFor("pi")("call-1", "turn-1", forged)]);
+      for (const metadata of [undefined, {}]) {
+        const { headers } = yield* callThroughHandler(f, forged, metadata);
+        expect(headers).toEqual([null]);
+      }
+      expect(f.mints).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a call made inside a script or another tool", () =>
+    Effect.gen(function* () {
+      const f = yield* fixtureFor("pi");
+      f.setItems([{ ...itemFor("pi")("call-1"), parentItemId: TurnItemId.make("script") }]);
+      expect(yield* f.get(unbound, app, callFor("pi")("call-1"))).toBeUndefined();
+      expect(f.mints).toBe(0);
+      f.setItems([itemFor("pi")("call-1")]);
+      expect(yield* f.get(unbound, app, callFor("pi")("call-1"))).toBe("grant-1");
     }).pipe(Effect.scoped),
   );
 });

@@ -18,10 +18,6 @@ import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "../state
 const decodeEnvironmentId = Schema.decodeOption(EnvironmentId);
 
 export const Route = createFileRoute("/welcome")({
-  validateSearch: (raw: Record<string, unknown>): { appsAndMods?: "1" } =>
-    raw.appsAndMods === "1" || raw.appsAndMods === 1 || raw.appsAndMods === true
-      ? { appsAndMods: "1" }
-      : {},
   beforeLoad: ({ context }) => {
     const { authGateState } = context;
     if (authGateState.status !== "authenticated" && authGateState.status !== "hosted-static") {
@@ -32,7 +28,6 @@ export const Route = createFileRoute("/welcome")({
 });
 
 function WelcomeRouteView() {
-  const { appsAndMods } = Route.useSearch();
   const hash = useLocation({ select: (location) => location.hash });
   // A browser sign-in callback can return here with the environment it configured.
   const resumeEnvironmentId = hash.startsWith("agents:")
@@ -49,22 +44,10 @@ function WelcomeRouteView() {
 
   if (waitingForCatalog) return null;
   if (environmentId === null) return <NoProjectsHero />;
-  return (
-    <WelcomeEnvironmentView
-      key={environmentId}
-      environmentId={environmentId}
-      forceAppsAndMods={appsAndMods === "1"}
-    />
-  );
+  return <WelcomeEnvironmentView key={environmentId} environmentId={environmentId} />;
 }
 
-function WelcomeEnvironmentView({
-  environmentId,
-  forceAppsAndMods,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly forceAppsAndMods: boolean;
-}) {
+function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const navigate = useNavigate();
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
@@ -89,11 +72,5 @@ function WelcomeEnvironmentView({
     await navigate({ to: "/", replace: true });
   };
 
-  return (
-    <SimpleOnboardingPage
-      environmentId={environmentId}
-      forceAppsAndMods={forceAppsAndMods}
-      onDone={handleDone}
-    />
-  );
+  return <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} />;
 }

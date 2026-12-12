@@ -23,7 +23,8 @@ import {
 } from "./appViewSurface";
 import { useAppForeground } from "../../lib/appState";
 import { deriveContentSideInsets } from "../../lib/reserved-regions";
-import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { deriveDuoCornerWidth } from "./duoCornerInset";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import {
   companionKey,
@@ -105,15 +106,27 @@ function CompanionPanel(props: {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const nativeMetrics = useNativeLayoutMetrics();
+  const deviceType = useDeviceType();
   const sideInsets = deriveContentSideInsets(nativeMetrics);
   const window = useWindowDimensions();
   const split = useCompanionSplit();
   const host = useCompanionHost();
+  const splitShowing = split !== null;
+  const duoCornerWidth = deriveDuoCornerWidth({
+    deviceType,
+    nativeMetrics,
+    width: window.width,
+    height: window.height,
+    split: splitShowing,
+    supportsDuoEdgeToEdge: findCatalogApp(baseUrl)?.supportsDuoEdgeToEdge === true,
+  });
   const windowHeight = window.height;
   const selectTab = useSelectWorkspaceTab();
   const bodyRef = useRef<ViewInstance>(null);
   const drawerMode = host.portraitDrawerActive;
   const topInset = drawerMode || split ? host.screenTopInset : insets.top;
+  const appTopInset = duoCornerWidth > 0 ? 0 : insets.top;
+  const mailBottomInset = findCatalogApp(baseUrl)?.app === "mail" ? 12 : 0;
 
   const leave = (action: () => void) => {
     const controls = getAppViewControls(baseUrl);
@@ -171,7 +184,6 @@ function CompanionPanel(props: {
     logLaunch(baseUrl, "panel", { loaded: app !== undefined && isLoaded(app) });
   }, [baseUrl]);
 
-  const splitShowing = split !== null;
   const splitCollapsed = split?.collapsed === true;
   const chatShowing = !split && companion.mode === "chat";
   const chatRight = split ? (split.collapsed ? 0 : split.originX + split.chatWidth) : undefined;
@@ -190,8 +202,8 @@ function CompanionPanel(props: {
   useLayoutEffect(() => {
     if (drawerMode) {
       setSurfaceFrame({
-        top: topInset,
-        bottom: portraitBottomInset,
+        top: duoCornerWidth > 0 ? 0 : topInset,
+        bottom: Math.max(insets.bottom, portraitBottomInset - mailBottomInset),
         left: sideInsets.left,
         right: sideInsets.right,
       });
@@ -199,7 +211,7 @@ function CompanionPanel(props: {
     }
     if (splitShowing) {
       setSurfaceFrame({
-        top: topInset,
+        top: duoCornerWidth > 0 ? 0 : topInset,
         bottom: insets.bottom,
         left: splitLeft,
         right: splitRightInset,
@@ -209,6 +221,8 @@ function CompanionPanel(props: {
     drawerMode,
     splitShowing,
     topInset,
+    duoCornerWidth,
+    mailBottomInset,
     portraitBottomInset,
     sideInsets.left,
     sideInsets.right,
@@ -227,6 +241,7 @@ function CompanionPanel(props: {
       split: splitShowing,
       splitCollapsed,
       drawerMode,
+      duoCornerWidth,
       chatRight,
       latestReply: props.latestReply,
       onBack: () => actionsRef.current.back(),
@@ -244,6 +259,7 @@ function CompanionPanel(props: {
     splitShowing,
     splitCollapsed,
     drawerMode,
+    duoCornerWidth,
     chatRight,
   ]);
   usePagerSync(key, chatShowing);
@@ -304,8 +320,8 @@ function CompanionPanel(props: {
           className="absolute z-10"
           style={{
             // The app's own top bar sits right under the safe area; the shell draws no header.
-            top: insets.top,
-            bottom: portraitBottomInset,
+            top: appTopInset,
+            bottom: Math.max(insets.bottom, portraitBottomInset - mailBottomInset),
             left: 0,
             right: 0,
           }}

@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 
+import { openCommandPalette } from "~/commandPaletteBus";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
@@ -16,11 +17,12 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
-  onNewThread: (event: ReactMouseEvent) => void;
+  onNewThread: (event?: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
   showNewThreadInProjectHint: boolean;
+  commandPaletteShortcutLabel: string | null;
   searchInputRef: RefObject<HTMLInputElement | null>;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
@@ -39,6 +41,7 @@ export function SidebarThreadHeader({
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
   showNewThreadInProjectHint,
+  commandPaletteShortcutLabel,
   searchInputRef,
   searchQuery,
   onSearchQueryChange,
@@ -52,14 +55,15 @@ export function SidebarThreadHeader({
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
+
   const newThreadLabel = newThreadShortcutLabel
-    ? gt("New thread ({shortcut})", { shortcut: newThreadShortcutLabel })
-    : gt("New thread");
+    ? gt("New chat ({shortcut})", { shortcut: newThreadShortcutLabel })
+    : gt("New chat");
 
   return (
     <div className="flex items-center gap-1">
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-field pr-1.5 pl-2.5 text-ui text-faint inset-ring inset-ring-edge focus-within:text-sidebar-foreground focus-within:inset-ring-ring">
+        <SearchIcon className="size-3.5 shrink-0 text-side-icon" />
         <SidebarInput
           ref={searchInputRef}
           nativeInput
@@ -78,6 +82,7 @@ export function SidebarThreadHeader({
               ? `sidebar-thread-search-result-${activeSearchResultIndex}`
               : undefined
           }
+          quiet
           className="min-w-0 flex-1"
         />
         {isSearching ? (
@@ -94,12 +99,26 @@ export function SidebarThreadHeader({
           >
             <XIcon className="size-3" />
           </Button>
+        ) : commandPaletteShortcutLabel ? (
+          // Agent-Native: the chip opens T3's command palette, which keeps ⌘K and searches chats too.
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={gt("Open command palette")}
+            className="flex shrink-0 cursor-pointer"
+            onClick={() => openCommandPalette()}
+          >
+            <kbd className="rounded-sm bg-white/5 px-1.25 font-sans text-2xs/4 font-medium text-faint">
+              {commandPaletteShortcutLabel}
+            </kbd>
+          </button>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
-          label={gt("New thread")}
+          label={gt("New chat")}
+          data-opens-chat=""
           tooltip={
             showNewThreadInProjectHint ? (
               <span className="flex flex-col gap-0.5">

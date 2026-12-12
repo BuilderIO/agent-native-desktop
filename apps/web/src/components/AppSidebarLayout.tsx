@@ -1,12 +1,5 @@
-import {
-  WorkspaceAppRail,
-  WorkspaceAppTooltipProvider,
-  openWorkspaceApp,
-} from "@agent-native/shell";
-import { openAppWithChat } from "../appChatStore";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
-import { ConnectWorkspaceDialog } from "./WorkspaceAppsCatalog";
+import { WorkspaceAppTooltipProvider, setWorkspaceSettingsHandler } from "@agent-native/shell";
+import { DesktopAppRail } from "./DesktopAppRail";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -50,12 +43,10 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { ModsNavigation } from "./mods/ModsNavigation";
-import { AlwaysOnIntro, AlwaysOnRailButton } from "./alwaysOn/AlwaysOnShell";
+import { AlwaysOnIntro } from "./alwaysOn/AlwaysOnShell";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -63,8 +54,7 @@ import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
-  resolveThreadSidebarMinimumWidth,
-  THREAD_MAIN_CONTENT_MIN_WIDTH,
+  THREAD_SIDEBAR_MIN_WIDTH,
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
 } from "./threadSidebarWidth";
 import {
@@ -337,7 +327,10 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
         void router.navigate({ to: "/settings" });
     }),
   ];
+  // The Workspaces card scrolls itself to the requested workspace once the route renders it.
+  setWorkspaceSettingsHandler(() => void router.navigate({ to: "/settings/connections" }));
   return () => {
+    setWorkspaceSettingsHandler(null);
     for (const dispose of disposers) dispose();
   };
 }
@@ -349,44 +342,12 @@ function CollapsedAppRail() {
   return <DesktopAppRail onExpand={toggleSidebar} />;
 }
 
-function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
-  const router = useRouter();
-  const context = useHandleNewThread();
-  return (
-    <WorkspaceAppRail
-      onExpand={onExpand}
-      onOpen={(entry) =>
-        void openAppWithChat({
-          entry,
-          router,
-          projectRef: resolveThreadActionProjectRef({
-            ...context,
-            activeThread: context.activeThread ?? undefined,
-          }),
-          handleNewThread: context.handleNewThread,
-        })
-      }
-      connectAction={<ConnectWorkspaceDialog onOpen={openWorkspaceApp} />}
-      leadingAction={
-        <>
-          <AlwaysOnRailButton renderTooltip={renderRailTooltip} />
-          <ModsNavigation renderTooltip={renderRailTooltip} />
-        </>
-      }
-      renderTooltip={renderRailTooltip}
-    />
-  );
-}
-
-const renderRailTooltip = (label: string, control: ReactElement) =>
-  renderWorkspaceAppTooltip(label, control, "right");
-
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar, isMobile } = useSidebar();
+  const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -394,7 +355,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
-
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
     // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
@@ -456,7 +416,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
-        !isMobile && !isSidebarVisible && isElectron && isPreviewSupportedInRuntime() && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -507,9 +466,7 @@ export function AppSidebarLayout({
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
-  const [brandWidth, setBrandWidth] = useState(0);
-  const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth);
-  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
+  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth);
   const resetSidebarWidth = () => {
     try {
       removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
@@ -526,7 +483,7 @@ export function AppSidebarLayout({
     isMacosDesktop ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET } : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
-    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, THREAD_SIDEBAR_MIN_WIDTH, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
@@ -542,7 +499,6 @@ export function AppSidebarLayout({
       >
         {showSidebar ? (
           <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
               side="left"
               collapsible="offcanvas"
@@ -552,10 +508,7 @@ export function AppSidebarLayout({
               aria-label={gt("Threads")}
               resizable={{
                 maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                minWidth: THREAD_SIDEBAR_MIN_WIDTH,
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
                 onResize: setSidebarWidth,
               }}

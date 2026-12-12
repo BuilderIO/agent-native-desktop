@@ -15,7 +15,7 @@ export interface SpoolMetadata {
   durationMs: number;
   title: string;
   savedAt: string;
-  phase: "capturing" | "saved" | "uncertain" | "chunks" | "completed" | "refused";
+  phase: "capturing" | "saved" | "uncertain" | "chunks" | "verify" | "completed" | "refused";
   linkedTo?: string;
   checkpoint?: ClipUploadCheckpoint;
 }
@@ -213,7 +213,9 @@ export function createDurableSpool(dir: string) {
             ? "completed"
             : value.state === "boundary"
               ? "chunks"
-              : "uncertain";
+              : value.state === "verifying"
+                ? "verify"
+                : "uncertain";
       await atomic({ ...row, checkpoint: value, phase }, assertCurrent);
     },
     read,

@@ -11,9 +11,13 @@ import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitation
 import { Button } from "../../components/ui/Button";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import * as Dialog from "../../components/ui/Dialog";
+import { ActionReceiptRow, type SendUndoMessage } from "./ActionReceipt";
 import { TimelineProactiveCard } from "../always-on/TimelineProactiveCard";
+import { LiveTimelineProactiveCard } from "../always-on/LiveProactiveCard";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { openAppLink } from "../workspace-apps/appLink";
+import { companionKey } from "../workspace-apps/companionStore";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import {
@@ -385,6 +389,7 @@ export interface ThreadFeedProps {
   readonly hideEmptyPlaceholder?: boolean;
   readonly proactiveAppCardsEnabled?: boolean;
   readonly onSendProactiveCardPrompt?: ((prompt: string) => void) | undefined;
+  readonly onSendUndoPrompt?: SendUndoMessage | undefined;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly preparingWorktree?: boolean;
@@ -1982,6 +1987,7 @@ function renderFeedEntry(
     | "worktreeSetup"
     | "proactiveAppCardsEnabled"
     | "onSendProactiveCardPrompt"
+    | "onSendUndoPrompt"
   > & {
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
@@ -2125,17 +2131,33 @@ function renderFeedEntry(
   }
 
   if (entry.type === "proactive-card") {
+    const cardProps = {
+      card: entry.card,
+      welcomeCard: entry.welcomeCard,
+      hasInlineApp: entry.hasInlineApp,
+      hasLead: entry.leadId !== undefined,
+      threadRef: scopeThreadRef(props.environmentId, props.threadId),
+      appCardsEnabled: props.proactiveAppCardsEnabled === true,
+      onSendPrompt: props.onSendProactiveCardPrompt,
+    };
     return (
       <View className="mb-2 px-1">
-        <TimelineProactiveCard
-          card={entry.card}
-          welcomeCard={entry.welcomeCard}
-          hasInlineApp={entry.hasInlineApp}
-          threadRef={scopeThreadRef(props.environmentId, props.threadId)}
-          appCardsEnabled={props.proactiveAppCardsEnabled === true}
-          onSendPrompt={props.onSendProactiveCardPrompt}
-        />
+        {entry.feedItemId === undefined ? (
+          <TimelineProactiveCard {...cardProps} />
+        ) : (
+          <LiveTimelineProactiveCard {...cardProps} feedItemId={entry.feedItemId} />
+        )}
       </View>
+    );
+  }
+
+  if (entry.type === "action-receipt") {
+    return (
+      <ActionReceiptRow
+        {...entry}
+        environmentId={props.environmentId}
+        onSendPrompt={props.onSendUndoPrompt}
+      />
     );
   }
 
@@ -3412,6 +3434,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       if (instructionsPath) openSkillInstructions(instructionsPath);
       return;
     }
+    if (!imageEmbed && openAppLink(companionKey(props.environmentId, props.threadId), href)) {
+      void Haptics.selectionAsync();
+      return;
+    }
     // Safari would open the phone's own localhost, so these open on the device by default.
     const deviceUrl = deviceLoopbackUrl(href);
     if (deviceUrl) {
@@ -4266,6 +4292,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           {renderFeedEntry(info, {
             proactiveAppCardsEnabled: props.proactiveAppCardsEnabled === true,
             onSendProactiveCardPrompt: props.onSendProactiveCardPrompt,
+            onSendUndoPrompt: props.onSendUndoPrompt,
             m,
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,

@@ -2,6 +2,10 @@ import {
   beginWorkspaceAppRouting,
   previousTurnText,
   routeResultFromTransportError,
+  shellAppKey,
+  stripAppTags,
+  taggedAppEntries,
+  workspaceAppEntries,
 } from "@agent-native/shell";
 import {
   assistantTextLength,
@@ -31,6 +35,7 @@ import {
   withMessageContext,
   makeThreadErrorSetter,
 } from "../ChatView.logic";
+import { rememberThreadIconApp } from "../../appChatStore";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import {
   AuthOrchestrationOperateScope,
@@ -1517,11 +1522,23 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
+    // A chat started with @-tags leaves them out of its title, naming them only when the message
+    // is nothing else. The first tag sets only its list icon: originApp would change tool defaults.
+    const taggedApps = taggedAppEntries(messageTextForSend, workspaceAppEntries());
+    if (isLocalDraftThread && !draftThread?.originApp && taggedApps[0]) {
+      rememberThreadIconApp(
+        scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
+        shellAppKey(taggedApps[0]),
+      );
+    }
     const title = deriveThreadTitleSeed(
       {
-        text: messageTextForSend,
+        text: stripAppTags(messageTextForSend),
         attachments: composerAttachmentsSnapshot,
-        fallbackLabels: sendTitleFallbackLabels(sendSnapshot),
+        fallbackLabels: [
+          ...sendTitleFallbackLabels(sendSnapshot),
+          taggedApps.map((entry) => entry.displayName).join(", "),
+        ],
       },
       m,
     );

@@ -1113,3 +1113,43 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("requires settings write as well as operate to manage autonomous card rules", () =>
+  Effect.gen(function* () {
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.alwaysOnFeedAction> =>
+          tag !== WS_METHODS.alwaysOnFeedAction,
+      ),
+    );
+    const handlers = group.toLayerHandler(WS_METHODS.alwaysOnFeedAction, () =>
+      Effect.succeed({ changed: 1 }),
+    );
+    const operator = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+      ),
+    );
+    const owner = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([AuthOrchestrationOperateScope, AuthSettingsWriteScope]),
+        ),
+      ),
+    );
+    expect(yield* operator[WS_METHODS.alwaysOnFeedAction]({ action: "dismiss" })).toEqual({
+      changed: 1,
+    });
+    for (const action of ["graduate", "revoke"] as const) {
+      const denied = yield* operator[WS_METHODS.alwaysOnFeedAction]({ action }).pipe(Effect.result);
+      expect(denied).toMatchObject({
+        _tag: "Failure",
+        failure: { requiredPermission: AuthSettingsWriteScope },
+      });
+      expect(yield* owner[WS_METHODS.alwaysOnFeedAction]({ action })).toEqual({ changed: 1 });
+    }
+  }).pipe(Effect.scoped),
+);

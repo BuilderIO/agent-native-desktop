@@ -322,4 +322,15 @@ describe("mobile themes", () => {
       ).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it("always uses black with opacity for lightbox backdrops in both light and dark modes", () => {
+    for (const themeId of [DEFAULT_MOBILE_THEME_ID, ...BUILT_IN_THEME_IDS] as const) {
+      for (const appearance of ["light", "dark"] as const) {
+        const variables = getMobileThemeVariables(themeId, appearance);
+        expect(variables["--color-backdrop"], `${themeId} ${appearance}: --color-backdrop`).toMatch(
+          /^rgba\(0,\s*0,\s*0,\s*0\.\d+\)$/,
+        );
+      }
+    }
+  });
 });

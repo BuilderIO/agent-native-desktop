@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  parseDispatchCatalog,
   resolveWorkspaceApps,
   shellAppKey,
 } from "./appProfile";
@@ -835,7 +836,19 @@ async function setupShell() {
     native: { closeWorkspaceApp: async () => true },
   });
   const apps = await import("./WorkspaceApps");
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  // The matrix covers routing to preview apps such as Tasks and Notes.
+  const builderCatalogInput = {
+    builder: true,
+    apps: [
+      ...DESKTOP_WORKSPACES[0]!.apps.map((app) => ({ path: app.startPath, name: app.displayName })),
+      { path: "/meeting-notes-2", name: "Meetings" },
+      { path: "/voice-2", name: "Dictation" },
+    ],
+  };
+  const builderCatalog = parseDispatchCatalog(builderCatalogInput, true)!;
+  const { applyDispatchCatalog } = await import("./useWorkspaceAppEntries");
+  applyDispatchCatalog(builderCatalogInput);
+  const entries = resolveWorkspaceApps([builderCatalog], DESKTOP_ORIGIN_ALLOWLIST).entries;
   const environmentId = EnvironmentId.make("matrix-env");
   apps.setWorkspaceAppEnvironment(environmentId);
   return { apps, entries, environmentId };

@@ -68,12 +68,16 @@ export const CustomAppPrepareInput = Schema.Struct({
   appId: CustomAppId,
   previewMode: Schema.optionalKey(CustomAppPreviewMode),
 });
-export const CustomAppStatusInput = Schema.Struct({ appId: Schema.optionalKey(CustomAppId) });
+export const CustomAppStatusInput = Schema.Struct({
+  appId: Schema.optionalKey(CustomAppId),
+});
 export const CustomAppStatusResult = Schema.Struct({
   apps: Schema.Record(CustomAppId, CustomAppRecord),
 });
 export type CustomAppStatusResult = typeof CustomAppStatusResult.Type;
-export const CustomAppModsListInput = Schema.Struct({ appId: Schema.optionalKey(CustomAppId) });
+export const CustomAppModsListInput = Schema.Struct({
+  appId: Schema.optionalKey(CustomAppId),
+});
 export const CustomAppModsListResult = Schema.Struct({
   mods: Schema.Array(CuratedModRecipe),
 });
@@ -98,7 +102,10 @@ export const CustomAppPrepareResult = Schema.Struct({
   record: CustomAppRecord,
 });
 export type CustomAppPrepareResult = typeof CustomAppPrepareResult.Type;
-export const CustomAppInstallModInput = Schema.Struct({ appId: CustomAppId, modId: CustomAppId });
+export const CustomAppInstallModInput = Schema.Struct({
+  appId: CustomAppId,
+  modId: CustomAppId,
+});
 export const CustomAppInstallModResult = Schema.Struct({
   ...CustomAppPrepareResult.fields,
   mod: CuratedModRecipe,
@@ -116,7 +123,10 @@ export const CustomAppPublishInput = Schema.Struct({
   summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
   modTrailer: Schema.optionalKey(CustomAppModTrailer),
 });
-export const CustomAppSelectInput = Schema.Struct({ appId: CustomAppId, mode: CustomAppMode });
+export const CustomAppSelectInput = Schema.Struct({
+  appId: CustomAppId,
+  mode: CustomAppMode,
+});
 export const CustomAppResyncResult = Schema.Struct({
   conflicts: Schema.Array(Schema.String),
   record: Schema.optionalKey(CustomAppRecord),
@@ -135,11 +145,15 @@ export const CustomAppRevertResult = Schema.Struct({
 export type CustomAppRevertResult = typeof CustomAppRevertResult.Type;
 export const CustomAppGithubAuth = Schema.Struct({
   signedIn: Schema.Boolean,
+  labsAccess: Schema.optionalKey(Schema.Literals(["allowed", "denied"])),
   host: Schema.String,
   login: Schema.optionalKey(Schema.String),
 });
 export type CustomAppGithubAuth = typeof CustomAppGithubAuth.Type;
-export const CustomAppGithubSignIn = Schema.Struct({ code: Schema.String, url: Schema.String });
+export const CustomAppGithubSignIn = Schema.Struct({
+  code: Schema.String,
+  url: Schema.String,
+});
 export type CustomAppGithubSignIn = typeof CustomAppGithubSignIn.Type;
 export const CUSTOM_APP_SIGN_IN_PROMPT = "Sign in to GitHub to make your own version";
 
@@ -155,8 +169,10 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "build_not_ready",
     "wrong_branch",
     "github_not_signed_in",
+    "labs_access_denied",
     "unknown_mod",
     "wrong_app",
+    "local_editing_disabled",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
   /** Last lines of the failed command's output, so the person and agent see the real reason. */
@@ -178,8 +194,12 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return "The app worktree is on a different branch. Check out its custom branch before publishing.";
       case "github_not_signed_in":
         return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
+      case "labs_access_denied":
+        return "This GitHub account does not have access to the Labs repository.";
       case "unknown_mod":
         return "No curated mod has that id. Call custom_app_list_mods to see the recipes.";
+      case "local_editing_disabled":
+        return "Enable Local app editing in Settings → Labs to change an app on this desktop.";
       case "wrong_app":
         return "That mod is for a different app. custom_app_list_mods shows the app each recipe changes.";
       case "command":

@@ -1,17 +1,50 @@
-export { AppCatalog, type AppCatalogProps } from "./AppCatalog";
-export { AppIcon, AppIconBadge, appIconTone } from "./AppIcon";
+export {
+  APP_MARK_SIZES,
+  AppIcon,
+  AppIconBadge,
+  AppMark,
+  appIconTone,
+  type AppMarkSize,
+} from "./AppIcon";
+export { ICON_STROKE, ShellIcon } from "./icons";
 export { AppsLauncher, type AppsLauncherProps } from "./AppsLauncher";
 export * from "./appProfile";
 export * from "./connectedWorkspaces";
 
 export * from "./WorkspaceApps";
+export { ChatAppReopenButton } from "./ChatAppReopen";
 
 export { BrandWordmark } from "./BrandWordmark";
 
 export * from "./useWorkspaceAppEntries";
 export * from "./workspaceAppSync.logic";
+export {
+  DISPATCH_STARTER_SETUP_IDS,
+  isDispatchStarterSetupId,
+  type DispatchStarterSetupChange,
+  type DispatchStarterSetupId,
+  type DispatchStarterSetupOverrides,
+} from "./workspaceAppStarterSetup";
 
-export { WorkspaceAppRail } from "./AppRail";
+export {
+  RAIL_BUTTON_CLASS,
+  WorkspaceAppRail,
+  type RailChatsDot,
+  type WorkspaceAppRailLabels,
+} from "./AppRail";
+export {
+  MenuItemText,
+  SidebarApps,
+  type SidebarAppsLabels,
+  type SidebarAppsProps,
+} from "./SidebarApps";
+export { SIDEBAR_SECTION_ADD_TRIGGER_CLASS, SidebarSectionTitle } from "./SidebarSectionTitle";
+export * from "./workspaceAppGroups";
+export {
+  WorkspacesSettingsCard,
+  workspaceSettingsRowId,
+  type WorkspacesSettingsLabels,
+} from "./settings/WorkspacesSettingsCard";
 
 export { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
 
@@ -19,7 +52,12 @@ export { workspaceAppInteract } from "./workspaceAppInteraction";
 export { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 export { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 
-export { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "./workspaceAppChat";
+export {
+  registerWorkspaceAppAssistantMentions,
+  registerWorkspaceAppChatTarget,
+  type WorkspaceAppAssistantMention,
+  type WorkspaceAppChatRequest,
+} from "./workspaceAppChat";
 
 export {
   previousTurnText,
@@ -29,3 +67,6 @@ export {
 } from "./appIntentRoute";
 
 export * from "./workspaceConnection";
+
+export * from "./appTags";
+export { AppTag, AppTagMenuHeader, AppTagMenuLabel, MessageAppChips } from "./AppTagChips";

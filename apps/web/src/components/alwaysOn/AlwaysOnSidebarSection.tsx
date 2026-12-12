@@ -1,43 +1,42 @@
-import type { AlwaysOnBot, AlwaysOnUpsertBotInput, EnvironmentId } from "@t3tools/contracts";
-import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import {
-  IconDots,
-  IconBrain,
-  IconPencil,
-  IconPlus,
-  IconRobot,
-  IconTrash,
-} from "@tabler/icons-react";
-import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
+  ShellIcon,
+  SidebarSectionTitle,
+  SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
+} from "@agent-native/shell";
+import type { AlwaysOnBot } from "@t3tools/contracts";
+import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
+import { IconCircle, IconDots, IconPlus, IconSettings } from "@tabler/icons-react";
+import { useParams } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { requestConfirmDialog } from "../../confirmDialog";
-import { cn } from "../../lib/utils";
 import { unreadCountForBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { AlwaysOnBotDialog } from "./AlwaysOnBotDialog";
-import { AlwaysOnMemoryDialog } from "./AlwaysOnMemoryDialog";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AlwaysOnBotGlyph } from "./alwaysOnIcons";
-import { useAlwaysOnMemory } from "./useAlwaysOnMemory";
+import { AlwaysOnBotDialog } from "./AlwaysOnBotDialog";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 const ROW_CLASS =
-  "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 pointer-coarse:pe-10 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground";
+  "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 pointer-coarse:pe-10 text-left text-ui text-sidebar-foreground hover:bg-sidebar-row-hover aria-[current=page]:bg-sidebar-row-active aria-[current=page]:font-emphasis";
 
-/** The bots, each a long-running chat, above the thread list. Hidden when Labs turns the assistant off. */
-export function AlwaysOnSidebarSection() {
+export function isSidebarAssistantVisible(bot: AlwaysOnBot, alwaysOnEnabled: boolean) {
+  return alwaysOnEnabled || !bot.isDefault;
+}
+
+export function AlwaysOnSidebarSection({
+  onNewAssistant,
+}: {
+  onNewAssistant?: (() => Promise<void>) | null;
+}) {
   const gt = useGT();
-  const navigate = useNavigate();
   const alwaysOn = useAlwaysOn();
   const commands = useAlwaysOnCommands();
   const params = useParams({ strict: false });
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const [editor, setEditor] = useState<{ readonly bot: AlwaysOnBot | null } | null>(null);
-  const [memoryEnvironment, setMemoryEnvironment] = useState<EnvironmentId | null>(null);
   const { environmentId, state } = alwaysOn;
   const openBot = useOpenAlwaysOnBot(environmentId);
+  const [editing, setEditing] = useState<AlwaysOnBot | null>(null);
 
   const activeThreadId = typeof params.threadId === "string" ? params.threadId : null;
   const activeBot =
@@ -55,60 +54,43 @@ export function AlwaysOnSidebarSection() {
     void commands.feedAction({ environmentId, input: { botId: activeBotId, action: "read" } });
   }, [commands, environmentId, activeBotId, activeUnread]);
 
-  const defaultBot = alwaysOn.enabled ? (state?.bots.find((bot) => bot.isDefault) ?? null) : null;
-  const expanded = activeBot !== null || pathname === "/assistant";
-  const bots = defaultBot === null ? [] : expanded ? (state?.bots ?? []) : [defaultBot];
+  if (environmentId === null || state === null) return null;
+  const bots = state.bots.filter((bot) => isSidebarAssistantVisible(bot, alwaysOn.enabled));
+  if (bots.length === 0) return null;
 
-  const saveBot = async (input: AlwaysOnUpsertBotInput) => {
-    if (environmentId === null) return false;
-    const result = await commands.upsertBot({ environmentId, input });
-    if (result._tag !== "Success") return false;
-    if (input.id === undefined) void openBot(result.value.bot);
-    return true;
-  };
-
-  const deleteBot = async (bot: AlwaysOnBot) => {
-    if (environmentId === null) return;
-    const confirmed = await requestConfirmDialog(
-      `${gt('Delete "{name}"?', { name: bot.name })}\n${gt("Its chat stays in your threads; its wake times stop.")}`,
-      { variant: "destructive" },
-    );
-    if (confirmed !== true) return;
-    await commands.deleteBot({ environmentId, input: { id: bot.id } });
-  };
-
-  const unreadTotal = state?.unreadCount ?? 0;
   return (
-    <div className="flex flex-col gap-px px-2 pt-1 pb-2" data-testid="always-on-sidebar">
-      {defaultBot === null ? (
-        <button
-          type="button"
-          className={ROW_CLASS}
-          disabled={alwaysOn.enabled && environmentId !== null && alwaysOn.error === null}
-          onClick={() =>
-            void navigate({
-              to: environmentId === null ? "/settings/connections" : "/settings/labs",
-            })
-          }
-        >
-          <IconRobot aria-hidden="true" className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{gt("Assistant")}</span>
-        </button>
-      ) : (
-        bots.map((bot) => {
-          const unread = bot.isDefault
-            ? expanded
-              ? 0
-              : unreadTotal
-            : state === null
-              ? 0
-              : unreadCountForBot(state, bot.id);
-          const name = alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
+    <section aria-label={gt("Assistants")} data-testid="always-on-sidebar">
+      <SidebarSectionTitle
+        label={gt("Assistants")}
+        action={
+          onNewAssistant ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={gt("New assistant")}
+                    className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
+                    onClick={() => void onNewAssistant()}
+                  />
+                }
+              >
+                <ShellIcon icon={IconPlus} size={14} />
+              </TooltipTrigger>
+              <TooltipPopup side="top">{gt("New assistant")}</TooltipPopup>
+            </Tooltip>
+          ) : null
+        }
+      />
+      <div className="flex flex-col gap-px px-2 pb-1">
+        {bots.map((bot) => {
+          const unread = unreadCountForBot(state, bot.id);
+          const name = alwaysOnBotDisplayName(bot, bots.length, {
             assistant: gt("Assistant"),
             mainAssistant: gt("Main assistant"),
           });
           return (
-            <div key={bot.id} className={cn("group/row relative", !bot.isDefault && "ms-5")}>
+            <div key={bot.id} className="group/row relative">
               <button
                 type="button"
                 className={ROW_CLASS}
@@ -116,7 +98,7 @@ export function AlwaysOnSidebarSection() {
                 onClick={() => void openBot(bot)}
               >
                 {bot.isDefault ? (
-                  <IconRobot aria-hidden="true" className="size-4 shrink-0" />
+                  <ShellIcon icon={IconCircle} className="shrink-0 text-icon" />
                 ) : (
                   <AlwaysOnBotGlyph icon={bot.icon} className="size-4 shrink-0" />
                 )}
@@ -125,7 +107,7 @@ export function AlwaysOnSidebarSection() {
                   <span
                     role="img"
                     aria-label={gt("{count, plural, one {# new} other {# new}}", { count: unread })}
-                    className="mr-1 size-1.5 shrink-0 rounded-full bg-primary pointer-fine:group-hover/row:invisible pointer-fine:group-focus-within/row:invisible"
+                    className="mr-1 size-1.5 shrink-0 rounded-full bg-working pointer-fine:group-hover/row:invisible pointer-fine:group-focus-within/row:invisible"
                   />
                 ) : null}
               </button>
@@ -143,72 +125,29 @@ export function AlwaysOnSidebarSection() {
                     <IconDots aria-hidden="true" />
                   </MenuTrigger>
                   <MenuPopup align="end">
-                    <MenuItem onClick={() => setEditor({ bot })}>
-                      <IconPencil aria-hidden="true" />
-                      {gt("Edit")}
+                    <MenuItem onClick={() => setEditing(bot)}>
+                      <IconSettings aria-hidden="true" />
+                      {gt("Edit assistant")}
                     </MenuItem>
-                    {bot.isDefault ? null : (
-                      <MenuItem variant="destructive" onClick={() => void deleteBot(bot)}>
-                        <IconTrash aria-hidden="true" />
-                        {gt("Delete")}
-                      </MenuItem>
-                    )}
                   </MenuPopup>
                 </Menu>
               </span>
             </div>
           );
-        })
-      )}
-      {expanded && defaultBot !== null ? (
-        <div className="ms-5">
-          {activeBot?.isDefault ? (
-            <button type="button" className={ROW_CLASS} onClick={() => setEditor({ bot: null })}>
-              <IconPlus aria-hidden="true" className="size-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{gt("New assistant")}</span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={ROW_CLASS}
-            onClick={() => setMemoryEnvironment(environmentId)}
-          >
-            <IconBrain aria-hidden="true" className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{gt("Memory & skills")}</span>
-          </button>
-        </div>
-      ) : null}
-      <AlwaysOnBotDialog
-        open={editor !== null}
-        bot={editor?.bot ?? null}
-        onOpenChange={(open) => {
-          if (!open) setEditor(null);
-        }}
-        onSave={saveBot}
-      />
-      {memoryEnvironment !== null ? (
-        <ConnectedMemoryDialog
-          key={memoryEnvironment}
-          environmentId={memoryEnvironment}
-          onClose={() => setMemoryEnvironment(null)}
+        })}
+      </div>
+      {editing ? (
+        <AlwaysOnBotDialog
+          open
+          bot={editing}
+          onOpenChange={(open) => {
+            if (!open) setEditing(null);
+          }}
+          onSave={async (input) =>
+            (await commands.upsertBot({ environmentId, input }))._tag === "Success"
+          }
         />
       ) : null}
-    </div>
-  );
-}
-
-function ConnectedMemoryDialog(props: {
-  readonly environmentId: EnvironmentId;
-  readonly onClose: () => void;
-}) {
-  const view = useAlwaysOnMemory(props.environmentId);
-  return (
-    <AlwaysOnMemoryDialog
-      {...view}
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose();
-      }}
-    />
+    </section>
   );
 }

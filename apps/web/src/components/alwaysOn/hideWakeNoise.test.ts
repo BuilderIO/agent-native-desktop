@@ -76,6 +76,15 @@ describe("hideAlwaysOnWakeNoise", () => {
     expect(hideAlwaysOnWakeNoise([welcome, note])).toEqual([
       { ...note, welcomeCard: true, hasInlineApp: false },
     ]);
+    const proposal = {
+      ...note,
+      id: "proposal",
+      card: { ...note.card, dedupeKey: "workflow-discovery:invoices" },
+    };
+    expect(hideAlwaysOnWakeNoise([welcome, note, proposal])).toEqual([
+      { ...note, welcomeCard: true, hasInlineApp: false },
+      proposal,
+    ]);
     expect(hideAlwaysOnWakeNoise([wake(), note])).toEqual([note]);
   });
 
@@ -122,6 +131,21 @@ describe("hideAlwaysOnWakeNoise", () => {
       otherRun,
       otherApp,
     ]);
+  });
+
+  it("links a card to the sentence that introduces it, and drops a silent reply after it", () => {
+    const lead = message("assistant", "Two meetings overlap this morning:");
+    const shared = card();
+    expect(
+      hideAlwaysOnWakeNoise([wake(), work("tool"), lead, shared, message("assistant", "[SILENT]")]),
+    ).toEqual([
+      expect.objectContaining({ kind: "work" }),
+      lead,
+      { ...shared, welcomeCard: false, hasInlineApp: false, leadId: lead.id },
+    ]);
+
+    const progress = message("assistant", "Checking your calendar.");
+    expect(hideAlwaysOnWakeNoise([wake(), progress, work("tool"), shared])).toContain(shared);
   });
 
   it("keeps a run that said something or failed", () => {

@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, FileSystem } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import * as NodeURL from "node:url";
+import { AGENT_NATIVE_MVP_DARK_OVERRIDES } from "@t3tools/shared/themePalettes";
 
 const upstream =
   "https://raw.githubusercontent.com/BuilderIO/agent-native/main/packages/core/src/templates/default/app/global.css";
@@ -99,15 +100,18 @@ export async function syncFrameworkTheme(source: string, check = false) {
     "export const FRAMEWORK_THEME_TOKENS = " +
     JSON.stringify(tokens, null, 2) +
     " as const;\n";
+  const mvp = AGENT_NATIVE_MVP_DARK_OVERRIDES;
   const boot = Object.fromEntries(
     Object.entries(tokens).map(([mode, t]) => [
       mode,
-      {
-        background: t.background,
-        foreground: t.foreground,
-        accent: t.primary,
-        chrome: t.background,
-      },
+      mode === "dark"
+        ? { background: mvp.canvas, foreground: mvp.text, accent: mvp.accent, chrome: mvp.chrome }
+        : {
+            background: t.background,
+            foreground: t.foreground,
+            accent: t.primary,
+            chrome: t.background,
+          },
     ]),
   );
   const html = await readText(htmlFile);

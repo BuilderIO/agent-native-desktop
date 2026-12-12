@@ -3,6 +3,8 @@
  * waits on this, so it stays short: the app's data tools, not the pane, are the source of truth.
  */
 export const WORKSPACE_APP_LOAD_WAIT_MS = 1200;
+// A write whose pane has not settled refetches once more and waits this long before the read gives up.
+export const WORKSPACE_APP_RETRY_WAIT_MS = 1500;
 
 /** How long showing a view waits for its content once the route is confirmed. */
 export const WORKSPACE_APP_SHOW_SETTLE_MS = 1200;

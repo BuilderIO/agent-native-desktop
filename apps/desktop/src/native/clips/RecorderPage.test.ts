@@ -550,14 +550,21 @@ describe("recorder page lifecycle", () => {
   });
   it("cancels native countdown without starting and releases the capture", async () => {
     const countdown = Promise.withResolvers<boolean>();
-    const f = setup({ nativeUi: true, countdown: countdown.promise });
+    const f = setup({
+      nativeUi: true,
+      countdown: countdown.promise,
+      camera: new Stream([new Track("audio")]),
+    });
     await f.changed("source", "value", "screen:qa");
-    f.confirmStart();
+    f.node("mic").click();
+    await f.changed("mic-label", "textContent", "Microphone level");
+    f.node("start").click();
     await f.requested("countdown");
     expect(f.recorder()).toBeUndefined();
     countdown.resolve(false);
     await f.changed("start", "disabled", false);
     expect(f.track.stopped).toBe(1);
+    expect(f.node("mic-label").textContent).toBe("Microphone level");
     expect(f.requests.some((item) => item.command === "recording")).toBe(false);
   });
   it("uses the native region selection and decoded source size before countdown", async () => {
@@ -2242,5 +2249,115 @@ describe("recorder page lifecycle", () => {
     await f.node("save-copy").click();
     expect(f.node("error").hidden).toBe(false);
     expect(f.node("message").textContent).not.toBe("Local copy saved.");
+  });
+
+  it("syncs the corner camera preview bubble on toggle, device switch, refreshState, and camera-off while idle", async () => {
+    const camTrack1 = new Track("video");
+    camTrack1.getSettings = () => ({ width: 1280, height: 720, deviceId: "cam-1" });
+    const f = setup({
+      nativeUi: true,
+      camera: new Stream([camTrack1]),
+    });
+    // First camera click enables preview bubble for cam-1.
+    await f.changed("source", "value", "screen:qa");
+    f.node("camera").click();
+    const opened = await f.requested("cameraPreview");
+    expect(opened.payload).toEqual({ enabled: true, cameraDeviceId: "cam-1" });
+    expect(f.node("camera").getAttribute("aria-pressed")).toBe("true");
+
+    // Switching camera device stops the previous track and updates the preview bubble.
+    camTrack1.getSettings = () => ({ width: 1280, height: 720, deviceId: "cam-2" });
+    f.node("camera-device").value = "cam-2";
+    f.node("camera-device").onchange?.();
+    const switched = await f.requested("cameraPreview", 2);
+    expect(switched.payload).toEqual({ enabled: true, cameraDeviceId: "cam-2" });
+
+    // refreshState while idle re-syncs the preview bubble so reopening/showing never misses it.
+    f.command("refreshState");
+    const refreshed = await f.requested("cameraPreview", 3);
+    expect(refreshed.payload).toEqual({ enabled: true, cameraDeviceId: "cam-2" });
+
+    // Clicking close/turn-off on the corner bubble sends camera-off even when idle (no active recorder).
+    f.command("camera-off");
+    const closed = await f.requested("cameraPreview", 4);
+    expect(closed.payload).toEqual({ enabled: false });
+    expect(camTrack1.stopped).toBe(1);
+    expect(f.node("camera").getAttribute("aria-pressed")).toBe("false");
+    expect((f.node("preview") as unknown as { srcObject: unknown }).srcObject).toBeNull();
+  });
+
+  it("stops camera, microphone, and screen capture tracks on idle and region hide without affecting active recordings", async () => {
+    const camTrack = new Track("video");
+    const micTrack = new Track("audio");
+    const displayTrack = new Track("video");
+    const f = setup({
+      nativeUi: true,
+      camera: new Stream([camTrack, micTrack]),
+      display: () => new Stream([displayTrack]),
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.node("camera").click();
+    await f.requested("cameraPreview");
+    f.node("mic").click();
+    await f.changed("mic-label", "textContent", "Microphone level");
+
+    // Dismissing while idle stops both camera and mic tracks and closes the preview bubble.
+    f.command("hide");
+    const closed = await f.requested("cameraPreview", 2);
+    expect(closed.payload).toEqual({ enabled: false });
+    expect(camTrack.stopped).toBe(1);
+    expect(micTrack.stopped).toBe(1);
+    expect(f.node("camera").getAttribute("aria-pressed")).toBe("false");
+    expect(f.node("mic").getAttribute("aria-pressed")).toBe("false");
+    expect((f.node("preview") as unknown as { srcObject: unknown }).srcObject).toBeNull();
+
+    // Hiding during an active recording must NOT stop any live capture tracks.
+    const liveDisplay = new Track("video");
+    const liveCam = new Track("video");
+    const liveMic = new Track("audio");
+    const f2 = setup({
+      nativeUi: true,
+      camera: new Stream([liveCam, liveMic]),
+      display: () => new Stream([liveDisplay]),
+    });
+    await f2.changed("source", "value", "screen:qa");
+    f2.node("camera").click();
+    await f2.requested("cameraPreview");
+    f2.node("mic").click();
+    await f2.changed("mic-label", "textContent", "Microphone level");
+    f2.node("start").click();
+    await f2.requested("recording");
+    expect(f2.recorder()?.state).toBe("recording");
+
+    f2.command("hide");
+    expect(f2.recorder()?.state).toBe("recording");
+    expect(liveDisplay.stopped).toBe(0);
+    expect(liveCam.stopped).toBe(0);
+    expect(liveMic.stopped).toBe(0);
+    f2.command("stop");
+    await f2.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(liveDisplay.stopped).toBe(1);
+    expect(liveCam.stopped).toBe(1);
+    expect(liveMic.stopped).toBe(1);
+  });
+
+  it("stops the active screen preview stream when hidden during region selection", async () => {
+    const displayTrack = new Track("video");
+    const region = Promise.withResolvers<unknown>();
+    const f = setup({
+      nativeUi: true,
+      region: region.promise,
+      display: () => new Stream([displayTrack]),
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.requested("selectRegion");
+    expect(displayTrack.stopped).toBe(0);
+
+    f.command("hide");
+    expect(displayTrack.stopped).toBe(1);
+    expect((f.node("region-video") as unknown as { srcObject: unknown }).srcObject).toBeNull();
+    region.resolve(false);
   });
 });

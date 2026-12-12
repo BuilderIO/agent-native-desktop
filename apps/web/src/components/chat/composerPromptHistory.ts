@@ -1,3 +1,4 @@
+import { appActionApprovalSummary } from "@t3tools/client-runtime/app-action-approval";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import {
   EnvironmentContextRecord,
@@ -193,6 +194,7 @@ export function buildComposerPromptHistoryEntries(
     if (message.role !== "user") continue;
     // Automations and other agents send user-role messages; recall only what the user typed.
     if (resolveUserMessagePresentation(message).attribution !== null) continue;
+    if (appActionApprovalSummary(message.text) !== null) continue;
     const { prompt, mentions } = recallComposerMessage(message);
     if (prompt.length === 0) continue;
     const entry = { id: message.id, prompt, mentions };

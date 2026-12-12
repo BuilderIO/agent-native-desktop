@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type DesktopPreviewAccount,
   type ProviderAuthState,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -17,6 +18,9 @@ import { SimpleOnboardingPage } from "./SimpleOnboardingPage";
 
 const mocks = vi.hoisted(() => ({
   providers: () => {},
+  connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
+  refreshConnections: vi.fn(),
+  connectionsPending: false,
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -41,9 +45,27 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   useAtomCommand: ((command: unknown) => command) as never,
 }));
 
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() =>
+    new Map([
+      [
+        environmentId,
+        {
+          environment: { capabilities: {} },
+        },
+      ],
+    ])) as never,
+}));
+
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: (() => ({ data: null, error: null })) as never,
+  useEnvironmentQuery: (() => ({
+    data: mocks.connectionData,
+    error: null,
+    refresh: mocks.refreshConnections,
+    isPending: mocks.connectionsPending,
+  })) as never,
 }));
 
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
@@ -81,6 +103,9 @@ function provider(id: ProviderInstanceId, driver: string): ServerProvider {
 }
 
 function setup() {
+  mocks.connectionData = null;
+  mocks.connectionsPending = false;
+  mocks.refreshConnections.mockReset();
   const codex = provider(codexId, "codex");
   const claude = provider(claudeId, "claudeAgent");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([codex, claude]);
@@ -176,4 +201,221 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
   await expect
     .element(screen.getByRole("button", { name: /ChatGPT plan Connected/ }))
     .toBeVisible();
+});
+
+it("keeps app readiness separate from agent setup", async () => {
+  setup();
+  const open = vi.fn();
+  using _open = stubGlobal("open", open);
+  mocks.connectionData = {
+    mail: "connected",
+    calendar: "syncing",
+    content: "unknown",
+    slack: "not_connected",
+  };
+  const onDone = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  const row = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
+  await expect.element(row("Gmail").getByRole("status", { name: "Connected" })).toBeVisible();
+  await expect
+    .element(row("Google Calendar").getByRole("status", { name: "Connecting" }))
+    .toBeVisible();
+  await expect
+    .element(row("Gmail").getByText("Connected", { exact: true }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(row("Google Calendar").getByText("Syncing", { exact: true }))
+    .not.toBeInTheDocument();
+  await expect.element(row("Notion").getByText("Could not check connection")).toBeVisible();
+  await row("Notion").getByRole("button", { name: "Connect" }).click();
+  expect(open).toHaveBeenCalledWith(
+    expect.stringContaining("/content-2"),
+    "_blank",
+    "noopener,noreferrer",
+  );
+  await row("Notion").getByRole("button", { name: "Retry" }).click();
+  expect(mocks.refreshConnections).toHaveBeenCalled();
+  await expect
+    .element(row("Slack").getByText("Alpha, your Slack admin may need to approve"))
+    .toBeVisible();
+  await expect.element(row("Slack").getByRole("button", { name: "Connect" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Open workspace" }))
+    .toHaveClass("border-input");
+  await expect
+    .element(screen.getByText("Connect your agent to get the morning brief"))
+    .not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Open workspace" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+});
+
+it("lets a user with no apps skip, and promotes the workspace action at three apps", async () => {
+  setup();
+  const disconnected = {
+    mail: "not_connected",
+    calendar: "not_connected",
+    content: "not_connected",
+    slack: "not_connected",
+  } as const;
+  mocks.connectionData = disconnected;
+  const onDone = vi.fn();
+  const renderPage = () => (
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>
+  );
+  await using screen = await render(renderPage());
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+
+  const workspace = screen.getByRole("button", { name: "Open workspace" });
+  mocks.connectionData = { ...disconnected, mail: "syncing" };
+  await screen.rerender(renderPage());
+  await expect.element(workspace).toHaveClass("border-input");
+
+  mocks.connectionData = {
+    ...disconnected,
+    mail: "syncing",
+    calendar: "connected",
+    content: "connected",
+  };
+  await screen.rerender(renderPage());
+  await expect.element(workspace).toHaveClass("bg-primary");
+});
+
+function renderWithAccount(account: DesktopPreviewAccount, onDone = vi.fn()) {
+  setup();
+  mocks.connectionData = null;
+  const readAgentNativeAccount = vi.fn(
+    async (_env: EnvironmentId, _profile: string, _url: string) => account,
+  );
+  return {
+    onDone,
+    readAgentNativeAccount,
+    bridge: stubGlobal("desktopBridge", {
+      preview: {
+        readAgentNativeAccount,
+        getPreviewConfig: async () => ({
+          partition: "persist:t3code-preview-agent-native-app-test",
+        }),
+      },
+    }),
+  };
+}
+
+it("asks for the Agent-Native account after AI setup, and only gates the apps step", async () => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await expect.element(screen.getByRole("button", { name: /ChatGPT plan/ })).toBeVisible();
+  expect(readAgentNativeAccount).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Create or log in to your Agent-Native account" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Sign in or create account" }))
+    .toBeVisible();
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+  await expect
+    .element(screen.getByRole("heading", { name: "Connect your apps" }))
+    .not.toBeInTheDocument();
+});
+
+it("lets a signed-in account continue to the apps step", async () => {
+  const { onDone, bridge } = renderWithAccount({ status: "signed-in", email: "qa@example.com" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
+  await screen.getByRole("button", { name: "Continue" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Create or log in to your Agent-Native account" }))
+    .toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it.each([
+  { base: "", status: undefined },
+  { base: "/dispatch", status: 200 },
+])("rechecks the account on $base/_agent-native/google/callback", async ({ base, status }) => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <div style={{ "--workspace-controls-left": "112px" } as React.CSSProperties}>
+        <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+      </div>
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  const back = screen.getByRole("button", { name: "Back to setup" });
+  await expect.element(back).toBeVisible();
+  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
+  const guest = screen.container.querySelector("webview")!;
+  expect(back.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(112);
+  expect(getComputedStyle(back.element()).getPropertyValue("-webkit-app-region")).toBe("no-drag");
+  expect(screen.container.querySelector("[data-workspace-app-header]")).toBeNull();
+  const navigate = async (url: string, httpResponseCode?: number) => {
+    await act(() => {
+      guest.dispatchEvent(Object.assign(new Event("did-navigate"), { url, httpResponseCode }));
+    });
+  };
+  const callback = "/_agent-native/google/callback";
+  const app = new URL(readAgentNativeAccount.mock.calls[0]![2]).origin;
+  await navigate("https://example.com" + callback, 200);
+  await navigate(app + callback, 400);
+  await navigate(app + callback, 302);
+  await navigate(app + "/mail-2" + callback);
+  await navigate(app + "/dispatch");
+  expect(readAgentNativeAccount).toHaveBeenCalledTimes(1);
+  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
+  await navigate(app + base + callback + "?example=1#return", status);
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
+  expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it("lets the user leave a sign-in pane manually and rechecks even when still signed out", async () => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  await screen.getByRole("button", { name: "Back to setup" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Sign in or create account" }))
+    .toBeVisible();
+  expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
+  expect(onDone).not.toHaveBeenCalled();
 });

@@ -60,6 +60,53 @@ describe("resolveAssistantMessageCopyState", () => {
 });
 
 describe("deriveMessagesTimelineRows", () => {
+  it.each(["showAll", "zen"] as const)(
+    "keeps a card's lead sentence in view once its run settles (%s)",
+    (toolCallVisibility) => {
+      const at = "2026-12-07T08:00:00Z";
+      const runId = RunId.make("wake-run");
+      const reply = (id: string): TimelineEntry => ({
+        kind: "message",
+        id,
+        createdAt: at,
+        message: {
+          id: MessageId.make(id),
+          role: "assistant",
+          runId,
+          text: id,
+          streaming: false,
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+      const rows = deriveMessagesTimelineRows({
+        timelineEntries: [
+          reply("progress"),
+          reply("lead"),
+          {
+            kind: "proactive-card",
+            id: "card",
+            createdAt: at,
+            runId,
+            leadId: "lead",
+            card: { kind: "calendar_glance", title: "Overlap", summary: "", urgency: "normal" },
+          },
+          reply("after"),
+        ],
+        latestRun: null,
+        isWorking: false,
+        activeTurnStartedAt: null,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        toolCallVisibility,
+      });
+      const shown = rows.flatMap((row) =>
+        row.kind === "message" || row.kind === "proactive-card" ? [row.id] : [],
+      );
+      expect(shown).toEqual(["lead", "card", "after"]);
+    },
+  );
+
   it.each([
     ["html-render", "reply-run", true],
     ["mcp-app", "reply-run", true],

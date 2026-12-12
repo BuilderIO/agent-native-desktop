@@ -41,6 +41,19 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
+
+describe("Assistant settings", () => {
+  it("defaults Assistants off when settings omit the opt-in", () => {
+    expect(decodeServerSettings({}).alwaysOnAgentEnabled).toBe(false);
+    expect(decodeServerSettings({ alwaysOnProactiveEnabled: false }).alwaysOnAgentEnabled).toBe(
+      false,
+    );
+  });
+
+  it("honors an explicit opt-in", () => {
+    expect(decodeServerSettings({ alwaysOnAgentEnabled: true }).alwaysOnAgentEnabled).toBe(true);
+  });
+});
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 it("drops theme defaults from a client's settings patch", () => {
@@ -553,6 +566,19 @@ describe("server model preferences", () => {
     const input = { favorites: [], providerModelPreferences: {} };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+});
+
+describe("ClientSettings workspace connections Labs gate", () => {
+  it("defaults off and honors explicit opt-in patches", () => {
+    expect(decodeClientSettings({}).workspaceConnectionsEnabled).toBe(false);
+    expect(
+      decodeClientSettings({ workspaceConnectionsEnabled: true }).workspaceConnectionsEnabled,
+    ).toBe(true);
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("workspaceConnectionsEnabled");
+    expect(decodeClientSettingsPatch({ workspaceConnectionsEnabled: true })).toEqual({
+      workspaceConnectionsEnabled: true,
+    });
   });
 });
 

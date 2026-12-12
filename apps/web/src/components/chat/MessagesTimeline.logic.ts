@@ -1,3 +1,4 @@
+import type { ReceiptRow } from "@t3tools/client-runtime/work-log/action-receipt";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -57,6 +58,7 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  type AlwaysOnFeedItemId,
   type MessageId,
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
@@ -96,7 +98,8 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     entry.kind === "html-render" ||
     entry.kind === "mcp-app" ||
     entry.kind === "sent-message" ||
-    entry.kind === "proactive-card"
+    entry.kind === "proactive-card" ||
+    entry.kind === "action-receipt"
   ) {
     return entry.runId;
   }
@@ -698,9 +701,16 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       card: ProactiveCard;
+      feedItemId?: AlwaysOnFeedItemId | undefined;
       welcomeCard?: boolean | undefined;
       hasInlineApp?: boolean | undefined;
+      leadId?: string | undefined;
     }
+  | ({
+      kind: "action-receipt";
+      id: string;
+      createdAt: string;
+    } & ReceiptRow)
   | {
       kind: "mcp-app";
       id: string;
@@ -820,6 +830,8 @@ function retainedAssistantReplyEntryIds(
       entry.projectedItem.item.phase === "final_answer"
     )
       replyEntryIds.add(entry.id);
+    if (entry.kind === "proactive-card" && entry.leadId !== undefined)
+      replyEntryIds.add(entry.leadId);
 
     if (
       entry.attempt?.status !== "superseded" ||
@@ -886,6 +898,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
       entry.kind === "proactive-card" ||
+      entry.kind === "action-receipt" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -2261,8 +2274,28 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         card: timelineEntry.card,
+        feedItemId: timelineEntry.feedItemId,
         welcomeCard: timelineEntry.welcomeCard,
         hasInlineApp: timelineEntry.hasInlineApp,
+        leadId: timelineEntry.leadId,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "action-receipt") {
+      nextRows.push({
+        kind: "action-receipt",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        receipt: timelineEntry.receipt,
+        target: timelineEntry.target,
+        undone: timelineEntry.undone,
+        ...(timelineEntry.calendarChange === undefined
+          ? {}
+          : { calendarChange: timelineEntry.calendarChange }),
+        ...(timelineEntry.additionalReceipts === undefined
+          ? {}
+          : { additionalReceipts: timelineEntry.additionalReceipts }),
       });
       continue;
     }
@@ -2885,7 +2918,19 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bp.createdAt &&
         a.welcomeCard === bp.welcomeCard &&
         a.hasInlineApp === bp.hasInlineApp &&
+        a.leadId === bp.leadId &&
         JSON.stringify(a.card) === JSON.stringify(bp.card)
+      );
+    }
+
+    case "action-receipt": {
+      const br = b as typeof a;
+      return (
+        a.createdAt === br.createdAt &&
+        a.undone === br.undone &&
+        a.calendarChange === br.calendarChange &&
+        Equal.equals(a.additionalReceipts, br.additionalReceipts) &&
+        Equal.equals(a.receipt, br.receipt)
       );
     }
 

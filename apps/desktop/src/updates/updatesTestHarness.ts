@@ -36,7 +36,6 @@ export interface UpdatesHarnessOptions {
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
   readonly idleSeconds?: number;
-  readonly allWindowsHidden?: boolean;
   readonly pauseBackends?: Effect.Effect<boolean>;
   readonly backendDesiredRunning?: boolean;
   readonly backendInstances?: ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>;
@@ -131,7 +130,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   const layerWindow = Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected BrowserWindow creation"),
-    allHiddenOrMinimized: Effect.succeed(options.allWindowsHidden ?? false),
     main: Effect.succeedNone,
     currentMainOrFirst: Effect.succeedNone,
     focusedMainOrFirst: Effect.succeedNone,

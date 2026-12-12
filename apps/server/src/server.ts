@@ -102,7 +102,10 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ActionReceipts from "./agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "./agentNativeApps/AgentNativeApps.ts";
+import * as AppActionApprovalState from "./agentNativeApps/AppActionApprovalState.ts";
 import * as TurnGrants from "./agentNativeApps/TurnGrants.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
@@ -137,6 +140,7 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as AlwaysOnService from "./alwaysOn/AlwaysOnService.ts";
+import * as AssistantHttp from "./alwaysOn/http.ts";
 import * as AlwaysOnStore from "./alwaysOn/AlwaysOnStore.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -764,8 +768,7 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
-// One instance: the connection owns a loopback proxy, and the always-on agent reads where Hermes
-// can reach it.
+// One instance: the connection owns the loopback proxy used by the Builder provider.
 const layerBuilderGateway = BuilderGatewayService.layer.pipe(
   Layer.provide(Layer.mergeAll(layerServerSettings, ServerSecretStore.layer)),
 );
@@ -968,6 +971,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
+      Layer.provide(AssistantHttp.layer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -977,6 +981,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(
         DesktopUpdateSafety.layer.pipe(
           Layer.provide(ProjectionStoreV2.layer),
+          Layer.provide(AppActionApprovalState.layer),
           Layer.provide(ThreadCommandExecutor.layer),
         ),
       ),
@@ -1018,8 +1023,18 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
-  // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-  Layer.provide(PeerLinkRequests.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
+      PeerLinkRequests.layer,
+      // App changes a chat can undo: recorded from /mcp, undone over WebSocket.
+      ActionReceipts.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+        ),
+      ),
+    ),
+  ),
   Layer.provide(AgentNativeApps.layer),
   Layer.provide(CustomApps.layer.pipe(Layer.provide(LocalAppPreview.layer))),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.

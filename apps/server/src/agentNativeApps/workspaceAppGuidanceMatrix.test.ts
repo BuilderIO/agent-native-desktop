@@ -1,3 +1,4 @@
+import * as ActionReceipts from "./ActionReceipts.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -1017,7 +1018,7 @@ describe("workspace app guidance contract", () => {
     expect(new TextEncoder().encode(runtime).byteLength).toBeLessThan(4_000);
 
     // App guides stay concise and remove subsumed per-app rules; include aiPrompt for mail splits.
-    expect(new TextEncoder().encode(guide.text).byteLength).toBeLessThanOrEqual(2048);
+    expect(new TextEncoder().encode(guide.text).byteLength).toBeLessThanOrEqual(2636);
     expect(guide.text).not.toContain('click:"Reply"');
     expect(guide.text).not.toContain("never flip /thread/<id>");
     expect(guide.text).not.toContain("keep list (no show)");
@@ -1214,10 +1215,12 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
         AgentNativeApps.AgentNativeApps,
         Effect.gen(function* () {
           const real = yield* AgentNativeApps.AgentNativeApps;
+          const find = (name: string) => APPS.find((app) => app.app === name.trim().toLowerCase());
           return AgentNativeApps.AgentNativeApps.of({
             ...real,
             list: () => APPS,
-            find: (name) => APPS.find((candidate) => candidate.app === name.trim().toLowerCase()),
+            find,
+            findPane: find,
           });
         }),
       ).pipe(Layer.provide(realAppsLayer));
@@ -1245,6 +1248,7 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
             Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provideMerge(appListLayer),
             Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),
+            Layer.provide(Layer.mock(ActionReceipts.ActionReceipts)({})),
             Layer.provide(brokerLayer),
             Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-matrix-" })),
             Layer.provide(NodeServices.layer),

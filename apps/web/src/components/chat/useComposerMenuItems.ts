@@ -1,3 +1,4 @@
+import { appTagMenuItems, useWorkspaceAppCatalogEntries } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -112,6 +113,7 @@ export function useComposerMenuItems({
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
+  const appEntries = useWorkspaceAppCatalogEntries();
   const pathTriggerQuery = composerTrigger?.kind === "path" ? composerTrigger.query : "";
   const pullRequestTriggerQuery =
     composerTrigger?.kind === "pull-request" ? composerTrigger.query : "";
@@ -212,6 +214,7 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
+        ...appTagMenuItems(appEntries, composerTrigger.query, gt("Apps")),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

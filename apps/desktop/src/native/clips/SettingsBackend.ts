@@ -364,7 +364,8 @@ export function createSettingsBackend(options: BackendOptions) {
   // Labs keeps the workspace auth session at the origin root while app actions sit under the path.
   const auth = (path: string) => new URL(path, origin).href;
   const app = (path: string) => `${appBase}/${path.replace(/^\/+/, "")}`;
-  const domainMatches = (cookie: Cookie) => {
+  const isAuthCookieChange = (cookie: Cookie) => {
+    if (!cookie.httpOnly) return false;
     const domain = cookie.domain?.replace(/^\./, "").toLowerCase();
     return (
       !domain ||
@@ -460,7 +461,7 @@ export function createSettingsBackend(options: BackendOptions) {
     const s = session();
     let changed = false;
     const watcher = (_event: unknown, cookie: Cookie) => {
-      if (domainMatches(cookie)) changed = true;
+      if (isAuthCookieChange(cookie)) changed = true;
     };
     const check = () => {
       current(s);
@@ -547,7 +548,7 @@ export function createSettingsBackend(options: BackendOptions) {
     const s = session();
     let changed = false;
     const watcher = (_event: unknown, cookie: Cookie) => {
-      if (domainMatches(cookie)) changed = true;
+      if (isAuthCookieChange(cookie)) changed = true;
     };
     const check = () => {
       current(s);
@@ -579,7 +580,7 @@ export function createSettingsBackend(options: BackendOptions) {
       const s = session();
       let changed = false;
       const watcher = (_event: unknown, cookie: Cookie) => {
-        if (domainMatches(cookie)) changed = true;
+        if (isAuthCookieChange(cookie)) changed = true;
       };
       const check = () => {
         current(s);

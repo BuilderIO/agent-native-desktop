@@ -1,3 +1,4 @@
+import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -275,6 +276,12 @@ const run = <A, E>(
         ),
         Layer.provide(layerApps),
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
+        Layer.provide(
+          Layer.mock(ActionReceipts.ActionReceipts)({
+            record: (entry, { label }) =>
+              Effect.succeed({ appId: entry.app, label, undo: { id: "recorded" } }),
+          }),
+        ),
         Layer.provide(layerBroker),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
         Layer.provide(NodeServices.layer),
@@ -778,6 +785,41 @@ describe("app tool discovery", () => {
             ],
           }),
         onMarkRead: (_app, tool) => read.push(tool),
+      },
+    );
+  });
+
+  it.effect("ranks tool-name matches ahead of earlier description-only ties", () => {
+    const earlierDescriptionMatches = Array.from({ length: 12 }, (_, index) => ({
+      name: `answer-content-item-${index}`,
+      description: `List content pages related to item ${index}`,
+    }));
+    const target = {
+      name: "list-content-pages",
+      description: "List accessible workspace pages",
+      inputSchema: { type: "object", properties: { limit: { type: "number" } } },
+    };
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "list content pages",
+          });
+          expect(result.isError).toBe(false);
+          const returned = (result.structuredContent as { tools: Array<{ name: string }> }).tools;
+          expect(returned[0]?.name).toBe("list-content-pages");
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.die("an app without tool-search must not be called"),
+        describe: () =>
+          Effect.succeed({
+            instructions: "Content app",
+            tools: [...earlierDescriptionMatches, target],
+          }),
       },
     );
   });
@@ -1541,9 +1583,13 @@ describe("a write the app holds for review", () => {
           expect(result.preCleared).toBeUndefined();
           expect(result.message).toContain("is holding manage-event for its own review");
           expect(result.message).toContain("A review card is shown to the user in this chat");
-          expect(result.message).toContain("Stop here and tell them in one short line");
-          expect(result.message).toContain("after they say the review is done");
-          expect(result.message).toContain("exactly the same arguments");
+          expect(result.message).toContain('one short line such as "Ready for your approval."');
+          expect(result.message).toContain("do not ask them to report back");
+          expect(result.message).toContain("normally arrives by itself as the next message");
+          expect(result.message).not.toContain("after they say");
+          expect(result.message).toContain(
+            "Once it is approved, call the same tool again with exactly the same arguments",
+          );
           expect(JSON.stringify(result)).not.toContain("http");
         }),
       [],
@@ -1578,9 +1624,13 @@ describe("a write the app holds for review", () => {
           });
           expect(result.message).toContain("is waiting for the user to approve manage-event");
           expect(result.message).toContain("An Approve button is shown to them in this chat");
-          expect(result.message).toContain("Stop here and tell them in one short line");
-          expect(result.message).toContain("when they say it is approved");
-          expect(result.message).toContain("exactly the same arguments");
+          expect(result.message).toContain('one short line such as "Ready for your approval."');
+          expect(result.message).toContain("do not ask them to report back");
+          expect(result.message).toContain("normally arrives by itself as the next message");
+          expect(result.message).not.toContain("when they say");
+          expect(result.message).toContain(
+            "Once it is approved, call the same tool again with exactly the same arguments",
+          );
           expect(JSON.stringify(result)).not.toContain("http");
         }),
       [],
@@ -2572,6 +2622,7 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
   const callWithResult = (
     actionResult: { isError: boolean; text: string; structured?: unknown },
     suggest?: { label: string; prompt: string },
+    tool = "list-events",
   ) =>
     run(
       [],
@@ -2580,7 +2631,7 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
           return callResult(
             yield* call("agent_native_app_call", {
               app: "calendar",
-              tool: "list-events",
+              tool,
               arguments: {},
               ...(suggest === undefined ? {} : { suggest }),
             }),
@@ -2592,7 +2643,7 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
         describe: () =>
           Effect.succeed({
             instructions: "Calendar",
-            tools: [{ name: "list-events", description: "List events" }],
+            tools: [{ name: tool, description: tool }],
           }),
         call: () => Effect.succeed(actionResult),
       },
@@ -2708,6 +2759,89 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
         },
       });
       expect(invalid.suggest).toBeUndefined();
+    }),
+  );
+
+  describe("a payload the app sends as both text and structured data", () => {
+    const structured = {
+      events: [{ id: "event-1", title: 'The "Friday" lunch' }],
+      range: { from: "2026-12-07", to: "2026-12-11" },
+      suggestions: [{ label: "Skip lunch", prompt: "Skip the lunch" }],
+    };
+    const json = JSON.stringify(structured);
+    const note = "Browser tab: this call targeted the requested browser tab.\nIt may have moved.";
+
+    it.effect.each([
+      ["with the app's notes after it", `${json}\n${note}`, note],
+      ["on its own", json, ""],
+      [
+        "with its keys in another order",
+        JSON.stringify(Object.fromEntries(Object.entries(structured).reverse())),
+        "",
+      ],
+    ] as const)("reaches the model once %s", ([, sent, kept]) =>
+      run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "list-events",
+              arguments: {},
+            });
+            const expected = {
+              status: "ok",
+              text: kept,
+              structured,
+              suggest: { label: "Add Skip lunch?", prompt: "Skip the lunch" },
+            };
+            // Codex reads structuredContent, Pi reads content, and Claude Code prefers
+            // structuredContent, so each must carry the whole payload.
+            expect(result.structuredContent).toMatchObject(expected);
+            expect(result.content).toHaveLength(1);
+            expect(JSON.parse(text(result))).toEqual(result.structuredContent);
+            expect(text(result).split("event-1")).toHaveLength(2);
+          }),
+        [],
+        undefined,
+        { call: () => Effect.succeed({ isError: false, text: sent, structured }) },
+      ),
+    );
+
+    it.effect.each([
+      ["a summary", { isError: false, text: `Found 1 event.\n${note}`, structured }],
+      ["different data", { isError: false, text: '{"events":[]}', structured }],
+      ["text alone", { isError: false, text: json }],
+      ["an error", { isError: true, text: `${json}\n${note}`, structured }],
+    ] as const)("keeps the text of %s exactly", ([, sent]) =>
+      Effect.gen(function* () {
+        const result = yield* callWithResult(sent);
+        expect(result.text).toBe(sent.text);
+        expect(result.structured).toEqual("structured" in sent ? sent.structured : undefined);
+      }),
+    );
+  });
+
+  it.effect("passes on a successful write's receipt, recorded for the app that was called", () =>
+    Effect.gen(function* () {
+      const structured = {
+        receipt: { appId: "mail", label: "Updated 3 events", undo: { action: "undo-move" } },
+      };
+      const text = JSON.stringify(structured);
+      const receiptFrom = (
+        result: Parameters<typeof callWithResult>[0],
+        tool = "move-events-in-bulk",
+      ) => callWithResult(result, undefined, tool).pipe(Effect.map(({ receipt }) => receipt));
+      const recorded = { appId: "calendar", label: "Updated 3 events", undo: { id: "recorded" } };
+      expect(yield* receiptFrom({ isError: false, text: "ok", structured })).toEqual(recorded);
+      expect(yield* receiptFrom({ isError: false, text })).toEqual(recorded);
+      expect(yield* receiptFrom({ isError: false, text, structured })).toEqual(recorded);
+      expect(yield* receiptFrom({ isError: true, text: "failed", structured })).toBeUndefined();
+      expect(
+        yield* receiptFrom({ isError: false, text: "ok", structured: { receipt: { label: " " } } }),
+      ).toBeUndefined();
+      // What a read returns can be text someone else wrote.
+      expect(yield* receiptFrom({ isError: false, text }, "list-events")).toBeUndefined();
     }),
   );
 });

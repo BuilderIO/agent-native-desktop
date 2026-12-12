@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { useLocation } from "@tanstack/react-router";
@@ -57,6 +58,7 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/diffs",
   "/settings/snap-shot",
   "/settings/connections",
+  "/settings/assistants",
   // Access picks its environment on the page itself.
   "/settings/access",
   "/settings/about",
@@ -82,6 +84,12 @@ export function SettingsScopeSentence() {
     environments,
     onChange: scope.selectScope,
   };
+  if (IS_AGENT_NATIVE)
+    return scope.singleEnvironment ? null : (
+      <div className="px-3 text-sm sm:px-4">
+        <EnvironmentScopeMenu {...props} />
+      </div>
+    );
   const group = scope.groups.find((candidate) => candidate.projectKey === scope.search.project);
   const hasCheckouts = group ? settingsScopeCheckoutChoices(group, scope.search).length > 0 : false;
   const project = <ProjectScopeMenu {...props} />;

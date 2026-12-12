@@ -1,36 +1,28 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
 import { MOD_MATCH_THRESHOLD, matchMods, scoreMods } from "./modMatch";
+
+vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../onboarding/starterCatalog")>()),
+  STARTER_MODS: (await import("./catalog.test-fixtures")).FIXTURE_MODS,
+}));
 
 const available = (_mod: StarterModOption) => true;
 const ids = (prompt: string, isAvailable = available) =>
   matchMods(prompt, isAvailable).map((match) => match.mod.id);
 
 describe("matchMods", () => {
-  it.each([
-    ["add a focus-time button to calendar", ["calendar-focus-autopilot"]],
-    ["protect deep work hours on my calendar", ["calendar-focus-blocks"]],
-    ["put my VIP senders first in mail", ["mail-vip-senders"]],
-    ["turn meeting action items into tasks automatically", ["meetings-to-tasks"]],
-    ["add a brief before each meeting with recent emails and notes", ["calendar-meeting-briefs"]],
-    ["open the inbox list on the left while I read an email", ["mail-split-pane"]],
-    ["make compose open as a small popout at the bottom right", ["mail-compose-dock"]],
-    ["let me save highlighted text to brain", ["brain-clips"]],
-    ["bundle newsletters out of the way in mail", ["mail-priority-inbox"]],
-  ])("offers one strong match for %j", (prompt, expected) => {
-    expect(ids(prompt)).toEqual(expected);
+  it("offers Editorial SEO for an explicit Docs request", () => {
+    expect(ids("enable Editorial SEO Suite in Docs")).toEqual(["docs-editorial-seo"]);
   });
 
-  it("offers a second chip only for a near tie", () => {
-    expect(ids("prioritize urgent emails at the top of my inbox")).toEqual([
-      "mail-priority-inbox",
-      "mail-vip-senders",
-    ]);
+  it("offers the board and undo by name in chat", () => {
+    expect(ids("enable 3-Lane Triage Board in Mail")).toEqual(["mail-triage-lanes"]);
+    expect(ids("enable Undo One Change in Docs")).toEqual(["content-undo-one-change"]);
   });
 
   it.each([
-    // Shares only "split" with the reading-pane mod: well under the threshold.
     "make my inbox show unread counts per split",
     "make the email list show sender avatars",
     "add focus mode to the editor",
@@ -45,23 +37,19 @@ describe("matchMods", () => {
 
   it("keeps positives and near misses on opposite sides of the threshold", () => {
     const top = (prompt: string) => scoreMods(prompt)[0]?.score ?? 0;
-    expect(top("add a brief before each meeting with recent emails and notes")).toBeGreaterThan(
-      MOD_MATCH_THRESHOLD + 0.05,
-    );
+    expect(top("enable Editorial SEO Suite in Docs")).toBeGreaterThan(MOD_MATCH_THRESHOLD + 0.05);
     expect(top("make my inbox show unread counts per split")).toBeLessThan(
       MOD_MATCH_THRESHOLD - 0.2,
     );
   });
 
   it("skips installed mods, and a catalog change gets a fresh index", () => {
-    expect(
-      ids("add a focus-time button to calendar", (mod) => mod.id !== "calendar-focus-autopilot"),
-    ).toEqual(["calendar-focus-blocks"]);
-    const renamed = STARTER_MODS.map((mod) =>
-      mod.id === "brain-clips"
-        ? { ...mod, title: "Quote Collector", tagline: "Keep quotes." }
-        : mod,
-    );
-    expect(matchMods("let me save highlighted text to brain", available, renamed)).toEqual([]);
+    expect(ids("enable Editorial SEO Suite in Docs", () => false)).toEqual([]);
+    const renamed = STARTER_MODS.map((mod) => ({
+      ...mod,
+      title: "Quote Collector",
+      tagline: "Keep quotes.",
+    }));
+    expect(matchMods("enable Editorial SEO Suite in Docs", available, renamed)).toEqual([]);
   });
 });

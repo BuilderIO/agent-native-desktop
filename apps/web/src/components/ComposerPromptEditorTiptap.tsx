@@ -1,3 +1,4 @@
+import { AppTag, appEntryForTag, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useNativeFileDrag } from "../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useAtomValue } from "@effect/atom-react";
@@ -397,6 +398,36 @@ const ComposerModelExtension = Node.create({
   },
   addNodeView() {
     return ReactNodeViewRenderer(ComposerModelNodeView);
+  },
+});
+
+function ComposerAppNodeView({ node }: NodeViewProps) {
+  const entry = appEntryForTag(useWorkspaceAppEntries(), String(node.attrs.app));
+  return (
+    <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
+      <AppTag entry={entry} name={String(node.attrs.name)} />
+    </NodeViewWrapper>
+  );
+}
+
+/** `[@Name](app:<id>)` from the `@` menu; `source` is the exact prompt text. */
+const ComposerAppExtension = Node.create({
+  name: "composer-app",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { app: { default: "" }, name: { default: "" }, source: { default: "" } };
+  },
+  parseHTML() {
+    return [{ tag: "span[data-composer-app]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["span", { "data-composer-app": "", ...HTMLAttributes }];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(ComposerAppNodeView);
   },
 });
 
@@ -889,6 +920,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerMentionExtension,
     ComposerSkillExtension,
     ComposerModelExtension,
+    ComposerAppExtension,
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
@@ -1205,6 +1237,7 @@ function ComposerPromptEditorTiptapInner(
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>
       token?.type === "mention" ||
+      token?.type === "app" ||
       (token?.type === "skill" && skillLabelFor(token.value) !== null) ||
       (token?.type === "model" && isKnownModel(token.instanceId, token.model));
     const lastToken = tokens.at(-1);

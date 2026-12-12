@@ -44,6 +44,7 @@ import {
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { WorkspacesSettings } from "./WorkspacesSettings";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
@@ -119,7 +120,7 @@ import {
   usePrimaryEnvironment,
 } from "~/state/environments";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
+import { useClientSettings, useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
@@ -275,6 +276,9 @@ function ConnectionsSettingsContent({
   const gt = useGT();
   const m = useMessages();
   const desktopBridge = window.desktopBridge;
+  const workspaceConnectionsEnabled = useClientSettings(
+    (settings) => settings.workspaceConnectionsEnabled,
+  );
   const { environments } = useEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
   const peerLinkHosts = usePeerLinkHosts();
@@ -1835,6 +1839,7 @@ function ConnectionsSettingsContent({
 
   return (
     <SettingsPageContainer>
+      {desktopBridge && workspaceConnectionsEnabled ? <WorkspacesSettings /> : null}
       {desktopBridge ? (
         <SettingsSection id="this-app" title={gt("This app")}>
           <LocalEnvironmentSetting />

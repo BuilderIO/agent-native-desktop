@@ -56,7 +56,7 @@ function deliveredCard(minute: number): AlwaysOnFeedItem {
   };
 }
 
-it("shows only new focused views and respects closing the pane", async () => {
+it("shows new focused card views, skips automatic receipts, and respects closing the pane", async () => {
   fixtures.feed = [deliveredCard(1)];
   fixtures.selected = null;
   fixtures.show.mockReset().mockImplementation(async (_entry, _url, canShow: () => boolean) => {
@@ -81,18 +81,22 @@ it("shows only new focused views and respects closing the pane", async () => {
     expect(fixtures.show).not.toHaveBeenCalled();
 
     focus.mockReturnValue(true);
-    fixtures.feed = [deliveredCard(3), ...fixtures.feed];
+    fixtures.feed = [{ ...deliveredCard(3), autoHandled: true }, ...fixtures.feed];
+    await screen.rerender(view());
+    expect(fixtures.show).not.toHaveBeenCalled();
+
+    fixtures.feed = [deliveredCard(4), ...fixtures.feed];
     await screen.rerender(view());
     expect(fixtures.show).toHaveBeenCalledExactlyOnceWith(
       { appId: "calendar", url: "https://calendar.example.test" },
-      "https://calendar.example.test/day?view=3",
+      "https://calendar.example.test/day?view=4",
       expect.any(Function),
     );
     await screen.rerender(view());
     fixtures.selected = null;
     await screen.rerender(view());
 
-    fixtures.feed = [deliveredCard(4), ...fixtures.feed];
+    fixtures.feed = [deliveredCard(5), ...fixtures.feed];
     await screen.rerender(view());
     expect(fixtures.show).toHaveBeenCalledTimes(1);
   } finally {

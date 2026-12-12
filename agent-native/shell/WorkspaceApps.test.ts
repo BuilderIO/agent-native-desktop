@@ -47,6 +47,7 @@ async function setup(
   close?: () => Promise<boolean>,
   seed?: { key: string; value: string },
   native?: Record<string, unknown>,
+  { relaunch = false }: { relaunch?: boolean } = {},
 ) {
   vi.resetModules();
   vi.stubGlobal(
@@ -61,6 +62,7 @@ async function setup(
       setItem: (key: string, value: string) => stored.set(key, value),
       removeItem: (key: string) => stored.delete(key),
     },
+    sessionStorage: sessionStorageFor(relaunch),
   });
   vi.stubGlobal(
     "desktopBridge",
@@ -71,6 +73,17 @@ async function setup(
   const { layoutStorage } = await import("./layoutPreferences");
   const selection = () => layoutStorage.getItem("agent-native.workspace-app") ?? undefined;
   return { ...apps, entries, selection };
+}
+
+/** A reload keeps the window's sessionStorage; a relaunch starts with it empty. */
+function sessionStorageFor(relaunch: boolean) {
+  const session = new Map<string, string>(
+    relaunch ? [] : [["agent-native.workspace-app.window", "1"]],
+  );
+  return {
+    getItem: (key: string) => session.get(key) ?? null,
+    setItem: (key: string, value: string) => session.set(key, value),
+  };
 }
 
 describe("workspace app first-paint readiness", () => {
@@ -225,8 +238,8 @@ describe("workspace app per-guest cache", () => {
   async function preloadSetup() {
     const app = await setup(undefined, undefined, perGuestNative());
     const { layoutStorage } = await import("./layoutPreferences");
-    const entries = ["mail", "calendar", "tasks", "analytics", "slides", "meeting-notes"].map(
-      (id) => app.entries.find((entry) => entry.appId === id)!,
+    const entries = ["mail", "calendar", "tasks", "merge", "design", "clips"].map((id) =>
+      app.entries.find((entry) => entry.appId === id)!,
     );
     layoutStorage.setItem(
       "agent-native:recent-workspace-apps:v1",
@@ -274,9 +287,9 @@ describe("workspace app per-guest cache", () => {
         expect(app.selection()).toBeUndefined();
       }
       expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual([
-        "meeting-notes",
-        "slides",
-        "analytics",
+        "clips",
+        "design",
+        "merge",
         "tasks",
         "calendar",
         "mail",
@@ -300,7 +313,14 @@ describe("workspace app per-guest cache", () => {
   it("warms the first eight saved pins together at startup even after an early open", async () => {
     const { app, events, idle } = await preloadSetup();
     const { setPinnedApps } = await import("./connectedWorkspaces");
-    const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+    const { applyDispatchCatalog, workspaceAppEntries } = await import("./useWorkspaceAppEntries");
+    applyDispatchCatalog([
+      ...workspaceAppEntries().map((entry) => ({
+        path: new URL(entry.url).pathname,
+        name: entry.displayName,
+      })),
+      { path: "/fixture-app", name: "Fixture app" },
+    ]);
     const pins = workspaceAppEntries().slice(-10).reverse();
     expect(pins).toHaveLength(10);
     setPinnedApps(pins);
@@ -320,57 +340,6 @@ describe("workspace app per-guest cache", () => {
         new Set(pins.slice(0, 8).map(shellAppKey)),
       );
       expect(app.selection()).toBe(shellAppKey(pins[2]!));
-      stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("preloads a recently used connected workspace app at its manifest landing path", async () => {
-    const { app, idle } = await preloadSetup();
-    const origin = "https://workspace.example";
-    const workspaceId = connectedWorkspaceId(origin);
-    const { connectWorkspace } = await import("./connectedWorkspaces");
-    const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
-    const { layoutStorage } = await import("./layoutPreferences");
-    connectWorkspace({
-      origin,
-      workspaceId,
-      displayName: "Engineering",
-      apps: [
-        {
-          appId: "fleet",
-          displayName: "Fleet",
-          origin,
-          startPath: "/fleet",
-          source: "workspace-app",
-          capabilities: ["preview"],
-        },
-      ],
-    });
-    const fleet = workspaceAppEntries().find((entry) => entry.workspaceId === workspaceId)!;
-    layoutStorage.setItem(
-      "agent-native:recent-workspace-apps:v1",
-      JSON.stringify([shellAppKey(fleet)]),
-    );
-    using _fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input) =>
-        String(input) === origin + "/fleet/_agent-native/manifest.json"
-          ? Response.json({ id: "fleet", landingPath: "/jobs" })
-          : new Response(null, { status: 404 }),
-      );
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
-    try {
-      const stop = app.startWorkspaceAppPreload();
-      await vi.advanceTimersByTimeAsync(1500);
-      const callback = [...idle.values()][0]!;
-      callback({ didTimeout: false, timeRemaining: () => 50 });
-      expect(app.useWorkspaceAppCache()[0]?.entry).toMatchObject({ appId: "fleet", workspaceId });
-      expect(app.coldStartUrl(fleet)).toBe(origin + "/fleet/jobs");
-      expect(app.useWorkspaceApp()).toBeNull();
       stop();
     } finally {
       vi.useRealTimers();
@@ -462,7 +431,7 @@ describe("workspace app per-guest cache", () => {
     ]);
   });
 
-  it("refuses a new app when an unsaved hidden guest vetoes eviction", async () => {
+  it("refuses a new app when a hidden guest vetoes eviction", async () => {
     const closeGuest = vi.fn(async () => false);
     const app = await setup(
       undefined,
@@ -480,6 +449,7 @@ describe("workspace app per-guest cache", () => {
     expect(closeGuest).toHaveBeenCalled();
     expect(app.useWorkspaceAppCache().map((cached) => cached.entry.appId)).toEqual(before);
     expect(app.selection()).toBe(JSON.stringify(["beta", app.entries[5]!.appId]));
+    expect(app.useWorkspaceAppError()).toBe("The app could not be closed, so it remains open.");
   });
 
   it("closes the selected guest only through the per-guest veto", async () => {
@@ -495,6 +465,21 @@ describe("workspace app per-guest cache", () => {
     expect(closeGuest).toHaveBeenCalledWith(7);
     expect(app.selection()).toBeUndefined();
     expect(app.useWorkspaceAppCache()).toHaveLength(0);
+  });
+
+  it("reports a vetoed close without telling the user to save", async () => {
+    const closeGuest = vi.fn(async () => false);
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    await app.openWorkspaceApp(app.entries[0]!);
+    app.registerWorkspaceAppGuest(app.entries[0]!, 7);
+    await app.closeWorkspaceApp();
+    expect(closeGuest).toHaveBeenCalledWith(7);
+    expect(app.useWorkspaceAppCache()).toHaveLength(1);
+    expect(app.useWorkspaceAppError()).toBe("The app could not be closed, so it remains open.");
   });
 
   it("a retained switch supersedes an older capacity request", async () => {
@@ -569,6 +554,9 @@ describe("workspace app per-guest cache", () => {
     );
     await app.openWorkspaceApp(app.entries[0]!);
     expect(app.useWorkspaceApp()).toBeNull();
+    expect(app.useWorkspaceAppError()).toBe(
+      "This app is still open in another desktop connection.",
+    );
     expect(app.useWorkspaceAppCache()[0]?.environmentId).toBe("first");
     expect(app.useWorkspaceAppCache()[0]?.guestId).toBe(7);
     expect(closeGuest).toHaveBeenCalledExactlyOnceWith(7);
@@ -717,6 +705,7 @@ it("retains vetoed dynamic guests when the catalog is temporarily unavailable", 
   let changed!: () => void;
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
+    workspaceAppLinkEntries: () => rows,
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -754,6 +743,7 @@ it("restores a persisted dynamic selection when its catalog arrives", async () =
   let changed!: () => void;
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => rows,
+    workspaceAppLinkEntries: () => rows,
     subscribeWorkspaceApps: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -769,6 +759,20 @@ it("restores a persisted dynamic selection when its catalog arrives", async () =
   changed();
   expect(app.useWorkspaceApp()?.appId).toBe("local-app");
   expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual(["local-app"]);
+});
+
+it.each([
+  { relaunch: true, restored: false },
+  { relaunch: false, restored: true },
+])("relaunch=$relaunch brings the open app back: $restored", async ({ relaunch, restored }) => {
+  const mail = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries[0]!;
+  const app = await setup(
+    undefined,
+    { key: "agent-native.workspace-app", value: shellAppKey(mail) },
+    undefined,
+    { relaunch },
+  );
+  expect(app.useWorkspaceApp()?.appId ?? null).toBe(restored ? mail.appId : null);
 });
 
 it("surfaces a synchronous detached-guest paint bridge failure", async () => {
@@ -952,6 +956,99 @@ describe("held app decisions", () => {
       ),
     ).toBe("unavailable");
     expect(request).not.toHaveBeenCalled();
+  });
+
+  describe("shown reviews", () => {
+    const id = "0c8e018d-7c52-41f4-8ae9-79e8532eaff0";
+    const summary = {
+      title: "Post message",
+      recipients: [],
+      fields: [{ label: "Text", value: "Hello" }],
+      arguments: "stored",
+      cut: false,
+    };
+    const held = async (first: unknown) => {
+      const shell = await setup();
+      const entry = shell.entries[0]!;
+      const appUrl = entry.url.replace(/\/$/, "");
+      let view = first;
+      const request = vi.fn(async (_url: string, init: RequestInit) => ({
+        ok: true,
+        json: async () => (init.method === "POST" ? { state: "approved" } : view),
+      }));
+      vi.stubGlobal("document", {
+        querySelectorAll: () => [
+          {
+            getURL: () => appUrl,
+            executeJavaScript: (script: string) =>
+              new Function("fetch", "location", `return ${script}`)(request, {
+                origin: new URL(appUrl).origin,
+              }),
+          },
+        ],
+      });
+      const url = `${appUrl}/mcp/approvals/${id}`;
+      return {
+        serve: (next: unknown) => {
+          view = next;
+        },
+        posts: () => request.mock.calls.filter(([, init]) => init.method === "POST").length,
+        read: () => shell.readWorkspaceAppReview(url, undefined, entry.appId),
+        approve: (content: string) =>
+          shell.approveShownWorkspaceAppReview(url, undefined, entry.appId, { content }),
+      };
+    };
+    const pending = { id, state: "pending", csrfToken: "secret-token", summary };
+
+    it("reads the notice and stored fields without the decision token", async () => {
+      const app = await held({ ...pending, notice: "What it does" });
+      const read = await app.read();
+      expect(read).toMatchObject({
+        status: "pending",
+        notice: "What it does",
+        fields: [{ label: "Text", value: "Hello" }],
+      });
+      expect(JSON.stringify(read)).not.toContain("secret-token");
+      expect(app.posts()).toBe(0);
+    });
+
+    it("reads a blank notice as none and an empty stored call as no fields", async () => {
+      const blank = { ...pending, notice: " \n", summary: { ...summary, fields: [] } };
+      expect(await (await held(blank)).read()).toMatchObject({ notice: null, fields: null });
+    });
+
+    it("keeps the people a call reaches apart from its fields", async () => {
+      const people = { ...summary, fields: [], recipients: ["a@example.com"] };
+      expect(await (await held({ ...pending, summary: people })).read()).toMatchObject({
+        recipients: ["a@example.com"],
+        fields: [],
+      });
+    });
+
+    it.each([
+      ["another review's id", { ...pending, id: "1c8e018d-7c52-41f4-8ae9-79e8532eaff0" }],
+      ["a notice that is not text", { ...pending, notice: { to: "x" } }],
+      ["an unknown state", { ...pending, state: "new-state" }],
+      ["no JSON object", null],
+    ])("reports %s as unreadable", async (_case, view) => {
+      expect(await (await held(view)).read()).toEqual({ status: "unreadable" });
+    });
+
+    it.each([
+      ["notice", { ...pending, notice: "Something else" }],
+      ["stored call", { ...pending, summary: { ...summary, fields: [] } }],
+      ["id", { ...pending, id: "1c8e018d-7c52-41f4-8ae9-79e8532eaff0" }],
+    ])("sends no approval when the %s differs from what was shown", async (_case, next) => {
+      const app = await held(pending);
+      const read = await app.read();
+      if (read.status !== "pending") throw new Error("The review was not readable");
+      app.serve(next);
+      expect(await app.approve(read.content)).toBe("changed");
+      expect(app.posts()).toBe(0);
+      app.serve(pending);
+      expect(await app.approve(read.content)).toBe("approved");
+      expect(app.posts()).toBe(1);
+    });
   });
 
   it("refuses a different configured app even on the same origin", async () => {
@@ -1326,6 +1423,58 @@ it("keeps same-view opens idle, refines in place, and fences a superseded naviga
   expect(executeJavaScript).toHaveBeenCalledTimes(1);
 });
 
+describe("links clicked in chat", () => {
+  const mountGuest = (entry: { workspaceId: string; appId: string }, url: string) => {
+    const executeJavaScript = vi.fn(async (_script: string) => "ack");
+    const loadURL = vi.fn(async () => undefined);
+    const guest = { getURL: () => url, executeJavaScript, loadURL };
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+    });
+    return { executeJavaScript, loadURL };
+  };
+
+  it.each([
+    ["account", "account=a", "account=b"],
+    ["cv", "cv=1", "cv=2"],
+    ["thread", "thread=1", "thread=2"],
+    ["selected", "", "selected=1"],
+    ["date", "date=2026-12-07", "date=2026-12-08"],
+  ])("moves an open app to another %s without reloading it", async (_key, from, to) => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+    const guest = mountGuest(entry, `${entry.url}/home?${from}`);
+    expect(app.openWorkspaceAppLink(`${entry.url}/home?${to}`)).toBe(true);
+    await vi.waitFor(() => expect(guest.executeJavaScript).toHaveBeenCalledOnce());
+    const script = guest.executeJavaScript.mock.calls[0]![0];
+    expect(script).toContain("history.pushState");
+    expect(script).toContain(to);
+    expect(guest.loadURL).not.toHaveBeenCalled();
+    expect(app.selectedWorkspaceAppKey()).toBe(shellAppKey(entry));
+  });
+
+  it("loads an open link that only the app's server can resolve", async () => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+    const guest = mountGuest(entry, `${entry.url}/home`);
+    const link = `${entry.url}/_agent-native/open?view=inbox&threadId=1`;
+    expect(app.openWorkspaceAppLink(link)).toBe(true);
+    await vi.waitFor(() => expect(guest.loadURL).toHaveBeenCalledWith(link));
+    expect(guest.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  it("leaves other links, and every link without a desktop pane, to the browser", async () => {
+    const desktop = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    expect(desktop.openWorkspaceAppLink("https://example.com/mail-2/home")).toBe(false);
+    expect(desktop.selectedWorkspaceAppKey()).toBeNull();
+    const browser = await setup();
+    const entry = browser.entries.find((candidate) => candidate.appId === "mail")!;
+    expect(browser.openWorkspaceAppLink(`${entry.url}/home`)).toBe(false);
+  });
+});
+
 it("routes only available apps in the pane's environment and preserves full-window layouts", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const { EnvironmentId } = await import("@t3tools/contracts");
@@ -1348,6 +1497,7 @@ it("routes only available apps in the pane's environment and preserves full-wind
   expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
   vi.doMock("./useWorkspaceAppEntries", () => ({
     workspaceAppEntries: () => [],
+    workspaceAppLinkEntries: () => [],
     subscribeWorkspaceApps: () => () => {},
   }));
   const unavailable = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
@@ -1445,8 +1595,10 @@ it("opens Dispatch /apps on cold start, over an open pane, and when keyword pre-
   app.setWorkspaceAppEnvironment(environmentId);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
 
-  const { workspaceAppEntries } = await import("./useWorkspaceAppEntries");
-  const dispatchEntry = workspaceAppEntries().find((candidate) => candidate.appId === "dispatch")!;
+  const { workspaceAppEntries, workspaceAppLinkEntries } = await import("./useWorkspaceAppEntries");
+  const dispatchEntry = workspaceAppLinkEntries().find(
+    (candidate) => candidate.appId === "dispatch",
+  )!;
   const designEntry = workspaceAppEntries().find((candidate) => candidate.appId === "design")!;
   expect(dispatchEntry).toBeDefined();
   expect(app.coldStartUrl(dispatchEntry)).toBe("https://labs.agent-native.com/dispatch/apps");

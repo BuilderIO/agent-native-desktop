@@ -1,4 +1,5 @@
 import {
+  AppActionReceipt,
   AppUpdateSuggestion,
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
@@ -10,9 +11,11 @@ import * as DateTime from "effect/DateTime";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
+import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import { appGuideHasDataTools, appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
@@ -107,6 +110,7 @@ const resultWriteId = (value: unknown) =>
     ? value.writeId
     : undefined;
 
+const decodeAppActionReceipt = Schema.decodeUnknownOption(AppActionReceipt);
 const decodeAppUpdateSuggestion = Schema.decodeUnknownOption(AppUpdateSuggestion);
 const APP_UPDATE_LABEL_MAX = 60;
 const APP_UPDATE_PROMPT_MAX = 300;
@@ -642,6 +646,18 @@ const parseJson = (text: string): unknown => {
   }
 };
 
+/**
+ * Apps send a read's payload twice: as structured data, and as a line of compact JSON that their
+ * notes follow. Returns the text without that line, or unchanged when it says anything else.
+ */
+const textBesideStructured = (text: string, structured: unknown): string => {
+  if (structured === undefined) return text;
+  const lineEnd = text.indexOf("\n");
+  const payload = lineEnd === -1 ? text : text.slice(0, lineEnd);
+  if (!Equal.equals(parseJson(payload), structured)) return text;
+  return lineEnd === -1 ? "" : text.slice(lineEnd + 1);
+};
+
 /** How long a pre-cleared call waits for the chat's own approval before the person is asked. */
 const HELD_RETRIES = 3;
 const HELD_RETRY_DELAY = Duration.millis(1200);
@@ -808,11 +824,17 @@ const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
   ];
   return described.tools
     .map((tool, index) => {
-      const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
-      return { tool, index, score: words.filter((word) => text.includes(word)).length };
+      const nameLower = tool.name.toLowerCase();
+      const text = `${nameLower} ${tool.description ?? ""}`.toLowerCase();
+      return {
+        tool,
+        index,
+        score: words.filter((word) => text.includes(word)).length,
+        nameScore: words.filter((word) => nameLower.includes(word)).length,
+      };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .sort((a, b) => b.score - a.score || b.nameScore - a.nameScore || a.index - b.index)
     .slice(0, CATALOG_SEARCH_LIMIT)
     .map(({ tool: { name, description, inputSchema } }) => ({
       name,
@@ -1131,7 +1153,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         app: state.entry.app,
         appName: state.entry.name,
         tool,
-        message: `${state.entry.name} is waiting for the user to approve ${tool}. An Approve button is shown to them in this chat. Stop here and tell them in one short line; when they say it is approved, call the same tool again with exactly the same arguments.`,
+        message: `${state.entry.name} is waiting for the user to approve ${tool}. An Approve button is shown to them in this chat. Stop here with one short line such as "Ready for your approval." and do not ask them to report back: their decision normally arrives by itself as the next message. Once it is approved, call the same tool again with exactly the same arguments.`,
       });
       const callStarted = yield* Clock.currentTimeMillis;
       let result = yield* call;
@@ -1162,7 +1184,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           appName: state.entry.name,
           ...(asksThePerson
             ? {
-                message: `${state.entry.name} is holding ${result.approval.actionName} for its own review. A review card is shown to the user in this chat. Stop here and tell them in one short line; after they say the review is done, call the same tool again with exactly the same arguments.`,
+                message: `${state.entry.name} is holding ${result.approval.actionName} for its own review. A review card is shown to the user in this chat. Stop here with one short line such as "Ready for your approval." and do not ask them to report back: their decision normally arrives by itself as the next message. Once it is approved, call the same tool again with exactly the same arguments.`,
               }
             : {
                 preCleared: true as const,
@@ -1451,10 +1473,26 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         settleFallbackMs: pane?.paneSettleFallbackMs,
         success: !result.isError,
       });
+      const receipt =
+        result.isError || !isWrite
+          ? Option.none()
+          : decodeAppActionReceipt(asRecord(result.structured ?? parseJson(result.text))?.receipt);
       return {
         ...(paneContext === undefined ? {} : { paneContext }),
         status: result.isError ? ("error" as const) : ("ok" as const),
-        text: result.text,
+        text: result.isError ? result.text : textBesideStructured(result.text, result.structured),
+        ...(Option.isNone(receipt)
+          ? {}
+          : {
+              receipt: yield* (yield* ActionReceipts.ActionReceipts).record(
+                state.entry,
+                receipt.value,
+                {
+                  id: writeResultId(result.structured ?? parseJson(result.text), result.text),
+                  callArgs: args ?? {},
+                },
+              ),
+            }),
         ...(pane === undefined ? {} : { pane }),
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };

@@ -105,3 +105,19 @@ export function usePreviewWebviewConfig(
   const result = useAtomValue(previewWebviewConfigAtom(configKey(environmentId, profileId)));
   return AsyncResult.getOrElse(result, () => null);
 }
+
+/** The session partition for an inline app preview, keeping a failed load apart from a pending one. */
+export type PreviewWebviewSession =
+  | { readonly status: "loading" }
+  | { readonly status: "failed" }
+  | { readonly status: "ready"; readonly partition: string };
+
+export function usePreviewWebviewSession(
+  environmentId: EnvironmentId,
+  profileId?: string,
+): PreviewWebviewSession {
+  const result = useAtomValue(previewWebviewConfigAtom(configKey(environmentId, profileId)));
+  if (AsyncResult.isSuccess(result)) return { status: "ready", partition: result.value.partition };
+  if (AsyncResult.isFailure(result)) return { status: "failed" };
+  return { status: "loading" };
+}

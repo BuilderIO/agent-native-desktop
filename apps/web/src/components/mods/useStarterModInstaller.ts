@@ -1,0 +1,223 @@
+import {
+  applyWorkspaceStarterSetups,
+  DISPATCH_STARTER_SETUP_IDS,
+  isDispatchStarterSetupId,
+  LABS_ORIGIN,
+  onWorkspaceAppGuestReady,
+  readWorkspaceStarterSetups,
+  type DispatchStarterSetupChange,
+  type DispatchStarterSetupId,
+  type DispatchStarterSetupOverrides,
+} from "@agent-native/shell";
+import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { useEffect, useSyncExternalStore } from "react";
+
+import { isElectron } from "../../env";
+import { usePrimarySettings } from "../../hooks/useSettings";
+import { m } from "../../i18n/messages";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../../state/environments";
+import { primaryServerConfigAtom, serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { STARTER_MODS } from "../onboarding/starterCatalog";
+import { toastManager } from "../ui/toast";
+import { changeModStatus, modStatus, type ModState } from "./modState";
+
+type Status = ReturnType<typeof modStatus>;
+type ModChange = { readonly id: string; readonly status: Status };
+type RemoteState = {
+  readonly overrides: DispatchStarterSetupOverrides;
+  readonly available?: readonly DispatchStarterSetupId[] | undefined;
+  readonly resolved: boolean;
+  readonly checking: boolean;
+  readonly saving: boolean;
+  readonly error?: "sign-in-required" | "unavailable" | undefined;
+};
+
+const EMPTY_REMOTE_STATE: RemoteState = {
+  overrides: {},
+  resolved: false,
+  checking: false,
+  saving: false,
+};
+const remoteStates = new Map<EnvironmentId, RemoteState>();
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getRemoteState(environmentId: EnvironmentId | null): RemoteState {
+  return (
+    (environmentId === null ? undefined : remoteStates.get(environmentId)) ?? EMPTY_REMOTE_STATE
+  );
+}
+
+function setRemoteState(environmentId: EnvironmentId, patch: Partial<RemoteState>) {
+  remoteStates.set(environmentId, { ...getRemoteState(environmentId), ...patch });
+  for (const listener of listeners) listener();
+}
+
+async function refreshRemoteState(environmentId: EnvironmentId) {
+  const current = getRemoteState(environmentId);
+  if (current.checking || current.saving) return;
+  setRemoteState(environmentId, {
+    overrides: {},
+    resolved: false,
+    checking: true,
+    error: undefined,
+  });
+  const result = await readWorkspaceStarterSetups(environmentId);
+  if (result.status === "ready") {
+    setRemoteState(environmentId, {
+      overrides: result.overrides,
+      available: result.available,
+      resolved: true,
+      checking: false,
+    });
+  } else {
+    setRemoteState(environmentId, {
+      checking: false,
+      error: result.status === "sign-in-required" ? result.status : "unavailable",
+    });
+  }
+}
+
+function currentMods(local: ModState, remote: RemoteState): ModState {
+  return {
+    enabledStarterMods: [
+      ...local.enabledStarterMods.filter((id) => !isDispatchStarterSetupId(id)),
+      ...DISPATCH_STARTER_SETUP_IDS.filter(
+        (id) =>
+          remote.overrides[id] ??
+          (remote.resolved && STARTER_MODS.some((mod) => mod.id === id && mod.defaultEnabled)),
+      ),
+    ],
+    pausedStarterMods: local.pausedStarterMods.filter(
+      (id) => !isDispatchStarterSetupId(id) || remote.overrides[id] === false,
+    ),
+  };
+}
+
+export function useStarterModInstaller({ observe = false } = {}) {
+  const environmentId = usePrimaryEnvironmentId();
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
+  const pausedStarterMods = usePrimarySettings((settings) => settings.pausedStarterMods);
+  const persist = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const remote = useSyncExternalStore(subscribe, () => getRemoteState(environmentId));
+  const ready = isElectron && environmentId !== null && canWrite;
+  const state = currentMods({ enabledStarterMods, pausedStarterMods }, remote);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the current signed-in Dispatch session when its status is shown
+  useEffect(() => {
+    if (!observe || !ready) return;
+    const refresh = () => void refreshRemoteState(environmentId);
+    refresh();
+    const stop = onWorkspaceAppGuestReady((entry) => {
+      if (URL.parse(entry.url)?.origin === LABS_ORIGIN) refresh();
+    });
+    window.addEventListener("focus", refresh);
+    return () => {
+      stop();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [observe, ready, environmentId]);
+
+  const fail = (reason?: RemoteState["error"]) => {
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not update mods")),
+      description: m(
+        reason === "sign-in-required"
+          ? msg("Open a built-in app and sign in, then try again.")
+          : msg("Check your connection and try again."),
+      ),
+    });
+    return false;
+  };
+
+  async function save(updates: readonly ModChange[]): Promise<boolean> {
+    if (updates.length === 0) return true;
+    if (
+      !ready ||
+      readPrimaryEnvironmentId() !== environmentId ||
+      !updates.every(({ id }) => STARTER_MODS.some((mod) => mod.id === id))
+    )
+      return fail();
+    const current = getRemoteState(environmentId);
+    if (current.saving || current.checking) return false;
+    setRemoteState(environmentId, { saving: true });
+    const applyAndConfirm = async () => {
+      const local = appAtomRegistry.get(primaryServerConfigAtom)?.settings;
+      if (!local) return fail();
+      const changes: DispatchStarterSetupChange[] = [];
+      for (const { id, status } of updates) {
+        if (isDispatchStarterSetupId(id)) changes.push({ id, enabled: status === "installed" });
+      }
+      const applied: Partial<Record<DispatchStarterSetupChange["id"], boolean>> = {};
+      let error: RemoteState["error"];
+      if (changes.length > 0) {
+        const results = await applyWorkspaceStarterSetups(environmentId, changes);
+        for (const [index, change] of changes.entries()) {
+          const result = results[index];
+          if (
+            result?.status === "applied" &&
+            result.id === change.id &&
+            result.enabled === change.enabled
+          ) {
+            applied[change.id] = change.enabled;
+          } else {
+            error = result?.status === "sign-in-required" ? result.status : "unavailable";
+            break;
+          }
+        }
+        setRemoteState(environmentId, {
+          overrides: { ...(error ? {} : current.overrides), ...applied },
+          resolved: current.resolved && !error,
+          error,
+        });
+      }
+      if (readPrimaryEnvironmentId() !== environmentId) return fail();
+      const confirmed = updates.filter(
+        ({ id }) => !isDispatchStarterSetupId(id) || applied[id] !== undefined,
+      );
+      if (confirmed.length > 0) {
+        const latest = appAtomRegistry.get(primaryServerConfigAtom)?.settings ?? local;
+        const patch = confirmed.reduce<ModState>(
+          (settings, { id, status }) => changeModStatus(settings, id, status),
+          latest,
+        );
+        const result = await persist({ environmentId, input: { patch } });
+        if (
+          result._tag !== "Success" ||
+          !confirmed.every(({ id, status }) => modStatus(result.value, id) === status)
+        )
+          return fail(error);
+      }
+      return error ? fail(error) : true;
+    };
+    return applyAndConfirm()
+      .catch(() => fail())
+      .finally(() => setRemoteState(environmentId, { saving: false }));
+  }
+
+  return {
+    state,
+    ready,
+    available: remote.available,
+    resolved: remote.resolved,
+    saving: remote.saving,
+    checking: remote.checking,
+    error: remote.error,
+    refresh: () => {
+      if (ready) void refreshRemoteState(environmentId);
+    },
+    change: (id: string, status: Status) => save([{ id, status }]),
+    apply: (ids: readonly string[]) =>
+      save([...new Set(ids)].map((id) => ({ id, status: "installed" }))),
+  };
+}

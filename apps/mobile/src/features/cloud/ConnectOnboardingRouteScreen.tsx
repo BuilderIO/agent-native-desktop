@@ -17,6 +17,7 @@ import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { splitEnvironmentSections } from "../connection/environmentSections";
 import { useConnectionController } from "../connection/useConnectionController";
 import { optOutOfConnectOnboarding } from "./connectOnboardingOptOut";
+import { OnboardingAppsSection } from "./OnboardingAppsSection";
 import { hasCloudPublicConfig } from "./publicConfig";
 
 // Only reachable with cloud config: onboarding is requested after a T3 Connect
@@ -85,12 +86,15 @@ function ConfiguredConnectOnboardingRouteScreen() {
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />}
       >
         {isSignedIn ? (
-          <CloudEnvironmentRows
-            connectedCloudEnvironments={connectedCloudEnvironments}
-            onSetEnvironmentEnabled={onSetEnvironmentEnabled}
-            onRemoveEnvironment={onRemoveEnvironmentPress}
-            showHeader={false}
-          />
+          <>
+            <CloudEnvironmentRows
+              connectedCloudEnvironments={connectedCloudEnvironments}
+              onSetEnvironmentEnabled={onSetEnvironmentEnabled}
+              onRemoveEnvironment={onRemoveEnvironmentPress}
+              showHeader={false}
+            />
+            <OnboardingAppsSection />
+          </>
         ) : (
           <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
             <Text className="text-sm leading-normal text-foreground-muted">

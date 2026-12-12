@@ -9,8 +9,10 @@ import { companionKey, showCompanion } from "../workspace-apps/companionStore";
 import { findCatalogAppById } from "../workspace-apps/mobileApps";
 
 /** The address a card's app opens at, or null when the app is not in this build's catalog or the path is unsafe. */
-export function resolveCardAppUrl(card: ProactiveCard): string | null {
-  return card.app === undefined ? null : (resolveAppDestination(card.app)?.url ?? null);
+export function resolveCardAppUrl(card: ProactiveCard, path = card.app?.path): string | null {
+  return card.app === undefined || path === undefined
+    ? null
+    : (resolveAppDestination({ appId: card.app.appId, path })?.url ?? null);
 }
 
 function resolveAppDestination(destination: ProactiveCardApp) {

@@ -1178,6 +1178,22 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "notify-user": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg("Notified the user on mobile {count} time{count, plural, one {} other {s}}", {
+              count,
+            }),
+          )
+        : resolve(
+            msg(
+              "Tried to notify the user on mobile {count} time{count, plural, one {} other {s}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "environment-links": {
       const count = selected.length;
       label = done

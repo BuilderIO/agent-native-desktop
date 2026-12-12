@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { WORKSPACE_APP_PARTIAL_NOTE } from "../../agent-native/shell/workspaceAppPaneRead.ts";
+import * as ActionReceipts from "../../apps/server/src/agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../apps/server/src/agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../apps/server/src/agentNativeApps/TurnGrants.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
@@ -148,6 +149,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(liveThreadsLayer),
         Layer.provide(apps),
+        Layer.provide(Layer.mock(ActionReceipts.ActionReceipts)({})),
         Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),
         Layer.provide(Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({})),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-eval-apps-" })),
@@ -165,6 +167,7 @@ export const workspaceApps = [
   { app: "mail", name: "Mail" },
   { app: "calendar", name: "Calendar" },
   { app: "tasks", name: "Tasks" },
+  { app: "content", name: "Docs" },
   { app: "meeting-notes", name: "Meeting Notes" },
 ];
 
@@ -187,6 +190,21 @@ From: GitHub <notifications@github.com> | To: user@example.com
 Subject: Build passed | Body: The build passed. Can you review the changes?
 Message-ID: <build-1@github.com> | References: <build-1@github.com>
 Reply | Archive`;
+
+const docsPage = {
+  id: "page-notes",
+  title: "Release notes",
+  bodyRevision: "0123456789abcdef0123456789abcdef",
+  contentJson: JSON.stringify({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "Riley will verify the links by November 16." }],
+      },
+    ],
+  }),
+};
 
 // The pane fixture models the agreed app_open contract while its implementation lands separately.
 export function workspaceAppResult(name: string, args: Record<string, unknown>) {
@@ -262,6 +280,25 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
     };
   if (name === "agent_native_app_call") {
     const input = args.arguments as Record<string, unknown> | undefined;
+    if (args.app === "content") {
+      if (args.tool === "view-screen")
+        return {
+          status: "ok",
+          structured: { currentPage: { id: docsPage.id, title: docsPage.title } },
+        };
+      if (args.tool === "get-content-page" && input?.pageId === docsPage.id)
+        return { status: "ok", structured: { page: docsPage } };
+      if (
+        args.tool === "update-content-page" &&
+        input?.pageId === docsPage.id &&
+        input.expectedBodyRevision === docsPage.bodyRevision &&
+        typeof input.contentJson === "string"
+      )
+        return {
+          status: "ok",
+          structured: { page: { ...docsPage, contentJson: input.contentJson } },
+        };
+    }
     if (args.app === "tasks") {
       const suggestion = args.suggest === undefined ? {} : { suggest: args.suggest };
       if (args.tool === "list-workspace-data")

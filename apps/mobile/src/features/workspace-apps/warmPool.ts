@@ -1,16 +1,17 @@
-/** Apps in the order a person is most likely to open them. Mail, Calendar and Tasks lead. */
+/** Apps in the order a person is most likely to open them. The four launch apps lead. */
 export const WARM_ORDER = [
   "mail-2",
   "mail",
   "calendar-2",
   "calendar",
+  "content-2",
+  "content",
+  "team-chat",
+  "slack-2",
   "tasks-2",
   "tasks",
   "meeting-notes-2",
   "meeting-notes",
-  "content-2",
-  "content",
-  "slack-2",
   "crm",
   "analytics-2",
   "analytics",
@@ -89,21 +90,39 @@ export interface OpenRequest {
 
 const isNativeSurfaceUrl = (url: string) => url.startsWith("agent-native://");
 
+const STARTUP_WARM_CAP = 4;
+
 export function workspaceAppWarmOrder(
-  apps: ReadonlyArray<{ app: string; baseUrl: string }>,
+  apps: ReadonlyArray<{ app: string; baseUrl: string; preview?: boolean }>,
   pinnedIds: ReadonlyArray<string>,
   liveCap: number,
 ) {
-  const byId = new Map(apps.map((app) => [app.app, app.baseUrl]));
-  const urlsFor = (ids: ReadonlyArray<string>) =>
+  const byId = new Map(apps.map((app) => [app.app, app]));
+  const urlsFor = (ids: ReadonlyArray<string>, includePreview = true) =>
     ids.flatMap((id) => {
-      const url = byId.get(id);
-      return url && !isNativeSurfaceUrl(url) ? [url] : [];
+      const entry = byId.get(id);
+      if (!entry || isNativeSurfaceUrl(entry.baseUrl)) return [];
+      if (!includePreview && entry.preview === true) return [];
+      return [entry.baseUrl];
     });
-  const pins = [...new Set(urlsFor(pinnedIds))].slice(0, liveCap);
+  const cap = Math.min(liveCap, STARTUP_WARM_CAP);
+  const visiblePins = urlsFor(pinnedIds, false);
+  const visibleFallback = urlsFor(WARM_ORDER, false);
+  const pins = [...new Set([...visiblePins, ...visibleFallback])].slice(0, cap);
+  const effectivePins =
+    pins.length > 0 ? pins : [...new Set(urlsFor(pinnedIds, true))].slice(0, cap);
   return {
-    pins,
-    urls: [...new Set([...pins, ...urlsFor(WARM_ORDER), ...urlsFor(apps.map((app) => app.app))])],
+    pins: effectivePins,
+    urls: [
+      ...new Set([
+        ...effectivePins,
+        ...urlsFor(WARM_ORDER, true),
+        ...urlsFor(
+          apps.map((app) => app.app),
+          true,
+        ),
+      ]),
+    ],
   };
 }
 

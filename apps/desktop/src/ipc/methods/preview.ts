@@ -5,6 +5,9 @@ import {
   DesktopPreviewPickElementInputSchema,
   DesktopPreviewArtifactInputSchema,
   DesktopPreviewConfigInputSchema,
+  DesktopPreviewAccountInputSchema,
+  DesktopPreviewAccountSchema,
+  type DesktopPreviewAccount,
   DesktopPreviewFindInPageInputSchema,
   DesktopPreviewNavigateInputSchema,
   DesktopPreviewRecordingArtifactSchema,
@@ -381,6 +384,60 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
   }),
 });
 
+/** An unreadable or malformed answer is "unavailable", never "signed-out". */
+export function classifyAgentNativeSession(status: number, body: string): DesktopPreviewAccount {
+  if (status === 401 || status === 403) return { status: "signed-out" };
+  if (status !== 200 || body.length > 65536) return { status: "unavailable" };
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return { status: "unavailable" };
+  }
+  if (value === null) return { status: "signed-out" };
+  if (typeof value !== "object" || Array.isArray(value)) return { status: "unavailable" };
+  const email = "email" in value ? value.email : undefined;
+  if (typeof email === "string" && email.trim() !== "") return { status: "signed-in", email };
+  if (email === undefined && "error" in value) return { status: "signed-out" };
+  return { status: "unavailable" };
+}
+
+const readAgentNativeAccount = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL,
+  payload: DesktopPreviewAccountInputSchema,
+  result: DesktopPreviewAccountSchema,
+  handler: Effect.fn("desktop.ipc.preview.readAgentNativeAccount")(function* ({
+    environmentId,
+    profileId,
+    url,
+  }) {
+    const origin = URL.canParse(url) ? new URL(url) : undefined;
+    // Only an app partition's own https origin may be asked; its cookies never leave that origin.
+    if (!profileId.startsWith("anapp-") || origin?.protocol !== "https:") {
+      return { status: "unavailable" } satisfies DesktopPreviewAccount;
+    }
+    const manager = yield* PreviewManager.PreviewManager;
+    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
+    const session = yield* manager.getBrowserSession(scope, persistent, namespace);
+    return yield* Effect.promise(async (): Promise<DesktopPreviewAccount> => {
+      try {
+        const response = await session.fetch(
+          new URL("/_agent-native/auth/session", origin.origin).href,
+          {
+            credentials: "include",
+            redirect: "error",
+            cache: "no-store",
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        return classifyAgentNativeSession(response.status, await response.text());
+      } catch {
+        return { status: "unavailable" };
+      }
+    });
+  }),
+});
+
 const resolveTunnelAccess = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_TUNNEL_ACCESS_RESOLVE_CHANNEL,
   payload: DesktopPreviewTunnelAccessResolutionInputSchema,
@@ -574,6 +631,7 @@ export const methods = [
   clearCookies,
   clearCache,
   getPreviewConfig,
+  readAgentNativeAccount,
   resolveTunnelAccess,
   forwardPort,
   stopPortForward,

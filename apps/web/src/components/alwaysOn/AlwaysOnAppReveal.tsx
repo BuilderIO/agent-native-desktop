@@ -26,7 +26,10 @@ export function AlwaysOnAppReveal(props: {
   const activeBot = state?.bots.find((bot) => bot.threadId === visibleThread?.threadId);
   const latest = state?.feed.find(
     (item) =>
-      item.botId === activeBot?.id && item.status === "delivered" && item.card.app !== undefined,
+      item.botId === activeBot?.id &&
+      item.status === "delivered" &&
+      item.autoHandled !== true &&
+      item.card.app !== undefined,
   );
   const latestPath = latest?.card.app;
   const loaded = state !== null && activeBot !== undefined;

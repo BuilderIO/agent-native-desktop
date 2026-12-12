@@ -184,9 +184,7 @@ export type PreviewForwardedShortcut = typeof PreviewForwardedShortcut.Type;
 export const WORKSPACE_APP_SHELL_COMMANDS = [
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
-  "chat.new",
   "sidebar.toggle",
-  "commandPalette.toggle",
   "browser.open",
   "workspace.focusNext",
   "workspace.focusPrevious",

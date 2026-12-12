@@ -357,7 +357,6 @@ function layerTest(input: {
         Effect.andThen(input.onWindowCreate ?? Effect.void),
         Effect.as(input.window),
       ),
-    allHiddenOrMinimized: Effect.succeed(false),
     main: Ref.get(input.mainWindow),
     currentMainOrFirst: Ref.get(input.mainWindow).pipe(
       Effect.map(Option.orElse(() => Option.fromNullishOr(input.fallbackWindow ?? null))),
@@ -495,7 +494,6 @@ const makeSplashScenario = (createOutcomes: readonly (Electron.BrowserWindow | n
           yield* Ref.update(createdWindows, (windows) => [...windows, outcome]);
           return outcome;
         }),
-      allHiddenOrMinimized: Effect.succeed(false),
       main: Ref.get(mainWindow),
       currentMainOrFirst,
       focusedMainOrFirst: currentMainOrFirst,
@@ -557,7 +555,7 @@ const captureTwo = DesktopSnapShotId.make("22222222-2222-4222-8222-222222222222"
 
 describe("DesktopWindow", () => {
   it("restores bounds only when the window fits within a connected display", () => {
-    const persistedBounds = { x: 2040, y: 80, width: 1320, height: 880 };
+    const persistedBounds = { x: 2040, y: 80, width: 1460, height: 900 };
     const displays = [
       { x: 0, y: 0, width: 1920, height: 1080 },
       { x: 1920, y: 0, width: 2560, height: 1440 },
@@ -693,6 +691,39 @@ describe("DesktopWindow", () => {
           assert.equal(yield* Ref.get(createCount), 2);
         }).pipe(Effect.provide(layerTest({ window: fake.window, createCount, mainWindow })));
       }),
+  );
+
+  it.effect("background proofs open a paintable shell without a splash or chat focus", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
+      try {
+        vi.stubEnv("AGENT_NATIVE_BACKGROUND_PROOF", "1");
+        yield* Effect.gen(function* () {
+          const windows = yield* DesktopWindow.DesktopWindow;
+          yield* windows.showConnectingSplash;
+          assert.equal(yield* Ref.get(createCount), 0);
+          yield* windows.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fake.windowListeners.get("ready-to-show")?.();
+          yield* windows.dispatchMenuAction("chat.new");
+          yield* windows.activate;
+          assert.equal(yield* Ref.get(createCount), 1);
+          assert.equal(createdWindowOptions[0]?.show, false);
+          assert.equal(createdWindowOptions[0]?.webPreferences?.backgroundThrottling, false);
+          assert.lengthOf(fake.setBackgroundThrottling.mock.calls, 0);
+          assert.lengthOf(fake.focusContents.mock.calls, 0);
+          assert.isTrue(fake.send.mock.calls.some(([, payload]) => payload === "chat.new"));
+        }).pipe(
+          Effect.provide(
+            layerTest({ window: fake.window, createCount, mainWindow, createdWindowOptions }),
+          ),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
   );
 
   it.effect("a login launch keeps the main window and splash hidden until activated", () =>
@@ -1689,6 +1720,21 @@ describe("DesktopWindow", () => {
 
           assert.deepEqual(webPreferences.additionalArguments, expected);
           assert.isTrue(webPreferences.contextIsolation);
+
+          const appPreload = (src: string) => {
+            const preferences: Electron.WebPreferences = { preload: "/page-chosen.cjs" };
+            willAttachWebview({ preventDefault: () => {} }, preferences, {
+              partition: "persist:t3code-preview-agent-native-app-mail",
+              src,
+            });
+            return preferences.preload;
+          };
+          assert.match(
+            appPreload("https://mail.example.test/?compose=1&inline=1") ?? "",
+            /inline-app-preload\.cjs$/,
+          );
+          assert.isUndefined(appPreload("https://mail.example.test/?compose=1"));
+          assert.isUndefined(appPreload("not a url"));
         }).pipe(Effect.provide(layer));
       }),
   );

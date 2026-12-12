@@ -1,5 +1,9 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import {
   hideWorkspaceApp,
+  SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
+  ShellIcon,
+  SidebarSectionTitle,
   shellAppKey,
   useWorkspaceApp,
   useWorkspaceAppEntries,
@@ -11,12 +15,10 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { CustomAppBadge } from "./customApps/CustomAppBadge";
-import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { isBrowserOrigin } from "../browser/browserOrigin";
 import { ModsNavigation } from "./mods/ModsNavigation";
-import { WorkspaceAppsCatalog } from "./WorkspaceAppsCatalog";
+import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -79,7 +81,16 @@ import {
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 
-import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon, SettingsIcon } from "lucide-react";
+import { IconPlus } from "@tabler/icons-react";
+import {
+  BotIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  SettingsIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -248,6 +259,8 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { Button } from "./ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import {
   Combobox,
@@ -259,10 +272,15 @@ import {
   ComboboxTrigger,
   useComboboxFilter,
 } from "./ui/combobox";
-import { AlwaysOnSidebarSection } from "./alwaysOn/AlwaysOnSidebarSection";
+import {
+  AlwaysOnSidebarSection,
+  isSidebarAssistantVisible,
+} from "./alwaysOn/AlwaysOnSidebarSection";
+import { useCreateAssistant } from "./alwaysOn/useCreateAssistant";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
+import { ensureLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -951,7 +969,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const boringSidebarEnabled =
+    useClientSettings((settings) => settings.boringSidebarEnabled) && !IS_AGENT_NATIVE;
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1051,7 +1070,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       routeDraftThread?.originApp ??
         (routeThreadRef ? readThreadShell(routeThreadRef)?.originApp : null),
     );
-  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
+  const shellAppEntries = !isElectron || isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
@@ -1067,12 +1086,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const archivedProjectKeys = new Set(
     projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
   );
-  const chosenProjectScopeKeys = resolveSidebarProjectScopeKeys({
-    groups: projectGroups,
-    keys: persistedProjectScopeKeys,
-    settings: projectGroupingSettings,
-    canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
-  }).filter((key) => !archivedProjectKeys.has(key));
+  const chosenProjectScopeKeys = IS_AGENT_NATIVE
+    ? []
+    : resolveSidebarProjectScopeKeys({
+        groups: projectGroups,
+        keys: persistedProjectScopeKeys,
+        settings: projectGroupingSettings,
+        canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+      }).filter((key) => !archivedProjectKeys.has(key));
   const chosenProjectGroups = scopeGroups.filter((project) =>
     chosenProjectScopeKeys.includes(project.projectKey),
   );
@@ -1087,7 +1108,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const allThreads = useQuietThreadShells();
-  const { environmentId: alwaysOnEnvironmentId, state: alwaysOnState } = useAlwaysOn();
+  const {
+    environmentId: alwaysOnEnvironmentId,
+    state: alwaysOnState,
+    enabled: alwaysOnEnabled,
+  } = useAlwaysOn();
+  const hasSidebarAssistants =
+    (alwaysOnState?.bots.some((bot) => isSidebarAssistantVisible(bot, alwaysOnEnabled)) ?? false) &&
+    alwaysOnEnvironmentId !== null;
+  const createAssistant = useCreateAssistant();
   const botThreadIds = new Set(
     alwaysOnState?.bots.flatMap((bot) => (bot.threadId === null ? [] : [bot.threadId])) ?? [],
   );
@@ -2978,7 +3007,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    if (openWorkspaceAppKey !== null && !isMobile) {
+    if (IS_AGENT_NATIVE || (openWorkspaceAppKey !== null && !isMobile)) {
+      if (isMobile) setOpenMobile(false);
       dispatchMenuAction("chat.new");
       return;
     }
@@ -3020,6 +3050,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const openAppWithItsChat = (entry: ShellAppEntry) => {
+    if (!isElectron) {
+      void ensureLocalApi().shell.openExternal(entry.url);
+      return;
+    }
     void openAppWithChat({
       entry,
       router,
@@ -3031,14 +3065,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
-  const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
     <SidebarFolderDrop
+      enabled={!IS_AGENT_NATIVE}
       onClickCapture={(event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (!shouldDismissWorkspaceAppForSidebarClick(target)) return;
@@ -3049,10 +3084,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
+        fill={!chatsSectionCollapsed || isSearchingThreads}
         fixedHeader={
-          <SidebarGroup className="z-[1]">
+          <SidebarGroup className="z-[1] -mt-1.5 mb-0.5">
             <SidebarThreadHeader
-              hasProjects={projectGroups.length > 0}
+              hasProjects={!IS_AGENT_NATIVE && projectGroups.length > 0}
               projectScope={
                 <Combobox
                   items={projectScopeItems}
@@ -3277,16 +3313,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               }
               onNewThread={handleNewThreadClick}
               newThreadDisabled={
-                projects.length === 0 && (isMobile || openWorkspaceAppKey === null)
+                !IS_AGENT_NATIVE &&
+                projects.length === 0 &&
+                (isMobile || openWorkspaceAppKey === null)
               }
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
+                !IS_AGENT_NATIVE &&
                 !shouldCreateNewThreadInCurrentProject(
                   false,
                   scopeGroups.length,
                   projectGroups.length,
                 )
+              }
+              commandPaletteShortcutLabel={
+                IS_AGENT_NATIVE && isElectron
+                  ? null
+                  : shortcutLabelForCommand(keybindings, "commandPalette.toggle")
               }
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
@@ -3303,34 +3347,67 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {isSearchingThreads ? null : <AlwaysOnSidebarSection />}
+        {isSearchingThreads ? null : (
+          <AlwaysOnSidebarSection onNewAssistant={IS_AGENT_NATIVE ? createAssistant : null} />
+        )}
+        <SidebarSectionTitle
+          label={gt("Chats")}
+          action={
+            IS_AGENT_NATIVE && createAssistant && !isSearchingThreads ? (
+              !hasSidebarAssistants ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={gt("Create")}
+                        className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
+                      />
+                    }
+                  >
+                    <ShellIcon icon={IconPlus} size={14} />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem onClick={handleNewThreadClick}>
+                      <SquarePenIcon />
+                      {gt("New chat")}
+                    </MenuItem>
+                    <MenuItem onClick={() => void createAssistant()}>
+                      <BotIcon />
+                      {gt("New assistant")}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={gt("New chat")}
+                        data-opens-chat=""
+                        className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
+                        onClick={handleNewThreadClick}
+                      />
+                    }
+                  >
+                    <ShellIcon icon={IconPlus} size={14} />
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">{gt("New chat")}</TooltipPopup>
+                </Tooltip>
+              )
+            ) : null
+          }
+          listId="sidebar-chats-list"
+          collapsed={chatsSectionCollapsed}
+          onCollapsedChange={setChatsSectionCollapsed}
+        />
         <SidebarGroup
           id="sidebar-chats-list"
-          className="flex-1 data-[collapsed=true]:[&>*:not(button)]:hidden"
-          data-collapsed={chatsSectionCollapsed}
+          className="flex-1"
+          hidden={chatsSectionCollapsed && !isSearchingThreads}
           role="presentation"
         >
-          <button
-            type="button"
-            aria-expanded={!chatsSectionCollapsed}
-            aria-controls="sidebar-chats-list"
-            onClick={() => setChatsSectionCollapsed(!chatsSectionCollapsed)}
-            className="mx-2 flex h-8 min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-(--control-radius) px-2 text-left text-xs font-medium text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-          >
-            <span className="min-w-0 truncate">
-              <T>Chats</T>
-            </span>
-            <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-sidebar-border/50" />
-            <ChevronDownIcon
-              aria-hidden="true"
-              className={[
-                "size-3 shrink-0 transition-transform duration-150",
-                chatsSectionCollapsed ? "-rotate-90" : null,
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            />
-          </button>
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <TooltipProvider
@@ -3781,8 +3858,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
-      {isElectron ? <ModsNavigation /> : null}
-      <WorkspaceAppsCatalog
+      <WorkspaceSidebarApps
         className="shrink-0"
         trailingRow={
           isElectron && isPreviewSupportedInRuntime() ? (
@@ -3800,22 +3876,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}
-        renderBadge={(entry) =>
-          primaryEnvironmentId && entry.catalogId ? (
-            <CustomAppBadge environmentId={primaryEnvironmentId} appId={entry.catalogId} />
-          ) : null
-        }
-        renderAction={(entry) =>
-          primaryEnvironmentId && entry.catalogId ? (
-            <CustomAppMenu
-              environmentId={primaryEnvironmentId}
-              appId={entry.catalogId}
-              appName={entry.displayName}
-              showRowStatus
-            />
-          ) : null
-        }
       />
+      {chatsSectionCollapsed && !isSearchingThreads ? (
+        <div aria-hidden="true" className="flex-1" />
+      ) : null}
+      {isElectron ? <ModsNavigation /> : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

@@ -1,4 +1,5 @@
 import type { EnvironmentId, OrchestrationV2Run } from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { IconX } from "@tabler/icons-react";
 import { useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
@@ -52,7 +53,12 @@ export function AssistantSuggestionChips({
   const rowKey = `${environmentId}\u0000${last.id}`;
   if (dismissed.has(rowKey)) return null;
   const chips = assistantSuggestions(
-    { connected: connectedServices(connections), predicted, ...lastExchange(messages) },
+    {
+      connected: connectedServices(connections),
+      predicted,
+      workflowDiscoveryAvailable: thread?.id === ALWAYS_ON_DEFAULT_THREAD_ID,
+      ...lastExchange(messages),
+    },
     (suggestion) => (suggestion.translated ? m(suggestion.prompt) : suggestion.prompt),
   );
   if (chips.length === 0) return null;

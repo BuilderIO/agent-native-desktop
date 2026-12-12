@@ -23,7 +23,6 @@ import {
   startBuilderCallbackListener,
   type BuilderCallbackListener,
 } from "./connectCallback.ts";
-import { pickBuilderHermesModel, type BuilderHermesRoute } from "./hermesRoute.ts";
 import { DEFAULT_BUILDER_GATEWAY_BASE_URL, fetchBuilderGatewayModels } from "./models.ts";
 import {
   BUILDER_PI_INSTANCE_ID,
@@ -51,8 +50,6 @@ export class BuilderGatewayService extends Context.Service<
     /** Starts browser sign-in and returns the page to open; the instance appears once it finishes. */
     readonly beginConnect: Effect.Effect<{ readonly authUrl: string }, ProviderSetupError>;
     readonly disconnect: Effect.Effect<void, ProviderSetupError>;
-    /** Where Hermes can reach the gateway while connected; the bearer changes on each server start. */
-    readonly hermesRoute: Effect.Effect<Option.Option<BuilderHermesRoute>>;
   }
 >()("t3/builderGateway/BuilderGatewayService") {}
 
@@ -76,7 +73,6 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
   // Read on every gateway request, so disconnecting stops use at once.
   let builderKey: string | undefined;
   let proxy: BuilderGatewayProxy | undefined;
-  let hermesRoute: BuilderHermesRoute | undefined;
   let pending: BuilderCallbackListener | undefined;
 
   yield* Effect.addFinalizer(() =>
@@ -127,12 +123,6 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
           cause,
         ),
     });
-    // The proxy works whether or not the pi instance below can be saved, so Hermes can use it now.
-    const hermesModel = pickBuilderHermesModel(models);
-    hermesRoute =
-      hermesModel === undefined
-        ? undefined
-        : { baseUrl: running.baseUrl, bearer: running.bearer, model: hermesModel };
     const plan = planBuilderPiProvider({
       hasBuilderToken: true,
       proxy: { baseUrl: running.baseUrl, bearer: running.bearer },
@@ -210,7 +200,6 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
     pending?.close();
     pending = undefined;
     builderKey = undefined;
-    hermesRoute = undefined;
     yield* secrets
       .remove(BUILDER_KEY_SECRET)
       .pipe(
@@ -242,9 +231,6 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
   return BuilderGatewayService.of({
     beginConnect: beginConnect(),
     disconnect: disconnect(),
-    hermesRoute: Effect.sync(() =>
-      hermesRoute === undefined ? Option.none() : Option.some(hermesRoute),
-    ),
   });
 });
 

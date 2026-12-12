@@ -1,4 +1,4 @@
-import { AuthSettingsWriteScope, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react-native";
@@ -8,8 +8,6 @@ import { Pressable, View } from "react-native";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { defaultAlwaysOnBot, useAlwaysOn } from "../../state/alwaysOn";
-import { useEnvironmentsWithScope } from "../../state/session";
-import { AlwaysOnControlsSheet } from "./AlwaysOnControlsSheet";
 import { AlwaysOnHomeSection } from "./AlwaysOnHomeSection";
 
 export function AlwaysOnDrawerEntry(props: {
@@ -22,10 +20,6 @@ export function AlwaysOnDrawerEntry(props: {
   const navigation = useNavigation();
   const alwaysOn = useAlwaysOn();
   const { environmentId, state } = alwaysOn;
-  const writable = useEnvironmentsWithScope(
-    environmentId === null ? [] : [{ environmentId }],
-    AuthSettingsWriteScope,
-  );
   const bot = state === null ? null : defaultAlwaysOnBot(state);
   const selected =
     props.selectedThread != null &&
@@ -33,7 +27,6 @@ export function AlwaysOnDrawerEntry(props: {
     props.selectedThread.threadId === bot?.threadId;
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const showActions = expanded ?? selected;
-  const [panel, setPanel] = useState<"new" | "memory" | null>(null);
 
   return (
     <View>
@@ -78,25 +71,7 @@ export function AlwaysOnDrawerEntry(props: {
               navigation.navigate("AlwaysOnFeed");
             }}
           />
-          <DrawerAction
-            icon="plus"
-            label={gt("New assistant")}
-            disabled={!writable.has(environmentId)}
-            onPress={() => setPanel("new")}
-          />
-          <DrawerAction
-            icon="brain"
-            label={gt("Memory & skills")}
-            onPress={() => setPanel("memory")}
-          />
         </View>
-      )}
-      {panel === null || environmentId === null ? null : (
-        <AlwaysOnControlsSheet
-          environmentId={environmentId}
-          initialView={panel}
-          onClose={() => setPanel(null)}
-        />
       )}
     </View>
   );

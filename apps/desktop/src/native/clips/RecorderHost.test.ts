@@ -116,6 +116,7 @@ async function fixture(
       setIgnoreMouseEvents: vi.fn(),
       showInactive: vi.fn(),
       isVisible: vi.fn(() => true),
+      isFocused: vi.fn(() => false),
       hide: vi.fn(),
       loadFile: vi.fn(async (file: string, options: { hash: string }) => {
         url = `file://${file}#${options.hash}`;
@@ -1630,6 +1631,35 @@ describe("recorder surfaces", () => {
     );
     expect(readSignIn).toHaveBeenCalledOnce();
   });
+  it("loads Clips Settings when a preference cookie changes during the snapshot", async () => {
+    await using f = await fixture(
+      false,
+      {
+        services: {
+          readSnapshot: async () => {
+            throw new SettingsError("unavailable");
+          },
+          getFeatureConfig: async () => ({ voiceEnabled: false }),
+        } as unknown as import("./SettingsServices.ts").SettingsServices,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+      },
+      "https://labs.agent-native.com/clips",
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    f.fetch.mockImplementation(async (url) => {
+      f.cookies.emit("changed", {}, { domain: "labs.agent-native.com", httpOnly: false });
+      return url.endsWith("/auth/session")
+        ? Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" })
+        : Response.json({ result: { values: {} } });
+    });
+    await expect(f.invoke(1, "settings", { operation: "snapshot" })).resolves.toMatchObject({
+      ok: true,
+      value: { advanced: { signedInAs: "qa@example.invalid" } },
+    });
+    expect(f.windows[1]!.destroyed).toBe(false);
+  });
   it("opens advanced settings in its initial document load", async () => {
     await using f = await fixture(false, {
       services: {} as import("./SettingsServices.ts").SettingsServices,
@@ -1733,6 +1763,63 @@ describe("recorder surfaces", () => {
       expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
     },
   );
+  const settingsOnly = {
+    services: {} as import("./SettingsServices.ts").SettingsServices,
+    openSignIn: async () => {},
+    login: { get: () => false, set: () => {} },
+    accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+  };
+  it("replaces a settings window whose account changed with sign-in instead of a dead end", async () => {
+    await using f = await fixture(false, settingsOnly);
+    await f.host.show();
+    await f.invoke(0, "settings");
+    const stale = f.windows[1]!;
+    expect(stale.webContents.getURL()).toMatch(/#settings$/);
+    f.fetch.mockResolvedValue(new Response(null, { status: 401 }));
+    f.replaceSession();
+    await expect(f.invoke(1, "settings", { operation: "snapshot" })).resolves.toEqual({
+      ok: false,
+      code: "session_changed",
+    });
+    expect(stale.isDestroyed()).toBe(true);
+    await vi.waitFor(() => expect(f.windows).toHaveLength(3));
+    const signIn = f.windows[2]!;
+    expect(signIn.webContents.getURL()).toMatch(/#sign-in$/);
+    await vi.waitFor(() => expect(signIn.showInactive).toHaveBeenCalledOnce());
+    expect(signIn.isDestroyed()).toBe(false);
+    await expect(
+      f.invoke(2, "settingsNavigate", { destination: "close" }),
+    ).resolves.toBeUndefined();
+    expect(signIn.isDestroyed()).toBe(true);
+  });
+  it.each([false, true])(
+    "closes a frameless settings window on request with staleAccount=%s",
+    async (stale) => {
+      await using f = await fixture(false, settingsOnly);
+      await f.host.show();
+      await f.invoke(0, "settings");
+      const settings = f.windows[1]!;
+      if (stale) f.replaceSession();
+      const fetches = f.fetch.mock.calls.length;
+      await expect(
+        f.invoke(1, "settingsNavigate", { destination: "close" }),
+      ).resolves.toBeUndefined();
+      expect(settings.isDestroyed()).toBe(true);
+      expect(f.windows).toHaveLength(2);
+      expect(f.fetch.mock.calls.length).toBe(fetches);
+    },
+  );
+  it("keeps the app in the Dock when recorder windows join every workspace", async () => {
+    await using f = await fixture(false, settingsOnly);
+    await f.host.show();
+    await f.invoke(0, "settings");
+    expect(f.windows.length).toBeGreaterThan(1);
+    for (const window of f.windows)
+      expect(window.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
+  });
   it("keeps capture bound when a background session notification leaves the selected session unchanged", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -2479,15 +2566,13 @@ describe("recorder surfaces", () => {
           bytes: (init!.body as Uint8Array).byteLength,
         });
       if (url.includes("/chunk"))
-        // A processing receipt is not finalised (source lib/upload-verification.ts treats the two as exclusive);
-        // the previous fixture said both, which the source's verifier never accepts.
         return Response.json({
           ok: true,
           finalized: false,
           verificationPending: true,
           status: "processing",
           sourceSizeBytes: 4,
-          durationMs: 1000,
+          durationMs: 10_000,
         });
       throw new Error("Unexpected fixture request");
     });
@@ -2501,7 +2586,7 @@ describe("recorder surfaces", () => {
       durationMs: 1000,
     };
     await expect(f.invoke(0, "upload", payload)).rejects.toThrow(
-      "The server could not finish verifying this upload",
+      "The uploaded duration did not match the local recording",
     );
     expect((await f.invoke(1, "overlayState")).lifetime).toBe("failed");
     await expect(f.invoke(0, "prepare")).rejects.toThrow("Finish or discard");
@@ -3124,5 +3209,154 @@ describe("clips menu-bar live state", () => {
     f.windows[0]!.isVisible.mockReturnValue(false);
     f.host.toggle();
     expect(f.windows[0]!.showInactive).toHaveBeenCalled();
+  });
+});
+
+describe("clips popover camera preview and dismiss teardown", () => {
+  it("shows the corner camera preview bubble while popover is open, switches devices, and destroys it when turned off", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-a" });
+    expect(f.windows).toHaveLength(2);
+    const bubble = f.windows[1]!;
+    expect(bubble.showInactive).toHaveBeenCalledOnce();
+    expect(bubble.setPosition).toHaveBeenCalledOnce();
+    await expect(f.invoke(1, "bubble", { operation: "getState" })).resolves.toMatchObject({
+      size: "small",
+      cameraDeviceId: "cam-a",
+    });
+
+    await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-b" });
+    expect(f.windows).toHaveLength(2);
+    expect(bubble.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      JSON.stringify({ cameraDeviceId: "cam-b" }),
+    );
+    await expect(f.invoke(1, "bubble", { operation: "getState" })).resolves.toMatchObject({
+      cameraDeviceId: "cam-b",
+    });
+
+    await f.invoke(0, "cameraPreview", { enabled: false });
+    expect(bubble.destroy).toHaveBeenCalledOnce();
+    expect(bubble.isDestroyed()).toBe(true);
+  });
+
+  it.each(["toggle", "close", "blur", "hide"] as const)(
+    "destroys the camera preview bubble and stops popover media on idle %s, then reopens cleanly",
+    async (dismissal) => {
+      await using f = await fixture();
+      await f.host.show();
+      const popover = f.windows[0]!;
+      await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-a" });
+      const firstBubble = f.windows[1]!;
+      expect(firstBubble.isDestroyed()).toBe(false);
+      popover.webContents.send.mockClear();
+
+      if (dismissal === "toggle") f.host.toggle();
+      else if (dismissal === "close") await f.invoke(0, "close");
+      else if (dismissal === "blur") popover.emit("blur");
+      else popover.emit("hide");
+
+      expect(firstBubble.destroy).toHaveBeenCalledOnce();
+      expect(firstBubble.isDestroyed()).toBe(true);
+      expect(popover.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "hide");
+      if (dismissal !== "hide") expect(popover.hide).toHaveBeenCalledOnce();
+
+      // A late preview request while dismissed must not resurrect a zombie bubble.
+      await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-a" });
+      expect(f.windows).toHaveLength(2);
+
+      // Reopening the popover cleanly allows a new camera preview bubble to appear and tear down again.
+      popover.isVisible.mockReturnValue(true);
+      await f.host.show();
+      await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-b" });
+      expect(f.windows).toHaveLength(3);
+      const secondBubble = f.windows[2]!;
+      expect(secondBubble.isDestroyed()).toBe(false);
+      expect(secondBubble.showInactive).toHaveBeenCalledOnce();
+      await f.invoke(0, "close");
+      expect(secondBubble.destroy).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not show a preview bubble that finishes loading after the popover is dismissed", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const loaded = Promise.withResolvers<void>();
+    const created = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementation((config) => {
+      const window = make(config);
+      if (config.width === 216) {
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          created.resolve();
+          await loaded.promise;
+        });
+      }
+      return window;
+    });
+    const opening = f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-a" });
+    await created.promise;
+    const bubble = f.windows[1]!;
+    f.host.toggle();
+    loaded.resolve();
+    await opening;
+    expect(bubble.isDestroyed()).toBe(true);
+    expect(bubble.showInactive).not.toHaveBeenCalled();
+  });
+
+  it("keeps popover open when focus moves to the preview bubble and dismisses both when bubble blurs away", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const popover = f.windows[0]!;
+    await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-a" });
+    const bubble = f.windows[1]!;
+    popover.hide.mockClear();
+
+    bubble.isFocused.mockReturnValue(true);
+    popover.emit("blur");
+    expect(popover.hide).not.toHaveBeenCalled();
+    expect(bubble.isDestroyed()).toBe(false);
+
+    bubble.isFocused.mockReturnValue(false);
+    popover.isFocused.mockReturnValue(false);
+    bubble.emit("blur");
+    expect(popover.hide).toHaveBeenCalledOnce();
+    expect(bubble.isDestroyed()).toBe(true);
+    expect(popover.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "hide");
+  });
+
+  it("preserves the active recording and camera bubble when popover hides, blurs, or closes", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const popover = f.windows[0]!;
+    await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-a" });
+    const bubble = f.windows[1]!;
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: true, cameraDeviceId: "cam-a" });
+    // Recording reuses the live preview bubble and hides the popover without tearing down media.
+    expect(bubble.isDestroyed()).toBe(false);
+    expect(popover.hide).toHaveBeenCalledOnce();
+    expect(popover.webContents.send).not.toHaveBeenCalledWith("desktop:clips-command", "hide");
+
+    popover.webContents.send.mockClear();
+    popover.emit("blur");
+    popover.emit("hide");
+    await f.invoke(0, "close");
+    expect(bubble.isDestroyed()).toBe(false);
+    expect(popover.webContents.send).not.toHaveBeenCalledWith("desktop:clips-command", "hide");
+  });
+
+  it("destroys an idle preview bubble when a recording starts without camera", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "cameraPreview", { enabled: true, cameraDeviceId: "cam-a" });
+    const bubble = f.windows[1]!;
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    expect(bubble.destroy).toHaveBeenCalledOnce();
+    expect(bubble.isDestroyed()).toBe(true);
   });
 });

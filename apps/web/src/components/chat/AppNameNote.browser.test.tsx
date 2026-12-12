@@ -1,4 +1,4 @@
-import { workspaceAppEntries } from "@agent-native/shell";
+import { formatAppTag, workspaceAppEntries } from "@agent-native/shell";
 import { EnvironmentId, MessageId, RunId, type UnknownContextRecord } from "@t3tools/contracts";
 import {
   formatComposerContextReference,
@@ -99,7 +99,7 @@ function props(entries: TimelineEntry[], runId: RunId): ComponentProps<typeof Th
   };
 }
 
-it("shows no app-name note under a message sent beside an app or under the answer that used it", async () => {
+it("shows the app the agent used above the message, and no app-name note under the answer", async () => {
   const mail = mailEntry();
   const runId = RunId.make("app-note-run");
   const record = appViewRecord("live-pane");
@@ -153,13 +153,19 @@ it("shows no app-name note under a message sent beside an app or under the answe
   await expect.element(screen.getByText("draft a reply to the tom and brent thread")).toBeVisible();
   await expect.element(screen.getByText("Drafted a reply to Tom and Brent.")).toBeVisible();
   expect(container.querySelector("[data-post-turn-app-view]")).toBeNull();
-  expect(container.querySelector(`[aria-label="Open ${mail.displayName}"]`)).toBeNull();
+  // The live pane's own record still never becomes a chip; the app the agent used does, once.
   expect(container.querySelector(`[aria-label="App, ${mail.displayName}"]`)).toBeNull();
   const chipLabels = Array.from(
     container.querySelectorAll('[data-slot="context-chip-label"]'),
     (label) => label.textContent,
   );
   expect(chipLabels).not.toContain(mail.displayName);
+  await expect
+    .element(screen.getByRole("button", { name: `Open ${mail.displayName}` }))
+    .toBeVisible();
+  expect(
+    Array.from(container.querySelectorAll("[data-message-app-chip]"), (chip) => chip.textContent),
+  ).toEqual([mail.displayName]);
 });
 
 it("still shows an item the user dragged into the message from the app", async () => {
@@ -177,4 +183,35 @@ it("still shows an item the user dragged into the message from the app", async (
   await expect
     .element(screen.getByRole("button", { name: `Open ${mail.displayName}` }))
     .toBeVisible();
+});
+
+it("shows tagged apps as chips above the text instead of their tokens", async () => {
+  const entries = workspaceAppEntries();
+  const calendar = entries.find((entry) => entry.appId === "calendar") ?? entries[1]!;
+  const runId = RunId.make("tagged-run");
+  const tagged: TimelineEntry = {
+    id: "tagged",
+    kind: "message",
+    createdAt: CREATED_AT,
+    message: {
+      id: MessageId.make("tagged"),
+      role: "user",
+      runId,
+      text: `${formatAppTag(calendar)} what is on today`,
+      streaming: false,
+      createdAt: CREATED_AT,
+      updatedAt: CREATED_AT,
+    },
+  };
+  const container = document.createElement("div");
+  container.style.width = "320px";
+  container.style.height = "600px";
+  await using screen = await render(<ThreadTimeline {...props([tagged], runId)} />, {
+    container,
+  });
+  await expect.element(screen.getByText("what is on today", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: `Open ${calendar.displayName}` }))
+    .toBeVisible();
+  expect(container.textContent).not.toContain("](app:");
 });

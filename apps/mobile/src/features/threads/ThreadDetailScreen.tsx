@@ -49,6 +49,7 @@ import {
 import type {
   EnvironmentId,
   RuntimeRequestId,
+  OrchestrationMessageContext,
   ScopedThreadRef,
   ServerConfig as T3ServerConfig,
   UsageLimitsReport,
@@ -1334,7 +1335,11 @@ function ThreadDetailBody(
   })();
 
   const appMessageTarget = props.selectedThreadDetailRef;
-  const handleSendAppMessage = async (text: string, target: ScopedThreadRef) => {
+  const handleSendAppMessage = async (
+    text: string,
+    target: ScopedThreadRef,
+    context?: OrchestrationMessageContext,
+  ) => {
     const metadata = makeQueuedMessageMetadata();
     await enqueueThreadOutboxMessage({
       environmentId: target.environmentId,
@@ -1343,6 +1348,7 @@ function ThreadDetailBody(
       commandId: CommandId.make(metadata.commandId),
       text,
       attachments: [],
+      ...(context === undefined ? {} : { context }),
       dispatchMode: "queue",
       createdAt: metadata.createdAt,
     });
@@ -1626,6 +1632,12 @@ function ThreadDetailBody(
                                   cause instanceof Error ? cause.message : undefined,
                                 ),
                             )
+                        : undefined
+                    }
+                    onSendUndoPrompt={
+                      props.canOperateThread && !isProviderSubagent && appMessageTarget !== null
+                        ? ({ text, context }) =>
+                            handleSendAppMessage(text, appMessageTarget, context)
                         : undefined
                     }
                     pendingHandoff={props.pendingHandoff}

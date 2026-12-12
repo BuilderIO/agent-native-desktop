@@ -44,6 +44,10 @@ export function useAlwaysOn(): AlwaysOnView {
 
 export function useAlwaysOnCommands() {
   return {
+    wakeNow: useAtomCommand(serverEnvironment.wakeAlwaysOnBot, {
+      label: "always-on wake now",
+      reportFailure: true,
+    }),
     ensureBot: useAtomCommand(serverEnvironment.ensureAlwaysOnBot, {
       label: "always-on ensure bot",
       reportFailure: false,

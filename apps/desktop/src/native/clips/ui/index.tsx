@@ -14,6 +14,7 @@ import { BottomHint } from "./components/BottomHint.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
+import { RetryErrorBanner } from "./components/RetryErrorBanner.tsx";
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { UpdateBanner } from "./components/UpdateBanner.tsx";
@@ -23,7 +24,6 @@ import {
   saveCaptureSetup,
 } from "./lib/capture-preferences.ts";
 import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
-import { Button } from "./components/ui/button.tsx";
 import {
   desktopUpdateRestartMessage,
   isPermissionFailure,
@@ -95,7 +95,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       micOn: state.mic,
       mode,
       source: savedSource(),
-      systemAudio: mode === "camera" ? systemAudio : systemAudio,
+      systemAudio,
     });
   };
   const [systemAudio, setSystemAudio] = useState(restoredSetup.systemAudio);
@@ -103,13 +103,54 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     error: string;
     granted: boolean | null;
   } | null>(null);
-  // The host owns storage, the local recording mode and the session; it can change them while this
-  // window is hidden (Connect storage in the browser, a Settings change, signing in). The host asks
-  // for a re-read every time it shows the popover, instead of leaving what was true at load.
+  // Re-read host-owned state and restore torn-down camera/mic previews each time the popover reopens.
   useEffect(
     () =>
       bridge().onCommand?.((command) => {
-        if (command === "refreshState") refreshHostState(false);
+        if (command === "refreshState") {
+          refreshHostState(false);
+          const phase =
+            element("popover").getAttribute("data-recorder-phase") ||
+            element("start").getAttribute("data-recorder-phase") ||
+            "idle";
+          if (phase !== "idle") return;
+          const setup = loadCaptureSetup(window.localStorage);
+          setCaptureState(setup.mode);
+          setSystemAudio(setup.systemAudio);
+          const targetMode =
+            setup.mode === "camera"
+              ? "camera"
+              : setup.source === "full-screen"
+                ? "screen"
+                : setup.source;
+          if (element<HTMLSelectElement>("mode").value !== targetMode) change("mode", targetMode);
+          if (setup.cameraOn && setup.mode !== "screen") {
+            const cameraButton = element("camera");
+            if (
+              cameraButton.getAttribute("aria-pressed") !== "true" &&
+              cameraButton.getAttribute("data-pending") !== "true"
+            )
+              click("camera");
+          }
+          if (setup.micOn) {
+            const micButton = element("mic");
+            if (
+              micButton.getAttribute("aria-pressed") !== "true" &&
+              micButton.getAttribute("data-pending") !== "true"
+            )
+              click("mic");
+          }
+          return;
+        }
+        if (command === "camera-off") {
+          setCaptureState("screen");
+          const current = loadCaptureSetup(window.localStorage);
+          saveCaptureSetup(window.localStorage, {
+            ...current,
+            cameraOn: false,
+            mode: "screen",
+          });
+        }
       }) ?? (() => {}),
     [],
   );
@@ -134,13 +175,15 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   useLayoutEffect(() => {
     const node = appRef.current;
     if (!node || popoverAutoSize.disabled) return;
+    const content = node.querySelector(".recorder-home-content");
     let frame = 0;
     let settle = 0;
     let last = { height: 0, width: 0 };
     const push = () => {
       frame = 0;
       const rect = node.getBoundingClientRect();
-      const next = { height: Math.ceil(rect.height), width: Math.ceil(rect.width) };
+      const overflow = content ? Math.max(0, content.scrollHeight - content.clientHeight) : 0;
+      const next = { height: Math.ceil(rect.height + overflow), width: Math.ceil(rect.width) };
       if (!shouldResizePopover(next, last)) return;
       last = next;
       void bridge()
@@ -154,6 +197,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(node);
+    if (content) observer.observe(content);
     schedule();
     return () => {
       observer.disconnect();
@@ -169,9 +213,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (document.querySelector('[role="menu"], [role="alertdialog"]')) return;
       if (state.phase !== "idle") return;
-      void bridge()
-        .request("close")
-        .catch(() => {});
+      click("close");
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -223,7 +265,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
     change("mode", mode === "camera" ? "camera" : "screen");
-    if (state.camera !== (mode !== "screen")) click("camera");
+    const cameraActiveOrPending =
+      state.camera || element("camera").getAttribute("data-pending") === "true";
+    if (cameraActiveOrPending !== (mode !== "screen")) click("camera");
   };
   // The hidden checkbox is what the recorder reads at start, and the page markup ships it checked, so it is
   // synced from state on mount and on every change - that is what makes a stored "off" take effect.
@@ -449,7 +493,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               });
               click("mic");
             }}
-            systemAudio={systemAudio}
+            systemAudio={captureMode !== "camera" && systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);
@@ -505,12 +549,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 />
               )
             ) : (
-              <div className="error-banner" role="alert">
-                {failure.message}
-                <Button variant="outline" size="sm" onClick={retryFailure}>
-                  Try again
-                </Button>
-              </div>
+              <RetryErrorBanner
+                message={failure.message}
+                onRetry={retryFailure}
+                retryLabel="Try again"
+              />
             )}
           </>
         ) : null}
@@ -547,6 +590,17 @@ if (route === "popover") {
       .request("settingsNavigate", { destination })
       .catch(() => {});
   };
+  // These windows are frameless, so Escape is their close button.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (
+      document.querySelector(
+        '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]',
+      )
+    )
+      return;
+    navigate("close");
+  });
   createRoot(element("recorder-root")).render(
     route === "settings" ? (
       <SettingsRoot

@@ -5,6 +5,8 @@ import { AuthEnvironmentMaintainScope } from "@t3tools/contracts";
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
+import { useClientSettings, usePrimarySettings } from "~/hooks/useSettings";
+import { IS_AGENT_NATIVE } from "~/branding";
 import { isLocalEnvironmentDisabled } from "~/localEnvironment";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
@@ -64,6 +66,10 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
+  const assistantsEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
+  const workspaceConnectionsEnabled = useClientSettings(
+    (settings) => settings.workspaceConnectionsEnabled,
+  );
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -100,5 +106,7 @@ export function useAvailableSettingsSearchItems() {
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
+    assistantsEnabled: assistantsEnabled || IS_AGENT_NATIVE,
+    workspaceConnectionsEnabled,
   });
 }

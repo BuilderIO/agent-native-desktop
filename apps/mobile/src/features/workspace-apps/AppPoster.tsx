@@ -24,15 +24,14 @@ export function useAppSnapshot(baseUrl: string) {
 }
 
 /**
- * Covers the app panel until its live page is ready: the app's last screen when there is one,
+ * Fills the app panel while its live page is loading: the app's last screen when there is one,
  * otherwise a plain surface with the app's icon and a small spinner. Never text.
  */
 export function AppPoster(props: {
   readonly uri: string | null;
   readonly icon: string | undefined;
-  /** True once the live page has loaded and painted. */
+  /** True when the live page starts to reveal. */
   readonly ready: boolean;
-  readonly backgroundColor?: string | null;
 }) {
   const opacity = useSharedValue(1);
   const [gone, setGone] = useState(false);
@@ -56,8 +55,8 @@ export function AppPoster(props: {
   return (
     <Animated.View
       pointerEvents="none"
-      className="absolute inset-0 items-center justify-center bg-sheet-solid"
-      style={[fadeStyle, props.backgroundColor ? { backgroundColor: props.backgroundColor } : null]}
+      className="absolute inset-0 items-center justify-center"
+      style={fadeStyle}
     >
       {props.uri !== null ? (
         <Image

@@ -1,0 +1,56 @@
+/*
+ * Dispatch MVP tokens the T3 palette has no role for. Each is derived from the live palette so it
+ * works in every theme and in light mode; the Agent-Native dark theme gets the prototype's exact
+ * values. T3 already owns --ring (focus colour) and --accent (hover surface), so the prototype's
+ * --ring is --edge here and its --accent is --brand (always the theme's primary action colour).
+ *
+ *   --field      inputs on raised surfaces           bg-field
+ *   --faint      tertiary text, placeholders, counts text-faint
+ *   --hover      row and button hover fill           bg-hover
+ *   --hairline   the one divider colour              border-hairline
+ *   --edge       1px inset ring replacing borders    inset-ring inset-ring-edge
+ *   --working    running spinner, live dots          text-working
+ *   --side-icon  sidebar and rail icons              text-side-icon
+ *   --icon       row, tool and menu icons            text-icon
+ *   --brand      primary action fill, focus ring     bg-brand, outline-brand
+ */
+@layer base {
+  :root,
+  [data-app-sidebar] {
+    --field: var(--background);
+    --faint: color-mix(in srgb, var(--muted-foreground) 85%, var(--background));
+    --hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+    --hairline: var(--border);
+    --edge: color-mix(in srgb, var(--foreground) 12%, var(--background));
+    --working: var(--info-foreground);
+    --side-icon: color-mix(in srgb, var(--sidebar-muted-foreground) 67%, var(--sidebar));
+    --icon: color-mix(in srgb, var(--muted-foreground) 80%, var(--background));
+    --brand: var(--primary);
+  }
+
+  html.dark[data-theme-id="agent-native"],
+  html.dark[data-theme-id="agent-native"] [data-app-sidebar] {
+    --field: #222222;
+    --faint: #9e9e9e;
+    --hover: rgb(255 255 255 / 6%);
+    --hairline: #333333;
+    --edge: #3a3a3a;
+    --working: #52a2ff;
+    --side-icon: #868686;
+    --sidebar-icon-color: #868686;
+    --icon: #999999;
+    --brand: #1a70eb;
+  }
+}
+
+@theme inline {
+  --color-field: var(--field);
+  --color-faint: var(--faint);
+  --color-hover: var(--hover);
+  --color-hairline: var(--hairline);
+  --color-edge: var(--edge);
+  --color-working: var(--working);
+  --color-side-icon: var(--side-icon);
+  --color-icon: var(--icon);
+  --color-brand: var(--brand);
+}

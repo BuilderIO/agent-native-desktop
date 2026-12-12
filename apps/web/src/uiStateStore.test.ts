@@ -26,6 +26,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     pullRequestMergeMethod: "merge",
     appsSectionCollapsed: false,
     chatsSectionCollapsed: false,
+    agentsSectionCollapsed: false,
     ...overrides,
   };
 }
@@ -124,6 +125,7 @@ describe("parsePersistedState", () => {
       pullRequestMergeMethod: "merge",
       appsSectionCollapsed: false,
       chatsSectionCollapsed: false,
+      agentsSectionCollapsed: false,
     });
   });
 
@@ -138,6 +140,13 @@ describe("parsePersistedState", () => {
     expect(parsePersistedState({ chatsSectionCollapsed: true }).chatsSectionCollapsed).toBe(true);
     expect(
       parsePersistedState({ chatsSectionCollapsed: "yes" as never }).chatsSectionCollapsed,
+    ).toBe(false);
+  });
+
+  it("keeps a collapsed agents section across a reload", () => {
+    expect(parsePersistedState({ agentsSectionCollapsed: true }).agentsSectionCollapsed).toBe(true);
+    expect(
+      parsePersistedState({ agentsSectionCollapsed: "yes" as never }).agentsSectionCollapsed,
     ).toBe(false);
   });
 
@@ -228,6 +237,7 @@ describe("uiStateStore persistence", () => {
       pullRequestMergeMethod: "merge",
       appsSectionCollapsed: true,
       chatsSectionCollapsed: false,
+      agentsSectionCollapsed: false,
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,

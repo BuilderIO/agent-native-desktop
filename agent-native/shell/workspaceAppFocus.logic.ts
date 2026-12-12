@@ -135,6 +135,7 @@ export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): 
   const { arm } = host;
   const hand = () => {
     cancel = null;
+    if (doc.querySelector("[data-sidebar-resizing]")) return;
     const block = appFocusBlock(doc, { composerYields: arm.armed() });
     deferred = block === "overlay";
     if (block !== null) return;

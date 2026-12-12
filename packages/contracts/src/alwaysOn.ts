@@ -38,6 +38,130 @@ export const AlwaysOnBotIcon = Schema.Literals([
 ]);
 export type AlwaysOnBotIcon = typeof AlwaysOnBotIcon.Type;
 
+export const AlwaysOnBotColor = Schema.Literals(["blue", "green", "amber", "violet", "pink"]);
+export type AlwaysOnBotColor = typeof AlwaysOnBotColor.Type;
+
+export const AlwaysOnExternalProvider = Schema.Literals([
+  "claude-code",
+  "codex",
+  "claude",
+  "chatgpt",
+  "grok-bot",
+  "muse",
+]);
+export type AlwaysOnExternalProvider = typeof AlwaysOnExternalProvider.Type;
+
+export interface AlwaysOnExternalProviderSpec {
+  readonly id: AlwaysOnExternalProvider;
+  readonly label: string;
+  readonly defaultName: string;
+  readonly defaultHandle: string;
+  readonly color: AlwaysOnBotColor;
+  readonly kind: "harness" | "mcp";
+  readonly badge: string;
+  readonly launchUrl: string | null;
+  readonly connectorsUrl: string | null;
+}
+
+export const EXTERNAL_ASSISTANT_PROVIDERS: ReadonlyArray<AlwaysOnExternalProviderSpec> = [
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    defaultName: "Claude Code",
+    defaultHandle: "claude-code",
+    color: "amber",
+    kind: "harness",
+    badge: "CC",
+    launchUrl: null,
+    connectorsUrl: null,
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    defaultName: "Codex",
+    defaultHandle: "codex",
+    color: "blue",
+    kind: "harness",
+    badge: "CX",
+    launchUrl: null,
+    connectorsUrl: null,
+  },
+  {
+    id: "claude",
+    label: "Claude / Duet",
+    defaultName: "Claude",
+    defaultHandle: "claude",
+    color: "amber",
+    kind: "mcp",
+    badge: "C",
+    launchUrl: "https://claude.ai/new",
+    connectorsUrl: "https://claude.ai/settings/connectors",
+  },
+  {
+    id: "chatgpt",
+    label: "ChatGPT",
+    defaultName: "ChatGPT",
+    defaultHandle: "chatgpt",
+    color: "green",
+    kind: "mcp",
+    badge: "G",
+    launchUrl: "https://chatgpt.com/",
+    connectorsUrl: "https://chatgpt.com/#settings/Connectors",
+  },
+  {
+    id: "grok-bot",
+    label: "Grok Bot",
+    defaultName: "Grok",
+    defaultHandle: "grok",
+    color: "violet",
+    kind: "mcp",
+    badge: "X",
+    launchUrl: "https://grok.com/",
+    connectorsUrl: "https://grok.com/settings/connectors",
+  },
+  {
+    id: "muse",
+    label: "Muse",
+    defaultName: "Muse",
+    defaultHandle: "muse",
+    color: "pink",
+    kind: "mcp",
+    badge: "M",
+    launchUrl: "https://muse.meta.com/",
+    connectorsUrl: "https://muse.meta.com/settings/connectors",
+  },
+];
+
+export function getExternalAssistantProvider(
+  provider: AlwaysOnExternalProvider | undefined,
+): AlwaysOnExternalProviderSpec | undefined {
+  return provider === undefined
+    ? undefined
+    : EXTERNAL_ASSISTANT_PROVIDERS.find((entry) => entry.id === provider);
+}
+
+export function isConsumerExternalProvider(
+  provider: AlwaysOnExternalProvider | undefined,
+): boolean {
+  return getExternalAssistantProvider(provider)?.kind === "mcp";
+}
+
+export const AlwaysOnBotAvatarSeed = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
+export const AlwaysOnBotHandle = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/));
+
+export function deriveAlwaysOnBotHandle(name: string): string {
+  return (
+    name
+      .normalize("NFKD")
+      .replace(/\p{Mark}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 40)
+      .replace(/^-+|-+$/g, "") || "assistant"
+  );
+}
+
 export const AlwaysOnWakeKind = Schema.Literals(["brief", "check_in", "custom"]);
 export type AlwaysOnWakeKind = typeof AlwaysOnWakeKind.Type;
 
@@ -59,7 +183,7 @@ export const AlwaysOnWake = Schema.Struct({
   ),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_BOT_INSTRUCTIONS_MAX)),
   enabled: Schema.Boolean,
-  /** Runs only when started, by the app or a finished connection, never at `timeOfDay`. */
+  /** Runs only when started, by the app, never at `timeOfDay`. */
   manual: Schema.optionalKey(Schema.Boolean),
   /** Set by the server once the wake exists as a scheduled task. */
   scheduledTaskId: Schema.optionalKey(Schema.NullOr(ScheduledTaskId)),
@@ -71,6 +195,11 @@ export const AlwaysOnBot = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_BOT_NAME_MAX)),
   icon: AlwaysOnBotIcon,
   isDefault: Schema.Boolean,
+  handle: Schema.optionalKey(AlwaysOnBotHandle),
+  color: Schema.optionalKey(AlwaysOnBotColor),
+  avatarSeed: Schema.optionalKey(AlwaysOnBotAvatarSeed),
+  externalProvider: Schema.optionalKey(AlwaysOnExternalProvider),
+  allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
   /** Standing instructions: who the bot is for and what it watches. Sent with every wake. */
   instructions: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_BOT_INSTRUCTIONS_MAX)),
   /** False pauses this bot's wakes and proactive cards; chatting with it still works. */
@@ -122,10 +251,18 @@ export const ProactiveCard = Schema.Struct({
   kind: ProactiveCardKind,
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(ALWAYS_ON_CARD_TITLE_MAX)),
   summary: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_CARD_SUMMARY_MAX)),
+  reason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
   details: Schema.optionalKey(
     Schema.Array(ProactiveCardDetail).check(Schema.isMaxLength(ALWAYS_ON_CARD_DETAILS_MAX)),
   ),
   app: Schema.optionalKey(ProactiveCardApp),
+  /** Clients clamp it, so a card that asks for too much still arrives. */
+  height: Schema.optionalKey(
+    Schema.Finite.annotate({
+      description:
+        "Starting height of the inline app preview in px, 160 to 560 (default 300). The app resizes it to fit when it can.",
+    }),
+  ),
   actions: Schema.optionalKey(
     Schema.Array(ProactiveCardAction).check(Schema.isMaxLength(ALWAYS_ON_CARD_ACTIONS_MAX)),
   ),
@@ -138,6 +275,12 @@ export type ProactiveCard = typeof ProactiveCard.Type;
 export const AlwaysOnFeedStatus = Schema.Literals(["delivered", "held", "dismissed"]);
 export type AlwaysOnFeedStatus = typeof AlwaysOnFeedStatus.Type;
 
+const AlwaysOnCardPattern = Schema.Struct({
+  key: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+});
+export type AlwaysOnCardPattern = typeof AlwaysOnCardPattern.Type;
+
 export const AlwaysOnFeedItem = Schema.Struct({
   id: AlwaysOnFeedItemId,
   botId: AlwaysOnBotId,
@@ -148,37 +291,18 @@ export const AlwaysOnFeedItem = Schema.Struct({
   /** While held in quiet hours: when the card is released. */
   releaseAt: Schema.NullOr(IsoDateTime),
   readAt: Schema.NullOr(IsoDateTime),
+  pattern: Schema.optionalKey(AlwaysOnCardPattern),
+  acceptedActionIndex: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  canGraduateToAutonomous: Schema.optionalKey(Schema.Boolean),
+  autoHandled: Schema.optionalKey(Schema.Boolean),
 });
 export type AlwaysOnFeedItem = typeof AlwaysOnFeedItem.Type;
-
-/**
- * What a real prompt to Hermes did. `replying`: it answered. `needsProvider`: it started but has
- * no model provider connected, so every turn fails. `failing`: it did not start or the exchange broke.
- */
-export const AlwaysOnHermesEngine = Schema.Literals(["replying", "needsProvider", "failing"]);
-export type AlwaysOnHermesEngine = typeof AlwaysOnHermesEngine.Type;
-
-export const AlwaysOnHermesStatus = Schema.Struct({
-  installed: Schema.Boolean,
-  version: Schema.NullOr(Schema.String),
-  /** The provider instance the always-on bots use when Hermes is ready. */
-  providerInstanceId: Schema.NullOr(TrimmedNonEmptyString),
-  /** True while an install started from the app is running. */
-  installing: Schema.Boolean,
-  /** The last install failure, if any, in one line. */
-  installError: Schema.NullOr(Schema.String),
-  /** Absent until the first check finishes, and from servers before engine checks. */
-  engine: Schema.optionalKey(AlwaysOnHermesEngine),
-  /** One line from Hermes explaining a non-replying engine. */
-  engineDetail: Schema.optionalKey(Schema.String),
-});
-export type AlwaysOnHermesStatus = typeof AlwaysOnHermesStatus.Type;
 
 export const AlwaysOnState = Schema.Struct({
   bots: Schema.Array(AlwaysOnBot),
   feed: Schema.Array(AlwaysOnFeedItem),
+  autoHandlePatterns: Schema.optionalKey(Schema.Array(AlwaysOnCardPattern)),
   unreadCount: Schema.Int,
-  hermes: AlwaysOnHermesStatus,
   /** The server's IANA zone, which quiet hours and wake times follow. */
   timeZone: TrimmedNonEmptyString,
 });
@@ -187,7 +311,12 @@ export type AlwaysOnState = typeof AlwaysOnState.Type;
 export const AlwaysOnSubscribeInput = Schema.Struct({});
 export type AlwaysOnSubscribeInput = typeof AlwaysOnSubscribeInput.Type;
 
-export const AlwaysOnUpsertBotInput = Schema.Struct({
+const AlwaysOnBotProfileInput = Schema.Struct({
+  color: Schema.optionalKey(AlwaysOnBotColor),
+  avatarSeed: Schema.optionalKey(AlwaysOnBotAvatarSeed),
+  externalProvider: Schema.optionalKey(AlwaysOnExternalProvider),
+  allowTeammateMentions: Schema.optionalKey(Schema.Boolean),
+  handle: Schema.optionalKey(AlwaysOnBotHandle),
   /** Omitted: create a new bot. */
   id: Schema.optionalKey(AlwaysOnBotId),
   name: Schema.String.check(Schema.isMaxLength(ALWAYS_ON_BOT_NAME_MAX)),
@@ -196,7 +325,39 @@ export const AlwaysOnUpsertBotInput = Schema.Struct({
   proactive: Schema.Boolean,
   wakes: Schema.Array(AlwaysOnWake),
 });
+export const AlwaysOnUpsertBotInput = Schema.Union([
+  AlwaysOnBotProfileInput,
+  Schema.Struct({
+    id: AlwaysOnBotId,
+    allowTeammateMentions: Schema.Boolean,
+    name: Schema.optionalKey(Schema.Never),
+  }),
+]);
 export type AlwaysOnUpsertBotInput = typeof AlwaysOnUpsertBotInput.Type;
+
+export const AlwaysOnMentionSource = Schema.Struct({
+  conversationId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,200}$/)),
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+});
+
+export const AlwaysOnDiscussionMention = Schema.Struct({
+  handle: AlwaysOnBotHandle,
+  source: AlwaysOnMentionSource,
+  deliveryId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,160}$/)),
+});
+export const decodeAlwaysOnDiscussionMention = Schema.decodeUnknownSync(AlwaysOnDiscussionMention);
+
+export const AlwaysOnBotMentionInput = Schema.Struct({
+  app: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/)),
+  handle: AlwaysOnBotHandle,
+  deliveryId: AlwaysOnDiscussionMention.fields.deliveryId,
+  sender: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  /** Set only by a trusted connector after verifying the workspace sender is the owner. */
+  senderIsOwner: Schema.optionalKey(Schema.Boolean),
+  source: Schema.optionalKey(AlwaysOnMentionSource),
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
+});
+export type AlwaysOnBotMentionInput = typeof AlwaysOnBotMentionInput.Type;
 
 export const AlwaysOnBotResult = Schema.Struct({ bot: AlwaysOnBot });
 export type AlwaysOnBotResult = typeof AlwaysOnBotResult.Type;
@@ -211,18 +372,17 @@ export const AlwaysOnDeleteBotResult = Schema.Struct({ id: AlwaysOnBotId });
 export type AlwaysOnDeleteBotResult = typeof AlwaysOnDeleteBotResult.Type;
 
 export const AlwaysOnFeedActionInput = Schema.Struct({
-  /** Omitted: every item in scope. */
+  /** For read and dismiss, omitting this targets every item in scope. */
   itemId: Schema.optionalKey(AlwaysOnFeedItemId),
   botId: Schema.optionalKey(AlwaysOnBotId),
-  action: Schema.Literals(["read", "dismiss"]),
+  action: Schema.Literals(["read", "dismiss", "accept", "graduate", "decline", "revoke"]),
+  actionIndex: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  patternKey: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(768))),
 });
 export type AlwaysOnFeedActionInput = typeof AlwaysOnFeedActionInput.Type;
 
 export const AlwaysOnFeedActionResult = Schema.Struct({ changed: Schema.Int });
 export type AlwaysOnFeedActionResult = typeof AlwaysOnFeedActionResult.Type;
-
-export const AlwaysOnSetupHermesInput = Schema.Struct({});
-export type AlwaysOnSetupHermesInput = typeof AlwaysOnSetupHermesInput.Type;
 
 export const AlwaysOnWakeNowInput = Schema.Struct({
   botId: AlwaysOnBotId,
@@ -233,24 +393,17 @@ export type AlwaysOnWakeNowInput = typeof AlwaysOnWakeNowInput.Type;
 export const AlwaysOnWakeNowResult = Schema.Struct({ threadId: ThreadId });
 export type AlwaysOnWakeNowResult = typeof AlwaysOnWakeNowResult.Type;
 
-/**
- * Hermes keeps the Agent's memory and skills in its own home. These are read and edited in place
- * for the default Agent: there is no app-side copy. `unreadable` is never reported as empty.
- */
-export const AlwaysOnHermesUnavailableReason = Schema.Literals([
-  "notHermes",
-  "notReady",
-  "unreadable",
-]);
-export type AlwaysOnHermesUnavailableReason = typeof AlwaysOnHermesUnavailableReason.Type;
+/** A storage error is distinct from an empty memory document. */
+export const AlwaysOnMemoryUnavailableReason = Schema.Literals(["unreadable"]);
+export type AlwaysOnMemoryUnavailableReason = typeof AlwaysOnMemoryUnavailableReason.Type;
 
 const unavailable = Schema.Struct({
   state: Schema.Literal("unavailable"),
-  reason: AlwaysOnHermesUnavailableReason,
+  reason: AlwaysOnMemoryUnavailableReason,
   detail: Schema.optionalKey(Schema.String),
 });
 
-/** `memory` is MEMORY.md, what the Agent learned. `user` is USER.md, what it knows about the person. */
+/** `memory` is MEMORY.md, what the Assistant learned. `user` is USER.md, what it knows about the person. */
 export const AlwaysOnMemoryTarget = Schema.Literals(["memory", "user"]);
 export type AlwaysOnMemoryTarget = typeof AlwaysOnMemoryTarget.Type;
 
@@ -259,7 +412,7 @@ export const AlwaysOnMemoryDocument = Schema.Struct({
   text: Schema.String,
   /** Opaque. Send it back on edit; a stale one is refused with code `conflict`. */
   revision: Schema.String,
-  /** Hermes truncates beyond this many characters. */
+  /** Maximum supported document length. */
   charLimit: Schema.Int,
 });
 export type AlwaysOnMemoryDocument = typeof AlwaysOnMemoryDocument.Type;
@@ -286,7 +439,7 @@ export type AlwaysOnMemoryEditInput = typeof AlwaysOnMemoryEditInput.Type;
 export const AlwaysOnSkillId = TrimmedNonEmptyString.pipe(Schema.brand("AlwaysOnSkillId"));
 export type AlwaysOnSkillId = typeof AlwaysOnSkillId.Type;
 
-/** `bundled` ships with Hermes: readable, never editable or deletable. */
+/** `bundled` ships with the app: readable, never editable or deletable. */
 export const AlwaysOnSkillSource = Schema.Literals(["bundled", "learned", "imported"]);
 export type AlwaysOnSkillSource = typeof AlwaysOnSkillSource.Type;
 
@@ -334,22 +487,33 @@ export const AlwaysOnSkillDeleteResult = Schema.Struct({ id: AlwaysOnSkillId });
 export type AlwaysOnSkillDeleteResult = typeof AlwaysOnSkillDeleteResult.Type;
 
 /** Whether the Google account behind Gmail or Calendar is linked; `unknown` when the app could not say. */
-export const AlwaysOnServiceConnection = Schema.Literals(["connected", "not_connected", "unknown"]);
+export const AlwaysOnServiceConnection = Schema.Literals([
+  "connected",
+  "not_connected",
+  "syncing",
+  "reconnect",
+  "unknown",
+]);
 export type AlwaysOnServiceConnection = typeof AlwaysOnServiceConnection.Type;
 
-export const AlwaysOnConnectionsInput = Schema.Struct({});
+export const AlwaysOnConnectionsInput = Schema.Struct({
+  includeOnboardingApps: Schema.optionalKey(Schema.Boolean),
+});
 export type AlwaysOnConnectionsInput = typeof AlwaysOnConnectionsInput.Type;
 
 export const AlwaysOnConnectionsResult = Schema.Struct({
   mail: AlwaysOnServiceConnection,
   calendar: AlwaysOnServiceConnection,
+  content: Schema.optionalKey(AlwaysOnServiceConnection),
+  slack: Schema.optionalKey(AlwaysOnServiceConnection),
+  github: Schema.optionalKey(AlwaysOnServiceConnection),
 });
 export type AlwaysOnConnectionsResult = typeof AlwaysOnConnectionsResult.Type;
 
 /**
  * Why a memory or skill call did not apply, for clients that act on it. `conflict`: the revision is
  * stale and nothing was written. `refused`: the target cannot be changed, such as a bundled skill.
- * `notFound`: no such skill. `unavailable`: the Agent is not on Hermes or its files cannot be read.
+ * `notFound`: no such skill. `unavailable`: the app-owned files could not be read.
  */
 export const AlwaysOnErrorCode = Schema.Literals([
   "conflict",

@@ -5,6 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { WORKFLOW_DISCOVERY_WAKE_ID } from "@t3tools/shared/workflowDiscovery";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useCallback, useState } from "react";
@@ -46,6 +47,8 @@ import type { CatalogApp } from "../workspace-apps/mobileApps";
 import { appViewPool } from "../workspace-apps/warmRuntime";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
 import { AlwaysOnDrawerEntry } from "../always-on/AlwaysOnDrawerEntry";
+import { AlwaysOnControlsSheet } from "../always-on/AlwaysOnControlsSheet";
+import { defaultAlwaysOnBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
 import { AgentNativeDrawerContent } from "./AgentNativeDrawerContent";
 import { ChatSidebar } from "./ChatSidebar";
 import { openServerChats } from "./openServerChats";
@@ -137,6 +140,7 @@ function ChatTopBar(props: {
   readonly hasCompanionPill: boolean;
   readonly onNewChat: () => void;
   readonly onOpenSettings: () => void;
+  readonly onAssistantSettings?: () => void;
   readonly onConnectAi?: () => void;
   readonly onToggleThreads: () => void;
   readonly threadsOpen: boolean;
@@ -168,7 +172,13 @@ function ChatTopBar(props: {
         <View pointerEvents="box-none" className="flex-1 items-center">
           {!split && !props.hasCompanionPill ? <EnvironmentPillMenu /> : null}
         </View>
-        {split ? null : props.bottomRow ? (
+        {split ? null : props.onAssistantSettings ? (
+          <FloatingIconButton
+            label={gt("Assistant options")}
+            symbol="gearshape"
+            onPress={props.onAssistantSettings}
+          />
+        ) : props.bottomRow ? (
           <FloatingIconButton
             label={gt("Settings")}
             symbol="gearshape"
@@ -205,6 +215,32 @@ export function AgentNativeChatScreen() {
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
   const chat = useAgentNativeChat();
+  const alwaysOn = useAlwaysOn();
+  const alwaysOnBot = alwaysOn.state === null ? null : defaultAlwaysOnBot(alwaysOn.state);
+  const { wakeNow } = useAlwaysOnCommands();
+  const assistantEnvironmentId = alwaysOn.environmentId;
+  const discoverWorkflows =
+    alwaysOnBot?.isDefault === true &&
+    assistantEnvironmentId !== null &&
+    alwaysOnBot.wakes.some(({ id }) => id === WORKFLOW_DISCOVERY_WAKE_ID)
+      ? async () => {
+          const result = await wakeNow({
+            environmentId: assistantEnvironmentId,
+            input: { botId: alwaysOnBot.id, wakeId: WORKFLOW_DISCOVERY_WAKE_ID },
+          });
+          if (result._tag !== "Success") return;
+          const { threadId } = result.value;
+          if (assistantEnvironmentId === ENVIRONMENT_ID) chat.openThread(String(threadId));
+          else
+            selectDetail({
+              name: "Thread",
+              params: { environmentId: String(assistantEnvironmentId), threadId: String(threadId) },
+            });
+        }
+      : undefined;
+  const isAlwaysOnThread =
+    alwaysOn.environmentId === ENVIRONMENT_ID && alwaysOnBot?.threadId === chat.threadId;
+  const [assistantControlsOpen, setAssistantControlsOpen] = useState(false);
   const selectTab = useSelectWorkspaceTab();
   const threadId = useActiveAgentNativeThread();
   const [threadsOpen, setThreadsOpen] = useState(false);
@@ -213,7 +249,7 @@ export function AgentNativeChatScreen() {
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const refreshThreads = async () => {
-    setLoadingThreads(true);
+    if (threads.length === 0) setLoadingThreads(true);
     setThreadsError(null);
     try {
       setThreads(await listThreads());
@@ -224,7 +260,11 @@ export function AgentNativeChatScreen() {
   };
   const changeThreadsOpen = (open: boolean) => {
     setThreadsOpen(open);
-    if (open && chat.auth === "signed-in") void refreshThreads();
+    if (open && chat.auth === "signed-in") {
+      requestAnimationFrame(() => {
+        void refreshThreads();
+      });
+    }
   };
   const insets = useSafeAreaInsets();
   const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
@@ -264,13 +304,15 @@ export function AgentNativeChatScreen() {
             onDismissDrawer={() => setThreadsOpen(false)}
             onOpenThread={(thread) => {
               setThreadsOpen(false);
-              selectDetail({
-                name: "Thread",
-                params: {
-                  environmentId: String(thread.environmentId),
-                  threadId: String(thread.threadId),
-                },
-              });
+              if (thread.environmentId === ENVIRONMENT_ID) chat.openThread(String(thread.threadId));
+              else
+                selectDetail({
+                  name: "Thread",
+                  params: {
+                    environmentId: String(thread.environmentId),
+                    threadId: String(thread.threadId),
+                  },
+                });
             }}
             onConnect={() => {
               setThreadsOpen(false);
@@ -307,6 +349,9 @@ export function AgentNativeChatScreen() {
             hasCompanionPill={false}
             onNewChat={chat.newChat}
             onOpenSettings={() => selectTab("settings")}
+            onAssistantSettings={
+              isAlwaysOnThread ? () => setAssistantControlsOpen(true) : undefined
+            }
             threadsOpen={threadsOpen}
             onToggleThreads={() => changeThreadsOpen(!threadsOpen)}
           />
@@ -359,6 +404,9 @@ export function AgentNativeChatScreen() {
             onNewChat={chat.newChat}
             onOpenSettings={() => selectTab("settings")}
             onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
+            onAssistantSettings={
+              isAlwaysOnThread ? () => setAssistantControlsOpen(true) : undefined
+            }
             threadsOpen={threadsOpen}
             onToggleThreads={() => changeThreadsOpen(!threadsOpen)}
           />
@@ -367,6 +415,7 @@ export function AgentNativeChatScreen() {
         {newChatScreen ? (
           <>
             <NewChatScreen
+              onDiscoverWorkflows={discoverWorkflows}
               bottomInset={keyboardVisible ? 0 : bottomRowHeight + 24}
               onSend={(text) => {
                 clearComposerDraftContent(DRAFT_KEY);
@@ -466,6 +515,13 @@ export function AgentNativeChatScreen() {
           />
         )}
         {sidebar}
+        {isAlwaysOnThread && assistantControlsOpen ? (
+          <AlwaysOnControlsSheet
+            key={String(ENVIRONMENT_ID)}
+            environmentId={ENVIRONMENT_ID}
+            onClose={() => setAssistantControlsOpen(false)}
+          />
+        ) : null}
       </View>
     </>
   );

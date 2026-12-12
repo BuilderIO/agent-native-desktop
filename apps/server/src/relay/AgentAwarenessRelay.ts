@@ -61,6 +61,16 @@ export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
   {
     readonly publishThread: (threadId: ThreadId) => Effect.Effect<void>;
+    readonly notifyUser: (input: {
+      readonly threadId: ThreadId;
+      readonly title: string;
+      readonly body: string;
+      readonly priority: "high" | "normal";
+    }) => Effect.Effect<{
+      readonly status: "sent" | "not_connected" | "disabled" | "no_devices";
+      readonly delivered: number;
+      readonly detail?: string;
+    }>;
     readonly drain: Effect.Effect<void>;
     readonly requestCatchUp: () => Effect.Effect<void>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
@@ -448,6 +458,7 @@ export const make = Effect.gen(function* () {
   const alwaysOnStore = yield* Effect.serviceOption(AlwaysOnStore);
   const signingKey = yield* EnvironmentSigningKey;
   const scope = yield* Effect.scope;
+  const fetch = yield* FetchHttpClient.Fetch;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
   const publishedStateByThreadRef = yield* Ref.make(new Map<ThreadId, string>());
@@ -487,7 +498,11 @@ export const make = Effect.gen(function* () {
     HttpApiClient.make(RelayApi, {
       baseUrl: relayConfig.url,
       transformClient: relayEnvironmentClient(relayConfig.environmentCredential),
-    }).pipe(Effect.provide(FetchHttpClient.layer));
+    }).pipe(
+      Effect.provide(
+        FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
+      ),
+    );
 
   let cachedRelayClient: Effect.Success<ReturnType<typeof makeRelayClient>> | undefined;
   let publishedRelayConfig: NonNullable<Effect.Success<typeof readRelayConfig>> | undefined;
@@ -855,6 +870,93 @@ export const make = Effect.gen(function* () {
   const publishThread: AgentAwarenessRelay["Service"]["publishThread"] = (threadId) =>
     enqueueThreadPublish(threadId).pipe(Effect.andThen(worker.drain));
 
+  const notifyUser: AgentAwarenessRelay["Service"]["notifyUser"] = Effect.fn(
+    "AgentAwarenessRelay.notifyUser",
+  )(function* (input) {
+    return yield* Effect.gen(function* () {
+      if (!(yield* readPublishAgentActivityEnabled))
+        return {
+          status: "disabled" as const,
+          delivered: 0,
+          detail: "Agent activity publishing is disabled.",
+        };
+      const relayConfig = yield* readRelayConfig;
+      if (!relayConfig)
+        return {
+          status: "not_connected" as const,
+          delivered: 0,
+          detail: "T3 Connect is not connected.",
+        };
+      const environmentId = yield* serverEnvironment.getEnvironmentId;
+      const thread = yield* readAwarenessThread(input.threadId);
+      if (!thread)
+        return {
+          status: "not_connected" as const,
+          delivered: 0,
+          detail: "The target thread could not be found.",
+        };
+      const project = yield* projects.getById(thread.projectId);
+      if (Option.isNone(project))
+        return {
+          status: "not_connected" as const,
+          delivered: 0,
+          detail: "The target project could not be found.",
+        };
+      const state: RelayAgentActivityState = {
+        environmentId,
+        threadId: input.threadId,
+        projectTitle: project.value.title,
+        threadTitle: thread.title,
+        phase: input.priority === "high" ? "waiting_for_input" : "completed",
+        headline: input.title,
+        detail: input.body,
+        modelTitle: "Agent",
+        updatedAt: DateTime.formatIso(yield* DateTime.now),
+        deepLink: `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(input.threadId)}`,
+      };
+      const relayClient = yield* makeRelayClient(relayConfig);
+      const proof = yield* makePublishProof({
+        relayIssuer: relayConfig.issuer,
+        environmentId,
+        threadId: input.threadId,
+        state,
+        jti: yield* random.uuidV4(),
+      }).pipe(Effect.provideService(EnvironmentSigningKey, signingKey));
+      const response = yield* relayClient.server
+        .publishAgentActivity({
+          params: { environmentId, threadId: input.threadId },
+          payload: { state, proof },
+        })
+        .pipe(Effect.timeout("10 seconds"));
+      if (response === null)
+        return {
+          status: "not_connected" as const,
+          delivered: 0,
+          detail: "The relay did not confirm delivery.",
+        };
+      const delivered = response.deliveries.filter(
+        (delivery) => delivery.kind === "push_notification" && delivery.ok,
+      ).length;
+      return delivered > 0
+        ? { status: "sent" as const, delivered }
+        : {
+            status: "no_devices" as const,
+            delivered: 0,
+            detail: "No registered mobile devices received the notification.",
+          };
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("notify user relay request failed", { cause }).pipe(
+          Effect.as({
+            status: "not_connected" as const,
+            delivered: 0,
+            detail: "The relay could not be reached.",
+          }),
+        ),
+      ),
+    );
+  });
+
   schedulePublishRetry = Effect.fnUntraced(function* (threadId: ThreadId) {
     const attempts = publishRetries.get(threadId)?.attempts ?? 0;
     const delayMs =
@@ -1030,6 +1132,7 @@ export const make = Effect.gen(function* () {
 
   return AgentAwarenessRelay.of({
     publishThread,
+    notifyUser,
     drain: worker.drain,
     requestCatchUp: Effect.fn("AgentAwarenessRelay.requestCatchUp")(function () {
       return Queue.offer(catchUpRequests, undefined).pipe(Effect.asVoid);

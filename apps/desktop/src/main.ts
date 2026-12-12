@@ -1,3 +1,4 @@
+import { parseAppUrlOverrides, setAppUrlOverrides } from "@agent-native/shell/appProfile";
 import * as CustomAppLocalSession from "./preview/CustomAppLocalSession.ts";
 import * as DesktopUpdateSafety from "./updates/DesktopUpdateSafety.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
@@ -22,6 +23,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
+import { smokeAppUrlOverridesResponse } from "./ipc/smokeAppUrlOverrides.ts";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -94,6 +96,22 @@ if (process.argv.includes("--version")) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "EPIPE") throw error;
   }
   Electron.app.exit(0);
+}
+
+Electron.ipcMain.on("desktop:get-smoke-app-url-overrides", (event) => {
+  event.returnValue =
+    process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1"
+      ? smokeAppUrlOverridesResponse(true, process.env.AGENT_NATIVE_APP_URL_OVERRIDES)
+      : {};
+});
+
+try {
+  setAppUrlOverrides(parseAppUrlOverrides(process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? ""));
+} catch (cause) {
+  throw new Error(
+    "AGENT_NATIVE_APP_URL_OVERRIDES must look like calendar=http://127.0.0.1:4310/calendar-2",
+    { cause },
+  );
 }
 
 const layerDesktopEnvironment = Layer.unwrap(

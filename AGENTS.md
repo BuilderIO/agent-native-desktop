@@ -22,13 +22,7 @@ The architecture of T3 Code's websocket layer (`t3`) enables a lot of awesome re
 
 ### 4. Multi-surface
 
-T3 Code has 3 key app surfaces: **web**, **desktop**, and **mobile**.
-
-**Web** is kind of two surfaces, as we have the public facing "app.t3.codes" as well as locally hosting the web app through the `t3` command. Both need to be supported by all new features where reasonable.
-
-**Desktop** is the main surface most users install first. It's a full Electron app that bundles the server runner as well. The desktop app can also be used as the host server, allowing remote connections from app.t3.codes or the mobile app.
-
-**Mobile** is a React Native app for both iOS and Android, available on the App Store and Google Play. The mobile app allows for connecting to any T3 Code server to control work remotely.
+T3 Code has three app surfaces: **web** (`app.t3.codes` and local `t3`), **desktop** (Electron + bundled host server), and **mobile** (iOS/Android React Native connecting to any T3 server). Support all applicable surfaces for new features.
 
 ## A note from Theo
 
@@ -145,11 +139,12 @@ Read the matching doc before changing code in that area; code review enforces th
 
 ## Taste
 
+- Simplify and subtract first across code, scripts, and docs: delete dead paths and collapse duplicate layers before adding—if you aren't occasionally adding back ~10% of what you cut, you aren't cutting enough.
 - Complexity belongs at the adapter boundary. Orchestration stays pure, UI stays dumb.
 - Client mutations use `createEnvironmentRpcCommand`, declare protected methods in `CLIENT_GUARDED_RPC_SCOPES`, and gate UI with `permissionAtom` (server stays authoritative). Keep raw RPC clients inside `rpc/`.
 - Server features are Effect services using `Effect.fn("Service.operation")` with thin transport handlers; see [02_effect-services.md](docs/internals/02_effect-services.md).
 - `apps/web/src/components/ui` exports own their look (`shadcn/no-restyle` enforces this); see [10_web-ui.md](docs/internals/10_web-ui.md).
-- Fork customizations (Agent-Native app shells, launchers, rails, sheets, and headers on web, desktop, and mobile) must reuse T3 Code's own tokens, typography, motion, and surfaces—never bare primitives or one-off chrome (`t3code/no-mobile-fork-parity-regressions` enforces the mobile bar). Visually inspect rendered screenshots across key states/form factors before shipping.
+- Fork customizations (Agent-Native shells, launchers, rails, sheets, settings, and headers on web, desktop, and mobile) must match T3 Code's native UX bar: reuse its primitives, tokens, typography, motion (`ReduceMotion.System`), and surfaces—never bare controls, hardcoded colors, duplicate or dead controls, competing swipe gestures over WebViews/ScrollViews, or mismatched surface edges (`shadcn/no-restyle` and `t3code/no-mobile-fork-parity-regressions` enforce this). Visually inspect rendered screenshots across dark/light and desktop/mobile form factors before shipping.
 - Inferred types over annotations. `any` is the enemy.
 - Default to no comment. Write one only for a constraint, external quirk, or invariant the code can't show (1–4 lines max; `t3code/no-low-value-comments` enforces this).
 - React effects are only for synchronizing with external systems. Derive in render and act in handlers; any remaining effect states its reason via `// oxlint-disable-next-line t3code/no-unreasoned-state-sync -- <why>`.

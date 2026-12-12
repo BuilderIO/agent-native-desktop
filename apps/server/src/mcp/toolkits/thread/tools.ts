@@ -29,6 +29,36 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as AgentAwarenessRelay from "../../../relay/AgentAwarenessRelay.ts";
+
+const NotifyUserTool = Tool.make("t3_notify_user", {
+  description:
+    "Send an urgent or priority alert to the person’s mobile devices when they need to pay attention, especially for blockers or input needed to continue. Use high priority for an interruption (default); use normal for a non-urgent completion. Returns whether a push was sent, publishing is disabled, the server is disconnected, or no devices received it.",
+  parameters: Schema.Struct({
+    title: Schema.String,
+    body: Schema.String,
+    priority: Schema.optional(Schema.Literals(["high", "normal"])),
+    threadId: Schema.optional(ThreadId),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["sent", "not_connected", "disabled", "no_devices"]),
+    delivered: NonNegativeInt,
+    detail: Schema.optional(Schema.String),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    AgentAwarenessRelay.AgentAwarenessRelay,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "Notify user on mobile")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
@@ -263,4 +293,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  NotifyUserTool,
 );

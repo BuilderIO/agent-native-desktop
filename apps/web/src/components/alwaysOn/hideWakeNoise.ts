@@ -5,6 +5,11 @@ import {
   alwaysOnInlineAppMatches,
 } from "@t3tools/shared/alwaysOnPolicy";
 
+import {
+  WEEKLY_WORKFLOW_DISCOVERY_TITLE,
+  isWorkflowSuggestion,
+} from "@t3tools/shared/workflowDiscovery";
+
 import type { TimelineEntry } from "../../session-logic";
 
 const filtered = new WeakMap<TimelineEntry[], TimelineEntry[]>();
@@ -20,6 +25,49 @@ const isRealUserMessage = (entry: TimelineEntry): boolean =>
 // A partial reply still streaming toward the silent token must not flash into view.
 const isSilentText = (text: string): boolean =>
   ALWAYS_ON_SILENT_REPLY.startsWith(text.trim().toUpperCase());
+
+const isSilentReply = (entry: TimelineEntry): boolean =>
+  entry.kind === "message" &&
+  entry.message.role === "assistant" &&
+  isSilentText(entry.message.text);
+
+const isReasoning = (entry: TimelineEntry): boolean =>
+  entry.kind === "work" && entry.entry.itemType === "reasoning";
+
+type CardEntry = Extract<TimelineEntry, { readonly kind: "proactive-card" }>;
+
+/** The sentence the agent wrote right before sharing the card, which introduces it in place of its summary. */
+const cardLead = (shown: ReadonlyArray<TimelineEntry>, index: number, card: CardEntry) => {
+  let before = index - 1;
+  while (before >= 0 && isReasoning(shown[before]!)) before -= 1;
+  const entry = shown[before];
+  return entry?.kind === "message" &&
+    entry.message.role === "assistant" &&
+    !isSilentReply(entry) &&
+    (entry.message.runId ?? null) === card.runId
+    ? entry.id
+    : undefined;
+};
+
+// A card whose facts did not change keeps its identity, so its row and the rows before it are reused.
+const marked = new WeakMap<CardEntry, CardEntry>();
+const markCard = (
+  entry: CardEntry,
+  facts: Pick<CardEntry, "welcomeCard" | "hasInlineApp" | "leadId">,
+): CardEntry => {
+  if (!facts.welcomeCard && !facts.hasInlineApp && facts.leadId === undefined) return entry;
+  const previous = marked.get(entry);
+  if (
+    previous !== undefined &&
+    previous.welcomeCard === facts.welcomeCard &&
+    previous.hasInlineApp === facts.hasInlineApp &&
+    previous.leadId === facts.leadId
+  )
+    return previous;
+  const next = { ...entry, ...facts };
+  marked.set(entry, next);
+  return next;
+};
 
 const showsSomething = (entry: TimelineEntry): boolean => {
   switch (entry.kind) {
@@ -65,28 +113,50 @@ export function hideAlwaysOnWakeNoise(entries: TimelineEntry[]): TimelineEntry[]
       end += 1;
     }
     const run = entries.slice(index + 1, end);
-    if (!run.some(showsSomething)) for (const entry of run) hidden.add(entry);
+    const weeklyDiscovery =
+      prompt.kind === "message" &&
+      prompt.message.text.startsWith(
+        `${ALWAYS_ON_WAKE_MARKER} ${WEEKLY_WORKFLOW_DISCOVERY_TITLE}.`,
+      );
+    if (weeklyDiscovery) {
+      for (const entry of run) {
+        if (entry.kind !== "proactive-card" || !isWorkflowSuggestion(entry.card.dedupeKey))
+          hidden.add(entry);
+      }
+    } else {
+      const silent = !run.some(showsSomething);
+      for (const entry of run) if (silent || isSilentReply(entry)) hidden.add(entry);
+    }
     if (prompt.kind === "message" && isAlwaysOnWelcomePrompt(prompt.message.text)) {
       for (const entry of run) {
-        if (entry.kind === "proactive-card" && entry.card.kind === "note") welcomeCards.add(entry);
+        if (
+          entry.kind === "proactive-card" &&
+          entry.card.kind === "note" &&
+          !isWorkflowSuggestion(entry.card.dedupeKey)
+        )
+          welcomeCards.add(entry);
       }
     }
     index = end - 1;
   }
-  const result = entries
-    .filter((entry) => !hidden.has(entry))
-    .map((entry) => {
-      if (entry.kind !== "proactive-card") return entry;
-      const welcomeCard = welcomeCards.has(entry);
-      const appId = entry.card.app?.appId;
-      const hasInlineApp =
-        appId !== undefined &&
-        entry.runId !== null &&
-        inlineServersByRun
-          .get(entry.runId)
-          ?.some((server) => alwaysOnInlineAppMatches(appId, server)) === true;
-      return welcomeCard || hasInlineApp ? { ...entry, welcomeCard, hasInlineApp } : entry;
+  const shown = entries.filter((entry) => !hidden.has(entry));
+  const result = shown.map((entry, index) => {
+    if (entry.kind !== "proactive-card") return entry;
+    const welcomeCard = welcomeCards.has(entry);
+    const appId = entry.card.app?.appId;
+    const hasInlineApp =
+      appId !== undefined &&
+      entry.runId !== null &&
+      inlineServersByRun
+        .get(entry.runId)
+        ?.some((server) => alwaysOnInlineAppMatches(appId, server)) === true;
+    const leadId = cardLead(shown, index, entry);
+    return markCard(entry, {
+      welcomeCard,
+      hasInlineApp,
+      ...(leadId === undefined ? {} : { leadId }),
     });
+  });
   filtered.set(entries, result);
   return result;
 }

@@ -22,10 +22,11 @@ import {
   divertGoogleConsent,
   isOAuthStartRequest,
   OAUTH_HANDOFF_HEADER,
-  OAUTH_START_URL_PATTERN,
+  OAUTH_START_URL_FILTERS,
   systemBrowserOAuthScheme,
 } from "./SystemBrowserOAuth.ts";
 import {
+  app,
   BrowserWindow,
   desktopCapturer,
   session,
@@ -133,6 +134,13 @@ const externalProtocolPromptUrl = (rawUrl: string | undefined): string | null =>
   if (!rawUrl) return null;
   try {
     const url = new URL(rawUrl);
+    // An embedded Google return has already set the app session. Desktop has no
+    // handler for the legacy mobile link. Never display or forward its parameters.
+    if (
+      (url.protocol === "agentnative:" || url.protocol === "agentnative-nightly:") &&
+      url.hostname === "oauth-complete"
+    )
+      return null;
     return NEVER_EXTERNAL_PROTOCOLS.has(url.protocol) ? null : url.href;
   } catch {
     return null;
@@ -788,6 +796,11 @@ export const make = Effect.gen(function* BrowserSessionMake() {
         try: () => {
           const browserSession = session.fromPartition(partition);
           if (appOrigin !== undefined) {
+            // Agent-Native apps send Google sign-in to the system browser only for this marker. Previews keep the
+            // native User-Agent for Turnstile.
+            browserSession.setUserAgent(
+              `${browserSession.getUserAgent()} AgentNativeDesktop/${app.getVersion()}`,
+            );
             registerAppSession(browserSession, appOrigin);
             registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
@@ -1187,7 +1200,9 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               urls: [
                 ...TEAMS_URL_PATTERNS,
                 ...(appOrigin === "https://labs.agent-native.com" ? ["http://127.0.0.1:*/*"] : []),
-                ...(appOrigin === undefined ? [] : [`${appOrigin}/*${OAUTH_START_URL_PATTERN}*`]),
+                ...(appOrigin === undefined
+                  ? []
+                  : OAUTH_START_URL_FILTERS.map((path) => `${appOrigin}${path}`)),
               ],
             },
             ({ url, requestHeaders }, callback) => {

@@ -33,6 +33,14 @@ export const IDLE_COMPACTION_TITLES = {
 const LEGACY_AUTOMATION_PREFIX = /^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/;
 const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:scheduled|manual)$/;
 
+/** Removes private AgentKit context blocks from the copy of a user message shown in chat. */
+export function stripAgentKitContext(text: string): string {
+  const stripped = text
+    .replace(/<context\b[^>]*\/\s*>/gi, "")
+    .replace(/<context\b[^>]*>[\s\S]*?(?:<\/context\s*>|$)/gi, "");
+  return stripped === text ? text : stripped.replace(/\n[\t ]*\n(?:[\t ]*\n)+/g, "\n\n").trim();
+}
+
 export function resolveUserMessageFileCards(message: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -77,6 +85,7 @@ export function resolveUserMessagePresentation(message: {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
   }
+  const displayText = stripAgentKitContext(message.text);
   // The stored text names the guest for the agent; people see the guest's own words.
   const guest = message.context?.guest;
   if (guest !== undefined) {
@@ -89,25 +98,25 @@ export function resolveUserMessagePresentation(message: {
   }
   if (message.scheduledTaskId !== undefined) {
     return {
-      text: message.text,
+      text: displayText,
       attribution: "automation",
       scheduledTaskId: message.scheduledTaskId,
     };
   }
-  const legacyPrefix = LEGACY_AUTOMATION_PREFIX.exec(message.text);
+  const legacyPrefix = LEGACY_AUTOMATION_PREFIX.exec(displayText);
   const legacyTaskId = legacyPrefix
     ? LEGACY_AUTOMATION_MESSAGE_ID.exec(message.id ?? "")?.[1]
     : undefined;
   if (legacyPrefix !== null && (legacyTaskId !== undefined || message.createdBy === "agent")) {
     return {
-      text: message.text.slice(legacyPrefix[0].length),
+      text: displayText.slice(legacyPrefix[0].length),
       attribution: "automation",
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
   return {
     // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: isAttachmentOnlyBootstrapPrompt(displayText) ? "" : displayText,
     attribution:
       message.createdBy !== "agent"
         ? null

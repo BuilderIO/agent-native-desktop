@@ -61,6 +61,7 @@ import {
   IconWand,
   IconWorld,
 } from "@tabler/icons-react";
+import type { CSSProperties } from "react";
 import { APP_ICON_TONES, resolveAppIconKey } from "./appIconKeys";
 import type { ShellAppEntry } from "./appProfile";
 
@@ -131,6 +132,8 @@ const icons = {
 interface AppIconToneClasses {
   readonly badge: string;
   readonly icon: string;
+  /** Sets --app-mark-color, the tile tint AppMark mixes from. */
+  readonly mark: string;
 }
 
 const tones = {
@@ -138,80 +141,96 @@ const tones = {
     badge:
       "bg-blue-500/12 text-blue-600 ring-blue-500/20 dark:bg-blue-400/14 dark:text-blue-400 dark:ring-blue-400/20",
     icon: "text-blue-600 dark:text-blue-400",
+    mark: "[--app-mark-color:var(--color-blue-600)] dark:[--app-mark-color:var(--color-blue-400)]",
   },
   rose: {
     badge:
       "bg-rose-500/12 text-rose-600 ring-rose-500/20 dark:bg-rose-400/14 dark:text-rose-400 dark:ring-rose-400/20",
     icon: "text-rose-600 dark:text-rose-400",
+    mark: "[--app-mark-color:var(--color-rose-600)] dark:[--app-mark-color:var(--color-rose-400)]",
   },
   amber: {
     badge:
       "bg-amber-500/12 text-amber-600 ring-amber-500/20 dark:bg-amber-400/14 dark:text-amber-400 dark:ring-amber-400/20",
     icon: "text-amber-600 dark:text-amber-400",
+    mark: "[--app-mark-color:var(--color-amber-600)] dark:[--app-mark-color:var(--color-amber-400)]",
   },
   emerald: {
     badge:
       "bg-emerald-500/12 text-emerald-600 ring-emerald-500/20 dark:bg-emerald-400/14 dark:text-emerald-400 dark:ring-emerald-400/20",
     icon: "text-emerald-600 dark:text-emerald-400",
+    mark: "[--app-mark-color:var(--color-emerald-600)] dark:[--app-mark-color:var(--color-emerald-400)]",
   },
   violet: {
     badge:
       "bg-violet-500/12 text-violet-600 ring-violet-500/20 dark:bg-violet-400/14 dark:text-violet-400 dark:ring-violet-400/20",
     icon: "text-violet-600 dark:text-violet-400",
+    mark: "[--app-mark-color:var(--color-violet-600)] dark:[--app-mark-color:var(--color-violet-400)]",
   },
   cyan: {
     badge:
       "bg-cyan-500/12 text-cyan-600 ring-cyan-500/20 dark:bg-cyan-400/14 dark:text-cyan-400 dark:ring-cyan-400/20",
     icon: "text-cyan-600 dark:text-cyan-400",
+    mark: "[--app-mark-color:var(--color-cyan-600)] dark:[--app-mark-color:var(--color-cyan-400)]",
   },
   pink: {
     badge:
       "bg-pink-500/12 text-pink-600 ring-pink-500/20 dark:bg-pink-400/14 dark:text-pink-400 dark:ring-pink-400/20",
     icon: "text-pink-600 dark:text-pink-400",
+    mark: "[--app-mark-color:var(--color-pink-600)] dark:[--app-mark-color:var(--color-pink-400)]",
   },
   orange: {
     badge:
       "bg-orange-500/12 text-orange-600 ring-orange-500/20 dark:bg-orange-400/14 dark:text-orange-400 dark:ring-orange-400/20",
     icon: "text-orange-600 dark:text-orange-400",
+    mark: "[--app-mark-color:var(--color-orange-600)] dark:[--app-mark-color:var(--color-orange-400)]",
   },
   indigo: {
     badge:
       "bg-indigo-500/12 text-indigo-600 ring-indigo-500/20 dark:bg-indigo-400/14 dark:text-indigo-400 dark:ring-indigo-400/20",
     icon: "text-indigo-600 dark:text-indigo-400",
+    mark: "[--app-mark-color:var(--color-indigo-600)] dark:[--app-mark-color:var(--color-indigo-400)]",
   },
   teal: {
     badge:
       "bg-teal-500/12 text-teal-600 ring-teal-500/20 dark:bg-teal-400/14 dark:text-teal-400 dark:ring-teal-400/20",
     icon: "text-teal-600 dark:text-teal-400",
+    mark: "[--app-mark-color:var(--color-teal-600)] dark:[--app-mark-color:var(--color-teal-400)]",
   },
   red: {
     badge:
       "bg-red-500/12 text-red-600 ring-red-500/20 dark:bg-red-400/14 dark:text-red-400 dark:ring-red-400/20",
     icon: "text-red-600 dark:text-red-400",
+    mark: "[--app-mark-color:var(--color-red-600)] dark:[--app-mark-color:var(--color-red-400)]",
   },
   lime: {
     badge:
       "bg-lime-500/12 text-lime-600 ring-lime-500/20 dark:bg-lime-400/14 dark:text-lime-400 dark:ring-lime-400/20",
     icon: "text-lime-600 dark:text-lime-400",
+    mark: "[--app-mark-color:var(--color-lime-600)] dark:[--app-mark-color:var(--color-lime-400)]",
   },
   sky: {
     badge:
       "bg-sky-500/12 text-sky-600 ring-sky-500/20 dark:bg-sky-400/14 dark:text-sky-400 dark:ring-sky-400/20",
     icon: "text-sky-600 dark:text-sky-400",
+    mark: "[--app-mark-color:var(--color-sky-600)] dark:[--app-mark-color:var(--color-sky-400)]",
   },
   fuchsia: {
     badge:
       "bg-fuchsia-500/12 text-fuchsia-600 ring-fuchsia-500/20 dark:bg-fuchsia-400/14 dark:text-fuchsia-400 dark:ring-fuchsia-400/20",
     icon: "text-fuchsia-600 dark:text-fuchsia-400",
+    mark: "[--app-mark-color:var(--color-fuchsia-600)] dark:[--app-mark-color:var(--color-fuchsia-400)]",
   },
   slate: {
     badge:
       "bg-slate-500/12 text-slate-600 ring-slate-500/20 dark:bg-slate-400/14 dark:text-slate-400 dark:ring-slate-400/20",
     icon: "text-slate-600 dark:text-slate-400",
+    mark: "[--app-mark-color:var(--color-slate-600)] dark:[--app-mark-color:var(--color-slate-400)]",
   },
   neutral: {
     badge: "bg-sidebar-row-hover text-sidebar-muted-foreground ring-border/50",
     icon: "text-sidebar-muted-foreground",
+    mark: "[--app-mark-color:var(--muted-foreground)]",
   },
 } satisfies Record<string, AppIconToneClasses>;
 
@@ -266,6 +285,61 @@ export function AppIconBadge({
         .join(" ")}
     >
       <AppIcon entry={entry} size={iconSize} stroke={1.85} />
+    </span>
+  );
+}
+
+/** Dispatch MVP app-mark sizes: tile px -> corner radius, glyph px and glyph stroke. */
+export const APP_MARK_SIZES = {
+  14: { radius: 4, glyph: 9, stroke: 2 },
+  18: { radius: 5, glyph: 11, stroke: 2 },
+  22: { radius: 6, glyph: 13, stroke: 2 },
+  28: { radius: 7, glyph: 15, stroke: 1.75 },
+  44: { radius: 11, glyph: 22, stroke: 1.6 },
+} as const;
+
+export type AppMarkSize = keyof typeof APP_MARK_SIZES;
+
+/**
+ * The tinted app tile: glyph in the app colour on a 15% tint of it over --card, with a 35% inset
+ * ring. 14 for chips and inline tags, 18 for rows, 22 for the rail and pane header, 28 for the
+ * home grid, 44 for empty states. `color` overrides the tone picked from the icon key.
+ */
+export function AppMark({
+  entry,
+  size = 18,
+  color,
+  framed = true,
+  className,
+}: {
+  entry: ShellAppEntry;
+  size?: AppMarkSize | undefined;
+  color?: string | undefined;
+  framed?: boolean | undefined;
+  className?: string | undefined;
+}) {
+  const spec = APP_MARK_SIZES[size];
+  const style: CSSProperties & Record<"--app-mark-color", string | undefined> = {
+    width: size,
+    height: size,
+    borderRadius: spec.radius,
+    "--app-mark-color": color,
+  };
+  return (
+    <span
+      data-app-mark={size}
+      style={style}
+      className={[
+        "inline-flex shrink-0 items-center justify-center text-(--app-mark-color)",
+        framed &&
+          "bg-[color-mix(in_srgb,var(--app-mark-color)_15%,var(--card))] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--app-mark-color)_35%,var(--card))]",
+        color ? "" : appIconTone(entry).mark,
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <AppIcon entry={entry} size={spec.glyph} stroke={spec.stroke} />
     </span>
   );
 }

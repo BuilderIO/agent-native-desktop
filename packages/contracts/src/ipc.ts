@@ -1013,6 +1013,24 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   tunnelLoopback: Schema.optional(Schema.Boolean),
 });
 
+export const DesktopPreviewAccountInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  url: Schema.String,
+});
+
+/** "unavailable" means the session could not be read, which is not the same as signed out. */
+export type DesktopPreviewAccount =
+  | { readonly status: "signed-in"; readonly email: string }
+  | { readonly status: "signed-out" }
+  | { readonly status: "unavailable" };
+
+export const DesktopPreviewAccountSchema: Schema.Codec<DesktopPreviewAccount> = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("signed-in"), email: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("signed-out") }),
+  Schema.Struct({ status: Schema.Literal("unavailable") }),
+]);
+
 export interface DesktopPreviewTunnelAccessRequest {
   readonly requestId: string;
   readonly environmentId: EnvironmentId;
@@ -1393,6 +1411,7 @@ export const DesktopHostedWorkspace = Schema.Struct({
 export type DesktopHostedWorkspace = typeof DesktopHostedWorkspace.Type;
 
 export interface DesktopBridge {
+  smokeAppUrlOverrides?: Readonly<Record<string, string>>;
   hostedWorkspaces?: {
     probe: (origin: string) => Promise<unknown>;
     sync: (workspaces: readonly DesktopHostedWorkspace[]) => Promise<void>;
@@ -1496,6 +1515,8 @@ export interface DesktopBridge {
   getPreferredSystemLanguages: () => readonly string[];
   /** False when the OS turned off middle-click PRIMARY paste (`gtk-enable-primary-paste`). */
   getPrimaryPasteEnabled?: () => boolean;
+  /** The local address `AGENT_NATIVE_APP_URL_OVERRIDES` gives an app, or null when it has none. */
+  getAppUrlOverride?: (app: string) => string | null;
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
@@ -1728,6 +1749,12 @@ export interface DesktopPreviewBridge {
     profileId?: string,
     tunnelLoopback?: boolean,
   ) => Promise<DesktopPreviewWebviewConfig>;
+  /** Reads the signed-in account of an Agent-Native app partition without changing it. */
+  readAgentNativeAccount: (
+    environmentId: EnvironmentId,
+    profileId: string,
+    url: string,
+  ) => Promise<DesktopPreviewAccount>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (
     listener: (request: DesktopPreviewTunnelAccessRequest) => void,

@@ -17,6 +17,8 @@ export interface AppDescriptor {
   readonly source: AppSource;
   readonly icon?: string;
   readonly catalogId?: string;
+  /** One line under the app's name on the home grid; absent when the workspace gives none. */
+  readonly description?: string;
 }
 
 export interface WorkspaceDescriptor {
@@ -44,6 +46,7 @@ export interface ShellAppEntry {
   readonly url: string;
   readonly icon?: string;
   readonly catalogId?: string;
+  readonly description?: string;
 }
 
 export type OriginCheck =
@@ -209,6 +212,7 @@ export function resolveAppEntry(
       url: new URL(path, origin.origin).toString(),
       ...(app.icon ? { icon: app.icon } : {}),
       ...(app.catalogId ? { catalogId: app.catalogId } : {}),
+      ...(app.description ? { description: app.description } : {}),
     },
   };
 }
@@ -306,45 +310,105 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
-const LABS_ONLY_CATALOG_IDS = new Set([
-  "automations-2",
-  "crm-2",
-  "gtm-2",
-  "forms-2",
-  "product-analytics-2",
-  "scheduling-2",
+const PREVIEW_CATALOG_IDS = new Set(["tasks-2", "merge-2"]);
+const BUILDER_CATALOG_IDS = new Set([
+  "analytics",
+  "brain",
+  "decks",
+  "slides",
+  "meetings",
+  "meeting-notes",
+  "dictation",
+  "voice",
 ]);
+const PAUSED_CATALOG_IDS = new Set([
+  "automations",
+  "crm",
+  "gtm",
+  "social",
+  "product-analytics",
+  "journeys",
+  "scheduling",
+  "forum",
+  "forums",
+]);
+
+export function isBuilderOnlyLabsApp(catalogId: string | undefined): boolean {
+  return BUILDER_CATALOG_IDS.has((catalogId ?? "").replace(/-2$/, ""));
+}
+
+export function withoutBuilderOnlyLabsApps(workspace: WorkspaceDescriptor): WorkspaceDescriptor {
+  return {
+    ...workspace,
+    apps: workspace.apps.filter((app) => !isBuilderOnlyLabsApp(app.catalogId)),
+  };
+}
+
+function allowedLabsCatalogId(id: string, builder: boolean): boolean {
+  return !PAUSED_CATALOG_IDS.has(id.replace(/-2$/, "")) && (builder || !isBuilderOnlyLabsApp(id));
+}
+
+/** Read Labs membership from the signed-in pane without passing session details to the host. */
+export function workspaceCatalogReadScript(path: string, labs: boolean): string {
+  const catalog = `fetch(${JSON.stringify(path)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then(r => r.ok ? r.json() : null, () => null)`;
+  if (!labs) return catalog;
+  return `Promise.all([${catalog}, fetch("/dispatch/_agent-native/auth/session", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).catch(() => null)]).then(([apps, session]) => ({
+    apps: Array.isArray(apps) ? apps : apps?.apps,
+    builder: typeof session?.email === "string" && /^[^@\\s]+@builder\\.io$/i.test(session.email.trim())
+  }))`;
+}
+
+export function isPreviewWorkspaceApp(app: {
+  readonly workspaceId: string;
+  readonly catalogId?: string;
+}): boolean {
+  return app.workspaceId === LABS_WORKSPACE_ID && PREVIEW_CATALOG_IDS.has(app.catalogId ?? "");
+}
 
 /** Labs apps the desktop already knew: Dispatch's id -> the stable app id, name and icon used here. */
 const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> = [
   ["mail-2", "mail", "Mail", "mail"],
   ["calendar-2", "calendar", "Calendar", "calendar"],
   ["content-2", "content", "Docs", "file"],
-  ["tasks-2", "tasks", "Tasks", "checklist"],
   ["slack-2", "team-chat", "Team Chat", "hash"],
-  ["crm-2", "crm", "CRM", "users"],
+  ["clips", "clips", "Clips", "video"],
+  ["design", "design", "Design", "palette"],
+  ["tasks-2", "tasks", "Tasks", "checklist"],
+  ["merge-2", "merge", "Merge", "git-pull-request"],
   ["analytics-2", "analytics", "Analytics", "chart-bar"],
   ["meeting-notes-2", "meeting-notes", "Meetings", "notes"],
   ["voice-2", "voice", "Dictation", "microphone"],
-  ["clips", "clips", "Clips", "video"],
   ["decks-2", "slides", "Decks", "presentation"],
-  ["design", "design", "Design", "palette"],
-  ["social", "social", "Social", "share"],
   ["brain-2", "brain", "Brain", "brain"],
-  ["automations-2", "automations", "Automations", "bolt"],
-  ["gtm-2", "gtm", "GTM", "table"],
   ["forms-2", "forms", "Forms", "forms"],
-  ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
-  ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
 ];
+/** OAuth runs in the Electron main process, outside the signed-in renderer catalog. */
+export const BUILDER_LABS_MOUNT_PATHS = KNOWN_LABS_APPS.filter(([catalogId]) =>
+  isBuilderOnlyLabsApp(catalogId),
+).map(([catalogId]) => `/${catalogId}`);
+
+/** Shown when Dispatch gives a Labs app no description of its own. */
+const KNOWN_LABS_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  "mail-2": "Inbox and replies",
+  "calendar-2": "Meetings and scheduling",
+  "content-2": "Documents and notes",
+  "tasks-2": "Tasks and to-dos",
+  "merge-2": "GitHub pull requests, reviews, and notifications",
+  "slack-2": "Channels and messages",
+  "analytics-2": "Dashboards and data",
+  "meeting-notes-2": "Notes and recordings",
+  "voice-2": "Voice to text",
+  clips: "Screen recordings",
+  "decks-2": "Decks and presentations",
+  design: "Screens and prototypes",
+  "brain-2": "Company decisions",
+  "forms-2": "Forms and responses",
+  dispatch: "Chat across your apps",
+};
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",
-  "gtm-2": "table",
   "slack-2": "hash",
-  "scheduling-2": "calendar-time",
   "brain-2": "brain",
-  "automations-2": "bolt",
-  "product-analytics-2": "chart-line",
 };
 
 const labsApp = (
@@ -357,6 +421,9 @@ const labsApp = (
   displayName,
   ...(icon ? { icon } : {}),
   catalogId,
+  ...(KNOWN_LABS_DESCRIPTIONS[catalogId]
+    ? { description: KNOWN_LABS_DESCRIPTIONS[catalogId] }
+    : {}),
   origin: LABS_ORIGIN,
   startPath: `/${catalogId}`,
   capabilities: ["preview"],
@@ -368,11 +435,24 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   {
     workspaceId: LABS_WORKSPACE_ID,
     displayName: LABS_WORKSPACE_NAME,
-    apps: KNOWN_LABS_APPS.map(([catalogId, appId, displayName, icon]) =>
-      labsApp(catalogId, appId, displayName, icon),
+    apps: KNOWN_LABS_APPS.filter(([id]) => allowedLabsCatalogId(id, false)).map(
+      ([catalogId, appId, displayName, icon]) => labsApp(catalogId, appId, displayName, icon),
     ),
   },
 ];
+
+/** Electron needs fixed routes for its native integrations before the launcher knows the account. */
+export const DESKTOP_NATIVE_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = DESKTOP_WORKSPACES.map(
+  (workspace) => ({
+    ...workspace,
+    apps: [
+      ...workspace.apps,
+      ...KNOWN_LABS_APPS.filter(([id]) => id === "meeting-notes-2" || id === "voice-2").map(
+        ([catalogId, appId, displayName, icon]) => labsApp(catalogId, appId, displayName, icon),
+      ),
+    ],
+  }),
+);
 
 /**
  * Dispatch never lists itself, but "show my apps" opens its /apps pane, so the shell adds it to the
@@ -402,21 +482,27 @@ const SUPERSEDED_LABS_CATALOG_IDS = new Set(["fleet-2"]);
  * own mount path, so Dispatch can name apps but never point the desktop at another site.
  * Null when the answer is not a usable list.
  */
-export function parseDispatchCatalog(
-  value: unknown,
-  showLabsApps = false,
-): WorkspaceDescriptor | null {
-  const workspace = parseWorkspaceDispatchCatalog(value, {
-    origin: LABS_ORIGIN,
-    workspaceId: LABS_WORKSPACE_ID,
-    displayName: LABS_WORKSPACE_NAME,
-  });
-  return workspace ? filterLabsWorkspace(workspace, showLabsApps) : null;
+export function parseDispatchCatalog(value: unknown, live = false): WorkspaceDescriptor | null {
+  const workspace = parseWorkspaceDispatchCatalog(
+    value,
+    {
+      origin: LABS_ORIGIN,
+      workspaceId: LABS_WORKSPACE_ID,
+      displayName: LABS_WORKSPACE_NAME,
+    },
+    live &&
+      typeof value === "object" &&
+      value !== null &&
+      "builder" in value &&
+      value.builder === true,
+  );
+  return workspace;
 }
 
 export function parseWorkspaceDispatchCatalog(
   value: unknown,
   workspace: Pick<ConnectedWorkspace, "origin" | "workspaceId" | "displayName">,
+  builder = false,
 ): WorkspaceDescriptor | null {
   if (normalizeAllowedOrigin(workspace.origin) === null) return null;
   const isLabs = workspace.origin === LABS_ORIGIN;
@@ -441,7 +527,8 @@ export function parseWorkspaceDispatchCatalog(
       !path.startsWith("/") ||
       !CATALOG_ID.test(catalogId) ||
       catalogId === "dispatch" ||
-      (isLabs && SUPERSEDED_LABS_CATALOG_IDS.has(catalogId))
+      (isLabs &&
+        (SUPERSEDED_LABS_CATALOG_IDS.has(catalogId) || !allowedLabsCatalogId(catalogId, builder)))
     )
       continue;
     const match = isLabs ? known.get(catalogId) : undefined;
@@ -460,35 +547,32 @@ export function parseWorkspaceDispatchCatalog(
       (isLabs ? KNOWN_ICONS[catalogId] : undefined) ??
       (typeof app.icon === "string" && app.icon.trim() ? app.icon.trim() : undefined) ??
       fallbackAppIconKey(catalogId);
+    const description =
+      (typeof app.description === "string" ? app.description.trim().slice(0, 120) : "") ||
+      (isLabs ? KNOWN_LABS_DESCRIPTIONS[catalogId] : undefined);
     taken.add(appId);
     apps.push({
       appId,
       displayName: name || match?.[2] || catalogId,
       ...(icon ? { icon } : {}),
       catalogId,
+      ...(description ? { description } : {}),
       origin: workspace.origin,
       startPath: `/${catalogId}`,
       capabilities: ["preview"],
       source: "workspace-app",
     });
   }
-  return apps.length === 0
-    ? null
-    : { workspaceId: workspace.workspaceId, displayName: workspace.displayName, apps };
-}
-
-export function filterLabsWorkspace(
-  workspace: WorkspaceDescriptor,
-  showLabsApps: boolean,
-): WorkspaceDescriptor {
-  return showLabsApps
-    ? workspace
-    : {
-        ...workspace,
-        apps: workspace.apps.filter(
-          (app) => !app.catalogId || !LABS_ONLY_CATALOG_IDS.has(app.catalogId),
-        ),
-      };
+  if (apps.length === 0) return null;
+  // Labs apps open in the order Desktop leads with, so the core apps stay on the first launcher row
+  // whatever order Dispatch lists them in; apps Desktop does not know keep Dispatch's order after them.
+  const knownOrder = new Map(KNOWN_LABS_APPS.map(([catalogId], index) => [catalogId, index]));
+  const rank = (app: AppDescriptor) => knownOrder.get(app.catalogId ?? "") ?? knownOrder.size;
+  return {
+    workspaceId: workspace.workspaceId,
+    displayName: workspace.displayName,
+    apps: isLabs ? apps.toSorted((a, b) => rank(a) - rank(b)) : apps,
+  };
 }
 
 /** The workspace and app a profile id names, from its encoding alone, so any catalog app resolves. */
@@ -517,7 +601,6 @@ function decodeAppProfileId(
 }
 
 let currentLabsWorkspace: WorkspaceDescriptor = DESKTOP_WORKSPACES[0]!;
-let labsAppsEnabled = false;
 let connectedWorkspaces: readonly ConnectedWorkspace[] = [];
 
 export function normalizeWorkspaceOrigin(input: string): string {
@@ -572,7 +655,8 @@ export function validatedConnectedWorkspace(value: unknown): ConnectedWorkspace 
         typeof app.appId !== "string" ||
         typeof app.displayName !== "string" ||
         typeof app.startPath !== "string" ||
-        !Array.isArray(app.capabilities)
+        !Array.isArray(app.capabilities) ||
+        (app.description !== undefined && typeof app.description !== "string")
       )
         return null;
     }
@@ -603,15 +687,9 @@ export function isConnectedWorkspaceOrigin(origin: string): boolean {
   return connectedWorkspaces.some((workspace) => workspace.origin === origin);
 }
 
-export function setDesktopLabsAppsEnabled(enabled: boolean): void {
-  labsAppsEnabled = enabled;
-}
-
 /** The catalog this process shows: the last list Dispatch gave it, else the fallback. */
-export function desktopWorkspaces(
-  showLabsApps = labsAppsEnabled,
-): ReadonlyArray<WorkspaceDescriptor> {
-  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps), ...connectedWorkspaces];
+export function desktopWorkspaces(): ReadonlyArray<WorkspaceDescriptor> {
+  return [currentLabsWorkspace, ...connectedWorkspaces];
 }
 
 export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {
@@ -655,9 +733,45 @@ export function registerLocalAppOrigins(
   }
 }
 
+/** `slides=http://127.0.0.1:3241` pairs point catalog apps at a local dev server. */
+export const parseAppUrlOverrides = (raw: string): ReadonlyMap<string, string> =>
+  new Map(
+    raw
+      .split(",")
+      .map((pair) => pair.trim().split("="))
+      .flatMap(([app, url]) => {
+        if (!app || !url) return [];
+        const parsed = new URL(url);
+        return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+          parsed.username === "" &&
+          parsed.password === "" &&
+          ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+          ? [[app, parsed.toString()] as const]
+          : [];
+      }),
+  );
+
+let appUrlOverrides: ReadonlyMap<string, string> = new Map();
+
+// Only the desktop host sets this, once, before it opens an app session.
+export function setAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {
+  appUrlOverrides = overrides;
+}
+
+export function currentAppUrlOverrides(): ReadonlyMap<string, string> {
+  return appUrlOverrides;
+}
+
+function appUrlOverride(profileId: string): string | undefined {
+  const decoded = decodeAppProfileId(profileId);
+  return decoded && appUrlOverrides.get(workspaceRpcAppId(decoded));
+}
+
 export function appOriginForProfile(profileId: string): string {
   const local = localAppOrigins.get(profileId);
   if (local) return local;
+  const override = appUrlOverride(profileId);
+  if (override !== undefined) return new URL(override).origin;
   const decoded = decodeAppProfileId(profileId);
   if (decoded?.workspaceId === LABS_WORKSPACE_ID) return LABS_ORIGIN;
   if (decoded !== undefined) {
@@ -688,6 +802,8 @@ export function appNavigationAllowed(url: string, origin: string): boolean {
 
 // Navigation identities stay app-specific; only the hosted workspace shares storage.
 export function appSessionProfileId(profileId: string): string {
+  // A local server must never see the shared session.
+  if (appUrlOverride(profileId) !== undefined) return profileId;
   const decoded = decodeAppProfileId(profileId);
   if (decoded?.workspaceId === LABS_WORKSPACE_ID)
     return encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session");

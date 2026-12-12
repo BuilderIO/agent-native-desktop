@@ -23,21 +23,34 @@ describe("assistantSuggestions", () => {
       [],
     );
     expect(starterSuggestions(new Set(["calendar"])).map((starter) => starter.prompt)).toEqual([
+      "Find workflows to automate",
       "Block off an hour each day this week for focus time",
-      "Decline all meetings on Tuesday",
     ]);
     expect(
       starterSuggestions(new Set(["mail", "calendar"])).map((starter) => starter.prompt),
     ).toEqual([
+      "Find workflows to automate",
       "Give me a morning brief of today's inbox and calendar",
       "Triage my inbox and draft replies to anything urgent",
-      "Block off an hour each day this week for focus time",
     ]);
-    expect(starterSuggestions(new Set())).toEqual([]);
+    expect(starterSuggestions(new Set()).map((starter) => starter.prompt)).toEqual([
+      "Find workflows to automate",
+    ]);
   });
 
-  it("offers nothing the agent cannot do when no service is connected", () => {
-    expect(prompts({ ...base, lastUserText: "hi" })).toEqual([]);
+  it("keeps the read-only suggestion for meetings the user could skip", () => {
+    expect(
+      prompts({
+        ...base,
+        connected: new Set(["calendar"]),
+        lastUserText: "What meetings do I have?",
+        workflowDiscoveryAvailable: false,
+      }),
+    ).toContain("Which meetings this week could I skip?");
+  });
+
+  it("offers discovery without requiring Mail or Calendar", () => {
+    expect(prompts({ ...base, lastUserText: "hi" })).toEqual(["Find workflows to automate"]);
   });
 
   it("follows the topic of the last exchange, leads with the provider's prediction, and never repeats the last prompt", () => {
@@ -51,8 +64,8 @@ describe("assistantSuggestions", () => {
       }),
     ).toEqual([
       "Move it to 3pm",
+      "Find workflows to automate",
       "Find a free hour tomorrow for focus time",
-      "Which meetings this week could I skip?",
     ]);
   });
 });

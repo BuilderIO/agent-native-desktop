@@ -85,6 +85,11 @@ const schema = getSchemaByResolvedExtensions(
       label: { default: "" },
       source: { default: "" },
     }),
+    stubAtom("composer-app", {
+      app: { default: "" },
+      name: { default: "" },
+      source: { default: "" },
+    }),
     TaskList,
     ComposerTaskItemExtension,
     ComposerCodeBlockExtension,
@@ -100,6 +105,24 @@ function roundTrip(value: string) {
   doc.check();
   return serializeEditorDoc(doc);
 }
+
+describe("app tags", () => {
+  it("become one chip each and serialize back to their exact token", () => {
+    const source = "[@Calendar](app:calendar) what is on today and **check** [@Mail](app:mail) too";
+    const json = buildDocJson(source, () => null);
+    const doc = ProseMirrorNode.fromJSON(schema, json);
+    doc.check();
+    const apps: unknown[] = [];
+    doc.descendants((node) => {
+      if (node.type.name === "composer-app") apps.push(node.attrs);
+    });
+    expect(apps).toEqual([
+      { app: "calendar", name: "Calendar", source: "[@Calendar](app:calendar)" },
+      { app: "mail", name: "Mail", source: "[@Mail](app:mail)" },
+    ]);
+    expect(serializeEditorDoc(doc).value).toBe(source);
+  });
+});
 
 describe("editable math source", () => {
   it.each(["app/routes/posts.$postId.tsx", "pages/posts/[id].tsx"])(

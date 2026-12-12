@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { appActionAsksThePerson } from "./appActionApproval.ts";
+import { appActionAsksThePerson, appToolIsUndeclaredWrite } from "./appActionApproval.ts";
 
 describe("appActionAsksThePerson", () => {
   it.each<[string, Record<string, unknown>, boolean]>([
@@ -308,5 +308,37 @@ describe("appActionAsksThePerson", () => {
         notify: true,
       }),
     ).toBe(false);
+  });
+});
+
+describe("appToolIsUndeclaredWrite", () => {
+  it.each([
+    ["read-only", { name: "get-thing", annotations: { readOnlyHint: true } }, false],
+    ["destructive", { name: "rename-channel", annotations: { destructiveHint: true } }, true],
+    [
+      "destructive with app-declared approval",
+      {
+        name: "rename-channel",
+        annotations: { destructiveHint: true, "agent-native/declaresApproval": true },
+      },
+      false,
+    ],
+    [
+      "undeclared write",
+      { name: "set-status", annotations: { readOnlyHint: false, destructiveHint: false } },
+      true,
+    ],
+    ["unannotated tool", { name: "add-channel-member" }, true],
+    ["pane tool", { name: "navigate", annotations: { destructiveHint: true } }, false],
+  ])("checks %s tools for a missing approval policy", (_label, tool, expected) => {
+    expect(appToolIsUndeclaredWrite([tool], tool.name)).toBe(expected);
+  });
+
+  it("ignores tools outside a known listing", () => {
+    expect(appToolIsUndeclaredWrite([{ name: "get-thing" }], "not-listed")).toBe(false);
+  });
+
+  it("asks when the listing is unknown", () => {
+    expect(appToolIsUndeclaredWrite(undefined, "set-status")).toBe(true);
   });
 });

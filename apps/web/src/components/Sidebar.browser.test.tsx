@@ -96,7 +96,7 @@ function project(id: string): Project {
   };
 }
 
-describe("sidebar header new thread", () => {
+describe("sidebar Chats header new chat", () => {
   it.each([
     { mode: "normal", count: 2, shift: false, picker: true },
     { mode: "boring", count: 2, shift: false, picker: true },
@@ -133,7 +133,7 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
+    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }), {
       modifiers: scenario.shift ? ["Shift"] : [],
     });
 
@@ -661,3 +661,8 @@ describe("sidebar running threads", () => {
     expect(rowOrder()).toEqual(idleOrder);
   });
 });
+
+vi.mock(import("../branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));

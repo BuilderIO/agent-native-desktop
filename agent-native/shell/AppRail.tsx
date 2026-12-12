@@ -1,8 +1,16 @@
-import { IconLayoutSidebarLeftExpand } from "@tabler/icons-react";
-import type { ReactElement, ReactNode } from "react";
-import { AppIcon, appIconTone } from "./AppIcon";
+import {
+  IconMessage,
+  IconPlus,
+  IconSearch,
+  IconSettings,
+  type TablerIcon,
+} from "@tabler/icons-react";
+import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+
+import { AppMark } from "./AppIcon";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
-import { useWorkspaceAppEntries } from "./useWorkspaceAppEntries";
+import { ShellIcon } from "./icons";
+import { PINNED_GROUP_ID, useWorkspaceAppGroups } from "./workspaceAppGroups";
 import {
   closeWorkspaceApp,
   useWorkspaceApp,
@@ -10,98 +18,215 @@ import {
   type WorkspaceAppMode,
 } from "./WorkspaceApps";
 
+export interface WorkspaceAppRailLabels {
+  readonly newChat: string;
+  readonly search: string;
+  /** Tooltip on Search, e.g. "Search  ⌘K". */
+  readonly searchTooltip: string;
+  readonly chats: string;
+  readonly settings: string;
+  /** Tooltip on an app mark, e.g. "Mail · Labs". */
+  readonly app: (entry: ShellAppEntry) => string;
+}
+
+const DEFAULT_LABELS: WorkspaceAppRailLabels = {
+  newChat: "New chat",
+  search: "Search",
+  searchTooltip: "Search",
+  chats: "Chats",
+  settings: "Settings",
+  app: (entry) => `${entry.displayName} · ${entry.workspaceName}`,
+};
+
+/** Live wins over unread, as on the expanded list's rows. */
+export type RailChatsDot = "live" | "unread" | null;
+
+/** The rail's 36px button; hosts pass it to the actions they add through `extraActions`. */
+export const RAIL_BUTTON_CLASS =
+  "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[9px] text-side-icon transition-colors hover:bg-hover hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]";
+const railButton = RAIL_BUTTON_CLASS;
+// 2px tolerance: fractional scroll positions never quite reach the end on zoomed displays.
+const END_TOLERANCE_PX = 2;
+const hasMoreBelow = (list: HTMLElement | null) =>
+  list !== null && list.scrollTop + list.clientHeight < list.scrollHeight - END_TOLERANCE_PX;
+
+/** The collapsed sidebar: a 56px column of sidebar actions and app marks. */
 export function WorkspaceAppRail({
-  onExpand,
   onOpen,
+  onNewChat,
+  onSearch,
+  onChats,
+  onSettings,
+  chatsDot = null,
+  extraActions,
+  renderAppPicker,
+  labels = DEFAULT_LABELS,
   renderTooltip,
-  connectAction,
-  leadingAction,
 }: {
-  onExpand: () => void;
   onOpen: (entry: ShellAppEntry, mode: WorkspaceAppMode) => void;
-  connectAction?: ReactNode;
-  /** Sits under the expand button, above the apps. */
-  leadingAction?: ReactNode;
+  onNewChat?: () => void;
+  onSearch?: () => void;
+  onChats?: () => void;
+  onSettings?: () => void;
+  chatsDot?: RailChatsDot;
+  /** Host actions after Search in the top group, styled with `RAIL_BUTTON_CLASS`. */
+  extraActions?: ReactNode;
+  /** Hosts with a picker keep pinned apps and the active app in the rail. */
+  renderAppPicker?: (
+    entries: readonly ShellAppEntry[],
+    onSelect: (entry: ShellAppEntry) => void,
+  ) => ReactNode;
+  labels?: WorkspaceAppRailLabels;
   renderTooltip: (label: string, control: ReactElement) => ReactNode;
 }) {
-  const entries = useWorkspaceAppEntries();
+  const groups = useWorkspaceAppGroups();
   const selected = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
   const selectedKey = selected ? shellAppKey(selected) : null;
-  const controlClass =
-    "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
+  const listRef = useRef<HTMLDivElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const measure = () => setMoreBelow(hasMoreBelow(listRef.current));
+  const pinnedEntries = groups.find((group) => group.id === PINNED_GROUP_ID)?.entries ?? [];
+  const railEntries =
+    selected && !pinnedEntries.some((entry) => shellAppKey(entry) === selectedKey)
+      ? [...pinnedEntries, selected]
+      : pinnedEntries;
+  const railGroups = renderAppPicker
+    ? [{ id: PINNED_GROUP_ID, workspace: null, entries: railEntries }]
+    : groups;
+  const appCount = railGroups.reduce((count, group) => count + group.entries.length, 0);
+  // Re-reads the list's scroll extent from the DOM when the apps or the window size change.
+  useEffect(() => {
+    const list = listRef.current;
+    const update = () => setMoreBelow(appCount > 0 && hasMoreBelow(list));
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [appCount]);
+
+  const action = (label: string, icon: TablerIcon, onClick?: () => void, extra?: ReactNode) =>
+    renderTooltip(
+      label,
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        disabled={!onClick}
+        className={`${railButton} disabled:pointer-events-none disabled:opacity-40`}
+      >
+        <ShellIcon icon={icon} size={16} />
+        {extra}
+      </button>,
+    );
+  const rule = <span aria-hidden="true" className="my-1.5 h-px w-6 shrink-0 bg-hairline" />;
+  const visibleGroups = railGroups.filter((group) => group.entries.length > 0);
+  const selectApp = (entry: ShellAppEntry) => {
+    if (shellAppKey(entry) === selectedKey) void closeWorkspaceApp();
+    // Carry the current layout without persisting a session-only layout change.
+    else onOpen(entry, mode);
+  };
+
   return (
     <nav
       aria-label="Apps"
       data-slot="collapsed-app-rail"
-      // The top strip and the divider that starts below it are drawn in index.css by data-slot (see the
-      // "traffic lights" note there): this file's utilities are not part of the app's Tailwind content set.
-      className="flex h-dvh w-12 shrink-0 flex-col items-center gap-2 bg-sidebar pt-[calc(var(--workspace-topbar-height)+0.5rem)] pb-2"
+      className="flex h-dvh w-14 shrink-0 flex-col items-center gap-1 bg-sidebar pt-(--workspace-topbar-height) pb-2"
     >
-      {renderTooltip(
-        "Expand sidebar",
-        <button
-          type="button"
-          aria-label="Expand sidebar"
-          onClick={onExpand}
-          className={controlClass}
-        >
-          <IconLayoutSidebarLeftExpand size={18} stroke={1.7} aria-hidden="true" />
-        </button>,
+      <div className="flex flex-col items-center gap-0.5">
+        {action(labels.newChat, IconPlus, onNewChat)}
+        {renderTooltip(
+          labels.searchTooltip,
+          <button
+            type="button"
+            aria-label={labels.search}
+            onClick={onSearch}
+            disabled={!onSearch}
+            className={`${railButton} disabled:pointer-events-none disabled:opacity-40`}
+          >
+            <ShellIcon icon={IconSearch} size={16} />
+          </button>,
+        )}
+        {extraActions}
+      </div>
+      {rule}
+      {action(
+        labels.chats,
+        IconMessage,
+        onChats,
+        chatsDot ? (
+          <span
+            aria-hidden="true"
+            data-chats-dot={chatsDot}
+            className={
+              chatsDot === "live"
+                ? "absolute top-1.5 right-1.5 size-1.5 rounded-full bg-working shadow-[0_0_0_2px_var(--sidebar)]"
+                : "absolute top-[7px] right-[7px] size-[5px] rounded-full bg-sidebar-foreground/85 shadow-[0_0_0_2px_var(--sidebar)]"
+            }
+          />
+        ) : null,
       )}
-      {leadingAction}
-      {/* Steve 11/4: the icons stay at the bottom, where the expanded sidebar shows them. The
-          anchoring and its footer reserve live in index.css (this file's utilities are not part of
-          the app's Tailwind content set, so a class here would silently do nothing). */}
-      <ul
-        data-slot="collapsed-app-rail-list"
-        className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto px-2 pt-1 [scrollbar-width:none]"
-      >
-        {connectAction ? <li>{connectAction}</li> : null}
-        {entries.map((entry) => {
-          const active = shellAppKey(entry) === selectedKey;
-          const tone = appIconTone(entry);
-          return (
-            <li key={shellAppKey(entry)}>
-              {renderTooltip(
-                entry.displayName,
-                <button
-                  type="button"
-                  aria-label={entry.displayName}
-                  aria-current={active ? "page" : undefined}
-                  data-app-id={entry.catalogId ?? entry.appId}
-                  data-workspace-id={entry.workspaceId}
-                  onClick={() => {
-                    if (active) void closeWorkspaceApp();
-                    // The rail carries the layout that is showing; it does not decide the saved one, or a session-only
-                    // full width (a sidebar click) would be written down the first time any rail icon is used.
-                    else onOpen(entry, mode);
-                  }}
-                  className={[
-                    controlClass,
-                    active ? "bg-sidebar-row-active text-sidebar-foreground" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  {active ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -left-2 h-4 w-0.5 rounded-r-full bg-sidebar-foreground/80"
-                    />
-                  ) : null}
-                  <AppIcon
-                    entry={entry}
-                    size={17}
-                    stroke={active ? 1.9 : 1.7}
-                    className={active ? tone.icon : undefined}
-                  />
-                </button>,
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <div className="mt-auto flex min-h-0 w-full flex-col items-center gap-1">
+        {visibleGroups.length || renderAppPicker ? rule : null}
+        <div
+          ref={listRef}
+          data-slot="collapsed-app-rail-apps"
+          data-more-below={moreBelow || undefined}
+          onScroll={measure}
+          className="flex min-h-0 w-full flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none] data-more-below:[mask-image:linear-gradient(to_bottom,#000_calc(100%-48px),transparent)]"
+        >
+          {visibleGroups.map((group, index) => (
+            <Fragment key={group.id}>
+              {index > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="mx-auto my-1 h-px w-4 shrink-0 bg-hairline opacity-70"
+                />
+              ) : null}
+              <ul
+                aria-label={group.id === PINNED_GROUP_ID ? undefined : group.workspace!.name}
+                className="flex flex-col items-center gap-0.5"
+              >
+                {group.entries.map((entry) => {
+                  const active = shellAppKey(entry) === selectedKey;
+                  const muted = Boolean(renderAppPicker) && !active;
+                  return (
+                    <li key={shellAppKey(entry)}>
+                      {renderTooltip(
+                        labels.app(entry),
+                        <button
+                          type="button"
+                          aria-label={entry.displayName}
+                          aria-current={active ? "page" : undefined}
+                          data-app-id={entry.catalogId ?? entry.appId}
+                          data-workspace-id={entry.workspaceId}
+                          onClick={() => selectApp(entry)}
+                          className={[railButton, active ? "bg-sidebar-row-active" : null]
+                            .filter(Boolean)
+                            .join(" ")}
+                        >
+                          <AppMark
+                            entry={entry}
+                            size={22}
+                            framed={!muted}
+                            className={muted ? "grayscale" : undefined}
+                          />
+                        </button>,
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Fragment>
+          ))}
+        </div>
+        {renderAppPicker?.(
+          groups.flatMap((group) => group.entries),
+          selectApp,
+        )}
+      </div>
+      <div className="flex shrink-0 flex-col items-center gap-0.5 pt-1">
+        {action(labels.settings, IconSettings, onSettings)}
+      </div>
     </nav>
   );
 }

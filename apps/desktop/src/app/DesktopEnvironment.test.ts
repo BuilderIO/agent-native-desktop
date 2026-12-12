@@ -102,6 +102,7 @@ describe("DesktopEnvironment", () => {
       });
       assert.equal(branding.baseName, "Agent-Native");
       assert.equal(branding.displayName, "Agent-Native");
+      assert.equal(branding.stageLabel, "Alpha");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();

@@ -27,10 +27,15 @@ import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServ
 import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
-  DESKTOP_WORKSPACES,
+  currentAppUrlOverrides,
+  DESKTOP_NATIVE_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
+  workspaceRpcAppId,
 } from "@agent-native/shell/appProfile";
+import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
+const rawSmokeOverrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES ?? "";
+const desktopSmokeEnabled = process.env.AGENT_NATIVE_DESKTOP_SMOKE === "1";
 import {
   createAppSessionBindings,
   observeAppSessions,
@@ -56,6 +61,8 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { openAppWindow } from "./OpenAppWindow.ts";
 import * as Channels from "../ipc/channels.ts";
 import type { CalendarEvent } from "@agent-native/native/calendar";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -70,6 +77,7 @@ import {
   createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
 import { bootDesktopMeetingCapture, createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { type NativeLabs, nativeLabsOff, readNativeLabs } from "./NativeLabs.ts";
 import { makeMeetingTimelineFile } from "./MeetingTimelineFile.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
 import { desktopGatewayPortFrom, installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
@@ -183,6 +191,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const args = yield* HostProcess.Arguments;
   const windowOwner = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
   const macPermissions = yield* MacPermissions.MacPermissions;
@@ -280,7 +289,20 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: true,
     })),
   );
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const smokeOverrides = desktopSmokeEnabled
+    ? parseAppUrlOverrides(rawSmokeOverrides)
+    : new Map<string, string>();
+  const catalog = resolveWorkspaceApps(
+    DESKTOP_NATIVE_WORKSPACES,
+    DESKTOP_ORIGIN_ALLOWLIST,
+  ).entries.map((entry) => {
+    const override =
+      smokeOverrides.get(workspaceRpcAppId(entry)) ??
+      (entry.appId === "clips"
+        ? currentAppUrlOverrides().get(workspaceRpcAppId(entry))
+        : undefined);
+    return override ? { ...entry, url: override } : entry;
+  });
   // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
   const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const fixture = createMeetingHostFixture(args);
@@ -411,6 +433,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     startupLoginMessage = undefined;
   };
   let wantsVoice = saved.voice;
+  let labs: NativeLabs = nativeLabsOff;
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootDesktopMeetingCapture> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
@@ -615,6 +638,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
   const trayIcon = path.join(resources, "meetingsTemplate.png");
+  const clipsTrayIcon = path.join(resources, "trayTemplate.png");
+  const clipsIdleImage = Electron.nativeImage.createFromPath(clipsTrayIcon);
   let hostReady = false;
   const menuBar = bootAppMenuBars({
     menu: {
@@ -624,7 +649,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     preferences: saved.menuBar,
     icons: {
       calendar: path.join(resources, "calendarTemplate.png"),
-      clips: path.join(resources, "clipsTemplate.png"),
+      clips: clipsTrayIcon,
     },
     openCalendar: () => hostReady && openCalendar(),
     openClips: (bounds) => {
@@ -633,11 +658,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // Source src-tauri/src/tray.rs 111-150: idle draws the template icon, a recording draws a stop glyph; the tooltip and
     // the macOS title follow too. The glyph is drawn here (16x16 template pixels) rather than shipped as artwork.
     clipsIcons: {
-      idle: Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")),
-      recording: clipsRecordingIcon(
-        Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")).getSize(),
-        Electron.nativeImage,
-      ),
+      idle: clipsIdleImage,
+      recording: clipsRecordingIcon(clipsIdleImage.getSize(), Electron.nativeImage),
     },
     // Source tray.rs 421-434: a click while a recording runs stops it, otherwise the popover toggles.
     clipsClick: () => {
@@ -1040,29 +1062,36 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   ) => {
     const target = routes.route(requested, appId);
     const nativeOrigin = routes.appUrl(appId);
-    const main = mainWindow();
-    if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     const activationOnly = routes.activationOnly(appId, target);
-    if (activationOnly) pendingPaths.delete(nativeOrigin);
-    else pendingPaths.set(nativeOrigin, target.href);
-    main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
-    // Starting to take notes from the widget navigates the window without revealing it, so the call
-    // keeps the screen. Everything the user actually pressed still reveals the app.
-    if (choice.reveal !== false) main.showInactive();
-    if (activationOnly) return;
-    for (const contents of Electron.webContents.getAllWebContents()) {
-      if (
-        !contents.isDestroyed() &&
-        contents.getType() === "webview" &&
-        contents.hostWebContents === main.webContents &&
-        routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
-      ) {
-        pendingPaths.delete(nativeOrigin);
-        if (contents.getURL() !== target.href)
-          void navigateAppGuest(contents, target.href).catch(report);
-        return;
+    const open = (main: Electron.BrowserWindow) => {
+      if (activationOnly) pendingPaths.delete(nativeOrigin);
+      else pendingPaths.set(nativeOrigin, target.href);
+      main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
+      if (activationOnly) return;
+      for (const contents of Electron.webContents.getAllWebContents()) {
+        if (
+          !contents.isDestroyed() &&
+          contents.getType() === "webview" &&
+          contents.hostWebContents === main.webContents &&
+          routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
+        ) {
+          pendingPaths.delete(nativeOrigin);
+          if (contents.getURL() !== target.href)
+            void navigateAppGuest(contents, target.href).catch(report);
+          return;
+        }
       }
-    }
+    };
+    // Starting to take notes from the widget navigates the window without revealing it, so the call
+    // keeps the screen. Everything the user actually pressed reveals the app, creating the window when
+    // it was closed.
+    openAppWindow({
+      main: mainWindow(),
+      reveal: choice.reveal !== false,
+      revealOrCreate: () => Effect.runPromiseWith(context)(desktopWindow.revealOrCreateMain),
+      open,
+      report,
+    });
   };
   const openCalendar = (event?: CalendarEvent) => {
     const target = event ? new URL("/home", calendarOrigin) : new URL(calendarOrigin);
@@ -1080,8 +1109,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       serviceBaseUrl: clipsOrigin.replace(/\/+$/, ""),
       settings: {
         services: createLocalFeatureConfigServices({ stateDir: environment.stateDir }),
-        openSignIn: async () => {
-          throw new Error("Sign-in is unavailable. Try reopening the app.");
+        openSignIn: async (_session, { assertCurrent }) => {
+          assertCurrent();
+          openApp("clips", new URL(clipsOrigin));
         },
       },
       preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),
@@ -1117,7 +1147,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, target);
-    main.showInactive();
+    if (!ElectronWindow.isBackgroundProof()) main.showInactive();
   };
   const captureStatuses = () =>
     fixture?.statuses() ?? {
@@ -1685,6 +1715,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     enable: async (requestSignal) => {
       requestSignal.throwIfAborted();
+      await refreshLabs();
+      if (!labs.voice) throw new Error("Turn on Voice dictation in Clips Labs first");
+      requestSignal.throwIfAborted();
       await voiceActivation.enable(async (_runtime, activationSignal) => {
         const signal = AbortSignal.any([requestSignal, activationSignal]);
         signal.throwIfAborted();
@@ -1854,6 +1887,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           if (appId === "calendar") openCalendar();
           else if (appId === "voice") openApp("voice", new URL(voiceOrigin));
           else if (appId === "meeting-notes") openApp("meeting-notes", new URL(meetingOrigin));
+          else if (desktopSmokeEnabled && !smokeOverrides.has(appId)) return;
           else throw new Error("Unknown native app");
         },
         async testVoice(fixtureOrigin: string) {
@@ -2124,10 +2158,34 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           report(error);
         }
       }
-      if (changed && !disposed) await menuSession?.refresh().catch(report);
+      if (changed && !disposed) {
+        await refreshLabs();
+        await menuSession?.refresh().catch(report);
+      }
     } finally {
       resolvingBackground = false;
     }
+  };
+  const restored = new Set<string>();
+  let labsEpoch = 0;
+  const refreshLabs = async () => {
+    const epoch = ++labsEpoch;
+    let next = nativeLabsOff;
+    try {
+      next = await readNativeLabs(selectSession(clipsOrigin), clipsOrigin);
+    } catch {
+      // No signed-in Clips session yet: both features stay off.
+    }
+    if (disposed || epoch !== labsEpoch) return;
+    const previous = labs;
+    labs = next;
+    menuBar.setMeetingsLab(next.meetings);
+    if (hostReady && next.meetings && !previous.meetings) menuSession?.start();
+    // With the lab off, the detection permission reads "denied", so a refresh revokes meeting detection.
+    if (hostReady && !next.meetings && previous.meetings) void menuSession?.refresh().catch(report);
+    if (next.voice && !previous.voice) restored.delete(voiceOrigin);
+    if (!next.voice && previous.voice && enabled)
+      await voiceControls.setEnabled(false, new AbortController().signal).catch(reportVoice);
   };
   const backgroundResolution = yield* Effect.sleep("1 second").pipe(
     Effect.andThen(Effect.promise(() => resolveMissingBackground().catch(report))),
@@ -2162,6 +2220,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         cached.delete(origin);
         cachedMain.delete(origin);
         recorder?.reconcileSession();
+        void refreshLabs();
       }
     }
     void (fixture?.attach(session, routes.entryFor(origin)!.url) ?? Promise.resolve())
@@ -2202,7 +2261,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     session: () => selectSession(meetingOrigin),
     ...(fixture ? { newNoteTitle: "QA test menu note" } : {}),
     detection: {
-      permission: async () => "granted",
+      permission: async () => (labs.meetings ? "granted" : "denied"),
       enable: enableMeeting,
       revoke: async () => {
         await meeting?.revoke();
@@ -2316,7 +2375,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const stopMeetingWindowFocus = observeMeetingWindowFocus(Electron.app, mainWindow, (focused) => {
     try {
       meeting?.setAppFocused(focused);
-      if (focused) void meeting?.recheckViewedReminder().catch(report);
+      if (focused) {
+        void meeting?.recheckViewedReminder().catch(report);
+        void refreshLabs();
+      }
     } catch (failure) {
       logMeeting(
         `main window focus -> meetings failed: ${failure instanceof Error ? failure.message : "unknown"}`,
@@ -2326,8 +2388,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   Electron.powerMonitor.on("resume", meetingSystemResumed);
   hostReady = true;
   const releaseMeetingDockMenu = meeting.installDockMenu();
-  menuSession.start();
-  const restored = new Set<string>();
+  void refreshLabs();
   const restoreFor = (contents: Electron.WebContents) => {
     meetingHost?.refreshOwner();
     const main = mainWindow();
@@ -2369,7 +2430,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         report(failure);
       }
     }
-    if (origin === voiceOrigin && wantsVoice) {
+    if (origin === voiceOrigin && wantsVoice && labs.voice) {
       restored.add(origin);
       void voiceActivation
         .enable(async (_runtime, signal) => {

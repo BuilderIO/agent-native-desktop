@@ -14,6 +14,7 @@ const INVALID_PAGE_ERRORS = new Set([
   "HtmlRenderImageTooLargeError",
   "HtmlRenderPageTooLargeError",
   "HtmlRenderViewportHeightError",
+  "HtmlRenderPageScriptError",
 ]);
 
 const toFailure = (error: { readonly _tag: string; readonly message: string }) =>

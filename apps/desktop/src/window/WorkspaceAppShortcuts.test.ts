@@ -6,11 +6,9 @@ import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 
 it.each([
-  "chat.new",
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
   "sidebar.toggle",
-  "commandPalette.toggle",
   "preview.refresh",
 ] as const)("forwards only shell commands from an app guest: %s", (command) => {
   const guest = new NodeEvents.EventEmitter();
@@ -60,13 +58,16 @@ it.each([
   }
 });
 
-it("never takes keyboard focus from an app page for Escape", () => {
+it.each([
+  { key: "Escape", code: "Escape", meta: false },
+  { key: "k", code: "KeyK", meta: true },
+])("leaves $key with the focused app page", ({ key, code, meta }) => {
   const guest = new NodeEvents.EventEmitter();
   const owner = {
     isDestroyed: () => false,
     webContents: { focus: vi.fn(), send: vi.fn() },
   };
-  const escape: PreviewForwardedShortcut = {
+  const palette: PreviewForwardedShortcut = {
     command: "commandPalette.toggle",
     shortcut: {
       key: "k",
@@ -80,15 +81,15 @@ it("never takes keyboard focus from an app page for Escape", () => {
   forwardWorkspaceAppShortcuts(
     guest as unknown as WebContents,
     owner as unknown as BrowserWindow,
-    () => [escape],
+    () => [palette],
     "darwin",
   );
   const event = { defaultPrevented: false, preventDefault: vi.fn() };
   guest.emit("before-input-event", event, {
     type: "keyDown",
-    key: "Escape",
-    code: "Escape",
-    meta: false,
+    key,
+    code,
+    meta,
     control: false,
     shift: false,
     alt: false,
@@ -97,6 +98,45 @@ it("never takes keyboard focus from an app page for Escape", () => {
   });
   expect(event.preventDefault).not.toHaveBeenCalled();
   expect(owner.webContents.focus).not.toHaveBeenCalled();
+  expect(owner.webContents.send).not.toHaveBeenCalled();
+});
+
+it("leaves Cmd+N with the focused app page", () => {
+  const guest = new NodeEvents.EventEmitter();
+  const owner = {
+    isDestroyed: () => false,
+    webContents: { focus: vi.fn(), send: vi.fn() },
+  };
+  const chatNew: PreviewForwardedShortcut = {
+    command: "chat.new",
+    shortcut: {
+      key: "n",
+      modKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    },
+  };
+  forwardWorkspaceAppShortcuts(
+    guest as unknown as WebContents,
+    owner as unknown as BrowserWindow,
+    () => [chatNew],
+    "darwin",
+  );
+  const event = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "n",
+    code: "KeyN",
+    meta: true,
+    control: false,
+    shift: false,
+    alt: false,
+    isComposing: false,
+    isAutoRepeat: false,
+  });
+  expect(event.preventDefault).not.toHaveBeenCalled();
   expect(owner.webContents.send).not.toHaveBeenCalled();
 });
 

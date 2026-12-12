@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -135,6 +136,8 @@ import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+
+const ProjectSettingsSection = IS_AGENT_NATIVE ? () => null : SettingsSection;
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
@@ -321,6 +324,10 @@ function AboutVersionSection() {
   };
   const buttonLabel =
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? gt("Check for Updates");
+  const updateFailure =
+    updateState && (updateState.status === "error" || updateState.errorContext !== null)
+      ? updateState.message?.trim()
+      : undefined;
   const description =
     action === "download" || action === "install"
       ? gt("Update available.")
@@ -332,7 +339,13 @@ function AboutVersionSection() {
       <SettingsRow
         id={setting("app-version").id}
         title={<AboutVersionTitle />}
-        description={description}
+        description={
+          updateFailure ? (
+            <span className="select-text wrap-anywhere">{updateFailure}</span>
+          ) : (
+            description
+          )
+        }
         managed={updatesDenial}
         control={
           <Tooltip>
@@ -863,7 +876,7 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="sidebar" title={gt("Sidebar")}>
+      <ProjectSettingsSection id="sidebar" title={gt("Sidebar")}>
         <SettingsRow
           {...setting("project-grouping")}
           description={<T>Combine matching repositories across environments.</T>}
@@ -939,7 +952,7 @@ export function GeneralSettingsPanel() {
             </Select>
           }
         />
-      </SettingsSection>
+      </ProjectSettingsSection>
 
       <SettingsSection id="confirmations" title={gt("Confirmations")}>
         <SettingsRow
@@ -1951,7 +1964,7 @@ export function ThreadsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="new-projects" title={gt("New projects")}>
+      <ProjectSettingsSection id="new-projects" title={gt("New projects")}>
         <SettingsRow
           serverScoped
           settingKeys={["addProjectBaseDirectory"]}
@@ -2007,7 +2020,7 @@ export function ThreadsSettingsPanel() {
             />
           }
         />
-      </SettingsSection>
+      </ProjectSettingsSection>
 
       <ProjectDefaultsSettings category="general" />
 

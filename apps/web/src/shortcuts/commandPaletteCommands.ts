@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../branding";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
@@ -107,7 +108,9 @@ export function installCommandPaletteCommands(
       },
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
-      "projectSearch.toggle": toggleOverlay("projectSearch.toggle"),
+      ...(!IS_AGENT_NATIVE
+        ? { "projectSearch.toggle": toggleOverlay("projectSearch.toggle") }
+        : {}),
     },
     {
       ...options,
@@ -131,7 +134,6 @@ export function installCommandPaletteCommands(
     },
   );
 
-  // A key pressed inside an app page never reaches this window; desktop forwards the chord as a menu action.
   const disposeMenuAction = registerMenuAction("commandPalette.toggle", () => {
     const mode = overlayModeForCommand("commandPalette.toggle");
     if (mode !== null && isCommandPaletteMounted())

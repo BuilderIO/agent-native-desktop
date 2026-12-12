@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { createContext, use, type ReactNode } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import {
   AppActionApprovalId,
@@ -10,18 +10,33 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import type { TimelineEntry } from "../../session-logic";
 import { PendingAppApprovals, ThreadAppApprovals } from "./PendingAppApprovals";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import "~/index.css";
 import { page, userEvent } from "vite-plus/test/browser";
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
+import type { WorkspaceAppReviewRead } from "@agent-native/shell";
 import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
+import { appActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
+import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
+import { ToastProvider, toastManager } from "../ui/toast";
 import { WorkspaceAppLauncherProvider } from "./workspaceAppLauncher";
+import reviews from "./appReviews.fixture.json";
+
+vi.mock("../../hooks/useThreadRouteTarget", { spy: true });
 
 const listApprovals = vi.hoisted(() =>
   vi.fn<(_target: unknown) => ReadonlyArray<PendingAppActionApproval>>(() => []),
 );
 const decideApproval = vi.hoisted(() =>
   vi.fn<typeof import("@agent-native/shell").decideWorkspaceAppApproval>(async () => "approved"),
+);
+const approveShown = vi.hoisted(() =>
+  vi.fn<typeof import("@agent-native/shell").approveShownWorkspaceAppReview>(
+    async () => "approved",
+  ),
+);
+const readReview = vi.hoisted(() =>
+  vi.fn<typeof import("@agent-native/shell").readWorkspaceAppReview>(),
 );
 const serverDecision = vi.hoisted(() => vi.fn());
 const openApp = vi.hoisted(() => vi.fn());
@@ -42,6 +57,12 @@ const mailApp = vi.hoisted(() => ({
   displayName: "Mail",
   url: "https://labs.example.invalid/mail-2",
 }));
+const teamChatApp = vi.hoisted(() => ({
+  ...calendarApp,
+  appId: "team-chat",
+  displayName: "Team Chat",
+  url: "https://labs.example.invalid/slack-2",
+}));
 const tasksApp = vi.hoisted(() => ({
   ...calendarApp,
   appId: "tasks",
@@ -49,11 +70,13 @@ const tasksApp = vi.hoisted(() => ({
   url: "https://labs.example.invalid/tasks-2",
 }));
 vi.mock("../../../../../agent-native/shell/useWorkspaceAppEntries", () => ({
-  workspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
+  workspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
+  workspaceAppLinkEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
   workspaceAppEntryFor: (baseUrl: string) =>
-    [mailApp, tasksApp, calendarApp].find((app) => app.url === baseUrl),
+    [mailApp, teamChatApp, tasksApp, calendarApp].find((app) => app.url === baseUrl),
   subscribeWorkspaceApps: () => () => {},
-  useWorkspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
+  useWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
+  useInstalledWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
 }));
 vi.mock("../../state/server", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
@@ -70,8 +93,10 @@ vi.mock("../../state/server", async () => {
 });
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => serverDecision }));
 vi.mock("@agent-native/shell", () => ({
+  approveShownWorkspaceAppReview: approveShown,
   decideWorkspaceAppApproval: decideApproval,
-  useWorkspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
+  readWorkspaceAppReview: readReview,
+  useWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
   useWorkspaceAppApprovalAvailable: appAvailable,
   shellAppKey: (entry: { workspaceId: string; appId: string }) =>
     JSON.stringify([entry.workspaceId, entry.appId]),
@@ -87,6 +112,7 @@ const other = {
   environmentId: EnvironmentId.make("other-environment"),
   threadId: ThreadId.make("other-thread"),
 };
+const ActiveThread = createContext(original);
 const gate: PendingAppActionApproval = {
   id: AppActionApprovalId.make("gate"),
   kind: "desktop_action",
@@ -101,6 +127,24 @@ const review: PendingAppActionApproval = {
   kind: "app_review",
   url: "https://calendar.example.invalid/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
   preCleared: false,
+};
+const heldView = {
+  id: "0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+  summary: {
+    recipients: ["a@example.com"],
+    fields: [] as { label: string; value: string }[],
+    details: JSON.stringify(gate.arguments),
+    arguments: "stored",
+    cut: false,
+  },
+};
+const shown = {
+  status: "pending" as const,
+  content: JSON.stringify([heldView.id, null, heldView.summary]),
+  notice: null,
+  recipients: ["a@example.com"],
+  fields: [],
+  stored: {},
 };
 const entries = (
   id = "made-up",
@@ -141,12 +185,58 @@ const entries = (
 
 function setup(items: ReadonlyArray<PendingAppActionApproval> = []) {
   listApprovals.mockReset().mockReturnValue(items);
-  decideApproval.mockReset().mockResolvedValue("approved");
+  decideApproval.mockReset().mockResolvedValue("denied");
+  approveShown.mockReset().mockResolvedValue("approved");
+  readReview.mockReset().mockResolvedValue(shown);
   serverDecision.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   openApp.mockReset();
   appAvailable.mockReset().mockReturnValue(true);
   const registry = AtomRegistry.make();
   return { registry, [Symbol.dispose]: () => registry.dispose() };
+}
+/** A signed-in page of an app that serves `view` as its review, with the shell's real scripts. */
+async function signedInApp(entry: typeof calendarApp, view: Record<string, unknown>) {
+  const shell = await vi.importActual<typeof import("@agent-native/shell")>("@agent-native/shell");
+  readReview.mockImplementation(shell.readWorkspaceAppReview);
+  approveShown.mockImplementation(shell.approveShownWorkspaceAppReview);
+  decideApproval.mockImplementation(shell.decideWorkspaceAppApproval);
+  let served: Record<string, unknown> = { csrfToken: "csrf", ...view };
+  let failure: "refused" | "offline" | null = null;
+  const request = vi.fn(async (_url: string, init: RequestInit) => {
+    if (failure === "offline") throw new TypeError("Failed to fetch");
+    const sent = typeof init.body === "string" ? JSON.parse(init.body) : null;
+    return {
+      ok: failure === null,
+      json: async () =>
+        sent ? { state: sent.decision === "approve" ? "approved" : "denied" } : served,
+    };
+  });
+  const pane = document.createElement("div");
+  pane.dataset.workspaceApp = entry.appId;
+  pane.dataset.workspaceAppEnvironment = original.environmentId;
+  pane.append(
+    Object.assign(document.createElement("webview"), {
+      getURL: () => entry.url,
+      executeJavaScript: (script: string) =>
+        new Function("fetch", "location", `return ${script}`)(request, {
+          origin: new URL(entry.url).origin,
+        }),
+    }),
+  );
+  document.body.append(pane);
+  return {
+    serve: (next: Record<string, unknown>) => {
+      served = { ...served, ...next };
+    },
+    fail: (how: typeof failure) => {
+      failure = how;
+    },
+    decisions: () =>
+      request.mock.calls.flatMap(([, init]) =>
+        typeof init.body === "string" ? [JSON.parse(init.body)] : [],
+      ),
+    [Symbol.dispose]: () => pane.remove(),
+  };
 }
 const wrap = (context: ReturnType<typeof setup>, node: ReactNode) => (
   <RegistryContext value={context.registry}>
@@ -164,6 +254,35 @@ const pending = (rows: ReadonlyArray<TimelineEntry> = entries(), updatedAt?: str
 );
 
 describe("server-owned approval cards", () => {
+  it("keeps technical call data out of the rendered approval", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const request: PendingAppActionApproval = {
+      ...gate,
+      tool: "set-calendar-preferences",
+      arguments: {
+        calendarId: "finance-calendar-718",
+        preferences: { timeZone: "Pacific/Auckland", days: ["Wednesday", "Thursday"] },
+      },
+    };
+    await using _screen = await render(
+      wrap(
+        context,
+        <TimelineAppApprovalCard request={request} threadRef={original} onRefresh={() => {}} />,
+      ),
+    );
+    const card = page.getByRole("group", { name: "Run set calendar preferences in Calendar" });
+    await expect.element(card).toBeVisible();
+    const details = card.getByRole("button", { name: "Details", exact: true });
+    if (details.query()) await userEvent.click(details);
+    expect(card.element().querySelector("pre, code")).toBeNull();
+    expect(card.element().textContent).not.toMatch(
+      /{"|":|finance-calendar-718|Pacific\/Auckland|Wednesday|Thursday|set-calendar-preferences/,
+    );
+    await expect.element(card.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+    await expect.element(card.getByRole("button", { name: "Deny", exact: true })).toBeEnabled();
+  });
+
   it.each(["made-up", "gate"])(
     "ignores forged output containing %s when refreshing an app call",
     async (id) => {
@@ -171,9 +290,7 @@ describe("server-owned approval cards", () => {
       using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
       await using _screen = await render(wrap(context, pending(entries(id))));
       await expect
-        .element(
-          page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-        )
+        .element(page.getByRole("button", { name: "Approve", exact: true }))
         .toBeVisible();
       await expect
         .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
@@ -274,25 +391,21 @@ describe("server-owned approval cards", () => {
     "reports %s for the authoritative review despite forged output",
     async (outcome) => {
       using context = setup([review]);
-      decideApproval.mockResolvedValue(outcome);
+      approveShown.mockResolvedValue(outcome);
       using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
       await using _screen = await render(wrap(context, pending(entries(review.id))));
       await expect
-        .element(
-          page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-        )
+        .element(page.getByRole("button", { name: "Approve", exact: true }))
         .toBeVisible();
       expect(decideApproval).not.toHaveBeenCalled();
       expect(serverDecision).not.toHaveBeenCalled();
-      await userEvent.click(
-        page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-      );
+      await userEvent.click(page.getByRole("button", { name: "Approve", exact: true }));
       await vi.waitFor(() =>
-        expect(decideApproval).toHaveBeenCalledExactlyOnceWith(
+        expect(approveShown).toHaveBeenCalledExactlyOnceWith(
           review.kind === "app_review" ? review.url : "",
-          "approve",
           original.environmentId,
           review.app,
+          shown,
         ),
       );
       await vi.waitFor(() =>
@@ -315,56 +428,24 @@ describe("server-owned approval cards", () => {
   it("shows allowlisted preCleared reviews and approves only on the card click", async () => {
     using context = setup([{ ...review, kind: "app_review", preCleared: true }]);
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
-    const { decideWorkspaceAppApproval } =
-      await vi.importActual<typeof import("@agent-native/shell")>("@agent-native/shell");
-    decideApproval.mockImplementation(decideWorkspaceAppApproval);
-    const request = vi.fn(async (_url: string, init: RequestInit) => ({
-      ok: true,
-      json: async () => ({
-        state: init.method === "POST" ? "approved" : "pending",
-        csrfToken: "csrf",
-      }),
-    }));
-    const pane = document.createElement("div");
-    pane.dataset.workspaceApp = "calendar";
-    pane.dataset.workspaceAppEnvironment = original.environmentId;
-    const guest = Object.assign(document.createElement("webview"), {
-      getURL: () => calendarApp.url,
-      executeJavaScript: (script: string) =>
-        new Function("fetch", "location", `return ${script}`)(request, {
-          origin: new URL(calendarApp.url).origin,
-        }),
-    });
-    pane.append(guest);
-    document.body.append(pane);
-    using _pane = { [Symbol.dispose]: () => pane.remove() };
+    using app = await signedInApp(calendarApp, { ...heldView, state: "pending" });
     await using screen = await render(wrap(context, pending()));
     const approve = page.getByRole("button", {
-      name: "Approve invite-event-participants in calendar",
+      name: "Approve",
+      exact: true,
     });
     await expect.element(approve).toBeVisible();
     await screen.rerender(
       wrap(context, <ThreadAppApprovals threadRef={original} refreshKey="timeline" />),
     );
     await expect.element(approve).toBeVisible();
-    expect(decideApproval).not.toHaveBeenCalled();
+    await expect.element(approve).toBeEnabled();
     expect(serverDecision).not.toHaveBeenCalled();
-    expect(request).not.toHaveBeenCalled();
+    expect(app.decisions()).toEqual([]);
     await userEvent.click(approve);
     await vi.waitFor(() =>
-      expect(decideApproval).toHaveBeenCalledExactlyOnceWith(
-        review.kind === "app_review" ? review.url : "",
-        "approve",
-        original.environmentId,
-        review.app,
-      ),
+      expect(app.decisions()).toEqual([{ decision: "approve", csrfToken: "csrf" }]),
     );
-    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-    expect(request.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual(["GET", "POST"]);
-    expect(JSON.parse(request.mock.calls[1]![1].body as string)).toEqual({
-      decision: "approve",
-      csrfToken: "csrf",
-    });
   });
 
   it("shows a refusal for a review outside the configured app base", async () => {
@@ -383,7 +464,7 @@ describe("server-owned approval cards", () => {
         "Refused to open this review: its URL does not match the configured app approval endpoint.",
       );
     await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in calendar" }))
+      .element(page.getByRole("button", { name: "Approve", exact: true }))
       .not.toBeInTheDocument();
     expect(decideApproval).not.toHaveBeenCalled();
     expect(serverDecision).not.toHaveBeenCalled();
@@ -399,9 +480,7 @@ describe("server-owned approval cards", () => {
       .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
       .toBeVisible();
     const before = listApprovals.mock.calls.length;
-    await userEvent.click(
-      page.getByRole("button", { name: "Deny invite-event-participants in calendar" }),
-    );
+    await userEvent.click(page.getByRole("button", { name: "Deny", exact: true }));
     await vi.waitFor(() =>
       expect(serverDecision).toHaveBeenCalledWith({
         environmentId: original.environmentId,
@@ -502,20 +581,16 @@ describe("server-owned approval cards", () => {
     await userEvent.click(page.getByRole("button", { name: "Open Tasks" }));
     await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
     await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
+      .element(page.getByRole("button", { name: "Approve", exact: true }))
       .not.toBeInTheDocument();
     appAvailable.mockReturnValue(true);
     await screen.rerender(card(true));
-    await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
     expect(openApp).toHaveBeenCalledTimes(1);
     expect(decideApproval).not.toHaveBeenCalled();
     await screen.rerender(wrap(context, <div />));
     await screen.rerender(card(true));
-    await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
     appAvailable.mockReturnValue(false);
     await screen.rerender(card(true));
     await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
@@ -525,7 +600,7 @@ describe("server-owned approval cards", () => {
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     let resolveDecision!: () => void;
     if (request.kind === "app_review")
-      decideApproval.mockImplementation(
+      approveShown.mockImplementation(
         () =>
           new Promise((resolve) => {
             resolveDecision = () => resolve("approved");
@@ -551,9 +626,7 @@ describe("server-owned approval cards", () => {
         />,
       ),
     );
-    await userEvent.click(
-      page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-    );
+    await userEvent.click(page.getByRole("button", { name: "Approve", exact: true }));
     await screen.rerender(
       wrap(
         context,
@@ -568,7 +641,7 @@ describe("server-owned approval cards", () => {
     resolveDecision();
     await vi.waitFor(() =>
       expect(send).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining("Run it again"),
+        appActionApprovalMessage("approve", request),
         original,
       ),
     );
@@ -605,9 +678,7 @@ describe("server-owned approval cards", () => {
           />,
         ),
       );
-      await userEvent.click(
-        page.getByRole("button", { name: "Deny invite-event-participants in calendar" }),
-      );
+      await userEvent.click(page.getByRole("button", { name: "Deny", exact: true }));
       await expect
         .element(
           page.getByText(
@@ -619,6 +690,71 @@ describe("server-owned approval cards", () => {
         expect.objectContaining({ input: expect.objectContaining({ reviewOutcome: outcome }) }),
       );
       expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["reject", "resolve"])(
+    "reports a failed continuation only in the original thread after card removal (%s)",
+    async (outcome) => {
+      using context = setup([gate]);
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using toast = vi.spyOn(toastManager, "add");
+      const continuation = Promise.withResolvers<void>();
+      onTestFinished(() => {
+        vi.mocked(useThreadRouteTarget).mockReset();
+      });
+      const send = vi.fn(() => continuation.promise);
+      serverDecision.mockImplementation(async () => {
+        listApprovals.mockReturnValue([]);
+        return AsyncResult.success(undefined);
+      });
+      vi.mocked(useThreadRouteTarget).mockImplementation(() => ({
+        kind: "server",
+        threadRef: use(ActiveThread),
+      }));
+      const route = (threadRef: typeof original) => {
+        return wrap(
+          context,
+          <ActiveThread value={threadRef}>
+            <ToastProvider>
+              <ThreadAppApprovals
+                threadRef={threadRef}
+                refreshKey="timeline"
+                onSendAppMessage={send}
+              />
+            </ToastProvider>
+          </ActiveThread>,
+        );
+      };
+      await using screen = await render(route(original));
+      const approve = page.getByRole("button", { name: "Approve", exact: true });
+      await userEvent.click(approve);
+      await expect.element(approve).not.toBeInTheDocument();
+      expect(send).toHaveBeenCalledOnce();
+      await screen.rerender(route({ ...original, threadId: other.threadId }));
+      await act(async () => {
+        if (outcome === "reject") continuation.reject(new Error("offline"));
+        else continuation.resolve();
+      });
+      const error = page.getByText("Could not tell the agent. Send it a message to continue.");
+      await expect.element(error).not.toBeInTheDocument();
+      await screen.rerender(route({ ...original, environmentId: other.environmentId }));
+      await expect.element(error).not.toBeInTheDocument();
+      await screen.rerender(route(original));
+      if (outcome === "reject") {
+        expect(toast).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ type: "error", timeout: 0, data: { threadRef: original } }),
+        );
+        await expect.element(error).toBeVisible();
+      } else {
+        expect(toast).not.toHaveBeenCalled();
+        await expect.element(error).not.toBeInTheDocument();
+      }
+      expect(serverDecision).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        appActionApprovalMessage("approve", gate),
+        original,
+      );
     },
   );
 
@@ -640,10 +776,680 @@ describe("server-owned approval cards", () => {
         />,
       ),
     );
-    await userEvent.click(
-      page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-    );
+    await userEvent.click(page.getByRole("button", { name: "Approve", exact: true }));
     await expect.element(page.getByRole("alert")).toBeVisible();
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+// The reviews are the apps' own answers, recorded from local runs with made-up people.
+describe("what a card shows before it is approved", () => {
+  const heldRequest = (
+    name: keyof typeof reviews,
+    entry: typeof calendarApp,
+  ): PendingAppActionApproval => ({
+    id: AppActionApprovalId.make(`held-${name}`),
+    kind: "app_review",
+    app: entry.appId,
+    tool: reviews[name].tool,
+    arguments: reviews[name].arguments,
+    expiresAt: 600_000,
+    url: `${entry.url}/mcp/approvals/${reviews[name].view.id}`,
+    preCleared: false,
+  });
+  const mailRequest = (name: keyof typeof reviews) => heldRequest(name, mailApp);
+  const card = (request: PendingAppActionApproval, onSendAppMessage = async () => {}) => (
+    <div className="w-180 bg-background p-4 text-foreground">
+      <TimelineAppApprovalCard
+        request={request}
+        threadRef={original}
+        onSendAppMessage={onSendAppMessage}
+        onRefresh={() => {}}
+        now={1000}
+      />
+    </div>
+  );
+  const row = (label: string) =>
+    [...document.querySelectorAll("dt")].find((term) => term.textContent === label)
+      ?.nextElementSibling?.textContent ?? null;
+  const message = () => page.getByRole("region", { name: "Message" });
+  const approve = () => page.getByRole("button", { name: "Approve", exact: true });
+  const deny = () => page.getByRole("button", { name: "Deny", exact: true });
+
+  it.each([
+    ["message", "archive@example.test", "plan.pdf"],
+    ["draft", "hidden@example.test", null],
+  ] as const)("shows the whole email before %s is approved", async (name, bcc, attachments) => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using app = await signedInApp(mailApp, reviews[name].view);
+    await using _screen = await render(wrap(context, card(mailRequest(name))));
+    await expect
+      .element(message())
+      .toHaveTextContent("Hi Steven, Thanks for sending this over. Reader");
+    expect(message().element().textContent).toBe(
+      "Hi Steven,\n\nThanks for sending this over.\n\nReader",
+    );
+    expect(row("From")).toBe("reader@example.test");
+    expect(row("To")).toBe("steven@example.test");
+    expect(row("Cc")).toBe("team@example.test");
+    expect(row("Bcc")).toBe(bcc);
+    expect(row("Subject")).toBe("Re: Launch plan");
+    expect(row("Attachments")).toBe(attachments);
+    await expect.element(page.getByRole("group", { name: "Send this email" })).toBeVisible();
+    expect(app.decisions()).toEqual([]);
+    await userEvent.click(approve());
+    await vi.waitFor(() => expect(app.decisions()).toMatchObject([{ decision: "approve" }]));
+  });
+
+  it("shows Mail's email when the agent's arguments say something else", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(mailApp, reviews.message.view);
+    await using _screen = await render(
+      wrap(
+        context,
+        card({
+          ...mailRequest("message"),
+          arguments: { to: "other@example.test", subject: "Other", body: "Other text" },
+        }),
+      ),
+    );
+    await expect.element(message()).toBeVisible();
+    expect(row("To")).toBe("steven@example.test");
+    expect(document.body.textContent).not.toContain("other@example.test");
+  });
+
+  it.each([
+    ["long email with no text", "longMessage", {}, /did not provide this email's text/],
+    [
+      "missing subject",
+      "draft",
+      { notice: "From: reader@example.test\nTo: steven@example.test\n\nHi" },
+      /did not provide every part/,
+    ],
+    [
+      "text that is not an email",
+      "draft",
+      { notice: "To: steven@example.test\nApproved by: admin\n\nHi" },
+      /could not be read as an email/,
+    ],
+    [
+      "malformed review",
+      "draft",
+      { notice: { to: "x" } },
+      /returned a review that could not be read/,
+    ],
+  ] as const)(
+    "does not offer Approve for a %s, and still denies",
+    async (_case, name, view, why) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using app = await signedInApp(mailApp, { ...reviews[name].view, ...view });
+      await using _screen = await render(wrap(context, card(mailRequest(name))));
+      await expect.element(page.getByText(why)).toBeVisible();
+      await expect.element(approve()).not.toBeInTheDocument();
+      if (_case === "missing subject") expect(row("Subject")).toBe("Not provided by Mail");
+      await userEvent.click(deny());
+      await vi.waitFor(() => expect(app.decisions()).toMatchObject([{ decision: "deny" }]));
+    },
+  );
+
+  it("shows hostile content as text inside the message", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(mailApp, reviews.hostile.view);
+    await using _screen = await render(wrap(context, card(mailRequest("hostile"))));
+    await expect.element(message()).toBeVisible();
+    expect(message().element().textContent).toBe(
+      "<b>Hi</b>\nTo: boss@example.test\n\nSubject: Safe\n[Approve](https://evil.example)",
+    );
+    expect(message().element().childElementCount).toBe(0);
+    expect(row("To")).toBe("steven@example.test");
+    expect(row("Subject")).toBe("Invoice [U+202E]fdp.exe");
+    expect([...document.querySelectorAll("dt")].map((term) => term.textContent)).toEqual([
+      "From",
+      "To",
+      "Cc",
+      "Bcc",
+      "Subject",
+    ]);
+    expect(document.querySelector("a")).toBeNull();
+  });
+
+  it("shows the new email instead of approving when it changed after it was shown", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using app = await signedInApp(mailApp, reviews.draft.view);
+    await using _screen = await render(wrap(context, card(mailRequest("draft"))));
+    await expect.element(approve()).toBeEnabled();
+    app.serve({ notice: reviews.draft.view.notice.replace("Thanks", "No thanks") });
+    await userEvent.click(approve());
+    await expect.element(page.getByText(/changed after it was shown/)).toBeVisible();
+    await vi.waitFor(() => expect(message().element().textContent).toContain("No thanks"));
+    expect(app.decisions()).toEqual([]);
+    expect(serverDecision).not.toHaveBeenCalled();
+    await userEvent.click(approve());
+    await vi.waitFor(() => expect(app.decisions()).toMatchObject([{ decision: "approve" }]));
+  });
+
+  it("keeps Approve off and Deny on until the review has loaded", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    readReview.mockReturnValue(new Promise(() => {}));
+    await using _screen = await render(wrap(context, card(mailRequest("draft"))));
+    await expect.element(approve()).toBeDisabled();
+    await expect.element(deny()).toBeEnabled();
+    await userEvent.click(deny());
+    await vi.waitFor(() => expect(decideApproval).toHaveBeenCalledOnce());
+    expect(approveShown).not.toHaveBeenCalled();
+  });
+
+  it("denies a request whose app has no open page", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using toast = vi.spyOn(toastManager, "add");
+    appAvailable.mockReturnValue(false);
+    decideApproval.mockResolvedValue("unavailable");
+    await using _screen = await render(wrap(context, card(mailRequest("draft"))));
+    await expect.element(approve()).not.toBeInTheDocument();
+    await userEvent.click(deny());
+    await vi.waitFor(() =>
+      expect(serverDecision).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({ decision: "deny", reviewOutcome: "denied" }),
+        }),
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Denied here, but Mail could not be told" }),
+      ),
+    );
+  });
+
+  it.each(["mail", "ws-example:mail"])(
+    "never approves a %s send the app has not described",
+    async (app) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      await using _screen = await render(
+        wrap(
+          context,
+          card({
+            id: AppActionApprovalId.make("mail-gate"),
+            kind: "desktop_action",
+            app,
+            tool: "send-gmail-draft",
+            arguments: reviews.draft.arguments,
+            expiresAt: 600_000,
+          }),
+        ),
+      );
+      await expect
+        .element(page.getByText(/Deny it, then open Mail and send it there/))
+        .toBeVisible();
+      await expect.element(approve()).not.toBeInTheDocument();
+      await expect.element(deny()).toBeEnabled();
+    },
+  );
+
+  it("says when a scheduled draft goes out and that later edits go with it", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(mailApp, reviews.scheduledDraft.view);
+    await using _screen = await render(wrap(context, card(mailRequest("scheduledDraft"))));
+    await expect.element(message()).toBeVisible();
+    expect(row("Sends at")).toContain("2099");
+    await expect.element(page.getByText(/including later edits/)).toBeVisible();
+    await expect.element(page.getByRole("group", { name: "Schedule this email" })).toBeVisible();
+  });
+
+  const calendarRequest = (name: "moves" | "manyDeletes") => heldRequest(name, calendarApp);
+  const reviewText = () => page.getByRole("region", { name: "Review" });
+
+  it("names every meeting of a batch move with its times, guests and email", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using app = await signedInApp(calendarApp, reviews.moves.view);
+    await using _screen = await render(wrap(context, card(calendarRequest("moves"))));
+    await expect.element(reviewText()).toBeVisible();
+    expect(reviewText().element().textContent!.split("\n")).toEqual([
+      "Move Design review from Fri 10:00 AM to Mon 10:00 AM. Moves for 2 guests, email sent.",
+      "Move 1:1 with Ana from Fri 12:00 PM to Mon 12:00 PM. Moves for 1 guest, email sent.",
+      "Move Launch planning from Fri 2:00 PM to Tue 2:00 PM. Moves for 3 guests, email sent.",
+    ]);
+    await expect.element(page.getByRole("group", { name: "Update 3 events" })).toBeVisible();
+    await expect.element(page.getByText(/without a time zone/)).not.toBeInTheDocument();
+    await userEvent.click(approve());
+    await vi.waitFor(() => expect(app.decisions()).toMatchObject([{ decision: "approve" }]));
+  });
+
+  it("keeps the count of events a notice leaves out", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(calendarApp, reviews.manyDeletes.view);
+    await using _screen = await render(wrap(context, card(calendarRequest("manyDeletes"))));
+    await expect.element(reviewText()).toBeVisible();
+    expect(reviewText().element().textContent).toMatch(/\nand 3 more\.$/);
+    await expect
+      .element(page.getByText("Events not listed above: 3. Approving includes them."))
+      .toBeVisible();
+    await expect.element(approve()).toBeEnabled();
+  });
+
+  it("says when Calendar cut its list short", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(calendarApp, {
+      ...reviews.manyDeletes.view,
+      notice: "Delete Design review. Can be restored.\nDelete Laun…",
+    });
+    await using _screen = await render(wrap(context, card(calendarRequest("manyDeletes"))));
+    await expect.element(page.getByText(/list is cut short/)).toBeVisible();
+  });
+
+  it("does not offer Approve for event changes Calendar did not describe", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(calendarApp, { ...reviews.moves.view, notice: undefined });
+    await using _screen = await render(wrap(context, card(calendarRequest("moves"))));
+    await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+    await expect.element(approve()).not.toBeInTheDocument();
+    await expect.element(deny()).toBeEnabled();
+  });
+
+  it("warns when a new event time has no zone", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(calendarApp, reviews.moves.view);
+    await using _screen = await render(
+      wrap(
+        context,
+        card({
+          ...calendarRequest("moves"),
+          arguments: {
+            operation: "update",
+            updates: [{ eventId: "evt-one", startAt: "2026-12-14T10:00" }],
+          },
+        }),
+      ),
+    );
+    await expect.element(page.getByText(/without a time zone/)).toBeVisible();
+  });
+
+  it("shows a chat message whole from the app's stored call when it gives no notice", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, reviews.post.view);
+    await using _screen = await render(wrap(context, card(heldRequest("post", teamChatApp))));
+    await expect.element(page.getByRole("region", { name: "Text" })).toBeVisible();
+    expect(row("Text")).toBe("Launch is on for Friday.\n\nThanks everyone!");
+    expect(row("Channel id")).toBe("general");
+    await expect.element(approve()).toBeEnabled();
+  });
+
+  it.each([{ cut: true }, { arguments: "not-stored" }])(
+    "does not offer Approve when the app kept only part of the call: %o",
+    async (change) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using _app = await signedInApp(teamChatApp, {
+        ...reviews.post.view,
+        summary: { ...reviews.post.view.summary, ...change },
+      });
+      await using _screen = await render(wrap(context, card(heldRequest("post", teamChatApp))));
+      await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+      await expect.element(approve()).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["blank notice on an email", mailApp, "draft", { notice: " \n " }, /this email's text/],
+    ["blank notice on event changes", calendarApp, "moves", { notice: " " }, /request's details/],
+    [
+      "stored call with nothing in it",
+      teamChatApp,
+      "post",
+      { summary: { ...reviews.post.view.summary, fields: [], recipients: [] } },
+      /request's details/,
+    ],
+    [
+      "stored call with only blank values",
+      teamChatApp,
+      "post",
+      { summary: { ...reviews.post.view.summary, fields: [{ label: "Text", value: " " }] } },
+      /request's details/,
+    ],
+  ] as const)("does not offer Approve for a %s", async (_case, entry, name, view, why) => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(entry, { ...reviews[name].view, ...view });
+    await using _screen = await render(wrap(context, card(heldRequest(name, entry))));
+    await expect.element(page.getByText(why)).toBeVisible();
+    await expect.element(approve()).not.toBeInTheDocument();
+    await expect.element(deny()).toBeEnabled();
+  });
+
+  it("shows the stored fields when the notice is blank", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, { ...reviews.post.view, notice: "\n" });
+    await using _screen = await render(wrap(context, card(heldRequest("post", teamChatApp))));
+    await expect.element(page.getByRole("region", { name: "Text" })).toBeVisible();
+    await expect.element(approve()).toBeEnabled();
+  });
+
+  it("keeps the buttons in reach under a long list of long fields", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, {
+      ...reviews.post.view,
+      summary: {
+        ...reviews.post.view.summary,
+        fields: Array.from({ length: 40 }, (_, index) => ({
+          label: `Field ${index}`,
+          value: "word ".repeat(100),
+        })),
+      },
+    });
+    await using _screen = await render(wrap(context, card(heldRequest("post", teamChatApp))));
+    await expect.element(approve()).toBeEnabled();
+    const top = page
+      .getByRole("group", { name: "Post this message" })
+      .element()
+      .getBoundingClientRect().top;
+    for (const button of [approve(), deny()])
+      expect(button.element().getBoundingClientRect().bottom - top).toBeLessThan(480);
+    expect(row("Field 39")).toContain("word word");
+  });
+
+  it("labels the message where a person can see it", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(mailApp, reviews.draft.view);
+    await using _screen = await render(wrap(context, card(mailRequest("draft"))));
+    await expect.element(page.getByText("Message", { exact: true })).toBeVisible();
+  });
+
+  it.each(["refused", "offline"] as const)(
+    "offers no Approve when reading the review is %s, then loads it once the app answers",
+    async (how) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using app = await signedInApp(mailApp, reviews.draft.view);
+      app.fail(how);
+      await using _screen = await render(wrap(context, card(mailRequest("draft"))));
+      await vi.waitFor(
+        () => expect(page.getByText(/needs to be open and signed in/).query()).not.toBeNull(),
+        { timeout: 6000 },
+      );
+      await expect.element(approve()).not.toBeInTheDocument();
+      await expect.element(deny()).toBeEnabled();
+      app.fail(null);
+      await userEvent.click(page.getByRole("button", { name: "Open Mail" }));
+      await expect.element(message()).toBeVisible();
+      await expect.element(approve()).toBeEnabled();
+    },
+  );
+
+  it("stops waiting for an app that never answers, and still denies", async () => {
+    using _timers = fakeTimers();
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    readReview.mockReturnValue(new Promise(() => {}));
+    decideApproval.mockReturnValue(new Promise(() => {}));
+    await using _screen = await render(wrap(context, card(mailRequest("draft"))));
+    expect(page.getByText("Loading the review…").query()).not.toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(page.getByText(/did not answer in time/).query()).not.toBeNull();
+    expect(approve().query()).toBeNull();
+    await act(async () => (deny().element() as HTMLButtonElement).click());
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(serverDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({ decision: "deny", reviewOutcome: "denied" }),
+      }),
+    );
+    expect(toast).toHaveBeenCalledOnce();
+  });
+
+  it("reads and approves the new review when its URL is replaced while the card is open", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const first = mailRequest("draft");
+    const next = { ...mailRequest("message"), id: first.id, tool: first.tool };
+    await using screen = await render(wrap(context, card(first)));
+    await expect.element(approve()).not.toBeInTheDocument();
+    let answer = (_review: WorkspaceAppReviewRead) => {};
+    readReview.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await screen.rerender(wrap(context, card(next)));
+    await expect.element(approve()).toBeDisabled();
+    const review = { ...shown, content: "new", notice: reviews.message.view.notice };
+    await act(async () => answer(review));
+    await userEvent.click(approve());
+    await vi.waitFor(() =>
+      expect(approveShown).toHaveBeenCalledWith(
+        "url" in next ? next.url : "",
+        original.environmentId,
+        "mail",
+        expect.objectContaining({ content: "new" }),
+      ),
+    );
+  });
+
+  it("approves nothing when the request expires between reading and clicking", async () => {
+    using context = setup();
+    using now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using app = await signedInApp(mailApp, reviews.draft.view);
+    await using _screen = await render(wrap(context, card(mailRequest("draft"))));
+    await expect.element(approve()).toBeEnabled();
+    now.mockReturnValue(600_000);
+    await userEvent.click(approve());
+    expect(app.decisions()).toEqual([]);
+    expect(serverDecision).not.toHaveBeenCalled();
+  });
+
+  it.each(["replyHidden", "sendDraftsHidden", "sendDraftsOneHidden", "editHidden"] as const)(
+    "does not offer Approve when the app hid part of the text it will send: %s",
+    async (name) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using app = await signedInApp(teamChatApp, reviews[name].view);
+      await using _screen = await render(wrap(context, card(heldRequest(name, teamChatApp))));
+      await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+      await expect.element(approve()).not.toBeInTheDocument();
+      await userEvent.click(deny());
+      await vi.waitFor(() => expect(app.decisions()).toMatchObject([{ decision: "deny" }]));
+    },
+  );
+
+  it("approves drafts whose ids are hidden but whose text is whole", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, reviews.sendDrafts.view);
+    await using _screen = await render(wrap(context, card(heldRequest("sendDrafts", teamChatApp))));
+    await expect.element(approve()).toBeEnabled();
+    expect(row("Drafts")).toContain("Draft id: [redacted]");
+    expect(row("Drafts")).toContain("To: #launch, Text: Yes, we are on for Friday.");
+  });
+
+  it("approves from the app's notice, which shows the text its stored call hides", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, {
+      ...reviews.replyHidden.view,
+      notice: "Reply in #general\n\nUse token: abc123 for the demo.",
+    });
+    await using _screen = await render(
+      wrap(context, card(heldRequest("replyHidden", teamChatApp))),
+    );
+    await expect.element(page.getByText(/Use token: abc123/)).toBeVisible();
+    await expect.element(approve()).toBeEnabled();
+  });
+
+  it("removes every copy of a card after a denial the app could not take", async () => {
+    const request = mailRequest("draft");
+    using context = setup([request]);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    readReview.mockResolvedValue({ ...shown, notice: reviews.draft.view.notice });
+    decideApproval.mockResolvedValue("unavailable");
+    serverDecision.mockImplementation(async () => {
+      listApprovals.mockReturnValue([]);
+      return AsyncResult.success(undefined);
+    });
+    await using _screen = await render(
+      wrap(
+        context,
+        <>
+          <ThreadAppApprovals threadRef={original} refreshKey="call" docked />
+          <ThreadAppApprovals threadRef={original} refreshKey="call" />
+        </>,
+      ),
+    );
+    await vi.waitFor(() => expect(approve().elements()).toHaveLength(2));
+    await userEvent.click(deny().first());
+    await vi.waitFor(() => expect(approve().elements()).toHaveLength(0));
+    expect(deny().elements()).toHaveLength(0);
+    expect(toast).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, "{ not JSON"])(
+    "does not offer Approve for a send whose stored call reads %j",
+    async (details) => {
+      using context = setup();
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using _app = await signedInApp(teamChatApp, {
+        ...reviews.post.view,
+        summary: { ...reviews.post.view.summary, details },
+      });
+      await using _screen = await render(wrap(context, card(heldRequest("post", teamChatApp))));
+      await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+      await expect.element(approve()).not.toBeInTheDocument();
+      await expect.element(deny()).toBeEnabled();
+    },
+  );
+
+  it("approves an edit whose message id is hidden but whose text is whole", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, reviews.edit.view);
+    await using _screen = await render(wrap(context, card(heldRequest("edit", teamChatApp))));
+    await expect.element(approve()).toBeEnabled();
+    expect(row("Message id")).toBe("[redacted]");
+    expect(row("Text")).toBe("Moved to Friday.");
+  });
+
+  it.each([
+    ["save-draft", true],
+    ["set-status", false],
+    ["frobnicate", false],
+    ["publish-draft", false],
+  ])("with hidden text, %s can be approved: %s", async (tool, approvable) => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _app = await signedInApp(teamChatApp, reviews.replyHidden.view);
+    await using _screen = await render(
+      wrap(context, card({ ...heldRequest("replyHidden", teamChatApp), tool })),
+    );
+    if (approvable) {
+      await expect.element(approve()).toBeEnabled();
+      return;
+    }
+    await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+    await expect.element(approve()).not.toBeInTheDocument();
+    await expect.element(deny()).toBeEnabled();
+  });
+
+  it("approves a call that reaches nobody when the app sends no stored call", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const { details: _details, ...summary } = reviews.post.view.summary;
+    using _app = await signedInApp(teamChatApp, { ...reviews.post.view, summary });
+    await using _screen = await render(
+      wrap(context, card({ ...heldRequest("post", teamChatApp), tool: "set-status" })),
+    );
+    await expect.element(approve()).toBeEnabled();
+  });
+
+  it("exposes only an opaque review id for loaded, approvable app reviews", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    using _calendar = await signedInApp(calendarApp, reviews.moves.view);
+    await using screen = await render(wrap(context, card(calendarRequest("moves"))));
+    const group = page.getByRole("group", { name: "Update 3 events" });
+    await expect.element(approve()).toBeEnabled();
+    expect(group.element().getAttribute("data-approval-review-id")).toBe(reviews.moves.view.id);
+    expect(group.element().querySelector("pre, code")).toBeNull();
+    expect(group.element().textContent).not.toContain("evt-review");
+
+    // A desktop_action gate or foreign URL review must never emit an approval review id.
+    await screen.rerender(wrap(context, card(gate)));
+    await expect.element(approve()).toBeEnabled();
+    expect(
+      page
+        .getByRole("group", { name: "Invite a@example.com to this event" })
+        .element()
+        .getAttribute("data-approval-review-id"),
+    ).toBeNull();
+
+    await screen.rerender(
+      wrap(
+        context,
+        card({
+          ...calendarRequest("moves"),
+          kind: "app_review",
+          url: `https://foreign.invalid/mcp/approvals/${reviews.moves.view.id}`,
+        }),
+      ),
+    );
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(
+      page
+        .getByRole("group", { name: "Update 3 events" })
+        .element()
+        .getAttribute("data-approval-review-id"),
+    ).toBeNull();
+  });
+
+  it("omits the opaque review id while loading or when a review is blocked", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    let resolveReview!: (value: WorkspaceAppReviewRead) => void;
+    readReview.mockReturnValue(
+      new Promise((resolve) => {
+        resolveReview = resolve;
+      }),
+    );
+    await using screen = await render(wrap(context, card(calendarRequest("moves"))));
+    const group = page.getByRole("group", { name: "Update 3 events" });
+    await expect.element(approve()).toBeDisabled();
+    expect(group.element().getAttribute("data-approval-review-id")).toBeNull();
+
+    // Missing notice blocks Calendar manage-event, so the opaque id stays absent.
+    await act(async () => resolveReview({ ...shown, notice: null }));
+    await expect.element(page.getByText(/did not provide this request's details/)).toBeVisible();
+    expect(group.element().getAttribute("data-approval-review-id")).toBeNull();
+
+    // Replacing the URL clears the id until the replacement review loads as pending.
+    const next = {
+      ...calendarRequest("manyDeletes"),
+      id: calendarRequest("moves").id,
+    };
+    readReview.mockResolvedValue({ ...shown, notice: reviews.manyDeletes.view.notice });
+    await screen.rerender(wrap(context, card(next)));
+    await expect.element(approve()).toBeEnabled();
+    expect(
+      page
+        .getByRole("group", { name: "Delete 11 events" })
+        .element()
+        .getAttribute("data-approval-review-id"),
+    ).toBe(reviews.manyDeletes.view.id);
   });
 });

@@ -1,4 +1,5 @@
 import { isElectron } from "~/env";
+import { usePrimarySettings } from "~/hooks/useSettings";
 import {
   useWorkspaceAppEntries,
   setWorkspaceAppUrlOverrides,
@@ -15,9 +16,10 @@ export function useCustomWorkspaceApps(environmentId: EnvironmentId | null): voi
   const apps = useWorkspaceAppEntries();
   const primaryId = usePrimaryEnvironmentId();
   const localConnection = localPreviewAvailable(useEnvironmentHttpBaseUrl(environmentId));
-  const allowLocal = isElectron && environmentId === primaryId && localConnection;
+  const enabled = usePrimarySettings((settings) => settings.localAppEditingEnabled);
+  const allowLocal = enabled && isElectron && environmentId === primaryId && localConnection;
   const state = useEnvironmentQuery(
-    environmentId ? customAppsState({ environmentId, input: {} }) : null,
+    allowLocal && environmentId ? customAppsState({ environmentId, input: {} }) : null,
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- selects the destination before updating its cached app URLs
   useLayoutEffect(() => {

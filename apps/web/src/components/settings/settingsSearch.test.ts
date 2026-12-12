@@ -22,6 +22,12 @@ import {
   type SettingsSearchItem,
 } from "./settingsSearch";
 
+it("routes Assistant controls to Labs settings", () => {
+  const entries = SETTINGS_SEARCH_ITEMS.filter((item) => item.id.startsWith("always-on-"));
+  expect(entries.length).toBeGreaterThan(0);
+  expect(entries.every((item) => item.to === "/settings/labs")).toBe(true);
+});
+
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
     id: "word-wrap",
@@ -71,7 +77,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("shows the Secrets page in nav and search only when an environment enables secret providers", () => {
+  it("shows Secrets and Assistants in nav and search when enabled", () => {
     const availability = {
       hasCloudPublicConfig: false,
       hasEnvironment: true,
@@ -81,16 +87,28 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     };
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "1password",
-        filterAvailableSettingsSearchItems({
-          ...availability,
-          hasSecretProvidersEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
+      const navPaths = settingsNavGroups(enabled, enabled).flatMap((group) => group.paths);
+      const items = filterAvailableSettingsSearchItems({
+        ...availability,
+        hasSecretProvidersEnvironment: enabled,
+        assistantsEnabled: enabled,
+      });
       expect(navPaths.includes("/settings/secrets")).toBe(enabled);
-      expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
+      expect(navPaths.includes("/settings/assistants")).toBe(enabled);
+      expect(
+        searchSettings("1password", items).some((item) => item.to === "/settings/secrets"),
+      ).toBe(enabled);
+      expect(
+        searchSettings("assistants", items).some((item) => item.to === "/settings/assistants"),
+      ).toBe(enabled);
+      if (enabled) {
+        const index = navPaths.indexOf("/settings/assistants");
+        expect(navPaths.slice(index - 1, index + 2)).toEqual([
+          "/settings/providers",
+          "/settings/assistants",
+          "/settings/threads",
+        ]);
+      }
     }
   });
 
@@ -169,8 +187,33 @@ describe("searchSettings", () => {
       "days-before-auto-settle",
       "linked-environments",
       "agent-feedback",
+      "workspaces",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
+  });
+
+  it("routes Connect workspaces to Labs and hides Workspaces management search until enabled", () => {
+    const availability = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    for (const enabled of [false, true]) {
+      const items = filterAvailableSettingsSearchItems({
+        ...availability,
+        workspaceConnectionsEnabled: enabled,
+      });
+      expect(searchSettings("connect workspace", items)).toContainEqual(
+        expect.objectContaining({
+          id: "workspace-connections-beta",
+          to: "/settings/labs",
+        }),
+      );
+      expect(items.some((item) => item.id === "workspaces")).toBe(enabled);
+    }
   });
 
   it("finds linked environments on a remote host without local maintenance access", () => {

@@ -1548,6 +1548,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:decide-app-action-approval",
       tag: WS_METHODS.appActionApprovalDecide,
     }),
+    undoActionReceipt: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:undo-action-receipt",
+      tag: WS_METHODS.actionReceiptUndo,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,
@@ -2008,10 +2012,6 @@ export function createServerEnvironmentAtoms<R, E>(
     alwaysOnFeedAction: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:always-on:feed-action",
       tag: WS_METHODS.alwaysOnFeedAction,
-    }),
-    setupAlwaysOnHermes: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:always-on:setup-hermes",
-      tag: WS_METHODS.alwaysOnSetupHermes,
     }),
     wakeAlwaysOnBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:always-on:wake-now",

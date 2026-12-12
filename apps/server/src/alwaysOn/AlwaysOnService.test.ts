@@ -1,0 +1,511 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  ALWAYS_ON_DEFAULT_BOT_ID,
+  AlwaysOnFeedItemId,
+  DEFAULT_SERVER_SETTINGS,
+  type ProactiveCard,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerConfig from "../config.ts";
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
+import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { AlwaysOnService, layer } from "./AlwaysOnService.ts";
+import { AlwaysOnStore, layer as storeLayer } from "./AlwaysOnStore.ts";
+import { defaultAgentBot } from "./defaults.ts";
+
+const THREAD = ThreadId.make("always-on-assistant");
+const shell = liveThreadShell(THREAD);
+const NOW = Date.parse("2026-11-30T15:00:00.000Z");
+const card = (prompt: string): ProactiveCard => ({
+  kind: "calendar_glance",
+  title: "Prepare your next meeting",
+  summary: "",
+  urgency: "normal",
+  app: { appId: "calendar", path: "/?calendarId=work" },
+  actions: [{ label: "Prepare agenda", prompt }],
+});
+
+it.effect("creates the default assistant on the first settings change that enables it", () =>
+  Effect.gen(function* () {
+    const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
+    const enabled = yield* Deferred.make<typeof DEFAULT_SERVER_SETTINGS>();
+    const dependencies = Layer.mergeAll(
+      storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-assistant-opt-in-" }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Ref.get(settings),
+        streamChanges: Stream.fromEffect(Deferred.await(enabled)),
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({}),
+      Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/unused",
+        ensureScratchProject: Effect.fail(
+          new ManagedProjectFolders.ScratchUnavailableError({ baseDir: "/unused" }),
+        ),
+      }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+    );
+    yield* Effect.gen(function* () {
+      const assistant = yield* AlwaysOnService;
+      assert.lengthOf((yield* assistant.state).bots, 0);
+      const next = yield* Ref.updateAndGet(settings, (current) => ({
+        ...current,
+        alwaysOnAgentEnabled: true,
+      }));
+      yield* Deferred.succeed(enabled, next);
+      const state = yield* assistant.subscribe.pipe(
+        Stream.filter(({ bots }) => bots.length > 0),
+        Stream.runHead,
+      );
+      assert.strictEqual(
+        state._tag === "Some" ? state.value.bots[0]?.id : null,
+        ALWAYS_ON_DEFAULT_BOT_ID,
+      );
+    }).pipe(
+      Effect.provide(
+        layer.pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+  }),
+);
+
+it.effect(
+  "queues only accepted or explicitly graduated card actions and stops after revocation",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const sends = yield* Ref.make<ReadonlyArray<ThreadManagement.ThreadManagementSendInput>>([]);
+      const settings = yield* Ref.make({ ...DEFAULT_SERVER_SETTINGS, alwaysOnAgentEnabled: false });
+      const dependencies = Layer.mergeAll(
+        storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-card-actions-" }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Ref.get(settings),
+          streamChanges: Stream.empty,
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(shell),
+          sendToThread: (input) =>
+            Ref.update(sends, (all) => [...all, input]).pipe(Effect.as({} as never)),
+        }),
+        Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+        Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+        Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* AlwaysOnStore;
+        const alwaysOn = yield* AlwaysOnService;
+        const at = DateTime.formatIso(DateTime.makeUnsafe(NOW));
+        yield* store.saveBot({
+          ...defaultAgentBot(at),
+          proactive: true,
+          threadId: THREAD,
+          projectId: shell.projectId,
+        });
+
+        for (const ordinal of [1, 2, 3]) {
+          const itemId = AlwaysOnFeedItemId.make(`card-${ordinal}`);
+          yield* store.insertCard({
+            id: itemId,
+            botId: ALWAYS_ON_DEFAULT_BOT_ID,
+            threadId: THREAD,
+            card: card(`Prepare agenda ${ordinal}`),
+            status: "delivered",
+            createdAtMs: NOW - (10 + (3 - ordinal)) * 86_400_000,
+            releaseAtMs: null,
+          });
+          const accept = alwaysOn.feedAction({ action: "accept", itemId, actionIndex: 0 });
+          const responses = yield* Effect.all([accept, accept], { concurrency: 2 });
+          assert.strictEqual(responses[0].changed + responses[1].changed, 1);
+        }
+        const initial = yield* alwaysOn.state;
+        assert.lengthOf(yield* Ref.get(sends), 3);
+        assert.deepStrictEqual(initial.autoHandlePatterns, []);
+        const eligible = initial.feed.find((item) => item.canGraduateToAutonomous)!;
+        assert.strictEqual(eligible.id, "card-3");
+        assert.strictEqual(
+          (yield* alwaysOn.feedAction({ action: "graduate", itemId: eligible.id })).changed,
+          1,
+        );
+        const [rule] = (yield* alwaysOn.state).autoHandlePatterns ?? [];
+
+        yield* Ref.update(settings, (current) => ({
+          ...current,
+          alwaysOnAgentEnabled: true,
+          alwaysOnProactiveEnabled: true,
+          alwaysOnAppCardsEnabled: true,
+          alwaysOn: {
+            ...current.alwaysOn,
+            quietHours: { ...current.alwaysOn.quietHours, enabled: false },
+          },
+        }));
+        const handled = yield* alwaysOn.shareCard({
+          threadId: THREAD,
+          card: card("Prepare Friday's agenda"),
+        });
+        assert.strictEqual(handled.status, "delivered");
+        const receipt = (yield* alwaysOn.state).feed.find((item) => item.autoHandled);
+        assert.strictEqual(receipt?.card.actions?.[0]?.prompt, "Prepare Friday's agenda");
+        assert.strictEqual(receipt?.pattern?.key, rule?.key);
+        const dispatched = yield* Ref.get(sends);
+        assert.lengthOf(dispatched, 4);
+        assert.include(dispatched.at(-1), {
+          mode: "queue",
+          createdBy: "system",
+          text: "Prepare Friday's agenda",
+        });
+
+        yield* alwaysOn.feedAction({ action: "revoke", patternKey: rule!.key });
+        yield* TestClock.setTime(NOW + 3_600_000);
+        const shared = yield* alwaysOn.shareCard({
+          threadId: THREAD,
+          card: card("Prepare Monday's agenda"),
+        });
+        assert.strictEqual(shared.status, "delivered");
+        assert.lengthOf(yield* Ref.get(sends), 4);
+        assert.deepStrictEqual((yield* alwaysOn.state).autoHandlePatterns, []);
+      }).pipe(
+        Effect.provide(
+          layer.pipe(
+            Layer.provideMerge(dependencies),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect("uses approval-required assistant chats scoped to each app discussion", () =>
+  Effect.gen(function* () {
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagement.ThreadManagementSendInput>>([]);
+    const launches = yield* Ref.make<
+      ReadonlyArray<Parameters<ThreadLaunch.ThreadLaunchService["Service"]["launch"]>[0]>
+    >([]);
+    const dependencies = Layer.mergeAll(
+      storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-assistant-discussion-" }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, alwaysOnAgentEnabled: false }),
+        streamChanges: Stream.empty,
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: (threadId) =>
+          Ref.get(launches).pipe(
+            Effect.map((all) => {
+              if (threadId === THREAD) return shell;
+              const opened = all.find((launch) => launch.threadId === threadId);
+              return opened
+                ? { ...liveThreadShell(threadId), runtimeMode: opened.runtimeMode }
+                : null;
+            }),
+          ),
+        hasReceipt: (id) =>
+          Ref.get(sends).pipe(Effect.map((all) => all.some((send) => send.commandId === id))),
+        sendToThread: (input) =>
+          Ref.update(sends, (all) => [...all, input]).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ThreadLaunch.ThreadLaunchService)({
+        launch: (input) =>
+          Ref.update(launches, (all) => [...all, input]).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/unused",
+        ensureScratchProject: Effect.succeed({ projectId: shell.projectId }),
+      }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+    );
+    yield* Effect.gen(function* () {
+      const assistants = yield* AlwaysOnService;
+      const store = yield* AlwaysOnStore;
+      const bot = yield* assistants.upsertBot({
+        name: "Claude",
+        handle: "claude",
+        icon: "bot",
+        instructions: "Summarize the request.",
+        proactive: false,
+        wakes: [],
+      });
+      yield* store.bindBotThread({ id: bot.id, threadId: THREAD, projectId: shell.projectId });
+      const input = {
+        app: "content-2",
+        handle: "claude",
+        deliveryId: "comment-1",
+        source: { label: "Launch feedback", conversationId: "page:discussion" },
+        sender: "Desktop",
+        senderIsOwner: true,
+        text: "Summarize this feedback.",
+      } as const;
+      const threadId = yield* assistants.receiveMention(input);
+      assert.notStrictEqual(threadId, THREAD);
+      assert.strictEqual(yield* assistants.receiveMention(input), threadId);
+      assert.strictEqual(
+        yield* assistants.receiveMention({ ...input, deliveryId: "comment-2" }),
+        threadId,
+      );
+      const slackThread = yield* assistants.receiveMention({ ...input, app: "slack-2" });
+      assert.notStrictEqual(slackThread, threadId);
+      assert.strictEqual(
+        (yield* Effect.flip(assistants.receiveMention({ ...input, senderIsOwner: false }))).code,
+        "notFound",
+      );
+      const opened = yield* Ref.get(launches);
+      assert.lengthOf(opened, 2);
+      assert.deepEqual(
+        opened.map((launch) => launch.runtimeMode),
+        ["approval-required", "approval-required"],
+      );
+      assert.strictEqual(opened[0]?.title, "Claude · Launch feedback");
+      assert.lengthOf(yield* Ref.get(sends), 3);
+      assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("routes assistant mentions across apps according to the sharing setting", () =>
+  Effect.gen(function* () {
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagement.ThreadManagementSendInput>>([]);
+    const dependencies = Layer.mergeAll(
+      storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-assistant-mentions-" }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, alwaysOnAgentEnabled: true }),
+        streamChanges: Stream.empty,
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: () => Effect.succeed(shell),
+        hasReceipt: (id) =>
+          Ref.get(sends).pipe(Effect.map((all) => all.some((send) => send.commandId === id))),
+        sendToThread: (input) =>
+          Ref.update(sends, (all) => [...all, input]).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+    );
+    yield* Effect.gen(function* () {
+      const store = yield* AlwaysOnStore;
+      const assistants = yield* AlwaysOnService;
+      const input = {
+        name: "Stévie",
+        icon: "bot",
+        color: "violet",
+        instructions: "Summarize the request.",
+        proactive: false,
+        wakes: [],
+      } as const;
+      const [bot, other] = yield* Effect.all(
+        [assistants.upsertBot(input), assistants.upsertBot(input)],
+        { concurrency: 2 },
+      );
+      assert.sameMembers([bot.handle, other.handle], ["stevie", "stevie-2"]);
+      assert.isFalse(bot.allowTeammateMentions);
+      assert.isFalse(other.allowTeammateMentions);
+      assert.strictEqual((yield* store.getBot(bot.id))?.color, "violet");
+
+      const threadId = ThreadId.make("always-on-" + bot.id);
+      yield* store.bindBotThread({ id: bot.id, threadId, projectId: shell.projectId });
+      const duplicate = yield* Effect.flip(
+        assistants.upsertBot({ ...input, id: bot.id, handle: other.handle! }),
+      );
+      assert.strictEqual(duplicate.code, "refused");
+      const edited = yield* assistants.upsertBot({
+        ...input,
+        id: bot.id,
+        name: "Stevie Renamed",
+        handle: "stevie-renamed",
+      });
+      assert.strictEqual(edited.handle, "stevie-renamed");
+      assert.isFalse(edited.allowTeammateMentions);
+      const mention = {
+        app: "slack",
+        handle: edited.handle!,
+        deliveryId: "message-1",
+        sender: "Jamie",
+        text: "@stevie-renamed Can you summarize this?",
+      } as const;
+      assert.strictEqual((yield* Effect.flip(assistants.receiveMention(mention))).code, "notFound");
+      const ownerMention = { ...mention, senderIsOwner: true };
+      assert.strictEqual(yield* assistants.receiveMention(ownerMention), threadId);
+      assert.strictEqual(
+        yield* assistants.receiveMention({ ...ownerMention, app: "notion" }),
+        threadId,
+      );
+      const shared = yield* assistants.upsertBot({ id: bot.id, allowTeammateMentions: true });
+      assert.isTrue(shared.allowTeammateMentions);
+      assert.strictEqual(shared.name, edited.name);
+      assert.strictEqual(shared.instructions, input.instructions);
+      assert.strictEqual(yield* assistants.receiveMention({ ...mention, app: "mail" }), threadId);
+
+      const teammate = { ...mention, app: "workspace-chat", deliveryId: "message-2" };
+      const results = yield* Effect.all(
+        [assistants.receiveMention(teammate), assistants.receiveMention(teammate)],
+        { concurrency: 2 },
+      );
+      assert.deepEqual(results, [threadId, threadId]);
+      const sent = yield* Ref.get(sends);
+      assert.lengthOf(sent, 4);
+      assert.include(sent[0], { threadId, createdBy: "system", mode: "queue" });
+      assert.include(sent[0]?.text, mention.text);
+      assert.include(sent[0]?.text, input.instructions);
+
+      const disabled = yield* assistants.upsertBot({ id: bot.id, allowTeammateMentions: false });
+      assert.isFalse(disabled.allowTeammateMentions);
+      assert.strictEqual(
+        (yield* Effect.flip(assistants.receiveMention(teammate))).code,
+        "notFound",
+      );
+      assert.strictEqual(yield* assistants.receiveMention(ownerMention), threadId);
+      yield* assistants.deleteBot(bot.id);
+      assert.isNull(yield* store.getBot(bot.id));
+      assert.lengthOf(yield* Ref.get(sends), 4);
+
+      const chatgpt = yield* assistants.upsertBot({
+        name: "ChatGPT",
+        handle: "chatgpt",
+        icon: "bot",
+        color: "green",
+        externalProvider: "chatgpt",
+        allowTeammateMentions: true,
+        instructions: "",
+        proactive: false,
+        wakes: [],
+      });
+      assert.strictEqual(chatgpt.externalProvider, "chatgpt");
+      assert.isString(chatgpt.avatarSeed);
+      assert.isFalse(chatgpt.allowTeammateMentions);
+      const stillPrivate = yield* assistants.upsertBot({
+        id: chatgpt.id,
+        allowTeammateMentions: true,
+      });
+      assert.isFalse(stillPrivate.allowTeammateMentions);
+
+      const claudeCode = yield* assistants.upsertBot({
+        name: "Claude Code",
+        handle: "claude-code",
+        icon: "bot",
+        color: "amber",
+        externalProvider: "claude-code",
+        allowTeammateMentions: false,
+        instructions: "",
+        proactive: false,
+        wakes: [],
+      });
+      assert.strictEqual(claudeCode.externalProvider, "claude-code");
+      const sharedHarness = yield* assistants.upsertBot({
+        id: claudeCode.id,
+        allowTeammateMentions: true,
+      });
+      assert.isTrue(sharedHarness.allowTeammateMentions);
+    }).pipe(
+      Effect.provide(
+        layer.pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+  }),
+);
+
+it.effect(
+  "shares up to three onboarding proposals, keeps weekly discovery quiet, and remembers dismissals",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const settings = yield* Ref.make({ ...DEFAULT_SERVER_SETTINGS, alwaysOnAgentEnabled: false });
+      const dependencies = Layer.mergeAll(
+        storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-workflow-discovery-" }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Ref.get(settings),
+          streamChanges: Stream.empty,
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({}),
+        Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+        Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+        Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+      );
+      yield* Effect.gen(function* () {
+        const store = yield* AlwaysOnStore;
+        const assistant = yield* AlwaysOnService;
+        yield* store.saveBot({
+          ...defaultAgentBot(DateTime.formatIso(DateTime.makeUnsafe(NOW))),
+          threadId: THREAD,
+          projectId: shell.projectId,
+        });
+        yield* Ref.update(settings, (current) => ({ ...current, alwaysOnAgentEnabled: true }));
+        const candidate = {
+          title: "Summarize vendor invoices",
+          proposal: "Each Friday, group new vendor invoices and report the totals.",
+          kind: "routine",
+          score: 10,
+          examples: [
+            {
+              date: "2026-11-25",
+              source: "chat:invoices-1",
+              evidence: "Manually summarized invoices",
+            },
+            {
+              date: "2026-11-27",
+              source: "chat:invoices-2",
+              evidence: "Manually summarized invoices",
+            },
+          ],
+        } as const;
+        const suggest = (mode: "initial" | "weekly" | "requested", keys: ReadonlyArray<string>) =>
+          assistant.shareWorkflowSuggestions({
+            threadId: THREAD,
+            mode,
+            suggestions: keys.map((key) => ({ ...candidate, key })),
+          });
+        const initial = yield* suggest("initial", ["invoices", "reports", "follow-ups"]);
+        assert.lengthOf(initial, 3);
+        yield* assistant.feedAction({ action: "dismiss", itemId: initial[0]!.itemId });
+        const weekly = yield* suggest("weekly", ["invoices", "statements", "reminders"]);
+        assert.lengthOf(weekly, 1);
+        assert.strictEqual(weekly[0]?.card.dedupeKey, "workflow-discovery-weekly:statements");
+        assert.deepStrictEqual(yield* suggest("weekly", ["reminders"]), []);
+        assert.deepStrictEqual(yield* store.alertCardsForThread(THREAD), []);
+        assert.deepStrictEqual(yield* suggest("requested", ["statements", "invoices"]), []);
+      }).pipe(
+        Effect.provide(
+          layer.pipe(
+            Layer.provideMerge(dependencies),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    }),
+);

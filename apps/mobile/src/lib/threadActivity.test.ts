@@ -18,6 +18,8 @@ import { summarizeToolGroup } from "@t3tools/client-runtime/work-log/presentatio
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { hideAlwaysOnWakeNoise } from "../features/always-on/hideWakeNoise";
+
 import {
   buildThreadFeed,
   workEntryRowLabel,
@@ -84,7 +86,7 @@ it("keeps a shared card visible with tool work hidden", () => {
     type: "dynamic_tool",
     toolName: "t3_share_with_user",
     input: card,
-    output: { status: "delivered" },
+    output: { shareStatus: "delivered", shareItemId: "card-shared" },
   };
   const feed = buildThreadFeed([projected(item, 0)]);
   const visible = deriveThreadFeedPresentation(
@@ -100,7 +102,79 @@ it("keeps a shared card visible with tool work hidden", () => {
       revealedMessageId: null,
     },
   );
-  expect(visible).toMatchObject([{ type: "proactive-card", card }]);
+  expect(visible).toMatchObject([{ type: "proactive-card", card, feedItemId: "card-shared" }]);
+});
+
+it("keeps an app action's receipt visible with tool work hidden", () => {
+  const receipt = { appId: "calendar", label: "Updated 3 events" };
+  const item: OrchestrationV2TurnItem = {
+    ...base("app-call", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "mcp__t3-code__agent_native_app_call",
+    input: {},
+    output: { structuredContent: { status: "ok", receipt } },
+  };
+  const visible = deriveThreadFeedPresentation(
+    buildThreadFeed([projected(item, 0)]),
+    null,
+    new Set(),
+    new Set(),
+    null,
+    false,
+    undefined,
+    { toolCallVisibility: "zen", revealedMessageId: null },
+  );
+  expect(visible).toMatchObject([{ type: "action-receipt", receipt }]);
+});
+
+it("keeps a card's lead sentence in view once its run settles", () => {
+  const at = "2026-12-07T08:00:00.000Z";
+  const reply = (text: string, ordinal: number) =>
+    projected(
+      {
+        ...base(text, at, ordinal),
+        type: "assistant_message",
+        messageId: MessageId.make(text),
+        text,
+        streaming: false,
+      } as OrchestrationV2TurnItem,
+      ordinal,
+    );
+  const shared = {
+    ...base("shared", at, 3),
+    type: "dynamic_tool",
+    toolName: "t3_share_with_user",
+    input: { kind: "calendar_glance", title: "Overlap", summary: "", urgency: "normal" },
+    output: { shareStatus: "delivered", shareItemId: "card-shared" },
+  } as OrchestrationV2TurnItem;
+  const feed = hideAlwaysOnWakeNoise(
+    buildThreadFeed([
+      projected(userMessage(), 0),
+      reply("progress", 1),
+      reply("lead", 2),
+      projected(shared, 3),
+      reply("after", 4),
+    ]),
+  );
+  for (const toolCallVisibility of ["showAll", "zen"] as const) {
+    const shown = deriveThreadFeedPresentation(
+      feed,
+      null,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
+    ).flatMap((entry) =>
+      entry.type === "message" && entry.message.role === "assistant"
+        ? [entry.message.text]
+        : entry.type === "proactive-card"
+          ? ["card"]
+          : [],
+    );
+    expect(shown).toEqual(["lead", "card", "after"]);
+  }
 });
 
 it("keeps an MCP app call's tool activity beside its app card", () => {

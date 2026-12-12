@@ -13,9 +13,10 @@ describe("framework shell theme", () => {
     ]);
     expect(RESERVED_THEME_IDS.has("agent-native")).toBe(true);
     expect(AGENT_NATIVE_THEME.colors.canvas).toBe("hsl(0 0% 100%)");
-    expect(AGENT_NATIVE_THEME.variants?.dark?.canvas).toBe("hsl(0 0% 13%)");
-    expect(AGENT_NATIVE_THEME.variants?.dark?.surface).toBe("hsl(0 0% 15%)");
-    expect(AGENT_NATIVE_THEME.variants?.dark?.sidebar).toBe("hsl(0 0% 10%)");
+    expect(AGENT_NATIVE_THEME.variants?.dark?.canvas).toBe("#222222");
+    expect(AGENT_NATIVE_THEME.variants?.dark?.surface).toBe("#2a2a2a");
+    expect(AGENT_NATIVE_THEME.variants?.dark?.sidebar).toBe("#2a2a2a");
+    expect(AGENT_NATIVE_THEME.variants?.dark?.messageAction).toBe("#1a70eb");
     expect(AGENT_NATIVE_THEME.colors.errorForeground).toBe(AGENT_NATIVE_THEME.colors.error);
     expect(BUILT_IN_THEMES.some((theme) => theme.id === "t3-chat")).toBe(true);
   });

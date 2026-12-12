@@ -19,6 +19,7 @@ export interface AssistantSuggestionContext {
   readonly lastAssistantText: string | null;
   /** The provider's own predicted next prompt, when that Labs setting is on. */
   readonly predicted: string | null;
+  readonly workflowDiscoveryAvailable?: boolean;
 }
 
 /**
@@ -57,10 +58,11 @@ const FOCUS_TIME: StarterSuggestion = {
   label: msg("Block focus time"),
   prompt: msg("Block off an hour each day this week for focus time"),
 };
-const DECLINE_TUESDAY: StarterSuggestion = {
-  key: "decline-tuesday",
-  label: msg("Decline Tuesday meetings"),
-  prompt: msg("Decline all meetings on Tuesday"),
+
+const WORKFLOW_DISCOVERY: StarterSuggestion = {
+  key: "workflow-discovery",
+  label: msg("Find workflows to automate"),
+  prompt: msg("Find workflows to automate"),
 };
 
 const FOLLOW_UPS: Readonly<Record<AssistantService, ReadonlyArray<AssistantSuggestion>>> = {
@@ -89,13 +91,15 @@ const SERVICES: ReadonlyArray<AssistantService> = ["mail", "calendar"];
  */
 export function starterSuggestions(
   connected: ReadonlySet<AssistantService>,
+  workflowDiscoveryAvailable = true,
 ): ReadonlyArray<StarterSuggestion> {
   const mail = connected.has("mail");
   const calendar = connected.has("calendar");
   return [
+    ...(workflowDiscoveryAvailable ? [WORKFLOW_DISCOVERY] : []),
     ...(mail && calendar ? [MORNING_BRIEF] : []),
     ...(mail ? [TRIAGE_INBOX] : []),
-    ...(calendar ? [FOCUS_TIME, DECLINE_TUESDAY] : []),
+    ...(calendar ? [FOCUS_TIME] : []),
   ].slice(0, 3);
 }
 
@@ -134,6 +138,10 @@ const conversationFollowUps: AssistantSuggestionProvider = ({
 
 const ASSISTANT_SUGGESTION_PROVIDERS: ReadonlyArray<AssistantSuggestionProvider> = [
   predictedSuggestion,
+  ({ firstRun, workflowDiscoveryAvailable = true }) =>
+    firstRun || !workflowDiscoveryAvailable
+      ? []
+      : [curated(WORKFLOW_DISCOVERY.key, WORKFLOW_DISCOVERY.prompt)],
   conversationFollowUps,
 ];
 

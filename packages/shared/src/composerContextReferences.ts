@@ -6,6 +6,7 @@ import {
   type ElementContextDetails,
   type EnvironmentId,
   type KnownComposerContextRecord,
+  type OrchestrationMessageContext,
   type ScopedThreadRef,
   type ThreadContextRecord,
 } from "@t3tools/contracts";
@@ -389,6 +390,18 @@ function formatEnvelopeEntry(
       ? JSON.stringify(record.payload)
       : formatComposerContextProviderPayload(record);
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
+}
+
+export function projectUserMessageForProvider(message: {
+  readonly text: string;
+  readonly context?: OrchestrationMessageContext | undefined;
+}): string {
+  const text = projectComposerContextForProvider({
+    text: message.text,
+    records: message.context?.records ?? [],
+  });
+  const undo = message.context?.actionReceiptUndoPrompt;
+  return undo === undefined ? text : `${text}\n\n${undo}`;
 }
 
 export function projectComposerContextForProvider(input: {

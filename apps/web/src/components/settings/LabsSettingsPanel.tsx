@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { msg } from "gt-react";
 import { useState } from "react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -14,7 +15,6 @@ import {
 } from "~/browser/siteAccess";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
-import { AlwaysOnLabsRows } from "../alwaysOn/AlwaysOnLabsRows";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -36,6 +36,7 @@ import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPoli
 import { isElectron } from "~/env";
 import { ComputerUseSetupDialog } from "../computerUse/ComputerUseSetupDialog";
 import { BrowserMemoryEntries } from "./BrowserMemoryEntries";
+import { AlwaysOnSettingsRows } from "../alwaysOn/AlwaysOnSettingsRows";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -43,13 +44,13 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
-        {isElectron ? <ShowLabsAppsRow /> : null}
-        <AppsAndModsOnboardingRow />
+        <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
-        <BoringSidebarRow />
+        {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}
+        {IS_AGENT_NATIVE && isElectron ? <LocalAppEditingRow /> : null}
+        {!IS_AGENT_NATIVE ? <BoringSidebarRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
-        <AlwaysOnLabsRows />
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <PromptSuggestionsRow />
@@ -59,67 +60,6 @@ export function LabsSettingsPanel() {
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
-  );
-}
-
-function ShowLabsAppsRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("show-labs-apps")}
-      settingKeys={["showLabsApps"]}
-      description={gt(
-        "Show Automations, CRM, GTM, Forms, Product analytics, and Scheduling in Apps and make them available to agents.",
-      )}
-      control={
-        <ScopedSwitch
-          settingKeys={["showLabsApps"]}
-          checked={settings.showLabsApps}
-          onCheckedChange={(checked) => updateSettings({ showLabsApps: Boolean(checked) })}
-          aria-label={gt("Show Labs apps")}
-        />
-      }
-    />
-  );
-}
-
-function AppsAndModsOnboardingRow() {
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("apps-mods-onboarding")}
-      settingKeys={["enableAppsAndModsOnboarding"]}
-      description={gt("Show the Pick Apps and Starter Mods steps during first-run setup.")}
-      control={
-        <div className="flex items-center gap-3">
-          {settings.enableAppsAndModsOnboarding ? (
-            <Button
-              size="sm"
-              variant="outline"
-              render={<Link to="/welcome" search={{ appsAndMods: "1" }} />}
-            >
-              <T>Preview</T>
-            </Button>
-          ) : null}
-          <ScopedSwitch
-            settingKeys={["enableAppsAndModsOnboarding"]}
-            checked={settings.enableAppsAndModsOnboarding}
-            onCheckedChange={(checked) =>
-              updateSettings({ enableAppsAndModsOnboarding: Boolean(checked) })
-            }
-            aria-label={gt("Apps and mods onboarding")}
-          />
-        </div>
-      }
-    />
   );
 }
 
@@ -278,6 +218,61 @@ function AiBrowserOptionRow({
           checked={checked}
           onCheckedChange={(next) => updateSettings({ [settingKey]: Boolean(next) })}
           aria-label={label}
+        />
+      }
+    />
+  );
+}
+
+function WorkspaceConnectionsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("workspace-connections-beta")}
+      description={
+        <T>
+          Connect hosted or local workspaces, add their apps to the sidebar, and manage them in{" "}
+          <Link to="/settings/connections" className="underline underline-offset-2">
+            Environments
+          </Link>
+          . Existing app connections stay active when off.
+        </T>
+      }
+      control={
+        <Switch
+          checked={settings.workspaceConnectionsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ workspaceConnectionsEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Connect workspaces")}
+        />
+      }
+    />
+  );
+}
+
+function LocalAppEditingRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("local-app-editing-beta")}
+      settingKeys={["localAppEditingEnabled"]}
+      description={gt("Edit and preview built-in app code on this desktop.")}
+      control={
+        <ScopedSwitch
+          settingKeys={["localAppEditingEnabled"]}
+          checked={settings.localAppEditingEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ localAppEditingEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Local app editing")}
         />
       }
     />

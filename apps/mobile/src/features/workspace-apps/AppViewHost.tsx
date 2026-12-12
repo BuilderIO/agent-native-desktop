@@ -1,3 +1,4 @@
+import { LABS_ORIGIN, workspaceCatalogReadScript } from "@agent-native/shell/appProfile";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
@@ -16,6 +17,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { AppPoster, useAppSnapshot } from "./AppPoster";
+import { readAppBackground, useAppPageReveal } from "./appPageReveal";
 import { NavigationLoadingStrip } from "./NavigationLoadingStrip";
 import { PagerEdgeStrips, useHostedLayerStyle } from "./appPager";
 import { LANDSCAPE_SPLIT_SPRING } from "./LandscapeSplitLayout";
@@ -23,7 +25,6 @@ import {
   registerAppViewControls,
   setAppBackgroundColor,
   useActiveAppBackgroundColor,
-  useAppBackgroundColor,
   useAppSurface,
   useSurfaceFrame,
   type AppSurface,
@@ -42,8 +43,11 @@ import { isLoaded, type HostedApp } from "./warmPool";
 import {
   appViewPool as pool,
   installWorkspaceAppWarmUp,
+  onWorkspaceAppAuthenticated,
   workspaceAppSnapshots,
 } from "./warmRuntime";
+import { buildDuoCornerInsetScript, deriveDuoCornerWidth } from "./duoCornerInset";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 import { useAppForeground } from "../../lib/appState";
@@ -67,41 +71,19 @@ const GIVE_UP_MS = 20_000;
 const PAGE_HEIGHT_FRACTION = 0.85;
 const THEME_SETTLE_MS = 450;
 const THEME_HYDRATE_MS = 1200;
-const FIRST_PAINT_POLL_MS = 80;
-const FIRST_PAINT_CAP_MS = 2400;
 const CATALOG_REFRESH_MS = 5 * 60_000;
-const SAFE_CSS_COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.,\s/]+\))$/i;
 const SIGN_IN_PATH_PATTERN = /\/(sign-in|signin|login)(\/|\?|$)/i;
 const lastCatalogSyncByOrigin = new Map<string, number>();
-
-const CHECK_FIRST_PAINT_SCRIPT = `(function () {
-  var body = document.body;
-  if (!body || body.childElementCount === 0) return false;
-  var text = (body.innerText || "").trim();
-  if (text.length > 0) return true;
-  return Boolean(
-    document.querySelector(
-      "main, [role='main'], article, nav, .ProseMirror, .mail-row-shell, [data-mail-thread-id], canvas, svg",
-    ),
-  );
-})()`;
-
-const WAIT_TWO_FRAMES_SCRIPT = `new Promise(function (resolve) {
-  requestAnimationFrame(function () {
-    requestAnimationFrame(function () {
-      resolve(true);
-    });
-  });
-})`;
-
-const READ_DISPATCH_CATALOG_SCRIPT = `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null), () => null)`;
 
 function refreshWorkspaceCatalogFromWebView(
   origin: string,
   pageUrl: string,
   evaluate: (expression: string) => Promise<unknown>,
 ) {
-  if (SIGN_IN_PATH_PATTERN.test(pageUrl)) return;
+  if (SIGN_IN_PATH_PATTERN.test(pageUrl)) {
+    if (origin === LABS_ORIGIN) connectedWorkspacesStore.applyWorkspaceCatalog(origin, null);
+    return;
+  }
   const connected = connectedWorkspacesStore
     .getConnectedWorkspaces()
     .find((ws) => ws.origin === origin);
@@ -110,19 +92,57 @@ function refreshWorkspaceCatalogFromWebView(
     connected.apps.length <= 1 &&
     connected.apps.every((app) => app.appId === "dispatch");
   const lastSync = lastCatalogSyncByOrigin.get(origin) ?? 0;
-  if (!onlyDispatch && Date.now() - lastSync < CATALOG_REFRESH_MS) return;
+  if (origin !== LABS_ORIGIN && !onlyDispatch && Date.now() - lastSync < CATALOG_REFRESH_MS) return;
   lastCatalogSyncByOrigin.set(origin, Date.now());
-  void evaluate(READ_DISPATCH_CATALOG_SCRIPT)
+  void evaluate(workspaceCatalogReadScript(DISPATCH_CATALOG_PATH, origin === LABS_ORIGIN))
     .then((payload) => {
-      if (payload) {
+      if (payload || origin === LABS_ORIGIN) {
         connectedWorkspacesStore.applyWorkspaceCatalog(origin, payload);
       } else if (onlyDispatch) {
         lastCatalogSyncByOrigin.delete(origin);
       }
     })
     .catch(() => {
+      if (origin === LABS_ORIGIN) connectedWorkspacesStore.applyWorkspaceCatalog(origin, null);
       if (onlyDispatch) lastCatalogSyncByOrigin.delete(origin);
     });
+}
+
+function buildSyncThemeScript(appearance: "light" | "dark"): string {
+  const isDark = appearance === "dark";
+  const encodedTheme = JSON.stringify(appearance);
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- injected WebView JS snippet, not user-facing copy
+  return `(function () {
+  try {
+    var root = document.documentElement;
+    if (!root) return false;
+    var theme = ${encodedTheme};
+    var isDark = ${isDark ? "true" : "false"};
+    root.classList.toggle("dark", isDark);
+    root.classList.toggle("light", !isDark);
+    root.setAttribute("data-theme", theme);
+    root.style.colorScheme = theme;
+    var message = { type: "agent-native-theme-update", theme: theme, isDark: isDark };
+    window.dispatchEvent(new CustomEvent("agent-native:theme-change", { detail: message }));
+    return true;
+  } catch (e) {
+    return false;
+  }
+})()`;
+}
+
+function syncHostedPageTheme(
+  evaluate: (expression: string) => Promise<unknown>,
+  appearance: "light" | "dark",
+) {
+  void evaluate(buildSyncThemeScript(appearance)).catch(() => {});
+}
+
+function syncDuoCornerInset(
+  evaluate: (expression: string) => Promise<unknown>,
+  cornerWidth: number,
+) {
+  void evaluate(buildDuoCornerInsetScript(cornerWidth)).catch(() => {});
 }
 
 function sampleAppBackground(
@@ -130,82 +150,12 @@ function sampleAppBackground(
   evaluate: (expression: string) => Promise<unknown>,
   appearance = "light",
 ) {
-  void evaluate(SAMPLE_BACKGROUND_SCRIPT)
-    .then((value) => {
-      if (typeof value === "string") {
-        const trimmed = value.trim();
-        if (SAFE_CSS_COLOR.test(trimmed)) setAppBackgroundColor(baseUrl, trimmed, appearance);
-      }
+  void readAppBackground(evaluate)
+    .then((color) => {
+      if (color !== null) setAppBackgroundColor(baseUrl, color, appearance);
     })
     .catch(() => {});
 }
-
-const SAMPLE_BACKGROUND_SCRIPT = `(async function () {
-  // onLoadEnd and the app's first DOM paint may precede linked CSS/theme hydration.
-  var stylesheets = Array.from(document.querySelectorAll('link[rel~="stylesheet"]'));
-  var deadline = Date.now() + 4000;
-  while (stylesheets.some(function (link) { return !link.disabled && !link.sheet; }) && Date.now() < deadline) {
-    await new Promise(function (resolve) { setTimeout(resolve, 50); });
-  }
-  await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
-  await new Promise(function (resolve) { setTimeout(resolve, 350); });
-  var canvas = document.createElement("canvas");
-  canvas.width = 1;
-  canvas.height = 1;
-  var ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  var toOpaqueRgb = function (color) {
-    if (!color || color === "transparent" || color === "none") return null;
-    ctx.clearRect(0, 0, 1, 1);
-    ctx.fillStyle = "rgba(0,0,0,0)";
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, 1, 1);
-    var d = ctx.getImageData(0, 0, 1, 1).data;
-    if (d[3] < 215) return null;
-    return "rgb(" + d[0] + ", " + d[1] + ", " + d[2] + ")";
-  };
-  var sampleAt = function (x, y) {
-    if (!document.elementFromPoint) return null;
-    var cur = document.elementFromPoint(x, y);
-    while (cur && cur !== document.documentElement) {
-      var rgb = toOpaqueRgb(getComputedStyle(cur).backgroundColor);
-      if (rgb) return rgb;
-      cur = cur.parentElement;
-    }
-    return null;
-  };
-  if (innerWidth > 0 && innerHeight > 0) {
-    var samples = [
-      sampleAt(Math.floor(innerWidth * 0.5), 4),
-      sampleAt(Math.floor(innerWidth * 0.85), 4),
-      sampleAt(Math.floor(innerWidth * 0.5), Math.max(4, innerHeight - 4)),
-      sampleAt(Math.max(4, innerWidth - 4), Math.floor(innerHeight * 0.5)),
-    ].filter(Boolean);
-    if (samples.length > 0) {
-      var counts = {};
-      var best = samples[0];
-      var bestCount = 0;
-      for (var s = 0; s < samples.length; s++) {
-        var c = samples[s];
-        counts[c] = (counts[c] || 0) + 1;
-        if (counts[c] > bestCount) {
-          bestCount = counts[c];
-          best = c;
-        }
-      }
-      return best;
-    }
-  }
-  if (document.body) {
-    var bodyRgb = toOpaqueRgb(getComputedStyle(document.body).backgroundColor);
-    if (bodyRgb) return bodyRgb;
-  }
-  if (document.documentElement) {
-    var htmlRgb = toOpaqueRgb(getComputedStyle(document.documentElement).backgroundColor);
-    if (htmlRgb) return htmlRgb;
-  }
-  return null;
-})()`;
 
 /**
  * The full-screen layer that keeps the apps' live web views mounted. The shown app is switched by
@@ -252,6 +202,19 @@ export function AppViewHost() {
             left: 0,
             right: 0,
             height: layer.top,
+            backgroundColor: activeBackground,
+          }}
+        />
+      ) : null}
+      {bleedEdges && layer.bottom > 0 ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: layer.bottom,
             backgroundColor: activeBackground,
           }}
         />
@@ -310,6 +273,7 @@ function NativeBrowserSurface(props: {
   const shotRef = useRef<ViewInstance>(null);
   const guestRef = useRef<PaneGuest>({ evaluate: async () => null });
   const snap = useAppSnapshotCapture(LOCAL_BROWSER_APP_URL, shotRef, shown);
+  const { colorScheme } = useControlTheme();
   const style = useHostedLayerStyle(surface?.key ?? null, stationary);
   const isSplit = surface?.split === true;
   const targetLeft = props.layer.left ?? 0;
@@ -350,7 +314,9 @@ function NativeBrowserSurface(props: {
       <View ref={shotRef} collapsable={false} className="flex-1">
         <LocalBrowserScreen
           embedded
-          onPageColorChange={(color) => setAppBackgroundColor(LOCAL_BROWSER_APP_URL, color)}
+          onPageColorChange={(color) =>
+            setAppBackgroundColor(LOCAL_BROWSER_APP_URL, color, colorScheme)
+          }
           onRegisterGuest={(guest) => {
             guestRef.current = guest;
           }}
@@ -388,57 +354,35 @@ function HostedPage(props: {
   const loggedStart = useRef(0);
   const currentUrl = useRef(app.url);
   const shotRef = useRef<ViewInstance>(null);
-  const snap = useAppSnapshotCapture(baseUrl, shotRef, shown);
   const poster = useAppSnapshot(baseUrl);
   const { colorScheme } = useControlTheme();
-  const sampledBackground = useAppBackgroundColor(baseUrl, colorScheme);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const nativeMetrics = useNativeLayoutMetrics();
+  const deviceType = useDeviceType();
   const loaded = isLoaded(app);
   const loading = app.failedId < loadId && (!loaded || navigationLoadId === loadId);
-  const [paintedLoadId, setPaintedLoadId] = useState(0);
-  const painted = paintedLoadId >= loadId;
+  const { ready, backgroundColor, fadeStyle } = useAppPageReveal({
+    baseUrl,
+    loadId,
+    loaded,
+    shown,
+    appearance: colorScheme,
+    evaluate: evaluator.evaluate,
+  });
+  const snap = useAppSnapshotCapture(baseUrl, shotRef, shown && ready);
   const stationary = surface?.split === true || surface?.drawerMode === true;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for meaningful DOM content + two frames before fading out the poster so WebViews never flash white
-  useEffect(() => {
-    if (!loaded || painted) return;
-    let cancelled = false;
-    let pollTimer: ReturnType<typeof setTimeout> | null = null;
-    const markPainted = () => {
-      if (cancelled) return;
-      cancelled = true;
-      if (pollTimer !== null) clearTimeout(pollTimer);
-      setPaintedLoadId((prev) => Math.max(prev, loadId));
-    };
-    const capTimer = setTimeout(markPainted, FIRST_PAINT_CAP_MS);
-    const probe = () => {
-      if (cancelled) return;
-      void evaluator
-        .evaluate(CHECK_FIRST_PAINT_SCRIPT)
-        .then((ready) => {
-          if (cancelled) return;
-          if (ready === true) {
-            return evaluator
-              .evaluate(WAIT_TWO_FRAMES_SCRIPT)
-              .catch(() => true)
-              .then(() => {
-                sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
-                markPainted();
-              });
-          }
-          pollTimer = setTimeout(probe, FIRST_PAINT_POLL_MS);
-          return undefined;
-        })
-        .catch(() => {
-          if (!cancelled) pollTimer = setTimeout(probe, FIRST_PAINT_POLL_MS);
+  const effectiveCornerWidth =
+    surface !== null
+      ? (surface.duoCornerWidth ?? 0)
+      : deriveDuoCornerWidth({
+          deviceType,
+          nativeMetrics,
+          width: windowWidth,
+          height: windowHeight,
+          split: windowWidth > windowHeight,
+          supportsDuoEdgeToEdge: findCatalogApp(baseUrl)?.supportsDuoEdgeToEdge === true,
         });
-    };
-    probe();
-    return () => {
-      cancelled = true;
-      clearTimeout(capTimer);
-      if (pollTimer !== null) clearTimeout(pollTimer);
-    };
-  }, [loaded, painted, loadId, baseUrl, colorScheme, evaluator]);
+
   const style = useHostedLayerStyle(surface?.key ?? null, stationary);
   const isSplit = surface?.split === true;
   const targetLeft = props.layer.left ?? 0;
@@ -449,23 +393,26 @@ function HostedPage(props: {
     left: animatedLeft.value,
   }));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-samples the hosted page background when shown or when system appearance flips
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the Duo corner inset and syncs appearance when the hosted page is shown or orientation changes
   useEffect(() => {
     if (!loaded || !shown) return;
-    sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
-    const settleTimer = setTimeout(
-      () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
-      THEME_SETTLE_MS,
-    );
-    const hydrateTimer = setTimeout(
-      () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
-      THEME_HYDRATE_MS,
-    );
+    syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
+    syncHostedPageTheme(evaluator.evaluate, colorScheme);
+    const settleTimer = setTimeout(() => {
+      syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
+      syncHostedPageTheme(evaluator.evaluate, colorScheme);
+      if (ready) sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+    }, THEME_SETTLE_MS);
+    const hydrateTimer = setTimeout(() => {
+      syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
+      syncHostedPageTheme(evaluator.evaluate, colorScheme);
+      if (ready) sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+    }, THEME_HYDRATE_MS);
     return () => {
       clearTimeout(settleTimer);
       clearTimeout(hydrateTimer);
     };
-  }, [loaded, shown, colorScheme, baseUrl, evaluator]);
+  }, [loaded, shown, colorScheme, baseUrl, evaluator, effectiveCornerWidth, ready]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and to the screens that collapse it, and rejects pending reads when it unmounts
   useEffect(() => {
@@ -518,27 +465,40 @@ function HostedPage(props: {
       pointerEvents={interactive ? "auto" : "none"}
       accessibilityElementsHidden={!interactive}
       importantForAccessibility={interactive ? "auto" : "no-hide-descendants"}
-      className="absolute bg-sheet-solid"
+      className="absolute"
       style={[
         {
           top: props.layer.top,
           bottom: props.layer.bottom,
           right: props.layer.right ?? 0,
-          opacity: shown ? 1 : 0,
           zIndex: shown ? 10 : -1,
           elevation: shown ? 10 : 0,
-          ...(sampledBackground ? { backgroundColor: sampledBackground } : {}),
         },
         splitLeftStyle,
         style,
       ]}
     >
-      <View ref={shotRef} collapsable={false} className="flex-1">
+      {notice === null ? (
+        <AppPoster key={loadId} uri={poster?.uri ?? null} icon={icon} ready={ready} />
+      ) : null}
+      <Animated.View
+        ref={shotRef}
+        collapsable={false}
+        pointerEvents={ready ? "auto" : "none"}
+        accessibilityElementsHidden={!ready}
+        importantForAccessibility={ready ? "auto" : "no-hide-descendants"}
+        className="absolute inset-0 bg-sheet-solid"
+        style={[backgroundColor ? { backgroundColor } : null, fadeStyle]}
+      >
         <WebView<object>
           key={loadId}
           {...nativeBridge}
-          containerStyle={{ flex: 1, backgroundColor: sampledBackground ?? "transparent" }}
+          containerStyle={{ flex: 1, backgroundColor: "transparent" }}
           source={{ uri: app.url }}
+          injectedJavaScriptBeforeContentLoaded={
+            (nativeBridge.injectedJavaScriptBeforeContentLoaded ?? "") +
+            buildDuoCornerInsetScript(effectiveCornerWidth)
+          }
           onNavigationStateChange={(navState) => {
             if (typeof navState.url === "string" && navState.url.length > 0) {
               currentUrl.current = navState.url;
@@ -561,9 +521,14 @@ function HostedPage(props: {
           }}
           onLoadEnd={(event) => {
             nativeBridge.onLoadEnd();
-            if (isWorkspaceDocumentLoadEnd(event.nativeEvent, Platform.OS === "ios")) {
+            const documentLoadEnd = isWorkspaceDocumentLoadEnd(
+              event.nativeEvent,
+              Platform.OS === "ios",
+            );
+            if (documentLoadEnd) {
               setNavigationLoadId((current) => (current === loadId ? 0 : current));
             }
+            if ("code" in event.nativeEvent) return;
             if (notice === OTHER_SITE) setNotice(null);
             // The session endpoint has set the cookie: forget the token and open the app itself.
             if (isSessionPromoteUrl(app.url)) {
@@ -574,14 +539,25 @@ function HostedPage(props: {
               currentUrl.current = event.nativeEvent.url;
               lastAppUrlStore.record(baseUrl, event.nativeEvent.url);
             }
-            pool.loaded(baseUrl, loadId);
+            if (documentLoadEnd) pool.loaded(baseUrl, loadId);
             snap.pageLoaded(event.nativeEvent.url);
-            sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+            if (
+              typeof event.nativeEvent.url === "string" &&
+              event.nativeEvent.url.length > 0 &&
+              !SIGN_IN_PATH_PATTERN.test(event.nativeEvent.url) &&
+              !isSessionPromoteUrl(event.nativeEvent.url)
+            ) {
+              onWorkspaceAppAuthenticated();
+            }
+            syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
+            syncHostedPageTheme(evaluator.evaluate, colorScheme);
+            if (ready) sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
             refreshWorkspaceCatalogFromWebView(origin, event.nativeEvent.url, evaluator.evaluate);
-            setTimeout(
-              () => sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme),
-              THEME_SETTLE_MS,
-            );
+            setTimeout(() => {
+              syncDuoCornerInset(evaluator.evaluate, effectiveCornerWidth);
+              syncHostedPageTheme(evaluator.evaluate, colorScheme);
+              if (ready) sampleAppBackground(baseUrl, evaluator.evaluate, colorScheme);
+            }, THEME_SETTLE_MS);
             if (loggedLoad.current !== loadId) {
               loggedLoad.current = loadId;
               logLaunch(baseUrl, "loaded", { shown, poster: poster !== null });
@@ -640,17 +616,8 @@ function HostedPage(props: {
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
-      </View>
+      </Animated.View>
       {shown ? <NavigationLoadingStrip loading={loading} /> : null}
-      {notice === null ? (
-        <AppPoster
-          key={loadId}
-          uri={poster?.uri ?? null}
-          icon={icon}
-          ready={loaded && painted}
-          backgroundColor={sampledBackground}
-        />
-      ) : null}
       {shown && notice !== null ? (
         <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-border bg-sheet-solid p-3">
           <Text className="text-xs text-foreground">{notice}</Text>

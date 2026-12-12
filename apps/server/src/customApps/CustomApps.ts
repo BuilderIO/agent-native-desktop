@@ -1,14 +1,3 @@
-import * as LocalAppPreview from "./LocalAppPreview.ts";
-import { localPreviewRunner } from "./localPreviewRunner.ts";
-import { localServerRunner } from "./localServerRunner.ts";
-import {
-  BUNDLED_CURATED_MODS,
-  buildCustomCommitMessage,
-  parseInstalledModsFromGitLog,
-} from "./modTrailers.ts";
-import * as Digest from "effect/crypto/Digest";
-import * as Hex from "effect/encoding/Hex";
-import * as Path from "effect/Path";
 import {
   CuratedModRecipe,
   CustomAppError,
@@ -32,21 +21,31 @@ import {
   type CustomAppStatusResult,
   type InstalledMod,
 } from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as Option from "effect/Option";
-import * as Struct from "effect/Struct";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as LocalAppPreview from "./LocalAppPreview.ts";
+import { localPreviewRunner } from "./localPreviewRunner.ts";
+import { localServerRunner } from "./localServerRunner.ts";
+import { buildCustomCommitMessage, parseInstalledModsFromGitLog } from "./modTrailers.ts";
 
 const StoredRecord = Schema.Struct({
   ...CustomAppRecord.mapFields(Struct.omit(["localPreview", "installedMods"])).fields,
@@ -99,6 +98,9 @@ const SHARE_CHECKOUT = [
 ];
 // A share worktree is ready to draft in once these are checked out.
 const SHARE_READY = ["mods", "scripts/sync-starter-catalog.ts"];
+// Labs code outside templates/ that apps import: content-2's specs import fleet/v2/flows, so its
+// type check fails without it.
+const APP_SHARED_CHECKOUT = ["fleet/v2/flows"];
 const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
 const tokenVariables = ["GH_TOKEN", "GITHUB_TOKEN"] as const;
 // Every variable core's runtime and migration resolvers read without an app prefix; the runner
@@ -148,11 +150,31 @@ export class CustomApps extends Context.Service<
 >()("t3/customApps/CustomApps") {}
 
 const make = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const requireEditing = settings.getSettings.pipe(
+    Effect.map((settings) => settings.localAppEditingEnabled),
+    Effect.orElseSucceed(() => false),
+    Effect.filterOrFail(
+      Boolean,
+      () =>
+        new CustomAppError({
+          operation: "edit",
+          reason: "local_editing_disabled",
+        }),
+    ),
+  );
+  const withEditing =
+    <Args extends readonly unknown[], A>(
+      run: (...args: Args) => Effect.Effect<A, CustomAppError>,
+    ) =>
+    (...args: Args) =>
+      requireEditing.pipe(Effect.flatMap(() => run(...args)));
   const previews = yield* LocalAppPreview.LocalAppPreview;
   const config = yield* ServerConfig.ServerConfig;
   const paths = yield* Path.Path;
   const { join } = paths;
   const digest = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const fs = yield* FileSystem.FileSystem;
   const runner = yield* ProcessRunner.ProcessRunner;
   const scope = yield* Effect.scope;
@@ -169,7 +191,9 @@ const make = Effect.gen(function* () {
   // empty repository, so clones and fetches take turns.
   const fetchLock = yield* Semaphore.make(1);
   const catalogLock = yield* Semaphore.make(1);
-  const snapshots = yield* SubscriptionRef.make<CustomAppStatusResult>({ apps: {} });
+  const snapshots = yield* SubscriptionRef.make<CustomAppStatusResult>({
+    apps: {},
+  });
   let state: State = { version: 1, apps: {} };
   let loaded = false;
   let encodedState = "";
@@ -241,7 +265,12 @@ const make = Effect.gen(function* () {
   const validate = Effect.fn("CustomApps.validate")(function* (appId: string) {
     yield* decodeAppId(appId).pipe(
       Effect.mapError(
-        (cause) => new CustomAppError({ operation: "validate", reason: "invalid_input", cause }),
+        (cause) =>
+          new CustomAppError({
+            operation: "validate",
+            reason: "invalid_input",
+            cause,
+          }),
       ),
     );
   });
@@ -249,7 +278,11 @@ const make = Effect.gen(function* () {
     yield* validate(appId);
     yield* load();
     const record = recordFor(appId);
-    if (!record) return yield* new CustomAppError({ operation: "lookup", reason: "not_forked" });
+    if (!record)
+      return yield* new CustomAppError({
+        operation: "lookup",
+        reason: "not_forked",
+      });
     return record;
   });
   const githubHost = () => process.env.GH_HOST?.trim() || "github.com";
@@ -339,9 +372,11 @@ const make = Effect.gen(function* () {
       path,
       "read installed mods",
       [0, 128],
-    ).pipe(Effect.orElseSucceed(() => ({ code: 128, stdout: "", stderr: "", timedOut: false })));
-    if (result.code === 0) {
-      installedModsByApp.set(appId, parseInstalledModsFromGitLog(result.stdout));
+    ).pipe(Effect.orElseSucceed(() => undefined));
+    if (result?.code === 0 && !result.stdoutTruncated && !result.stdoutInvalidUtf8) {
+      const mods = parseInstalledModsFromGitLog(result.stdout);
+      installedModsByApp.set(appId, mods);
+      return mods;
     }
   });
   const refreshUnlocked = Effect.fnUntraced(function* (appId: string | undefined) {
@@ -357,7 +392,9 @@ const make = Effect.gen(function* () {
   const current = (appId: string | undefined): CustomAppStatusResult =>
     appId === undefined
       ? snapshot(state)
-      : { apps: recordFor(appId) ? { [appId]: snapshot(state).apps[appId]! } : {} };
+      : {
+          apps: recordFor(appId) ? { [appId]: snapshot(state).apps[appId]! } : {},
+        };
   // A prepare can hold the lock for minutes (cold install); status answers from memory meanwhile.
   const status = Effect.fn("CustomApps.list")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
@@ -369,14 +406,39 @@ const make = Effect.gen(function* () {
     const status = yield* run(
       "gh",
       ["auth", "status", "--hostname", host],
-      root,
+      config.baseDir,
       "check GitHub sign-in",
       [0, 1],
     );
+    if (status.code !== 0 && !/not logged into any GitHub hosts/i.test(status.stderr)) {
+      return yield* commandError("check GitHub sign-in", status);
+    }
+    const repo =
+      status.code === 0
+        ? yield* run(
+            "gh",
+            [
+              "api",
+              "--hostname",
+              "github.com",
+              "--include",
+              "repos/BuilderIO/agent-native-labs",
+              "--jq",
+              ".full_name",
+            ],
+            config.baseDir,
+            "check Labs repository access",
+            [0, 1],
+          )
+        : undefined;
+    if (repo && repo.code !== 0 && !/^HTTP\/\S+ 404\b/m.test(repo.stdout)) {
+      return yield* commandError("check Labs repository access", repo);
+    }
     const login = /account (\S+)/.exec(`${status.stdout}\n${status.stderr}`)?.[1];
     return {
       signedIn: status.code === 0,
       host,
+      labsAccess: repo?.code === 0 ? "allowed" : "denied",
       ...(status.code === 0 && login ? { login } : {}),
     } satisfies CustomAppGithubAuth;
   });
@@ -416,7 +478,13 @@ const make = Effect.gen(function* () {
         Effect.flatMap((result) =>
           result.code === 0
             ? Effect.void
-            : Effect.fail(new CustomAppError({ operation, reason: "command", cause: result })),
+            : Effect.fail(
+                new CustomAppError({
+                  operation,
+                  reason: "command",
+                  cause: result,
+                }),
+              ),
         ),
         Effect.catch((error) => Effect.sync(() => Deferred.doneUnsafe(found, Effect.fail(error)))),
         Effect.ensuring(
@@ -435,10 +503,25 @@ const make = Effect.gen(function* () {
   // their refspec, like the share prompt's, go through.
   const refuseBarePushes = () =>
     git(["config", "push.default", "nothing"], clone, "refuse bare pushes");
-  const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (operation: string) {
-    if (!(yield* githubAuth()).signedIn) {
-      return yield* new CustomAppError({ operation, reason: "github_not_signed_in" });
+  const requireLabsAccess = Effect.fn("CustomApps.requireLabsAccess")(function* (
+    operation: string,
+  ) {
+    const auth = yield* githubAuth();
+    if (!auth.signedIn) {
+      return yield* new CustomAppError({
+        operation,
+        reason: "github_not_signed_in",
+      });
     }
+    if (auth.labsAccess !== "allowed") {
+      return yield* new CustomAppError({
+        operation,
+        reason: "labs_access_denied",
+      });
+    }
+  });
+  const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (operation: string) {
+    yield* requireLabsAccess(operation);
     yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
     yield* Effect.gen(function* () {
       if (yield* io("read", fs.exists(join(clone, ".git")))) return;
@@ -465,7 +548,10 @@ const make = Effect.gen(function* () {
         "read GitHub login",
       )).stdout.trim();
       if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/.test(login))
-        return yield* new CustomAppError({ operation: "read GitHub login", reason: "command" });
+        return yield* new CustomAppError({
+          operation: "read GitHub login",
+          reason: "command",
+        });
       branch = `custom/${login}/${appId}`;
     }
     const path = worktree(appId);
@@ -494,11 +580,22 @@ const make = Effect.gen(function* () {
       );
       // The full tree is ~50k files; the agent only edits this app, so check out just it.
       yield* git(
-        ["sparse-checkout", "set", "--cone", `templates/${appId}`],
+        ["sparse-checkout", "set", "--cone", `templates/${appId}`, ...APP_SHARED_CHECKOUT],
         path,
         "limit checkout",
       );
       yield* git(["checkout", branch], path, "check out app");
+    } else {
+      // Worktrees made before a folder joined APP_SHARED_CHECKOUT get it here. Only a type check
+      // needs it, so a worktree git won't update (mid-merge, say) still opens.
+      const missing = yield* Effect.filter(APP_SHARED_CHECKOUT, (folder) =>
+        io("read", fs.exists(join(path, folder))).pipe(Effect.map((exists) => !exists)),
+      );
+      if (missing.length > 0) {
+        yield* git(["sparse-checkout", "add", ...missing], path, "add shared checkout").pipe(
+          Effect.catch((error) => Effect.logWarning("Couldn't add the shared checkout", { error })),
+        );
+      }
     }
     // Custom branches made before --no-track have labs main as their upstream.
     const upstream = yield* git(
@@ -538,7 +635,10 @@ const make = Effect.gen(function* () {
       "read worktree branch",
     );
     if (result.stdout.trim() !== branch)
-      return yield* new CustomAppError({ operation: "publish", reason: "wrong_branch" });
+      return yield* new CustomAppError({
+        operation: "publish",
+        reason: "wrong_branch",
+      });
   });
   const conflicts = Effect.fn("CustomApps.conflicts")(function* (appId: string) {
     const result = yield* git(
@@ -596,7 +696,11 @@ const make = Effect.gen(function* () {
         Effect.map(Hex.encode),
         Effect.mapError(
           (cause) =>
-            new CustomAppError({ operation: "read dependency metadata", reason: "io", cause }),
+            new CustomAppError({
+              operation: "read dependency metadata",
+              reason: "io",
+              cause,
+            }),
         ),
       );
     const marker = join(root, `${appId}.dependencies`);
@@ -654,7 +758,9 @@ const make = Effect.gen(function* () {
     )).stdout.trim();
     yield* io(
       "exclude preview config",
-      fs.writeFileString(exclude, "\n.agent-native-local.vite.mjs\n", { flag: "a" }),
+      fs.writeFileString(exclude, "\n.agent-native-local.vite.mjs\n", {
+        flag: "a",
+      }),
     );
     yield* unregisterPreview(appId);
     yield* previews.start(appId, appPath, runnerPath, "labs");
@@ -676,6 +782,23 @@ const make = Effect.gen(function* () {
     yield* save({ ...state.apps, [appId]: next });
     return snapshot(state).apps[appId]!;
   });
+  const removal = Effect.fn("CustomApps.removal")(function* (appId: string, sha: string) {
+    const mods = yield* refreshInstalledMods(appId);
+    const matches = mods?.filter((entry) => entry.commitSha.startsWith(sha));
+    const mod = matches?.length === 1 ? matches[0] : undefined;
+    if (!mod)
+      return yield* new CustomAppError({ operation: "revert mod", reason: "invalid_input" });
+    const instance = (yield* git(
+      ["log", "-1", "--format=%(trailers:key=Mod-Instance,valueonly)", mod.commitSha],
+      worktree(appId),
+      "read mod instance",
+    )).stdout.trim();
+    const body = `This reverts commit ${mod.commitSha}.`;
+    return {
+      sha: mod.commitSha,
+      body: instance ? `${body}\n\nReverted-Mod-Instance: ${instance}` : body,
+    };
+  });
   const publish = Effect.fn("CustomApps.publish")(function* (
     appId: string,
     summary: string,
@@ -687,19 +810,33 @@ const make = Effect.gen(function* () {
       ...(modTrailer !== undefined ? { modTrailer } : {}),
     }).pipe(
       Effect.mapError(
-        (cause) => new CustomAppError({ operation: "publish", reason: "invalid_input", cause }),
+        (cause) =>
+          new CustomAppError({
+            operation: "publish",
+            reason: "invalid_input",
+            cause,
+          }),
       ),
     );
     const record = yield* requireRecord(appId);
     yield* checkBranch(appId, record.branch);
     if ((yield* conflicts(appId)).length)
-      return yield* new CustomAppError({ operation: "publish", reason: "conflicts" });
+      return yield* new CustomAppError({
+        operation: "publish",
+        reason: "conflicts",
+      });
     const path = worktree(appId);
     const dirty = (yield* git(
       ["status", "--porcelain"],
       path,
       "read worktree status",
     )).stdout.trim();
+    if (modTrailer && !dirty) {
+      // A retry of an existing save is harmless. A recipe alone isn't an installation.
+      const mods = yield* refreshInstalledMods(appId);
+      if (!mods?.some((mod) => mod.id === modTrailer))
+        return yield* new CustomAppError({ operation: "publish", reason: "invalid_input" });
+    }
     const merging = yield* git(
       ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
       path,
@@ -707,15 +844,26 @@ const make = Effect.gen(function* () {
       [0, 1],
     );
     if (dirty || merging.code === 0) {
-      yield* git(["add", "--all"], path, "stage changes");
-      yield* git(
-        ["commit", "-m", buildCustomCommitMessage(appId, summary, modTrailer)],
+      const reverting = yield* git(
+        ["rev-parse", "--verify", "--quiet", "REVERT_HEAD"],
         path,
-        "commit changes",
+        "read revert state",
+        [0, 1],
       );
+      const message = buildCustomCommitMessage(appId, summary, modTrailer);
+      const commitMessage =
+        reverting.code === 0
+          ? `${message}\n\n${(yield* removal(appId, reverting.stdout.trim())).body}`
+          : message;
+      const trailers = modTrailer ? ["--trailer", `Mod-Instance: ${yield* random.uuidV4()}`] : [];
+      yield* git(["add", "--all"], path, "stage changes");
+      yield* git(["commit", "-m", commitMessage, ...trailers], path, "commit changes");
     }
     if ((yield* git(["status", "--porcelain"], path, "verify clean worktree")).stdout.trim())
-      return yield* new CustomAppError({ operation: "publish", reason: "dirty" });
+      return yield* new CustomAppError({
+        operation: "publish",
+        reason: "dirty",
+      });
     yield* refreshInstalledMods(appId);
     return yield* saveLocalCommit(appId, record);
   }, lock.withPermit);
@@ -789,9 +937,7 @@ const make = Effect.gen(function* () {
   }, catalogLock.withPermit);
   const listMods = Effect.fn("CustomApps.listMods")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
-    const all =
-      (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ??
-      BUNDLED_CURATED_MODS;
+    const all = (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ?? [];
     return {
       mods: appId === undefined ? all : all.filter((recipe) => recipe.app === appId),
     };
@@ -799,7 +945,12 @@ const make = Effect.gen(function* () {
   const revertMod = Effect.fn("CustomApps.revertMod")(function* (appId: string, commitSha: string) {
     yield* decodeRevertMod({ appId, commitSha }).pipe(
       Effect.mapError(
-        (cause) => new CustomAppError({ operation: "revert mod", reason: "invalid_input", cause }),
+        (cause) =>
+          new CustomAppError({
+            operation: "revert mod",
+            reason: "invalid_input",
+            cause,
+          }),
       ),
     );
     const record = yield* requireRecord(appId);
@@ -807,13 +958,20 @@ const make = Effect.gen(function* () {
     const path = worktree(appId);
     const unresolved = yield* conflicts(appId);
     if (unresolved.length) {
-      yield* save({ ...state.apps, [appId]: { ...record, conflicts: unresolved } });
+      yield* save({
+        ...state.apps,
+        [appId]: { ...record, conflicts: unresolved },
+      });
       return { conflicts: unresolved };
     }
     if ((yield* git(["status", "--porcelain"], path, "read worktree status")).stdout.trim())
-      return yield* new CustomAppError({ operation: "revert mod", reason: "dirty" });
+      return yield* new CustomAppError({
+        operation: "revert mod",
+        reason: "dirty",
+      });
+    const target = yield* removal(appId, commitSha);
     const reverted = yield* git(
-      ["revert", "--no-edit", commitSha],
+      ["revert", "--no-commit", target.sha],
       path,
       "revert mod commit",
       [0, 1],
@@ -821,7 +979,10 @@ const make = Effect.gen(function* () {
     if (reverted.code !== 0) {
       const paths = yield* conflicts(appId);
       if (paths.length) {
-        yield* save({ ...state.apps, [appId]: { ...record, conflicts: paths } });
+        yield* save({
+          ...state.apps,
+          [appId]: { ...record, conflicts: paths },
+        });
         return { conflicts: paths };
       }
       return yield* new CustomAppError({
@@ -830,37 +991,55 @@ const make = Effect.gen(function* () {
         cause: reverted,
       });
     }
+    yield* git(["commit", "-m", `Remove mod\n\n${target.body}`], path, "commit mod removal");
     yield* refreshInstalledMods(appId);
     return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);
   const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
+    if (mode === "custom") yield* requireLabsAccess("select");
     const record = yield* requireRecord(appId);
     const previewMode = record.previewMode ?? "labs";
     if (mode === "custom" && previews.running().get(appId)?.mode !== previewMode) {
       if (record.build.state !== "success") {
-        return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
+        return yield* new CustomAppError({
+          operation: "select",
+          reason: "build_not_ready",
+        });
       }
       const path = worktree(appId);
       if (!(yield* io("read", fs.exists(path)))) {
-        return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
+        return yield* new CustomAppError({
+          operation: "select",
+          reason: "build_not_ready",
+        });
       }
       yield* ensureLocalPreviewUnlocked(appId, path, join(path, "templates", appId), previewMode);
     }
-    yield* save({ ...state.apps, [appId]: { ...record, mode, autoSelect: mode === "custom" } });
+    yield* save({
+      ...state.apps,
+      [appId]: { ...record, mode, autoSelect: mode === "custom" },
+    });
     yield* emit();
     return snapshot(state).apps[appId]!;
   }, lock.withPermit);
   const resync = Effect.fn("CustomApps.resync")(function* (appId: string) {
+    yield* requireLabsAccess("resync");
     const record = yield* requireRecord(appId);
     yield* checkBranch(appId, record.branch);
     const path = worktree(appId);
     const unresolved = yield* conflicts(appId);
     if (unresolved.length) {
-      yield* save({ ...state.apps, [appId]: { ...record, conflicts: unresolved } });
+      yield* save({
+        ...state.apps,
+        [appId]: { ...record, conflicts: unresolved },
+      });
       return { conflicts: unresolved };
     }
     if ((yield* git(["status", "--porcelain"], path, "read worktree status")).stdout.trim())
-      return yield* new CustomAppError({ operation: "resync", reason: "dirty" });
+      return yield* new CustomAppError({
+        operation: "resync",
+        reason: "dirty",
+      });
     yield* fetchProd();
     const merged = yield* git(
       ["merge", "--no-edit", `origin/${PROD_BRANCH}`],
@@ -871,7 +1050,10 @@ const make = Effect.gen(function* () {
     if (merged.code !== 0) {
       const paths = yield* conflicts(appId);
       if (paths.length) {
-        yield* save({ ...state.apps, [appId]: { ...record, conflicts: paths } });
+        yield* save({
+          ...state.apps,
+          [appId]: { ...record, conflicts: paths },
+        });
         return { conflicts: paths };
       }
       return yield* new CustomAppError({
@@ -931,7 +1113,12 @@ const make = Effect.gen(function* () {
         clone,
         "read share draft",
       )).stdout.trim() !== "0";
-    return { draft, checkedOut: head !== undefined, tip, keep: elsewhere || dirty || unpushed };
+    return {
+      draft,
+      checkedOut: head !== undefined,
+      tip,
+      keep: elsewhere || dirty || unpushed,
+    };
   });
   // Removes only what readShare found: an unforced remove refuses files written since, and the
   // branch goes only while its tip is still the commit readShare found on a remote.
@@ -978,7 +1165,10 @@ const make = Effect.gen(function* () {
     );
     yield* emit();
     if (record) {
-      yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
+      yield* save({
+        ...state.apps,
+        [appId]: { ...record, mode: "prod", autoSelect: false },
+      });
       if (checkedOut) yield* git(["worktree", "remove", "--force", path], clone, "remove worktree");
       if (local?.code === 0) {
         yield* git(["branch", "-D", record.branch], clone, "delete local branch");
@@ -995,9 +1185,9 @@ const make = Effect.gen(function* () {
     return yield* removeShare(share).pipe(
       Effect.as({ appId }),
       Effect.catch((error) =>
-        Effect.logWarning("Kept a share draft that changed during revert", { error }).pipe(
-          Effect.as(kept),
-        ),
+        Effect.logWarning("Kept a share draft that changed during revert", {
+          error,
+        }).pipe(Effect.as(kept)),
       ),
     );
   }, lock.withPermit);
@@ -1045,7 +1235,12 @@ const make = Effect.gen(function* () {
   const installMod = Effect.fn("CustomApps.installMod")(function* (appId: string, modId: string) {
     yield* decodeInstallMod({ appId, modId }).pipe(
       Effect.mapError(
-        (cause) => new CustomAppError({ operation: "install mod", reason: "invalid_input", cause }),
+        (cause) =>
+          new CustomAppError({
+            operation: "install mod",
+            reason: "invalid_input",
+            cause,
+          }),
       ),
     );
     // One read of labs main checks the id and names the trailer's commit before anything forks,
@@ -1053,7 +1248,10 @@ const make = Effect.gen(function* () {
     yield* ensureClone("install mod");
     const catalog = yield* refreshCatalog();
     if (!catalog)
-      return yield* new CustomAppError({ operation: "read labs main", reason: "command" });
+      return yield* new CustomAppError({
+        operation: "read labs main",
+        reason: "command",
+      });
     const mod = yield* requireMod(catalog.mods, appId, modId);
     const revision = (yield* git(
       ["log", "-1", "--format=%h", catalog.revision, "--", `mods/${modId}`],
@@ -1121,7 +1319,10 @@ const make = Effect.gen(function* () {
   const stop = Effect.fn("CustomApps.stop")(function* (appId: string) {
     const record = yield* requireRecord(appId);
     yield* previews.stop(appId);
-    yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
+    yield* save({
+      ...state.apps,
+      [appId]: { ...record, mode: "prod", autoSelect: false },
+    });
     yield* emit();
     return snapshot(state).apps[appId]!;
   }, lock.withPermit);
@@ -1147,19 +1348,19 @@ const make = Effect.gen(function* () {
   );
   return CustomApps.of({
     status,
-    fork,
+    fork: withEditing(fork),
     githubAuth: githubAuth(),
-    githubSignIn: githubSignIn(),
-    prepare,
+    githubSignIn: requireEditing.pipe(Effect.andThen(githubSignIn())),
+    prepare: withEditing(prepare),
     stop,
-    publish,
+    publish: withEditing(publish),
     listMods,
-    installMod,
-    revertMod,
-    select,
-    resync,
-    revert,
-    shareMod,
+    installMod: withEditing(installMod),
+    revertMod: withEditing(revertMod),
+    select: withEditing(select),
+    resync: withEditing(resync),
+    revert: withEditing(revert),
+    shareMod: withEditing(shareMod),
     changes: Stream.unwrap(
       load().pipe(lock.withPermit, Effect.as(SubscriptionRef.changes(snapshots))),
     ),

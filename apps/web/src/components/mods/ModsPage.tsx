@@ -1,31 +1,19 @@
-import { msg, T, useGT, useMessages } from "gt-react";
-import {
-  ArrowUpRightIcon,
-  BotIcon,
-  CheckIcon,
-  PauseIcon,
-  PlayIcon,
-  PuzzleIcon,
-  Share2Icon,
-} from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { CheckIcon, PauseIcon, PlayIcon, PuzzleIcon, Share2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
-import { usePrimarySettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
-import { useHandleNewThread } from "../../hooks/useHandleNewThread";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
   MOD_COMPATIBILITY,
   MOD_PUBLISHER,
-  ONBOARDING_APPS,
   STARTER_MODS,
   type StarterModOption,
 } from "../onboarding/starterCatalog";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -37,61 +25,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../ui/dialog";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
+import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { changeModStatus, discoverMods, modStatus, type ModState } from "./modState";
-
-const APP_FILTERS = ONBOARDING_APPS.filter(
-  (app) => app.tier === "beta" || STARTER_MODS.some((mod) => mod.appCatalogId === app.catalogId),
-);
-const BRAIN = STARTER_MODS.find((mod) => mod.appCatalogId === "brain-2");
-
-const RECIPES = [
-  {
-    id: "recipe-meeting-notes-to-todos",
-    title: msg("Meeting notes to To-Dos"),
-    apps: msg("Granola, Meeting Notes, Tasks"),
-    description: msg(
-      "After a meeting in Granola or the built-in meeting recorder, Advisor suggests prioritized To-Dos from your notes. Review the card, choose Yes, and open Tasks beside your notes.",
-    ),
-    prompt: msg(
-      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes, then open Tasks on the right.",
-    ),
-  },
-  {
-    id: "recipe-slack-requests-to-todos",
-    title: msg("Slack requests to To-Dos"),
-    apps: msg("Slack, Tasks"),
-    description: msg(
-      "Turn requests directed to you into items in a Slack follow-ups list, with a link back to the message. Complete them when you reply that they’re done or mark them off.",
-    ),
-    prompt: msg(
-      "Help me customize the Slack requests to To-Dos recipe. Add requests directed to me to a Slack follow-ups list in Tasks, include a deep link to each Slack message, and complete an item when I reply that it is done or mark it off.",
-    ),
-  },
-  {
-    id: "recipe-vip-mail-slack-alerts",
-    title: msg("VIP Mail & Slack Alerts"),
-    apps: msg("Mail, Slack, Advisor"),
-    description: msg(
-      "Watch incoming Mail and Slack for urgent messages from people and direct mentions, then surface high-priority items in Advisor.",
-    ),
-    prompt: msg(
-      "Help me customize the VIP Mail & Slack Alerts recipe. Monitor incoming Mail and Slack for urgent human messages and direct mentions, and surface high-priority items in Advisor.",
-    ),
-  },
-  {
-    id: "recipe-morning-rollup",
-    title: msg("Morning Rollup"),
-    apps: msg("Slack, Mail, Tasks, Calendar, Advisor"),
-    description: msg(
-      "Every morning, get a crisp rollup of high-priority Slack messages, prioritized emails, and today’s key tasks and meetings.",
-    ),
-    prompt: msg(
-      "Help me customize the Morning Rollup recipe. Every morning, show me a crisp rollup of my high-priority Slack messages, prioritized emails, and today's key tasks and meetings. Ask what time I want it and which Slack channels to include.",
-    ),
-  },
-] as const;
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { discoverMods, modStatus, type ModState } from "./modState";
+import { useStarterModInstaller } from "./useStarterModInstaller";
 
 type Status = ReturnType<typeof modStatus>;
 
@@ -101,27 +41,29 @@ export function ModsPage() {
   const providers = environmentId === null ? undefined : providersByEnvironment.get(environmentId);
   const signedInEmail = providers?.find((provider) => provider.auth.status === "authenticated")
     ?.auth.email;
-  const enabledStarterMods = usePrimarySettings((s) => s.enabledStarterMods);
-  const pausedStarterMods = usePrimarySettings((s) => s.pausedStarterMods);
-  const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
-  const [saving, setSaving] = useState(false);
-
+  const gt = useGT();
+  const { state, ready, available, resolved, saving, checking, error, refresh, change } =
+    useStarterModInstaller({
+      observe: true,
+    });
   return (
     <ModsStore
-      state={{ enabledStarterMods, pausedStarterMods }}
+      state={state}
       {...(signedInEmail === undefined ? {} : { signedInEmail })}
-      readOnly={environmentId === null || saving}
-      askAdvisor={(prompt) => {
-        if (defaultProjectRef) void handleNewThread(defaultProjectRef, { fresh: true, prompt });
-      }}
-      save={(patch) => {
-        setSaving(true);
-        updateSettings(patch, {
-          onFailed: () => setSaving(false),
-          onSaved: () => setSaving(false),
-        });
-      }}
+      catalog={STARTER_MODS.filter(
+        (mod) => !mod.requiresCatalog || available?.some((id) => id === mod.id),
+      )}
+      readOnly={!ready || !resolved || saving || checking || !!error}
+      checking={ready && (checking || (!resolved && !error))}
+      change={(id, status) => void change(id, status)}
+      issue={
+        error === "sign-in-required"
+          ? gt("Sign in to a built-in app to check your installed mods.")
+          : error === "unavailable"
+            ? gt("Could not check your installed mods.")
+            : undefined
+      }
+      retry={ready && !saving && !checking ? refresh : undefined}
     />
   );
 }
@@ -129,19 +71,25 @@ export function ModsPage() {
 export function ModsStore({
   state,
   readOnly = false,
-  save,
-  askAdvisor,
+  catalog = STARTER_MODS,
+  checking = false,
+  change,
+  issue,
+  retry,
   signedInEmail,
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
-  readonly save: (state: ModState) => void;
-  readonly askAdvisor?: (prompt: string) => void;
+  readonly catalog?: readonly StarterModOption[];
+  readonly checking?: boolean;
+  readonly change: (id: string, status: Status) => void;
+  readonly issue?: string | undefined;
+  readonly retry?: (() => void) | undefined;
   readonly signedInEmail?: string;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [tab, setTab] = useState<"discover" | "installed" | "recipes">("discover");
+  const [tab, setTab] = useState<"discover" | "installed">("discover");
   const [app, setApp] = useState("all");
   const [detail, setDetail] = useState<StarterModOption | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -149,24 +97,22 @@ export function ModsStore({
   const [waitlistState, setWaitlistState] = useState<
     "idle" | "submitting" | "joined" | "offline" | "error"
   >("idle");
-  const matching = discoverMods(app);
+  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, mod.appName]));
+  const matching = discoverMods(apps.has(app) ? app : "all", catalog);
   const featured = matching.filter((mod) => mod.featured);
-  const recent = matching.filter((mod) => mod.isNew);
+  const recent = matching.filter((mod) => mod.isNew && !mod.featured);
   const other = matching.filter((mod) => !mod.featured && !mod.isNew);
-  const installed = STARTER_MODS.filter((mod) => modStatus(state, mod.id) !== "available");
+  const installed = matching.filter((mod) => modStatus(state, mod.id) !== "available");
 
   const openDetail = (mod: StarterModOption) => {
     setDetail(mod);
     setDetailOpen(true);
   };
-  const change = (mod: StarterModOption, status: Status) =>
-    save(changeModStatus(state, mod.id, status));
   const uninstall = async (mod: StarterModOption) => {
-    const confirmed = await requestConfirmDialog(
-      `${gt("Uninstall {name}?", { name: m(mod.title) })}\n${gt("This removes the saved installation and its pause state. The app uses its defaults. This listing has no active grants, scheduled runs, or records to remove.")}`,
-      { variant: "destructive" },
-    );
-    if (confirmed) change(mod, "available");
+    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: m(mod.title) }), {
+      variant: "destructive",
+    });
+    if (confirmed) change(mod.id, "available");
   };
 
   return (
@@ -185,9 +131,10 @@ export function ModsStore({
                 <T>Mod Store</T>
               </h1>
               <p className="text-sm text-muted-foreground">
-                <T>Discover and manage first-party mods for your apps.</T>
+                <T>Turn on first-party mods for your apps.</T>
               </p>
             </div>
+            <div className="ml-auto flex items-center gap-2">
             <Dialog
               onOpenChange={(open) => {
                 if (open) {
@@ -293,13 +240,35 @@ export function ModsStore({
                 )}
               </DialogPopup>
             </Dialog>
+              <Select
+                value={apps.has(app) ? app : "all"}
+                onValueChange={(value) => value && setApp(value)}
+              >
+                <SelectTrigger aria-label={gt("Filter by app")} size="sm">
+                  <SelectValue>
+                    {apps.has(app) ? m(apps.get(app) ?? "") : <T>All apps</T>}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="all">
+                    <T>All apps</T>
+                  </SelectItem>
+                  {[...apps]
+                    .sort(([, a], [, b]) => m(a).localeCompare(m(b)))
+                    .map(([id, name]) => (
+                      <SelectItem key={id} value={id}>
+                        {m(name)}
+                      </SelectItem>
+                    ))}
+                </SelectPopup>
+              </Select>
+            </div>
           </div>
           <ToggleGroup
             aria-label={gt("Mod Store view")}
             value={[tab]}
             onValueChange={([value]) => {
-              if (value === "discover" || value === "installed" || value === "recipes")
-                setTab(value);
+              if (value === "discover" || value === "installed") setTab(value);
             }}
           >
             <Toggle value="discover">
@@ -308,115 +277,35 @@ export function ModsStore({
             <Toggle value="installed">
               <T>Installed</T>
             </Toggle>
-            <Toggle value="recipes">
-              <T>Recipes</T>
-            </Toggle>
           </ToggleGroup>
-          {tab === "recipes" ? (
-            <section className="space-y-3" aria-label={gt("Cross-app recipes")}>
-              <p className="max-w-3xl text-sm text-muted-foreground">
-                <T>Connect your apps with ready-to-customize workflows.</T>
-              </p>
-              <ul className="grid gap-3 lg:grid-cols-2">
-                {RECIPES.map((recipe) => {
-                  const enabled = state.enabledStarterMods.includes(recipe.id);
-                  return (
-                    <li
-                      key={recipe.id}
-                      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-3">
-                          <h2 className="text-sm font-semibold">{m(recipe.title)}</h2>
-                          {enabled ? (
-                            <Badge variant="outline" className="shrink-0">
-                              <T>Enabled</T>
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <p className="text-xs text-muted-foreground">{m(recipe.apps)}</p>
-                        <p className="text-sm leading-relaxed text-muted-foreground">
-                          {m(recipe.description)}
-                        </p>
-                      </div>
-                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                        <Button
-                          size="sm"
-                          variant={enabled ? "outline" : "default"}
-                          disabled={readOnly}
-                          onClick={() => {
-                            const active = state.enabledStarterMods.filter(
-                              (id) => id !== recipe.id,
-                            );
-                            if (!enabled) active.push(recipe.id);
-                            save({ ...state, enabledStarterMods: active });
-                          }}
-                        >
-                          {enabled ? <CheckIcon /> : null}
-                          {enabled ? <T>Enabled</T> : <T>Enable</T>}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!askAdvisor}
-                          onClick={() => askAdvisor?.(m(recipe.prompt))}
-                        >
-                          <BotIcon />
-                          <T>Ask Advisor</T>
-                          <ArrowUpRightIcon />
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              <p className="text-xs text-muted-foreground">
-                <T>
-                  Enabling saves your recipe selection. Automated actions will be available when
-                  recipe support ships.
-                </T>
-              </p>
-            </section>
-          ) : tab === "discover" ? (
+          {issue ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+              role="status"
+            >
+              <span>{issue}</span>
+              {retry ? (
+                <Button size="sm" variant="outline" onClick={retry}>
+                  <T>Retry</T>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {tab === "discover" ? (
             <>
-              <ToggleGroup
-                aria-label={gt("Filter mods by app")}
-                variant="default"
-                size="sm"
-                className="max-w-full flex-wrap"
-                value={[app]}
-                onValueChange={([value]) => {
-                  if (value) setApp(value);
-                }}
-              >
-                <Toggle variant="pill" value="all">
-                  <T>All</T>
-                </Toggle>
-                {APP_FILTERS.map((filter) => (
-                  <Toggle variant="pill" key={filter.catalogId} value={filter.catalogId}>
-                    {m(filter.name)}
-                  </Toggle>
-                ))}
-                {BRAIN ? (
-                  <Toggle variant="pill" value={BRAIN.appCatalogId}>
-                    {m(BRAIN.appName)}
-                  </Toggle>
-                ) : null}
-              </ToggleGroup>
-              {featured.length > 0 ? (
-                <ListingSection title={gt("Featured")} mods={featured} open={openDetail} />
-              ) : null}
-              {recent.length > 0 ? (
-                <ListingSection title={gt("New")} mods={recent} open={openDetail} />
-              ) : null}
-              {other.length > 0 ? (
-                <ListingSection title={gt("More mods")} mods={other} open={openDetail} />
-              ) : null}
-              {matching.length === 0 ? (
+              {matching.length > 0 ? (
+                <DiscoverGrid
+                  mods={[...featured, ...recent, ...other]}
+                  state={state}
+                  readOnly={readOnly}
+                  open={openDetail}
+                  change={change}
+                />
+              ) : (
                 <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No mods for this app yet.</T>
+                  <T>No mods yet.</T>
                 </p>
-              ) : null}
+              )}
             </>
           ) : installed.length > 0 ? (
             <ul className="divide-y rounded-xl border bg-card">
@@ -435,7 +324,7 @@ export function ModsStore({
                       size="sm"
                       variant="outline"
                       disabled={readOnly}
-                      onClick={() => change(mod, paused ? "installed" : "paused")}
+                      onClick={() => change(mod.id, paused ? "installed" : "paused")}
                     >
                       {paused ? (
                         <>
@@ -463,12 +352,22 @@ export function ModsStore({
             </ul>
           ) : (
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
-              <p className="text-sm text-muted-foreground">
-                <T>No mods installed yet.</T>
-              </p>
-              <Button variant="outline" onClick={() => setTab("discover")}>
-                <T>Browse mods</T>
-              </Button>
+              {!issue ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                  {checking ? (
+                    <T>Checking installed mods…</T>
+                  ) : app === "all" ? (
+                    <T>No mods installed yet.</T>
+                  ) : (
+                    <T>No installed mods for this app.</T>
+                  )}
+                </p>
+              ) : null}
+              {matching.length > 0 ? (
+                <Button variant="outline" onClick={() => setTab("discover")}>
+                  <T>Browse mods</T>
+                </Button>
+              ) : null}
             </div>
           )}
         </div>
@@ -480,7 +379,7 @@ export function ModsStore({
               mod={detail}
               status={modStatus(state, detail.id)}
               readOnly={readOnly}
-              change={(status) => change(detail, status)}
+              change={(status) => change(detail.id, status)}
               uninstall={() => void uninstall(detail)}
             />
           ) : null}
@@ -490,42 +389,49 @@ export function ModsStore({
   );
 }
 
-function ListingSection({
-  title,
+function DiscoverGrid({
   mods,
+  state,
+  readOnly,
   open,
+  change,
 }: {
-  readonly title: string;
   readonly mods: readonly StarterModOption[];
+  readonly state: ModState;
+  readonly readOnly: boolean;
   readonly open: (mod: StarterModOption) => void;
+  readonly change: (id: string, status: Status) => void;
 }) {
   const m = useMessages();
   return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {mods.map((mod) => (
-          <button
-            type="button"
-            key={mod.id}
-            onClick={() => open(mod)}
-            className="flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <ModPreviewArt
-              kind={mod.previewKind}
-              appCatalogId={mod.appCatalogId}
-              appIcon={mod.appIcon}
-              appName={m(mod.appName)}
+    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {mods.map((mod) => (
+        <li key={mod.id} className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
+          <ModPreviewArt modId={mod.id} />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3">
+            <p className="col-span-full text-xs text-muted-foreground">{m(mod.appName)}</p>
+            <h3 className="text-sm">
+              <InlineButton
+                className="[--inline-button-text-align:start] [--inline-button-white-space:normal]"
+                onClick={() => open(mod)}
+              >
+                {m(mod.title)}
+              </InlineButton>
+            </h3>
+            <Switch
+              size="sm"
+              aria-label={m(mod.title)}
+              checked={modStatus(state, mod.id) === "installed"}
+              disabled={readOnly}
+              onCheckedChange={(checked) => change(mod.id, checked ? "installed" : "paused")}
             />
-            <div className="space-y-1 p-3">
-              <p className="text-xs text-muted-foreground">{m(mod.appName)}</p>
-              <h3 className="text-sm font-medium">{m(mod.title)}</h3>
-              <p className="text-xs leading-relaxed text-muted-foreground">{m(mod.tagline)}</p>
-            </div>
-          </button>
-        ))}
-      </div>
-    </section>
+            <p className="col-span-full text-xs leading-relaxed text-muted-foreground">
+              {m(mod.tagline)}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -554,13 +460,7 @@ function ModDetail({
         <SheetDescription>{m(mod.tagline)}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
-        <ModPreviewArt
-          kind={mod.previewKind}
-          appCatalogId={mod.appCatalogId}
-          appIcon={mod.appIcon}
-          appName={m(mod.appName)}
-          className="rounded-xl border"
-        />
+        <ModPreviewArt modId={mod.id} className="h-40 rounded-xl border" />
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">
             <T>Compatible app versions</T>
@@ -600,12 +500,6 @@ function ModDetail({
             </div>
           </dl>
         </section>
-        <p className="text-xs text-muted-foreground">
-          <T>
-            Catalog preview. Install saves your selection. App behavior and permission grants will
-            be available when the mod runtime ships.
-          </T>
-        </p>
       </div>
       <div className="flex flex-wrap justify-end gap-2 border-t px-6 py-4">
         {status === "available" ? (

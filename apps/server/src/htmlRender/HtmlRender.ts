@@ -159,6 +159,7 @@ export class HtmlRender extends Context.Service<
       | HtmlRenderFileTooLargeError
       | HtmlRenderPrepareError
       | HtmlRenderStoreError
+      | HeadlessChrome.HtmlRenderPageScriptError
     >;
     readonly preview: (
       input: HtmlRenderSource & {
@@ -384,25 +385,24 @@ const make = Effect.gen(function* () {
     config.baseDir,
   ]);
 
-  const launching = <A>(
+  const launching = <A, E>(
     executable: string,
-    run: (noSandbox: boolean) => Effect.Effect<A, HeadlessChrome.HtmlRenderBrowserError>,
+    run: (noSandbox: boolean) => Effect.Effect<A, HeadlessChrome.HtmlRenderBrowserError | E>,
   ) =>
     browsers.withPermits(1)(
       run(noSandbox).pipe(
-        Effect.catchTags({
-          HtmlRenderBrowserError: (error) =>
-            error.output === undefined
-              ? Effect.fail(error)
-              : PreviewBrowserHost.diagnoseLaunchFailure({
-                  executable,
-                  setupCommand,
-                  output: error.output,
-                }).pipe(
-                  Effect.provideContext(services),
-                  Effect.flatMap((hostError) => Effect.fail(hostError ?? error)),
-                ),
-        }),
+        Effect.catchIf(Schema.is(HeadlessChrome.HtmlRenderBrowserError), (error) =>
+          error.output === undefined
+            ? Effect.fail(error)
+            : PreviewBrowserHost.diagnoseLaunchFailure({
+                executable,
+                setupCommand,
+                output: error.output,
+              }).pipe(
+                Effect.provideContext(services),
+                Effect.flatMap((hostError) => Effect.fail(hostError ?? error)),
+              ),
+        ),
       ),
     );
 
@@ -431,10 +431,12 @@ const make = Effect.gen(function* () {
       );
       return heights.toSorted(([left], [right]) => left - right);
     },
-    Effect.catch((cause) =>
-      Effect.logWarning("Could not measure an HTML render; publishing it without heights.", {
-        cause,
-      }).pipe(Effect.as(undefined)),
+    Effect.catchIf(
+      (cause) => cause._tag !== "HtmlRenderPageScriptError",
+      (cause) =>
+        Effect.logWarning("Could not measure an HTML render; publishing it without heights.", {
+          cause,
+        }).pipe(Effect.as(undefined)),
     ),
   );
 

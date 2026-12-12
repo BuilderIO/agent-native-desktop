@@ -1,3 +1,4 @@
+import * as ActionReceipts from "./agentNativeApps/ActionReceipts.ts";
 import * as CustomApps from "./customApps/CustomApps.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -916,6 +917,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(FleetBoardBridge.FleetBoardBridge)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(CustomApps.CustomApps)({}),
+  Layer.mock(ActionReceipts.ActionReceipts)({}),
   Layer.mock(AgentNativeApps.AgentNativeApps)({
     lastTools: () => undefined,
     list: () => [],

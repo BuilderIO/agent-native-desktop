@@ -6,13 +6,13 @@ import {
   IconCompass,
   IconHeart,
   IconInbox,
-  IconRobot,
+  IconCircle,
   IconTerminal2,
   type Icon,
 } from "@tabler/icons-react";
 
 const ALWAYS_ON_ICONS: Readonly<Record<AlwaysOnBotIcon, Icon>> = {
-  bot: IconRobot,
+  bot: IconCircle,
   inbox: IconInbox,
   calendar: IconCalendar,
   bolt: IconBolt,
@@ -21,8 +21,6 @@ const ALWAYS_ON_ICONS: Readonly<Record<AlwaysOnBotIcon, Icon>> = {
   compass: IconCompass,
   terminal: IconTerminal2,
 };
-
-export const ALWAYS_ON_ICON_KEYS = Object.keys(ALWAYS_ON_ICONS) as ReadonlyArray<AlwaysOnBotIcon>;
 
 export function AlwaysOnBotGlyph({
   icon,

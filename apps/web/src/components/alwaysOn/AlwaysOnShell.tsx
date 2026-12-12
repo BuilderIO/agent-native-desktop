@@ -1,9 +1,9 @@
-import { IconStarFilled } from "@tabler/icons-react";
+import { IconCircle } from "@tabler/icons-react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { hideWorkspaceApp } from "@agent-native/shell";
+import { ShellIcon, hideWorkspaceApp } from "@agent-native/shell";
 
 import { unreadCountForBot, useAlwaysOn } from "../../state/alwaysOn";
 import { useSidebar } from "../ui/sidebar";
@@ -11,17 +11,16 @@ import { agentIntroduced, markAgentIntroduced } from "./alwaysOnIntro";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 /**
- * The first time this device runs a build with the Agent, bring the Agent forward: a restored
- * workspace app and a collapsed sidebar otherwise leave nothing on screen that says it exists.
+ * The first time this device runs a build with the Agent, open the sidebar so its Assistant row
+ * is on screen; launch itself always lands on a new chat.
  */
 export function AlwaysOnIntro() {
   const alwaysOn = useAlwaysOn();
   const { isMobile, setOpen } = useSidebar();
-  const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
   const defaultBot = alwaysOn.state?.bots.find((bot) => bot.isDefault) ?? null;
   const handled = useRef(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one-time first-run: reveals the sidebar and moves the router to the Agent's chat
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one-time first-run: reveals the sidebar so the Assistant row is visible
   useEffect(() => {
     if (!alwaysOn.enabled || defaultBot === null || handled.current) return;
     handled.current = true;
@@ -34,8 +33,7 @@ export function AlwaysOnIntro() {
       return;
     }
     if (!isMobile) setOpen(true);
-    void openBot(defaultBot);
-  }, [alwaysOn.enabled, defaultBot, isMobile, openBot, setOpen]);
+  }, [alwaysOn.enabled, defaultBot, isMobile, setOpen]);
 
   return null;
 }
@@ -43,8 +41,11 @@ export function AlwaysOnIntro() {
 /** The Agent in the collapsed rail, so it stays one click away with the sidebar closed. */
 export function AlwaysOnRailButton({
   renderTooltip,
+  className,
 }: {
   readonly renderTooltip: (label: string, control: ReactElement) => ReactNode;
+  /** The host rail's button look. */
+  readonly className?: string;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -52,7 +53,9 @@ export function AlwaysOnRailButton({
   const params = useParams({ strict: false });
   const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
   const state = alwaysOn.state;
-  const bot = alwaysOn.enabled ? state?.bots.find((candidate) => candidate.isDefault) : undefined;
+  if (!alwaysOn.enabled) return null;
+
+  const bot = state?.bots.find((candidate) => candidate.isDefault);
   const name = bot
     ? alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
         assistant: gt("Assistant"),
@@ -79,9 +82,12 @@ export function AlwaysOnRailButton({
             to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/labs",
           });
       }}
-      className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]"
+      className={
+        className ??
+        "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]"
+      }
     >
-      <IconStarFilled aria-hidden="true" className="size-[17px] text-warning" />
+      <ShellIcon icon={IconCircle} size={17} />
       {unread > 0 ? (
         <span
           aria-hidden="true"

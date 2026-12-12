@@ -1,8 +1,10 @@
 import { useAppCardFeed } from "./useAppCardFeed";
 import { useNavigation } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { AlwaysOnFeedItemId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
 import { IconCheck, IconChevronLeft, IconChevronRight } from "@tabler/icons-react-native";
 import { T, useGT } from "gt-react-native";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,7 +12,9 @@ import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { useAlwaysOn } from "../../state/alwaysOn";
 import { AppCardActions, AppCardView } from "./AppCardView";
+import { LiveProactiveCard } from "./LiveProactiveCard";
 
 type SnoozeLabel = "Later today" | "Tomorrow" | "Next week";
 
@@ -23,7 +27,94 @@ function snoozeTime(label: SnoozeLabel) {
 
 export function AlwaysOnFeedScreen() {
   const gt = useGT();
+  const { appCardsEnabled, environmentId, error, state } = useAlwaysOn();
+  if (environmentId === null) return <DemoProactiveFeed />;
+  return (
+    <ProactiveFeedShell>
+      {state === null ? (
+        <Text className="px-4 py-5 text-sm text-foreground-muted">
+          {error ?? gt("Waiting for the Assistant feed…")}
+        </Text>
+      ) : (
+        <LiveProactiveFeed
+          environmentId={environmentId}
+          appCardsEnabled={appCardsEnabled}
+          state={state}
+        />
+      )}
+    </ProactiveFeedShell>
+  );
+}
+
+function ProactiveFeedShell({ children }: { readonly children: ReactNode }) {
+  const gt = useGT();
   const navigation = useNavigation();
+  return (
+    <View className="flex-1 bg-screen">
+      <AppBar
+        title={gt("Proactive feed")}
+        guardBack
+        onBack={() => {
+          if (navigation.canGoBack()) navigation.goBack();
+        }}
+      />
+      {children}
+    </View>
+  );
+}
+
+function LiveProactiveFeed({
+  environmentId,
+  appCardsEnabled,
+  state,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly appCardsEnabled: boolean;
+  readonly state: AlwaysOnState;
+}) {
+  const insets = useSafeAreaInsets();
+  const cards = state.feed.filter((item) => item.status === "delivered");
+  const [selectedId, setSelectedId] = useState<AlwaysOnFeedItemId | null>(null);
+  const index = Math.max(
+    0,
+    cards.findIndex((item) => item.id === selectedId),
+  );
+  const card = cards[index];
+  return (
+    <ScreenScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      className="flex-1"
+      contentContainerClassName="mx-auto w-full max-w-xl gap-4 px-4 pt-5"
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
+    >
+      {card === undefined ? (
+        <Text className="text-sm text-foreground-muted">
+          <T>No updates yet</T>
+        </Text>
+      ) : (
+        <>
+          {cards.length > 1 ? (
+            <ProactiveFeedPager
+              index={index}
+              count={cards.length}
+              onSelect={(next) => setSelectedId(cards[next]?.id ?? null)}
+            />
+          ) : null}
+          <LiveProactiveCard
+            key={card.id}
+            item={card}
+            rules={state.autoHandlePatterns}
+            threadRef={scopeThreadRef(environmentId, card.threadId)}
+            appCardsEnabled={appCardsEnabled}
+          />
+        </>
+      )}
+    </ScreenScrollView>
+  );
+}
+
+function DemoProactiveFeed() {
+  const gt = useGT();
   const insets = useSafeAreaInsets();
   const { cards, dispatch } = useAppCardFeed();
   const [index, setIndex] = useState(0);
@@ -50,14 +141,7 @@ export function AlwaysOnFeedScreen() {
   };
 
   return (
-    <View className="flex-1 bg-screen">
-      <AppBar
-        title={gt("Proactive feed")}
-        guardBack
-        onBack={() => {
-          if (navigation.canGoBack()) navigation.goBack();
-        }}
-      />
+    <ProactiveFeedShell>
       {card === undefined ? null : (
         <ScreenScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -74,31 +158,12 @@ export function AlwaysOnFeedScreen() {
               {gt("{count} items need your attention", { count: pending })}
             </Text>
           </View>
-          <View className="flex-row items-center justify-between">
-            <Text className="text-xs text-foreground-muted">
-              {card.app} · {index + 1} of {cards.length}
-            </Text>
-            <View className="flex-row gap-2">
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Previous card")}
-                disabled={index === 0}
-                onPress={() => setIndex((current) => Math.max(current - 1, 0))}
-                className="size-10 items-center justify-center rounded-full bg-subtle disabled:opacity-40"
-              >
-                <IconChevronLeft size={18} color="currentColor" />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Next card")}
-                disabled={index >= cards.length - 1}
-                onPress={() => setIndex((current) => Math.min(current + 1, cards.length - 1))}
-                className="size-10 items-center justify-center rounded-full bg-subtle disabled:opacity-40"
-              >
-                <IconChevronRight size={18} color="currentColor" />
-              </Pressable>
-            </View>
-          </View>
+          <ProactiveFeedPager
+            index={index}
+            count={cards.length}
+            onSelect={setIndex}
+            app={card.app}
+          />
           <AppCardView
             key={card.id}
             card={card}
@@ -151,6 +216,49 @@ export function AlwaysOnFeedScreen() {
           </Text>
         </ScreenScrollView>
       )}
+    </ProactiveFeedShell>
+  );
+}
+
+function ProactiveFeedPager({
+  index,
+  count,
+  onSelect,
+  app,
+}: {
+  readonly index: number;
+  readonly count: number;
+  readonly onSelect: (index: number) => void;
+  readonly app?: string;
+}) {
+  const gt = useGT();
+  return (
+    <View className="flex-row items-center justify-between gap-2">
+      <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
+        {app === undefined
+          ? gt("{index} of {count}", { index: index + 1, count })
+          : gt("{app} · {index} of {count}", { app, index: index + 1, count })}
+      </Text>
+      <View className="flex-row gap-2">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Previous card")}
+          disabled={index === 0}
+          onPress={() => onSelect(index - 1)}
+          className="size-11 items-center justify-center rounded-full bg-subtle disabled:opacity-40"
+        >
+          <IconChevronLeft size={18} color="currentColor" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Next card")}
+          disabled={index >= count - 1}
+          onPress={() => onSelect(index + 1)}
+          className="size-11 items-center justify-center rounded-full bg-subtle disabled:opacity-40"
+        >
+          <IconChevronRight size={18} color="currentColor" />
+        </Pressable>
+      </View>
     </View>
   );
 }

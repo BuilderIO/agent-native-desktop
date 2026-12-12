@@ -1,14 +1,18 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  applyDispatchCatalog,
+  parseDispatchCatalog,
   WorkspaceAppHost,
   WorkspaceAppSurface,
   WorkspaceAppLayout,
-  AppCatalog,
+  SidebarApps,
+  groupWorkspaceApps,
+  type SidebarAppsLabels,
   shellAppKey,
   useWorkspaceApp,
-  useWorkspaceAppEntries,
   currentWorkspaceAppMode,
   openWorkspaceApp,
   reloadWorkspaceApp,
@@ -20,21 +24,17 @@ import {
   selectedWorkspaceAppKey,
   resolveWorkspaceApps,
   coldStartUrl,
-  appPinKey,
-  connectWorkspace,
-  connectedWorkspaceId,
-  getConnectedWorkspaces,
-  getPinnedAppKeys,
   setPinnedApps,
-  removeConnectedWorkspace,
-  workspaceAppEntries,
+  setOpenAppChatHandler,
+  setWorkspaceAppMode,
+  toggleWorkspaceAppChat,
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
-import { GTProvider } from "gt-react";
-import { ConnectWorkspaceDialog, WorkspaceAppsCatalog } from "../../WorkspaceAppsCatalog";
 
+import { resolveReopenAppChat } from "~/lib/appChat.logic";
+import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
+import { DraftId } from "~/composerDraftStore";
 import { act, fakeTimers, render, stubGlobal } from "../../../../test/render";
 
 import "~/index.css";
@@ -44,7 +44,16 @@ import "~/index.css";
 // id is faked.
 const closeWorkspaceApps = vi.fn(async () => true);
 const closeWorkspaceApp = vi.fn(async () => true);
-const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+const builderCatalogInput = {
+  builder: true,
+  apps: [
+    ...DESKTOP_WORKSPACES[0]!.apps.map((app) => ({ path: app.startPath, name: app.displayName })),
+    { path: "/meeting-notes-2", name: "Meetings" },
+    { path: "/voice-2", name: "Dictation" },
+  ],
+};
+const builderCatalog = parseDispatchCatalog(builderCatalogInput, true)!;
+const entries = resolveWorkspaceApps([builderCatalog], DESKTOP_ORIGIN_ALLOWLIST).entries;
 
 const guestIds = new WeakMap<Element, number>();
 let nextGuestId = 1;
@@ -81,6 +90,15 @@ async function flushFirstPaint() {
   await act(async () => {
     await Promise.resolve();
   });
+}
+
+function installBuilderCatalog(): Disposable {
+  applyDispatchCatalog(builderCatalogInput);
+  return {
+    [Symbol.dispose]() {
+      applyDispatchCatalog(null);
+    },
+  };
 }
 
 function installBridge() {
@@ -213,6 +231,7 @@ it("pre-mounts pinned guests hidden and reveals the same painted guests without 
       <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
       { router: false },
     );
+    const focusedBeforePreload = document.activeElement;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1499);
     });
@@ -222,11 +241,13 @@ it("pre-mounts pinned guests hidden and reveals the same painted guests without 
       idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 50 });
     });
     expect(shownSurfaceKey(screen.container)).toBeUndefined();
+    expect(document.activeElement).toBe(focusedBeforePreload);
     const guests = [mail, calendar].map((entry) => {
       const surface = appSurface(screen.container, entry);
       expect(surface.inert).toBe(true);
       expect(getComputedStyle(surface.parentElement!).opacity).toBe("0");
       const guest = loadedGuest(screen.container, entry);
+      expect(guest.getAttribute("partition")).toContain("agent-native-app");
       warmedGuestIds.push(guestIdOf(guest));
       return guest;
     });
@@ -343,263 +364,34 @@ it("keeps an existing guest wrapper in place when a warm switch reorders the ret
   expect(closeWorkspaceApp).not.toHaveBeenCalled();
 });
 
+const SIDEBAR_APPS_LABELS: SidebarAppsLabels = {
+  apps: "Apps",
+  pinned: "Pinned",
+  pinnedHint: "Apps you pinned, from any workspace",
+  pin: (entry) => `Pin ${entry.displayName}`,
+  unpin: (entry) => `Unpin ${entry.displayName}`,
+  pinTooltip: "Pin",
+  unpinTooltip: "Unpin",
+  manage: (workspace) => `Manage ${workspace}`,
+  manageTooltip: "Manage workspace",
+  noApps: "No apps in this workspace yet",
+};
+
 function SelectedCatalog() {
   const selected = useWorkspaceApp();
   return (
-    <AppCatalog
-      entries={entries}
+    <SidebarApps
+      groups={groupWorkspaceApps(entries, [], [])}
+      labels={SIDEBAR_APPS_LABELS}
+      isPinned={() => false}
+      onTogglePin={() => undefined}
+      onManageWorkspace={() => undefined}
+      renderTooltip={(_label, control) => control}
       onOpen={(entry) => void openWorkspaceApp(entry, "fullPage")}
       selectedKey={selected ? shellAppKey(selected) : null}
     />
   );
 }
-
-it("shows the app row action only on hover, inside the highlighted row", async () => {
-  await using screen = await render(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      selectedKey={shellAppKey(entries.find((e) => e.displayName === "Mail")!)}
-      renderAction={(entry) => <button type="button" aria-label={`${entry.displayName} menu`} />}
-    />,
-    { router: false },
-  );
-  const row = screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li")!;
-  const other = screen
-    .getByRole("button", { name: "Calendar", exact: true })
-    .element()
-    .closest("li")!;
-  const dots = row.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
-  const otherDots = other.querySelector<HTMLElement>('[data-slot="app-row-action"]')!;
-  expect(getComputedStyle(dots).opacity).toBe("0");
-  await screen.getByRole("button", { name: "Mail", exact: true }).hover();
-  await vi.waitFor(() => expect(getComputedStyle(dots).opacity).toBe("1"));
-  expect(getComputedStyle(otherDots).opacity).toBe("0");
-  const r = row.getBoundingClientRect();
-  const d = dots.getBoundingClientRect();
-  expect(d.left).toBeGreaterThanOrEqual(r.left);
-  expect(d.right).toBeLessThanOrEqual(r.right);
-  expect(row.className).toContain("bg-sidebar-row-active");
-});
-
-it("clears Browser selection and highlights the selected workspace app", async () => {
-  const browserRow = (selected: boolean) => (
-    <ul role="list">
-      <li data-slot="app-row" data-selected={selected ? "true" : undefined}>
-        <button type="button" aria-current={selected ? "page" : undefined}>
-          Browser
-        </button>
-      </li>
-    </ul>
-  );
-  const mail = entries.find((entry) => entry.displayName === "Mail")!;
-  await using screen = await render(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      selectedKey="__browser__"
-      trailingRow={browserRow(true)}
-    />,
-    { router: false },
-  );
-  expect(screen.getByRole("button", { name: "Browser" }).element().closest("li")).toHaveAttribute(
-    "data-selected",
-    "true",
-  );
-  await screen.rerender(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      selectedKey={shellAppKey(mail)}
-      trailingRow={browserRow(false)}
-    />,
-  );
-  expect(
-    screen.getByRole("button", { name: "Browser" }).element().closest("li"),
-  ).not.toHaveAttribute("data-selected", "true");
-  expect(
-    screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li"),
-  ).toHaveAttribute("data-selected", "true");
-});
-
-it("scrolls the selected app into view when selection changes", async () => {
-  const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
-  const scrollIntoView = vi.fn();
-  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-    configurable: true,
-    value: scrollIntoView,
-  });
-  using restore = new DisposableStack();
-  restore.defer(() => {
-    if (previous) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
-    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
-  });
-  await using screen = await render(
-    <AppCatalog entries={entries} onOpen={() => undefined} selectedKey={null} />,
-    { router: false },
-  );
-  const mail = entries.find((entry) => entry.displayName === "Mail")!;
-  await screen.rerender(
-    <AppCatalog entries={entries} onOpen={() => undefined} selectedKey={shellAppKey(mail)} />,
-  );
-  await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" }));
-  expect(
-    screen.getByRole("button", { name: "Mail", exact: true }).element().closest("li"),
-  ).toHaveAttribute("data-selected", "true");
-});
-
-it("renders the built-in Browser row after pinned and workspace app rows without workspace labels", async () => {
-  const pinnedEntry = entries[0]!;
-  await using screen = await render(
-    <AppCatalog
-      entries={entries}
-      onOpen={() => undefined}
-      isPinned={(entry) => shellAppKey(entry) === shellAppKey(pinnedEntry)}
-      pinnedLabel="Pinned"
-      trailingRow={
-        <ul role="list">
-          <li data-slot="app-row">
-            <button type="button">Browser</button>
-          </li>
-        </ul>
-      }
-    />,
-    { router: false },
-  );
-
-  const browser = screen.getByRole("button", { name: "Browser", exact: true }).element();
-  const rows = [...screen.container.querySelectorAll('[data-slot="app-row"]')];
-  expect(rows.at(-1)).toBe(browser.closest("li"));
-
-  const pinnedRow = screen
-    .getByRole("button", { name: pinnedEntry.displayName, exact: true })
-    .element();
-  expect(pinnedRow.textContent).toBe(pinnedEntry.displayName);
-  expect(pinnedRow.textContent).not.toContain(pinnedEntry.workspaceName);
-});
-
-it("keeps the workspace URL focused and lets a failed host connection retry", async () => {
-  const origin = "https://catalog-dialog.example";
-  let hostAvailable = false;
-  const sync = async () => {
-    if (!hostAvailable) throw new Error("host unavailable");
-  };
-  using _bridge = stubGlobal("desktopBridge", {
-    hostedWorkspaces: {
-      probe: async () => ({
-        name: "Example workspace",
-        url: `${origin}/dispatch/_agent-native/a2a`,
-        capabilities: { connect: {} },
-      }),
-      sync,
-    },
-  });
-  const onOpen = vi.fn();
-  try {
-    await using screen = await render(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectWorkspaceDialog onOpen={onOpen} />
-      </GTProvider>,
-    );
-    await screen.getByRole("button", { name: "Connect workspace" }).click();
-    const input = page.getByRole("textbox", { name: "Workspace URL" });
-    await expect.element(input).toHaveFocus();
-    await input.fill("catalog-dialog.example/some/path");
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not connect this workspace. Try again.");
-    expect(getConnectedWorkspaces().some((workspace) => workspace.origin === origin)).toBe(false);
-    hostAvailable = true;
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    expect(
-      getConnectedWorkspaces().find((workspace) => workspace.origin === origin)?.displayName,
-    ).toBe("Example workspace");
-    expect(onOpen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        workspaceId: connectedWorkspaceId(origin),
-        appId: "dispatch",
-        url: `${origin}/dispatch`,
-      }),
-    );
-  } finally {
-    removeConnectedWorkspace(origin);
-  }
-});
-
-function ConnectedCatalog() {
-  const entries = useWorkspaceAppEntries();
-  return <WorkspaceAppsCatalog entries={entries} onOpen={() => undefined} />;
-}
-
-it("pins apps above workspace groups and keeps a failed disconnect available to retry", async () => {
-  const origin = "https://catalog-pins.example";
-  const workspaceId = connectedWorkspaceId(origin);
-  let allowDisconnect = false;
-  const sync = async (workspaces: readonly { origin: string }[]) => {
-    if (!allowDisconnect && !workspaces.some((workspace) => workspace.origin === origin)) {
-      throw new Error("host unavailable");
-    }
-  };
-  using _bridge = stubGlobal("desktopBridge", { hostedWorkspaces: { sync } });
-  connectWorkspace({
-    origin,
-    workspaceId,
-    displayName: "Example workspace",
-    apps: [
-      {
-        appId: "recipes-2",
-        displayName: "Recipes",
-        catalogId: "recipes-2",
-        origin,
-        startPath: "/recipes-2",
-        capabilities: ["preview"],
-        source: "workspace-app",
-      },
-    ],
-  });
-  const recipes = workspaceAppEntries().find((entry) => entry.workspaceId === workspaceId)!;
-  try {
-    await using screen = await render(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectedCatalog />
-      </GTProvider>,
-    );
-    const row = screen
-      .getByRole("button", { name: "Recipes", exact: true })
-      .element()
-      .closest("li")!;
-    await screen.getByRole("button", { name: "Recipes", exact: true }).hover();
-    await page.elementLocator(row).getByRole("button", { name: "Pin app", exact: true }).click();
-    await vi.waitFor(() =>
-      expect(
-        screen.container.querySelector('[data-workspace-group="pinned"] [data-app-id="recipes-2"]'),
-      ).not.toBeNull(),
-    );
-    expect(getPinnedAppKeys()).toContain(appPinKey(recipes));
-    const group = screen.container.querySelector(`[data-workspace-group="${workspaceId}"]`)!;
-    await page.elementLocator(group).getByRole("button", { name: "Workspace menu" }).click();
-    await page.getByRole("menuitem", { name: "Disconnect workspace" }).click();
-    await expect
-      .element(page.getByRole("menuitem", { name: "Disconnect workspace" }))
-      .not.toBeInTheDocument();
-    expect(getConnectedWorkspaces().some((workspace) => workspace.origin === origin)).toBe(true);
-    expect(getPinnedAppKeys()).toContain(appPinKey(recipes));
-    allowDisconnect = true;
-    await page.elementLocator(group).getByRole("button", { name: "Workspace menu" }).click();
-    await page.getByRole("menuitem", { name: "Disconnect workspace" }).click();
-    await vi.waitFor(() =>
-      expect(getConnectedWorkspaces().some((workspace) => workspace.origin === origin)).toBe(false),
-    );
-    expect(getPinnedAppKeys()).not.toContain(appPinKey(recipes));
-    await expect
-      .element(screen.getByRole("button", { name: "Recipes", exact: true }))
-      .not.toBeInTheDocument();
-  } finally {
-    removeConnectedWorkspace(origin);
-  }
-});
 
 it("opens sidebar apps full-page and highlights clicks and host selection changes", async () => {
   installBridge();
@@ -609,7 +401,7 @@ it("opens sidebar apps full-page and highlights clicks and host selection change
   await mail.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(mail.element().closest("li")).toHaveClass("bg-sidebar-row-active");
+  await expect.element(mail).toHaveClass("bg-sidebar-row-active");
   const calendar = screen.getByRole("button", { name: "Calendar", exact: true });
   await calendar.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
@@ -1089,6 +881,7 @@ it("fences a late probe from a superseded aborted navigation", async () => {
 
 it("clears the Meetings loader after reopening a note and after App Reload", async () => {
   installBridge();
+  using _catalog = installBuilderCatalog();
   const meetings = entries.find((entry) => entry.catalogId === "meeting-notes-2")!;
   const noteUrl = new URL("meeting/qa-note", meetings.url.replace(/\/$/, "") + "/").href;
   const surface = (entry: typeof meetings) => (
@@ -1603,8 +1396,9 @@ it("shows a dismissible non-blocking warning for a close veto and keeps it on re
     dispatchCloseBlocked(guest);
   });
   const warning = appSurface(screen.container, entry).querySelector('[role="alert"]');
-  expect(warning?.textContent).toContain("unsaved changes");
-  // The dirty guest must stay interactive: the warning is a banner, not a full overlay.
+  expect(warning?.textContent).toContain("The app could not be closed, so it remains open.");
+  expect(warning?.textContent?.toLowerCase()).not.toContain("save");
+  // The guest stays interactive: the warning is a banner, not a full overlay.
   expect(warning?.getAttribute("class") ?? "").not.toContain("inset-0");
   const dismiss = warning?.querySelector('button[aria-label="Dismiss"]');
   expect(dismiss).not.toBeNull();
@@ -1695,6 +1489,74 @@ it("fills the main column beside the sidebar when the retained guests are absolu
   );
   const pane = screen.container.querySelector('[data-testid="retained-pane"]')!;
   expect(pane.getBoundingClientRect().width).toBe(760);
+});
+
+it("keeps the split chat pane above 320px and makes the resizer visible and draggable with data-app-split-chat", async () => {
+  const widthKey = `agent-native.chat-width:${window.name || "main"}`;
+  layoutStorage.removeItem(widthKey);
+  try {
+    await using screen = await render(
+      <div style={{ display: "flex", width: 900, height: 600 }}>
+        <WorkspaceAppLayout>
+          <div
+            data-app-split-chat="true"
+            className="w-[31%] min-w-0 shrink"
+            data-testid="split-chat"
+          />
+          <div
+            className="relative h-full min-w-[770px] flex-1 border-l border-border"
+            data-testid="split-app"
+          />
+        </WorkspaceAppLayout>
+      </div>,
+      { router: false },
+    );
+
+    const layout = screen.container.querySelector<HTMLElement>(".workspace-app-layout")!;
+    const chat = screen.container.querySelector<HTMLElement>('[data-testid="split-chat"]')!;
+    const app = screen.container.querySelector<HTMLElement>('[data-testid="split-app"]')!;
+    const resizer = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
+
+    expect(getComputedStyle(resizer).display).toBe("block");
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("400px");
+    expect(chat.getBoundingClientRect().width).toBe(400);
+    expect(app.getBoundingClientRect().width).toBe(500);
+
+    // Stub pointer capture for synthetic PointerEvents in browser tests.
+    resizer.setPointerCapture = () => {};
+    resizer.releasePointerCapture = () => {};
+
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 400, pointerId: 1 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, button: 0, clientX: 460, pointerId: 1 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 460, pointerId: 1 }),
+      );
+    });
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("460px");
+    expect(chat.getBoundingClientRect().width).toBe(460);
+
+    // Dragging far left clamps at the 320px minimum width.
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 460, pointerId: 2 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, button: 0, clientX: 100, pointerId: 2 }),
+      );
+      resizer.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 100, pointerId: 2 }),
+      );
+    });
+    expect(layout.style.getPropertyValue("--workspace-chat-width")).toBe("320px");
+    expect(chat.getBoundingClientRect().width).toBe(320);
+  } finally {
+    layoutStorage.removeItem(widthKey);
+  }
 });
 
 it("ignores late config Retry results after switching the reused surface to another app", async () => {
@@ -1925,7 +1787,7 @@ it("invalidates an in-flight open when an explicit close has no live selection",
   ).toBe(false);
 });
 
-it("keeps the selected guest and saved selection when the per-guest close vetoes", async () => {
+it("keeps the selected guest and shows a reason-neutral warning when native close vetoes", async () => {
   installBridge();
   layoutStorage.removeItem("agent-native.workspace-app");
   const mail = entries[0]!;
@@ -1946,13 +1808,19 @@ it("keeps the selected guest and saved selection when the per-guest close vetoes
   await flushFirstPaint();
   expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
 
-  closeWorkspaceApp.mockImplementationOnce(async () => false);
+  closeWorkspaceApp.mockImplementationOnce(async () => {
+    dispatchCloseBlocked(guest);
+    return false;
+  });
   await act(async () => {
     await closeSelectedWorkspaceApp();
   });
   expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
   expect(layoutStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
   expect(loadedGuest(screen.container, mail).isSameNode(guest)).toBe(true);
+  const warning = appSurface(screen.container, mail).querySelector('[role="alert"]');
+  expect(warning?.textContent).toContain("The app could not be closed, so it remains open.");
+  expect(warning?.textContent?.toLowerCase()).not.toContain("save");
 });
 
 it("renders an app's own settings inside its pane when the host supplies them", async () => {
@@ -1980,6 +1848,7 @@ it("renders an app's own settings inside its pane when the host supplies them", 
 
 it("opens an app's own settings when a native request targets that app", async () => {
   installBridge();
+  using _catalog = installBuilderCatalog();
   const voice = entries.find((entry) => entry.appId === "voice")!;
   const surface = (extra: { active?: boolean; visible?: boolean } = {}) => (
     <WorkspaceAppSurface
@@ -2268,4 +2137,143 @@ it("keeps the shown app when a background switch is superseded, and reveals only
   });
   await flushFirstPaint();
   expect(shownSurfaceKey(screen.container)).toBe(shellAppKey(third));
+});
+
+it("aligns New chat and Close chat sidebar flush to the top-right edge of the split chat header", async () => {
+  const widthKey = `agent-native.chat-width:${window.name || "main"}`;
+  layoutStorage.removeItem(widthKey);
+  try {
+    await using screen = await render(
+      <div style={{ display: "flex", width: 960, height: 600 }}>
+        <WorkspaceAppLayout>
+          <div data-app-split-chat="true" className="w-[31%] min-w-0 shrink">
+            <header
+              data-chat-header
+              className="flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-3 pr-2.5 sm:pl-5"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2 pr-2 sm:gap-3">
+                <span className="truncate">Assistant</span>
+              </div>
+              <PanelLayoutControls
+                showThreadPanelControl={false}
+                showTerminalControl={false}
+                showRightPanelControl={false}
+                terminalAvailable={false}
+                terminalOpen={false}
+                terminalShortcutLabel={null}
+                threadPanelOpen={false}
+                threadPanelPresentation="inline"
+                threadPanelShortcutLabel={null}
+                rightPanelAvailable={false}
+                rightPanelOpen={false}
+                rightPanelShortcutLabel={null}
+                onToggleTerminal={() => {}}
+                onToggleThreadPanel={() => {}}
+                onToggleRightPanel={() => {}}
+                onNewChatBesideApp={() => {}}
+                onCloseChatBesideApp={() => {}}
+              />
+            </header>
+          </div>
+          <div className="relative h-full min-w-0 flex-1 border-l border-border" />
+        </WorkspaceAppLayout>
+      </div>,
+      { router: false },
+    );
+
+    const header = screen.container.querySelector<HTMLElement>("[data-chat-header]")!;
+    const newChat = screen.container.querySelector<HTMLElement>('button[aria-label="New chat"]')!;
+    const closeChat = screen.container.querySelector<HTMLElement>(
+      'button[aria-label="Close chat sidebar"]',
+    )!;
+    const headerRect = header.getBoundingClientRect();
+    const newChatRect = newChat.getBoundingClientRect();
+    const closeRect = closeChat.getBoundingClientRect();
+
+    // Must match pr-2.5 (10px), not the legacy 7.5rem (120px) inset for floating controls.
+    expect(Number.parseFloat(getComputedStyle(header).paddingRight)).toBeLessThanOrEqual(12);
+    expect(headerRect.right - closeRect.right).toBeLessThanOrEqual(12);
+    expect(closeRect.left - newChatRect.right).toBeLessThanOrEqual(8);
+  } finally {
+    layoutStorage.removeItem(widthKey);
+  }
+});
+
+it("restores the same chat instead of creating a new one when closing and reopening the chat sidebar", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const docs = entries[1]!;
+  const envId = EnvironmentId.make("env-1");
+  const assistantThread = ThreadId.make(ALWAYS_ON_DEFAULT_THREAD_ID);
+  const mailThread = ThreadId.make("mail-thread");
+  const generalThread = ThreadId.make("general-thread");
+  const draftId = DraftId.make("unsent-draft");
+  const previousMode = currentWorkspaceAppMode();
+  const handleNewThread = vi.fn();
+
+  let currentChat: Parameters<typeof resolveReopenAppChat>[0]["current"] = {
+    kind: "thread",
+    environmentId: envId,
+    threadId: assistantThread,
+  };
+
+  setOpenAppChatHandler((appKey) => {
+    const choice = resolveReopenAppChat({
+      appKey,
+      current: currentChat,
+      remembered: undefined,
+      readDraft: (id) => (id === draftId ? { originApp: null, promotedTo: null } : null),
+      readThread: (ref) => {
+        if (ref.threadId === assistantThread) return { originApp: null, archivedAt: null };
+        if (ref.threadId === mailThread) return { originApp: shellAppKey(mail), archivedAt: null };
+        if (ref.threadId === generalThread) return { originApp: null, archivedAt: null };
+        return null;
+      },
+    });
+    if (choice.kind === "create") handleNewThread(appKey);
+  });
+
+  try {
+    setWorkspaceAppMode("panel");
+    await using screen = await render(
+      <WorkspaceAppHost environmentId={envId} getConfig={getConfig} />,
+      { router: false },
+    );
+    await act(async () => {
+      await openWorkspaceApp(docs, "panel");
+    });
+
+    for (const nextChat of [
+      { kind: "thread", environmentId: envId, threadId: assistantThread } as const,
+      { kind: "thread", environmentId: envId, threadId: mailThread } as const,
+      { kind: "thread", environmentId: envId, threadId: generalThread } as const,
+      { kind: "draft", draftId } as const,
+    ]) {
+      currentChat = nextChat;
+      await act(async () => {
+        expect(toggleWorkspaceAppChat()).toBe("fullPage");
+      });
+      const openChat = screen.getByRole("button", { name: "Open chat", exact: true });
+      await expect.element(openChat).toHaveAccessibleName("Open chat");
+      await act(async () => {
+        (openChat.element() as HTMLButtonElement).click();
+      });
+      expect(currentWorkspaceAppMode()).toBe("panel");
+
+      // Also verify the keyboard toggle path (toggleWorkspaceAppChat from fullPage -> panel).
+      await act(async () => {
+        expect(toggleWorkspaceAppChat()).toBe("fullPage");
+      });
+      await act(async () => {
+        expect(toggleWorkspaceAppChat()).toBe("panel");
+      });
+      expect(currentWorkspaceAppMode()).toBe("panel");
+    }
+
+    expect(handleNewThread).not.toHaveBeenCalled();
+  } finally {
+    setOpenAppChatHandler(null);
+    setWorkspaceAppMode(previousMode);
+    await closeSelectedWorkspaceApp();
+  }
 });

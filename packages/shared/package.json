@@ -79,9 +79,17 @@
       "types": "./src/agentAwareness.ts",
       "import": "./src/agentAwareness.ts"
     },
+    "./workflowDiscovery": {
+      "types": "./src/workflowDiscovery.ts",
+      "import": "./src/workflowDiscovery.ts"
+    },
     "./alwaysOnPolicy": {
       "types": "./src/alwaysOnPolicy.ts",
       "import": "./src/alwaysOnPolicy.ts"
+    },
+    "./assistantName": {
+      "types": "./src/assistantName.ts",
+      "import": "./src/assistantName.ts"
     },
     "./git": {
       "types": "./src/git.ts",
@@ -178,6 +186,10 @@
     "./htmlRender": {
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
+    },
+    "./inlineApp": {
+      "types": "./src/inlineApp.ts",
+      "import": "./src/inlineApp.ts"
     },
     "./favicon": {
       "types": "./src/favicon.ts",
@@ -330,6 +342,10 @@
     "./assistantCitations": {
       "types": "./src/assistantCitations.ts",
       "import": "./src/assistantCitations.ts"
+    },
+    "./labsDesktopOnboarding": {
+      "types": "./src/labsDesktopOnboarding.ts",
+      "import": "./src/labsDesktopOnboarding.ts"
     },
     "./promptLinks": {
       "types": "./src/promptLinks.ts",

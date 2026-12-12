@@ -21,7 +21,7 @@ import * as NodeURL from "node:url";
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "./HtmlRender.ts";
-import { HtmlRenderBrowserError } from "./headlessChrome.ts";
+import { HtmlRenderBrowserError, HtmlRenderPageScriptError } from "./headlessChrome.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 
@@ -550,6 +550,41 @@ fs.createReadStream(null, { fd: 3 }).on("end", quit).on("data", (chunk) => {
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       );
     },
+  );
+
+  it.live("rejects publishing a page whose script throws and leaves no attachment", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      yield* Effect.gen(function* () {
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const config = yield* ServerConfig.ServerConfig;
+        const threadId = ThreadId.make("thread-html-script-error");
+        const page = {
+          html: '<div id="chart"></div><script>throw new Error("chart-render-failed");</script>',
+          title: "Chart",
+          height: 200,
+        };
+
+        const preview = yield* htmlRender.preview(page);
+        expect(preview.consoleMessages).toContainEqual({
+          level: "error",
+          text: expect.stringContaining("chart-render-failed"),
+        });
+        const error = yield* htmlRender.publish({ threadId, ...page }).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(HtmlRenderPageScriptError);
+        expect(error.message).toContain("chart-render-failed");
+        const files = yield* fileSystem.readDirectory(config.attachmentsDir, { recursive: true });
+        expect(files.filter((name) => name.endsWith(".html"))).toEqual([]);
+
+        yield* htmlRender.publish({
+          ...page,
+          threadId,
+          html: '<p>Chart</p><script>console.error("diagnostic");</script>',
+        });
+      }).pipe(Effect.provide(layerHtmlRender(executable)));
+    }),
   );
 
   it.live("matches preview media queries and text colors to the requested appearance", (ctx) =>

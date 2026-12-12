@@ -385,3 +385,8 @@ describe("CommandPalette open intents", () => {
     await expect.element(palette).not.toBeInTheDocument();
   });
 });
+
+vi.mock(import("../branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));

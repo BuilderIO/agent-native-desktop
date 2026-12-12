@@ -7,10 +7,6 @@
       "types": "./src/appActionApproval.ts",
       "default": "./src/appActionApproval.ts"
     },
-    "./custom-app-share-mod": {
-      "types": "./src/customAppShareMod.ts",
-      "default": "./src/customAppShareMod.ts"
-    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"
@@ -526,6 +522,10 @@
     "./work-log/item-detail": {
       "types": "./src/work-log/itemDetail.ts",
       "default": "./src/work-log/itemDetail.ts"
+    },
+    "./work-log/action-receipt": {
+      "types": "./src/work-log/actionReceipt.ts",
+      "default": "./src/work-log/actionReceipt.ts"
     },
     "./work-log/presentation": {
       "types": "./src/work-log/presentation.ts",

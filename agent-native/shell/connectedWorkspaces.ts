@@ -12,7 +12,7 @@ export const WORKSPACE_PREFERENCES_KEY = "agent-native:workspace-preferences:v1"
 type PreferencesStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export function appPinKey(entry: Pick<ShellAppEntry, "workspaceId" | "appId" | "url">): string {
-  const workspace = desktopWorkspaces(true).find(
+  const workspace = desktopWorkspaces().find(
     (candidate) => candidate.workspaceId === entry.workspaceId,
   );
   const origin = workspace?.apps[0]?.origin ?? new URL(entry.url).origin;
@@ -115,6 +115,24 @@ export function createWorkspacePreferences(storage: PreferencesStorage) {
       pins = pins.filter((key) => (JSON.parse(key) as [string, string])[0] !== origin);
       save();
     },
+    /** Undo for a disconnect: back at its old index, with the pins it had, in their old order. */
+    restoreConnectedWorkspace: (
+      workspace: ConnectedWorkspace,
+      index: number,
+      previousPins: readonly string[],
+    ) => {
+      const valid = validatedConnectedWorkspace(workspace);
+      if (!valid) throw new Error("invalid-workspace");
+      if (workspaces.some((candidate) => candidate.origin === valid.origin))
+        throw new Error("workspace-already-connected");
+      workspaces = [...workspaces.slice(0, index), valid, ...workspaces.slice(index)];
+      const originOf = (key: string) => (JSON.parse(key) as [string, string])[0];
+      pins = [
+        ...previousPins.filter((key) => pins.includes(key) || originOf(key) === valid.origin),
+        ...pins.filter((key) => !previousPins.includes(key)),
+      ];
+      save();
+    },
     togglePinnedApp: (entry: Pick<ShellAppEntry, "workspaceId" | "appId" | "url">) => {
       const key = appPinKey(entry);
       pins = pins.includes(key) ? pins.filter((pin) => pin !== key) : [...pins, key];
@@ -141,6 +159,7 @@ export const {
   connectWorkspace,
   updateConnectedWorkspace,
   removeConnectedWorkspace,
+  restoreConnectedWorkspace,
   togglePinnedApp,
   setPinnedApps,
   subscribeWorkspacePreferences,

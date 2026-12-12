@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { splitPinnedWorkspaceApps, type WorkspaceAppGroup } from "./mobileApps";
+import {
+  LOCAL_BROWSER_APP,
+  splitPinnedWorkspaceApps,
+  visibleLauncherApps,
+  type WorkspaceAppGroup,
+} from "./mobileApps";
 
 const app = (id: string) => ({
   app: id,
@@ -35,6 +40,18 @@ describe("splitPinnedWorkspaceApps", () => {
       ["connected", ["crm"]],
     ]);
   });
+});
+
+it("hides Browser and both local and connected Dispatch entries from the launcher", () => {
+  expect(
+    visibleLauncherApps([
+      LOCAL_BROWSER_APP,
+      app("dispatch"),
+      app("connected:dispatch"),
+      app("mail"),
+    ]).map((item) => item.app),
+  ).toEqual(["mail"]);
+  expect(LOCAL_BROWSER_APP.name).toBe("Browser");
 });
 
 it("applies the QA loopback origins only after simulator startup configures the catalog", async () => {

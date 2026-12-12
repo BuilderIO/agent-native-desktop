@@ -5,12 +5,19 @@ import {
   ALWAYS_ON_DEDUPE_WINDOW_MS,
   decideAlwaysOnDelivery,
   gateAlwaysOnAlert,
+  inlineCardPreviewUrl,
+  isSlackThreadPath,
+  previewsAppInline,
+  isContentPagePath,
   isInQuietHours,
   isSafeAlwaysOnAppPath,
   nextQuietHoursEndMs,
   parseTimeOfDayMinutes,
   type AlwaysOnDeliveryInput,
   alwaysOnBotDisplayName,
+  alwaysOnCardPattern,
+  alwaysOnRepeatableAction,
+  canGraduateAlwaysOnPattern,
   alwaysOnFriendlyName,
 } from "./alwaysOnPolicy.ts";
 
@@ -301,4 +308,132 @@ it("accepts only plain in-app paths for a card's app view", () => {
   ]) {
     assert.isFalse(isSafeAlwaysOnAppPath(path), JSON.stringify(path));
   }
+});
+
+it("loads a card's app page as a card, with the app's own chat closed", () => {
+  const url = new URL(
+    inlineCardPreviewUrl(
+      "https://labs.example.test/slack-2/?channel=c1&thread=t1&draft=Yes%2C%202pm",
+    ),
+  );
+  assert.strictEqual(url.pathname, "/slack-2/");
+  assert.strictEqual(url.searchParams.get("thread"), "t1");
+  assert.strictEqual(url.searchParams.get("draft"), "Yes, 2pm");
+  assert.strictEqual(url.searchParams.get("embedded"), "1");
+  assert.strictEqual(url.searchParams.get("inline"), "1");
+  assert.strictEqual(url.searchParams.get("inlineCard"), "1");
+  assert.strictEqual(url.searchParams.get("agentSidebar"), "closed");
+  assert.isNull(url.searchParams.get("colorScheme"));
+  assert.strictEqual(inlineCardPreviewUrl("about:blank"), "about:blank");
+
+  const dark = new URL(
+    inlineCardPreviewUrl("https://labs.example.test/calendar-2/?date=2026-12-07", {
+      colorScheme: "dark",
+    }),
+  );
+  assert.strictEqual(dark.searchParams.get("colorScheme"), "dark");
+  assert.strictEqual(dark.searchParams.get("embedded"), "1");
+  assert.strictEqual(dark.searchParams.get("inline"), "1");
+  assert.strictEqual(dark.searchParams.get("inlineCard"), "1");
+  assert.strictEqual(dark.searchParams.get("agentSidebar"), "closed");
+
+  const overridden = new URL(
+    inlineCardPreviewUrl("https://labs.example.test/calendar-2/?colorScheme=light", {
+      colorScheme: "dark",
+    }),
+  );
+  assert.strictEqual(overridden.searchParams.get("colorScheme"), "dark");
+
+  assert.strictEqual(inlineCardPreviewUrl("about:blank", { colorScheme: "dark" }), "about:blank");
+  assert.strictEqual(
+    inlineCardPreviewUrl("data:text/html,hi", { colorScheme: "light" }),
+    "data:text/html,hi",
+  );
+});
+
+it("treats only a Slack path naming a channel and thread as a live thread", () => {
+  assert.isTrue(isSlackThreadPath("/?channel=c1&thread=t1"));
+  assert.isFalse(isSlackThreadPath("/?channel=c1"));
+  assert.isFalse(isSlackThreadPath("//evil.test/?channel=c1&thread=t1"));
+});
+
+it("treats only a single Docs page path as a page card", () => {
+  assert.isTrue(isContentPagePath("/page/p1"));
+  assert.isFalse(isContentPagePath("/page/"));
+  assert.isFalse(isContentPagePath("/notion/n1"));
+  assert.isFalse(isContentPagePath("//evil.test/page/p1"));
+});
+
+it("previews inline only the cards whose app page has a card layout", () => {
+  const app = (path: string) => ({ appId: "app", path });
+  assert.isTrue(previewsAppInline({ kind: "calendar_glance", app: app("/?date=2026-12-07") }));
+  assert.isTrue(previewsAppInline({ kind: "mail_digest", app: app("/") }));
+  assert.isTrue(previewsAppInline({ kind: "slack_watch", app: app("/?channel=c1&thread=t1") }));
+  assert.isFalse(previewsAppInline({ kind: "slack_watch", app: app("/?channel=c1") }));
+  assert.isFalse(previewsAppInline({ kind: "task_rollup", app: app("/today") }));
+  assert.isFalse(previewsAppInline({ kind: "calendar_glance" }));
+  const docs = (path: string) => ({ appId: "content", path });
+  assert.isTrue(previewsAppInline({ kind: "app_view", app: docs("/page/p1") }));
+  assert.isTrue(previewsAppInline({ kind: "app_view", app: docs("/page/p1?focus=b2") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: docs("/notion/n1") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: docs("/database/d1") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: docs("/page/p1/history") }));
+  assert.isFalse(previewsAppInline({ kind: "app_view", app: app("/page/p1") }));
+});
+
+it("offers graduation at three consecutive acceptances and keeps an active rule out of offers", () => {
+  assert.isFalse(canGraduateAlwaysOnPattern(0, false));
+  assert.isFalse(canGraduateAlwaysOnPattern(1, false));
+  assert.isFalse(canGraduateAlwaysOnPattern(2, false));
+  assert.isTrue(canGraduateAlwaysOnPattern(3, false));
+  assert.isFalse(canGraduateAlwaysOnPattern(3, true));
+});
+
+it("matches a Slack channel across threads and separates channel and bot boundaries", () => {
+  const card = {
+    kind: "slack_watch",
+    title: "Mention",
+    summary: "",
+    urgency: "normal",
+    actions: [{ label: "Draft", prompt: "Draft a reply" }],
+  } as const;
+  const inChannel = (path: string) => ({ ...card, app: { appId: "slack", path } });
+  const first = inChannel("/?channel=CENG&thread=1&draft=hello");
+  const pattern = alwaysOnCardPattern("bot", first);
+  assert.deepStrictEqual(pattern, {
+    key: "bot:slack_watch:slack:channelId:CENG",
+    label: "slack · CENG",
+  });
+  assert.deepStrictEqual(pattern, alwaysOnCardPattern("bot", inChannel("/?thread=2&channel=CENG")));
+  assert.notStrictEqual(
+    pattern.key,
+    alwaysOnCardPattern("bot", inChannel("/?channel=CPRODUCT")).key,
+  );
+  assert.notStrictEqual(pattern.key, alwaysOnCardPattern("other-bot", first).key);
+  assert.isUndefined(alwaysOnRepeatableAction(first, "Draft"));
+});
+
+it("ignores transient paths and matches exactly one approved action label", () => {
+  const card = {
+    kind: "mail_digest",
+    title: "Follow up",
+    summary: "",
+    urgency: "normal",
+    app: { appId: "mail", path: "/?replyTo=123" },
+    actions: [{ label: "Draft reply", prompt: "Draft a reply to message 123" }],
+  } as const;
+  assert.strictEqual(alwaysOnCardPattern("bot", card).key, "bot:mail_digest:mail");
+  assert.strictEqual(
+    alwaysOnCardPattern("bot", { ...card, app: { ...card.app, path: "/?to=ada%40Example.com" } })
+      .key,
+    "bot:mail_digest:mail:senderDomain:example.com",
+  );
+  assert.strictEqual(alwaysOnRepeatableAction(card, "Draft reply"), 0);
+  assert.isUndefined(alwaysOnRepeatableAction(card, "Send reply"));
+  assert.isUndefined(
+    alwaysOnRepeatableAction(
+      { ...card, actions: [...card.actions, ...card.actions] },
+      "Draft reply",
+    ),
+  );
 });

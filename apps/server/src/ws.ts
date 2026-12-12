@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
+import * as ActionReceipts from "./agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "./agentNativeApps/AgentNativeApps.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -1652,6 +1653,7 @@ export const layerWsRpc = (
       const fleetBoardBridge = yield* FleetBoardBridge.FleetBoardBridge;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
       const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
+      const actionReceipts = yield* ActionReceipts.ActionReceipts;
       const customApps = yield* CustomApps.CustomApps;
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
@@ -2485,7 +2487,6 @@ export const layerWsRpc = (
         [WS_METHODS.alwaysOnDeleteBot]: (input) =>
           alwaysOn.deleteBot(input.id).pipe(Effect.as({ id: input.id })),
         [WS_METHODS.alwaysOnFeedAction]: (input) => alwaysOn.feedAction(input),
-        [WS_METHODS.alwaysOnSetupHermes]: (_input) => alwaysOn.setupHermes,
         [WS_METHODS.alwaysOnWakeNow]: (input) => alwaysOn.wakeNow(input),
         [WS_METHODS.alwaysOnMemoryRead]: (_input) => alwaysOn.memoryRead,
         [WS_METHODS.alwaysOnMemoryEdit]: (input) => alwaysOn.memoryEdit(input),
@@ -2493,9 +2494,11 @@ export const layerWsRpc = (
         [WS_METHODS.alwaysOnSkillRead]: (input) => alwaysOn.skillRead(input),
         [WS_METHODS.alwaysOnSkillEdit]: (input) => alwaysOn.skillEdit(input),
         [WS_METHODS.alwaysOnSkillDelete]: (input) => alwaysOn.skillDelete(input),
-        [WS_METHODS.alwaysOnConnections]: (_input) =>
+        [WS_METHODS.alwaysOnConnections]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
-            Effect.flatMap((environmentId) => readAlwaysOnConnections(environmentId)),
+            Effect.flatMap((environmentId) =>
+              readAlwaysOnConnections(environmentId, input.includeOnboardingApps),
+            ),
             Effect.provideService(AgentNativeApps.AgentNativeApps, agentNativeApps),
           ),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
@@ -2920,6 +2923,10 @@ export const layerWsRpc = (
             Effect.flatMap((environmentId) =>
               agentNativeApps.decideActionApproval(input, environmentId),
             ),
+          ),
+        [WS_METHODS.actionReceiptUndo]: (input) =>
+          serverEnvironment.getEnvironmentId.pipe(
+            Effect.flatMap((environmentId) => actionReceipts.undo(input, environmentId)),
           ),
         [WS_METHODS.peerLinksSubscribeThread]: (input) => peerThreadRelay.subscribe(input),
         [WS_METHODS.peerLinksThreadHistoryPage]: (input) =>
@@ -3924,6 +3931,7 @@ export const layer = Layer.unwrap(
     const fleetBoardBridge = yield* FleetBoardBridge.FleetBoardBridge;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
+    const actionReceipts = yield* ActionReceipts.ActionReceipts;
     const customApps = yield* CustomApps.CustomApps;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
@@ -4038,6 +4046,7 @@ export const layer = Layer.unwrap(
                 Layer.provide(Layer.succeed(FleetBoardBridge.FleetBoardBridge, fleetBoardBridge)),
                 Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
                 Layer.provide(Layer.succeed(AgentNativeApps.AgentNativeApps, agentNativeApps)),
+                Layer.provide(Layer.succeed(ActionReceipts.ActionReceipts, actionReceipts)),
                 Layer.provide(Layer.succeed(CustomApps.CustomApps, customApps)),
                 Layer.provide(
                   Layer.succeed(PreviewAutomationBroker.PreviewAutomationBroker, previewBroker),

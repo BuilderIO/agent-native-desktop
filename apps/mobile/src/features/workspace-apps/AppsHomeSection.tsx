@@ -5,13 +5,13 @@ import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Chip } from "../../components/ui/Chip";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
-import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { AppGlyph } from "./AppGlyph";
-import { LOCAL_BROWSER_APP_ID, useReadyApps, type CatalogApp } from "./mobileApps";
+import { useReadyApps, visibleLauncherApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
 
 export function AppTile(props: {
@@ -56,6 +56,7 @@ export function AppTile(props: {
       <Text className="text-2xs font-t3-medium text-foreground" numberOfLines={1}>
         {app.name}
       </Text>
+      {app.preview ? <Chip size="small" label={gt("Preview")} /> : null}
     </Pressable>
   );
 
@@ -95,10 +96,7 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
   const pinned = usePinnedApps();
   const pinnedIds = usePinnedAppIds();
   const readyApps = useReadyApps();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
-  const filterBrowser = (list: ReadonlyArray<CatalogApp>) =>
-    browserEnabled ? list : list.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
-  const visibleApps = filterBrowser(showAll ? readyApps : pinned);
+  const visibleApps = visibleLauncherApps(showAll ? readyApps : pinned);
 
   return (
     <View className="gap-3 px-4 pb-3 pt-1">

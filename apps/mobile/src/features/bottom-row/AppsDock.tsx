@@ -1,6 +1,5 @@
-import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
-import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   FadeIn,
@@ -13,22 +12,21 @@ import Animated, {
   useDerivedValue,
   withSpring,
 } from "react-native-reanimated";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Chip } from "../../components/ui/Chip";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { pinnedDockScrollLayout } from "./appsDockLayout";
-import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
 import {
-  LOCAL_BROWSER_APP_ID,
   splitPinnedWorkspaceApps,
-  useReadyApps,
   useWorkspaceAppGroups,
+  visibleLauncherApps,
   type CatalogApp,
 } from "../workspace-apps/mobileApps";
 import {
@@ -168,11 +166,8 @@ export function WideAppsDock(props: {
   readonly onSelectApp: (app: CatalogApp) => void;
 }) {
   const gt = useGT();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
   const allPinned = usePinnedApps();
-  const pinned = browserEnabled
-    ? allPinned
-    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const pinned = visibleLauncherApps(allPinned);
   const openIds = useOpenAppIds();
   const buttonSize = Math.min(44, Math.max(36, props.height - 10));
 
@@ -251,32 +246,25 @@ export function WideAppsDock(props: {
   );
 }
 
+export const APPS_POPOVER_BACKDROP_COLOR = {
+  dark: "rgba(0, 0, 0, 0.48)",
+  light: "rgba(0, 0, 0, 0.22)",
+} as const;
+
 export function AppsPopoverBackdrop(props: { readonly onDismiss: () => void }) {
   const gt = useGT();
   const { themeAppearance } = useAppearancePreferences();
-  const isDark = themeAppearance === "dark";
+  const backgroundColor =
+    themeAppearance === "dark"
+      ? APPS_POPOVER_BACKDROP_COLOR.dark
+      : APPS_POPOVER_BACKDROP_COLOR.light;
 
   return (
     <Animated.View
       entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
       exiting={FadeOut.duration(130).reduceMotion(ReduceMotion.System)}
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { backgroundColor }]}
     >
-      {Platform.OS === "ios" ? (
-        <BlurView
-          pointerEvents="none"
-          intensity={28}
-          tint={isDark ? "dark" : "light"}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: isDark ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.12)" },
-        ]}
-      />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt("Dismiss apps")}
@@ -297,6 +285,7 @@ export function WideAppsPopover(props: {
   readonly maxHeight?: number;
   readonly onSelectApp: (app: CatalogApp) => void;
   readonly onConnectWorkspace?: () => void;
+  readonly onOpenSettings: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -304,20 +293,13 @@ export function WideAppsPopover(props: {
   const isDark = themeAppearance === "dark";
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
-  const rawReadyApps = useReadyApps();
   const rawGroups = useWorkspaceAppGroups();
-  const readyApps = browserEnabled
-    ? rawReadyApps
-    : rawReadyApps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
-  const groups = browserEnabled
-    ? rawGroups
-    : rawGroups
-        .map((group) => ({
-          ...group,
-          apps: group.apps.filter((app) => app.app !== LOCAL_BROWSER_APP_ID),
-        }))
-        .filter((group) => group.apps.length > 0);
+  const groups = rawGroups
+    .map((group) => ({
+      ...group,
+      apps: visibleLauncherApps(group.apps),
+    }))
+    .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
   const showGroupHeaders = groups.length > 1;
   const appSections = [
@@ -331,7 +313,6 @@ export function WideAppsPopover(props: {
       apps: group.apps,
     })),
   ];
-  const runningCount = openIds.filter((id) => readyApps.some((app) => app.app === id)).length;
 
   return (
     <Animated.View
@@ -363,15 +344,6 @@ export function WideAppsPopover(props: {
             <Text className="text-sm font-t3-bold text-foreground">
               <T>Apps</T>
             </Text>
-            {runningCount > 0 ? (
-              <View className="rounded-full bg-primary/15 px-2 py-0.5">
-                <Text className="text-2xs font-t3-medium text-primary">
-                  <T>
-                    <Var>{runningCount}</Var> running
-                  </T>
-                </Text>
-              </View>
-            ) : null}
           </View>
           <View className="flex-row items-center gap-2">
             <Text className="text-2xs text-foreground-muted">
@@ -510,6 +482,7 @@ export function WideAppsPopover(props: {
                           >
                             {app.name}
                           </Text>
+                          {app.preview ? <Chip size="small" label={gt("Preview")} /> : null}
                         </Pressable>
                       </Menu>
                     </View>
@@ -519,6 +492,22 @@ export function WideAppsPopover(props: {
             </View>
           ))}
         </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Settings")}
+          onPress={props.onOpenSettings}
+          className="mt-2 min-h-11 flex-row items-center gap-2 rounded-xl bg-subtle px-3 active:opacity-70"
+        >
+          <SymbolView
+            name="gearshape"
+            size={16}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+          <Text className="text-sm font-t3-medium text-foreground">
+            <T>Settings</T>
+          </Text>
+        </Pressable>
       </GlassSurface>
     </Animated.View>
   );
@@ -532,11 +521,8 @@ export function PhonePinnedAppsTray(props: {
   readonly onOpenAllApps: () => void;
 }) {
   const gt = useGT();
-  const { enabled: browserEnabled } = useAiBrowserFlags();
   const allPinned = usePinnedApps();
-  const pinned = browserEnabled
-    ? allPinned
-    : allPinned.filter((app) => app.app !== LOCAL_BROWSER_APP_ID);
+  const pinned = visibleLauncherApps(allPinned);
   const openIds = useOpenAppIds();
 
   if (!props.visible) return null;

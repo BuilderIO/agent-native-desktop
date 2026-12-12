@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -30,6 +31,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/assistants"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -63,7 +65,10 @@ export interface SettingsSearchItem {
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
+  readonly agentNativeOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
+  readonly assistantsOnly?: boolean;
+  readonly workspaceConnectionsOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -98,6 +103,8 @@ export interface SettingsSearchAvailability {
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
+  readonly assistantsEnabled?: boolean;
+  readonly workspaceConnectionsEnabled?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -112,6 +119,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/assistants": msg("Assistants"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
@@ -122,7 +130,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
-  "/settings/labs": msg("Labs"),
+  "/settings/labs": msg("Advanced"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg("Archive"),
@@ -164,6 +172,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/assistants",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -185,16 +194,19 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
 ];
 
-const SETTINGS_NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-  ...group,
-  paths: group.paths.filter((path) => path !== "/settings/secrets"),
-}));
-
-/** Sidebar groups; Secrets shows only when some environment's server enables secret providers. */
-export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
-  return hasSecretProvidersEnvironment
-    ? ALL_SETTINGS_NAV_GROUPS
-    : SETTINGS_NAV_GROUPS_WITHOUT_SECRETS;
+export function settingsNavGroups(
+  hasSecretProvidersEnvironment: boolean,
+  assistantsEnabled: boolean,
+) {
+  return ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+    ...group,
+    paths: group.paths.filter(
+      (path) =>
+        (!IS_AGENT_NATIVE || path !== "/settings/projects") &&
+        (path !== "/settings/secrets" || hasSecretProvidersEnvironment) &&
+        (path !== "/settings/assistants" || assistantsEnabled),
+    ),
+  }));
 }
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
@@ -517,6 +529,23 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "local-app-editing-beta",
+    title: msg("Local app editing"),
+    to: "/settings/labs",
+    desktopOnly: true,
+    agentNativeOnly: true,
+    scope: "environment",
+  },
+  {
+    id: "workspace-connections-beta",
+    title: msg("Connect workspaces"),
+    to: "/settings/labs",
+    agentNativeOnly: true,
+    searchTerms: [
+      msg("beta connect workspace add local workspace manage workspaces additional apps"),
+    ],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
@@ -532,10 +561,10 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "always-on-agent",
-    title: msg("Always-on assistant"),
+    title: msg("Assistants"),
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: [msg("beta assistant bot always on proactive notifications hermes cards feed")],
+    searchTerms: [msg("assistant bot always on proactive notifications cards feed")],
   },
   {
     id: "always-on-proactive",
@@ -585,13 +614,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     targetId: "always-on-agent",
     searchTerms: [msg("agent overnight sleep caffeinate wake times keep awake")],
-  },
-  {
-    id: "always-on-hermes",
-    title: msg("Hermes"),
-    to: "/settings/labs",
-    targetId: "always-on-agent",
-    searchTerms: [msg("assistant engine hermes install check nous research")],
   },
 
   {
@@ -651,21 +673,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
-  },
-  {
-    id: "show-labs-apps",
-    title: msg("Show Labs apps"),
-    to: "/settings/labs",
-    scope: "environment",
-    desktopOnly: true,
-    searchTerms: ["apps automations crm gtm forms product analytics scheduling"],
-  },
-  {
-    id: "apps-mods-onboarding",
-    title: msg("Apps and mods onboarding"),
-    to: "/settings/labs",
-    scope: "environment",
-    searchTerms: ["onboarding welcome apps mods starter setups"],
   },
   {
     id: "ai-browser",
@@ -1623,6 +1630,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
+    id: "assistants",
+    title: msg("Assistants"),
+    to: "/settings/assistants",
+    assistantsOnly: true,
+    searchTerms: ["bot", "mention", "sharing", "handle"],
+  },
+  {
+    id: "workspaces",
+    title: msg("Workspaces"),
+    to: "/settings/connections",
+    desktopOnly: true,
+    agentNativeOnly: true,
+    workspaceConnectionsOnly: true,
+    searchTerms: [msg("connect workspace manage workspaces disconnect reconnect apps sidebar")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -1685,6 +1708,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/shortcuts": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/assistants": null,
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,
@@ -1716,6 +1740,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 // Section anchors that moved but are not search results themselves.
 const MOVED_SECTION_ANCHORS: Readonly<Record<string, SettingsPath>> = {
   "authorized-clients": "/settings/access",
+  "local-assistants": "/settings/assistants",
   "text-generation": "/settings/threads",
   about: "/settings/about",
 };
@@ -1817,12 +1842,29 @@ export function useSearchableSetting() {
   };
 }
 
+const HIDDEN_PROJECT_SETTINGS = new Set<string>([
+  "project-grouping",
+  "project-order",
+  "project-defaults",
+  "speech-project-dictionary",
+  "boring-sidebar",
+  "boring-sidebar-multiline",
+  "add-project-starts-in",
+  "ghq-clone-layout",
+  keybindingSearchAnchorId("chat.newLocal"),
+  keybindingSearchAnchorId("chat.newWithoutProject"),
+  keybindingSearchAnchorId("projectSearch.toggle"),
+]);
+
 export function filterAvailableSettingsSearchItems(
   availability: SettingsSearchAvailability,
 ): ReadonlyArray<SettingsSearchItem> {
   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
   return items.filter(
     (item) =>
+      (!IS_AGENT_NATIVE ||
+        (item.to !== "/settings/projects" && !HIDDEN_PROJECT_SETTINGS.has(item.id))) &&
+      (!item.agentNativeOnly || IS_AGENT_NATIVE) &&
       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
       (!item.environmentOnly || availability.hasEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
@@ -1838,7 +1880,9 @@ export function filterAvailableSettingsSearchItems(
       (!item.computerUseOnly || availability.hasComputerUseEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
-      (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),
+      (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
+      (!item.assistantsOnly || availability.assistantsEnabled === true) &&
+      (!item.workspaceConnectionsOnly || availability.workspaceConnectionsEnabled === true),
   );
 }
 

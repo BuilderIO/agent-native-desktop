@@ -1,19 +1,32 @@
 import {
   alwaysOnConnectionDestination,
+  ALWAYS_ON_DEFAULT_THREAD_ID,
   isSafeAlwaysOnAppPath,
+  isSlackThreadPath,
+  previewsAppInline,
 } from "@t3tools/shared/alwaysOnPolicy";
-import { resolveWorkspaceAppPath, type AppCardSpec, type ProactiveCard } from "@t3tools/contracts";
+import {
+  matchWorkspaceAppLink,
+  resolveWorkspaceAppPath,
+  type AlwaysOnFeedItemId,
+  type AppCardSpec,
+  type ProactiveCard,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
-import { use } from "react";
+import { type ComponentProps, use } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { useAlwaysOnStateForEnvironment } from "../../state/alwaysOn";
 import { toastManager } from "../ui/toast";
 import { mcpAppFullscreenSupported } from "../chat/McpAppFrame";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { useWorkspaceAppLauncher } from "../chat/workspaceAppLauncher";
 import { ProactiveCardView } from "./ProactiveCardView";
+import { FeedProactiveCardView } from "./FeedProactiveCardView";
+import { isWorkflowSuggestion } from "@t3tools/shared/workflowDiscovery";
 import { starterSuggestions } from "./assistantSuggestions.logic";
 import {
   connectedServices,
@@ -21,23 +34,27 @@ import {
   useAlwaysOnConnections,
 } from "./useAlwaysOnConnections";
 import { AppCardView } from "../appCards/AppCardView";
-import { InlineAppPreview } from "../appCards/InlineAppPreview";
+import { CardAppPreview } from "../appCards/InlineAppPreview";
 
 /** A card a bot shared, in the chat that shared it. Actions and the app open from here. */
 export function TimelineProactiveCard({
   card,
+  feedItemId,
   appCard,
   onAppCardAction,
   onAppCardDraftChange,
   welcomeCard,
   hasInlineApp,
+  hasLead,
 }: {
   readonly card: ProactiveCard;
+  readonly feedItemId?: AlwaysOnFeedItemId | undefined;
   readonly appCard?: AppCardSpec | undefined;
   readonly onAppCardAction?: (() => void) | undefined;
   readonly onAppCardDraftChange?: ((value: string) => void) | undefined;
   readonly welcomeCard?: boolean | undefined;
   readonly hasInlineApp?: boolean | undefined;
+  readonly hasLead?: boolean | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -46,6 +63,19 @@ export function TimelineProactiveCard({
   const launcher = useWorkspaceAppLauncher();
   const appCardsEnabled = usePrimarySettings((settings) => settings.alwaysOnAppCardsEnabled);
   const entry = card.app === undefined ? null : resolveOriginAppLabel(entries, card.app.appId);
+  const appCardEntry = appCard
+    ? (resolveOriginAppLabel(entries, appCard.app) ??
+      entries.find(
+        (candidate) => candidate.displayName.toLowerCase() === appCard.app.trim().toLowerCase(),
+      ) ??
+      (appCard.embedCardUrl
+        ? (matchWorkspaceAppLink(appCard.embedCardUrl, entries, (candidate) => ({
+            id: candidate.appId,
+            url: candidate.url,
+          }))?.app ?? null)
+        : null))
+    : null;
+  const environmentId = timeline.threadRef?.environmentId;
   const canOpen =
     appCardsEnabled &&
     !(hasInlineApp && mcpAppFullscreenSupported) &&
@@ -61,7 +91,12 @@ export function TimelineProactiveCard({
   const connections = useAlwaysOnConnections(
     welcomeCard ? (timeline.threadRef?.environmentId ?? null) : null,
   );
-  const starters = welcomeCard ? starterSuggestions(connectedServices(connections)) : [];
+  const starters = welcomeCard
+    ? starterSuggestions(
+        connectedServices(connections),
+        timeline.threadRef?.threadId === ALWAYS_ON_DEFAULT_THREAD_ID,
+      )
+    : [];
   const shownCard =
     starters.length === 0
       ? card
@@ -73,10 +108,11 @@ export function TimelineProactiveCard({
           })),
         };
   if (appCard !== undefined) {
-    const appCardEntry =
-      resolveOriginAppLabel(entries, appCard.app) ??
-      entries.find((candidate) => candidate.displayName === appCard.app) ??
-      null;
+    const previewSrc =
+      appCard.embedCardUrl ??
+      (appCardEntry && appCard.cardKind === "slack_reply" && isSlackThreadPath(appCard.expandPath)
+        ? resolveWorkspaceAppPath(appCardEntry.url, appCard.expandPath)
+        : null);
     const openAppCardTarget = () => {
       if (!appCardEntry || !launcher || !isSafeAlwaysOnAppPath(appCard.expandPath)) return;
       launcher.openApp(appCardEntry, appCard.expandPath, timeline.threadRef ?? undefined);
@@ -85,21 +121,37 @@ export function TimelineProactiveCard({
       <div className="px-1 py-0.5">
         <AppCardView
           card={appCard}
+          hasLead={hasLead}
           editable
           onPrimaryAction={() => {
             openAppCardTarget();
             onAppCardAction?.();
+            timeline.onScrollToEnd?.();
           }}
           onDraftChange={onAppCardDraftChange}
           onExpand={openAppCardTarget}
+          inlinePreview={
+            previewSrc && appCardEntry ? (
+              <CardAppPreview entry={appCardEntry} src={previewSrc} environmentId={environmentId} />
+            ) : undefined
+          }
         />
       </div>
     );
   }
   return (
     <div className="px-1 py-0.5">
-      <ProactiveCardView
+      <TimelineFeedCard
+        feedItemId={welcomeCard ? undefined : feedItemId}
+        threadRef={timeline.threadRef}
+        onAccepted={() => {
+          openTarget();
+          timeline.onScrollToEnd?.();
+        }}
         card={shownCard}
+        chromeless={hasInlineApp || undefined}
+        hasLead={hasLead}
+        reason={shownCard.reason}
         isConnected={(label) => {
           const service = serviceForLabel(label);
           return service !== null && connections?.[service] === "connected";
@@ -132,13 +184,12 @@ export function TimelineProactiveCard({
         appName={canOpen ? entry.displayName : null}
         onOpenApp={canOpen ? openTarget : undefined}
         inlinePreview={
-          canOpen &&
-          card.app &&
-          (card.kind === "calendar_glance" || card.kind === "mail_digest") ? (
-            <InlineAppPreview
-              title={entry.displayName}
+          canOpen && card.app && previewsAppInline(card) ? (
+            <CardAppPreview
+              entry={entry}
               src={resolveWorkspaceAppPath(entry.url, card.app.path)}
-              onPopOut={openTarget}
+              environmentId={environmentId}
+              height={card.height}
             />
           ) : undefined
         }
@@ -146,6 +197,7 @@ export function TimelineProactiveCard({
           send === undefined
             ? undefined
             : (action) => {
+                timeline.onScrollToEnd?.();
                 openTarget();
                 send(action.prompt, timeline.threadRef ?? undefined).catch((cause: unknown) =>
                   toastManager.add({
@@ -158,5 +210,42 @@ export function TimelineProactiveCard({
         }
       />
     </div>
+  );
+}
+
+function TimelineFeedCard({
+  feedItemId,
+  threadRef,
+  onAccepted,
+  card,
+  onAction,
+  ...props
+}: ComponentProps<typeof ProactiveCardView> & {
+  readonly feedItemId: AlwaysOnFeedItemId | undefined;
+  readonly threadRef: ScopedThreadRef | null;
+  readonly onAccepted: () => void;
+}) {
+  const environmentId = feedItemId === undefined ? null : (threadRef?.environmentId ?? null);
+  const { data, error } = useAlwaysOnStateForEnvironment(environmentId);
+  if (environmentId === null) {
+    return <ProactiveCardView {...props} card={card} onAction={onAction} />;
+  }
+  const rules = data?.autoHandlePatterns;
+  const item = data?.feed.find(
+    (candidate) => candidate.id === feedItemId && candidate.threadId === threadRef?.threadId,
+  );
+  if (item === undefined && data != null && isWorkflowSuggestion(card.dedupeKey)) return null;
+  if (rules === undefined || item === undefined) {
+    const legacy = data !== null && rules === undefined && error === null;
+    return <ProactiveCardView {...props} card={card} onAction={legacy ? onAction : undefined} />;
+  }
+  return (
+    <FeedProactiveCardView
+      {...props}
+      item={item}
+      environmentId={environmentId}
+      ruleActive={rules.some((rule) => rule.key === item.pattern?.key)}
+      onAccepted={onAccepted}
+    />
   );
 }

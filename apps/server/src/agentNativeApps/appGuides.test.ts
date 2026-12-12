@@ -27,15 +27,21 @@ describe("workspace app guides", () => {
         })),
       ),
       { app: "brain", name: "Brain" },
-      { app: "product-analytics", name: "Product Analytics" },
+      { app: "meeting-notes", name: "Meeting Notes" },
     ]);
-    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3072);
-    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
+    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(4096);
+    expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2636);
+    for (const { text } of [context, allApps])
+      expect(text).toContain("Link emails,events,messages,docs you name to their exact URL");
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
     expect(context.text).toContain("Read:list-*(no loading note)");
     expect(context.text).toContain("show:app_open {navigate:{…}}");
     expect(context.text).toContain("check:view-screen");
+    // An @-tag only names the app the user means; it does not pick a tool for the agent.
+    expect(context.text).toContain(
+      "Tag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.",
+    );
     expect(context.text).toContain("calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId");
     expect(context.text).toContain("list-events {from,to}");
     expect(context.text).toContain("/week/YYYY/MM/DD");
@@ -44,6 +50,12 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("searchQuery");
     expect(context.text).toContain("/my-issues,/inbox,/reviews");
     expect(context.text).toContain("create-event {title,startAt,endAt}");
+    // Agents often skip loading Calendar's own instructions, so the rules for several moves live here.
+    expect(context.text).toContain(
+      'ONE manage-event {operation:"update",updates:[{eventId,startAt,endAt}]}',
+    );
+    expect(context.text).toContain("unless they say everything or name them");
+    expect(context.text).toContain("never move meetings others organize");
     expect(context.text).toContain("list-mail-for-chat");
     expect(context.text).toContain("read-mail-thread");
     expect(context.text).toContain("aiPrompt");
@@ -55,10 +67,9 @@ describe("workspace app guides", () => {
     expect(context.text).not.toContain("never flip /thread/<id>");
     expect(context.text).not.toContain("keep list (no show)");
     expect(context.text).not.toContain("Show:navigate else /issue");
-    // Team-dmg app guardrails restored within the 3072-byte cap.
+    // Team-dmg app guardrails restored within the size cap.
     expect(allApps.text).toContain("never guess ids");
     expect(allApps.text).toContain("never /recording/<id>");
-    expect(allApps.text).toContain("CRM Reports has no insights");
     expect(context.deliveredTools).toEqual([
       {
         app: "mail",
@@ -151,8 +162,61 @@ describe("workspace app guides", () => {
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("Not connected:Mail,Calendar,Tasks.");
     expect(context.text).not.toContain("calendar (Calendar)");
-    expect(context.deliveredTools).toEqual([]);
+    expect(context.deliveredTools.map(({ app }) => app)).toEqual(["content"]);
   });
+
+  it("guides open Docs notes into a saved checklist while keeping the Tasks guide", () => {
+    const tasks = { app: "tasks", name: "Tasks" };
+    const docs = { app: "content", name: "Docs" };
+    const context = buildAppGuideContext([docs, tasks]);
+    expect(context.text).toContain("currentPage.id");
+    expect(context.text).toContain("update-content-page");
+    expect(context.text).toContain("unchecked TipTap taskList");
+    expect(context.text).toContain("Tasks only when named as the destination and available");
+    expect(context.deliveredTools).toContainEqual({
+      app: "content",
+      tools: [
+        "view-screen",
+        "get-content-page",
+        "update-content-page",
+        "create-content-page",
+        "navigate",
+      ],
+    });
+    const tasksOnly = buildAppGuideContext([tasks]);
+    expect(context.text).toContain(
+      tasksOnly.text.split("\n").find((line) => line.startsWith("tasks:"))!,
+    );
+    expect(tasksOnly.text).toContain("create-issue");
+    expect(tasksOnly.text).not.toContain("update-content-page");
+    expect(appGuideToolReadonly("content", "get-content-page")).toBe(true);
+    expect(appGuideToolReadonly("content", "update-content-page")).toBe(false);
+  });
+
+  it("guides Docs on a cold connection and when a manifest supplies its tool catalog", () => {
+    const docs = { app: "content", name: "Docs" };
+    const cold = buildAppGuideContext([], [docs]);
+    expect(cold.text).toContain("update-content-page");
+    expect(cold.deliveredTools).toEqual([]);
+
+    const withManifest = buildAppGuideContext([
+      {
+        ...docs,
+        manifest: {
+          aliases: [],
+          domain: "Docs",
+          intents: [],
+          nouns: [],
+          negatives: [],
+          screens: [],
+          viewPolicy: {},
+        },
+      },
+    ]);
+    expect(withManifest.text).toContain("update-content-page");
+    expect(withManifest.deliveredTools).toEqual([]);
+  });
+
   it("tells the model the apps grid opens by itself so it answers without a tool call or a false failure", () => {
     const context = buildAppGuideContext(
       [{ app: "slides", name: "Decks" }],

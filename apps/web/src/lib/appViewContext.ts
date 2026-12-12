@@ -6,7 +6,7 @@ import {
   type WorkspaceAppView,
 } from "@agent-native/shell";
 import {
-  resolveWorkspaceAppPath,
+  matchWorkspaceAppLink,
   type ComposerContextId,
   type UnknownContextRecord,
 } from "@t3tools/contracts";
@@ -191,14 +191,6 @@ function firstUriFromList(uriList: string): string | null {
   return null;
 }
 
-function normalizedBasePathLength(url: string): number {
-  try {
-    return new URL(url).pathname.replace(/\/$/, "").length;
-  } catch {
-    return -1;
-  }
-}
-
 /** Matches a dropped `text/uri-list` URL against known workspace apps and builds an app-view chip. */
 export function appViewContextFromDrop(
   uriList: string,
@@ -208,19 +200,10 @@ export function appViewContextFromDrop(
   const candidate = firstUriFromList(uriList);
   if (!candidate || !/^[a-z][a-z\d+.-]*:/i.test(candidate)) return null;
 
-  let best: { readonly entry: ShellAppEntry; readonly url: string; readonly depth: number } | null =
-    null;
-  for (const entry of entries) {
-    try {
-      const resolved = resolveWorkspaceAppPath(entry.url, candidate);
-      const depth = normalizedBasePathLength(entry.url);
-      if (!best || depth > best.depth) {
-        best = { entry, url: resolved, depth };
-      }
-    } catch {
-      continue;
-    }
-  }
+  const best = matchWorkspaceAppLink(candidate, entries, (entry) => ({
+    id: workspaceRpcAppId(entry),
+    url: entry.url,
+  }));
   if (!best) return null;
 
   const trimmedTitle = plainText
@@ -230,8 +213,8 @@ export function appViewContextFromDrop(
   const title =
     trimmedTitle.length > 0 && trimmedTitle !== candidate && trimmedTitle !== best.url
       ? trimmedTitle
-      : best.entry.displayName;
-  const label = sanitizeComposerContextLabel(title, best.entry.displayName);
+      : best.app.displayName;
+  const label = sanitizeComposerContextLabel(title, best.app.displayName);
   const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());
   return {
     record: {
@@ -240,8 +223,8 @@ export function appViewContextFromDrop(
       kind: APP_VIEW_CONTEXT_KIND,
       label,
       payload: {
-        app: best.entry.displayName,
-        appId: workspaceRpcAppId(best.entry),
+        app: best.app.displayName,
+        appId: workspaceRpcAppId(best.app),
         url: best.url,
         title,
         note: DROPPED_APP_VIEW_NOTE,

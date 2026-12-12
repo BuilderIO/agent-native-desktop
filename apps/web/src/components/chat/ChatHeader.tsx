@@ -1,3 +1,4 @@
+import { IS_AGENT_NATIVE } from "../../branding";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -56,6 +57,7 @@ interface ChatHeaderProps {
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
+  besideApp?: boolean;
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
@@ -81,13 +83,14 @@ export const ChatHeader = memo(function ChatHeader({
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
+  besideApp = false,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
   // A chat without a project has no folder worth naming, so it gets no breadcrumb segment.
-  const breadcrumbProject = activeProject?.isScratch ? null : activeProject;
+  const breadcrumbProject = IS_AGENT_NATIVE || activeProject?.isScratch ? null : activeProject;
   const activeProjectName = breadcrumbProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -257,7 +260,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        besideApp ? "pr-2" : rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >

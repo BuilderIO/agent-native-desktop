@@ -1,5 +1,7 @@
 import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useThreadIconApp } from "../../appChatStore";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import type { SidebarThreadSummary } from "../../types";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -9,7 +11,12 @@ export function SidebarThreadLeadingIcon(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
 }) {
-  const app = resolveOriginAppLabel(workspaceAppEntries(), props.thread.originApp);
+  const iconApp = useThreadIconApp(
+    scopedThreadKey(scopeThreadRef(props.thread.environmentId, props.thread.id)),
+  );
+  const originApp = resolveOriginAppLabel(workspaceAppEntries(), props.thread.originApp);
+  // A chat started with an @-tag shows that app, but only an origin app makes it the app's chat.
+  const app = originApp ?? resolveOriginAppLabel(workspaceAppEntries(), iconApp);
   const provider = props.providerEntryByInstanceId.get(
     resolveThreadProviderStack(props.thread).at(-1)!,
   );
@@ -17,7 +24,7 @@ export function SidebarThreadLeadingIcon(props: {
     <span
       aria-hidden
       className="flex size-4 shrink-0 items-center justify-center [&>svg]:size-4"
-      data-origin-app={app ? props.thread.originApp : undefined}
+      data-origin-app={originApp ? props.thread.originApp : undefined}
     >
       {app ? (
         <AppIcon entry={app} />

@@ -1,10 +1,51 @@
 // @effect-diagnostics globalConsole:off cryptoRandomUUID:off - The isolated guest uses a browser console wake-up with a per-document nonce.
-import type { EnvironmentId } from "@t3tools/contracts";
+import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
 
 export interface WorkspaceAppChatRequest {
   readonly prompt: string;
   readonly submit: boolean;
   readonly reveal: boolean;
+}
+
+export type WorkspaceAppAssistantMention = ReturnType<typeof decodeAlwaysOnDiscussionMention> & {
+  readonly prompt: string;
+};
+
+type AssistantAddress = {
+  readonly handle: string;
+  readonly name: string;
+};
+
+interface AssistantMentionTarget {
+  readonly environmentId: EnvironmentId;
+  readonly assistants: readonly AssistantAddress[];
+  readonly deliver: (
+    appId: string,
+    appKey: string,
+    mention: WorkspaceAppAssistantMention,
+  ) => Promise<boolean>;
+}
+
+let assistantMentionTarget: AssistantMentionTarget | null = null;
+const assistantMentionListeners = new Set<() => void>();
+
+export function registerWorkspaceAppAssistantMentions(target: AssistantMentionTarget): () => void {
+  assistantMentionTarget = target;
+  for (const listener of assistantMentionListeners) listener();
+  return () => {
+    if (assistantMentionTarget !== target) return;
+    assistantMentionTarget = null;
+    for (const listener of assistantMentionListeners) listener();
+  };
+}
+
+export function workspaceAppAssistantMentions(environmentId: EnvironmentId | null) {
+  return assistantMentionTarget?.environmentId === environmentId ? assistantMentionTarget : null;
+}
+
+export function subscribeWorkspaceAppAssistantMentions(listener: () => void): () => void {
+  assistantMentionListeners.add(listener);
+  return () => assistantMentionListeners.delete(listener);
 }
 
 interface ChatTarget {
@@ -42,6 +83,7 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
     | {
         token: string;
         dispose: () => void;
+        setAssistantRoster: (roster: readonly AssistantAddress[]) => void;
         take: () => string[];
         reply: (result: object, running: object | null) => void;
       }
@@ -101,7 +143,13 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
     token,
     take: () => queue.splice(0),
     reply,
+    setAssistantRoster: (roster) =>
+      window.document.documentElement.setAttribute(
+        "data-agent-native-assistants",
+        JSON.stringify(roster),
+      ),
     dispose: () => {
+      host[slot]?.setAssistantRoster([]);
       window.removeEventListener("message", receive);
       delete host[slot];
     },
@@ -151,6 +199,13 @@ export function attachWorkspaceAppChatBridge(
     readonly baseUrl: string;
     readonly deliver: (request: WorkspaceAppChatRequest) => Promise<boolean>;
     readonly subscribeRunning?: (listener: (running: boolean) => void) => () => void;
+    readonly assistantMentions?:
+      | {
+          readonly roster: () => readonly AssistantAddress[];
+          readonly subscribe: (listener: () => void) => () => void;
+          readonly deliver: (mention: WorkspaceAppAssistantMention) => Promise<boolean>;
+        }
+      | undefined;
   },
 ): () => void {
   const origin = new URL(options.baseUrl).origin;
@@ -181,6 +236,14 @@ export function attachWorkspaceAppChatBridge(
   };
   const reply = (expected: string, result: object, running: object | null) =>
     execute(expected, `bridge.reply(${JSON.stringify(result)}, ${JSON.stringify(running)})`);
+  const publishAssistantRoster = () => {
+    if (!options.assistantMentions) return;
+    void execute(
+      token,
+      `bridge.setAssistantRoster(${JSON.stringify(options.assistantMentions.roster())})`,
+    ).catch(() => {});
+  };
+  const stopAssistantRoster = options.assistantMentions?.subscribe(publishAssistantRoster);
   const ready = () => {
     stopRunning();
     token = `agentNative.chatBridge:${crypto.randomUUID()}`;
@@ -189,6 +252,7 @@ export function attachWorkspaceAppChatBridge(
       .executeJavaScript(
         `(${installGuestChatBridge.toString()})(${JSON.stringify(origin)}, ${JSON.stringify(token)}, ${JSON.stringify(SLOT)}, ${MAX_BYTES})`,
       )
+      .then(publishAssistantRoster)
       .catch(() => {});
   };
   const receive = (event: Event) => {
@@ -219,6 +283,23 @@ export function attachWorkspaceAppChatBridge(
           const running = (isRunning: boolean) => ({ isRunning, ...(tabId ? { tabId } : {}) });
           try {
             const request = readRequest(data);
+            if (data.assistantMention !== undefined) {
+              const mention = decodeAlwaysOnDiscussionMention(data.assistantMention);
+              const target = options.assistantMentions;
+              if (
+                !request.submit ||
+                !target?.roster().some((assistant) => assistant.handle === mention.handle) ||
+                !(await target.deliver({ ...mention, prompt: request.prompt }))
+              ) {
+                throw new Error("assistant-unavailable");
+              }
+              await reply(
+                expected,
+                id ? { submitMessageId: id, delivered: true } : {},
+                running(false),
+              );
+              continue;
+            }
             if (!(await options.deliver(request))) throw new Error("composer-unavailable");
             if (!current(expected)) return;
             await reply(
@@ -268,6 +349,7 @@ export function attachWorkspaceAppChatBridge(
   return () => {
     void execute(token, "bridge.dispose()").catch(() => {});
     disposed = true;
+    stopAssistantRoster?.();
     stopRunning();
     guest.removeEventListener("dom-ready", ready);
     guest.removeEventListener("console-message", receive);

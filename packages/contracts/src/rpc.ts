@@ -2,6 +2,9 @@ import { CUSTOM_APPS_WS_METHODS } from "./customApps.ts";
 import { customAppsRpcs } from "./customAppsRpc.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
+  ActionReceiptUndoError,
+  ActionReceiptUndoInput,
+  ActionReceiptUndoResult,
   AppActionApprovalListInput,
   AppCatalogSetInput,
   AppConnectInput,
@@ -487,12 +490,10 @@ import {
   AlwaysOnError,
   AlwaysOnFeedActionInput,
   AlwaysOnFeedActionResult,
-  AlwaysOnHermesStatus,
   AlwaysOnMemoryDocument,
   AlwaysOnMemoryEditInput,
   AlwaysOnMemoryReadInput,
   AlwaysOnMemoryReadResult,
-  AlwaysOnSetupHermesInput,
   AlwaysOnSkillDeleteInput,
   AlwaysOnSkillDeleteResult,
   AlwaysOnConnectionsInput,
@@ -682,6 +683,7 @@ export const WS_METHODS = {
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   appActionApprovalsList: "appActionApproval.list",
   appActionApprovalDecide: "appActionApproval.decide",
+  actionReceiptUndo: "actionReceipt.undo",
   appIntentRoute: "appIntent.route",
   appCatalogSet: "appCatalog.set",
   appConnect: "appConnection.connect",
@@ -744,7 +746,6 @@ export const WS_METHODS = {
   alwaysOnEnsureBot: "alwaysOn.ensureBot",
   alwaysOnDeleteBot: "alwaysOn.deleteBot",
   alwaysOnFeedAction: "alwaysOn.feedAction",
-  alwaysOnSetupHermes: "alwaysOn.setupHermes",
   alwaysOnWakeNow: "alwaysOn.wakeNow",
   alwaysOnMemoryRead: "alwaysOn.memory.read",
   alwaysOnMemoryEdit: "alwaysOn.memory.edit",
@@ -1080,6 +1081,12 @@ const WsAppActionApprovalsListRpc = Rpc.make(WS_METHODS.appActionApprovalsList, 
 const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide, {
   payload: AppActionApprovalDecisionInput,
   error: Schema.Union([AppActionApprovalError, EnvironmentAuthorizationError]),
+});
+
+const WsActionReceiptUndoRpc = Rpc.make(WS_METHODS.actionReceiptUndo, {
+  payload: ActionReceiptUndoInput,
+  success: ActionReceiptUndoResult,
+  error: Schema.Union([ActionReceiptUndoError, EnvironmentAuthorizationError]),
 });
 
 const WsAppIntentRouteRpc = Rpc.make(WS_METHODS.appIntentRoute, {
@@ -2651,12 +2658,6 @@ const WsAlwaysOnFeedActionRpc = Rpc.make(WS_METHODS.alwaysOnFeedAction, {
   error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
 });
 
-const WsAlwaysOnSetupHermesRpc = Rpc.make(WS_METHODS.alwaysOnSetupHermes, {
-  payload: AlwaysOnSetupHermesInput,
-  success: AlwaysOnHermesStatus,
-  error: Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]),
-});
-
 const alwaysOnError = Schema.Union([AlwaysOnError, EnvironmentAuthorizationError]);
 
 const WsAlwaysOnMemoryReadRpc = Rpc.make(WS_METHODS.alwaysOnMemoryRead, {
@@ -2854,6 +2855,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateSettingsRpc,
   WsAppActionApprovalsListRpc,
   WsAppActionApprovalDecideRpc,
+  WsActionReceiptUndoRpc,
   WsAppIntentRouteRpc,
   WsAppCatalogSetRpc,
   WsAppConnectRpc,
@@ -2910,7 +2912,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsAlwaysOnEnsureBotRpc,
   WsAlwaysOnDeleteBotRpc,
   WsAlwaysOnFeedActionRpc,
-  WsAlwaysOnSetupHermesRpc,
   WsAlwaysOnWakeNowRpc,
   WsAlwaysOnMemoryReadRpc,
   WsAlwaysOnMemoryEditRpc,

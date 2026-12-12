@@ -7,6 +7,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 
@@ -23,6 +24,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
     const store = yield* ProjectionStore.ProjectionStoreV2;
+    const approvals = yield* AppActionApprovalState.AppActionApprovalState;
     const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const scope = yield* Scope.Scope;
     const mutex = yield* Semaphore.make(1);
@@ -48,7 +50,11 @@ export const layer = Layer.effect(
           if (Option.isSome(yield* Ref.get(release))) return null;
           const paused = yield* executor.tryPause;
           if (Option.isNone(paused)) return null;
-          const busy = yield* store.hasUpdateBlockingWork.pipe(Effect.orElseSucceed(() => true));
+          // An app approval card outlives its turn and is held in memory, so a restart would drop it.
+          const cardWaiting = approvals.snapshot().some((thread) => thread.approvals.length > 0);
+          const busy =
+            cardWaiting ||
+            (yield* store.hasUpdateBlockingWork.pipe(Effect.orElseSucceed(() => true)));
           if (busy) {
             yield* paused.value;
             return null;

@@ -115,7 +115,6 @@ export class ElectronWindow extends Context.Service<
       options: Electron.BrowserWindowConstructorOptions,
       behavior?: { readonly auxiliary?: boolean },
     ) => Effect.Effect<Electron.BrowserWindow, ElectronWindowCreateError>;
-    readonly allHiddenOrMinimized: Effect.Effect<boolean>;
     readonly main: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly currentMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly focusedMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
@@ -136,6 +135,8 @@ export class ElectronWindow extends Context.Service<
 
 // Set by boot.ts for proof launches before any window opens.
 const isIsolatedLaunch = () => process.env.AGENT_NATIVE_ISOLATED === "1";
+
+export const isBackgroundProof = () => process.env.AGENT_NATIVE_BACKGROUND_PROOF === "1";
 
 const auxiliaryWindows = new WeakSet<Electron.BrowserWindow>();
 export function registerAuxiliaryWindow(window: Electron.BrowserWindow) {
@@ -265,13 +266,6 @@ export const make = Effect.gen(function* () {
         catch: (cause) => new ElectronWindowCreateError({ options: diagnosticOptions, cause }),
       });
     }),
-    allHiddenOrMinimized: listWindows.pipe(
-      Effect.map((windows) =>
-        windows.every(
-          (window) => window.isDestroyed() || !window.isVisible() || window.isMinimized(),
-        ),
-      ),
-    ),
     main: liveMain,
     currentMainOrFirst,
     focusedMainOrFirst,
@@ -291,7 +285,7 @@ export const make = Effect.gen(function* () {
     }),
     prepareReveal: Effect.fn("ElectronWindow.prepareReveal")(function (window) {
       return Effect.promise(async () => {
-        if (platform !== "win32" || window.isDestroyed()) {
+        if (platform !== "win32" || isBackgroundProof() || window.isDestroyed()) {
           return false;
         }
         captureRevealWindows.add(window.id);
@@ -307,6 +301,7 @@ export const make = Effect.gen(function* () {
             return;
           }
 
+          if (isBackgroundProof()) return;
           if (isIsolatedLaunch()) {
             window.showInactive();
             return;

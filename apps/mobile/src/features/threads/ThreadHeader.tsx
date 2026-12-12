@@ -1,4 +1,5 @@
 import { closeCompanion, companionKey, useCompanion } from "../workspace-apps/companionStore";
+import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -33,6 +34,11 @@ export function ThreadHeader(props: {
   const m = useMessages();
   const [agentOptionsOpen, setAgentOptionsOpen] = useState(false);
   const goBack = useWorkspaceBackNavigation();
+  const navigation = useNavigation();
+  const backFromAssistant = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else goBack();
+  };
   const { toggleAuxiliaryPane, startNewTask } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
@@ -82,7 +88,9 @@ export function ThreadHeader(props: {
       <AppBar
         title={appCompanion?.name ?? props.title}
         subtitle={props.subtitle}
-        onBackToList={goBack}
+        onBackToList={props.isAlwaysOnAgent ? backFromAssistant : goBack}
+        onBack={props.isAlwaysOnAgent ? backFromAssistant : undefined}
+        guardBack={props.isAlwaysOnAgent}
         onCompose={props.draft ? undefined : startNewTask}
         backInSplitView={
           props.onReturnToThread

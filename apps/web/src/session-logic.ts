@@ -2,6 +2,7 @@ import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
+  type AlwaysOnFeedItemId,
   type AssetResource,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ThreadProjection,
@@ -30,8 +31,14 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
+  actionReceiptFromToolItem,
+  type ReceiptRow,
+} from "@t3tools/client-runtime/work-log/action-receipt";
+import {
   contextCompactionLabel,
   proactiveCardFromToolItem,
+  proactiveFeedItemIdFromToolItem,
+  workflowCardsFromToolItem,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -141,9 +148,18 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly card: ProactiveCard;
+      readonly feedItemId?: AlwaysOnFeedItemId;
       readonly welcomeCard?: boolean;
       readonly hasInlineApp?: boolean;
+      /** The message entry that introduces the card, which stays in view with it. */
+      readonly leadId?: string;
     }
+  | ({
+      readonly id: string;
+      readonly kind: "action-receipt";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+    } & ReceiptRow)
   | {
       readonly id: string;
       readonly kind: "mcp-app";
@@ -720,14 +736,32 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
+    const workflowCards =
+      item.type === "dynamic_tool" ? workflowCardsFromToolItem(item) : undefined;
+    if (workflowCards !== undefined) {
+      for (const { card, itemId } of workflowCards) {
+        entries.push({
+          id: itemId,
+          kind: "proactive-card",
+          createdAt,
+          runId: item.runId,
+          card,
+          feedItemId: itemId,
+          ...attemptMetadata,
+        });
+      }
+      continue;
+    }
     const proactiveCard = item.type === "dynamic_tool" ? proactiveCardFromToolItem(item) : null;
-    if (proactiveCard !== null) {
+    if (proactiveCard !== null && item.type === "dynamic_tool") {
+      const feedItemId = proactiveFeedItemIdFromToolItem(item);
       entries.push({
         id: item.id,
         kind: "proactive-card",
         createdAt,
         runId: item.runId,
         card: proactiveCard,
+        ...(feedItemId === undefined ? {} : { feedItemId }),
         ...attemptMetadata,
       });
       continue;
@@ -779,6 +813,17 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         itemId: row.sourceItemId,
         revision: turnItemDetailRevision(item),
         mcpApp,
+        ...attemptMetadata,
+      });
+    }
+    const receipt = item.type === "dynamic_tool" ? actionReceiptFromToolItem(item) : undefined;
+    if (receipt !== undefined) {
+      entries.push({
+        id: `action-receipt:${item.id}`,
+        kind: "action-receipt",
+        createdAt,
+        runId: item.runId,
+        ...receipt,
         ...attemptMetadata,
       });
     }

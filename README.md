@@ -11,18 +11,18 @@
 <p align="center">Builder's desktop workspace uniting daily knowledge-work apps and coding agents in one fast interface.</p>
 
 <p align="center">
-  <a href="https://github.com/BuilderIO/agent-native-desktop/releases/tag/team-latest"><strong>Download macOS DMG (team-latest)</strong></a> ·
+  <a href="https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest"><strong>Download macOS DMG</strong></a> ·
   <a href="#3-minute-daily-drive-setup">3-Minute Setup</a> ·
   <a href="./docs/UPSTREAM-T3-SYNC.md">Upstream T3 Sync</a> ·
   <a href="./docs/README.md">Docs</a>
 </p>
 
-## Download (Builder Team Build)
+## Download for macOS
 
-- **Release page:** **[`BuilderIO/agent-native-desktop/releases/tag/team-latest`](https://github.com/BuilderIO/agent-native-desktop/releases/tag/team-latest)**
-- **Direct macOS Apple Silicon DMG:** [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop/releases/download/team-latest/Agent-Native-arm64.dmg)
+- **Release page:** **[`BuilderIO/agent-native-desktop-releases/releases/latest`](https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest)**
+- **Direct macOS Apple Silicon DMG:** [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest/download/Agent-Native-arm64.dmg)
 
-Every commit synced from `main` to `team-dmg` (via [`.github/workflows/sync-main-into-team-dmg.yml`](./.github/workflows/sync-main-into-team-dmg.yml)) is automatically built, Apple Developer ID signed, notarized, stapled, and published to `team-latest` by [`.github/workflows/desktop-team-dmg.yml`](./.github/workflows/desktop-team-dmg.yml).
+Every commit synced from `main` to `team-dmg` (via [`.github/workflows/sync-main-into-team-dmg.yml`](./.github/workflows/sync-main-into-team-dmg.yml)) is automatically built, Apple Developer ID signed, notarized, stapled, and published to the public release feed by [`.github/workflows/desktop-team-dmg.yml`](./.github/workflows/desktop-team-dmg.yml).
 
 > **macOS install note:** Open `Agent-Native-arm64.dmg` (Apple Silicon), drag **Agent-Native** into `/Applications`, and launch. The DMG and app are notarized and stapled so Gatekeeper opens them cleanly without workarounds, and installed copies receive automatic in-app updates via `latest-mac.yml`. Approve Microphone and Screen Recording prompts on first launch if you use voice dictation or meeting notes.
 
@@ -37,7 +37,7 @@ Builder Agent-Native Desktop is Builder's maintained fork of [T3 Code](https://g
 ## 3-Minute Daily-Drive Setup
 
 1. **Install & sign in**
-   - Download and install [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop/releases/tag/team-latest) into `/Applications`, launch **Agent-Native**, and sign in to your Builder workspace.
+   - Download and install [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest) into `/Applications`, launch **Agent-Native**, and sign in to your Builder workspace.
    - Make sure at least one local coding agent is signed in on your machine (for example, `claude auth login` for Claude Code or `codex login` for Codex CLI; see [Provider setup](./docs/user/install.md#providers)).
 2. **Connect your daily apps**
    - Connect **Mail**, **Calendar**, **Notion**, and **Granola** from your workspace settings / app catalog so your agent can inspect threads, schedules, docs, and meeting notes directly in the app pane.

@@ -255,6 +255,10 @@ export function LandscapeSplitLayout(props: {
                       setAppsPopoverOpen(false);
                       setConnectWorkspaceOpen(true);
                     }}
+                    onOpenSettings={() => {
+                      setAppsPopoverOpen(false);
+                      openWorkspaceTab("settings");
+                    }}
                     onClose={() => setAppsPopoverOpen(false)}
                   />
                 </View>

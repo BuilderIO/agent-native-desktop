@@ -6,7 +6,6 @@ import { hostedAppTarget, hostedMessageText } from "./hostedAppPane";
 
 const base = "https://labs.agent-native.com/mail-2";
 const teamChatBase = "https://labs.agent-native.com/slack-2";
-const socialBase = "https://labs.agent-native.com/social";
 
 afterEach(() => {
   for (const ws of connectedWorkspacesStore.getConnectedWorkspaces()) {
@@ -23,6 +22,11 @@ describe("hosted app routes", () => {
       ),
     ).toBe(text);
     expect(hostedMessageText(text)).toBe(text);
+    expect(
+      hostedMessageText(
+        'Enhance notes\n<context data-agentkit-context-encoding="entities-v1">\nprivate context\n</context>',
+      ),
+    ).toBe("Enhance notes");
     expect(hostedMessageText("Explain <mobile_app_context>")).toBe("Explain <mobile_app_context>");
   });
   it("opens registered app routes returned by the hosted agent", () => {
@@ -50,12 +54,6 @@ describe("hosted app routes", () => {
       baseUrl: teamChatBase,
       icon: "hash",
       ready: true,
-    });
-    expect(hostedAppTarget({ url: `${socialBase}/compose` })).toMatchObject({
-      app: "social",
-      name: "Social",
-      baseUrl: socialBase,
-      url: `${socialBase}/compose`,
     });
   });
 
@@ -109,6 +107,7 @@ describe("hosted app routes", () => {
       { url: "https://evil.example/mail-2/home" },
       { url: "javascript:alert(1)" },
       { url: "https://labs.agent-native.com/not-an-app" },
+      { url: "https://labs.agent-native.com/social/compose" },
     ]) {
       expect(hostedAppTarget(result)).toBeNull();
     }

@@ -82,7 +82,9 @@ export function bootAppMenuBars(options: {
   clipsClick?(): void;
 }) {
   let preferences = { ...menuBarDefaults, ...options.preferences };
-  const meeting = bootMeetingMenuBar({ ...options.meeting, enabled: preferences.meetings });
+  // The meeting notes item stays hidden until the Meetings lab is turned on, whatever the saved preference says.
+  let meetingsLab = false;
+  const meeting = bootMeetingMenuBar({ ...options.meeting, enabled: false });
   type Tray = InstanceType<MeetingOptions["electron"]["Tray"]>;
   let calendar: Tray | undefined;
   type ClipsTray = Tray & {
@@ -112,7 +114,7 @@ export function bootAppMenuBars(options: {
   };
   const draw = () => {
     if (disposed) return;
-    meeting.setEnabled(preferences.meetings);
+    meeting.setEnabled(meetingsLab && preferences.meetings);
     if (!preferences.calendar) {
       calendar?.destroy();
       calendar = undefined;
@@ -147,7 +149,7 @@ export function bootAppMenuBars(options: {
       const openRecorder = () => {
         if (!disposed && preferences.clips) options.openClips(clips?.getBounds?.());
       };
-      clips.on?.("click", () => options.clipsClick?.() ?? openRecorder());
+      clips.on?.("click", options.clipsClick ?? openRecorder);
       const recordingMenu = () => {
         const items: ClipsMenuItemTemplate[] = options.clipsMenu?.(openRecorder) ?? [
           { label: "Start recording…", click: openRecorder },
@@ -164,6 +166,11 @@ export function bootAppMenuBars(options: {
     setPreferences(next: MenuBarPreferences) {
       if (disposed) throw new Error("Menu bar is closed");
       preferences = { ...next };
+      draw();
+    },
+    setMeetingsLab(enabled: boolean) {
+      if (disposed || meetingsLab === enabled) return;
+      meetingsLab = enabled;
       draw();
     },
     calendarTray: {

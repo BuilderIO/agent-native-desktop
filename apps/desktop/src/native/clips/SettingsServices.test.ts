@@ -6,7 +6,7 @@ import {
   type FeatureConfig,
   type SettingsServices,
 } from "./SettingsServices.ts";
-import type { Session } from "./SettingsBackend.ts";
+import type { Cookie, Session } from "./SettingsBackend.ts";
 
 function fixture() {
   let config: FeatureConfig = {
@@ -18,12 +18,11 @@ function fixture() {
     },
     screenMemory: { enabled: true, excludedBundleIds: ["one"] },
   };
-  const listeners = new Set<(e: unknown, c: { domain?: string }) => void>();
+  const listeners = new Set<(e: unknown, c: Cookie) => void>();
   let session = {
     cookies: {
-      on: (_: unknown, f: (e: unknown, c: { domain?: string }) => void) => listeners.add(f),
-      removeListener: (_: unknown, f: (e: unknown, c: { domain?: string }) => void) =>
-        listeners.delete(f),
+      on: (_: unknown, f: (e: unknown, c: Cookie) => void) => listeners.add(f),
+      removeListener: (_: unknown, f: (e: unknown, c: Cookie) => void) => listeners.delete(f),
     },
   } as unknown as Session;
   let fail = false,
@@ -56,7 +55,7 @@ function fixture() {
       session = { ...session };
     },
     cookie: () => {
-      for (const f of listeners) f(null, { domain: ".agent-native.com" });
+      for (const f of listeners) f(null, { domain: ".agent-native.com", httpOnly: true });
     },
     listeners,
   };

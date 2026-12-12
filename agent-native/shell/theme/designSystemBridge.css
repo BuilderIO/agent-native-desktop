@@ -1,0 +1,337 @@
+/*
+ * Feeds @agent-native/design-system parts from the desktop's live palette, so a part draws whatever
+ * theme the user picked (and its light or dark variant) with no data-app-theme on the page.
+ * Every value reads a T3 variable (--background, --primary, ...); none is a fixed colour except
+ * black/white contrast ends. Declared on :root and [data-app-sidebar] because T3 re-scopes its
+ * palette on the sidebar, and roles must re-resolve wherever the palette does.
+ *
+ * Not declared: --surface-raised and --warning-surface. T3 already defines both names with the same
+ * meaning (raised surface; warning tint), so parts read T3's values directly.
+ */
+@layer base {
+  :root,
+  [data-app-sidebar] {
+    --font-family-sans: var(--font-sans);
+    --font-family-mono: var(--font-mono);
+    /* Tailwind's font-light and font-medium read these names too; keep its 300 and 500 so T3 text
+       does not change weight. Parts asking for medium get 500, not the package's 450. */
+    --font-weight-light: 300;
+    --font-weight-medium: 500;
+
+    --surface-app: var(--background);
+    --surface-nav: var(--sidebar);
+    --surface-canvas: var(--background);
+    --surface-sunken: var(--muted);
+    --surface-overlay: color-mix(in oklab, var(--background) 60%, transparent);
+    --surface-inverse: var(--foreground);
+
+    --fg-default: var(--foreground);
+    --fg-muted: var(--muted-foreground);
+    --fg-subtle: var(--faint);
+    --fg-disabled: color-mix(in oklab, var(--foreground) 35%, transparent);
+    --fg-on-brand: var(--primary-foreground);
+    --fg-on-danger: white;
+    --fg-brand: var(--brand-text);
+    --fg-danger: var(--error-foreground);
+    --fg-inverse: var(--background);
+
+    --line-default: var(--border);
+    --line-subtle: var(--hairline);
+    --line-strong: var(--input);
+    --line-focus: var(--ring);
+
+    --fill-hover: var(--hover);
+    --fill-pressed: color-mix(in oklab, var(--foreground) 10%, transparent);
+    --fill-selected: var(--sidebar-row-active);
+    --fill-neutral: var(--secondary);
+    --fill-neutral-hover: color-mix(in oklab, var(--secondary) 92%, var(--foreground));
+    --fill-field: var(--field);
+    --fill-brand: var(--brand-solid);
+    --fill-brand-hover: var(--brand-solid-hover);
+    --fill-brand-subtle: var(--brand-a2);
+    --fill-danger: var(--danger-solid);
+    --fill-danger-hover: var(--danger-solid-hover);
+    --fill-danger-subtle: var(--error-surface);
+
+    --status-danger-solid: var(--danger-9);
+    --status-danger-subtle: var(--danger-a3);
+    --status-danger-fg: var(--danger-text);
+    --status-danger-line: var(--danger-a6);
+    --status-warning-solid: var(--warning-9);
+    --status-warning-subtle: var(--warning-a3);
+    --status-warning-fg: var(--warning-text);
+    --status-warning-line: var(--warning-a6);
+    --status-success-solid: var(--success-9);
+    --status-success-subtle: var(--success-a3);
+    --status-success-fg: var(--success-text);
+    --status-success-line: var(--success-a6);
+    --status-info-solid: var(--info-9);
+    --status-info-subtle: var(--info-a3);
+    --status-info-fg: var(--info-text);
+    --status-info-line: var(--info-a6);
+
+    --base-background: var(--background);
+    --base-panel: var(--card);
+    --base-field: var(--field);
+    --base-overlay: var(--surface-overlay);
+
+    --focus-ring-width: 2px;
+    --focus-ring-offset: 1px;
+    --shape-control: var(--radius);
+    --shape-popup: calc(var(--radius) + 4px);
+    --shape-card: calc(var(--radius) + 4px);
+    --shape-panel: var(--radius);
+    --shape-dialog: calc(var(--radius) + 4px);
+    --shape-pill: var(--radius-full);
+
+    --shadow-1: 0 1px 2px 0 rgb(0 0 0 / 5%);
+    --shadow-2: 0 1px 3px 0 rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
+    --shadow-3: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
+    /* Popups and dialogs draw no border, so the Dispatch edge ring rides on their elevation. */
+    --shadow-4:
+      inset 0 0 0 1px var(--edge), 0 10px 15px -3px rgb(0 0 0 / 10%),
+      0 4px 6px -4px rgb(0 0 0 / 10%);
+    --shadow-5:
+      inset 0 0 0 1px var(--edge), 0 20px 25px -5px rgb(0 0 0 / 10%),
+      0 8px 10px -6px rgb(0 0 0 / 10%);
+    --shadow-6: 0 25px 50px -12px rgb(0 0 0 / 25%);
+    --shadow-tint-a1: rgb(0 0 0 / 10%);
+    --shadow-tint-a2: rgb(0 0 0 / 20%);
+    --shadow-tint-a3: rgb(0 0 0 / 30%);
+    --shadow-tint-a4: rgb(0 0 0 / 40%);
+    --shadow-tint-a5: rgb(0 0 0 / 50%);
+    --shadow-tint-a6: rgb(0 0 0 / 60%);
+    --shadow-tint-a7: rgb(0 0 0 / 70%);
+
+    /* Colour scales, mixed from the palette instead of the package's fixed Radix steps (T3 never
+       sets the .light class those steps hang on). Steps 1-8 tint toward the canvas, 10-12 toward
+       the text colour. */
+    --gray-1: color-mix(in oklab, var(--foreground) 2%, var(--background));
+    --gray-2: color-mix(in oklab, var(--foreground) 4%, var(--background));
+    --gray-3: color-mix(in oklab, var(--foreground) 7%, var(--background));
+    --gray-4: color-mix(in oklab, var(--foreground) 10%, var(--background));
+    --gray-5: color-mix(in oklab, var(--foreground) 13%, var(--background));
+    --gray-6: color-mix(in oklab, var(--foreground) 16%, var(--background));
+    --gray-7: color-mix(in oklab, var(--foreground) 22%, var(--background));
+    --gray-8: color-mix(in oklab, var(--foreground) 32%, var(--background));
+    --gray-9: color-mix(in oklab, var(--foreground) 42%, var(--background));
+    --gray-10: color-mix(in oklab, var(--foreground) 48%, var(--background));
+    --gray-11: var(--muted-foreground);
+    --gray-12: var(--foreground);
+    --gray-a1: color-mix(in oklab, var(--foreground) 2%, transparent);
+    --gray-a2: color-mix(in oklab, var(--foreground) 4%, transparent);
+    --gray-a3: color-mix(in oklab, var(--foreground) 7%, transparent);
+    --gray-a4: color-mix(in oklab, var(--foreground) 10%, transparent);
+    --gray-a5: color-mix(in oklab, var(--foreground) 13%, transparent);
+    --gray-a6: color-mix(in oklab, var(--foreground) 16%, transparent);
+    --gray-a7: color-mix(in oklab, var(--foreground) 22%, transparent);
+    --gray-a8: color-mix(in oklab, var(--foreground) 32%, transparent);
+    --gray-a9: color-mix(in oklab, var(--foreground) 42%, transparent);
+    --gray-a10: color-mix(in oklab, var(--foreground) 48%, transparent);
+    --gray-a11: color-mix(in oklab, var(--muted-foreground) 90%, transparent);
+    --gray-a12: var(--foreground);
+    --gray-contrast: white;
+    --gray-surface: color-mix(in oklab, var(--foreground) 5%, transparent);
+    --gray-solid: var(--gray-9);
+    --gray-solid-hover: color-mix(in oklab, var(--gray-9) 88%, black);
+    --gray-text: var(--gray-11);
+
+    --brand-1: color-mix(in oklab, var(--primary) 4%, var(--background));
+    --brand-2: color-mix(in oklab, var(--primary) 8%, var(--background));
+    --brand-3: color-mix(in oklab, var(--primary) 14%, var(--background));
+    --brand-4: color-mix(in oklab, var(--primary) 20%, var(--background));
+    --brand-5: color-mix(in oklab, var(--primary) 26%, var(--background));
+    --brand-6: color-mix(in oklab, var(--primary) 33%, var(--background));
+    --brand-7: color-mix(in oklab, var(--primary) 42%, var(--background));
+    --brand-8: color-mix(in oklab, var(--primary) 56%, var(--background));
+    --brand-9: var(--primary);
+    --brand-10: color-mix(in oklab, var(--primary) 88%, var(--foreground));
+    --brand-11: color-mix(in oklab, var(--primary) 72%, var(--foreground));
+    --brand-12: color-mix(in oklab, var(--primary) 30%, var(--foreground));
+    --brand-a1: color-mix(in oklab, var(--primary) 4%, transparent);
+    --brand-a2: color-mix(in oklab, var(--primary) 8%, transparent);
+    --brand-a3: color-mix(in oklab, var(--primary) 14%, transparent);
+    --brand-a4: color-mix(in oklab, var(--primary) 20%, transparent);
+    --brand-a5: color-mix(in oklab, var(--primary) 26%, transparent);
+    --brand-a6: color-mix(in oklab, var(--primary) 33%, transparent);
+    --brand-a7: color-mix(in oklab, var(--primary) 42%, transparent);
+    --brand-a8: color-mix(in oklab, var(--primary) 56%, transparent);
+    --brand-a9: var(--brand-9);
+    --brand-a10: var(--brand-10);
+    --brand-a11: var(--brand-11);
+    --brand-a12: var(--brand-12);
+    --brand-contrast: var(--primary-foreground);
+    --brand-surface: color-mix(in oklab, var(--primary) 10%, transparent);
+    --brand-solid: var(--brand-9);
+    --brand-solid-hover: color-mix(in oklab, var(--brand-9) 88%, black);
+    --brand-text: var(--brand-11);
+    --brand-indicator: var(--brand-9);
+    --brand-track: var(--brand-9);
+
+    --danger-1: color-mix(in oklab, var(--destructive) 4%, var(--background));
+    --danger-2: color-mix(in oklab, var(--destructive) 8%, var(--background));
+    --danger-3: color-mix(in oklab, var(--destructive) 14%, var(--background));
+    --danger-4: color-mix(in oklab, var(--destructive) 20%, var(--background));
+    --danger-5: color-mix(in oklab, var(--destructive) 26%, var(--background));
+    --danger-6: color-mix(in oklab, var(--destructive) 33%, var(--background));
+    --danger-7: color-mix(in oklab, var(--destructive) 42%, var(--background));
+    --danger-8: color-mix(in oklab, var(--destructive) 56%, var(--background));
+    --danger-9: var(--destructive);
+    --danger-10: color-mix(in oklab, var(--destructive) 88%, var(--foreground));
+    --danger-11: color-mix(in oklab, var(--destructive) 72%, var(--foreground));
+    --danger-12: color-mix(in oklab, var(--destructive) 30%, var(--foreground));
+    --danger-a1: color-mix(in oklab, var(--destructive) 4%, transparent);
+    --danger-a2: color-mix(in oklab, var(--destructive) 8%, transparent);
+    --danger-a3: color-mix(in oklab, var(--destructive) 14%, transparent);
+    --danger-a4: color-mix(in oklab, var(--destructive) 20%, transparent);
+    --danger-a5: color-mix(in oklab, var(--destructive) 26%, transparent);
+    --danger-a6: color-mix(in oklab, var(--destructive) 33%, transparent);
+    --danger-a7: color-mix(in oklab, var(--destructive) 42%, transparent);
+    --danger-a8: color-mix(in oklab, var(--destructive) 56%, transparent);
+    --danger-a9: var(--danger-9);
+    --danger-a10: var(--danger-10);
+    --danger-a11: var(--danger-11);
+    --danger-a12: var(--danger-12);
+    --danger-contrast: white;
+    --danger-surface: color-mix(in oklab, var(--destructive) 10%, transparent);
+    --danger-solid: var(--danger-9);
+    --danger-solid-hover: color-mix(in oklab, var(--danger-9) 88%, black);
+    --danger-text: var(--danger-11);
+    --danger-indicator: var(--danger-9);
+    --danger-track: var(--danger-9);
+
+    --warning-1: color-mix(in oklab, var(--warning) 4%, var(--background));
+    --warning-2: color-mix(in oklab, var(--warning) 8%, var(--background));
+    --warning-3: color-mix(in oklab, var(--warning) 14%, var(--background));
+    --warning-4: color-mix(in oklab, var(--warning) 20%, var(--background));
+    --warning-5: color-mix(in oklab, var(--warning) 26%, var(--background));
+    --warning-6: color-mix(in oklab, var(--warning) 33%, var(--background));
+    --warning-7: color-mix(in oklab, var(--warning) 42%, var(--background));
+    --warning-8: color-mix(in oklab, var(--warning) 56%, var(--background));
+    --warning-9: var(--warning);
+    --warning-10: color-mix(in oklab, var(--warning) 88%, var(--foreground));
+    --warning-11: color-mix(in oklab, var(--warning) 72%, var(--foreground));
+    --warning-12: color-mix(in oklab, var(--warning) 30%, var(--foreground));
+    --warning-a1: color-mix(in oklab, var(--warning) 4%, transparent);
+    --warning-a2: color-mix(in oklab, var(--warning) 8%, transparent);
+    --warning-a3: color-mix(in oklab, var(--warning) 14%, transparent);
+    --warning-a4: color-mix(in oklab, var(--warning) 20%, transparent);
+    --warning-a5: color-mix(in oklab, var(--warning) 26%, transparent);
+    --warning-a6: color-mix(in oklab, var(--warning) 33%, transparent);
+    --warning-a7: color-mix(in oklab, var(--warning) 42%, transparent);
+    --warning-a8: color-mix(in oklab, var(--warning) 56%, transparent);
+    --warning-a9: var(--warning-9);
+    --warning-a10: var(--warning-10);
+    --warning-a11: var(--warning-11);
+    --warning-a12: var(--warning-12);
+    --warning-contrast: color-mix(in oklab, var(--warning) 20%, black);
+    --warning-solid: var(--warning-9);
+    --warning-solid-hover: color-mix(in oklab, var(--warning-9) 88%, black);
+    --warning-text: var(--warning-11);
+    --warning-indicator: var(--warning-9);
+    --warning-track: var(--warning-9);
+
+    --success-1: color-mix(in oklab, var(--success) 4%, var(--background));
+    --success-2: color-mix(in oklab, var(--success) 8%, var(--background));
+    --success-3: color-mix(in oklab, var(--success) 14%, var(--background));
+    --success-4: color-mix(in oklab, var(--success) 20%, var(--background));
+    --success-5: color-mix(in oklab, var(--success) 26%, var(--background));
+    --success-6: color-mix(in oklab, var(--success) 33%, var(--background));
+    --success-7: color-mix(in oklab, var(--success) 42%, var(--background));
+    --success-8: color-mix(in oklab, var(--success) 56%, var(--background));
+    --success-9: var(--success);
+    --success-10: color-mix(in oklab, var(--success) 88%, var(--foreground));
+    --success-11: color-mix(in oklab, var(--success) 72%, var(--foreground));
+    --success-12: color-mix(in oklab, var(--success) 30%, var(--foreground));
+    --success-a1: color-mix(in oklab, var(--success) 4%, transparent);
+    --success-a2: color-mix(in oklab, var(--success) 8%, transparent);
+    --success-a3: color-mix(in oklab, var(--success) 14%, transparent);
+    --success-a4: color-mix(in oklab, var(--success) 20%, transparent);
+    --success-a5: color-mix(in oklab, var(--success) 26%, transparent);
+    --success-a6: color-mix(in oklab, var(--success) 33%, transparent);
+    --success-a7: color-mix(in oklab, var(--success) 42%, transparent);
+    --success-a8: color-mix(in oklab, var(--success) 56%, transparent);
+    --success-a9: var(--success-9);
+    --success-a10: var(--success-10);
+    --success-a11: var(--success-11);
+    --success-a12: var(--success-12);
+    --success-contrast: white;
+    --success-surface: color-mix(in oklab, var(--success) 10%, transparent);
+    --success-solid: var(--success-9);
+    --success-solid-hover: color-mix(in oklab, var(--success-9) 88%, black);
+    --success-text: var(--success-11);
+    --success-indicator: var(--success-9);
+    --success-track: var(--success-9);
+
+    --info-1: color-mix(in oklab, var(--info) 4%, var(--background));
+    --info-2: color-mix(in oklab, var(--info) 8%, var(--background));
+    --info-3: color-mix(in oklab, var(--info) 14%, var(--background));
+    --info-4: color-mix(in oklab, var(--info) 20%, var(--background));
+    --info-5: color-mix(in oklab, var(--info) 26%, var(--background));
+    --info-6: color-mix(in oklab, var(--info) 33%, var(--background));
+    --info-7: color-mix(in oklab, var(--info) 42%, var(--background));
+    --info-8: color-mix(in oklab, var(--info) 56%, var(--background));
+    --info-9: var(--info);
+    --info-10: color-mix(in oklab, var(--info) 88%, var(--foreground));
+    --info-11: color-mix(in oklab, var(--info) 72%, var(--foreground));
+    --info-12: color-mix(in oklab, var(--info) 30%, var(--foreground));
+    --info-a1: color-mix(in oklab, var(--info) 4%, transparent);
+    --info-a2: color-mix(in oklab, var(--info) 8%, transparent);
+    --info-a3: color-mix(in oklab, var(--info) 14%, transparent);
+    --info-a4: color-mix(in oklab, var(--info) 20%, transparent);
+    --info-a5: color-mix(in oklab, var(--info) 26%, transparent);
+    --info-a6: color-mix(in oklab, var(--info) 33%, transparent);
+    --info-a7: color-mix(in oklab, var(--info) 42%, transparent);
+    --info-a8: color-mix(in oklab, var(--info) 56%, transparent);
+    --info-a9: var(--info-9);
+    --info-a10: var(--info-10);
+    --info-a11: var(--info-11);
+    --info-a12: var(--info-12);
+    --info-contrast: white;
+    --info-surface: color-mix(in oklab, var(--info) 10%, transparent);
+    --info-solid: var(--info-9);
+    --info-solid-hover: color-mix(in oklab, var(--info-9) 88%, black);
+    --info-text: var(--info-11);
+    --info-indicator: var(--info-9);
+    --info-track: var(--info-9);
+
+    /* Parts without data-color draw the brand scale, as every design-system theme binds it. */
+    --accent-1: var(--brand-1);
+    --accent-2: var(--brand-2);
+    --accent-3: var(--brand-3);
+    --accent-4: var(--brand-4);
+    --accent-5: var(--brand-5);
+    --accent-6: var(--brand-6);
+    --accent-7: var(--brand-7);
+    --accent-8: var(--brand-8);
+    --accent-9: var(--brand-9);
+    --accent-10: var(--brand-10);
+    --accent-11: var(--brand-11);
+    --accent-12: var(--brand-12);
+    --accent-a1: var(--brand-a1);
+    --accent-a2: var(--brand-a2);
+    --accent-a3: var(--brand-a3);
+    --accent-a4: var(--brand-a4);
+    --accent-a5: var(--brand-a5);
+    --accent-a6: var(--brand-a6);
+    --accent-a7: var(--brand-a7);
+    --accent-a8: var(--brand-a8);
+    --accent-a9: var(--brand-a9);
+    --accent-a10: var(--brand-a10);
+    --accent-a11: var(--brand-a11);
+    --accent-a12: var(--brand-a12);
+    --accent-contrast: var(--brand-contrast);
+    --accent-surface: var(--brand-surface);
+    --accent-solid: var(--brand-solid);
+    --accent-solid-hover: var(--brand-solid-hover);
+    --accent-text: var(--brand-text);
+    --accent-indicator: var(--brand-indicator);
+    --accent-track: var(--brand-track);
+  }
+
+  .dark,
+  .dark [data-app-sidebar] {
+    --shadow-4: inset 0 0 0 1px var(--edge), 0 16px 48px rgb(0 0 0 / 50%);
+    --shadow-5: inset 0 0 0 1px var(--edge), 0 16px 48px rgb(0 0 0 / 50%);
+  }
+}

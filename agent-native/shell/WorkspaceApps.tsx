@@ -1,29 +1,21 @@
-import { createAppManifestCache } from "./appCapabilityManifest";
-import { FIRST_PAINT_SCRIPT } from "./firstPaint";
-import { manifestRoutePath } from "./intentRouter";
-import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
-import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
-import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
-import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
-import {
-  searchWorkspaceAppDecks,
-  workspaceAppDecksQuery,
-  workspaceAppInteract,
-  workspaceAppNavigationUrl,
-} from "./workspaceAppInteraction";
-import { claimWorkspaceAppTab } from "./workspaceAppTabClaim";
-import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
+import {
+  isWorkspaceAppApprovalUrl,
+  matchWorkspaceAppLink,
+  resolveWorkspaceAppPath,
+  sameWorkspaceAppView,
+  workspaceAppDestination,
+  workspaceAppLocationMatches,
+} from "@t3tools/contracts";
+import type {
+  WorkspaceAppPaneInput,
+  WorkspaceAppPaneResult,
+  DesktopBridge,
+  EnvironmentId,
+} from "@t3tools/contracts";
 // @effect-diagnostics globalDate:off - Intent dates follow the desktop browser local timezone.
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
-import {
-  IconArrowLeft,
-  IconLayoutSidebarLeftCollapse,
-  IconLoader2,
-  IconMessageCircle,
-  IconSettings,
-  IconX,
-} from "@tabler/icons-react";
+import { IconArrowLeft, IconLoader2, IconMessage, IconSettings, IconX } from "@tabler/icons-react";
 import {
   Children,
   createContext,
@@ -39,25 +31,63 @@ import {
   type ReactElement,
   type CSSProperties,
 } from "react";
+
+import { AppMark } from "./AppIcon";
+import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
-  isWorkspaceAppApprovalUrl,
-  resolveWorkspaceAppPath,
-  workspaceAppLocationMatches,
-} from "@t3tools/contracts";
+  encodeAppProfileId,
+  LABS_ORIGIN,
+  LABS_WORKSPACE_ID,
+  shellAppKey,
+  workspaceRpcAppId,
+  workspaceCatalogReadScript,
+  type ShellAppEntry,
+} from "./appProfile";
+import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
+import { appPinKey, getPinnedAppKeys } from "./connectedWorkspaces";
+import { FIRST_PAINT_SCRIPT } from "./firstPaint";
 import {
-  revealWorkspaceAppObject,
-  searchWorkspaceAppContent,
-  workspaceAppObjectUrl,
-} from "./workspaceAppReveal";
+  adoptGuestSurface,
+  applyGuestSurface,
+  cachedGuestSurface,
+  type SurfaceGuest,
+} from "./guestSurface";
+import { ShellIcon } from "./icons";
+import {
+  classifyAppIntent,
+  isAppsListRequest,
+  isExplicitPaneNavigationRequest,
+} from "./intentRouter";
+import { layoutStorage, appPageKey, savedAppPage } from "./layoutPreferences";
+import {
+  workspaceAppEntries,
+  workspaceAppEntryFor,
+  workspaceAppLinkEntries,
+  subscribeWorkspaceApps,
+} from "./useWorkspaceAppEntries";
+import {
+  attachWorkspaceAppChatBridge,
+  subscribeWorkspaceAppAssistantMentions,
+  workspaceAppAssistantMentions,
+  workspaceAppChatTarget,
+} from "./workspaceAppChat";
+import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
+import {
+  appFocusBlock,
+  createChromeClickArm,
+  keepAppKeyboardFocus,
+} from "./workspaceAppFocus.logic";
+import {
+  searchWorkspaceAppDecks,
+  workspaceAppDecksQuery,
+  workspaceAppInteract,
+  workspaceAppNavigationUrl,
+} from "./workspaceAppInteraction";
 import { attachLivePaneView, type LivePaneSnapshot } from "./workspaceAppLiveView";
-import {
-  workspaceAppScreen,
-  WORKSPACE_APP_SCREEN_LIMIT,
-  WORKSPACE_APP_STALE_WRITE_NOTE,
-} from "./workspaceAppScreen";
 import {
   MAIL_PANE_FALLBACK,
   WORKSPACE_APP_LOAD_WAIT_MS,
+  WORKSPACE_APP_RETRY_WAIT_MS,
   WORKSPACE_APP_SHOW_SETTLE_MS,
   WORKSPACE_APP_PARTIAL_NOTE,
   judgeWorkspaceAppRead,
@@ -65,56 +95,55 @@ import {
   type PaneSettleOutcome,
   workspaceAppContentRendered,
 } from "./workspaceAppPaneRead";
-import type {
-  WorkspaceAppPaneInput,
-  WorkspaceAppPaneResult,
-  DesktopBridge,
-  EnvironmentId,
-} from "@t3tools/contracts";
-import { shellAppKey, workspaceRpcAppId, type ShellAppEntry } from "./appProfile";
-import { AppIconBadge } from "./AppIcon";
 import {
-  classifyAppIntent,
-  isAppsListRequest,
-  isExplicitPaneNavigationRequest,
-} from "./intentRouter";
-import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
-import { syncHostedWorkspaces } from "./workspaceConnection";
+  revealWorkspaceAppObject,
+  searchWorkspaceAppContent,
+  workspaceAppObjectUrl,
+} from "./workspaceAppReveal";
 import {
-  adoptGuestSurface,
-  applyGuestSurface,
-  cachedGuestSurface,
-  type SurfaceGuest,
-} from "./guestSurface";
+  workspaceAppScreen,
+  WORKSPACE_APP_SCREEN_LIMIT,
+  WORKSPACE_APP_STALE_WRITE_NOTE,
+} from "./workspaceAppScreen";
+import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
+import {
+  DISPATCH_STARTER_SETUP_APPS,
+  DISPATCH_STARTER_SETUP_IDS,
+  isDispatchStarterSetupId,
+  requestDispatchStarterSetup,
+  type DispatchStarterSetupChange,
+  type DispatchStarterSetupReply,
+  type DispatchStarterSetupRequest,
+} from "./workspaceAppStarterSetup";
 
-import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
 import "./workspaceLayout.css";
 
-import {
-  workspaceAppEntries,
-  workspaceAppEntryFor,
-  subscribeWorkspaceApps,
-} from "./useWorkspaceAppEntries";
-import {
-  appFocusBlock,
-  createChromeClickArm,
-  keepAppKeyboardFocus,
-} from "./workspaceAppFocus.logic";
 import { useWorkspaceAppSurfaceVisibility } from "./workspaceAppSurfaceVisibility";
-import { appPinKey, getPinnedAppKeys } from "./connectedWorkspaces";
+import { claimWorkspaceAppTab } from "./workspaceAppTabClaim";
+import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
 import {
   useWorkspaceAppUiCapability,
   workspaceAppCapabilitySettled,
 } from "./workspaceAppUiCapability";
+import { syncHostedWorkspaces } from "./workspaceConnection";
 const storageKey = "agent-native.workspace-app";
+const workspaceAppCloseBlockedMessage = "The app could not be closed, so it remains open.";
 const headerButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
+/** A 28px icon button in the app pane header (Dispatch `.ib`). */
+const paneButton =
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-icon transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand [-webkit-app-region:no-drag]";
 const retryButton =
   "inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const WorkspaceAppTooltipContext = createContext<
   (label: string, control: ReactElement) => ReactNode
 >((_label, control) => control);
+
+/** The host's tooltip, for shell controls rendered outside the app pane (the chat header's reopen button). */
+export function useWorkspaceAppTooltip() {
+  return useContext(WorkspaceAppTooltipContext);
+}
 
 export function WorkspaceAppTooltipProvider({
   render,
@@ -230,6 +259,12 @@ export function nextCacheEviction(
 
 export type WorkspaceAppMode = "fullPage" | "panel";
 
+/** Draws the app pane header's More menu; `className` is the header's icon-button look for its trigger. */
+export type WorkspaceAppHeaderMenu = (
+  entry: ShellAppEntry,
+  pane: { readonly mode: WorkspaceAppMode; readonly className: string },
+) => ReactNode;
+
 interface DesktopNativeBridge {
   closeWorkspaceApps?: () => Promise<boolean>;
   closeWorkspaceApp?: (guestId: number) => Promise<boolean>;
@@ -270,11 +305,23 @@ const nextSelectionRequest = () => {
   return ++selectionRequest;
 };
 function lookup(key: string | null) {
-  return workspaceAppEntries().find((entry) => shellAppKey(entry) === key) ?? null;
+  return workspaceAppLinkEntries().find((entry) => shellAppKey(entry) === key) ?? null;
+}
+const RELOAD_MARKER_KEY = "agent-native.workspace-app.window";
+/**
+ * Agent-Native: a relaunch opens on Home, like mobile; only a reload of the same window
+ * brings the open app back. sessionStorage lives as long as the window, so it tells the two apart.
+ */
+function isWindowReload(): boolean {
+  const session = typeof window === "undefined" ? undefined : window.sessionStorage;
+  if (!session) return false;
+  const reloaded = session.getItem(RELOAD_MARKER_KEY) !== null;
+  session.setItem(RELOAD_MARKER_KEY, "1");
+  return reloaded;
 }
 let pendingRestoredSelectionKey = (() => {
   try {
-    return typeof window === "undefined" ? null : layoutStorage.getItem(storageKey);
+    return isWindowReload() ? layoutStorage.getItem(storageKey) : null;
   } catch (cause) {
     throw new Error("Unable to read saved workspace app selection", { cause });
   }
@@ -339,7 +386,6 @@ let cachedApps: CachedWorkspaceApp[] =
 let cacheEnvironment: EnvironmentId | null = null;
 const retiringApps = new Map<string, Promise<boolean>>();
 let cacheClock = 0;
-const appManifests = createAppManifestCache();
 const APP_RECENCY_KEY = "agent-native:recent-workspace-apps:v1";
 
 function recentAppKeys(): string[] {
@@ -398,7 +444,6 @@ export function startWorkspaceAppPreload(): () => void {
     return () => {};
   const environment = cacheEnvironment;
   const entries = workspaceAppEntries();
-  for (const entry of entries) void appManifests.load(entry);
   const queue = recentWorkspaceApps(entries);
   const isPinnedRun = getPinnedAppKeys().length > 0;
   let timer: number | undefined;
@@ -501,7 +546,9 @@ export function clearWorkspaceAppPaneError(): void {
   paneReadError = null;
   if (message !== null && cacheError === message) setCacheError(null);
 }
-type PaneErrorGuest = { executeJavaScript?: (code: string) => Promise<unknown> };
+type PaneErrorGuest = {
+  executeJavaScript?: (code: string) => Promise<unknown>;
+};
 /** Clears the pane-read banner when the guest now shows real content. */
 export async function clearWorkspaceAppPaneErrorIfRendered(
   guest: PaneErrorGuest,
@@ -581,7 +628,7 @@ async function allowLegacyAppClose(): Promise<boolean> {
   }
 }
 
-// A guest that vetoes close has unsaved state, so it must stay mounted.
+// A guest that vetoes close must stay mounted.
 async function closeGuest(guestId: number | null): Promise<boolean> {
   if (guestId == null) return false;
   const native = desktopNative();
@@ -643,9 +690,7 @@ async function makeRoom(protectedKeys: ReadonlySet<string>, request: number): Pr
     if (request !== selectionRequest) return false;
     if (!(await retireApp(victim))) {
       if (request !== selectionRequest) return false;
-      setCacheError(
-        "The app has unsaved changes or is not responding. Save your changes before opening another app.",
-      );
+      setCacheError(workspaceAppCloseBlockedMessage);
       return false;
     }
     if (request !== selectionRequest) return false;
@@ -688,7 +733,6 @@ export async function openWorkspaceApp(
   pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
-  void appManifests.load(validated);
   if (hasPerGuestClose()) {
     const request = nextSelectionRequest();
     setCacheError(null);
@@ -700,9 +744,7 @@ export async function openWorkspaceApp(
     const previous = cachedApps.find((app) => shellAppKey(app.entry) === key);
     if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
       if (!(await retireApp(previous)) || request !== selectionRequest || !canCommit()) {
-        setCacheError(
-          "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
-        );
+        setCacheError("This app is still open in another desktop connection.");
         return null;
       }
     }
@@ -904,8 +946,165 @@ export async function readDispatchCatalog(entry: ShellAppEntry): Promise<unknown
   if (!guest?.getURL || !guest.executeJavaScript) return null;
   if (new URL(guest.getURL()).origin !== new URL(entry.url).origin) return null;
   return guest.executeJavaScript(
-    `fetch(${JSON.stringify(DISPATCH_CATALOG_PATH)}, { credentials: "same-origin", headers: { accept: "application/json" } }).then((response) => response.ok ? response.json() : null, () => null)`,
+    workspaceCatalogReadScript(DISPATCH_CATALOG_PATH, new URL(entry.url).origin === LABS_ORIGIN),
   );
+}
+
+const DISPATCH_STARTER_SETUP_URL = `${LABS_ORIGIN}/dispatch`;
+const DISPATCH_STARTER_SETUP_LOAD_MS = 8000;
+
+async function withDispatchStarterSetupGuest<A>(
+  environmentId: EnvironmentId,
+  run: (guest: WorkspaceAppGuest) => Promise<A>,
+): Promise<A | undefined> {
+  const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
+    .desktopBridge?.preview;
+  if (!preview || typeof document === "undefined") return;
+  const entry = workspaceAppLinkEntries().find(
+    (app) =>
+      app.workspaceId === LABS_WORKSPACE_ID &&
+      app.catalogId === "dispatch" &&
+      app.url === DISPATCH_STARTER_SETUP_URL,
+  );
+  const existing = entry && guestFor(entry);
+  if (
+    existing?.executeJavaScript &&
+    existing
+      .closest("[data-workspace-app-environment]")
+      ?.getAttribute("data-workspace-app-environment") === environmentId &&
+    !brokenGuests.has(existing)
+  ) {
+    let page: URL | null = null;
+    try {
+      page = URL.parse(existing.getURL?.() ?? "");
+    } catch {
+      // Electron can find the element before its guest has attached.
+    }
+    if (
+      page?.origin === LABS_ORIGIN &&
+      (page.pathname === "/dispatch" || page.pathname.startsWith("/dispatch/"))
+    )
+      return run(existing);
+  }
+  const { partition } = await preview.getPreviewConfig(
+    environmentId,
+    encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session"),
+  );
+  if (!partition.startsWith("persist:t3code-preview-agent-native-app-")) return;
+
+  // First-run can render before WorkspaceAppHost, so attach only for this operation.
+  const guest = document.createElement("webview") as WorkspaceAppGuest;
+  guest.hidden = true;
+  guest.setAttribute("partition", partition);
+  guest.setAttribute("webpreferences", "sandbox=yes,contextIsolation=yes,nodeIntegration=no");
+  try {
+    const ready = await new Promise<boolean>((resolve) => {
+      const timeout = window.setTimeout(() => resolve(false), DISPATCH_STARTER_SETUP_LOAD_MS);
+      guest.addEventListener(
+        "dom-ready",
+        () => {
+          clearTimeout(timeout);
+          resolve(true);
+        },
+        { once: true },
+      );
+      guest.setAttribute("src", DISPATCH_STARTER_SETUP_URL);
+      document.body.append(guest);
+    });
+    if (ready && guest.executeJavaScript) return await run(guest);
+  } finally {
+    guest.remove();
+  }
+}
+
+function executeDispatchStarterSetup(
+  guest: WorkspaceAppGuest,
+  request: DispatchStarterSetupRequest,
+): Promise<DispatchStarterSetupReply> {
+  if (!guest.executeJavaScript) return Promise.resolve({ status: "unavailable" });
+  return guest.executeJavaScript(
+    `(${requestDispatchStarterSetup.toString()})(${JSON.stringify(LABS_ORIGIN)}, ${JSON.stringify(DISPATCH_STARTER_SETUP_IDS)}, ${JSON.stringify(request)})`,
+  ) as Promise<DispatchStarterSetupReply>;
+}
+
+export async function readWorkspaceStarterSetups(
+  environmentId: EnvironmentId,
+): Promise<DispatchStarterSetupReply> {
+  try {
+    return (
+      (await withDispatchStarterSetupGuest(environmentId, (guest) =>
+        executeDispatchStarterSetup(guest, { operation: "read" }),
+      )) ?? { status: "unavailable" }
+    );
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+export async function applyWorkspaceStarterSetups(
+  environmentId: EnvironmentId,
+  changes: readonly DispatchStarterSetupChange[],
+): Promise<readonly DispatchStarterSetupReply[]> {
+  if (
+    changes.length === 0 ||
+    changes.length > DISPATCH_STARTER_SETUP_IDS.length ||
+    new Set(changes.map(({ id }) => id)).size !== changes.length ||
+    !changes.every(
+      ({ id, enabled }) => isDispatchStarterSetupId(id) && typeof enabled === "boolean",
+    )
+  )
+    return [{ status: "unavailable" }];
+
+  const results: DispatchStarterSetupReply[] = [];
+  try {
+    await withDispatchStarterSetupGuest(environmentId, async (guest) => {
+      for (const { id, enabled } of changes) {
+        const result = await executeDispatchStarterSetup(guest, {
+          operation: "apply",
+          id,
+          enabled,
+        });
+        results.push(result);
+        if (result.status !== "applied" || result.id !== id || result.enabled !== enabled) return;
+        for (const appId of DISPATCH_STARTER_SETUP_APPS[id]) {
+          notifyWorkspaceStarterSetup(environmentId, appId);
+        }
+      }
+    });
+  } catch {
+    results.push({ status: "unavailable" });
+  }
+  return results.length > 0 ? results : [{ status: "unavailable" }];
+}
+
+function notifyWorkspaceStarterSetup(
+  environmentId: EnvironmentId,
+  catalogId: (typeof DISPATCH_STARTER_SETUP_APPS)[keyof typeof DISPATCH_STARTER_SETUP_APPS][number],
+) {
+  const entry = workspaceAppLinkEntries().find(
+    (app) =>
+      app.workspaceId === LABS_WORKSPACE_ID &&
+      app.catalogId === catalogId &&
+      app.url === `${LABS_ORIGIN}/${catalogId}`,
+  );
+  const guest = entry && guestFor(entry);
+  if (
+    guest
+      ?.closest("[data-workspace-app-environment]")
+      ?.getAttribute("data-workspace-app-environment") === environmentId
+  )
+    void guest
+      .executeJavaScript?.(`(() => {
+        const path = ${JSON.stringify(`/${catalogId}`)};
+        if (location.origin === ${JSON.stringify(LABS_ORIGIN)} &&
+            (location.pathname === path || location.pathname.startsWith(path + "/"))) {
+          window.dispatchEvent(new Event("agent-native:starter-mods"));
+          window.dispatchEvent(new Event("agentNative:refresh-data"));
+        }
+      })()`)
+      .catch(() => {
+        // An app that closed during the request loads its current flags when it next opens.
+      });
 }
 
 /**
@@ -920,9 +1119,15 @@ export async function approveWorkspaceAppDevicePane(
   if (!entry || input.approvalUrl === undefined) return { approved: false };
   if (await authorizeWorkspaceAppDevice(entry, input.approvalUrl)) return { approved: true };
   if (!threadVisible || guestFor(entry)) return { approved: false };
-  const opened = await readWorkspaceAppPane({ app: input.app, baseUrl: input.baseUrl, show: true });
+  const opened = await readWorkspaceAppPane({
+    app: input.app,
+    baseUrl: input.baseUrl,
+    show: true,
+  });
   if ("status" in opened) return { approved: false };
-  return { approved: await authorizeWorkspaceAppDevice(entry, input.approvalUrl) };
+  return {
+    approved: await authorizeWorkspaceAppDevice(entry, input.approvalUrl),
+  };
 }
 
 const DEVICE_USER_CODE = /^[A-Za-z0-9-]{4,32}$/;
@@ -987,7 +1192,7 @@ function workspaceAppApprovalGuests(
   environmentId?: EnvironmentId,
   app?: string,
 ) {
-  const appEntry = workspaceAppEntries().find(
+  const appEntry = workspaceAppLinkEntries().find(
     (entry) =>
       (app === undefined || workspaceRpcAppId(entry) === app) &&
       isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
@@ -1057,6 +1262,122 @@ export function useWorkspaceAppApprovalAvailable(
   );
 }
 
+/** The app's own account of a held call, as a person reads it. */
+export interface WorkspaceAppReviewView {
+  /** Everything read, as one string, so an approval can prove it answers exactly this. */
+  readonly content: string;
+  /** What the app says the call will do, when it says so in words. */
+  readonly notice: string | null;
+  /** The people the stored call reaches. */
+  readonly recipients: ReadonlyArray<string>;
+  /** The call's arguments as the app stored them, or null when it kept nothing whole to show. */
+  readonly fields: ReadonlyArray<{
+    readonly label: string;
+    readonly value: string;
+    readonly at?: number;
+  }> | null;
+  /** The whole stored call those fields come from, or undefined when it can't be read. */
+  readonly stored: unknown;
+}
+
+/** `unavailable`: no signed-in page could read it. `unreadable`: the app answered with something else. */
+export type WorkspaceAppReviewRead =
+  | ({ readonly status: "pending" } & WorkspaceAppReviewView)
+  | { readonly status: "expired" | "already_decided" | "unavailable" | "unreadable" };
+
+// Runs in the app's page. The decision token stays there; only what a person reads comes back.
+const REVIEW_CONTENT = `(view) => JSON.stringify([view?.id ?? null, view?.notice ?? null, view?.summary ?? null])`;
+
+/** Read a held action's review from a signed-in page of its app, without deciding it. */
+export async function readWorkspaceAppReview(
+  reviewUrl: string,
+  environmentId: EnvironmentId | undefined,
+  app: string,
+): Promise<WorkspaceAppReviewRead> {
+  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId, app);
+  const review = new URL(reviewUrl);
+  const script = `(async () => {
+    if (location.origin !== ${JSON.stringify(review.origin)}) return null;
+    const read = await fetch(${JSON.stringify(review.href)}, { credentials: "same-origin", redirect: "error", headers: { accept: "application/json" } });
+    if (!read.ok) return null;
+    const view = await read.json().catch(() => null);
+    return { state: view?.state, content: (${REVIEW_CONTENT})(view) };
+  })()`;
+  for (const guest of guests) {
+    try {
+      const view: unknown = await guest.executeJavaScript?.(script);
+      if (view) return readReviewView(view, review.pathname);
+    } catch {
+      // A guest that is still loading cannot read the review; try the next one.
+    }
+  }
+  return { status: "unavailable" };
+}
+
+function readReviewView(read: unknown, reviewPath: string): WorkspaceAppReviewRead {
+  const { state, content } = read as { state?: unknown; content?: unknown };
+  if (typeof content !== "string") return { status: "unreadable" };
+  const [id, notice, summary] = JSON.parse(content) as unknown[];
+  if (
+    typeof id !== "string" ||
+    id.toLowerCase() !== reviewPath.split("/").at(-1)?.toLowerCase() ||
+    (notice !== null && typeof notice !== "string")
+  )
+    return { status: "unreadable" };
+  if (state === "pending")
+    return {
+      status: "pending",
+      content,
+      notice: notice?.trim() ? notice : null,
+      ...storedCall(summary),
+    };
+  if (state === "expired" || state === "closed") return { status: "expired" };
+  return state === "approved" || state === "used" || state === "denied"
+    ? { status: "already_decided" }
+    : { status: "unreadable" };
+}
+
+/** The stored call itself, or undefined when the app sent none that can be read. */
+function storedArguments(details: unknown): unknown {
+  if (typeof details !== "string") return undefined;
+  try {
+    return JSON.parse(details);
+  } catch {
+    return undefined;
+  }
+}
+
+function storedCall(
+  summary: unknown,
+): Pick<WorkspaceAppReviewView, "recipients" | "fields" | "stored"> {
+  const none = { recipients: [], fields: null, stored: undefined };
+  if (typeof summary !== "object" || summary === null) return none;
+  const {
+    arguments: stored,
+    cut,
+    details,
+    fields,
+    recipients,
+  } = summary as Record<string, unknown>;
+  if (stored !== "stored" || cut !== false || !Array.isArray(fields) || !Array.isArray(recipients))
+    return none;
+  if (!recipients.every((person) => typeof person === "string")) return none;
+  const rows: { label: string; value: string; at?: number }[] = [];
+  for (const field of fields) {
+    const { label, value, choice, time } = (field ?? {}) as Record<string, unknown>;
+    if (typeof label !== "string" || typeof value !== "string") return none;
+    const at = (time as { at?: unknown } | undefined)?.at;
+    rows.push({
+      label,
+      value: typeof choice === "string" ? choice : value,
+      ...(typeof at === "number" ? { at } : {}),
+    });
+  }
+  return [...recipients, ...rows.map((row) => row.value)].some((text) => text.trim())
+    ? { recipients, fields: rows, stored: storedArguments(details) }
+    : none;
+}
+
 /**
  * Send an Approve or Deny for an action one of the person's apps held for review. The app only
  * accepts the decision from its own signed-in pages, so it is sent from an open page of that app's
@@ -1068,6 +1389,27 @@ export async function decideWorkspaceAppApproval(
   environmentId: EnvironmentId | undefined,
   app: string,
 ): Promise<WorkspaceAppApprovalOutcome> {
+  const outcome = await sendWorkspaceAppDecision(reviewUrl, decision, environmentId, app);
+  return outcome === "changed" ? "unavailable" : outcome;
+}
+
+/** Approve only what the person was shown: `changed` means the app's review differs, so nothing was sent. */
+export function approveShownWorkspaceAppReview(
+  reviewUrl: string,
+  environmentId: EnvironmentId | undefined,
+  app: string,
+  shown: Pick<WorkspaceAppReviewView, "content">,
+): Promise<WorkspaceAppApprovalOutcome | "changed"> {
+  return sendWorkspaceAppDecision(reviewUrl, "approve", environmentId, app, shown);
+}
+
+async function sendWorkspaceAppDecision(
+  reviewUrl: string,
+  decision: "approve" | "deny",
+  environmentId: EnvironmentId | undefined,
+  app: string,
+  shown?: Pick<WorkspaceAppReviewView, "content">,
+): Promise<WorkspaceAppApprovalOutcome | "changed"> {
   const guests = workspaceAppApprovalGuests(reviewUrl, environmentId, app);
   if (guests.length === 0) return "unavailable";
   const review = new URL(reviewUrl);
@@ -1078,6 +1420,8 @@ export async function decideWorkspaceAppApproval(
     if (!read.ok) return "unavailable";
     const view = await read.json();
     if (view.state !== "pending") return view.state === "expired" || view.state === "closed" ? "expired" : "already_decided";
+    const shown = ${JSON.stringify(shown?.content ?? null)};
+    if (shown !== null && shown !== (${REVIEW_CONTENT})(view)) return "changed";
     const sent = await fetch(url, {
       method: "POST",
       redirect: "error",
@@ -1092,6 +1436,7 @@ export async function decideWorkspaceAppApproval(
   for (const guest of guests) {
     try {
       const state = await guest.executeJavaScript?.(script);
+      if (state === "changed") return "changed";
       if (state === "approved" && decision === "approve") return "approved";
       if (state === "already_decided" || state === "used") return "already_decided";
       if (state === "denied" && decision === "deny") return "denied";
@@ -1128,14 +1473,9 @@ export function coldStartUrl(
       /* Missing storage uses the app's default page. */
     }
   }
-  const manifest = entry.profileId
-    ? appManifests.peek({ profileId: entry.profileId, url: entry.url })
+  const path = Object.hasOwn(LEGACY_LANDING_PATHS, entry.appId)
+    ? LEGACY_LANDING_PATHS[entry.appId]
     : undefined;
-  const path = manifest
-    ? manifest.landing
-    : Object.hasOwn(LEGACY_LANDING_PATHS, entry.appId)
-      ? LEGACY_LANDING_PATHS[entry.appId]
-      : undefined;
   return path ? resolveWorkspaceAppPath(entry.url, path) : entry.url;
 }
 
@@ -1178,18 +1518,6 @@ export function useWorkspaceAppNavigating(entry: ShellAppEntry) {
 /** Guest script that moves the app's own router; a pane never reloads to change its page. */
 function inDocumentNavigation(href: string): string {
   return `history.pushState(null, "", ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent("popstate"));`;
-}
-
-function sameAppView(left: string, right: string): boolean {
-  const canonical = (value: string) => {
-    const url = new URL(value);
-    url.pathname = url.pathname.replace(/\/$/, "");
-    url.searchParams.delete("account");
-    url.searchParams.delete("agentSidebar");
-    url.searchParams.sort();
-    return url.href;
-  };
-  return canonical(left) === canonical(right);
 }
 
 const KEYWORD_PRE_OPEN_KEY = "agentNative.keywordPreOpen";
@@ -1277,7 +1605,8 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     return null;
   const intent = classifyAppIntent(message, new Date(), selected?.appId);
   if (!intent) return null;
-  const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
+  const entries = intent.appId === "dispatch" ? workspaceAppLinkEntries() : workspaceAppEntries();
+  const entry = entries.find((app) => app.appId === intent.appId);
   if (!entry) return null;
   const url = resolveWorkspaceAppPath(entry.url, intent.deepLink);
   const search =
@@ -1316,7 +1645,10 @@ export interface WorkspaceAppRouting {
 export function beginWorkspaceAppRouting(
   message: string,
   environmentId: EnvironmentId,
-  route: { readonly call: AppRouteCall; readonly previousTurn?: string | undefined },
+  route: {
+    readonly call: AppRouteCall;
+    readonly previousTurn?: string | undefined;
+  },
 ): WorkspaceAppRouting | null {
   if (!routingEligible(environmentId)) return null;
   const openApp = selected ? workspaceRpcAppId(selected) : undefined;
@@ -1331,8 +1663,13 @@ export function beginWorkspaceAppRouting(
     generation === appRouteGeneration &&
     cacheEnvironment === environmentId &&
     selectionAtOpen === selectionRequest;
-  const installedEntry = (app: string) =>
-    workspaceAppEntries().find((entry) => workspaceRpcAppId(entry) === app);
+  const installedEntry = (app: string) => {
+    const entries =
+      app === "dispatch" || app.endsWith(":dispatch")
+        ? workspaceAppLinkEntries()
+        : workspaceAppEntries();
+    return entries.find((entry) => workspaceRpcAppId(entry) === app);
+  };
   const settled = runAppIntentRoute({
     request,
     call: route.call,
@@ -1345,18 +1682,9 @@ export function beginWorkspaceAppRouting(
       const entry = installedEntry(app);
       if (!entry) return false;
       const appsList = isAppsListRequest(message);
-      const manifest = appsList
-        ? undefined
-        : (appManifests.peek(entry) ?? (await appManifests.load(entry)));
       if (!isCurrent()) return false;
-      const legacy = manifest ? null : classifyAppIntent(message, new Date(), selected?.appId);
-      const path = appsList
-        ? "/apps"
-        : legacy?.appId === app
-          ? legacy.deepLink
-          : manifest
-            ? manifestRoutePath(manifest, message)
-            : undefined;
+      const legacy = appsList ? null : classifyAppIntent(message, new Date(), selected?.appId);
+      const path = appsList ? "/apps" : legacy?.appId === app ? legacy.deepLink : undefined;
       const url = path === undefined ? undefined : resolveWorkspaceAppPath(entry.url, path);
       if (app === openApp && !path) return true;
       try {
@@ -1414,7 +1742,8 @@ export async function showWorkspaceAppBesideChat(
   }
   let target: string | undefined;
   try {
-    if (url && !sameAppView(url, entry.url)) target = resolveWorkspaceAppPath(entry.url, url);
+    if (url && !sameWorkspaceAppView(url, entry.url))
+      target = resolveWorkspaceAppPath(entry.url, url);
   } catch {
     return false;
   }
@@ -1423,7 +1752,12 @@ export async function showWorkspaceAppBesideChat(
   const existingGuest = guestFor(entry);
   try {
     const current = existingGuest?.getURL?.();
-    if (target && current && current !== "about:blank" && !sameAppView(current, target))
+    if (
+      target &&
+      current &&
+      current !== "about:blank" &&
+      !sameWorkspaceAppView(current, workspaceAppDestination(current, target))
+    )
       navigatingAppViews.set(key, navigationRequest);
     else navigatingAppViews.delete(key);
   } catch {
@@ -1485,13 +1819,12 @@ export async function showWorkspaceAppBesideChat(
         return true;
       if (/\/(?:sign-in|sign-up|login)(?:\/|$)/.test(page.pathname)) return true;
       const broken = brokenGuests.has(guest);
-      if (!broken && sameAppView(current, targetUrl)) return true;
-      const destination = new URL(workspaceAppNavigationUrl(entry.url, current, targetUrl));
-      const account = page.searchParams.get("account");
-      if (account && !destination.searchParams.has("account"))
-        destination.searchParams.set("account", account);
-      if (!broken && sameAppView(current, destination.href)) return true;
-      if (broken) {
+      const destination = new URL(
+        workspaceAppDestination(current, workspaceAppNavigationUrl(entry.url, current, targetUrl)),
+      );
+      if (!broken && sameWorkspaceAppView(current, destination.href)) return true;
+      // Only the server can answer the open route; the app's router has no such page.
+      if (broken || destination.pathname === `${mount}/_agent-native/open`) {
         await reloadWorkspaceAppGuest(guest, destination.href);
         return true;
       }
@@ -1520,6 +1853,24 @@ export async function showWorkspaceAppBesideChat(
   return navigate().finally(finishNavigation);
 }
 
+/** Opens a link into an installed app beside the chat. False leaves the link to the browser. */
+export function openWorkspaceAppLink(href: string): boolean {
+  if (!desktopNative()) return false;
+  const match = matchWorkspaceAppLink(href, workspaceAppLinkEntries(), (entry) => ({
+    id: workspaceRpcAppId(entry),
+    url: entry.url,
+  }));
+  const entry = match && lookup(shellAppKey(match.app));
+  if (!entry) return false;
+  // The person's click outranks an app view still being chosen for their last message.
+  cancelWorkspaceAppRouting();
+  revealWorkspaceAppChat();
+  void showWorkspaceAppBesideChat(entry, resolveWorkspaceAppPath(entry.url, match.path)).catch(() =>
+    reportWorkspaceAppError(`Could not open ${entry.displayName}.`),
+  );
+  return true;
+}
+
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
 let paneReadRevision = 0;
 
@@ -1536,7 +1887,10 @@ export async function mintWorkspaceAppPaneTurnGrant(
   if (!entry || !desktopNative()) return { code: "pane_not_available" };
   try {
     if (!guestFor(entry)) {
-      const opened = await readWorkspaceAppPane({ app: input.app, baseUrl: input.baseUrl });
+      const opened = await readWorkspaceAppPane({
+        app: input.app,
+        baseUrl: input.baseUrl,
+      });
       if ("status" in opened)
         return {
           code: opened.code === "sign_in_required" ? "sign_in_required" : "pane_not_available",
@@ -1615,7 +1969,11 @@ function waitForWorkspaceAppGuest(entry: ShellAppEntry, visible = true, timeoutM
         ready();
       } catch {}
     });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
     document.addEventListener("dom-ready", onReady, { capture: true });
   });
 }
@@ -1670,7 +2028,10 @@ export async function readWorkspaceAppPane(
   const settleTiming = () =>
     settleOutcome === undefined
       ? {}
-      : { paneSettleMs: Math.round(settleMs), paneSettleFallbackMs: Math.round(fallbackMs) };
+      : {
+          paneSettleMs: Math.round(settleMs),
+          paneSettleFallbackMs: Math.round(fallbackMs),
+        };
   const fail = (
     code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
     message: string,
@@ -1701,7 +2062,13 @@ export async function readWorkspaceAppPane(
         (input.path === undefined ||
           workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, input.path), url))
       )
-        return { app: input.app, url, title: entry.displayName, screen: "", unchanged: true };
+        return {
+          app: input.app,
+          url,
+          title: entry.displayName,
+          screen: "",
+          unchanged: true,
+        };
     } catch {}
   }
   if (entry && input.toolDone && input.path !== undefined && onScreen) {
@@ -1731,7 +2098,13 @@ export async function readWorkspaceAppPane(
       const context = await readWorkspaceAppIdentity(entry);
       if (!context || !("calendarId" in context) || !context.calendarId)
         return fail("pane_not_available", "The Calendar guest has no signed-in own calendar.");
-      return { app: input.app, url: entry.url, title: entry.displayName, screen: "", context };
+      return {
+        app: input.app,
+        url: entry.url,
+        title: entry.displayName,
+        screen: "",
+        context,
+      };
     } catch {
       return fail("pane_not_available", "The Calendar guest identity could not be read.");
     }
@@ -1763,7 +2136,7 @@ export async function readWorkspaceAppPane(
         const target = new URL(workspaceAppNavigationUrl(entry.url, current.href, preserved));
         const account = current.searchParams.get("account");
         if (account) target.searchParams.set("account", account);
-        if (!sameAppView(current.href, target.href)) refreshTarget = target.href;
+        if (!sameWorkspaceAppView(current.href, target.href)) refreshTarget = target.href;
       }
       const currentUrl = guest.getURL?.() || entry.url;
       const objectUrl = workspaceAppObjectUrl(
@@ -1783,20 +2156,23 @@ export async function readWorkspaceAppPane(
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)});
         const previous = snapshot().contentKey;
+        const toolDone = () => window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, writeId: ${JSON.stringify(input.writeId)}, completedSideEffect: true, isError: false } }));
         const started = performance.now();
         const outcome = await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS}, 300, ${refreshTarget === null}, {
           url: ${JSON.stringify(refreshTarget ?? undefined)},
           writeId: ${JSON.stringify(input.writeId)},
           begin: () => {
             ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
-            window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, writeId: ${JSON.stringify(input.writeId)}, completedSideEffect: true, isError: false } }));
+            toolDone();
           },
+          retry: toolDone,
+          retryMs: ${WORKSPACE_APP_RETRY_WAIT_MS},
         });
         const elapsedMs = performance.now() - started;
         (${revealWorkspaceAppObject.toString()})();
         const current = snapshot();
         const notes = [
-          current.writePending || outcome === "timeout" ? ${JSON.stringify(WORKSPACE_APP_STALE_WRITE_NOTE)} : null,
+          current.writePending ? ${JSON.stringify(WORKSPACE_APP_STALE_WRITE_NOTE)} : null,
           current.busy || current.pendingRequests ? ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} : null,
         ].filter(Boolean);
         return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, paneSettleOutcome: outcome, elapsedMs, ...(notes.length ? { note: notes.join(" ") } : {}) };
@@ -2065,9 +2441,7 @@ export async function readWorkspaceAppPane(
     }
     clearWorkspaceAppPaneError();
     const notes = [
-      current.writePending || (input.toolDone && settleOutcome === "timeout")
-        ? WORKSPACE_APP_STALE_WRITE_NOTE
-        : null,
+      current.writePending ? WORKSPACE_APP_STALE_WRITE_NOTE : null,
       current.truncated && input.app === "calendar" ? CALENDAR_TRUNCATED_NOTE : null,
       verdict === "partial" ? WORKSPACE_APP_PARTIAL_NOTE : null,
       redirectNote,
@@ -2165,10 +2539,7 @@ export async function closeWorkspaceApp() {
     }
     const cached = cachedApps.find((app) => shellAppKey(app.entry) === shellAppKey(current));
     if (!cached || !(await retireApp(cached)) || request !== selectionRequest) {
-      if (request === selectionRequest)
-        setCacheError(
-          "The app has unsaved changes or is not responding. Save your changes before closing.",
-        );
+      if (request === selectionRequest) setCacheError(workspaceAppCloseBlockedMessage);
       return;
     }
     cachedApps = removeCachedApp(cachedApps, current);
@@ -2214,7 +2585,7 @@ subscribeWorkspaceApps(() => {
     setSelected(restored);
   }
   // A temporarily unavailable catalog must not discard a guest's unsaved state.
-  const allowed = new Set(workspaceAppEntries().map(shellAppKey));
+  const allowed = new Set(workspaceAppLinkEntries().map(shellAppKey));
   for (const app of cachedApps) if (!allowed.has(shellAppKey(app.entry))) void retireApp(app);
 });
 
@@ -2342,8 +2713,11 @@ export function WorkspaceAppSurface({
   prewarmed = false,
   visible = true,
   appSettings,
-  appHeaderAction,
+  appHeaderMenu,
+  starterMods,
   onLoadStateChange,
+  showHeader = true,
+  onAppNavigation,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
@@ -2352,6 +2726,10 @@ export function WorkspaceAppSurface({
   staged?: boolean;
   /** A pinned guest can confirm its first paint while transparent. */
   prewarmed?: boolean;
+  /** Setup supplies its own controls instead of workspace chat and close. */
+  showHeader?: boolean;
+  /** Committed same-origin main-frame documents. Never forward query strings or fragments. */
+  onAppNavigation?: ((pathname: string) => void) | undefined;
   /** Reports whether this app has painted, failed, or is still loading, so the host can swap it in once it is ready. */
   onLoadStateChange?: ((appKey: string, state: WorkspaceAppLoadState) => void) | undefined;
   /** The host is on screen (not hidden behind a modal route). Guest webviews stay mounted either way. */
@@ -2360,9 +2738,9 @@ export function WorkspaceAppSurface({
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   /** The app's own native settings, rendered inside its pane. Null when the app has none. */
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
-  appHeaderAction?:
-    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
-    | undefined;
+  /** The header's More menu, which the host draws because its menu primitive lives there. */
+  appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
+  starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
   const appSettingsContent = appSettings?.(entry) ?? null;
@@ -2425,9 +2803,11 @@ export function WorkspaceAppSurface({
     message: string;
     canRetry?: boolean;
   } | null>(null);
-  const [result, setResult] = useState<{ key: string; partition?: string; error?: string } | null>(
-    null,
-  );
+  const [result, setResult] = useState<{
+    key: string;
+    partition?: string;
+    error?: string;
+  } | null>(null);
   const appKey = shellAppKey(entry);
   const surfaceCacheKey = JSON.stringify([
     environmentId,
@@ -2466,7 +2846,10 @@ export function WorkspaceAppSurface({
   const probeInFlightRef = useRef<number | null>(null);
   // Close-veto and blocked-navigation notices on a ready guest are non-blocking
   // and dismissible, so they never cover the guest's own save controls.
-  const [warning, setWarning] = useState<{ key: string; message: string } | null>(null);
+  const [warning, setWarning] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   // A provider sign-in (Google, and anything else the auth policy allows) takes
   // the guest off the app's own origin. The pane then has no way back on its own,
   // so it names the host and offers one.
@@ -2502,6 +2885,36 @@ export function WorkspaceAppSurface({
   }, [environmentId, entry.profileId, entry.displayName, getConfig, key]);
   useEffect(() => loadConfig(), [loadConfig]);
   const current = result?.key === key ? result : null;
+  const catalogId = entry.workspaceId === LABS_WORKSPACE_ID ? entry.catalogId : undefined;
+  const activeMods = catalogId ? starterMods?.[catalogId] : undefined;
+  useEffect(() => {
+    const guest = guestRef.current as WorkspaceAppGuest | null;
+    if (!current?.partition || !guest?.executeJavaScript || !catalogId || !activeMods) return;
+    const basePath = `/${catalogId}`;
+    const apply = () => {
+      void guest
+        .executeJavaScript?.(`(() => {
+        if (location.origin !== ${JSON.stringify(LABS_ORIGIN)}) return;
+        const basePath = ${JSON.stringify(basePath)};
+        if (location.pathname !== basePath && !location.pathname.startsWith(basePath + "/")) return;
+        window.__agentNativeStarterMods = ${JSON.stringify(activeMods)};
+        window.dispatchEvent(new Event("agent-native:starter-mods"));
+      })()`)
+        .catch((error: unknown) => {
+          setWarning({
+            key,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+    };
+    guest.addEventListener("dom-ready", apply);
+    try {
+      if (guest.getURL?.()) apply();
+    } catch {
+      // The guest is attaching. dom-ready applies the settings once it has a document.
+    }
+    return () => guest.removeEventListener("dom-ready", apply);
+  }, [activeMods, catalogId, current?.partition, key]);
   useRegisterGuest(entry, guestRef, current?.partition);
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
@@ -2528,6 +2941,22 @@ export function WorkspaceAppSurface({
       | null;
     if (!current?.partition || !guest?.getURL || !guest.executeJavaScript) return;
     let target: ReturnType<typeof workspaceAppChatTarget> = null;
+    const mentionAppId =
+      entry.workspaceId === LABS_WORKSPACE_ID &&
+      URL.parse(entry.url)?.origin === LABS_ORIGIN &&
+      (catalogId === "content-2" || catalogId === "slack-2" || catalogId === "merge-2")
+        ? catalogId
+        : null;
+    const activeMentionTarget = () => {
+      if (!active || !visible || !mentionAppId) return null;
+      const page = URL.parse(guest.getURL?.() ?? "");
+      if (
+        !page ||
+        (page.pathname !== `/${mentionAppId}` && !page.pathname.startsWith(`/${mentionAppId}/`))
+      )
+        return null;
+      return workspaceAppAssistantMentions(environmentId);
+    };
     return attachWorkspaceAppChatBridge(
       guest as Parameters<typeof attachWorkspaceAppChatBridge>[0],
       {
@@ -2540,10 +2969,28 @@ export function WorkspaceAppSurface({
           return target.deliver(request);
         },
         subscribeRunning: (listener) => target?.subscribeRunning(listener) ?? (() => {}),
+        assistantMentions: mentionAppId
+          ? {
+              roster: () => activeMentionTarget()?.assistants ?? [],
+              subscribe: subscribeWorkspaceAppAssistantMentions,
+              deliver: async (mention) =>
+                (await activeMentionTarget()?.deliver(mentionAppId, key, mention)) ?? false,
+            }
+          : undefined,
       },
     );
-  }, [entry.url, environmentId, current?.partition, active, visible]);
+  }, [
+    entry.url,
+    entry.workspaceId,
+    catalogId,
+    key,
+    environmentId,
+    current?.partition,
+    active,
+    visible,
+  ]);
   const entryUrl = entry.url;
+  const reportAppNavigation = useEffectEvent((path: string) => onAppNavigation?.(path));
   const guestDisplayName = useEffectEvent(() => entry.displayName);
   const guestSurfaceCacheKey = useEffectEvent(() => surfaceCacheKey);
   const rememberGuestPage = useEffectEvent((url: string) => rememberWorkspaceAppPage(entry, url));
@@ -2667,13 +3114,20 @@ export function WorkspaceAppSurface({
       if (documentLoaded) startProbe();
     };
     const failed = (event: Event) => {
-      const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
+      const details = event as Event & {
+        isMainFrame?: boolean;
+        errorCode?: number;
+      };
       if (!details.isMainFrame || details.errorCode === -3) return;
       brokenGuests.add(guest);
       invalidateAttempt();
       // Latch the failure for this attempt; an error document's follow-up
       // dom-ready/did-finish-load must not clear it.
-      setViewError({ key, message: `Unable to load ${guestDisplayName()}.`, canRetry: true });
+      setViewError({
+        key,
+        message: `Unable to load ${guestDisplayName()}.`,
+        canRetry: true,
+      });
     };
     // Cancelled loads may leave the painted document without another dom-ready.
     // Probe it instead of treating ERR_ABORTED as readiness; the attempt fence
@@ -2695,7 +3149,10 @@ export function WorkspaceAppSurface({
       clearReady();
     };
     const navigated = (event: Event) => {
-      const details = event as Event & { url?: string; httpResponseCode?: number };
+      const details = event as Event & {
+        url?: string;
+        httpResponseCode?: number;
+      };
       const url = details.url ?? "";
       // A user navigation only proves recovery when it lands on a real document
       // with a non-error response. An HTTP >= 400 page may be the app's own SPA
@@ -2706,7 +3163,11 @@ export function WorkspaceAppSurface({
           brokenGuests.add(guest);
           invalidateAttempt();
           clearReady();
-          setViewError({ key, message: `Unable to load ${guestDisplayName()}.`, canRetry: true });
+          setViewError({
+            key,
+            message: `Unable to load ${guestDisplayName()}.`,
+            canRetry: true,
+          });
         }
         return;
       }
@@ -2719,22 +3180,15 @@ export function WorkspaceAppSurface({
       clearReady();
       setViewError((error) => (error?.key === key ? null : error));
       setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
-      const host = (() => {
-        try {
-          const parsed = new URL(url);
-          return parsed.protocol === "https:" ? parsed.host : null;
-        } catch {
-          return null;
-        }
-      })();
-      const appOrigin = (() => {
-        try {
-          return new URL(entryUrl).origin;
-        } catch {
-          return null;
-        }
-      })();
-      const leftApp = host !== null && appOrigin !== null && `https://${host}` !== appOrigin;
+      const page = URL.parse(url);
+      const appOrigin = URL.parse(entryUrl)?.origin;
+      // Electron's webview did-navigate can omit the HTTP status.
+      const status = details.httpResponseCode ?? 200;
+      if (page && page.origin === appOrigin && status >= 200 && status < 300) {
+        reportAppNavigation(page.pathname);
+      }
+      const leftApp =
+        page?.protocol === "https:" && appOrigin !== undefined && page.origin !== appOrigin;
       setForeignSignInKey((current) => {
         if (leftApp) return key;
         return current === key ? null : current;
@@ -2768,12 +3222,10 @@ export function WorkspaceAppSurface({
     const closeBlocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId: number }>).detail;
       if (detail?.guestId !== webviewId()) return;
-      // A vetoed close means unsaved state: warn without covering the save
-      // controls, and never offer a reload.
+      // A veto may have different causes, so report only that the guest remains open.
       setWarning({
         key,
-        message:
-          "The app has unsaved changes or is not responding. Save your changes before closing.",
+        message: workspaceAppCloseBlockedMessage,
       });
     };
     guest.addEventListener("dom-ready", ready);
@@ -2878,13 +3330,21 @@ export function WorkspaceAppSurface({
       if (typeof reload !== "function") {
         // Without reload there is nothing to retry: surface an honest error
         // instead of a silent no-op that would leave the guest loading forever.
-        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+        setViewError({
+          key,
+          message: `Unable to reload ${entry.displayName}.`,
+          canRetry: true,
+        });
         return;
       }
       try {
         reload.call(guest);
       } catch {
-        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+        setViewError({
+          key,
+          message: `Unable to reload ${entry.displayName}.`,
+          canRetry: true,
+        });
       }
       return;
     }
@@ -2918,7 +3378,6 @@ export function WorkspaceAppSurface({
   useEffect(() => {
     onLoadStateChange?.(appKey, loadState);
   }, [onLoadStateChange, appKey, loadState]);
-  const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   const openThisAppChat = () => {
     if (mode === "fullPage") {
       openAppChatHandler?.(shellAppKey(entry));
@@ -2936,17 +3395,33 @@ export function WorkspaceAppSurface({
       data-workspace-app-environment={environmentId ?? undefined}
       data-app-mode={mode}
     >
-      {active || staged ? (
+      {showHeader && (active || staged) ? (
         <header
-          className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center justify-between gap-3 border-b border-border px-4"
+          className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center gap-2.5 border-b border-hairline pr-2.5 pl-3.5 text-[13px] font-[550]"
           data-workspace-app-header
         >
-          <span className="flex min-w-0 items-center gap-2">
-            <AppIconBadge entry={entry} size="sm" />
-            <span className="min-w-0 truncate text-sm font-medium">{entry.displayName}</span>
+          {mode === "fullPage" ? (
+            <>
+              {tooltip(
+                "Open chat",
+                <button
+                  type="button"
+                  aria-label="Open chat"
+                  data-opens-chat=""
+                  onClick={openThisAppChat}
+                  className={paneButton}
+                >
+                  <ShellIcon icon={IconMessage} />
+                </button>,
+              )}
+              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" />
+            </>
+          ) : null}
+          <span className="flex min-w-0 items-center gap-2.5">
+            <AppMark entry={entry} size={22} />
+            <span className="min-w-0 truncate">{entry.displayName}</span>
           </span>
-          <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
-            {appHeaderAction?.(entry, environmentId)}
+          <div className="ml-auto flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
             {foreignSignInKey === key
               ? tooltip(
                   `Back to ${entry.displayName}`,
@@ -2954,9 +3429,9 @@ export function WorkspaceAppSurface({
                     type="button"
                     aria-label={`Back to ${entry.displayName}`}
                     onClick={backToApp}
-                    className={headerButton}
+                    className={paneButton}
                   >
-                    <IconArrowLeft size={16} aria-hidden="true" />
+                    <ShellIcon icon={IconArrowLeft} />
                   </button>,
                 )
               : null}
@@ -2977,39 +3452,27 @@ export function WorkspaceAppSurface({
                       } catch {
                         // Settings remain usable when storage is unavailable.
                       }
-                      setSettingsState({ open: !settingsOpen, generation: null });
+                      setSettingsState({
+                        open: !settingsOpen,
+                        generation: null,
+                      });
                     }}
-                    className={`${headerButton}${settingsOpen ? " bg-accent text-foreground" : ""}`}
+                    className={`${paneButton}${settingsOpen ? " bg-hover text-foreground" : ""}`}
                   >
-                    <IconSettings size={16} aria-hidden="true" />
+                    <ShellIcon icon={IconSettings} />
                   </button>,
                 )
               : null}
+            {appHeaderMenu?.(entry, { mode, className: paneButton })}
             {tooltip(
-              modeLabel,
+              `Close ${entry.displayName}`,
               <button
                 type="button"
-                aria-label={modeLabel}
-                data-opens-chat={mode === "fullPage" ? "" : undefined}
-                onClick={openThisAppChat}
-                className={headerButton}
-              >
-                {mode === "fullPage" ? (
-                  <IconMessageCircle size={16} aria-hidden="true" />
-                ) : (
-                  <IconLayoutSidebarLeftCollapse size={16} aria-hidden="true" />
-                )}
-              </button>,
-            )}
-            {tooltip(
-              "Close app",
-              <button
-                type="button"
-                aria-label="Close app"
+                aria-label={`Close ${entry.displayName}`}
                 onClick={closeWorkspaceApp}
-                className={headerButton}
+                className={paneButton}
               >
-                <IconX size={16} aria-hidden="true" />
+                <ShellIcon icon={IconX} />
               </button>,
             )}
           </div>
@@ -3021,7 +3484,9 @@ export function WorkspaceAppSurface({
         ) : current?.partition ? (
           <webview
             ref={guestRef}
-            {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
+            {...({ allowpopups: "true" } as unknown as {
+              readonly allowpopups?: boolean;
+            })}
             key={key}
             partition={current.partition}
             webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
@@ -3101,16 +3566,16 @@ export function WorkspaceAppHost({
   mode = "fullPage",
   visible = true,
   appSettings,
-  appHeaderAction,
+  appHeaderMenu,
+  starterMods,
 }: {
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   mode?: WorkspaceAppMode;
   visible?: boolean;
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
-  appHeaderAction?:
-    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
-    | undefined;
+  appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
+  starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
   const apps = useWorkspaceAppCache();
   const activeEntry = useWorkspaceApp();
@@ -3172,7 +3637,8 @@ export function WorkspaceAppHost({
         mode={mode}
         visible={visible}
         appSettings={appSettings}
-        appHeaderAction={appHeaderAction}
+        appHeaderMenu={appHeaderMenu}
+        starterMods={starterMods}
       />
     ) : null;
   if (!apps.length) return null;
@@ -3247,7 +3713,8 @@ export function WorkspaceAppHost({
               prewarmed={app.prewarmed === true && inEnvironment}
               visible={visible}
               appSettings={appSettings}
-              appHeaderAction={appHeaderAction}
+              appHeaderMenu={appHeaderMenu}
+              starterMods={inEnvironment ? starterMods : undefined}
               onLoadStateChange={reportLoadState}
             />
           </div>

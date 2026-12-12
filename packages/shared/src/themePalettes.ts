@@ -301,12 +301,68 @@ function frameworkColors(appearance: ThemeAppearance): ThemeColors {
   };
 }
 
+const MVP_HOVER = "rgb(255 255 255 / 6%)";
+const MVP_SELECTED = "rgb(255 255 255 / 10%)";
+
+/** Dispatch MVP dark palette (ENG-14724). Layered over the synced framework tokens rather than
+    edited into them, because the sync script regenerates those from agent-native core. */
+export const AGENT_NATIVE_MVP_DARK_OVERRIDES = {
+  canvas: "#222222",
+  chrome: "#222222",
+  toolbar: "#222222",
+  toolbarForeground: "#eeeeee",
+  toolbarBorder: "#333333",
+  toolbarControl: "#2a2a2a",
+  toolbarControlForeground: "#eeeeee",
+  toolbarControlHover: MVP_HOVER,
+  surface: "#2a2a2a",
+  surfaceRaised: "#2a2a2a",
+  surfaceOverlay: "#2a2a2a",
+  text: "#eeeeee",
+  textMuted: "#b4b4b4",
+  border: "#333333",
+  input: "#3a3a3a",
+  focus: "#1a70eb",
+  accent: "#1a70eb",
+  accentForeground: "#ffffff",
+  secondary: "#333333",
+  secondaryForeground: "#eeeeee",
+  muted: MVP_SELECTED,
+  mutedForeground: "#b4b4b4",
+  placeholder: "#9e9e9e",
+  secondaryLabel: "#9e9e9e",
+  iconMuted: "#999999",
+  error: "#ff6467",
+  errorForeground: "#ff6467",
+  update: "#1a70eb",
+  accentSurface: MVP_HOVER,
+  accentSurfaceForeground: "#eeeeee",
+  messageSurface: "#333333",
+  messageForeground: "#eeeeee",
+  messageAction: "#1a70eb",
+  messageActionForeground: "#ffffff",
+  messageActionHover: "#1763cf",
+  codeBackground: "#2a2a2a",
+  codeForeground: "#eeeeee",
+  sidebar: "#2a2a2a",
+  sidebarForeground: "#eeeeee",
+  sidebarMutedForeground: "#b4b4b4",
+  sidebarControlSurface: "#222222",
+  sidebarRowHover: MVP_HOVER,
+  sidebarRowActive: MVP_SELECTED,
+  sidebarRowSelected: MVP_SELECTED,
+  sidebarBorder: "#333333",
+  terminalBackground: "#222222",
+  terminalForeground: "#eeeeee",
+  terminalCursor: "#eeeeee",
+} satisfies Partial<ThemeColors>;
+
 export const AGENT_NATIVE_THEME: ThemeDefinition = {
   id: "agent-native",
   label: "Agent-Native",
   appearance: "light",
   colors: frameworkColors("light"),
-  variants: { dark: frameworkColors("dark") },
+  variants: { dark: { ...frameworkColors("dark"), ...AGENT_NATIVE_MVP_DARK_OVERRIDES } },
   sidebarArtwork: false,
 };
 

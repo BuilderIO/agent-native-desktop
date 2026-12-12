@@ -18,35 +18,69 @@ const arrayField = (value: unknown, field: string): ReadonlyArray<unknown> | und
   return Array.isArray(entry) ? entry : undefined;
 };
 
-/**
- * Read-only tools that answer "is Google linked here". Mail falls back to local labels when Gmail
- * is not linked, and those are never Gmail's system labels, so a system label proves Gmail.
- */
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+
+const accountStatus = (status: unknown): AlwaysOnServiceConnection => {
+  switch (status) {
+    case "connected":
+    case "ready":
+      return "connected";
+    case "checking":
+    case "pending":
+      return "syncing";
+    case "needs_reauth":
+    case "revoked":
+    case "unavailable":
+    case "reconnect":
+      return "reconnect";
+    case "not_connected":
+    case "needs_grant":
+    case "selected_connection_required":
+    case "disabled":
+      return "not_connected";
+    default:
+      return "unknown";
+  }
+};
+
+const readAccounts = (value: unknown, key: string): AlwaysOnServiceConnection => {
+  const accounts = arrayField(value, key);
+  if (accounts === undefined) return "unknown";
+  const statuses = accounts.map((account) => accountStatus(field(account, "status")));
+  return (
+    (["connected", "syncing", "reconnect", "unknown"] as const).find((status) =>
+      statuses.includes(status),
+    ) ?? "not_connected"
+  );
+};
+
 const PROBES = {
   mail: {
     app: "mail",
-    tool: "list-labels",
-    read: (value: unknown): AlwaysOnServiceConnection => {
-      const labels = arrayField(value, "labels");
-      if (labels === undefined) return "unknown";
-      return labels.some(
-        (label) =>
-          typeof label === "object" &&
-          label !== null &&
-          (label as Record<string, unknown>).type === "system",
-      )
-        ? "connected"
-        : "not_connected";
-    },
+    tool: "get-mail-connection-state",
+    read: (value: unknown) => readAccounts(value, "accounts"),
   },
   calendar: {
     app: "calendar",
-    tool: "list-google-calendars",
-    read: (value: unknown): AlwaysOnServiceConnection => {
-      const calendars = arrayField(value, "calendars");
-      if (calendars === undefined) return "unknown";
-      return calendars.length > 0 ? "connected" : "not_connected";
-    },
+    tool: "get-google-calendar-connection",
+    read: (value: unknown) => accountStatus(field(value, "status")),
+  },
+  content: {
+    app: "content",
+    tool: "get-notion-sync-connection",
+    read: (value: unknown) => accountStatus(field(value, "readiness")),
+  },
+  slack: {
+    app: "team-chat",
+    tool: "get-connection-status",
+    read: (value: unknown) => readAccounts(value, "connections"),
+  },
+  // Merge has no status tool; its dashboard only answers once a GitHub account is linked.
+  github: {
+    app: "merge",
+    tool: "get-dashboard",
+    read: (value: unknown) => (arrayField(value, "repos") === undefined ? "unknown" : "connected"),
   },
 } as const;
 
@@ -57,7 +91,7 @@ const probe = Effect.fn("AlwaysOn.probeConnection")(
     const entry = apps.find(app);
     if (entry === undefined) return "unknown" as const;
     const connection = yield* apps.storedConnection(entry);
-    if (Option.isNone(connection)) return "unknown" as const;
+    if (Option.isNone(connection)) return "not_connected" as const;
     const result = yield* apps.call(
       entry,
       connection.value,
@@ -84,10 +118,24 @@ const probe = Effect.fn("AlwaysOn.probeConnection")(
     ),
 );
 
-/** Never starts a sign-in: an app this desktop has not connected to yet reports `unknown`. */
+/** Only reads app connections already authorized on this desktop. */
 export const readAlwaysOnConnections = Effect.fn("AlwaysOn.readConnections")(function* (
   environmentId: string,
+  onboarding = false,
 ) {
+  if (onboarding) {
+    const { mail, calendar, content, slack, github } = yield* Effect.all(
+      {
+        mail: probe(environmentId, "mail"),
+        calendar: probe(environmentId, "calendar"),
+        content: probe(environmentId, "content"),
+        slack: probe(environmentId, "slack"),
+        github: probe(environmentId, "github"),
+      },
+      { concurrency: 5 },
+    );
+    return { mail, calendar, content, slack, github } satisfies AlwaysOnConnectionsResult;
+  }
   const [mail, calendar] = yield* Effect.all(
     [probe(environmentId, "mail"), probe(environmentId, "calendar")],
     { concurrency: 2 },

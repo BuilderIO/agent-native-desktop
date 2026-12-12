@@ -33,11 +33,14 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
+import { IconCircle } from "@tabler/icons-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
+import { usePrimarySettings } from "../../hooks/useSettings";
+import { IS_AGENT_NATIVE } from "../../branding";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import {
@@ -104,6 +107,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/shortcuts": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
+  "/settings/assistants": IconCircle,
   "/settings/threads": MessagesSquareIcon,
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,
@@ -148,7 +152,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  const hasSecretProviders = useHasSecretProvidersEnvironment();
+  const assistantsEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
+  const navGroups = settingsNavGroups(hasSecretProviders, assistantsEnabled || IS_AGENT_NATIVE);
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;

@@ -3,6 +3,11 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
+import {
+  actionReceiptFromToolItem,
+  groupActionReceipts,
+  type ReceiptRow,
+} from "@t3tools/client-runtime/work-log/action-receipt";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -28,6 +33,8 @@ import {
   workEntryDisplayIndicatesToolFailure,
   liveActivityToolStatus,
   proactiveCardFromToolItem,
+  proactiveFeedItemIdFromToolItem,
+  workflowCardsFromToolItem,
   workEntryAppTool,
   toolGroupAction,
   resolveWorkEntryToolPresentation,
@@ -47,6 +54,7 @@ import {
 } from "@t3tools/shared/t3McpToolPresentation";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
+  AlwaysOnFeedItemId,
   ChatAttachment,
   MessageId,
   OrchestrationV2Actor,
@@ -199,8 +207,11 @@ type RawThreadFeedEntry =
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly card: ProactiveCard;
+      readonly feedItemId?: AlwaysOnFeedItemId;
       readonly welcomeCard?: boolean;
       readonly hasInlineApp?: boolean;
+      /** The message that introduces the card, which stays in view with it. */
+      readonly leadId?: MessageId;
     }
   | {
       readonly type: "sent-message";
@@ -209,6 +220,12 @@ type RawThreadFeedEntry =
       readonly runId: RunId | null;
       readonly text: string;
     }
+  | ({
+      readonly type: "action-receipt";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+    } & ReceiptRow)
   | {
       readonly type: "mcp-app";
       readonly id: string;
@@ -1216,14 +1233,16 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     entry.type === "html-render" ||
     entry.type === "proactive-card" ||
     entry.type === "sent-message" ||
+    entry.type === "action-receipt" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
     : null;
 }
 
-function finalAnswerIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<MessageId> {
+function retainedReplyIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<MessageId> {
   const ids = new Set<MessageId>();
   for (const entry of feed) {
+    if (entry.type === "proactive-card" && entry.leadId !== undefined) ids.add(entry.leadId);
     if (
       entry.type === "message" &&
       entry.message.role === "assistant" &&
@@ -1244,7 +1263,7 @@ function deriveThreadFeedRunFolds(
   resolve: MessageResolver,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
-  const retainedAnswerIds = finalAnswerIds(feed);
+  const retainedAnswerIds = retainedReplyIds(feed);
   const interruptedRunIds = new Set<RunId>();
   const failedRunIds = new Set(feedFailedRunIds);
   const promptIndexByRunId = new Map<RunId, number>();
@@ -1523,6 +1542,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
     entry.type === "html-render" ||
     entry.type === "proactive-card" ||
     entry.type === "sent-message" ||
+    entry.type === "action-receipt" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
@@ -1654,7 +1674,7 @@ function zenAnswerMessageIds(
 ): ReadonlySet<MessageId> {
   const replies: Array<{ readonly message: ThreadFeedMessage; readonly index: number }> = [];
   const lastReplyByResponse = new Map<string, MessageId>();
-  const keptAnswers = new Set(finalAnswerIds(feed));
+  const keptAnswers = new Set(retainedReplyIds(feed));
   let userMessages = 0;
   let awaitingReply = false;
   let candidate: MessageId | null = null;
@@ -2659,14 +2679,32 @@ export function buildThreadFeed(
       entryRows.push(index);
       continue;
     }
+    const workflowCards =
+      item.type === "dynamic_tool" ? workflowCardsFromToolItem(item) : undefined;
+    if (workflowCards !== undefined) {
+      const cards = workflowCards.map(({ card, itemId }): RawThreadFeedEntry => ({
+        type: "proactive-card",
+        id: itemId,
+        createdAt,
+        runId: item.runId,
+        card,
+        feedItemId: itemId,
+      }));
+      projectedEntriesCache.set(row, { attemptId, locale, entries: cards });
+      entries.push(...cards);
+      entryRows.push(...cards.map(() => index));
+      continue;
+    }
     const card = item.type === "dynamic_tool" ? proactiveCardFromToolItem(item) : null;
-    if (card !== null) {
+    if (card !== null && item.type === "dynamic_tool") {
+      const feedItemId = proactiveFeedItemIdFromToolItem(item);
       const entry: RawThreadFeedEntry = {
         type: "proactive-card",
         id: `proactive-card:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
         createdAt,
         runId: item.runId,
         card,
+        ...(feedItemId === undefined ? {} : { feedItemId }),
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);
@@ -2745,6 +2783,16 @@ export function buildThreadFeed(
         app,
       });
     }
+    const receipt = item.type === "dynamic_tool" ? actionReceiptFromToolItem(item) : undefined;
+    if (receipt) {
+      rowEntries.push({
+        type: "action-receipt",
+        id: `action-receipt:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        createdAt,
+        runId: item.runId,
+        ...receipt,
+      });
+    }
     projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
     for (const entry of rowEntries) {
       entries.push(entry);
@@ -2817,5 +2865,5 @@ export function buildThreadFeed(
             restarts,
           };
   }
-  return feed;
+  return groupActionReceipts(feed, (entry) => (entry.type === "action-receipt" ? entry : null));
 }

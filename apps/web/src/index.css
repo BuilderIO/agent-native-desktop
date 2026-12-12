@@ -1,13 +1,18 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
+@import "@agent-native/shell/theme.css";
 @source "../../../agent-native/shell/settings/AppShortcuts.tsx";
 @source "../../../agent-native/shell/settings/browserControl.tsx";
 @source "../../../agent-native/shell/WorkspaceApps.tsx";
 @source "../../../agent-native/shell/AppRail.tsx";
-@source "../../../agent-native/shell/AppCatalog.tsx";
 @source "../../../agent-native/shell/AppsLauncher.tsx";
 @source "../../../agent-native/shell/AppIcon.tsx";
+@source "../../../agent-native/shell/ChatAppReopen.tsx";
+@source "../../../agent-native/shell/SidebarApps.tsx";
+@source "../../../agent-native/shell/SidebarSectionTitle.tsx";
+@source "../../../agent-native/shell/settings/WorkspacesSettingsCard.tsx";
+@source "../../../agent-native/shell/AppTagChips.tsx";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
@@ -109,11 +114,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    */
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
-  /* Collapsed rail: space under the app icons so each icon keeps its expanded-side centre.
-     Measured on 0.2.241 at a 780px window: the expanded footer is 44px, the last icon's centre is
-     60px above the bottom, icons are 32px with a 33px pitch; the rail adds 8px of its own padding
-     and half an icon, so the reserve is 36px and the gap 1px. */
-  --collapsed-rail-footer-reserve: 2.25rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
     in srgb,
@@ -183,7 +183,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+    "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -202,6 +202,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
   --text-5xs--line-height: 1;
+  /* Agent-Native: the facelift's base UI text (13px) and its emphasis weight (550). */
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: calc(1.25 / 0.8125);
+  --font-weight-emphasis: 550;
   /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
      (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
@@ -300,6 +304,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-sidebar-foreground: var(--contrast-sidebar-foreground);
   --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
   --color-sidebar-control-surface: var(--sidebar-control-surface);
+  /* Agent-Native: the shell theme's field surface and inset edge, for fields on the sidebar. */
+  --color-field: var(--field);
+  --color-edge: var(--edge);
+  --color-faint: var(--faint);
+  --color-working: var(--working);
+  --color-side-icon: var(--side-icon);
+  --color-icon: var(--icon);
+  --color-hover: var(--hover);
   --color-sidebar-row-hover: var(--sidebar-row-hover);
   --color-sidebar-row-active: var(--sidebar-row-active);
   --color-sidebar-row-selected: var(--sidebar-row-selected);
@@ -2766,19 +2778,6 @@ code {
   }
 }
 
-/* Collapsed app rail: the icons sit at the bottom, in the same place the expanded sidebar shows
-   them, so collapsing never moves them to the top. The reserve below them matches the expanded
-   footer (utility row plus its padding); one token, tuned by the installed-build measurement.
-   Written here rather than as utilities because agent-native/shell is outside the app's Tailwind
-   content set, so a class there would silently do nothing. */
-[data-slot="collapsed-app-rail"] [data-slot="collapsed-app-rail-list"] {
-  margin-top: auto;
-  /* The expanded catalogue stacks its 32px rows on a 33px pitch; match it so every icon's centre
-     lines up, not just the last one. */
-  gap: 1px;
-  padding-bottom: var(--collapsed-rail-footer-reserve, 2.25rem);
-}
-
 /* Steve 11/5: "when left sidebar is collapsed the traffic lights look a bit funky ... make the top bar go to the edge
    in this format so there isn't a divider breaking up the traffic lights". The rail's own right border used to run the
    full window height, so the traffic lights sat in a narrow column walled off from the title bar. Then a strip in the
@@ -2827,14 +2826,16 @@ code {
 /* When the left sidebar is collapsed and chat is open beside an app, keep the chat top bar on the
    same chrome surface and bottom hairline as the collapsed rail and app header so the top chrome
    stays unified across both panes. */
-[data-sidebar-state="collapsed"] .workspace-app-layout:has(> .w-1\/2) [data-chat-header] {
+[data-sidebar-state="collapsed"]
+  .workspace-app-layout:has(> [data-app-split-chat])
+  [data-chat-header] {
   background-color: var(--app-chrome-background);
   border-bottom: 1px solid var(--border);
   color: var(--foreground);
 }
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
+  .workspace-app-layout:has(> [data-app-split-chat])
   [data-chat-header] {
   background-color: var(--shell-app-surface);
   border-bottom: 1px solid var(--shell-app-hairline, var(--border));
@@ -2842,21 +2843,35 @@ code {
 }
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
-  [data-workspace-titlebar-controls]
+  .workspace-app-layout:has(> [data-app-split-chat])
+  [data-chat-header]
+  [aria-current="page"] {
+  color: var(--shell-app-on-surface, var(--foreground));
+}
+
+[data-guest-surface]
+  [data-sidebar-state="collapsed"]:has(> [data-slot="collapsed-app-rail"])
+  > [data-sidebar-control] {
+  --control-icon-color: var(--shell-app-on-surface-muted, var(--muted-foreground));
+}
+
+[data-guest-surface]
+  [data-sidebar-state="collapsed"]
+  .workspace-app-layout:has(> [data-app-split-chat])
+  :is([data-workspace-titlebar-controls], [data-chat-beside-app-controls])
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]) {
   --control-icon-color: var(--shell-app-on-surface-muted, var(--muted-foreground));
   color: var(--shell-app-on-surface-muted, var(--muted-foreground));
 }
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
-  [data-workspace-titlebar-controls]
+  .workspace-app-layout:has(> [data-app-split-chat])
+  :is([data-workspace-titlebar-controls], [data-chat-beside-app-controls])
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]):hover,
 [data-guest-surface]
   [data-sidebar-state="collapsed"]
-  .workspace-app-layout:has(> .w-1\/2)
-  [data-workspace-titlebar-controls]
+  .workspace-app-layout:has(> [data-app-split-chat])
+  :is([data-workspace-titlebar-controls], [data-chat-beside-app-controls])
   :is(button, [data-slot="toggle"], [data-slot="tooltip-trigger"]):is(
     [aria-pressed="true"],
     [data-pressed]

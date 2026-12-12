@@ -38,7 +38,12 @@ export interface RecoveryEntry {
   title: string;
   savedAt: string;
   phase: RecoveryPhase;
-  recovery: "resume-available" | "check-status" | "needs-local-export" | "completed";
+  recovery:
+    | "resume-available"
+    | "check-status"
+    | "waiting-storage"
+    | "needs-local-export"
+    | "completed";
 }
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -253,9 +258,11 @@ export function createRecoveryStore(dir: string) {
                 ? "completed"
                 : phase === "chunks" && file.metadata.checkpoint?.state === "boundary"
                   ? "resume-available"
-                  : file.metadata.checkpoint?.state === "in-flight"
-                    ? "check-status"
-                    : "needs-local-export",
+                  : file.metadata.checkpoint?.state === "waiting-storage"
+                    ? "waiting-storage"
+                    : ["in-flight", "verifying"].includes(file.metadata.checkpoint?.state ?? "")
+                      ? "check-status"
+                      : "needs-local-export",
           });
         } catch {
           /* Ignore unrelated, unbound, malformed, missing, or unsafe spool files. */

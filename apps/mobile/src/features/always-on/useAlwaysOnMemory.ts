@@ -4,7 +4,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { AlwaysOnHermesUnavailableReason, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnMemoryUnavailableReason, EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { use, type ComponentProps } from "react";
 
@@ -35,14 +35,10 @@ export function useAlwaysOnMemory(environmentId: EnvironmentId) {
   const deleteSkill = useAtomCommand(serverEnvironment.deleteAlwaysOnSkill, {
     reportFailure: false,
   });
-  const reasonLabel = (reason: AlwaysOnHermesUnavailableReason) => {
+  const reasonLabel = (reason: AlwaysOnMemoryUnavailableReason) => {
     switch (reason) {
-      case "notHermes":
-        return gt("The agent isn’t running on Hermes.");
-      case "notReady":
-        return gt("Hermes isn’t ready on this environment.");
       case "unreadable":
-        return gt("Could not read the Hermes files.");
+        return gt("Could not read Assistant memory.");
     }
   };
 

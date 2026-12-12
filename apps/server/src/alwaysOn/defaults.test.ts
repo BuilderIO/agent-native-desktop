@@ -1,4 +1,5 @@
-import { ScheduledTaskId } from "@t3tools/contracts";
+import { selectNativeAssistantModel } from "@t3tools/shared/alwaysOnPolicy";
+import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 
@@ -31,12 +32,55 @@ it("names the agent Agent and runs only the scheduled wakes on a timer", () => {
     "inbox-watch-midday",
     "inbox-watch-afternoon",
     "slack-channel-watch",
+    "weekly-workflow-discovery",
   ]);
   assert.isTrue(bot.wakes.every((wake) => wake.manual === true || wake.weekdays !== undefined));
 });
 
 it("runs the always-on Agent with full access", () => {
   assert.strictEqual(ALWAYS_ON_RUNTIME_MODE, "full-access");
+  assert.include(
+    bot.instructions,
+    "Keep Assistant memory in three sections: State (current facts, replace or remove stale facts), Preferences (durable preferences learned from direct edits and feedback), and Reminders (future commitments and follow-ups).",
+  );
+  assert.include(bot.instructions, "Update outdated notes and forget details");
+  assert.include(bot.instructions, "state the specific cause from its connection status or error");
+  assert.include(bot.instructions, "do not repeat its summary after the card");
+});
+
+it("uses a configured native provider and skips the retired Hermes provider", () => {
+  const providers = [
+    {
+      instanceId: "hermes",
+      enabled: true,
+      status: "ready",
+      models: [{ slug: "hermes-default", isDefault: true }],
+    },
+    {
+      instanceId: "codex",
+      enabled: true,
+      status: "ready",
+      models: [{ slug: "gpt-6", isDefault: true }],
+    },
+  ];
+  assert.deepStrictEqual(selectNativeAssistantModel(null, providers), {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-6",
+  });
+  assert.deepStrictEqual(
+    selectNativeAssistantModel(
+      { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet" },
+      providers,
+    ),
+    { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet" },
+  );
+  assert.strictEqual(
+    selectNativeAssistantModel(
+      { instanceId: ProviderInstanceId.make("hermes"), model: "hermes-default" },
+      providers,
+    )?.instanceId,
+    ProviderInstanceId.make("codex"),
+  );
 });
 
 it("tells every scheduled wake what to answer when there is nothing to say", () => {
