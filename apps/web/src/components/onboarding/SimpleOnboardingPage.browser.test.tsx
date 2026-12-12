@@ -297,11 +297,20 @@ it("lets a user with no apps skip, and promotes the workspace action at three ap
 function renderWithAccount(account: DesktopPreviewAccount, onDone = vi.fn()) {
   setup();
   mocks.connectionData = null;
-  const readAgentNativeAccount = vi.fn(async () => account);
+  const readAgentNativeAccount = vi.fn(
+    async (_env: EnvironmentId, _profile: string, _url: string) => account,
+  );
   return {
     onDone,
     readAgentNativeAccount,
-    bridge: stubGlobal("desktopBridge", { preview: { readAgentNativeAccount } }),
+    bridge: stubGlobal("desktopBridge", {
+      preview: {
+        readAgentNativeAccount,
+        getPreviewConfig: async () => ({
+          partition: "persist:t3code-preview-agent-native-app-test",
+        }),
+      },
+    }),
   };
 }
 
@@ -348,5 +357,65 @@ it("lets a signed-in account continue to the apps step", async () => {
   await expect
     .element(screen.getByRole("heading", { name: "Create or log in to your Agent-Native account" }))
     .toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it.each([
+  { base: "", status: undefined },
+  { base: "/dispatch", status: 200 },
+])("rechecks the account on $base/_agent-native/google/callback", async ({ base, status }) => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <div style={{ "--workspace-controls-left": "112px" } as React.CSSProperties}>
+        <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+      </div>
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  const back = screen.getByRole("button", { name: "Back to setup" });
+  await expect.element(back).toBeVisible();
+  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
+  const guest = screen.container.querySelector("webview")!;
+  expect(back.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(112);
+  expect(getComputedStyle(back.element()).getPropertyValue("-webkit-app-region")).toBe("no-drag");
+  expect(screen.container.querySelector("[data-workspace-app-header]")).toBeNull();
+  const navigate = async (url: string, httpResponseCode?: number) => {
+    await act(() => {
+      guest.dispatchEvent(Object.assign(new Event("did-navigate"), { url, httpResponseCode }));
+    });
+  };
+  const callback = "/_agent-native/google/callback";
+  const app = new URL(readAgentNativeAccount.mock.calls[0]![2]).origin;
+  await navigate("https://example.com" + callback, 200);
+  await navigate(app + callback, 400);
+  await navigate(app + callback, 302);
+  await navigate(app + "/mail-2" + callback);
+  await navigate(app + "/dispatch");
+  expect(readAgentNativeAccount).toHaveBeenCalledTimes(1);
+  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
+  await navigate(app + base + callback + "?example=1#return", status);
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
+  expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it("lets the user leave a sign-in pane manually and rechecks even when still signed out", async () => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  await screen.getByRole("button", { name: "Back to setup" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Sign in or create account" }))
+    .toBeVisible();
+  expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
   expect(onDone).not.toHaveBeenCalled();
 });

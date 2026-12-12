@@ -1508,7 +1508,13 @@ describe("BrowserSession", () => {
       assert.isFalse(yield* request("zoommtg://zoom.us/join"));
       assert.strictEqual(showMessageBox.mock.calls.length, 2);
 
-      for (const url of ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"]) {
+      for (const url of [
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "agentnative://oauth-complete?example=1",
+        "agentnative-nightly://oauth-complete",
+      ]) {
         assert.isFalse(yield* request(url), `${url} must never open externally`);
       }
       assert.strictEqual(showMessageBox.mock.calls.length, 2);
