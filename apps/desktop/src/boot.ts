@@ -383,6 +383,13 @@ if (isolated || desktopSmoke || qaQuarantined) {
 // keep the real updater enabled. Explicit operator opt-out is always honored.
 if (!proofUpdate && (isolated || desktopSmoke || qaQuarantined))
   process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
+delete process.env.AGENT_NATIVE_BACKGROUND_PROOF;
+if (isolated && process.argv.includes("--agent-native-background-proof")) {
+  process.env.AGENT_NATIVE_BACKGROUND_PROOF = "1";
+  const { app } = require("electron") as typeof import("electron");
+  if (os.platform() === "darwin") app.setActivationPolicy("accessory");
+  app.on("browser-window-created", (_event, window) => window.setFocusable(false));
+}
 if (desktopSmoke) {
   const electronApp = require("electron").app;
   electronApp.commandLine.appendSwitch("proxy-server", "http://127.0.0.1:9");
