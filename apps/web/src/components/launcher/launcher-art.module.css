@@ -1,0 +1,46 @@
+/* Fixed artwork colors remain the same across workspace themes. */
+.sketchIcon {
+  background-image: linear-gradient(
+    to bottom right in oklab,
+    oklch(70.2% 0.183 293.541),
+    oklch(51.1% 0.262 276.966)
+  );
+}
+.editorIcon {
+  background-image: linear-gradient(
+    to bottom right in oklab,
+    oklch(60.9% 0.126 221.723),
+    oklch(48.8% 0.243 264.376)
+  );
+}
+.hero {
+  background-image: linear-gradient(to bottom right in oklab, #201c9f, #4940dd, #9266fa);
+}
+.kicker {
+  color: oklch(93% 0.034 272.788);
+  letter-spacing: 0.14em;
+}
+.heroDescription {
+  color: oklch(96.2% 0.018 272.314);
+}
+.navActive {
+  background-color: oklch(58.5% 0.233 277.117 / 12%);
+  color: oklch(45.7% 0.24 277.023);
+}
+:global(.dark) .navActive {
+  color: oklch(78.5% 0.115 274.713);
+}
+.title {
+  font-size: 28px;
+  letter-spacing: -0.04em;
+}
+@container (min-width: 36rem) {
+  .title {
+    font-size: 32px;
+  }
+}
+@media (hover: hover) {
+  .appCard:hover {
+    border-color: oklch(67.3% 0.182 276.935);
+  }
+}

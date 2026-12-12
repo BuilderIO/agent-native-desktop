@@ -60,6 +60,8 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
+import { launcherPreview } from "../lib/appLauncher";
+import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
@@ -72,6 +74,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  HouseIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -447,6 +450,7 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
+  const navigateToLauncher = useNavigateToLauncher();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
@@ -1700,6 +1704,17 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         await startAddProjectBrowse(wslAddProjectEnvironmentOption.environmentId);
       },
+    });
+  }
+
+  if (launcherPreview) {
+    actionItems.push({
+      kind: "action",
+      value: "action:launcher",
+      searchTerms: ["apps", "home", "app store", "launcher"],
+      title: gt("Home", { $context: "the home screen" }),
+      icon: <HouseIcon className={ITEM_ICON_CLASS} />,
+      run: navigateToLauncher,
     });
   }
 

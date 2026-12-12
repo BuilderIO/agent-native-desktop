@@ -34,6 +34,14 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
 
 exposeClerkBridge({ passkeys: true });
 
+if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.origin}/`)) {
+  contextBridge.exposeInMainWorld("launcherPackages", {
+    ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
+      ipcRenderer.invoke(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
+    remove: (id: string) => ipcRenderer.invoke(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
+  });
+}
+
 // Runs before any app script reads localStorage. See DesktopLegacyLocalStorage.
 try {
   const legacyItems: unknown = ipcRenderer.sendSync(IpcChannels.TAKE_LEGACY_LOCAL_STORAGE_CHANNEL);

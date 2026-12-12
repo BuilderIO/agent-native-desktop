@@ -117,6 +117,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           isDevelopment: false,
           isPackaged: true,
           stateDir: "/isolated/userdata",
+          path: yield* Path.Path.pipe(Effect.provide(Path.layer)),
           configuredBackendPort: Option.some(3773),
           defaultDesktopSettings: { serverExposureMode: "local-only" },
           ...stub.environment,
@@ -216,7 +217,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopCliCommand.DesktopCliCommand, {}),
           Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
           Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
-          Layer.mock(DesktopIpc.DesktopIpc, {}),
+          Layer.mock(DesktopIpc.DesktopIpc, { handle: () => Effect.void }),
           Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
             getBearerToken: stub
               .record("token")

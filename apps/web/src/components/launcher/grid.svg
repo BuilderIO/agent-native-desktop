@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 116">
+<rect width="260" height="116" fill="#e1e5ff"/>
+<path d="M3 0v116M0 5h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M20 0v116M0 22h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M37 0v116M0 39h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M54 0v116M0 56h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M71 0v116M0 73h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M88 0v116M0 90h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M105 0v116M0 107h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M122 0v116M0 124h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M139 0v116M0 141h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M156 0v116M0 158h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M173 0v116M0 175h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M190 0v116M0 192h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M207 0v116M0 209h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M224 0v116M0 226h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M241 0v116M0 243h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<path d="M258 0v116M0 260h260" stroke="#9faaff" stroke-width=".8">
+</path>
+<rect x="71" y="22" width="68" height="68" rx="18" fill="#594cd9">
+</rect>
+<circle cx="156" cy="56" r="34" fill="#ff8579" opacity=".95">
+</circle>
+</svg>

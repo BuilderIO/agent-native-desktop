@@ -1,11 +1,22 @@
+import {
+  openWorkspaceApp,
+  reportWorkspaceAppError,
+  useWorkspaceApp,
+  useWorkspaceAppEntries,
+  useWorkspaceAppMode,
+  type ShellAppEntry,
+} from "@agent-native/shell";
 import { IS_AGENT_NATIVE } from "../branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { isLauncherHome } from "../lib/appLauncher";
+import { ensureLocalApi } from "../localApi";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
@@ -25,8 +36,52 @@ import {
 } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 
+const LauncherHome = lazy(async () => ({
+  default: (await import("~/components/launcher/LauncherHome")).LauncherHome,
+}));
+
+function LauncherLanding() {
+  const entries = useWorkspaceAppEntries();
+  const activeApp = useWorkspaceApp();
+  const mode = useWorkspaceAppMode();
+  const router = useRouter();
+  const gt = useGT();
+
+  if (activeApp && mode === "panel") return <NoProjectsHero />;
+
+  const open = (entry: ShellAppEntry) => {
+    const launch = isElectron
+      ? openWorkspaceApp(entry, "fullPage", { persist: false })
+      : ensureLocalApi().shell.openExternal(entry.url);
+    void launch.catch(() => {
+      reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName }));
+    });
+  };
+
+  return (
+    <div
+      {...workspaceAreaProps("home", 1, gt("Apps"))}
+      className="flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+    >
+      {isElectron ? <WorkspacePageHeader electron /> : null}
+      <div className="min-h-0 min-w-0 flex-1">
+        <Suspense fallback={null}>
+          <LauncherHome
+            entries={entries}
+            onOpenApp={open}
+            onNewChat={() => dispatchMenuAction("chat.new")}
+            onOpenMods={() => void router.navigate({ to: "/mods" })}
+            onOpenSettings={() => dispatchMenuAction("open-settings")}
+          />
+        </Suspense>
+      </div>
+    </div>
+  );
+}
+
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
+  const search = Route.useSearch();
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
@@ -34,7 +89,7 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  return isLauncherHome({ pathname: "/", search }) ? <LauncherLanding /> : <IndexDraftLanding />;
 }
 
 function IndexDraftLanding() {
@@ -44,7 +99,9 @@ function IndexDraftLanding() {
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   // Read at effect time; this page can stay mounted while the router is already navigating away.
-  const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
+  const isStillOnIndex = useEffectEvent(
+    () => router.state.location.pathname === "/" && !isLauncherHome(router.state.location),
+  );
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
   const primaryEnvironmentId = usePrimaryEnvironmentId();

@@ -13,6 +13,8 @@ import * as Scope from "effect/Scope";
 import * as Electron from "electron";
 
 export const DESKTOP_HOST = "app";
+export const launcherEnabled =
+  process.env.AGENT_NATIVE_LAUNCHER === "1" || process.env.VITE_AGENT_NATIVE_LAUNCHER === "1";
 const DESKTOP_PRODUCTION_SCHEME =
   process.env.AGENT_NATIVE_PROOF_MODE === "1" ? "agent-native-proof" : "t3code";
 const DESKTOP_DEVELOPMENT_SCHEME =
@@ -56,6 +58,7 @@ export class ElectronProtocolUnregistrationError extends Schema.TaggedError<Elec
 
 export type DesktopProtocolRegistrationInput = {
   readonly scheme: string;
+  readonly servePackage?: (request: Request) => Promise<Response>;
   readonly clerkFrontendApiHostname: string | undefined;
 } & ({ readonly targetOrigin: URL } | { readonly assetDirectory: string });
 
@@ -93,7 +96,7 @@ function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInpu
     "style-src 'self' 'unsafe-inline'",
     `font-src 'self' ${input.scheme}: data:`,
     "worker-src 'self' blob:",
-    "frame-src 'self' blob: http: https:",
+    `frame-src 'self' blob: http: https:${input.servePackage ? ` ${input.scheme}://*.artcraft.invalid` : ""}`,
     "object-src 'self' blob: http: https:",
     "form-action 'self'",
   ].join("; ");
@@ -225,6 +228,9 @@ export const make = Effect.gen(function* () {
         Effect.try({
           try: () => {
             Electron.protocol.handle(input.scheme, async (request) => {
+              if (input.servePackage && new URL(request.url).host !== DESKTOP_HOST) {
+                return input.servePackage(request);
+              }
               if ("assetDirectory" in input) {
                 return withContentSecurityPolicy(
                   await runPromise(serveDesktopAsset(request, input.assetDirectory)),

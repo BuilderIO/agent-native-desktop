@@ -22,6 +22,7 @@ import {
   readThreadApp,
   readThreadLastShownApp,
   rememberThreadApp,
+  rememberAppChatForRoute,
   reopenAppChat,
   readThreadIconApp,
   rememberThreadIconApp,
@@ -226,4 +227,34 @@ it("reopening the chat sidebar keeps Assistant, cross-app threads, general threa
     fresh: true,
     originApp: "docs",
   });
+});
+
+it("uses scratch on a first launcher chat but reopens a remembered app thread without a project", async () => {
+  const appKey = "launcher-design";
+  const navigate = vi.fn(async () => {});
+  const startWithoutProject = vi.fn(async () => {});
+  const input = {
+    appKey,
+    router: { navigate } as never,
+    projectRef: null,
+    currentChat: null,
+    handleNewThread: vi.fn() as never,
+    startWithoutProject,
+  };
+  await reopenAppChat(input);
+  expect(startWithoutProject).toHaveBeenCalledOnce();
+  expect(navigate).not.toHaveBeenCalled();
+
+  const threadRef = {
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("launcher-design-thread"),
+  };
+  threadShells.set(`${threadRef.environmentId}:${threadRef.threadId}`, {
+    originApp: appKey,
+    archivedAt: null,
+  });
+  rememberAppChatForRoute(appKey, { kind: "server", threadRef });
+  await reopenAppChat(input);
+  expect(startWithoutProject).toHaveBeenCalledOnce();
+  expect(navigate).toHaveBeenCalledWith({ to: "/$environmentId/$threadId", params: threadRef });
 });

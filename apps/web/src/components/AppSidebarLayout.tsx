@@ -1,4 +1,8 @@
-import { WorkspaceAppTooltipProvider, setWorkspaceSettingsHandler } from "@agent-native/shell";
+import {
+  WorkspaceAppTooltipProvider,
+  setWorkspaceSettingsHandler,
+  useWorkspaceApp,
+} from "@agent-native/shell";
 import { DesktopAppRail } from "./DesktopAppRail";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
@@ -14,6 +18,8 @@ import {
 import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+import { useLibrary } from "./launcher/library";
+import { isLauncherHome, launcherPreview } from "../lib/appLauncher";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
@@ -324,7 +330,9 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", () => {
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
-        void router.navigate({ to: "/settings" });
+        void router.navigate({
+          to: isLauncherHome(router.state.location) ? "/settings/providers" : "/settings",
+        });
     }),
   ];
   // The Workspaces card scrolls itself to the requested workspace once the route renders it.
@@ -446,12 +454,17 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 
 export function AppSidebarLayout({
   children,
-  showSidebar = true,
+  showSidebar: sidebarAllowed = true,
 }: {
   children: ReactNode;
   showSidebar?: boolean;
 }) {
   const gt = useGT();
+  const launcherHome = useLocation({ select: isLauncherHome });
+  const selectedApp = useWorkspaceApp();
+  const { sideChat } = useLibrary();
+  const showSidebar =
+    sidebarAllowed && (selectedApp !== null || (!launcherHome && !(launcherPreview && sideChat)));
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
