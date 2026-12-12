@@ -182,6 +182,9 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
           case "checkout":
             break;
           case "commit":
+            if (args[2]?.includes("This reverts commit ") && local.fail !== "commit") {
+              local.logOutput = "";
+            }
             local.dirty = false;
             local.merging = false;
             break;
@@ -193,6 +196,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
             }
             break;
           case "log":
+            if (args.some((arg) => arg.includes("Mod-Instance"))) break;
             stdout = args.includes("-1") ? `${modRevision}\n` : local.logOutput;
             break;
           case "ls-tree":
@@ -364,6 +368,58 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (base: string,
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (local-only)", (it) => {
+  it.effect("keeps a mod removed across a rebase until explicitly reinstalled", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const labs = yield* cloneLabs(fixture.base, fixture.root);
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const { path, modTrailer } = yield* apps.installMod("mail-2", "mail-triage-lanes");
+        const write = (file: string) =>
+          fixture.fs.writeFileString(fixture.join(path, "templates/mail-2", file), "added");
+        const save = () => apps.publish("mail-2", "Add lanes", modTrailer);
+        const head = () => labs.git(path, "rev-parse", "HEAD");
+        const initial = yield* head();
+        expect((yield* save().pipe(Effect.flip)).reason).toBe("invalid_input");
+        expect(yield* head()).toBe(initial);
+        yield* write("lanes");
+        const mod = yield* save();
+        expect((yield* save()).build.sha).toBe(mod.build.sha);
+        yield* write("second");
+        const second = yield* save();
+        yield* write("notes");
+        const revert = (sha: string) => apps.revertMod("mail-2", sha);
+        expect((yield* revert(mod.build.sha).pipe(Effect.flip)).reason).toBe("dirty");
+        const edit = yield* apps.publish("mail-2", "Notes");
+        expect((yield* revert(edit.build.sha).pipe(Effect.flip)).reason).toBe("invalid_input");
+        expect(yield* head()).toBe(edit.build.sha);
+        const removed = yield* revert(mod.build.sha.slice(0, 10));
+        expect(removed.record?.installedMods?.map((entry) => entry.commitSha)).toEqual([
+          second.build.sha,
+        ]);
+        expect((yield* revert(mod.build.sha).pipe(Effect.flip)).reason).toBe("invalid_input");
+        yield* labs.write("templates/mail-2/news", "upstream");
+        yield* labs.commit("News");
+        yield* labs.git(path, "pull", "--rebase", "origin", "main");
+        expect(yield* labs.git(path, "rev-parse", "HEAD~3")).not.toBe(mod.build.sha);
+        yield* write("more");
+        const saved = yield* apps.publish("mail-2", "More notes");
+        expect(saved.installedMods).toHaveLength(1);
+        const active = saved.installedMods![0]!;
+        expect(active.commitSha).toBe(yield* labs.git(path, "rev-parse", "HEAD~3"));
+        expect((yield* revert(active.commitSha)).record?.installedMods).toBeUndefined();
+        expect(yield* fixture.fs.readFileString(fixture.join(path, "templates/mail-2/notes"))).toBe(
+          "added",
+        );
+        expect(yield* fixture.fs.readFileString(fixture.join(path, "templates/mail-2/news"))).toBe(
+          "upstream",
+        );
+        yield* write("lanes");
+        expect((yield* save()).installedMods?.map((mod) => mod.id)).toEqual([modTrailer]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("refuses local editing before starting any process when the lab is off", () =>
     Effect.gen(function* () {
       const fixture = yield* setup({ localAppEditingEnabled: false });
@@ -857,6 +913,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           yield* labs.git(path, "add", file);
           const resolved = yield* apps.publish("mail-2", "Resolve the mod removal");
           expect(resolved.installedMods).toBeUndefined();
+          const instance = yield* labs.git(
+            path,
+            "log",
+            "-1",
+            "--format=%(trailers:key=Mod-Instance,valueonly)",
+            applied.build.sha,
+          );
+          expect(instance).not.toBe("");
+          expect(yield* labs.git(path, "log", "-1", "--format=%b")).toContain(
+            `Reverted-Mod-Instance: ${instance}`,
+          );
           expect(resolved.localPreview).toEqual(applied.localPreview);
           expect(yield* fs.readFileString(join(path, file))).toBe(restored);
           expect(yield* fs.readFileString(join(path, "templates/mail-2/upstream.txt"))).toBe(
@@ -1299,7 +1366,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             },
           ]);
 
-          fixture.local.logOutput = "";
+          fixture.local.fail = "log";
+          expect((yield* apps.revertMod("mail-2", sha).pipe(Effect.flip)).reason).toBe(
+            "invalid_input",
+          );
+          fixture.local.fail = "";
+          const one = fixture.local.logOutput;
+          fixture.local.logOutput = [one, one.replace(sha, sha.slice(0, 39) + "b")].join("\u001e");
+          expect((yield* apps.revertMod("mail-2", sha.slice(0, 7)).pipe(Effect.flip)).reason).toBe(
+            "invalid_input",
+          );
+          expect(fixture.calls.some((call) => call.args[0] === "revert")).toBe(false);
+          fixture.local.logOutput = one;
+          fixture.local.fail = "revert";
+          expect((yield* apps.revertMod("mail-2", sha).pipe(Effect.flip)).reason).toBe("command");
+          expect(fixture.local.logOutput).toBe(one);
+          fixture.local.fail = "";
           const reverted = yield* apps.revertMod("mail-2", sha);
           expect(reverted.conflicts).toEqual([]);
           expect(reverted.record?.installedMods).toBeUndefined();
