@@ -4,7 +4,7 @@ import { useGT, useMessages, T } from "gt-react";
 import { ChevronLeftIcon, PanelRightIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
-import { isLauncherHome } from "~/lib/appLauncher";
+import { isLauncherIndex, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Button } from "../ui/button";
@@ -20,13 +20,16 @@ const RecipeTools = lazy(async () => ({
 }));
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
   const { tabs, active, sideChat, library } = useLibrary();
-  const home = useLocation({ select: (loc) => isLauncherHome(loc) });
+  const enabled = useLauncherPreview();
+  const home = useLocation({ select: isLauncherIndex });
   const router = useRouter();
   const [drawer, setDrawer] = useState(false);
   const gt = useGT();
   const m = useMessages();
   const tab = tabs.find((t) => t.app.id === active);
-  const show = !!tab && (home || sideChat);
+  // Keep open editor frames mounted when switching layouts in Labs.
+  if (tabs.length === 0) return children;
+  const show = enabled && !!tab && (home || sideChat);
   function back() {
     setDrawer(false);
     setEditor(null);

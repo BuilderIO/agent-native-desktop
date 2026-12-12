@@ -22,6 +22,7 @@ describe("launcher startup", () => {
 
   it("keeps the existing landing page by default and after opting out", async () => {
     expect((await startup("", null)).isLauncherHome(home)).toBe(false);
+    expect((await startup("1", "0")).isLauncherHome(home)).toBe(false);
     expect((await startup("", "0")).isLauncherHome(home)).toBe(false);
   });
 

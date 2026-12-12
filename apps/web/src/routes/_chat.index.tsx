@@ -14,7 +14,8 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { isLauncherHome } from "../lib/appLauncher";
+import { getLastChatHref } from "../components/sidebar/mainAppLocation";
+import { isLauncherHome, isLauncherIndex, useLauncherPreview } from "../lib/appLauncher";
 import { ensureLocalApi } from "../localApi";
 import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { isElectron } from "../env";
@@ -69,6 +70,11 @@ function LauncherLanding() {
           <LauncherHome
             entries={entries}
             onOpenApp={open}
+            onChats={() => {
+              const href = getLastChatHref();
+              if (href) void router.navigate({ href });
+              else dispatchMenuAction("chat.new");
+            }}
             onNewChat={() => dispatchMenuAction("chat.new")}
             onOpenMods={() => void router.navigate({ to: "/mods" })}
             onOpenSettings={() => dispatchMenuAction("open-settings")}
@@ -82,6 +88,7 @@ function LauncherLanding() {
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const search = Route.useSearch();
+  const launcherPreview = useLauncherPreview();
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
@@ -89,7 +96,11 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return isLauncherHome({ pathname: "/", search }) ? <LauncherLanding /> : <IndexDraftLanding />;
+  return launcherPreview && isLauncherIndex({ pathname: "/", search }) ? (
+    <LauncherLanding />
+  ) : (
+    <IndexDraftLanding />
+  );
 }
 
 function IndexDraftLanding() {

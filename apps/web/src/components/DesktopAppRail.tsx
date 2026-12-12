@@ -17,7 +17,7 @@ import type { ReactElement } from "react";
 
 import { openAppWithChat } from "../appChatStore";
 import { AlwaysOnRailButton } from "./alwaysOn/AlwaysOnShell";
-import { launcherPreview } from "../lib/appLauncher";
+import { useLauncherPreview } from "../lib/appLauncher";
 import { prepareLauncherHome } from "../hooks/useNavigateToLauncher";
 import { HouseIcon } from "lucide-react";
 import { ModsNavigation } from "./mods/ModsNavigation";
@@ -134,6 +134,7 @@ const afterExpand = (run: () => void) => requestAnimationFrame(() => requestAnim
 export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
   const gt = useGT();
   const router = useRouter();
+  const launcherPreview = useLauncherPreview();
   const home = gt("Home", { $context: "the home screen" });
   const context = useHandleNewThread();
   const chatsDot = useChatsDot();

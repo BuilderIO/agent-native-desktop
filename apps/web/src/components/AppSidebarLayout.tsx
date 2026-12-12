@@ -19,7 +19,7 @@ import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { useLibrary } from "./launcher/library";
-import { isLauncherHome, launcherPreview } from "../lib/appLauncher";
+import { isLauncherHome, isLauncherIndex, useLauncherPreview } from "../lib/appLauncher";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
@@ -460,11 +460,12 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const launcherHome = useLocation({ select: isLauncherHome });
+  const launcherPreview = useLauncherPreview();
+  const launcherHome = useLocation({ select: isLauncherIndex });
   const selectedApp = useWorkspaceApp();
   const { sideChat } = useLibrary();
   const showSidebar =
-    sidebarAllowed && (selectedApp !== null || (!launcherHome && !(launcherPreview && sideChat)));
+    sidebarAllowed && (selectedApp !== null || !(launcherPreview && (launcherHome || sideChat)));
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,

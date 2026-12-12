@@ -17,7 +17,7 @@ import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { isBrowserOrigin } from "../browser/browserOrigin";
-import { launcherPreview } from "../lib/appLauncher";
+import { useLauncherPreview } from "../lib/appLauncher";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { ModsNavigation } from "./mods/ModsNavigation";
 import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
@@ -914,6 +914,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
+  const launcherPreview = useLauncherPreview();
   const navigateToLauncher = useNavigateToLauncher();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);

@@ -35,11 +35,11 @@ import {
 import { Outlet, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react";
-import { Fragment, useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { m } from "~/i18n/messages";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
-import { isLauncherHome, launcherPreview } from "~/lib/appLauncher";
+import { isLauncherHome } from "~/lib/appLauncher";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 
 import {
@@ -155,8 +155,6 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
     });
   }, [activeEnvironmentId, state]);
 }
-
-const ChatSurface = launcherPreview ? LauncherSurface : Fragment;
 
 function ChatRouteLayout() {
   const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
@@ -437,7 +435,7 @@ function ChatRouteLayout() {
           <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
         ) : null}
         {/* One host keeps every opened guest mounted; only visibility toggles. */}
-        <ChatSurface>
+        <LauncherSurface>
           <WorkspaceAppLayout>
             <div
               // The chat pane beside an app keys its composer gaps to its own width (index.css), so
@@ -488,7 +486,7 @@ function ChatRouteLayout() {
               />
             </div>
           </WorkspaceAppLayout>
-        </ChatSurface>
+        </LauncherSurface>
         {!workspaceApp && workspaceAppError ? (
           <div
             role="alert"

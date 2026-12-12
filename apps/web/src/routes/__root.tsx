@@ -15,7 +15,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
-import { launcherPreview } from "../lib/appLauncher";
+import { readLauncherPreview } from "../lib/appLauncher";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
@@ -385,7 +385,7 @@ function EventRouter({
         );
       useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
 
-      if (launcherPreview || readPathname() !== "/") {
+      if (readLauncherPreview() || readPathname() !== "/") {
         return;
       }
       if (skipInitialBootstrapNavigationRef.current) {

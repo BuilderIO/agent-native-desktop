@@ -8,6 +8,7 @@ import {
   CompassIcon,
   ExternalLinkIcon,
   LayoutGridIcon,
+  MessagesSquareIcon,
   MessageSquarePlusIcon,
   PinIcon,
   PuzzleIcon,
@@ -22,7 +23,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
-import brandArt from "./brand.svg";
+import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AppTile, FeatureArt } from "./StoreArt";
 import { EditorMods, StoreMods } from "./StoreMods";
@@ -47,6 +48,7 @@ type Props = {
   readonly entries: readonly ShellAppEntry[];
   readonly onOpenApp: (app: ShellAppEntry) => void;
   readonly onOpenMods: () => void;
+  readonly onChats: () => void;
   readonly onNewChat: () => void;
   readonly onOpenSettings: () => void;
 };
@@ -287,7 +289,14 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
     </div>
   );
 }
-export function LauncherHome({ entries, onOpenApp, onOpenMods, onNewChat, onOpenSettings }: Props) {
+export function LauncherHome({
+  entries,
+  onOpenApp,
+  onOpenMods,
+  onChats,
+  onNewChat,
+  onOpenSettings,
+}: Props) {
   const gt = useGT();
   const { library, busy, error, tabs } = useLibrary();
   const [page, setPage] = useState<Page>("home");
@@ -322,25 +331,28 @@ export function LauncherHome({ entries, onOpenApp, onOpenMods, onNewChat, onOpen
     else setDetail(app);
   }
   function nav(id: Page, icon: ReactNode) {
+    return navItem(pages[id], icon, () => go(id), id === page && !detail);
+  }
+  function navItem(title: string, icon: ReactNode, action: () => void, selected = false) {
     return (
       <Tooltip>
         <TooltipTrigger
           render={
             <button
-              aria-current={id === page && !detail ? "page" : undefined}
+              aria-current={selected ? "page" : undefined}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-hover max-sm:justify-center [&_svg]:size-4",
-                id === page && !detail && styles.navActive,
+                selected && styles.navActive,
               )}
-              aria-label={pages[id]}
-              onClick={() => go(id)}
+              aria-label={title}
+              onClick={action}
             />
           }
         >
           {icon}
-          <span className="max-sm:hidden">{pages[id]}</span>
+          <span className="max-sm:hidden">{title}</span>
         </TooltipTrigger>
-        <TooltipPopup side="right">{pages[id]}</TooltipPopup>
+        <TooltipPopup side="right">{title}</TooltipPopup>
       </Tooltip>
     );
   }
@@ -423,9 +435,11 @@ export function LauncherHome({ entries, onOpenApp, onOpenMods, onNewChat, onOpen
     >
       <aside className="flex w-14 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar/80 px-1.5 py-5 sm:w-48 sm:px-3 lg:w-56">
         <div className="mb-5 flex items-center justify-center gap-2 sm:justify-start sm:px-2">
-          <img alt="" src={brandArt} className="size-8" />
-          <strong className="text-base tracking-tight max-sm:hidden">{brand}</strong>
+          <img alt={brand} src={brandArt} className="w-8 dark:invert" />
         </div>
+        {navItem(gt("New chat"), <MessageSquarePlusIcon />, onNewChat)}
+        {navItem(gt("Chats"), <MessagesSquareIcon />, onChats)}
+        <div className="mx-2 my-2 border-t" />
         {nav("home", <LayoutGridIcon />)}
         {nav("store", <CompassIcon />)}
         {nav("mods", <PuzzleIcon />)}
@@ -455,17 +469,6 @@ export function LauncherHome({ entries, onOpenApp, onOpenMods, onNewChat, onOpen
           </div>
         ) : null}
         <div className="mt-auto flex flex-col gap-1 pt-5">
-          <Button
-            variant="ghost"
-            className="sm:justify-start"
-            onClick={onNewChat}
-            aria-label={gt("New chat")}
-          >
-            <MessageSquarePlusIcon />
-            <span className="max-sm:hidden">
-              <T>New chat</T>
-            </span>
-          </Button>
           <Button
             variant="ghost"
             className="sm:justify-start"

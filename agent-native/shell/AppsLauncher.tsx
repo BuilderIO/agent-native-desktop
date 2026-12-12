@@ -116,26 +116,30 @@ export function AppsLauncher({
         if (searching && filteredEntries.length === 0) return null;
         const expandable = !searching && filteredEntries.length > COLLAPSED_APP_COUNT;
         const expanded = expandedGroups.has(group.id);
+        const showLabel =
+          groups.length > 1 || group.workspace?.name !== labels.heading || onManageWorkspace;
         const visibleEntries =
           expandable && !expanded ? filteredEntries.slice(0, COLLAPSED_APP_COUNT) : filteredEntries;
         return (
           <section key={group.id} data-workspace-group={group.id}>
-            <div className="mt-4 mb-1 ml-2 flex h-5 items-center justify-between gap-2 text-[11px] font-[550] text-faint">
-              <span className="min-w-0 truncate">{group.workspace?.name ?? labels.pinned}</span>
-              {group.workspace && onManageWorkspace
-                ? tooltip(
-                    labels.manageTooltip,
-                    <button
-                      type="button"
-                      aria-label={labels.manage(group.workspace.name)}
-                      onClick={() => onManageWorkspace(group.id)}
-                      className="flex size-5 cursor-pointer items-center justify-center rounded-[5px] text-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
-                    >
-                      <ShellIcon icon={IconSettings} size={12} />
-                    </button>,
-                  )
-                : null}
-            </div>
+            {showLabel ? (
+              <div className="mt-4 mb-1 ml-2 flex h-5 items-center justify-between gap-2 text-[11px] font-[550] text-faint">
+                <span className="min-w-0 truncate">{group.workspace?.name ?? labels.pinned}</span>
+                {group.workspace && onManageWorkspace
+                  ? tooltip(
+                      labels.manageTooltip,
+                      <button
+                        type="button"
+                        aria-label={labels.manage(group.workspace.name)}
+                        onClick={() => onManageWorkspace(group.id)}
+                        className="flex size-5 cursor-pointer items-center justify-center rounded-[5px] text-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                      >
+                        <ShellIcon icon={IconSettings} size={12} />
+                      </button>,
+                    )
+                  : null}
+              </div>
+            ) : null}
             {group.entries.length === 0 ? (
               <p className="px-[18px] py-3.5 text-xs text-faint">
                 {group.workspace?.appCount ? labels.allPinned : labels.noApps}

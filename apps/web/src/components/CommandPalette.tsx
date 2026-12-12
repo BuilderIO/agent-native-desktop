@@ -60,7 +60,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import { launcherPreview } from "../lib/appLauncher";
+import { useLauncherPreview } from "../lib/appLauncher";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -450,6 +450,7 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
+  const launcherPreview = useLauncherPreview();
   const navigateToLauncher = useNavigateToLauncher();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;

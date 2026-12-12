@@ -10,7 +10,7 @@ import {
   useClientSettings,
   useClientSettingsHydrationStatus,
 } from "../../hooks/useSettings";
-import { launcherPreview } from "../../lib/appLauncher";
+import { useLauncherPreview } from "../../lib/appLauncher";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   firstRunProjects,
@@ -163,7 +163,9 @@ export function FirstRunGate({
 
   // Setup opens by itself only from the home route. A direct link, such as
   // Settings, opens as asked so setup can never lock a user out of the app.
-  const wizardOwnsRoute = !launcherPreview && pathname === "/";
+  const launcherPreview = useLauncherPreview();
+  const wizardOwnsRoute =
+    !launcherPreview && import.meta.env.VITE_AGENT_NATIVE_LAUNCHER !== "1" && pathname === "/";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates from the home route to /welcome when the gate decides on the wizard
   useEffect(() => {
     if (enabled && decision === "wizard" && wizardOwnsRoute) {

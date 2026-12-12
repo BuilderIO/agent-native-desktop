@@ -11,18 +11,19 @@ import { TooltipProvider } from "./ui/tooltip";
 import "~/index.css";
 import { acquire, closeEditor, removeEditor, setEditor, useLibrary } from "./launcher/library";
 
-// Exercise the startup flag without changing the browser's preference for another suite.
-vi.mock(import("../lib/appLauncher"), async (original) => {
+import { setLauncherPreview } from "../lib/appLauncher";
+
+function enableLauncher() {
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
-  try {
-    localStorage.setItem(key, "1");
-    return await original();
-  } finally {
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
-  }
-});
+  setLauncherPreview(true);
+  return {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    },
+  };
+}
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 function Shell() {
@@ -38,7 +39,20 @@ function Shell() {
   );
 }
 
+it("switches the home sidebar live without reopening the client", async () => {
+  await page.viewport(1280, 800);
+  using _launcher = enableLauncher();
+  await using screen = await render(<Shell />, { router: "/" });
+  const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
+  expect(sidebar()).toBeNull();
+  await act(() => setLauncherPreview(false));
+  expect(sidebar()).not.toBeNull();
+  await act(() => setLauncherPreview(true));
+  expect(sidebar()).toBeNull();
+});
+
 it("returns from a split chat to Apps, restores the sidebar in chat, and opens Providers from Home", async () => {
+  using _launcher = enableLauncher();
   await page.viewport(1280, 800);
   await using screen = await render(<Shell />, { router: "/?newThread=true" });
   const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
@@ -62,6 +76,7 @@ it("returns from a split chat to Apps, restores the sidebar in chat, and opens P
 });
 
 it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reopen", async () => {
+  using _launcher = enableLauncher();
   const app = {
     id: "test-sketch",
     name: "Sketch fixture",
@@ -102,6 +117,10 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await screen.getByRole("button", { name: "Mods" }).click();
     await screen.getByRole("switch", { name: "Alignment grid" }).click();
     const tools = screen.getByRole("group", { name: "Design tools" });
+    await expect.element(tools).toBeVisible();
+    await act(() => setLauncherPreview(false));
+    await expect.element(open).toBeVisible();
+    await act(() => setLauncherPreview(true));
     await expect.element(tools).toBeVisible();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
     await vi.waitFor(() => expect(screen.router?.state.location.search.newThread).toBe(true));

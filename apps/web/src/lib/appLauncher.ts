@@ -1,15 +1,38 @@
-function readLauncherPreview() {
-  if (import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1") return true;
+import { useSyncExternalStore } from "react";
+import * as Schema from "effect/Schema";
+import { subscribeLocalStorageKey, writeLocalStorageValue } from "../hooks/useLocalStorage";
+
+const key = "agent-native:launcher-preview";
+const mode = Schema.Literals([0, 1]);
+
+export function readLauncherPreview() {
   try {
-    return globalThis.localStorage?.getItem("agent-native:launcher-preview") === "1";
+    const saved = globalThis.localStorage?.getItem(key);
+    if (saved === "1" || saved === "0") return saved === "1";
   } catch {
-    return false;
+    // A blocked storage area still allows the build's default navigation.
   }
+  return import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1";
 }
 
-// Read once at startup so a tab keeps one navigation model throughout its session.
-export const launcherPreview = readLauncherPreview();
+function subscribe(listener: () => void) {
+  return subscribeLocalStorageKey(key, listener);
+}
 
-export function isLauncherHome(location: { pathname: string; search: { newThread?: boolean } }) {
-  return launcherPreview && location.pathname === "/" && location.search.newThread !== true;
+export function useLauncherPreview() {
+  return useSyncExternalStore(subscribe, readLauncherPreview, readLauncherPreview);
+}
+
+export function setLauncherPreview(enabled: boolean) {
+  writeLocalStorageValue(key, enabled ? 1 : 0, 0, mode);
+}
+
+type Location = { pathname: string; search: { newThread?: boolean } };
+
+export function isLauncherIndex(location: Location) {
+  return location.pathname === "/" && location.search.newThread !== true;
+}
+
+export function isLauncherHome(location: Location) {
+  return readLauncherPreview() && isLauncherIndex(location);
 }
