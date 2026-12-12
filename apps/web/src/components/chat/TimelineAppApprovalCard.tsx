@@ -467,9 +467,14 @@ function ActionDecision({
       (outcome === "approved" && decision === "approve") ||
       (outcome === "denied" && decision === "deny")
     )
-      void send?.(appActionApprovalMessage(decision, request), target).catch(() =>
-        setError(gt("Could not tell the agent. Send it a message to continue.")),
-      );
+      void send?.(appActionApprovalMessage(decision, request), target).catch(() => {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not tell the agent. Send it a message to continue."),
+          timeout: 0,
+          data: { threadRef: target },
+        });
+      });
   };
   const submit = async (decision: "approve" | "deny") => {
     if (
