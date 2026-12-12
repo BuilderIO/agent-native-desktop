@@ -1,0 +1,290 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import type { SourceMod } from "./SourceModStore.ts";
+import { createSourceLauncher } from "./SourceLauncher.ts";
+
+const desktop = vi.hoisted(() => ({
+  open: vi.fn(async (dir?: string) => dir ?? "stock"),
+  stop: vi.fn(async () => {}),
+  load: vi.fn(async (_url: string) => {}),
+  bounds: vi.fn(),
+  dispose: vi.fn(),
+  popOut: vi.fn(),
+  onOpen: vi.fn<(onDue: () => void) => void>(),
+  status: vi.fn(async () => ({ saved: false, updatePending: false })),
+  cached: vi.fn(async () => [] as SourceMod[]),
+  installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
+  upgrade: vi.fn(async () => {}),
+  rollback: vi.fn(async (_failed?: string): Promise<string | undefined> => undefined),
+  diff: vi.fn(async () => ""),
+  apply: vi.fn(async () => {}),
+  shareDiff: vi.fn(async () => ""),
+  submit: vi.fn(async () => "https://github.com/BuilderIO/mod-anything/pull/23"),
+  list: vi.fn(async () => [] as SourceMod[]),
+  current: vi.fn(async (): Promise<string | undefined> => undefined),
+  prepare: vi.fn(async () => "managed"),
+  preview: vi.fn(async () => "candidate"),
+  save: vi.fn(async () => {}),
+}));
+vi.mock("./ModCatalog.ts", () => ({ createModCatalog: () => desktop }));
+vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
+vi.mock("./T3View.ts", () => ({ createT3View: () => desktop }));
+vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
+vi.mock("./T3Shortcut.ts", () => ({
+  listenForT3Shortcut: () => () => {},
+  installT3Shortcut: vi.fn(),
+}));
+vi.mock("./SourceEditions.ts", () => ({
+  createSourceEditions: () => desktop,
+}));
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+async function fixture() {
+  const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
+  const launcher = createSourceLauncher(root.path);
+  return {
+    root: root.path,
+    handle: launcher.handle,
+    async [Symbol.asyncDispose]() {
+      await launcher.dispose();
+      await root.remove();
+    },
+  };
+}
+it("scopes agent guidance to each new app and preserves the managed checkout", async () => {
+  await using app = await fixture();
+  const managed = NodePath.join(app.root, "t3-source", "workspace");
+  await NodeFSP.mkdir(managed, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(managed, "AGENTS.md"), "Upstream instructions");
+  desktop.prepare.mockResolvedValueOnce(managed);
+  await expect(app.handle({ action: "prepare" })).resolves.toEqual({ workspace: managed });
+  for (let i = 0; i < 2; i++) {
+    const result = await app.handle({ action: "create" });
+    if (!("workspace" in result) || typeof result.workspace !== "string")
+      throw new Error("Missing app directory");
+    const { workspace } = result;
+    const read = (file: string) => NodeFSP.readFile(NodePath.join(workspace, file), "utf8");
+    expect(await read("AGENTS.md")).toContain("https://agent-native.com/docs/getting-started");
+    expect(await read("CLAUDE.md")).toBe("@AGENTS.md\n");
+  }
+  expect(await NodeFSP.readdir(NodePath.join(app.root, "projects"))).toHaveLength(2);
+  expect(await NodeFSP.readdir(managed)).toEqual(["AGENTS.md"]);
+  expect(await NodeFSP.readFile(NodePath.join(managed, "AGENTS.md"), "utf8")).toBe(
+    "Upstream instructions",
+  );
+  expect(desktop.open).not.toHaveBeenCalled();
+});
+it("requires a reviewed patch before preview and an active preview before saving", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  expect(desktop.onOpen).toHaveBeenCalledTimes(1);
+  expect(desktop.prepare).not.toHaveBeenCalled();
+  await expect(app.handle({ action: "preview" })).rejects.toThrow("Review");
+  await expect(app.handle({ action: "save" })).rejects.toThrow("Preview");
+  await expect(app.handle({ action: "apply" })).rejects.toThrow("another version");
+  expect(desktop.prepare).not.toHaveBeenCalled();
+  await app.handle({ action: "preview", reviewedPatch: "diff" });
+  expect(desktop.preview).toHaveBeenCalledWith("diff");
+  expect(desktop.load).toHaveBeenLastCalledWith("candidate");
+  expect(desktop.load).toHaveBeenCalledTimes(2);
+  await app.handle({ action: "save" });
+  expect(desktop.save).toHaveBeenCalledTimes(1);
+  expect(desktop.load).toHaveBeenCalledTimes(2);
+  expect(desktop.load).toHaveBeenLastCalledWith("candidate");
+  await app.handle({ action: "pop" });
+  expect(desktop.popOut).toHaveBeenCalledOnce();
+});
+it("recovers the working guest on preview failure and does not allow saving it", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  desktop.load.mockRejectedValueOnce(new Error("bad preview"));
+  await expect(app.handle({ action: "preview", reviewedPatch: "diff" })).rejects.toThrow(
+    "bad preview",
+  );
+  expect(desktop.stop).toHaveBeenCalledOnce();
+  expect(desktop.load).toHaveBeenLastCalledWith("stock");
+  await expect(app.handle({ action: "save" })).rejects.toThrow("Preview");
+});
+it("honors a tab close while preparing and permits a later cold open", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  const gate = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(gate.promise);
+  const wait = app.handle({ action: "prepare" });
+  await expect(app.handle({ action: "open" })).rejects.toThrow("in progress");
+  await app.handle({ action: "close" });
+  expect(desktop.dispose).toHaveBeenCalledOnce();
+  gate.resolve("managed");
+  await wait;
+  expect(desktop.stop).toHaveBeenCalledOnce();
+  await app.handle({ action: "open" });
+  expect(desktop.open).toHaveBeenCalledTimes(2);
+});
+
+it("requires the exact saved mod and a separate refresh to see approved changes", async () => {
+  await using app = await fixture();
+  const result = await app.handle({ action: "catalog" });
+  if (!("mods" in result) || !Array.isArray(result.mods)) throw new Error("Missing starters");
+  const starter: SourceMod = result.mods[0]!;
+  const mod = {
+    ...starter,
+    name: "Slim sidebar",
+    patch: starter.patch.replaceAll("Sidebar.tsx", "Changed.tsx"),
+  };
+  expect(desktop.list).not.toHaveBeenCalled();
+  await expect(app.handle({ action: "submit", mod })).rejects.toThrow("changed");
+  expect(desktop.submit).not.toHaveBeenCalled();
+  desktop.shareDiff.mockResolvedValueOnce(mod.patch);
+  await expect(app.handle({ action: "submit", mod })).resolves.toHaveProperty("location");
+  expect(desktop.submit).toHaveBeenCalledWith(mod);
+  expect(await app.handle({ action: "catalog" })).toEqual(result);
+  desktop.list.mockResolvedValueOnce([
+    starter,
+    mod,
+    { ...mod, base: "a".repeat(40), patch: "other" },
+  ]);
+  expect(await app.handle({ action: "sync" })).toEqual({
+    mods: [...result.mods, mod],
+    installedPatches: [],
+  });
+});
+
+it("rejects a duplicate or dirty apply before touching the workspace", async () => {
+  await using app = await fixture();
+  const mod = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+  desktop.installedPatches.mockResolvedValueOnce([mod.patch]);
+  await expect(app.handle({ action: "apply", mod })).rejects.toThrow("installed");
+  desktop.diff.mockResolvedValueOnce("agent changes");
+  await expect(app.handle({ action: "apply", mod })).rejects.toThrow("draft");
+  expect(desktop.apply).not.toHaveBeenCalled();
+  await app.handle({ action: "apply", mod });
+  expect(desktop.apply).toHaveBeenCalledWith(mod.patch, true);
+});
+it("restores the working version if an upgrade builds but the guest cannot load", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
+  desktop.current.mockResolvedValueOnce("replayed");
+  desktop.load.mockRejectedValueOnce(new Error("load failed"));
+  desktop.rollback.mockResolvedValueOnce("previous");
+  await app.handle({ action: "upgrade" });
+  expect(desktop.rollback).toHaveBeenCalledWith("replayed");
+  expect(desktop.load).toHaveBeenLastCalledWith("previous");
+  expect(await app.handle({ action: "status" })).toHaveProperty("updateError", expect.any(String));
+});
+it("falls back to stock if the saved guest cannot launch and protects the draft", async () => {
+  await using app = await fixture();
+  desktop.current.mockResolvedValueOnce("saved");
+  desktop.load.mockRejectedValueOnce(new Error("load failed"));
+  desktop.rollback.mockRejectedValueOnce(new Error("draft"));
+  await app.handle({ action: "open" });
+  expect(desktop.load).toHaveBeenLastCalledWith("stock");
+});
+it("upgrades a reviewed pin and reloads an open guest only on explicit activation", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  desktop.status.mockResolvedValueOnce({ saved: false, updatePending: true });
+  await app.handle({ action: "upgrade" });
+  expect(desktop.upgrade).toHaveBeenCalledOnce();
+  expect(desktop.load).toHaveBeenCalledTimes(2);
+  desktop.status.mockResolvedValueOnce({ saved: false, updatePending: true });
+  desktop.upgrade.mockRejectedValueOnce(new Error("conflict"));
+  await expect(app.handle({ action: "upgrade" })).rejects.toThrow("conflict");
+  expect(desktop.load).toHaveBeenCalledTimes(2);
+  expect(await app.handle({ action: "status" })).toHaveProperty("updateError");
+});
+it("opens a created app through an isolated origin and persists exactly the previewed files", async () => {
+  await using app = await fixture();
+  const result = await app.handle({ action: "create" });
+  if (
+    !("workspace" in result) ||
+    !("id" in result) ||
+    typeof result.workspace !== "string" ||
+    typeof result.id !== "string"
+  )
+    throw new Error("Expected local workspace");
+  const { id, workspace } = result;
+  const file = NodePath.join(workspace, "public", "index.html");
+  await NodeFSP.writeFile(file, "<p>Hello!</p>");
+  const candidate = await app.handle({ action: "localPreview", id });
+  if (!("url" in candidate) || typeof candidate.url !== "string")
+    throw new Error("Expected app preview.");
+  await expect(app.handle({ action: "localSave", id })).rejects.toThrow("Preview");
+  await app.handle({ action: "localSave", id, reviewedUrl: candidate.url });
+  const reopened = await app.handle({ action: "localOpen", id });
+  expect(reopened).toHaveProperty("url", expect.stringContaining(".localapp.invalid/"));
+  expect(await app.handle({ action: "localList" })).toMatchObject({ apps: [{ id }] });
+  await expect(
+    app.handle({ action: "styleWorkspace", id: "figcraft", version: "unmounted" }),
+  ).rejects.toThrow("Reopen");
+  expect(desktop.open).not.toHaveBeenCalled();
+});
+
+it("keeps live conversations open when replaying an approved update in the background", async () => {
+  await using app = await fixture();
+  const replay = Promise.withResolvers<void>();
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
+  desktop.upgrade.mockImplementationOnce(async () => {
+    replay.resolve();
+  });
+  await app.handle({ action: "open" });
+  const due = desktop.onOpen.mock.calls[0]?.[0];
+  expect(typeof due).toBe("function");
+  if (!due) throw new Error("Missing on-open replay");
+  due();
+  await replay.promise;
+  expect(desktop.load).toHaveBeenCalledOnce();
+  expect(desktop.stop).not.toHaveBeenCalled();
+});
+it("allows projects on other desktop platforms but blocks T3 before starting a CLI", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "launcher-desktop-"),
+  );
+  const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
+  try {
+    expect(await launcher.handle({ action: "create" })).toHaveProperty("workspace");
+    await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
+    expect(desktop.open).not.toHaveBeenCalled();
+  } finally {
+    await launcher.dispose();
+  }
+});
+
+it("keeps style drafts separate and refuses to apply one to a newly installed release", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "launcher-style-"),
+  );
+  let release = "1.0";
+  const launcher = createSourceLauncher(root.path, "t3code://app", () => release, false);
+  const call = launcher.handle;
+  try {
+    const v = { id: "figcraft", version: release };
+    const project = await call({ ...v, action: "styleWorkspace" });
+    if (!("workspace" in project) || typeof project.workspace !== "string")
+      throw new Error("Missing editor workspace");
+    const css = "body { color: red; }\n";
+    await NodeFSP.writeFile(NodePath.join(project.workspace, "mod.css"), css);
+    const result = await call({ ...v, action: "stylePreview" });
+    if (!("css" in result) || typeof result.css !== "string")
+      throw new Error("Missing editor preview");
+    expect(result.css).toContain("red");
+    await expect(call({ ...v, action: "styleSave" })).rejects.toThrow("Preview");
+    await expect(
+      call({ ...v, action: "styleSave", reviewedCss: result.css }),
+    ).resolves.toMatchObject({ saved: true, enabled: true });
+    await expect(call({ ...v, id: "photocraft", action: "styleStatus" })).resolves.toMatchObject({
+      saved: false,
+    });
+    release = "2.0";
+    await expect(call({ ...v, action: "styleStatus" })).rejects.toThrow("Reopen");
+    await expect(call({ ...v, version: release, action: "styleStatus" })).resolves.toMatchObject({
+      needsReview: true,
+    });
+  } finally {
+    await launcher.dispose();
+  }
+});

@@ -1,0 +1,118 @@
+[data-sidebar-style="claude"] {
+  --background: #fafaf9;
+  --foreground: #1f1f1e;
+  --card: #fff;
+  --muted-foreground: #706e69;
+  --border: #e3e1dd;
+  --hover: #efeeeb;
+  --sidebar-bubble: #f1f0ed;
+  --sidebar-action: #d97757;
+  --sidebar-action-ink: white;
+  --sidebar-corner: 16px;
+  --sidebar-shadow: 0 2px 5px rgb(32 31 26 / 5%);
+}
+.dark [data-sidebar-style="claude"] {
+  --background: #191919;
+  --foreground: #eee;
+  --card: #303030;
+  --muted-foreground: #aaa9a6;
+  --border: #424240;
+  --hover: #353535;
+  --sidebar-bubble: #30302f;
+}
+[data-sidebar-style="chatgpt"] {
+  --background: #fff;
+  --foreground: #0d0d0d;
+  --muted-foreground: #686868;
+  --card: #fff;
+  --border: #e5e5e5;
+  --hover: #f5f5f5;
+  --sidebar-bubble: #f4f4f4;
+  --sidebar-action: var(--foreground);
+  --sidebar-action-ink: var(--background);
+  --sidebar-corner: 24px;
+  --sidebar-shadow: 0 2px 9px rgb(0 0 0 / 7%), 0 1px 3px rgb(0 0 0 / 4%);
+}
+.dark [data-sidebar-style="chatgpt"] {
+  --background: #212121;
+  --foreground: #fff;
+  --card: #303030;
+  --border: #424242;
+  --muted-foreground: #b4b4b4;
+  --hover: #393939;
+  --sidebar-bubble: #303030;
+}
+[data-sidebar-style] {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+[data-sidebar-style] > [data-chat-header] {
+  /* A themed or collapsed shell normally paints its own toolbar here. */
+  --toolbar-background: var(--background);
+  --app-chrome-background: var(--background);
+  --shell-app-surface: var(--background);
+  --contrast-toolbar-foreground: var(--foreground);
+  --shell-app-on-surface: var(--foreground);
+  --contrast-toolbar-control-foreground: var(--foreground);
+  --toolbar-control: transparent;
+  --toolbar-control-hover: var(--hover);
+  --contrast-toolbar-border: transparent;
+  --shell-app-hairline: transparent;
+  --border: transparent;
+  padding-inline: 16px 12px;
+  gap: 12px;
+  background: var(--background);
+}
+[data-sidebar-style] [data-sidebar-brand]:only-child {
+  flex: 1;
+}
+[data-sidebar-style] [data-slot="composer-shell"] {
+  --chat-composer-glass-surface: var(--card);
+  --chat-composer-outline: var(--border);
+}
+[data-sidebar-style]
+  [data-slot="composer-shell"]:not(:has([data-composer-banner-surface]))
+  [data-slot="composer-host"] {
+  background: var(--card);
+  box-shadow: var(--sidebar-shadow);
+}
+[data-sidebar-style] [data-slot="composer-shell"]:not(:has([data-composer-banner-surface])):before,
+[data-sidebar-style]
+  [data-slot="composer-shell"]:not(:has([data-composer-banner-surface]))
+  [data-slot="composer-host"],
+[data-sidebar-style]
+  [data-slot="composer-shell"]:not(:has([data-composer-banner-surface]))
+  [data-slot="composer-host"]::after,
+[data-sidebar-style]
+  [data-slot="composer-shell"]:not(:has([data-composer-banner-surface]))
+  [data-slot="composer-host"]::before {
+  border-radius: var(--sidebar-corner);
+}
+[data-sidebar-style] [data-slot="composer-host"] button[type="submit"]:has(svg) {
+  background: var(--sidebar-action);
+  color: var(--sidebar-action-ink);
+}
+[data-sidebar-style] [data-slot="composer-host"] button[type="submit"]:disabled {
+  opacity: 0.45;
+}
+[data-sidebar-style="claude"] [data-slot="composer-host"] button[type="submit"]:has(svg) {
+  border-radius: 9px;
+}
+[data-sidebar-style] [data-user-message-bubble] {
+  background: var(--sidebar-bubble);
+  color: var(--foreground);
+  border-radius: var(--sidebar-corner);
+}
+[data-sidebar-style] [data-editor-suggestions] button {
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: none;
+  font-weight: 400;
+}
+[data-sidebar-style] [data-editor-suggestions] button:hover {
+  background: var(--hover);
+}
+[data-sidebar-style="claude"] [data-editor-suggestions] button svg {
+  color: var(--sidebar-action);
+}

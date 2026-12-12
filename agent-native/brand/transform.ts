@@ -51,6 +51,9 @@ export async function transformStage(root: string) {
   );
   if (!stagePackage.build || typeof stagePackage.build !== "object")
     throw new Error("Expected an electron-builder staging package");
+  // In the launcher the catalog, window title and shortcut refer to a separate
+  // app. Keep branding the host server and the normal desktop distribution.
+  const launcher = stagePackage.build.appId === "com.agentnative.launcher.preview";
   const companions = new Set<string>();
   if (stagePackage.build.mac?.extendInfo?.AgentNativeLocalCompanionProtocol === 1) {
     for (const relative of [
@@ -103,6 +106,13 @@ export async function transformStage(root: string) {
       const protectedCredit = brand.credit;
       const segments = text.split(protectedCredit);
       for (const [from, to] of replacements) {
+        if (
+          launcher &&
+          from === "T3 Code" &&
+          (rel.startsWith("apps/server/dist/client/") ||
+            rel === "apps/desktop/dist-electron/main.cjs")
+        )
+          continue;
         let count = 0;
         for (let i = 0; i < segments.length; i++) {
           const segment = segments[i];

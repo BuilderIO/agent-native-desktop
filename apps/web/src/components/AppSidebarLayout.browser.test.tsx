@@ -28,6 +28,7 @@ describe("sidebar toggle shortcut", () => {
         </div>
         <button type="button">Outside</button>
       </AppSidebarLayout>,
+      { router: "/?newThread=true" },
     );
     const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
 

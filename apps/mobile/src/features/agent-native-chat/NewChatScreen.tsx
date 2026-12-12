@@ -12,7 +12,8 @@ import { setComposerDraftText } from "../../state/use-composer-drafts";
 import { AGENT_NATIVE_DRAFT_KEY } from "../bottom-row/bottomRow";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
-import { useReadyApps, type CatalogApp } from "../workspace-apps/mobileApps";
+import { launcherEnabled } from "../workspace-apps/launcherEnabled";
+import { useReadyApps, visibleLauncherApps, type CatalogApp } from "../workspace-apps/mobileApps";
 import { useOpenAppIds, usePinnedApps } from "../workspace-apps/pinnedAppsStore";
 import {
   NEW_CHAT_STARTERS,
@@ -37,10 +38,11 @@ export function NewChatScreen(props: {
   const { enabled: browserEnabled } = useAiBrowserFlags();
   const allPinned = usePinnedApps();
   const readyApps = useReadyApps();
-  const apps = useMemo(
+  const ordered = useMemo(
     () => orderAppsWithPinnedFirst(allPinned, readyApps, browserEnabled),
     [allPinned, readyApps, browserEnabled],
   );
+  const apps = launcherEnabled ? visibleLauncherApps(ordered, { browserEnabled }) : ordered;
   const openIds = useOpenAppIds();
   const [rotationOffset] = useState(() => {
     const slot =

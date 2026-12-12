@@ -38,6 +38,8 @@ import { msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { m } from "~/i18n/messages";
+import { LauncherSurface } from "~/components/launcher/LauncherSurface";
+import { isLauncherHome } from "~/lib/appLauncher";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 
 import {
@@ -71,6 +73,7 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { PrimaryEnvironmentHttpClient } from "../environments/primary/httpClient";
 import { isElectron } from "../env";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimarySettings } from "../hooks/useSettings";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -166,6 +169,7 @@ function ChatRouteLayout() {
   const appMode = useWorkspaceAppMode();
   const newThreadContext = useHandleNewThread();
   const { handleNewThread } = newThreadContext;
+  const scratch = useScratchProject();
   const appChatProjectRef = resolveThreadActionProjectRef({
     ...newThreadContext,
     activeThread: newThreadContext.activeThread ?? undefined,
@@ -186,6 +190,13 @@ function ChatRouteLayout() {
       router,
       projectRef: appChatProjectRef,
       handleNewThread,
+      // The launcher starts without a draft. Resolve a remembered chat before opening scratch.
+      startWithoutProject: async () => {
+        if (!isLauncherHome(router.state.location)) return;
+        const environment = scratch.scratchEnvironmentId(null);
+        if (environment)
+          await scratch.startScratchThread(environment, { fresh: true, originApp: appKey });
+      },
     });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
@@ -424,56 +435,58 @@ function ChatRouteLayout() {
           <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
         ) : null}
         {/* One host keeps every opened guest mounted; only visibility toggles. */}
-        <WorkspaceAppLayout>
-          <div
-            // The chat pane beside an app keys its composer gaps to its own width (index.css), so
-            // a narrow side pane never inherits the wide-window padding.
-            data-app-split-chat={
-              visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
-            }
-            // The app this draft/thread belongs to, so the layout and QA can see it without guessing.
-            data-chat-origin-app={chatOriginApp ?? undefined}
-            className={
-              visibleWorkspaceApp && !modalOpen
-                ? appMode === "panel"
-                  ? "w-[31%] min-w-0 shrink"
-                  : "hidden"
-                : "w-full min-w-0"
-            }
-          >
-            {shownTarget ? (
-              <ThreadRouteView
-                target={shownTarget}
-                background={modalOpen || (!!visibleWorkspaceApp && appMode === "fullPage")}
-                compactComposer={!!visibleWorkspaceApp && appMode === "panel"}
+        <LauncherSurface>
+          <WorkspaceAppLayout>
+            <div
+              // The chat pane beside an app keys its composer gaps to its own width (index.css), so
+              // a narrow side pane never inherits the wide-window padding.
+              data-app-split-chat={
+                visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
+              }
+              // The app this draft/thread belongs to, so the layout and QA can see it without guessing.
+              data-chat-origin-app={chatOriginApp ?? undefined}
+              className={
+                visibleWorkspaceApp && !modalOpen
+                  ? appMode === "panel"
+                    ? "w-[31%] min-w-0 shrink"
+                    : "hidden"
+                  : "w-full min-w-0"
+              }
+            >
+              {shownTarget ? (
+                <ThreadRouteView
+                  target={shownTarget}
+                  background={modalOpen || (!!visibleWorkspaceApp && appMode === "fullPage")}
+                  compactComposer={!!visibleWorkspaceApp && appMode === "panel"}
+                />
+              ) : modalOpen ? (
+                <SidebarInset className="h-dvh" />
+              ) : (
+                <Outlet />
+              )}
+            </div>
+            <div
+              className={
+                visibleWorkspaceApp && !modalOpen
+                  ? appMode === "panel"
+                    ? "relative h-full min-w-[770px] flex-1 border-l border-border"
+                    : "relative h-full min-w-0 flex-1"
+                  : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"
+              }
+              inert={!visibleWorkspaceApp || modalOpen}
+            >
+              <WorkspaceAppHost
+                environmentId={primaryEnvironmentId}
+                getConfig={getWorkspaceAppConfig}
+                mode={appMode}
+                visible={!!visibleWorkspaceApp && !modalOpen}
+                appSettings={renderWorkspaceAppSettings}
+                starterMods={starterMods}
+                appHeaderMenu={renderAppPaneMenu}
               />
-            ) : modalOpen ? (
-              <SidebarInset className="h-dvh" />
-            ) : (
-              <Outlet />
-            )}
-          </div>
-          <div
-            className={
-              visibleWorkspaceApp && !modalOpen
-                ? appMode === "panel"
-                  ? "relative h-full min-w-[770px] flex-1 border-l border-border"
-                  : "relative h-full min-w-0 flex-1"
-                : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"
-            }
-            inert={!visibleWorkspaceApp || modalOpen}
-          >
-            <WorkspaceAppHost
-              environmentId={primaryEnvironmentId}
-              getConfig={getWorkspaceAppConfig}
-              mode={appMode}
-              visible={!!visibleWorkspaceApp && !modalOpen}
-              appSettings={renderWorkspaceAppSettings}
-              starterMods={starterMods}
-              appHeaderMenu={renderAppPaneMenu}
-            />
-          </div>
-        </WorkspaceAppLayout>
+            </div>
+          </WorkspaceAppLayout>
+        </LauncherSurface>
         {!workspaceApp && workspaceAppError ? (
           <div
             role="alert"

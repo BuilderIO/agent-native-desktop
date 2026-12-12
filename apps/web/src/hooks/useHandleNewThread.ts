@@ -164,6 +164,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Start a new draft immediately, leaving existing drafts intact. */
       fresh?: boolean;
+      /** Keep a fresh draft on the local project and require approval before any edits. */
+      localSource?: boolean;
       /** The workspace app this thread is started beside (Steve 11/4 per-app chats). */
       originApp?: string | null;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
@@ -488,11 +490,16 @@ function createRawNewThreadHandler(router: AnyRouter) {
         worktreePath: options?.worktreePath ?? null,
         envMode: initialEnvMode,
         startFromOrigin: options?.startFromOrigin ?? startFromOriginFor(initialEnvMode),
-        runtimeMode: defaultRuntimeMode,
+        runtimeMode: options?.localSource ? "approval-required" : defaultRuntimeMode,
+        ...(options?.localSource
+          ? { environmentSelection: "manual" as const, loadBalancedEnvironmentId: null }
+          : {}),
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
         ...originOption,
       });
       applyStickyState(draftId);
+      if (options?.localSource)
+        useComposerDraftStore.getState().setRuntimeMode(draftId, "approval-required");
       const modelSelectionOverride = resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });

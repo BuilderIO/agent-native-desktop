@@ -47,7 +47,8 @@ import { WorkspaceTabsProvider, useWorkspaceTabs } from "./workspace/WorkspaceTa
 import { WorkspaceNativeTabs } from "./workspace/WorkspaceNativeTabs.ios";
 import { WorkspaceTabDock } from "./workspace/WorkspaceTabDock";
 import { NAVIGATION_TAB_ORDER } from "./workspace/navigation-tab-order";
-import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
+import { launcherEnabled } from "../workspace-apps/launcherEnabled";
+import { workspaceTabOf, workspaceUsesColumns } from "./workspace/workspace-tabs-state";
 import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { selectedIssueKeyOf } from "../issues/issueParams";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
@@ -700,7 +701,14 @@ function WorkspaceStackNavigator({
   return (
     <NativeWorkspaceModeContext value={usesNativeWorkspaceColumns}>
       <NavigationContent>
-        <WorkspaceTabsProvider settingsOpen={settingsOpen}>
+        <WorkspaceTabsProvider
+          settingsOpen={settingsOpen}
+          initialTab={
+            launcherEnabled
+              ? workspaceTabOf(state.routes.find((route) => route.name !== "Home")?.name)
+              : "threads"
+          }
+        >
           <WorkspaceStackView
             nativeColumns={usesNativeWorkspaceColumns}
             {...rest}

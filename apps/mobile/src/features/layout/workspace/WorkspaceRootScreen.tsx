@@ -32,6 +32,7 @@ import {
   useChatBackend,
 } from "../../agent-native-chat/chatBackend";
 import { ChatsTab } from "../../agent-native-chat/ChatsTab";
+import { launcherEnabled } from "../../workspace-apps/launcherEnabled";
 import { CompanionWorkspace } from "../../workspace-apps/CompanionWorkspace";
 import { companionKey } from "../../workspace-apps/companionStore";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
@@ -207,8 +208,12 @@ function WorkspaceRootContent() {
                     {
                       type: "button" as const,
                       label: gt("Chats"),
-                      accessibilityLabel: gt("Back to chats"),
-                      icon: { type: "sfSymbol" as const, name: "chevron.left" },
+                      accessibilityLabel:
+                        !launcherEnabled || settingsOpen ? gt("Back to chats") : gt("Chats"),
+                      icon: {
+                        type: "sfSymbol" as const,
+                        name: !launcherEnabled || settingsOpen ? "chevron.left" : "text.bubble",
+                      },
                       onPress: returnToChats,
                     },
                   ]
@@ -266,7 +271,7 @@ export function WorkspaceRootScreen() {
   return workspace ? (
     <WorkspaceRootContent />
   ) : (
-    <WorkspaceTabsProvider>
+    <WorkspaceTabsProvider initialTab={launcherEnabled ? "apps" : "threads"}>
       <WorkspaceRootContent />
     </WorkspaceTabsProvider>
   );

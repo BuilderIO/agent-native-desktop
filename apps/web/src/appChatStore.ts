@@ -189,6 +189,7 @@ interface AppChatNavigation {
   readonly router: AnyRouter;
   readonly projectRef: ScopedProjectRef | null;
   readonly handleNewThread: NewThreadHandler;
+  readonly startWithoutProject?: () => Promise<void>;
 }
 
 async function navigateToAppChatChoice(
@@ -210,7 +211,7 @@ async function navigateToAppChatChoice(
     await input.router.navigate({ to: "/draft/$draftId", params: { draftId: choice.draftId } });
     return;
   }
-  if (!input.projectRef) return;
+  if (!input.projectRef) return input.startWithoutProject?.();
   await input.handleNewThread(input.projectRef, { fresh: true, originApp: input.appKey });
 }
 

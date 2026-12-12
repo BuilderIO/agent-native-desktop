@@ -11,6 +11,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import { installLauncherPackages } from "../ipc/methods/launcherPackages.ts";
 import { installDesktopIpcHandlers } from "../ipc/DesktopIpcHandlers.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
@@ -193,7 +194,14 @@ const startLocalBackend = Effect.gen(function* () {
 
   const settings = yield* desktopSettings.get;
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
+  const servePackage = ElectronProtocol.launcherEnabled
+    ? yield* installLauncherPackages(
+        environment.path.join(environment.stateDir, "launcher-packages"),
+        ElectronProtocol.getDesktopOrigin(environment.isDevelopment),
+      )
+    : undefined;
   yield* electronProtocol.registerDesktopProtocol({
+    ...(servePackage ? { servePackage } : {}),
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     ...(environment.isDevelopment
       ? { targetOrigin: Option.getOrThrow(environment.devServerUrl) }

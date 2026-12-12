@@ -1,0 +1,29 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { useState } from "react";
+
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { updateEditor, type EditorMode, type LauncherApps } from "./launcherEditors";
+
+export function useLauncherEditors() {
+  const prefs = useAtomValue(mobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const apps: LauncherApps = AsyncResult.isSuccess(prefs) ? (prefs.value.launcherApps ?? {}) : {};
+  const disabled = saving || !AsyncResult.isSuccess(prefs) || prefs.waiting;
+  const change = async (id: string, mode: EditorMode | null) => {
+    if (disabled) return;
+    setSaving(true);
+    setFailed(false);
+    const result = await save({
+      transform: (current) => ({
+        launcherApps: updateEditor(current.launcherApps, id, mode),
+      }),
+    });
+    setFailed(result._tag === "Failure");
+    setSaving(false);
+  };
+  return { apps, disabled, failed: failed || AsyncResult.isFailure(prefs), change };
+}

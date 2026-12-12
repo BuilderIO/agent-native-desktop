@@ -12,6 +12,8 @@
     "./layoutPreferences": "./layoutPreferences.ts",
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
+    "./artcraftCatalog": "./artcraftCatalog.ts",
+    "./t3Guest": "./t3Guest.ts",
     "./appUrlOverrides": "./appUrlOverrides.ts",
     "./appIconKeys": "./appIconKeys.ts",
     "./surfaceVisibility": "./workspaceAppSurfaceVisibility.ts",

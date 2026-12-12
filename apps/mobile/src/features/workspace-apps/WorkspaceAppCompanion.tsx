@@ -34,8 +34,15 @@ import {
   useCompanion,
   type Companion,
 } from "./companionStore";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
+import { launcherEnabled } from "./launcherEnabled";
 import { launchStartedAt, logLaunch } from "./launchTimings";
-import { findCatalogApp, isLocalBrowserAppUrl, usePhoneApps } from "./mobileApps";
+import {
+  findCatalogApp,
+  isLocalBrowserAppUrl,
+  useReadyApps,
+  visibleLauncherApps,
+} from "./mobileApps";
 import { openAppsStore } from "./pinnedAppsStore";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
@@ -362,7 +369,10 @@ const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
 function AppPicker(props: { readonly companionKey: string; readonly top: number }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const apps = usePhoneApps();
+  const ready = useReadyApps();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const apps = launcherEnabled ? visibleLauncherApps(ready, { browserEnabled }) : ready;
+  if (apps.length === 0) return null;
   return (
     <View
       pointerEvents="box-none"

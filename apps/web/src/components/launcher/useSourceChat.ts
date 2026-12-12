@@ -1,0 +1,73 @@
+import {
+  DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+  DesktopAppActivationPlatform,
+} from "@t3tools/contracts";
+import { isAbsolutePath } from "@t3tools/shared/path";
+import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
+
+import { useLocation, useRouter } from "@tanstack/react-router";
+import { activeEditor, useLibrary } from "./library";
+import type { DraftId } from "~/composerDraftStore";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useOpenLocalWorkspace } from "~/hooks/useOpenLocalWorkspace";
+import { randomUUID } from "~/lib/utils";
+
+let latestRequest = 0;
+function beginRequest() {
+  latestRequest += 1;
+  return latestRequest;
+}
+const isPlatform = Schema.is(DesktopAppActivationPlatform);
+
+export function useSourceChat() {
+  const gt = useGT();
+  const workspace = useOpenLocalWorkspace();
+  const newThread = useNewThreadHandler();
+  const router = useRouter();
+  const location = useLocation({ select: (l) => l.href });
+  const { active } = useLibrary();
+  return async (workspacePath: string, prompt: string): Promise<DraftId> => {
+    const current = () => activeEditor() === active && router.state.location.href === location;
+    if (!current()) throw new Error("The active chat changed.");
+    const request = beginRequest();
+    let opened: DraftId | undefined;
+    const platform = window.desktopBridge?.getClientPlatform();
+    if (!workspace.ready || !isPlatform(platform)) {
+      throw new Error(gt("This computer's server is not connected yet"));
+    }
+    if (!isAbsolutePath(workspacePath)) {
+      throw new Error(gt("Agent-Native could not read the folder's path."));
+    }
+    const response = await workspace.open(
+      {
+        version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+        requestId: randomUUID(),
+        type: "open-workspace",
+        workspaceRoot: workspacePath,
+        platform,
+      },
+      async (projectRef) => {
+        if (request !== latestRequest || !current()) return null;
+        const draft = await newThread(projectRef, {
+          fresh: true,
+          localSource: true,
+          envMode: "local",
+          startFromOrigin: false,
+          prompt,
+        });
+        opened = draft?.draftId;
+        return draft;
+      },
+    );
+    if (!response.ok) throw new Error(response.message);
+    if (
+      !opened ||
+      activeEditor() !== active ||
+      request !== latestRequest ||
+      router.state.location.pathname !== "/draft/" + opened
+    )
+      throw new Error("The active chat changed.");
+    return opened;
+  };
+}

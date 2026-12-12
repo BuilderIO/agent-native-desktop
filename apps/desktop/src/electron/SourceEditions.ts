@@ -1,0 +1,656 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import { t3Guest } from "@agent-native/shell/t3Guest";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { validPatch } from "./SourceModStore.ts";
+
+// Existing workspaces predate the persisted checkout pointer and used this exact pin.
+const legacyRevision = "38bf07b48706076ac2138b0cb508312acc2feb15";
+const commit = /^[a-f0-9]{40}$/;
+const source = "apps/web/src";
+const maxPatch = 2 * 1024 * 1024;
+
+interface Edition {
+  id: string;
+  digest: string;
+  sourceDigest?: string;
+}
+interface Checkout {
+  id: string;
+  revision: string;
+}
+
+interface State {
+  active: Checkout;
+  prior?: Checkout | undefined;
+  saved?: Edition | undefined;
+  previous?: Edition | undefined;
+  preview?: Edition | undefined;
+}
+
+async function exists(path: string) {
+  return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+}
+
+async function checkDirectory(path: string) {
+  if (!(await exists(path))?.isDirectory())
+    throw new Error(`Expected a managed directory at ${path}.`);
+}
+
+async function fingerprint(path: string) {
+  const hash = NodeCrypto.createHash("sha256");
+  async function visit(dir: string) {
+    const files = await NodeFSP.readdir(dir, { withFileTypes: true });
+    for (const file of files.sort((a, b) => a.name.localeCompare(b.name))) {
+      const name = NodePath.join(dir, file.name);
+      if (file.isDirectory()) await visit(name);
+      else if (file.isFile()) {
+        hash
+          .update(NodePath.relative(path, name))
+          .update("\0")
+          .update(NodeCrypto.hash("sha256", await NodeFSP.readFile(name)));
+      } else throw new Error("A preview cannot contain links or special files.");
+    }
+  }
+  await checkDirectory(path);
+  await visit(path);
+  return hash.digest("hex");
+}
+
+export function createSourceEditions(root: string, pin: string = t3Guest.revision) {
+  if (!commit.test(pin)) throw new Error("Expected a pinned T3 commit.");
+  const home = NodePath.join(root, "home");
+  const temp = NodePath.join(root, "tmp");
+  const stateFile = NodePath.join(root, "editions.json");
+  const dir = (edition: Edition) => NodePath.join(root, edition.id);
+  const dist = (edition: Edition) => NodePath.join(dir(edition), "dist");
+  const changes = (edition: Edition) => NodePath.join(dir(edition), "changes.patch");
+  const delta = (edition: Edition) => NodePath.join(dir(edition), "latest.patch");
+
+  const env = {
+    PATH: [
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      "/usr/bin",
+      "/bin",
+      NodePath.join(NodeOS.homedir(), ".local/share/vite-plus/bin"),
+      process.env.PATH,
+    ]
+      .filter(Boolean)
+      .join(NodePath.delimiter),
+    HOME: home,
+    TMPDIR: temp,
+    XDG_CACHE_HOME: NodePath.join(root, "cache"),
+    XDG_DATA_HOME: NodePath.join(home, ".local/share"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    CI: "1",
+    DO_NOT_TRACK: "1",
+    T3CODE_BUILT_DEV: "0",
+    T3CODE_WEB_SOURCEMAP: "0",
+  };
+
+  function run(cwd: string, program: string, args: string[], input?: string, gitIndex?: string) {
+    return new Promise<string>((resolve, reject) => {
+      const child = NodeChildProcess.execFile(
+        program,
+        args,
+        {
+          cwd,
+          env: gitIndex ? { ...env, GIT_INDEX_FILE: gitIndex } : env,
+          timeout: 300_000,
+          maxBuffer: 12 * 1024 * 1024,
+          encoding: "utf8",
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            const message =
+              error.code === "ENOENT"
+                ? "Install Git, Node.js 26 and npm to build T3."
+                : (stderr.trim() || stdout.trim() || error.message).slice(-1400);
+            reject(new Error(`${NodePath.basename(program)} failed. ${message}`));
+          } else resolve(stdout);
+        },
+      );
+      child.stdin?.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EPIPE") reject(err);
+      });
+      child.stdin?.end(input);
+    });
+  }
+
+  async function verify(edition: Edition | undefined) {
+    if (edition && (await fingerprint(dir(edition))) !== edition.digest)
+      throw new Error("The saved edition has changed.");
+  }
+
+  async function read(): Promise<State> {
+    const legacy = { id: "workspace", revision: legacyRevision };
+    if (!(await exists(stateFile))) return { active: legacy };
+    const state: State = JSON.parse(await NodeFSP.readFile(stateFile, "utf8"));
+    if (state.active === undefined) state.active = legacy;
+    for (const ref of [state.active, state.prior]) {
+      if (
+        ref !== undefined &&
+        (!/^workspace(?:-[a-zA-Z0-9]{6})?$/.test(ref.id) || !commit.test(ref.revision))
+      )
+        throw new Error("Invalid local T3 workspace.");
+    }
+    for (const edition of [state.preview, state.saved, state.previous]) {
+      if (
+        edition !== undefined &&
+        (!/^edition-[a-zA-Z0-9]{6}$/.test(edition.id) || !/^[a-f0-9]{64}$/.test(edition.digest))
+      )
+        throw new Error("Invalid local T3 edition.");
+    }
+    return state;
+  }
+  async function unchanged(state: State) {
+    if (JSON.stringify(await read()) !== JSON.stringify(state))
+      throw new Error("The T3 edition changed. Try again.");
+  }
+  async function publish(old: State, next: State) {
+    const stage = NodePath.join(root, NodeCrypto.randomUUID());
+    await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
+    try {
+      await unchanged(old);
+      await NodeFSP.rename(stage, stateFile);
+    } catch (error) {
+      await NodeFSP.rm(stage, { force: true });
+      throw error;
+    }
+    for (const [ref, saved] of [
+      [old.active, old.saved],
+      [old.prior, old.previous],
+    ] as const) {
+      if (!ref || ref.id === next.active.id || ref.id === next.prior?.id) continue;
+      const retired = checkout(ref);
+      // An editor can still be open on a retired checkout. Never prune a changed draft.
+      await retired
+        .assertClean(saved)
+        .then(() => NodeFSP.rm(retired.workspace, { recursive: true, force: true }))
+        .catch(() => undefined);
+    }
+    for (const item of [old.preview, old.saved, old.previous]) {
+      if (item && ![next.preview, next.saved, next.previous].some((e) => e?.id === item.id))
+        await NodeFSP.rm(dir(item), { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  async function initialize() {
+    await NodeFSP.mkdir(root, { recursive: true });
+    await checkDirectory(root);
+    for (const path of [home, temp]) {
+      await NodeFSP.mkdir(path, { recursive: true });
+      await checkDirectory(path);
+    }
+  }
+
+  async function fetchPin(stage: string) {
+    await run(stage, "git", ["init", "--quiet"]);
+    await run(stage, "git", [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--depth=1",
+      `${t3Guest.source}.git`,
+      pin,
+    ]);
+    await run(stage, "git", ["checkout", "--quiet", "--detach", pin]);
+  }
+
+  function checkout({ id, revision }: Checkout) {
+    const workspace = NodePath.join(root, id);
+    const web = NodePath.join(workspace, "apps/web");
+    const vp = NodePath.join(web, "node_modules/.bin/vp");
+    const git = (args: string[], input?: string) =>
+      run(workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], input);
+    async function checkWorkspace() {
+      for (const path of [
+        workspace,
+        NodePath.join(workspace, ".git"),
+        NodePath.join(workspace, "apps"),
+        web,
+        NodePath.join(web, "src"),
+      ])
+        await checkDirectory(path);
+      if ((await git(["rev-parse", "HEAD"])).trim() !== revision)
+        throw new Error("The managed T3 checkout no longer matches the pinned revision.");
+      const outside = ["--", ".", ":(exclude)apps/web/src/**"];
+      if (
+        (await git(["diff", "--no-ext-diff", "--name-only", revision, ...outside])).trim() ||
+        (
+          await git([
+            "ls-files",
+            "--others",
+            "--exclude=node_modules",
+            "--exclude=.DS_Store",
+            ...outside,
+          ])
+        ).trim()
+      )
+        throw new Error(
+          "Only apps/web/src can be customized. Restore changes outside this folder before building.",
+        );
+    }
+    async function install() {
+      await checkWorkspace();
+      const installed = await exists(vp);
+      if (installed && !installed.isFile())
+        throw new Error("The build tool must be a regular file.");
+      if (!installed) {
+        const install = await NodeFSP.mkdtemp(NodePath.join(root, "install-"));
+        try {
+          await run(install, "npm", [
+            "install",
+            "--prefix",
+            install,
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+            "--no-package-lock",
+            "pnpm@12.26.0",
+          ]);
+          await run(workspace, NodePath.join(install, "node_modules/.bin/pnpm"), [
+            "install",
+            "--frozen-lockfile",
+            "--ignore-scripts",
+            "--filter",
+            "@t3tools/web...",
+            "--filter",
+            "@t3tools/monorepo",
+            "--store-dir",
+            NodePath.join(install, "store"),
+            "--reporter=append-only",
+          ]);
+        } finally {
+          await NodeFSP.rm(install, { recursive: true, force: true });
+          await NodeFSP.rm(NodePath.join(root, "cache"), { recursive: true, force: true });
+        }
+      }
+    }
+
+    // Use a private index to capture new files without staging anything in the editor's index.
+    const index = NodePath.join(workspace, ".git", "draft.index");
+    function indexed(args: string[], input?: string) {
+      return run(workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], input, index);
+    }
+    async function tree() {
+      return (await indexed(["write-tree"])).trim();
+    }
+    async function snapshot() {
+      await checkWorkspace();
+      await indexed(["read-tree", revision]);
+      await indexed(["add", "--all", "--force", "--", source]);
+      return tree();
+    }
+    async function patch(from: string, to: string) {
+      const text = await git([
+        "diff",
+        "--no-ext-diff",
+        "--no-renames",
+        "--no-textconv",
+        "--full-index",
+        from,
+        to,
+      ]);
+      if (Buffer.byteLength(text) > maxPatch || (text && !validPatch(text)))
+        throw new Error(
+          "Only regular web source files in apps/web/src are supported. Use a plain-text patch up to 2 MB.",
+        );
+      return text;
+    }
+    async function savedTree(saved?: Edition, base = revision) {
+      if (!saved) return (await git(["rev-parse", base + "^{tree}"])).trim();
+      await indexed(["read-tree", base]);
+      const text = await NodeFSP.readFile(changes(saved), "utf8");
+      if (Buffer.byteLength(text) > maxPatch || (text && !validPatch(text)))
+        throw new Error("The stored source patch is invalid.");
+      if (text) await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
+      return tree();
+    }
+    async function replace(before: string, after: string, state?: State) {
+      const text = await patch(before, after);
+      if (state) {
+        if ((await snapshot()) !== before) throw new Error("The draft changed. Review it again.");
+        await unchanged(state);
+      }
+      if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
+    }
+    async function assertClean(saved?: Edition, restoring = false) {
+      if (!restoring || !saved?.sourceDigest) await verify(saved);
+      const draft = await snapshot();
+      // Undo can still verify the exact saved source independently of a damaged build.
+      const matches =
+        restoring && saved?.sourceDigest
+          ? NodeCrypto.hash("sha256", await patch(revision, draft)) === saved.sourceDigest
+          : draft === (await savedTree(saved));
+      if (
+        !matches ||
+        (await git(["diff", "--no-ext-diff", "--cached", "--name-only", revision])).trim()
+      )
+        throw new Error(
+          "Discard or save your draft and clear staged changes before switching versions.",
+        );
+      return draft;
+    }
+    async function replay(base: Checkout, saved: Edition, expected: string) {
+      await git([
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--depth=1",
+        NodePath.join(root, base.id),
+        base.revision,
+      ]);
+      const edited = await savedTree(saved, base.revision);
+      if (edited !== expected) throw new Error("The saved edition changed during the update.");
+      // Both pins are shallow. Give Git an explicit common parent without fetching history.
+      async function side(treeId: string) {
+        return (
+          await git([
+            "-c",
+            "user.name=T3",
+            "-c",
+            "user.email=t3@localhost",
+            "commit-tree",
+            treeId,
+            "-p",
+            base.revision,
+            "-m",
+            "Replay saved T3 changes",
+          ])
+        ).trim();
+      }
+      const upstream = await side(await savedTree());
+      const local = await side(edited);
+      const merged = await git(["merge-tree", "--write-tree", upstream, local]).catch((cause) => {
+        throw new Error("Could not merge saved changes with the T3 update. Check for conflicts.", {
+          cause,
+        });
+      });
+      const result = merged.trim();
+      if (!commit.test(result)) throw new Error("Invalid T3 merge result.");
+      await replace(revision, result);
+      return result;
+    }
+    async function build(before: string, latest?: string) {
+      const text = await patch(revision, before);
+      const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
+      const candidate = {
+        id: NodePath.basename(stage),
+        digest: "",
+        sourceDigest: NodeCrypto.hash("sha256", text),
+      };
+      try {
+        await run(web, vp, ["build", "--outDir", dist(candidate)]);
+        if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
+          throw new Error("T3 build did not produce index.html.");
+        if (before !== (await snapshot()))
+          throw new Error("The draft changed during the build. Preview it again.");
+        await NodeFSP.writeFile(changes(candidate), text, { flag: "wx" });
+        if (latest) await NodeFSP.writeFile(delta(candidate), latest, { flag: "wx" });
+        candidate.digest = await fingerprint(stage);
+        return candidate;
+      } catch (error) {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+        throw error;
+      }
+    }
+    return {
+      workspace,
+      prepared: async () => !!(await exists(vp))?.isFile(),
+      install,
+      assertClean,
+      replay,
+      build,
+      checkWorkspace,
+      indexed,
+      tree,
+      snapshot,
+      patch,
+      savedTree,
+      replace,
+    };
+  }
+
+  async function prepare() {
+    await initialize();
+    const state = await read();
+    let active = checkout(state.active);
+    if (!(await exists(active.workspace))) {
+      if (state.saved || state.preview || state.active.id !== "workspace")
+        throw new Error("The managed T3 workspace is missing.");
+      const stage = await NodeFSP.mkdtemp(NodePath.join(root, "fetch-"));
+      try {
+        await fetchPin(stage);
+        const ref = { id: "workspace", revision: pin };
+        await publish(state, { active: ref });
+        await NodeFSP.rename(stage, active.workspace);
+        active = checkout(ref);
+      } finally {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+      }
+    }
+    await active.install();
+    return active.workspace;
+  }
+
+  async function upgrade(): Promise<void> {
+    const state = await read();
+    const old = checkout(state.active);
+    if (state.active.revision === pin || !(await old.prepared())) return;
+    await initialize();
+    const expected = await old.assertClean(state.saved);
+    const stage = await NodeFSP.mkdtemp(NodePath.join(root, "workspace-"));
+    const active = { id: NodePath.basename(stage), revision: pin };
+    const candidate = checkout(active);
+    let saved: Edition | undefined;
+    try {
+      await fetchPin(stage);
+      await candidate.checkWorkspace();
+      const merged = state.saved
+        ? await candidate.replay(state.active, state.saved, expected)
+        : undefined;
+      await candidate.install();
+      if (merged) {
+        if ((await candidate.snapshot()) !== merged)
+          throw new Error("The update changed during setup.");
+        saved = await candidate.build(merged);
+      }
+      await candidate.assertClean(saved);
+      await old.assertClean(state.saved);
+      await publish(state, {
+        active,
+        saved,
+        previous: state.saved,
+        prior: state.saved ? state.active : undefined,
+      });
+    } catch (error) {
+      if (saved) await NodeFSP.rm(dir(saved), { recursive: true, force: true });
+      await NodeFSP.rm(stage, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  async function apply(input: string, requireClean = false) {
+    if (Buffer.byteLength(input) > maxPatch || !validPatch(input))
+      throw new Error("Choose a plain-text Git patch for apps/web/src up to 2 MB.");
+    const state = await read();
+    const active = checkout(state.active);
+    if (requireClean && state.active.revision !== pin)
+      throw new Error("Update T3 before applying a mod for this version.");
+    const before = requireClean ? await active.assertClean(state.saved) : await active.snapshot();
+    await active.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], input);
+    const after = await active.tree();
+    if (before === after) throw new Error("The patch makes no changes.");
+    await active.replace(before, after, state);
+    await publish(state, { ...state, preview: undefined });
+  }
+  async function preview(reviewedPatch?: string) {
+    await prepare();
+    const state = await read();
+    const active = checkout(state.active);
+    await verify(state.saved);
+    const clean = { ...state, preview: undefined };
+    await publish(state, clean);
+    const before = await active.snapshot();
+    const latest = await active.patch(await active.savedTree(state.saved), before);
+    if (reviewedPatch !== undefined && reviewedPatch !== latest)
+      throw new Error("The draft changed. Review it again before building.");
+    const candidate = await active.build(before, latest);
+    try {
+      await publish(clean, { ...clean, preview: candidate });
+      return dist(candidate);
+    } catch (error) {
+      await NodeFSP.rm(dir(candidate), { recursive: true, force: true });
+      throw error;
+    }
+  }
+  async function save() {
+    const state = await read();
+    const { preview: shown, saved } = state;
+    if (!shown) throw new Error("Preview the draft before saving.");
+    const active = checkout(state.active);
+    if (
+      (await fingerprint(dir(shown))) !== shown.digest ||
+      (await active.patch(state.active.revision, await active.snapshot())) !==
+        (await NodeFSP.readFile(changes(shown), "utf8"))
+    )
+      throw new Error("Draft or preview changed. Preview again before saving.");
+    await publish(state, { active: state.active, saved: shown, previous: saved });
+    return dist(shown);
+  }
+  async function rollback(failedUpgrade?: string) {
+    const state = await read();
+    const { saved, previous, prior } = state;
+    if (!saved || (failedUpgrade && (!prior || dist(saved) !== failedUpgrade))) return;
+    const active = checkout(state.active);
+    const before = await active.assertClean(saved, true);
+    if (prior) {
+      await checkout(prior).assertClean(previous);
+    } else {
+      await verify(previous);
+      await active.replace(before, await active.savedTree(previous), state);
+    }
+    await publish(state, { active: prior ?? state.active, saved: previous });
+    return previous ? dist(previous) : undefined;
+  }
+  async function discard(reviewedPatch?: string) {
+    const state = await read();
+    const active = checkout(state.active);
+    await verify(state.saved);
+    const before = await active.snapshot();
+    const saved = await active.savedTree(state.saved);
+    if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(saved, before)))
+      throw new Error("The draft changed. Review it again before discarding.");
+    await active.replace(before, saved, state);
+    await publish(state, { ...state, preview: undefined });
+  }
+
+  async function verifiedSaved() {
+    const { active, saved } = await read();
+    if (!saved || active.revision !== pin) return;
+    await verify(saved);
+    const repo = checkout(active);
+    await repo.checkWorkspace();
+    await repo.savedTree(saved);
+    return { repo, saved };
+  }
+  async function installedPatches(patches: readonly string[]): Promise<string[]> {
+    const verified = await verifiedSaved().catch(() => undefined);
+    if (!verified) return [];
+    const installed: string[] = [];
+    for (const text of patches) {
+      if (Buffer.byteLength(text) > maxPatch || !validPatch(text)) continue;
+      try {
+        await verified.repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], text);
+        installed.push(text);
+      } catch {
+        // A catalog patch need not be present in this edition.
+      }
+    }
+    return installed;
+  }
+  async function shareDiff(): Promise<string> {
+    try {
+      const verified = await verifiedSaved();
+      if (!verified) return "";
+      const { repo, saved } = verified;
+      const latest = await NodeFSP.readFile(delta(saved), "utf8");
+      if (Buffer.byteLength(latest) > maxPatch || !validPatch(latest)) return "";
+      await repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], latest);
+      // Regenerate context and blob IDs from stock so other mods never travel with this one.
+      await repo.indexed(["read-tree", pin]);
+      await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], latest);
+      return await repo.patch(pin, await repo.tree());
+    } catch {
+      return "";
+    }
+  }
+  let tail = Promise.resolve();
+  function serial<A extends unknown[], T>(fn: (...args: A) => Promise<T>) {
+    return (...args: A) => {
+      const result = tail.then(() => fn(...args));
+      tail = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    };
+  }
+  return {
+    prepare: serial(prepare),
+    upgrade: serial(upgrade),
+    installedPatches: serial(installedPatches),
+    shareDiff: serial(shareDiff),
+    apply: serial(apply),
+    preview: serial(preview),
+    save: serial(save),
+    rollback: serial(rollback),
+    discard: serial(discard),
+    current: serial(async () => {
+      const { saved, previous } = await read();
+      for (const edition of [saved, previous]) {
+        if (
+          edition &&
+          (await verify(edition).then(
+            () => true,
+            () => false,
+          ))
+        )
+          return dist(edition);
+      }
+      return undefined;
+    }),
+    diff: serial(async () => {
+      const state = await read();
+      const active = checkout(state.active);
+      if (!(await exists(active.workspace))) return "";
+      const draft = await active.snapshot();
+      return active.patch(await active.savedTree(state.saved), draft);
+    }),
+    latestDiff: serial(async () => {
+      const { saved } = await read();
+      return saved ? NodeFSP.readFile(changes(saved), "utf8") : "";
+    }),
+    status: serial(async () => {
+      const state = await read();
+      const prepared = await checkout(state.active).prepared();
+      return {
+        prepared,
+        ...(prepared && state.active.revision !== pin ? { updatePending: true } : {}),
+        saved: !!state.saved,
+        canRollback: !!state.saved,
+        preview: !!state.preview,
+      };
+    }),
+  };
+}

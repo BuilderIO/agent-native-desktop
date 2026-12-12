@@ -34,7 +34,12 @@ import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import { saveGoogleIdentity } from "../preview/GoogleIdentity.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
-import { getDesktopOrigin, getDesktopUrl } from "../electron/ElectronProtocol.ts";
+import {
+  getDesktopOrigin,
+  getDesktopUrl,
+  launcherEnabled,
+  launcherRuntime,
+} from "../electron/ElectronProtocol.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -514,6 +519,14 @@ export const make = Effect.gen(function* () {
       ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),
       webPreferences: {
         preload: environment.preloadPath,
+        ...(launcherEnabled
+          ? {
+              additionalArguments: [
+                `--launcher-url=${applicationUrl}`,
+                `--launcher-mode=${launcherRuntime}`,
+              ],
+            }
+          : {}),
         // Hidden-renderer throttling stalls first paint; re-enable it after the first reveal.
         backgroundThrottling: false,
         contextIsolation: true,
@@ -1025,10 +1038,24 @@ export const make = Effect.gen(function* () {
       }
       return { action: "deny" };
     });
+    const isPackageFrame = (url: string) =>
+      launcherEnabled && /\.(?:artcraft|localapp)\.invalid$/.test(URL.parse(url)?.hostname ?? "");
+    if (launcherEnabled) {
+      window.webContents.on("will-frame-navigate", (event) => {
+        const source = event.initiator?.url;
+        if (
+          source &&
+          isPackageFrame(source) &&
+          !isSameOriginRendererNavigation({ applicationUrl: source, navigationUrl: event.url })
+        )
+          event.preventDefault();
+      });
+    }
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
-    window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
-      callback(permission !== "openExternal"),
+    window.webContents.session.setPermissionRequestHandler(
+      (_contents, permission, callback, details) =>
+        callback(permission !== "openExternal" && !isPackageFrame(details.requestingUrl)),
     );
     window.webContents.on("will-navigate", (event, url) => {
       if (

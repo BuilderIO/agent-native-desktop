@@ -17,6 +17,8 @@ import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { isBrowserOrigin } from "../browser/browserOrigin";
+import { useLauncherPreview } from "../lib/appLauncher";
+import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { ModsNavigation } from "./mods/ModsNavigation";
 import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
@@ -88,6 +90,7 @@ import {
   ChevronDownIcon,
   FolderIcon,
   FolderPlusIcon,
+  ArrowLeftIcon,
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
@@ -279,7 +282,14 @@ import {
 import { useCreateAssistant } from "./alwaysOn/useCreateAssistant";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
-import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
+import {
+  SidebarContent,
+  SidebarGroup,
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuButton,
+  useSidebar,
+} from "./ui/sidebar";
 import { ensureLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
@@ -904,6 +914,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
+  const launcherPreview = useLauncherPreview();
+  const navigateToLauncher = useNavigateToLauncher();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -3080,7 +3092,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         hideWorkspaceApp();
       }}
     >
-      <SidebarChromeHeader isElectron={isElectron} />
+      {launcherPreview ? (
+        <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center px-2">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false);
+                  void navigateToLauncher();
+                }}
+              >
+                <ArrowLeftIcon aria-hidden="true" />
+                <span>{gt("Back to apps")}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </div>
+      ) : (
+        <SidebarChromeHeader isElectron={isElectron} />
+      )}
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
@@ -3858,29 +3888,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
-      <WorkspaceSidebarApps
-        className="shrink-0"
-        trailingRow={
-          isElectron && isPreviewSupportedInRuntime() ? (
-            <BrowserSidebarRow active={browserActive} />
-          ) : null
-        }
-        entries={shellAppEntries}
-        onOpen={openAppWithItsChat}
-        selectedKey={
-          selectedWorkspaceApp
-            ? shellAppKey(selectedWorkspaceApp)
-            : browserActive
-              ? "__browser__"
-              : null
-        }
-        collapsed={appsSectionCollapsed}
-        onCollapsedChange={setAppsSectionCollapsed}
-      />
+      {!launcherPreview ? (
+        <WorkspaceSidebarApps
+          className="shrink-0"
+          trailingRow={
+            isElectron && isPreviewSupportedInRuntime() ? (
+              <BrowserSidebarRow active={browserActive} />
+            ) : null
+          }
+          entries={shellAppEntries}
+          onOpen={openAppWithItsChat}
+          selectedKey={
+            selectedWorkspaceApp
+              ? shellAppKey(selectedWorkspaceApp)
+              : browserActive
+                ? "__browser__"
+                : null
+          }
+          collapsed={appsSectionCollapsed}
+          onCollapsedChange={setAppsSectionCollapsed}
+        />
+      ) : null}
       {chatsSectionCollapsed && !isSearchingThreads ? (
         <div aria-hidden="true" className="flex-1" />
       ) : null}
-      {isElectron ? <ModsNavigation /> : null}
+      {isElectron && !launcherPreview ? <ModsNavigation /> : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

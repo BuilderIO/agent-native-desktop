@@ -4,8 +4,9 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { isLauncherHome, isLauncherIndex, useLauncherPreview } from "../lib/appLauncher";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
@@ -25,8 +26,13 @@ import {
 } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 
+const LauncherLanding = lazy(async () => ({
+  default: (await import("~/components/launcher/LauncherLanding")).LauncherLanding,
+}));
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
+  const search = Route.useSearch();
+  const launcherPreview = useLauncherPreview();
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
@@ -34,7 +40,13 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  return launcherPreview && isLauncherIndex({ pathname: "/", search }) ? (
+    <Suspense fallback={null}>
+      <LauncherLanding />
+    </Suspense>
+  ) : (
+    <IndexDraftLanding />
+  );
 }
 
 function IndexDraftLanding() {
@@ -44,7 +56,9 @@ function IndexDraftLanding() {
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   // Read at effect time; this page can stay mounted while the router is already navigating away.
-  const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
+  const isStillOnIndex = useEffectEvent(
+    () => router.state.location.pathname === "/" && !isLauncherHome(router.state.location),
+  );
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
   const primaryEnvironmentId = usePrimaryEnvironmentId();

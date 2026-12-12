@@ -1,0 +1,54 @@
+import { expect, it, vi } from "vite-plus/test";
+import { connectFigcraft } from "./FigcraftTabs";
+
+it("accepts only the mounted editor and drops the unified strip on invalid state or disconnect", () => {
+  const origin = "t3code://figcraft.artcraft.invalid";
+  const host = new EventTarget() as Window;
+  const postMessage = vi.fn();
+  const focus = vi.fn();
+  const guest = { postMessage, focus } as unknown as Window;
+  const publish = vi.fn<Parameters<typeof connectFigcraft>[3]>();
+  const declined = vi.fn();
+  const disconnect = connectFigcraft(host, guest, origin, publish, declined);
+  const channel = "figcraft:tabs";
+  expect(postMessage).toHaveBeenCalledWith({ channel, action: "sync" }, origin);
+  const doc = { id: 7, active: true, dirty: true, name: "Drawing" };
+  const reply = (documents: unknown, overrides = {}) =>
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data: { channel, documents, declined: true },
+        ...overrides,
+      }),
+    );
+  reply([doc], { origin: "t3code://other.artcraft.invalid" });
+  reply([doc], { source: {} });
+  reply([doc], { data: { channel: "unrelated", documents: [doc] } });
+  expect(publish).not.toHaveBeenCalled();
+  expect(focus).not.toHaveBeenCalled();
+
+  reply([{ ...doc, path: "private" }]);
+  const session = publish.mock.lastCall?.[0];
+  expect(session?.documents).toEqual([doc]);
+  expect(focus).toHaveBeenCalledOnce();
+  expect(declined).toHaveBeenCalledOnce();
+  session?.send({ action: "close", id: 7 });
+  expect(postMessage).toHaveBeenLastCalledWith({ channel, action: "close", id: 7 }, origin);
+  for (const invalid of [
+    null,
+    [],
+    [doc, doc],
+    [doc, { ...doc, id: 8 }],
+    [{ ...doc, dirty: 1 }],
+    [{ ...doc, active: false }],
+  ]) {
+    reply(invalid);
+    expect(publish).toHaveBeenLastCalledWith(null);
+  }
+  expect(declined).toHaveBeenCalledOnce();
+  disconnect();
+  expect(postMessage).toHaveBeenLastCalledWith({ channel, action: "off" }, origin);
+  reply([doc]);
+  expect(publish).toHaveBeenLastCalledWith(null);
+});

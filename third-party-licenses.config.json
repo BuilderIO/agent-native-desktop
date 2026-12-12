@@ -1,6 +1,13 @@
 {
   "customNotices": [
     {
+      "name": "ArtCraft application icons",
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/storytold/craft-launcher/blob/main/ATTRIBUTION.md",
+      "noticeFile": "apps/web/src/components/launcher/icons/LICENSE.txt"
+    },
+    {
       "name": "T3 Code",
       "bundles": ["desktop", "web"],
       "license": "MIT",

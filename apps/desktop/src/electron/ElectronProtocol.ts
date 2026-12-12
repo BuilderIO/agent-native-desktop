@@ -13,6 +13,14 @@ import * as Scope from "effect/Scope";
 import * as Electron from "electron";
 
 export const DESKTOP_HOST = "app";
+// The branded entry also sets PROOF_MODE for the signed desktop app. Isolated
+// smoke profiles must never inherit the production package bridge.
+export function launcherMode(env: NodeJS.ProcessEnv) {
+  if (env.AGENT_NATIVE_LAUNCHER === "1" || env.VITE_AGENT_NATIVE_LAUNCHER === "1") return "preview";
+  return env.AGENT_NATIVE_PROOF_MODE === "1" && env.AGENT_NATIVE_ISOLATED !== "1" ? "labs" : "off";
+}
+export const launcherRuntime = launcherMode(process.env);
+export const launcherEnabled = launcherRuntime !== "off";
 const DESKTOP_PRODUCTION_SCHEME =
   process.env.AGENT_NATIVE_PROOF_MODE === "1" ? "agent-native-proof" : "t3code";
 const DESKTOP_DEVELOPMENT_SCHEME =
@@ -56,6 +64,7 @@ export class ElectronProtocolUnregistrationError extends Schema.TaggedError<Elec
 
 export type DesktopProtocolRegistrationInput = {
   readonly scheme: string;
+  readonly servePackage?: (request: Request) => Promise<Response>;
   readonly clerkFrontendApiHostname: string | undefined;
 } & ({ readonly targetOrigin: URL } | { readonly assetDirectory: string });
 
@@ -93,7 +102,7 @@ function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInpu
     "style-src 'self' 'unsafe-inline'",
     `font-src 'self' ${input.scheme}: data:`,
     "worker-src 'self' blob:",
-    "frame-src 'self' blob: http: https:",
+    `frame-src 'self' blob: http: https:${input.servePackage ? ` ${input.scheme}://*.artcraft.invalid ${input.scheme}://*.localapp.invalid` : ""}`,
     "object-src 'self' blob: http: https:",
     "form-action 'self'",
   ].join("; ");
@@ -225,6 +234,9 @@ export const make = Effect.gen(function* () {
         Effect.try({
           try: () => {
             Electron.protocol.handle(input.scheme, async (request) => {
+              if (input.servePackage && new URL(request.url).host !== DESKTOP_HOST) {
+                return input.servePackage(request);
+              }
               if ("assetDirectory" in input) {
                 return withContentSecurityPolicy(
                   await runPromise(serveDesktopAsset(request, input.assetDirectory)),
