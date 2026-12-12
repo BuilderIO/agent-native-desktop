@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -8,7 +9,6 @@ import { validPatch } from "./SourceModStore.ts";
 
 // Existing workspaces predate the persisted checkout pointer and used this exact pin.
 const legacyRevision = "38bf07b48706076ac2138b0cb508312acc2feb15";
-const currentRevision = legacyRevision;
 const commit = /^[a-f0-9]{40}$/;
 const source = "apps/web/src";
 const maxPatch = 2 * 1024 * 1024;
@@ -63,7 +63,7 @@ async function fingerprint(path: string) {
   return hash.digest("hex");
 }
 
-export function createSourceEditions(root: string, pin = currentRevision) {
+export function createSourceEditions(root: string, pin: string = t3Guest.revision) {
   if (!commit.test(pin)) throw new Error("Expected a pinned T3 commit.");
   const home = NodePath.join(root, "home");
   const temp = NodePath.join(root, "tmp");
@@ -113,7 +113,7 @@ export function createSourceEditions(root: string, pin = currentRevision) {
           if (error) {
             const message =
               error.code === "ENOENT"
-                ? "Install Git, Node.js 26 and npm to build T3 Code."
+                ? "Install Git, Node.js 26 and npm to build T3."
                 : (stderr.trim() || stdout.trim() || error.message).slice(-1400);
             reject(new Error(`${NodePath.basename(program)} failed. ${message}`));
           } else resolve(stdout);
@@ -200,7 +200,7 @@ export function createSourceEditions(root: string, pin = currentRevision) {
       "--quiet",
       "--no-tags",
       "--depth=1",
-      "https://github.com/pingdotgg/t3code.git",
+      `${t3Guest.source}.git`,
       pin,
     ]);
     await run(stage, "git", ["checkout", "--quiet", "--detach", pin]);
@@ -357,7 +357,7 @@ export function createSourceEditions(root: string, pin = currentRevision) {
         return (
           await git([
             "-c",
-            "user.name=T3 Code",
+            "user.name=T3",
             "-c",
             "user.email=t3@localhost",
             "commit-tree",

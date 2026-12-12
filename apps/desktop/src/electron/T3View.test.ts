@@ -106,7 +106,7 @@ it("keeps the new guest when an older pairing fails and hides credentials in fai
   const original = t3.load(url);
   await t3.load(url.replace("4000", "4001"));
   pending.reject(new Error(url));
-  await expect(original).rejects.toThrow(/^Unable to open local T3 Code\.$/);
+  await expect(original).rejects.toThrow(/^Unable to open local T3\.$/);
   const [view] = mocks.owner.contentView.children;
   expect(view?.webContents.loadURL.mock.calls).toEqual([["http://127.0.0.1:4001"]]);
   t3.dispose();

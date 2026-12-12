@@ -81,7 +81,7 @@ it("leaves unrelated items and symbolic links untouched", async () => {
   await using home = await tempHome();
   const { installT3Shortcut } = await preview(home.path);
   const apps = NodePath.join(home.path, "Applications");
-  const target = NodePath.join(apps, "T3 Code (Agent Native).app");
+  const target = NodePath.join(apps, "T3 (Agent Native).app");
   const unrelated = NodePath.join(home.path, "unrelated");
   await NodeFSP.mkdir(unrelated);
   await NodeFSP.symlink(unrelated, apps);
@@ -107,7 +107,7 @@ it.runIf(process.platform === "darwin")(
     const { installT3Shortcut } = await preview(root);
     const [target, concurrent] = await Promise.all([installT3Shortcut(), installT3Shortcut()]);
     expect(concurrent).toBe(target);
-    expect(target).toBe(NodePath.join(root, "Applications", "T3 Code (Agent Native).app"));
+    expect(target).toBe(NodePath.join(root, "Applications", "T3 (Agent Native).app"));
     const plist = NodePath.join(target, "Contents/Info.plist");
     const before = await NodeFSP.stat(plist);
     expect(await installT3Shortcut()).toBe(target);

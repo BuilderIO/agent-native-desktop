@@ -62,7 +62,7 @@ async function pair(contents: Electron.WebContents, origin: string, credential: 
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok || (await response.json()).authenticated !== true)
-    throw new Error("T3 Code pairing failed.");
+    throw new Error("T3 pairing failed.");
   await contents.loadURL(origin);
 }
 
@@ -119,13 +119,13 @@ export function createT3View() {
 
   return {
     async load(url: string): Promise<void> {
-      if (disposed) throw new Error("T3 Code view is closed.");
+      if (disposed) throw new Error("T3 view is closed.");
       if (guest?.url === url && !guest.view.webContents.isDestroyed()) return guest.ready;
       const origin = localAppOrigin(url);
       const parsed = URL.parse(url);
       const credential = new URLSearchParams(parsed?.hash.slice(1)).get("token");
       if (!origin || parsed?.pathname !== "/pair" || !credential)
-        throw new Error("Invalid local T3 Code pairing URL.");
+        throw new Error("Invalid local T3 pairing URL.");
 
       closeGuest();
       const view = createGuest(origin);
@@ -133,7 +133,7 @@ export function createT3View() {
       view.webContents.on("did-finish-load", layout);
       const ready = pair(view.webContents, origin, credential).catch(() => {
         if (guest?.view === view) closeGuest();
-        throw new Error("Unable to open local T3 Code.");
+        throw new Error("Unable to open local T3.");
       });
       guest = { url, view, ready };
       layout();

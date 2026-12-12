@@ -1,3 +1,4 @@
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -34,7 +35,7 @@ export const t3App: ArtcraftApp = {
     return m(msg("Developer tools"));
   },
   url: "",
-  source: "https://github.com/pingdotgg/t3code",
+  source: t3Guest.source,
 };
 export const editors = [
   artcraftCatalog[0]!,

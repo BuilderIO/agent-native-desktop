@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - scans real source files on disk for the brand guard.
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -56,6 +57,20 @@ describe("brand and upstream-URL guard (shell + shared packages)", () => {
       }
     }
     expect(violations, `Upstream brand/URL strings found:\n${violations.join("\n")}`).toEqual([]);
+  });
+
+  it("keeps the optional T3 guest on its pinned repository and release endpoints", () => {
+    expect(t3Guest.source).toBe("https://github.com/pingdotgg/t3code");
+    expect(t3Guest.releases).toBe(
+      "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=10",
+    );
+    expect(t3Guest.archive).toBe(
+      `https://github.com/pingdotgg/t3code/releases/download/v${t3Guest.version}/t3-${t3Guest.version}-darwin-arm64.tar.gz`,
+    );
+    expect(t3Guest.revision).toMatch(/^[0-9a-f]{40}$/);
+    for (const hash of [t3Guest.archiveHash, t3Guest.executableHash, t3Guest.clientHash]) {
+      expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it("actually scans the shell and shared source trees", () => {

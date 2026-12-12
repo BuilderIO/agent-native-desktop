@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Catalog files require exclusive creation and bounded, no-follow reads.
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -198,7 +199,7 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
   };
 }
 
-const base = "38bf07b48706076ac2138b0cb508312acc2feb15";
+const base = t3Guest.revision;
 const starters: SourceMod[] = [
   {
     version: 1,

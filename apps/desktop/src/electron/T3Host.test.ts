@@ -29,7 +29,7 @@ async function fixture() {
 
 it("rejects unbuilt replacements and never publishes a corrupt runtime", async () => {
   await using test = await fixture();
-  await expect(test.host.open(test.root)).rejects.toThrow("built T3 Code");
+  await expect(test.host.open(test.root)).rejects.toThrow("built T3");
   expect(test.download).not.toHaveBeenCalled();
   test.download.mockResolvedValueOnce(new Response("not a release"));
   await expect(test.host.open()).rejects.toThrow("SHA-256");

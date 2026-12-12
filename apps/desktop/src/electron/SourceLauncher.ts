@@ -157,7 +157,7 @@ export function createSourceLauncher(
     return { mods, installedPatches };
   }
   function requireMod(mod: SourceMod | undefined) {
-    if (!mod || mod.base !== base) throw new Error("This mod targets another version of T3 Code.");
+    if (!mod || mod.base !== base) throw new Error("This mod targets another version of T3.");
     return validate(mod);
   }
   async function upgrade(automatic: boolean) {
@@ -253,7 +253,7 @@ export function createSourceLauncher(
       }
       return styles.status(id, release);
     }
-    if (!t3Supported) throw new Error("T3 Code requires an Apple silicon Mac.");
+    if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
       if (owner) view?.bounds(owner, rect ?? null);
       return {};
@@ -276,7 +276,7 @@ export function createSourceLauncher(
       return {};
     }
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
-      throw new Error("Another T3 Code operation is in progress.");
+      throw new Error("Another T3 operation is in progress.");
     busy = true;
     try {
       switch (action) {
@@ -380,7 +380,7 @@ export function createSourceLauncher(
       .then(() => view?.popOut())
       .catch(() => {
         void import("electron").then(({ dialog }) =>
-          dialog.showErrorBox("T3 Code", "Could not open standalone T3 Code."),
+          dialog.showErrorBox("T3", "Could not open standalone T3."),
         );
       });
   });

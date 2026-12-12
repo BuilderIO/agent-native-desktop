@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Keep the launcher's release metadata beside the isolated host.
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { compareSemverVersions } from "@t3tools/shared/semver";
@@ -12,17 +13,16 @@ interface Status {
   available: string | null;
   schedule: Schedule;
 }
-const feed = "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=10";
 const release = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-nightly\.\d{8}\.\d{1,12})?$/;
 
 async function upstream() {
   // @effect-diagnostics-next-line globalFetch:off -- Public metadata only, independent of Electron's session.
-  const response = await fetch(feed, {
+  const response = await fetch(t3Guest.releases, {
     credentials: "omit",
     redirect: "error",
     signal: AbortSignal.timeout(12_000),
   });
-  if (!response.ok) throw new Error(`T3 Code release check failed (${response.status}).`);
+  if (!response.ok) throw new Error(`T3 release check failed (${response.status}).`);
   const releases: unknown = await response.json();
   let newest: string | undefined;
   if (Array.isArray(releases)) {
@@ -34,7 +34,7 @@ async function upstream() {
       if (!newest || compareSemverVersions(tag, newest) > 0) newest = tag;
     }
   }
-  if (!newest) throw new Error("No valid T3 Code releases found.");
+  if (!newest) throw new Error("No valid T3 releases found.");
   return compareSemverVersions(newest, version) > 0 ? newest : null;
 }
 
@@ -123,7 +123,7 @@ export function createT3Updates(root: string, clock = Date.now) {
     check,
     async setSchedule(schedule: Schedule) {
       if (typeof schedule !== "string" || !Object.hasOwn(intervals, schedule))
-        throw new Error("Invalid T3 Code update schedule.");
+        throw new Error("Invalid T3 update schedule.");
       return update({ schedule });
     },
   };

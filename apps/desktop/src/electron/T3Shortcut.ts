@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 const flag = "--launcher-open-t3";
-const name = "T3 Code (Agent Native).app";
+const name = "T3 (Agent Native).app";
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 function launcherHome() {
@@ -54,7 +54,7 @@ let installing: Promise<string> | undefined;
 
 export async function installT3Shortcut(): Promise<string> {
   const home = launcherHome();
-  if (!home) throw new Error("Open Agent Native Launcher on macOS to add the T3 Code shortcut.");
+  if (!home) throw new Error("Open Agent Native Launcher on macOS to add the T3 shortcut.");
   installing ??= install(home).finally(() => {
     installing = undefined;
   });

@@ -195,7 +195,7 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
       tree: [{ path, mode: "100644", type: "blob", content }],
     });
     const created = await api("/git/commits", "POST", {
-      message: "Submit T3 Code mod for team review",
+      message: "Submit T3 mod for team review",
       tree: objectId(next?.sha),
       parents: [main],
     });
@@ -215,7 +215,7 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
       const pr = await api("/pulls", "POST", {
         head: branch,
         base: "main",
-        title: `Review T3 Code mod - ${mod.name}`,
+        title: `Review T3 mod - ${mod.name}`,
         body: [
           "- [ ] Check the instructions and patch for private data and secrets.",
           "- [ ] Review every code change and its scope.",

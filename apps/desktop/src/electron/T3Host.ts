@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -10,19 +11,16 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 
-export const version = "0.1.16-nightly.20261212.6106";
-const release = `https://github.com/pingdotgg/t3code/releases/download/v${version}/t3-${version}-darwin-arm64.tar.gz`;
-const archiveHash = "25fcafa2901be445d1c2efa59d314ba90fee2696c258000a9e534c281083dba6";
-const executableHash = "c0532e6d0cde76c545d8de978a315c93594b3060a64f28bb18fc637c2642340f";
-const clientHash = "4ae2c9d21585ba2420f235a572edf686e1a9be56af3cf560e98b5437947b041f";
+export const version = t3Guest.version;
+const { archive: release, archiveHash, executableHash, clientHash } = t3Guest;
 const host = "127.0.0.1";
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 async function verify(path: string, expected: string, signal: AbortSignal) {
-  if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid T3 Code release file.");
+  if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid T3 release file.");
   const hash = NodeCrypto.createHash("sha256");
   await NodeStreamPromises.pipeline(NodeFS.createReadStream(path), hash, { signal });
-  if (hash.digest("hex") !== expected) throw new Error("T3 Code SHA-256 mismatch.");
+  if (hash.digest("hex") !== expected) throw new Error("T3 SHA-256 mismatch.");
 }
 
 async function runtimeFor(root: string, signal: AbortSignal) {
@@ -43,14 +41,14 @@ async function runtimeFor(root: string, signal: AbortSignal) {
         signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
       });
       if (!response.ok || !response.body)
-        throw new Error(`T3 Code download failed (${response.status}).`);
+        throw new Error(`T3 download failed (${response.status}).`);
       let bytes = 0;
       await NodeStreamPromises.pipeline(
         response.body,
         async function* (chunks) {
           for await (const chunk of chunks) {
             bytes += chunk.byteLength;
-            if (bytes > 176_941_164) throw new Error("T3 Code archive too large.");
+            if (bytes > 176_941_164) throw new Error("T3 archive too large.");
             yield chunk;
           }
         },
@@ -68,7 +66,7 @@ async function runtimeFor(root: string, signal: AbortSignal) {
     } finally {
       await NodeFSP.rm(staging, { recursive: true, force: true });
     }
-  } else if (!cached.isDirectory()) throw new Error("Invalid T3 Code runtime directory.");
+  } else if (!cached.isDirectory()) throw new Error("Invalid T3 runtime directory.");
   await Promise.all([
     verify(NodePath.join(runtime, "t3"), executableHash, signal),
     verify(NodePath.join(runtime, "client", "index.html"), clientHash, signal),
@@ -85,7 +83,7 @@ function loopbackPort() {
       const address = socket.address();
       socket.close(() => {
         if (address && typeof address !== "string") resolve(address.port);
-        else reject(new Error("No local T3 Code port available."));
+        else reject(new Error("No local T3 port available."));
       });
     });
   });
@@ -221,9 +219,9 @@ async function launch(
     }
     const ready = Promise.withResolvers<string>();
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-    const cancel = () => ready.reject(new Error("T3 Code startup was cancelled or timed out."));
+    const cancel = () => ready.reject(new Error("T3 startup was cancelled or timed out."));
     deadline.addEventListener("abort", cancel, { once: true });
-    void ended.then(() => ready.reject(new Error("T3 Code exited before startup.")));
+    void ended.then(() => ready.reject(new Error("T3 exited before startup.")));
     const listen = (stream: NodeJS.ReadableStream) => {
       let buffer = "";
       const parse = (chunk: Buffer) => {
@@ -295,7 +293,7 @@ export function createT3Host(root: string) {
           HostProcess.Platform.defaultValue() !== "darwin" ||
           HostProcess.Architecture.defaultValue() !== "arm64"
         )
-          throw new Error("T3 Code requires an Apple silicon Mac.");
+          throw new Error("T3 requires an Apple silicon Mac.");
         if (
           clientDir !== undefined &&
           (!NodePath.isAbsolute(clientDir) ||
@@ -303,7 +301,7 @@ export function createT3Host(root: string) {
               await NodeFSP.lstat(NodePath.join(clientDir, "index.html")).catch(() => undefined)
             )?.isFile())
         )
-          throw new Error("Expected a built T3 Code web client.");
+          throw new Error("Expected a built T3 web client.");
         if (current?.alive() && current.clientDir === clientDir) return current.url;
         const runtime = await runtimeFor(base, signal);
         signal.throwIfAborted();
