@@ -23,6 +23,7 @@ import {
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -696,7 +697,7 @@ export const layerModSharingWaitlistRoute = HttpRouter.add(
   Effect.gen(function* () {
     const payload = yield* HttpServerRequest.schemaBodyJson(
       Schema.Struct({ email: Schema.String }),
-    ).pipe(Effect.catchAll(() => Effect.succeed(null)));
+    ).pipe(Effect.orElseSucceed(() => null));
     if (payload === null) {
       return HttpServerResponse.text("Enter a valid email address.", { status: 400 });
     }
@@ -705,8 +706,9 @@ export const layerModSharingWaitlistRoute = HttpRouter.add(
       return HttpServerResponse.text("Enter a valid email address.", { status: 400 });
     }
     const sql = yield* SqlClient.SqlClient;
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
     yield* sql`INSERT INTO mod_sharing_waitlist (email, created_at)
-      VALUES (${email}, ${new Date().toISOString()}) ON CONFLICT(email) DO NOTHING`;
+      VALUES (${email}, ${createdAt}) ON CONFLICT(email) DO NOTHING`;
     return yield* HttpServerResponse.json({ ok: true });
   }),
 );
