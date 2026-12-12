@@ -62,9 +62,8 @@ function LauncherLanding() {
   return (
     <div
       {...workspaceAreaProps("home", 1, gt("Apps"))}
-      className="flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
-      {isElectron ? <WorkspacePageHeader electron /> : null}
       <div className="min-h-0 min-w-0 flex-1">
         <Suspense fallback={null}>
           <LauncherHome

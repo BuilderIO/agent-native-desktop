@@ -23,7 +23,6 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
-import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AppTile, FeatureArt } from "./StoreArt";
 import { EditorMods, StoreMods } from "./StoreMods";
@@ -36,12 +35,10 @@ import {
   preferences,
   recordLaunch,
   removeEditor,
-  setEditor,
   togglePin,
   useLibrary,
 } from "./library";
 
-const brand = "Agent Native";
 const publisher = "ArtCraft";
 
 type Props = {
@@ -298,7 +295,7 @@ export function LauncherHome({
   onOpenSettings,
 }: Props) {
   const gt = useGT();
-  const { library, busy, error, tabs } = useLibrary();
+  const { library, busy, error } = useLibrary();
   const [page, setPage] = useState<Page>("home");
   const [detail, setDetail] = useState<ArtcraftApp | null>(null);
   const [search, setSearch] = useState("");
@@ -434,9 +431,6 @@ export function LauncherHome({
       data-testid="launcher-home"
     >
       <aside className="flex w-14 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar/80 px-1.5 py-5 sm:w-48 sm:px-3 lg:w-56">
-        <div className="mb-5 flex items-center justify-center gap-2 sm:justify-start sm:px-2">
-          <img alt={brand} src={brandArt} className="w-8 dark:invert" />
-        </div>
         {navItem(gt("New chat"), <MessageSquarePlusIcon />, onNewChat)}
         {navItem(gt("Chats"), <MessagesSquareIcon />, onChats)}
         <div className="mx-2 my-2 border-t" />
@@ -444,30 +438,6 @@ export function LauncherHome({
         {nav("store", <CompassIcon />)}
         {nav("mods", <PuzzleIcon />)}
         {nav("updates", <RefreshCwIcon />)}
-        {tabs.length ? (
-          <div className="mt-5 space-y-1 border-t pt-4">
-            <div className="mb-2 px-3 text-xs font-medium text-muted-foreground max-sm:hidden">
-              <T>Open now</T>
-            </div>
-            {tabs.map((t) => (
-              <Tooltip key={t.app.id}>
-                <TooltipTrigger
-                  render={
-                    <button
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-hover"
-                      aria-label={t.app.name}
-                      onClick={() => setEditor(t.app.id)}
-                    />
-                  }
-                >
-                  <AppTile app={t.app} small />
-                  <span className="truncate max-sm:hidden">{t.app.name}</span>
-                </TooltipTrigger>
-                <TooltipPopup side="right">{t.app.name}</TooltipPopup>
-              </Tooltip>
-            ))}
-          </div>
-        ) : null}
         <div className="mt-auto flex flex-col gap-1 pt-5">
           <Button
             variant="ghost"

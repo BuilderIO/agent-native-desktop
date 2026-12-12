@@ -1,0 +1,208 @@
+import {
+  closeWorkspaceApp,
+  hideWorkspaceApp,
+  openWorkspaceApp,
+  reportWorkspaceAppError,
+  shellAppKey,
+  useWorkspaceApp,
+  useWorkspaceAppCache,
+  type ShellAppEntry,
+} from "@agent-native/shell";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { useLocation, useRouter } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
+import { MessagesSquareIcon, PanelLeftIcon, PuzzleIcon, XIcon } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
+import { isLauncherIndex } from "~/lib/appLauncher";
+import { cn } from "~/lib/utils";
+import { dispatchMenuAction } from "~/shortcuts/dispatcher";
+import { getLastChatHref } from "../sidebar/mainAppLocation";
+import { Button } from "../ui/button";
+import { useSidebar } from "../ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { closeEditor, setEditor, toggleDrawer, useLibrary } from "./library";
+import { AppTile } from "./StoreArt";
+
+const brand = "Agent Native";
+export function LauncherTabs() {
+  const gt = useGT();
+  const { active, tabs, drawer, sideChat } = useLibrary();
+  const router = useRouter();
+  const home = useNavigateToLauncher();
+  const index = useLocation({ select: isLauncherIndex });
+  const selected = useWorkspaceApp();
+  const cache = useWorkspaceAppCache();
+  const { setOpen, isMobile, setOpenMobile } = useSidebar();
+  const current =
+    !selected && (index || sideChat) ? tabs.find((t) => t.app.id === active)?.app : undefined;
+  const atHome = index && !current && !selected;
+  const atChats = !index && !current && !selected;
+  const selectedKey = selected ? shellAppKey(selected) : current?.id;
+  const strip = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal the selected app in an overflowing native title bar
+  useLayoutEffect(() => {
+    if (!selectedKey) return;
+    strip.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedKey]);
+  function chats() {
+    if (isMobile) setOpenMobile(true);
+    else setOpen(true);
+    if (atChats) return;
+    hideWorkspaceApp();
+    setEditor(null);
+    const href = getLastChatHref();
+    if (href) void router.navigate({ href });
+    else dispatchMenuAction("chat.new");
+  }
+  function toggleChat() {
+    if (!current) return;
+    setEditor(current.id, !sideChat);
+    if (sideChat) void router.navigate({ to: "/", search: {} });
+    else dispatchMenuAction("chat.new");
+  }
+  function switchTo(app: ArtcraftApp | ShellAppEntry) {
+    if ("appId" in app) {
+      setEditor(null);
+      void openWorkspaceApp(app, "fullPage", { persist: false }).catch(() =>
+        reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName })),
+      );
+    } else {
+      hideWorkspaceApp();
+      setEditor(app.id);
+      if (!index) void router.navigate({ to: "/", search: {} });
+    }
+  }
+  async function close(app: ArtcraftApp | ShellAppEntry) {
+    if ("appId" in app) {
+      await closeWorkspaceApp();
+      return;
+    }
+    if (
+      !(await requestConfirmDialog(
+        gt("Close {name}? Save your work first. Unsaved changes may be lost.", { name: app.name }),
+      ))
+    )
+      return;
+    closeEditor(app.id);
+    if (app === current && !index) void router.navigate({ to: "/", search: {} });
+  }
+  function tab(app: ArtcraftApp | ShellAppEntry) {
+    const workspace = "appId" in app;
+    const name = workspace ? app.displayName : app.name;
+    const id = workspace ? shellAppKey(app) : app.id;
+    const focused = selectedKey === id;
+    return (
+      <div
+        key={id}
+        className={cn(
+          "group/tab flex h-8 shrink-0 items-center rounded-lg border border-transparent px-1 text-sm",
+          focused
+            ? "border-border/70 bg-background shadow-xs"
+            : "text-muted-foreground hover:bg-hover hover:text-foreground",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            if (!focused) switchTo(app);
+          }}
+          aria-current={focused ? "page" : undefined}
+          className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
+        >
+          <AppTile app={app} small />
+          <span className="max-w-36 truncate">{name}</span>
+        </button>
+        {!workspace || focused ? (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={gt("Close {name}", { name })}
+            className="size-5"
+            onClick={() => void close(app)}
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  // The shell cache is in recency order. Keep tabs in a stable position as focus changes.
+  const apps = cache.filter((item) => item.lastUsed > 0).map((item) => item.entry);
+  if (selected && !apps.some((entry) => shellAppKey(entry) === selectedKey)) apps.push(selected);
+  apps.sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return (
+    <nav
+      aria-label={gt("Open apps")}
+      className="drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-3 wco:pr-(--workspace-native-controls-inset)"
+    >
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        title={gt("Home", { $context: "the home screen" })}
+        aria-label={gt("Home", { $context: "the home screen" })}
+        aria-current={atHome ? "page" : undefined}
+        onClick={() => void home()}
+      >
+        <img alt={brand} src={brandArt} className="w-6 dark:invert" />
+      </Button>
+      <Button
+        size="icon-sm"
+        variant={atChats ? "secondary" : "ghost"}
+        title={gt("Chats")}
+        aria-label={gt("Chats")}
+        aria-current={atChats ? "page" : undefined}
+        onClick={chats}
+      >
+        <MessagesSquareIcon />
+      </Button>
+      <div className="mx-1 h-5 border-l" />
+      <div
+        ref={strip}
+        className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none]"
+      >
+        {apps.map(tab)}
+        {tabs.map((t) => tab(t.app))}
+      </div>
+      <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
+      {current ? (
+        <>
+          <Button
+            size="sm"
+            variant={drawer ? "secondary" : "ghost"}
+            aria-label={gt("Mods")}
+            aria-expanded={drawer}
+            onClick={toggleDrawer}
+          >
+            <PuzzleIcon />
+            <span className="max-sm:hidden">
+              <T>Mods</T>
+            </span>
+          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="sm"
+                  variant={sideChat ? "secondary" : "outline"}
+                  aria-label={sideChat ? gt("Hide chat") : gt("Chat")}
+                  onClick={toggleChat}
+                />
+              }
+            >
+              <PanelLeftIcon />
+              <span className="max-sm:hidden">{sideChat ? <T>Hide chat</T> : <T>Chat</T>}</span>
+            </TooltipTrigger>
+            <TooltipPopup>
+              {gt("Chat alongside the editor. Canvas contents are not shared.")}
+            </TooltipPopup>
+          </Tooltip>
+        </>
+      ) : null}
+    </nav>
+  );
+}

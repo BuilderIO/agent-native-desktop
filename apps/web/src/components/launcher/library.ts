@@ -61,6 +61,7 @@ type Session = {
   busy: string | null;
   error: string;
   sideChat: boolean;
+  drawer: boolean;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -95,6 +96,7 @@ let session: Session = {
   busy: null,
   error: "",
   sideChat: false,
+  drawer: false,
 };
 const subscribers = new Set<() => void>();
 function subscribe(fn: () => void) {
@@ -124,13 +126,19 @@ function patch(next: Partial<Session>) {
   for (const fn of subscribers) fn();
 }
 export function setEditor(id: string | null, sideChat = false) {
-  patch({ active: id, sideChat, error: "" });
+  patch({ active: id, sideChat, drawer: false, error: "" });
+}
+export function toggleDrawer() {
+  patch({ drawer: !session.drawer });
 }
 export function clearError() {
   patch({ error: "" });
 }
 export function closeEditor(id: string) {
-  patch({ tabs: session.tabs.filter((t) => t.app.id !== id), active: null, sideChat: false });
+  patch({
+    tabs: session.tabs.filter((t) => t.app.id !== id),
+    ...(session.active === id ? { active: null, sideChat: false, drawer: false } : {}),
+  });
 }
 export function recordLaunch(id: string) {
   const library = session.library;
@@ -194,6 +202,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       patch({
         tabs: [...session.tabs, { app, url: result.url, version: result.version }],
         active: app.id,
+        drawer: false,
         sideChat: false,
       });
     }

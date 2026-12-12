@@ -1,3 +1,7 @@
+import { MessageId } from "@t3tools/contracts";
+import { DraftId } from "../composerDraftStore";
+import { EditorSuggestions } from "./launcher/overlays/EditorSuggestions";
+import { use } from "react";
 import { GTProvider } from "gt-react";
 import { page } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
@@ -11,7 +15,7 @@ import { TooltipProvider } from "./ui/tooltip";
 import "~/index.css";
 import { acquire, closeEditor, removeEditor, setEditor, useLibrary } from "./launcher/library";
 
-import { setLauncherPreview } from "../lib/appLauncher";
+import { LauncherSideChatContext, setLauncherPreview } from "../lib/appLauncher";
 
 function enableLauncher() {
   const key = "agent-native:launcher-preview";
@@ -26,6 +30,9 @@ function enableLauncher() {
 }
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
+function PaneProbe() {
+  return <output>{use(LauncherSideChatContext) ? "Docked" : "Full"}</output>;
+}
 function Shell() {
   const home = useNavigateToLauncher();
   const { active } = useLibrary();
@@ -91,6 +98,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
       <TooltipProvider>
         <AppSidebarLayout>
           <LauncherSurface>
+            <PaneProbe />
             <button type="button" className="fixed top-0 right-0 z-50 h-12 w-36">
               Thread controls
             </button>
@@ -126,15 +134,26 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await vi.waitFor(() => expect(screen.router?.state.location.search.newThread).toBe(true));
     const hide = screen.getByRole("button", { name: "Hide chat" });
     await expect.element(hide).toBeVisible();
+    await expect.element(screen.getByText("Docked")).toBeVisible();
     const controls = screen.getByRole("button", { name: "Thread controls" });
     expect(controls.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       frame!.getBoundingClientRect().left,
     );
     await hide.click();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
-    await screen.getByRole("button", { name: "Apps", exact: true }).click();
+    await screen.getByRole("button", { name: "Home", exact: true }).click();
     await expect.element(open).toBeVisible();
-    await open.click();
+    await expect.element(screen.getByText("Full")).toBeVisible();
+    const second = { ...app, id: "second", name: "Sketch two" };
+    await act(async () => {
+      await acquire(second, "open");
+    });
+    await screen.getByRole("button", { name: "Sketch fixture", exact: true }).click();
+    await act(async () => {
+      closeEditor(second.id);
+      await removeEditor(second);
+    });
+    await expect.element(frame!).toBeVisible();
     await expect.element(tools).toBeVisible();
     expect(
       screen.container.querySelector("iframe")?.contentDocument?.querySelector("input")?.value,
@@ -145,5 +164,45 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
       closeEditor(app.id);
       await removeEditor(app);
     });
+  }
+});
+
+it("applies a completed chat recipe only after the user chooses Apply", async () => {
+  const app = {
+    id: "recipe-test",
+    name: "Editor",
+    summary: "",
+    category: "Drawing",
+    source: "",
+    url: "about:blank",
+  };
+  const target = DraftId.make("test-recipe-draft");
+  const reply = {
+    id: MessageId.make("grid-reply"),
+    role: "assistant" as const,
+    text: JSON.stringify({ version: 1, name: "Baseline", mod: "alignment-grid", spacing: 12 }),
+    streaming: false,
+    runId: null,
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+  };
+  const key = "launcher:design:v1:" + app.id;
+  await acquire(app, "open");
+  try {
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <EditorSuggestions target={target} last={reply} onPick={() => {}} />
+      </GTProvider>,
+    );
+    expect(localStorage.getItem(key)).toBeNull();
+    await screen.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect.element(screen.getByRole("status")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(key) ?? "null")?.spacing).toBe(12),
+    );
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    localStorage.removeItem(key);
   }
 });

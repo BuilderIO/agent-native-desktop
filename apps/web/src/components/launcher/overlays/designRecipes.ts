@@ -76,3 +76,13 @@ export function applyRecipe(current: Preferences, recipe: Recipe): Preferences {
       return { ...current, hidden, frame: recipe.frame };
   }
 }
+
+// Only a complete recipe is actionable. Never interpret surrounding prose or source code.
+export function recipeFromReply(text: string) {
+  if (text.length > maxFileSize) return null;
+  const clean = text.trim();
+  const json = /^```json\s+([\s\S]+?)\s*```$/i.exec(clean)?.[1] ?? clean;
+  if (new TextEncoder().encode(json).byteLength > maxFileSize) return null;
+  const parsed = parseRecipe(json);
+  return parsed._tag === "Some" ? parsed.value : null;
+}

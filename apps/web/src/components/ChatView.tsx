@@ -163,6 +163,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { lazy, Suspense } from "react";
+import { LauncherSideChatContext } from "../lib/appLauncher";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -518,10 +520,12 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
-    compactComposer = false,
+    compactComposer: workspaceCompact = false,
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const launcherChat = use(LauncherSideChatContext) && !embedded;
+  const compactComposer = workspaceCompact || launcherChat;
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -3682,7 +3686,7 @@ export default function ChatView(props: ChatViewProps) {
       showRightPanelControl={!compactComposer && !browserApp}
     />
   );
-  const chatBesideAppControls = compactComposer ? (
+  const chatBesideAppControls = workspaceCompact ? (
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={false}
@@ -4069,6 +4073,22 @@ export default function ChatView(props: ChatViewProps) {
                                   ) : null
                                 }
                               />
+                            ) : null}
+                            {launcherChat &&
+                            composerMounted &&
+                            !isWorking &&
+                            !queuedRunEdit.isEditing &&
+                            !activePendingApproval &&
+                            !activePendingUserInput ? (
+                              <Suspense fallback={null}>
+                                <EditorSuggestions
+                                  target={composerDraftTarget}
+                                  last={timelineMessages.at(-1)}
+                                  onPick={(prompt) =>
+                                    void deliverAppChat({ prompt, submit: false, reveal: true })
+                                  }
+                                />
+                              </Suspense>
                             ) : null}
                             {composerMounted && isServerThread && isAlwaysOnThread ? (
                               <AssistantSuggestionChips
@@ -4574,3 +4594,7 @@ function PreviewSessionSync(props: { readonly threadRef: ScopedThreadRef }) {
   usePreviewSession(props.threadRef);
   return null;
 }
+
+const EditorSuggestions = lazy(async () => ({
+  default: (await import("./launcher/overlays/EditorSuggestions")).EditorSuggestions,
+}));

@@ -18,6 +18,7 @@ import {
 import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+import { LauncherTabs } from "./launcher/LauncherTabs";
 import { useLibrary } from "./launcher/library";
 import { isLauncherHome, isLauncherIndex, useLauncherPreview } from "../lib/appLauncher";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -465,7 +466,8 @@ export function AppSidebarLayout({
   const selectedApp = useWorkspaceApp();
   const { sideChat } = useLibrary();
   const showSidebar =
-    sidebarAllowed && (selectedApp !== null || !(launcherPreview && (launcherHome || sideChat)));
+    sidebarAllowed && !(launcherPreview && (selectedApp !== null || launcherHome || sideChat));
+  const withTabs = sidebarAllowed && launcherPreview;
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -506,11 +508,13 @@ export function AppSidebarLayout({
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
         className="h-dvh! min-h-0!"
+        data-launcher-tabs={withTabs ? "" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         data-window-fullscreen={isWindowFullscreen || undefined}
         style={sidebarProviderStyle}
       >
+        {withTabs ? <LauncherTabs /> : null}
         {showSidebar ? (
           <>
             <Sidebar
@@ -531,7 +535,7 @@ export function AppSidebarLayout({
               <ThreadSidebar routeReveal={sidebarRouteReveal} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
-            <CollapsedAppRail />
+            {!withTabs ? <CollapsedAppRail /> : null}
             <AlwaysOnIntro />
           </>
         ) : null}

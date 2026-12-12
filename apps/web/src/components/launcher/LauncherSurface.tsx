@@ -1,17 +1,12 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
-import { useLocation, useRouter } from "@tanstack/react-router";
-import { useGT, useMessages, T } from "gt-react";
-import { ChevronLeftIcon, PanelRightIcon, PuzzleIcon, XIcon } from "lucide-react";
-import { requestConfirmDialog } from "~/confirmDialog";
-import { dispatchMenuAction } from "~/shortcuts/dispatcher";
-import { isLauncherIndex, useLauncherPreview } from "~/lib/appLauncher";
+import { lazy, Suspense, type ReactNode } from "react";
+import { useLocation } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
+import { XIcon } from "lucide-react";
+import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { isElectron } from "~/env";
-import { closeEditor, designMods, setEditor, toggleMod, useLibrary } from "./library";
+import { designMods, toggleDrawer, toggleMod, useLibrary } from "./library";
 const DesignMods = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).DesignMods,
 }));
@@ -19,42 +14,15 @@ const RecipeTools = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).RecipeTools,
 }));
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
-  const { tabs, active, sideChat, library } = useLibrary();
+  const { tabs, active, sideChat, library, drawer } = useLibrary();
   const enabled = useLauncherPreview();
   const home = useLocation({ select: isLauncherIndex });
-  const router = useRouter();
-  const [drawer, setDrawer] = useState(false);
   const gt = useGT();
   const m = useMessages();
   const tab = tabs.find((t) => t.app.id === active);
   // Keep open editor frames mounted when switching layouts in Labs.
   if (tabs.length === 0) return children;
   const show = enabled && !!tab && (home || sideChat);
-  function back() {
-    setDrawer(false);
-    setEditor(null);
-    if (!home) void router.navigate({ to: "/" });
-  }
-  function chat() {
-    if (!tab) return;
-    setDrawer(false);
-    setEditor(tab.app.id, !sideChat);
-    if (sideChat) void router.navigate({ to: "/" });
-    else dispatchMenuAction("chat.new");
-  }
-  async function close() {
-    if (
-      tab &&
-      (await requestConfirmDialog(
-        gt("Close {name}? Save your work first. Unsaved changes may be lost.", {
-          name: tab.app.name,
-        }),
-      ))
-    ) {
-      closeEditor(tab.app.id);
-      back();
-    }
-  }
   return (
     <div className="flex size-full min-h-0 min-w-0 flex-col overflow-hidden md:flex-row">
       <div
@@ -62,11 +30,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           "min-h-0 min-w-0 flex-1",
           show && !sideChat && "hidden",
           // Keep fixed thread controls inside the chat pane.
-          show && sideChat && "[contain:layout] md:max-w-[40%]",
+          show && sideChat && "[contain:layout] md:max-w-[clamp(288px,25%,368px)] md:border-r",
         )}
         data-app-split-chat={show && sideChat ? "true" : undefined}
       >
-        {children}
+        <LauncherSideChatContext value={show && sideChat}>{children}</LauncherSideChatContext>
       </div>
       <section
         className={cn(
@@ -75,46 +43,6 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         )}
         aria-label={gt("Editor")}
       >
-        {show && isElectron && !sideChat ? <WorkspacePageHeader electron /> : null}
-        {show && tab ? (
-          <header className="flex flex-wrap items-center gap-2 border-b bg-sidebar/60 px-3 py-2">
-            <Button variant="ghost" size="sm" onClick={back}>
-              <ChevronLeftIcon />
-              <T>Apps</T>
-            </Button>
-            <strong className="min-w-0 flex-1 truncate text-sm">{tab.app.name}</strong>
-            <Button
-              size="sm"
-              variant={drawer ? "secondary" : "outline"}
-              aria-expanded={drawer}
-              onClick={() => setDrawer(!drawer)}
-            >
-              <PuzzleIcon />
-              <T>Mods</T>
-            </Button>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button size="sm" variant={sideChat ? "secondary" : "outline"} onClick={chat} />
-                }
-              >
-                <PanelRightIcon />
-                {sideChat ? <T>Hide chat</T> : <T>Chat</T>}
-              </TooltipTrigger>
-              <TooltipPopup>
-                {gt("Chat alongside the editor. Canvas contents are not shared.")}
-              </TooltipPopup>
-            </Tooltip>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={gt("Close editor")}
-              onClick={() => void close()}
-            >
-              <XIcon />
-            </Button>
-          </header>
-        ) : null}
         <div className="relative flex min-h-0 flex-1">
           <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             {tabs.map(({ app, url }) => (
@@ -141,7 +69,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   variant="ghost"
                   size="icon-xs"
                   aria-label={gt("Close mods")}
-                  onClick={() => setDrawer(false)}
+                  onClick={toggleDrawer}
                 >
                   <XIcon />
                 </Button>

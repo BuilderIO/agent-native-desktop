@@ -90,7 +90,7 @@ import {
   ChevronDownIcon,
   FolderIcon,
   FolderPlusIcon,
-  HouseIcon,
+  ArrowLeftIcon,
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
@@ -3092,7 +3092,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         hideWorkspaceApp();
       }}
     >
-      <SidebarChromeHeader isElectron={isElectron} />
+      {launcherPreview ? (
+        <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center px-2">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false);
+                  void navigateToLauncher();
+                }}
+              >
+                <ArrowLeftIcon aria-hidden="true" />
+                <span>{gt("Back to apps")}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </div>
+      ) : (
+        <SidebarChromeHeader isElectron={isElectron} />
+      )}
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
@@ -3870,46 +3888,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
-      <WorkspaceSidebarApps
-        className="shrink-0"
-        trailingRow={
-          isElectron && isPreviewSupportedInRuntime() ? (
-            <BrowserSidebarRow active={browserActive} />
-          ) : null
-        }
-        entries={shellAppEntries}
-        onOpen={openAppWithItsChat}
-        selectedKey={
-          selectedWorkspaceApp
-            ? shellAppKey(selectedWorkspaceApp)
-            : browserActive
-              ? "__browser__"
-              : null
-        }
-        collapsed={appsSectionCollapsed}
-        onCollapsedChange={setAppsSectionCollapsed}
-      />
+      {!launcherPreview ? (
+        <WorkspaceSidebarApps
+          className="shrink-0"
+          trailingRow={
+            isElectron && isPreviewSupportedInRuntime() ? (
+              <BrowserSidebarRow active={browserActive} />
+            ) : null
+          }
+          entries={shellAppEntries}
+          onOpen={openAppWithItsChat}
+          selectedKey={
+            selectedWorkspaceApp
+              ? shellAppKey(selectedWorkspaceApp)
+              : browserActive
+                ? "__browser__"
+                : null
+          }
+          collapsed={appsSectionCollapsed}
+          onCollapsedChange={setAppsSectionCollapsed}
+        />
+      ) : null}
       {chatsSectionCollapsed && !isSearchingThreads ? (
         <div aria-hidden="true" className="flex-1" />
       ) : null}
-      {launcherPreview ? (
-        <div className="shrink-0 px-2">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false);
-                  void navigateToLauncher();
-                }}
-              >
-                <HouseIcon aria-hidden="true" />
-                <span>{gt("Home", { $context: "the home screen" })}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </div>
-      ) : null}
-      {isElectron ? <ModsNavigation /> : null}
+      {isElectron && !launcherPreview ? <ModsNavigation /> : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

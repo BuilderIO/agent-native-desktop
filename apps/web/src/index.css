@@ -2908,3 +2908,43 @@ html[data-theme-id="agent-native"] {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Keep the shell's live guests and fixed chat controls below the desktop tab bar. */
+[data-launcher-tabs] {
+  --launcher-bar: var(--workspace-topbar-height);
+  padding-top: var(--launcher-bar);
+}
+[data-launcher-tabs] .workspace-app-layout {
+  contain: layout;
+  height: 100%;
+}
+[data-launcher-tabs] .workspace-app-layout [data-slot="sidebar-inset"] {
+  height: 100%;
+}
+[data-launcher-tabs] [data-slot="sidebar-container"] {
+  top: var(--launcher-bar);
+  height: calc(100dvh - var(--launcher-bar));
+}
+[data-launcher-tabs] [data-sidebar-control] {
+  top: var(--launcher-bar);
+  left: calc(var(--sidebar-width) - 44px);
+}
+[data-launcher-tabs][data-sidebar-state="collapsed"] [data-sidebar-control] {
+  left: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes launcher-enter {
+    from {
+      opacity: 0;
+      transform: translateX(var(--enter-from));
+    }
+  }
+  [data-launcher-tabs] [data-slot="sidebar-inner"],
+  [data-launcher-tabs] [data-testid="launcher-home"] > aside {
+    --enter-from: 22px;
+    animation: launcher-enter 170ms ease-out;
+  }
+  [data-launcher-tabs] [data-testid="launcher-home"] > aside {
+    --enter-from: -22px;
+  }
+}

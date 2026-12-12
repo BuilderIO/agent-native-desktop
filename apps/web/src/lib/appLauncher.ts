@@ -1,6 +1,8 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useSyncExternalStore } from "react";
 import * as Schema from "effect/Schema";
 import { subscribeLocalStorageKey, writeLocalStorageValue } from "../hooks/useLocalStorage";
+
+export const LauncherSideChatContext = createContext(false);
 
 const key = "agent-native:launcher-preview";
 const mode = Schema.Literals([0, 1]);

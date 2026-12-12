@@ -40,7 +40,7 @@ import {
   type Tool,
 } from "./designRecipes";
 
-function usePreferences(appId: string) {
+export function usePreferences(appId: string) {
   return useLocalStorage<Preferences, Preferences>(
     `launcher:design:v1:${appId}`,
     defaults,
