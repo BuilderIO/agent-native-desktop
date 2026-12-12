@@ -23,6 +23,7 @@ import {
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -30,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Tracer from "effect/Tracer";
 import { cast, pipe } from "effect/Function";
 import {
@@ -75,6 +77,7 @@ import {
 import { requestUrl } from "./requestUrl.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
+const MOD_SHARING_WAITLIST_PATH = "/api/mod-sharing-waitlist";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
 const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 // Opaque origin blocks cookies, storage and API access while allowing scripts.
@@ -686,6 +689,28 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       : HttpServerResponse.text(stored.detail, { status: stored.status });
   }),
   SIGNED_URL_ROUTE_OPTIONS,
+);
+
+export const layerModSharingWaitlistRoute = HttpRouter.add(
+  "POST",
+  MOD_SHARING_WAITLIST_PATH,
+  Effect.gen(function* () {
+    const payload = yield* HttpServerRequest.schemaBodyJson(
+      Schema.Struct({ email: Schema.String }),
+    ).pipe(Effect.orElseSucceed(() => null));
+    if (payload === null) {
+      return HttpServerResponse.text("Enter a valid email address.", { status: 400 });
+    }
+    const email = payload.email.trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return HttpServerResponse.text("Enter a valid email address.", { status: 400 });
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
+    yield* sql`INSERT INTO mod_sharing_waitlist (email, created_at)
+      VALUES (${email}, ${createdAt}) ON CONFLICT(email) DO NOTHING`;
+    return yield* HttpServerResponse.json({ ok: true });
+  }),
 );
 
 const decodeBuildManifest = Schema.decodeUnknownEffect(

@@ -1,9 +1,10 @@
 import { T, useGT, useMessages } from "gt-react";
-import { PauseIcon, PlayIcon, PuzzleIcon } from "lucide-react";
+import { CheckIcon, PauseIcon, PlayIcon, PuzzleIcon, Share2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
   MOD_COMPATIBILITY,
@@ -13,6 +14,17 @@ import {
 } from "../onboarding/starterCatalog";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
+import { Input } from "../ui/input";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Switch } from "../ui/switch";
@@ -24,6 +36,11 @@ import { useStarterModInstaller } from "./useStarterModInstaller";
 type Status = ReturnType<typeof modStatus>;
 
 export function ModsPage() {
+  const environmentId = usePrimaryEnvironmentId();
+  const providersByEnvironment = useEnvironmentProviders();
+  const providers = environmentId === null ? undefined : providersByEnvironment.get(environmentId);
+  const signedInEmail = providers?.find((provider) => provider.auth.status === "authenticated")
+    ?.auth.email;
   const gt = useGT();
   const { state, ready, available, resolved, saving, checking, error, refresh, change } =
     useStarterModInstaller({
@@ -32,6 +49,7 @@ export function ModsPage() {
   return (
     <ModsStore
       state={state}
+      {...(signedInEmail === undefined ? {} : { signedInEmail })}
       catalog={STARTER_MODS.filter(
         (mod) => !mod.requiresCatalog || available?.some((id) => id === mod.id),
       )}
@@ -58,6 +76,7 @@ export function ModsStore({
   change,
   issue,
   retry,
+  signedInEmail,
 }: {
   readonly state: ModState;
   readonly readOnly?: boolean;
@@ -66,6 +85,7 @@ export function ModsStore({
   readonly change: (id: string, status: Status) => void;
   readonly issue?: string | undefined;
   readonly retry?: (() => void) | undefined;
+  readonly signedInEmail?: string;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -73,6 +93,10 @@ export function ModsStore({
   const [app, setApp] = useState("all");
   const [detail, setDetail] = useState<StarterModOption | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [waitlistEmail, setWaitlistEmail] = useState(signedInEmail ?? "");
+  const [waitlistState, setWaitlistState] = useState<
+    "idle" | "submitting" | "joined" | "offline" | "error"
+  >("idle");
   const apps = new Map(catalog.map((mod) => [mod.appCatalogId, mod.appName]));
   const matching = discoverMods(apps.has(app) ? app : "all", catalog);
   const featured = matching.filter((mod) => mod.featured);
@@ -110,7 +134,114 @@ export function ModsStore({
                 <T>Turn on first-party mods for your apps.</T>
               </p>
             </div>
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-2">
+              <Dialog
+                onOpenChange={(open) => {
+                  if (open) {
+                    setWaitlistEmail(signedInEmail ?? "");
+                    setWaitlistState("idle");
+                  }
+                }}
+              >
+                <DialogTrigger render={<Button variant="outline" />}>
+                  <Share2Icon />
+                  <T>Share your mod</T>
+                </DialogTrigger>
+                <DialogPopup>
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Mod sharing coming soon</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>Get an email when you can share your mods with your team.</T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  {waitlistState === "joined" ? (
+                    <>
+                      <p
+                        role="status"
+                        className="rounded-lg border bg-muted/40 px-3 py-2 text-sm font-medium"
+                      >
+                        <CheckIcon aria-hidden="true" className="mr-2 inline size-4 text-primary" />
+                        <T>You're on the list</T>
+                      </p>
+                      <DialogFooter>
+                        <DialogClose render={<Button />}>
+                          <T>Done</T>
+                        </DialogClose>
+                      </DialogFooter>
+                    </>
+                  ) : waitlistState === "offline" ? (
+                    <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                      <T>
+                        Saved on this device. We couldn't reach the server, so your signup hasn't
+                        been sent yet.
+                      </T>
+                    </p>
+                  ) : (
+                    <form
+                      className="space-y-3"
+                      onSubmit={async (event) => {
+                        event.preventDefault();
+                        const email = waitlistEmail.trim();
+                        setWaitlistState("submitting");
+                        try {
+                          const response = await fetch("/api/mod-sharing-waitlist", {
+                            method: "POST",
+                            headers: { "content-type": "application/json" },
+                            body: JSON.stringify({ email }),
+                          });
+                          if (!response.ok) {
+                            setWaitlistState("error");
+                            return;
+                          }
+                          setWaitlistState("joined");
+                        } catch {
+                          try {
+                            const key = "t3:mod-sharing-waitlist:pending";
+                            const pending = JSON.parse(
+                              localStorage.getItem(key) ?? "[]",
+                            ) as string[];
+                            localStorage.setItem(
+                              key,
+                              JSON.stringify([...new Set([...pending, email])]),
+                            );
+                            setWaitlistState("offline");
+                          } catch {
+                            setWaitlistState("error");
+                          }
+                        }
+                      }}
+                    >
+                      <label htmlFor="mod-sharing-waitlist-email" className="text-sm font-medium">
+                        <T>Email address</T>
+                      </label>
+                      <Input
+                        id="mod-sharing-waitlist-email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        maxLength={254}
+                        value={waitlistEmail}
+                        onChange={(event) => setWaitlistEmail(event.target.value)}
+                      />
+                      {waitlistState === "error" ? (
+                        <p role="alert" className="text-sm text-destructive">
+                          <T>Couldn't save your signup. Please try again.</T>
+                        </p>
+                      ) : null}
+                      <DialogFooter>
+                        <DialogClose render={<Button variant="ghost" type="button" />}>
+                          <T>Cancel</T>
+                        </DialogClose>
+                        <Button type="submit" disabled={waitlistState === "submitting"}>
+                          {waitlistState === "submitting" ? <T>Joining…</T> : <T>Join waitlist</T>}
+                        </Button>
+                      </DialogFooter>
+                    </form>
+                  )}
+                </DialogPopup>
+              </Dialog>
               <Select
                 value={apps.has(app) ? app : "all"}
                 onValueChange={(value) => value && setApp(value)}
