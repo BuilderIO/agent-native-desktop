@@ -11,6 +11,7 @@ import {
 import { useSyncExternalStore } from "react";
 
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
+import { launcherEnabled } from "./launcherEnabled";
 
 /** Built-in native Browser app: opens inside the same companion surface and dock as workspace apps. */
 export const LOCAL_BROWSER_APP_ID = "browser";
@@ -18,15 +19,6 @@ export const LOCAL_BROWSER_APP_URL = "agent-native://browser";
 
 export const isLocalBrowserAppUrl = (url: string | null | undefined): boolean =>
   url === LOCAL_BROWSER_APP_URL;
-
-export const visibleLauncherApps = (apps: ReadonlyArray<CatalogApp>): ReadonlyArray<CatalogApp> =>
-  apps.filter(
-    ({ app, catalogId }) =>
-      app !== LOCAL_BROWSER_APP_ID &&
-      app !== "dispatch" &&
-      !app.endsWith(":dispatch") &&
-      catalogId !== "dispatch",
-  );
 
 export const LOCAL_BROWSER_APP: CatalogApp = {
   app: LOCAL_BROWSER_APP_ID,
@@ -66,6 +58,7 @@ export interface WorkspaceAppGroup {
 export function splitPinnedWorkspaceApps(
   groups: ReadonlyArray<WorkspaceAppGroup>,
   pinnedIds: ReadonlyArray<string>,
+  keepConnectedWorkspaces = false,
 ): {
   readonly pinnedApps: ReadonlyArray<CatalogApp>;
   readonly groups: ReadonlyArray<WorkspaceAppGroup>;
@@ -81,7 +74,7 @@ export function splitPinnedWorkspaceApps(
     }),
     groups: groups
       .map((group) => ({ ...group, apps: group.apps.filter((app) => !pinnedSet.has(app.app)) }))
-      .filter((group) => group.apps.length > 0),
+      .filter((group) => group.apps.length > 0 || (keepConnectedWorkspaces && group.origin)),
   };
 }
 
@@ -104,6 +97,38 @@ const DUO_EDGE_TO_EDGE_APP_IDS = new Set([
   "team-chat",
   "slack-2",
 ]);
+
+// Dispatch reports availability across clients. Only list mobile workspace routes here.
+const mobileWorkspaceApps = new Set([
+  "mail",
+  "mail-2",
+  "calendar",
+  "calendar-2",
+  "content",
+  "content-2",
+  "team-chat",
+  "slack-2",
+  "tasks",
+  "tasks-2",
+  "merge",
+  "merge-2",
+  "meeting-notes",
+  "meeting-notes-2",
+  "decks-2",
+  "analytics-2",
+]);
+
+export function visibleLauncherApps(
+  apps: ReadonlyArray<CatalogApp>,
+  { preview = launcherEnabled, browserEnabled = false } = {},
+): ReadonlyArray<CatalogApp> {
+  return apps.filter(({ app, catalogId, baseUrl, ready }) => {
+    if (app === LOCAL_BROWSER_APP_ID)
+      return preview && browserEnabled && ready && isLocalBrowserAppUrl(baseUrl);
+    if (app === "dispatch" || app.endsWith(":dispatch") || catalogId === "dispatch") return false;
+    return !preview || (ready && mobileWorkspaceApps.has(catalogId ?? app));
+  });
+}
 
 const toCatalogApp = (entry: ShellAppEntry): CatalogApp => {
   const supportsDuoEdgeToEdge =
@@ -246,10 +271,6 @@ export function useAllApps(): ReadonlyArray<CatalogApp> {
 
 export function useReadyApps(): ReadonlyArray<CatalogApp> {
   return useSyncExternalStore(connectedWorkspacesStore.subscribe, getReadyApps);
-}
-
-export function usePhoneApps(): ReadonlyArray<PhoneApp> {
-  return useSyncExternalStore(connectedWorkspacesStore.subscribe, getPhoneApps);
 }
 
 export function useWorkspaceAppGroups(): ReadonlyArray<WorkspaceAppGroup> {

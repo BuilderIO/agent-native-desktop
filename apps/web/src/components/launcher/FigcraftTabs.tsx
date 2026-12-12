@@ -1,0 +1,123 @@
+import { msg } from "gt-react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { m } from "~/i18n/messages";
+import { toastManager } from "../ui/toast";
+
+export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
+type Command = { action: "new" } | { action: "switch" | "close"; id: number };
+type FigcraftSession = {
+  documents: FigcraftDocument[];
+  send: (command: Command) => void;
+};
+
+function readDocuments(value: unknown): FigcraftDocument[] | null {
+  if (!Array.isArray(value)) return null;
+  const documents: FigcraftDocument[] = [];
+  const seen = new Set<number>();
+  for (const tab of value) {
+    if (
+      !tab ||
+      !Number.isSafeInteger(tab.id) ||
+      seen.has(tab.id) ||
+      typeof tab.name !== "string" ||
+      typeof tab.dirty !== "boolean" ||
+      typeof tab.active !== "boolean"
+    )
+      return null;
+    const { id, name, dirty, active } = tab;
+    seen.add(id);
+    documents.push({ id, name, dirty, active });
+  }
+  return documents.filter((tab) => tab.active).length === 1 ? documents : null;
+}
+
+export function connectFigcraft(
+  host: Window,
+  guest: Window,
+  origin: string,
+  publish: (session: FigcraftSession | null) => void,
+  declined: () => void,
+) {
+  const channel = "figcraft:tabs";
+  function send(command: Command | { action: "sync" | "off" }) {
+    if (command.action === "switch" || command.action === "new") guest.focus();
+    guest.postMessage({ channel, ...command }, origin);
+  }
+  function receive(event: MessageEvent) {
+    if (event.origin !== origin || event.source !== guest || event.data?.channel !== channel)
+      return;
+    const documents = readDocuments(event.data.documents);
+    publish(documents ? { documents, send } : null);
+    if (documents && event.data.declined === true) {
+      guest.focus();
+      declined();
+    }
+  }
+  host.addEventListener("message", receive);
+  send({ action: "sync" });
+  return () => {
+    host.removeEventListener("message", receive);
+    send({ action: "off" });
+    publish(null);
+  };
+}
+
+let session: FigcraftSession | null = null;
+const subscribers = new Set<() => void>();
+function subscribe(fn: () => void) {
+  subscribers.add(fn);
+  return () => subscribers.delete(fn);
+}
+function publish(next: FigcraftSession | null) {
+  session = next;
+  for (const fn of subscribers) fn();
+}
+function snapshot() {
+  return session;
+}
+export function useFigcraftTabs() {
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
+function declined() {
+  toastManager.add({
+    type: "warning",
+    title: m(msg("Unsaved changes")),
+    description: m(msg("Save this file in FigCraft before closing it.")),
+  });
+}
+
+export function FigcraftFrame({ url, unified }: { url: string; unified: boolean }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [load, setLoad] = useState(0);
+  const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
+  const local = url === origin + "/";
+  const tabs = useFigcraftTabs();
+  const clipped = unified && local && !!tabs;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the adapter to the loaded iframe and detach it without reloading the editor
+  useLayoutEffect(() => {
+    const guest = frame.current?.contentWindow;
+    if (!load || !guest || !local || !unified) return;
+    return connectFigcraft(window, guest, origin, publish, declined);
+  }, [load, local, origin, unified]);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden">
+      <iframe
+        ref={frame}
+        title={"FigCraft"}
+        data-figcraft-tabs={clipped ? "unified" : undefined}
+        className={
+          clipped
+            ? "absolute -top-[40px] h-[calc(100%+40px)] w-full border-0"
+            : "size-full border-0"
+        }
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
+        sandbox="allow-scripts allow-same-origin allow-downloads"
+        referrerPolicy="no-referrer"
+        src={local ? url + "?control" : url}
+        onLoad={() => setLoad((n) => n + 1)}
+      />
+    </div>
+  );
+}

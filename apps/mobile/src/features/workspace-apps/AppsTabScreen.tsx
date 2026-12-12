@@ -23,8 +23,12 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
+import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "./AppGlyph";
 import { useAppSnapshot } from "./AppPoster";
 import { AppTile } from "./AppsHomeSection";
@@ -104,41 +108,72 @@ export function AppsTabScreen() {
   const openIds = useOpenAppIds();
   const readyApps = useReadyApps();
   const groups = useWorkspaceAppGroups();
-  const visibleReadyApps = visibleLauncherApps(readyApps);
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const visibleReadyApps = visibleLauncherApps(readyApps, { browserEnabled });
   const { width: windowWidth } = useWindowDimensions();
   const wideGrid = windowWidth >= 600;
   const tileWidth = wideGrid ? "20%" : "25%";
   const searchRef = useRef<TextInputInstance>(null);
   const [query, setQuery] = useState("");
   const [connectOpen, setConnectOpen] = useState(false);
+  const [tab, setTab] = useState<LauncherTab>("library");
   const [showRecipes, setShowRecipes] = useState(false);
 
   if (showRecipes) {
     return <MobileRecipesScreen onBack={() => setShowRecipes(false)} />;
   }
 
+  const recipeCard = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt("Open Recipes")}
+      onPress={() => setShowRecipes(true)}
+      className="flex-row items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 active:opacity-80"
+    >
+      <View className="gap-0.5">
+        <Text className="text-sm font-t3-bold text-foreground">
+          <T>Recipes</T>
+        </Text>
+        <Text className="text-xs text-foreground-muted">
+          <T>Ready-to-customize workflows</T>
+        </Text>
+      </View>
+      <SymbolView
+        name="chevron.right"
+        size={13}
+        tintColorClassName="accent-icon-muted"
+        type="monochrome"
+      />
+    </Pressable>
+  );
+
   const runningApps = openIds.flatMap((id) => {
     const match = visibleReadyApps.find((app) => app.app === id);
     return match ? [match] : [];
   });
   const trimmed = query.trim().toLowerCase();
-  const visibleGroups = groups
-    .map((group) => {
-      const enabledApps = visibleLauncherApps(group.apps);
-      return {
-        ...group,
-        apps:
-          trimmed.length === 0
-            ? enabledApps
-            : enabledApps.filter(
-                (app) =>
-                  app.name.toLowerCase().includes(trimmed) ||
-                  group.workspaceName.toLowerCase().includes(trimmed),
-              ),
-      };
-    })
-    .filter((group) => group.apps.length > 0);
-  const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(visibleGroups, pinnedIds);
+  // Keep the disconnect menu reachable when all compatible apps are pinned or filtered out.
+  const keepConnectedWorkspaces = launcherEnabled && tab === "library" && !trimmed;
+  const visibleGroups = groups.map((group) => {
+    const enabledApps = visibleLauncherApps(group.apps, { browserEnabled });
+    return {
+      ...group,
+      apps:
+        trimmed.length === 0
+          ? enabledApps
+          : enabledApps.filter(
+              (app) =>
+                app.name.toLowerCase().includes(trimmed) ||
+                group.workspaceName.toLowerCase().includes(trimmed),
+            ),
+    };
+  });
+  const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(
+    visibleGroups,
+    tab === "store" ? [] : pinnedIds,
+    keepConnectedWorkspaces,
+  );
+  const hasWorkspaceResults = pinnedApps.length > 0 || unpinnedGroups.length > 0;
   const hasMultipleWorkspaces = groups.length > 1;
 
   return (
@@ -147,57 +182,66 @@ export function AppsTabScreen() {
       <ScrollView
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : undefined}
         keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps={launcherEnabled ? "handled" : undefined}
         contentContainerClassName="px-5 pb-32 pt-4"
       >
         <View
           className="gap-5"
           style={wideGrid ? { width: "100%", maxWidth: 560, alignSelf: "center" } : undefined}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt("Open Recipes")}
-            onPress={() => setShowRecipes(true)}
-            className="flex-row items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 active:opacity-80"
-          >
-            <View className="gap-0.5">
-              <Text className="text-sm font-t3-bold text-foreground">
-                <T>Recipes</T>
-              </Text>
-              <Text className="text-xs text-foreground-muted">
-                <T>Ready-to-customize workflows</T>
-              </Text>
-            </View>
-            <SymbolView
-              name="chevron.right"
-              size={13}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-          </Pressable>
-          <View className="flex-row items-center gap-2">
-            <SearchField
-              autoFocus={false}
-              inputRef={searchRef}
-              accessibilityLabel={gt("Search apps")}
-              clearAccessibilityLabel={gt("Clear search")}
-              placeholder={gt("Search apps")}
-              value={query}
-              onChangeText={setQuery}
-            />
-            <Button
-              label={gt("Connect")}
-              icon="plus"
-              size="compact"
-              tone="secondary"
-              accessibilityLabel={gt("Connect workspace")}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => {});
-                setConnectOpen(true);
+          {launcherEnabled ? (
+            <SegmentedControl<LauncherTab>
+              role="tab"
+              options={[
+                { value: "library", label: gt("My Apps") },
+                { value: "store", label: gt("App Store") },
+                { value: "mods", label: gt("Mods") },
+              ]}
+              selected={tab}
+              onSelect={(next) => {
+                setTab(next);
+                setQuery("");
               }}
             />
-          </View>
+          ) : null}
+          {!launcherEnabled ? recipeCard : null}
+          {tab !== "mods" ? (
+            <View className="flex-row items-center gap-2">
+              <SearchField
+                autoFocus={false}
+                inputRef={searchRef}
+                accessibilityLabel={gt("Search apps")}
+                clearAccessibilityLabel={gt("Clear search")}
+                placeholder={gt("Search apps")}
+                value={query}
+                onChangeText={setQuery}
+              />
+              {tab === "library" ? (
+                <Button
+                  label={gt("Connect")}
+                  icon="plus"
+                  size="compact"
+                  tone="secondary"
+                  accessibilityLabel={gt("Connect workspace")}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => {});
+                    setConnectOpen(true);
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : null}
+          {launcherEnabled ? (
+            <LauncherCatalog
+              tab={tab}
+              query={trimmed}
+              tileWidth={tileWidth}
+              hasWorkspaceResults={hasWorkspaceResults}
+            />
+          ) : null}
+          {tab === "mods" ? recipeCard : null}
 
-          {runningApps.length > 0 && trimmed.length === 0 ? (
+          {tab === "library" && runningApps.length > 0 && trimmed.length === 0 ? (
             <View className="gap-2.5">
               <View className="flex-row items-center justify-between">
                 <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
@@ -226,12 +270,14 @@ export function AppsTabScreen() {
             </View>
           ) : null}
 
-          {pinnedApps.length === 0 && unpinnedGroups.length === 0 ? (
-            <View className="items-center py-8">
-              <Text className="text-sm text-foreground-muted">
-                <T>No matching apps</T>
-              </Text>
-            </View>
+          {tab === "mods" ? null : !hasWorkspaceResults ? (
+            !launcherEnabled && (
+              <View className="items-center py-8">
+                <Text className="text-sm text-foreground-muted">
+                  <T>No matching apps</T>
+                </Text>
+              </View>
+            )
           ) : (
             <>
               {pinnedApps.length > 0 ? (
@@ -271,7 +317,7 @@ export function AppsTabScreen() {
                       )}
                     </Text>
                     <View className="flex-row items-center gap-2">
-                      {groupIndex === 0 ? (
+                      {groupIndex === 0 && group.apps.length > 0 ? (
                         <Text className="text-2xs text-foreground-muted">
                           <T>Hold for options</T>
                         </Text>

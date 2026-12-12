@@ -1,0 +1,90 @@
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+
+export const openApps: readonly ArtcraftApp[] = [
+  {
+    id: "mermaid",
+    name: "Mermaid Live Editor",
+    get summary() {
+      return m(msg("Turn text into flowcharts and sequence diagrams."));
+    },
+    get category() {
+      return m(msg("Diagrams", { $context: "application category" }));
+    },
+    url: "https://mermaid.live/edit",
+    source: "https://github.com/mermaid-js/mermaid-live-editor",
+  },
+  {
+    id: "squoosh",
+    name: "Squoosh",
+    get summary() {
+      return m(msg("Compress images and compare quality side by side."));
+    },
+    get category() {
+      return m(msg("Photography", { $context: "application category" }));
+    },
+    url: "https://squoosh.app/",
+    source: "https://github.com/GoogleChromeLabs/squoosh",
+  },
+  {
+    id: "jsoncrack",
+    name: "JSON Crack",
+    get summary() {
+      return m(msg("Explore JSON as an interactive graph."));
+    },
+    get category() {
+      return m(msg("Data", { $context: "application category" }));
+    },
+    url: "https://jsoncrack.com/editor",
+    source: "https://github.com/AykutSarac/jsoncrack.com",
+  },
+  {
+    id: "stackedit",
+    name: "StackEdit",
+    get summary() {
+      return m(msg("Write Markdown with a live preview."));
+    },
+    get category() {
+      return m(msg("Writing", { $context: "application category" }));
+    },
+    url: "https://stackedit.io/app#",
+    source: "https://github.com/benweet/stackedit",
+  },
+  {
+    id: "svgedit",
+    name: "SVG-Edit",
+    get summary() {
+      return m(msg("Draw vector icons and edit SVG files."));
+    },
+    get category() {
+      return m(msg("Drawing", { $context: "application category" }));
+    },
+    url: "https://svgedit.netlify.app/",
+    source: "https://github.com/SVG-Edit/svgedit",
+  },
+  {
+    id: "jspaint",
+    name: "JS Paint",
+    get summary() {
+      return m(msg("Paint with pixel brushes and a classic toolbox."));
+    },
+    get category() {
+      return m(msg("Drawing", { $context: "application category" }));
+    },
+    url: "https://jspaint.app/",
+    source: "https://github.com/1j01/jspaint",
+  },
+  {
+    id: "graphviz",
+    name: "Graphviz Online",
+    get summary() {
+      return m(msg("Render DOT graphs and export diagrams."));
+    },
+    get category() {
+      return m(msg("Diagrams", { $context: "application category" }));
+    },
+    url: "https://dreampuf.github.io/GraphvizOnline/",
+    source: "https://github.com/dreampuf/GraphvizOnline",
+  },
+];

@@ -1,5 +1,12 @@
 import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
-import type { AnyRouter } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+  type AnyRouter,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -9,6 +16,7 @@ import {
   assistantCitationNavigation,
 } from "../../lib/assistantCitationNavigation";
 import {
+  getLastChatHref,
   startMainAppLocationTracking,
   useCloseAppModal,
   useNavigateToMainApp,
@@ -52,6 +60,25 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
+  it("remembers the selected thread after visiting Home and Labs", async () => {
+    const root = createRootRoute();
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+        createRoute({ getParentRoute: () => root, path: "/settings/labs" }),
+        createRoute({ getParentRoute: () => root, path: "/" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    await using _screen = await render(<RouterProvider router={router} />, { router: false });
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    expect(getLastChatHref()).toBeNull();
+    await settled(router, router.navigate({ href: THREAD_PATH }));
+    await settled(router, router.navigate({ href: "/" }));
+    await settled(router, router.navigate({ href: "/settings/labs" }));
+    expect(getLastChatHref()).toBe(THREAD_PATH);
+  });
+
   it("closes Usage without leaving the current document when the app started with history", async () => {
     await using screen = await render(<ReturnControls />, { router: "/" });
     const router = screen.router!;

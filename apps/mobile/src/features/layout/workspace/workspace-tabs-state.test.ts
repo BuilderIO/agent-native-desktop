@@ -7,6 +7,7 @@ import {
   workspaceTabsReducer,
   shouldRestoreNativeSearch,
   workspaceTabForNativeSlot,
+  workspaceTabOf,
   resolveWorkspaceTabOrder,
   workspaceSearchBottomClearance,
   workspaceDockBottomClearance,
@@ -55,6 +56,15 @@ describe("Duo list clearance", () => {
 });
 
 describe("workspace root navigation", () => {
+  it("opens the launcher on a fresh start without intercepting detail links", () => {
+    expect(workspaceTabOf(undefined, false)).toBe("threads");
+    expect(workspaceTabOf(undefined, true)).toBe("apps");
+    expect(workspaceTabOf("Home", true)).toBe("apps");
+    expect(workspaceTabOf("Thread", true)).toBe("threads");
+    expect(workspaceTabOf("PullRequest", true)).toBe("pullRequests");
+    expect(workspaceTabOf("Issue", true)).toBe("issues");
+  });
+
   it("pairs Settings, chats and pull requests with a detail column, and keeps Usage one page", () => {
     expect(workspaceUsesColumns("usage")).toBe(false);
     expect(workspaceUsesColumns("workflows")).toBe(false);

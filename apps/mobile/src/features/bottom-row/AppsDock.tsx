@@ -22,6 +22,7 @@ import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { pinnedDockScrollLayout } from "./appsDockLayout";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppGlyph } from "../workspace-apps/AppGlyph";
 import {
   splitPinnedWorkspaceApps,
@@ -167,7 +168,8 @@ export function WideAppsDock(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const pinned = visibleLauncherApps(allPinned);
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const pinned = visibleLauncherApps(allPinned, { browserEnabled });
   const openIds = useOpenAppIds();
   const buttonSize = Math.min(44, Math.max(36, props.height - 10));
 
@@ -294,10 +296,11 @@ export function WideAppsPopover(props: {
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const rawGroups = useWorkspaceAppGroups();
+  const { enabled: browserEnabled } = useAiBrowserFlags();
   const groups = rawGroups
     .map((group) => ({
       ...group,
-      apps: visibleLauncherApps(group.apps),
+      apps: visibleLauncherApps(group.apps, { browserEnabled }),
     }))
     .filter((group) => group.apps.length > 0);
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
@@ -522,7 +525,8 @@ export function PhonePinnedAppsTray(props: {
 }) {
   const gt = useGT();
   const allPinned = usePinnedApps();
-  const pinned = visibleLauncherApps(allPinned);
+  const { enabled: browserEnabled } = useAiBrowserFlags();
+  const pinned = visibleLauncherApps(allPinned, { browserEnabled });
   const openIds = useOpenAppIds();
 
   if (!props.visible) return null;

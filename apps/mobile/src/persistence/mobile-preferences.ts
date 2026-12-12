@@ -133,7 +133,11 @@ const ThreadProject = Schema.Struct({
 });
 const isThreadProject = Schema.is(ThreadProject);
 
+const LauncherApps = Schema.Record(Schema.String, Schema.Literals(["standard", "guides"]));
+const isLauncherApps = Schema.is(LauncherApps);
+
 export interface Preferences {
+  readonly launcherApps?: typeof LauncherApps.Type;
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
   /** Whether pull requests or issues last held the tab bar slot they share. */
@@ -234,6 +238,8 @@ const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
+    launcherApps?: Preferences["launcherApps"];
+    enabledRecipes?: readonly string[];
     navigationTabOrder?: readonly string[];
     hiddenNavigationTabs?: readonly string[];
     sharedSlotTab?: "pullRequests" | "issues";
@@ -278,6 +284,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     localBrowserPageContext?: boolean;
   } = {};
 
+  if (isLauncherApps(parsed.launcherApps)) preferences.launcherApps = parsed.launcherApps;
+  if (Array.isArray(parsed.enabledRecipes)) {
+    preferences.enabledRecipes = parsed.enabledRecipes.filter(
+      (id): id is string => typeof id === "string",
+    );
+  }
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
     preferences.hiddenNavigationTabs = parsed.hiddenNavigationTabs.filter(
       (tab): tab is string => typeof tab === "string",

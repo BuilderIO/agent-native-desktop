@@ -1,0 +1,339 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The team catalog delegates sign-in and requests to the installed GitHub CLI.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import {
+  directory as checkedDirectory,
+  readJson,
+  type SourceMod,
+  validate,
+} from "./SourceModStore.ts";
+
+const repo = "BuilderIO/mod-anything";
+const directory = "reviewed/t3";
+const maxFile = 4 * 1024 * 1024;
+const maxTotal = 16 * 1024 * 1024;
+const maxItems = 32;
+const cacheName = "reviewed-t3-v1.json";
+const sha = /^[a-f0-9]{40}$/;
+const access = "Sign in with gh auth login and check your access to the private team catalog.";
+
+async function executable() {
+  if (process.argv.includes("--agent-native-desktop-smoke"))
+    throw new Error("Team sharing is disabled during desktop smoke tests.");
+  const dirs = [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    ...(process.env.PATH ?? "").split(NodePath.delimiter),
+  ];
+  for (const dir of new Set(dirs)) {
+    if (!NodePath.isAbsolute(dir)) continue;
+    const file = NodePath.join(dir, "gh");
+    try {
+      await NodeFSP.access(file, NodeFSP.constants.X_OK);
+      return file;
+    } catch {
+      continue;
+    }
+  }
+  throw new Error("Install GitHub CLI (gh) and run gh auth login to use the private team catalog.");
+}
+
+async function run(args: string[], input?: string) {
+  const file = await executable();
+  return new Promise<string>((resolve, reject) => {
+    const child = NodeChildProcess.execFile(
+      file,
+      args,
+      {
+        encoding: "utf8",
+        timeout: 15_000,
+        maxBuffer: 6 * 1024 * 1024,
+        // Only explicit Refresh and Submit actions run the installed CLI. Smoke tests never reach this point.
+        env: {
+          PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+          HOME: NodeOS.userInfo().homedir,
+          GH_PROMPT_DISABLED: "1",
+          GH_NO_UPDATE_NOTIFIER: "1",
+        },
+      },
+      (error, stdout) => {
+        if (!error) resolve(stdout);
+        else reject(new Error(error.killed ? "Team catalog request timed out." : access));
+      },
+    );
+    child.stdin?.on("error", () => reject(new Error("Could not send the request to GitHub CLI.")));
+    child.stdin?.end(input);
+  });
+}
+
+function key(mod: SourceMod) {
+  return NodeCrypto.createHash("sha256").update(mod.base).update(mod.patch).digest("hex");
+}
+
+function objectId(value: unknown): string {
+  if (typeof value !== "string" || !sha.test(value))
+    throw new Error("Could not verify the team catalog revision.");
+  return value;
+}
+
+function blobId(content: string | Buffer) {
+  return NodeCrypto.createHash("sha1")
+    .update(`blob ${Buffer.byteLength(content)}\0`)
+    .update(content)
+    .digest("hex");
+}
+
+export function createModCatalog(gh = run, cacheRoot?: string) {
+  async function api(path: string, method = "GET", body?: object) {
+    const args = ["api", "--hostname", "github.com", "--method", method, `repos/${repo}${path}`];
+    if (body) args.push("--input", "-");
+    const response = await gh(args, body ? JSON.stringify(body) : undefined);
+    return JSON.parse(response);
+  }
+
+  async function requirePrivate() {
+    const info = await api("");
+    if (info?.private !== true || info.full_name !== repo)
+      throw new Error("The private team catalog could not be verified.");
+  }
+
+  async function head(branch: string) {
+    const result = await api(`/git/ref/heads/${branch}`);
+    if (result?.ref !== `refs/heads/${branch}` || result.object?.type !== "commit")
+      throw new Error("Could not verify the team catalog branch.");
+    return objectId(result.object.sha);
+  }
+
+  async function tree(revision: string) {
+    const result = await api(`/git/trees/${revision}?recursive=1`);
+    if (!Array.isArray(result?.tree) || result.truncated !== false)
+      throw new Error("Could not read the complete team catalog.");
+    return result;
+  }
+
+  async function submit(input: SourceMod) {
+    const mod = validate(input);
+    await requirePrivate();
+    const id = key(mod);
+    const branch = `mods/t3-${id}`;
+    const path = `${directory}/${id}.t3mod.json`;
+    const content = JSON.stringify(mod);
+    const unconfirmed = new Error(
+      `Could not confirm a pull request. Check branch ${branch} and existing submissions in ${repo}.`,
+    );
+
+    async function verifyChange(commit: string, merged = false) {
+      const change = await api(merged ? `/commits/${commit}` : `/compare/main...${commit}`);
+      const file = change?.files?.[0];
+      if (
+        (merged ? change?.sha !== commit : change?.ahead_by !== 1) ||
+        !Array.isArray(change?.files) ||
+        change.files.length !== 1 ||
+        file?.status !== "added" ||
+        file.filename !== path ||
+        file.sha !== blobId(content)
+      )
+        throw unconfirmed;
+    }
+
+    function receipt(
+      pr: {
+        number: number;
+        html_url: string;
+        state: string;
+        merged_at: string | null;
+        head: { ref: string; sha: string; repo: { full_name: string; private: boolean } };
+        base: { ref: string; repo: { full_name: string; private: boolean } };
+      },
+      commit?: string,
+    ) {
+      if (
+        !Number.isSafeInteger(pr?.number) ||
+        pr.number < 1 ||
+        pr.html_url !== `https://github.com/${repo}/pull/${pr.number}` ||
+        (pr.state !== "open" && !(pr.state === "closed" && pr.merged_at)) ||
+        pr.base?.ref !== "main" ||
+        pr.head?.ref !== branch ||
+        pr.head.repo?.full_name !== repo ||
+        pr.head.repo.private !== true ||
+        pr.base.repo?.full_name !== repo ||
+        pr.base.repo.private !== true ||
+        (commit !== undefined && pr.head.sha !== commit)
+      )
+        throw unconfirmed;
+      return pr.html_url;
+    }
+
+    async function existing(commit?: string) {
+      const filter = encodeURIComponent(`BuilderIO:${branch}`);
+      const pulls = await api(`/pulls?head=${filter}&base=main&state=all&per_page=1`);
+      if (!Array.isArray(pulls)) throw unconfirmed;
+      if (!pulls.length) return;
+      const pr = pulls[0];
+      const url = receipt(pr, commit);
+      if (!commit) await verifyChange(objectId(pr.head.sha), pr.state === "closed");
+      return url;
+    }
+
+    const prior = await existing();
+    if (prior) return prior;
+    const main = await head("main");
+    const base = await tree(main);
+    for (const file of base.tree) {
+      if (file.path === path) throw new Error("This mod is already in the team catalog.");
+      if (path.startsWith(`${file.path}/`) && file.type !== "tree")
+        throw new Error("The team catalog folder is unavailable.");
+    }
+
+    // Publish the complete commit in one create-only operation. No retry ever moves a ref.
+    const next = await api("/git/trees", "POST", {
+      base_tree: objectId(base.sha),
+      tree: [{ path, mode: "100644", type: "blob", content }],
+    });
+    const created = await api("/git/commits", "POST", {
+      message: "Submit T3 mod for team review",
+      tree: objectId(next?.sha),
+      parents: [main],
+    });
+    let commit = objectId(created?.sha);
+    const ref = `refs/heads/${branch}`;
+    try {
+      const result = await api("/git/refs", "POST", { ref, sha: commit });
+      if (result?.ref !== ref || result.object?.type !== "commit" || result.object.sha !== commit)
+        throw unconfirmed;
+    } catch {
+      // A concurrent submit or a lost response can both leave a complete branch behind.
+      commit = await head(branch);
+      await verifyChange(commit);
+    }
+
+    try {
+      const pr = await api("/pulls", "POST", {
+        head: branch,
+        base: "main",
+        title: `Review T3 mod - ${mod.name}`,
+        body: [
+          "- [ ] Check the instructions and patch for private data and secrets.",
+          "- [ ] Review every code change and its scope.",
+          "- [ ] Preview and test the mod against its base revision before merging.",
+        ].join("\n"),
+      });
+      return receipt(pr, commit);
+    } catch {
+      const recovered = await existing(commit).catch(() => undefined);
+      if (recovered) return recovered;
+      throw unconfirmed;
+    }
+  }
+
+  async function cached(): Promise<SourceMod[]> {
+    if (!cacheRoot) return [];
+    try {
+      const folder = await checkedDirectory(cacheRoot);
+      const items = await readJson(NodePath.join(folder, cacheName), maxTotal + maxItems + 1);
+      if (!Array.isArray(items) || items.length > maxItems) return [];
+      const mods = items.map(validate);
+      if (new Set(mods.map(key)).size !== mods.length) return [];
+      return mods;
+    } catch {
+      return [];
+    }
+  }
+
+  async function persist(mods: SourceMod[]) {
+    if (!cacheRoot) return;
+    await checkedDirectory(NodePath.dirname(cacheRoot));
+    await NodeFSP.mkdir(cacheRoot, { recursive: true, mode: 0o700 });
+    const folder = await checkedDirectory(cacheRoot);
+    const target = NodePath.join(folder, cacheName);
+    const temp = `${target}.${NodeCrypto.randomUUID()}.tmp`;
+    const data = JSON.stringify(mods);
+    if (Buffer.byteLength(data) > maxTotal + maxItems + 1)
+      throw new Error("Team catalog exceeds the cache limit.");
+    await using file = await NodeFSP.open(temp, "wx", 0o600);
+    try {
+      await file.writeFile(data);
+      await file.sync();
+      await NodeFSP.rename(temp, target);
+    } catch (error) {
+      await NodeFSP.unlink(temp).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async function refresh() {
+    await requirePrivate();
+    const result = await tree("main");
+    const blobs = new Map<string, number>();
+    let remaining = maxTotal;
+    for (const file of result.tree) {
+      if (
+        file?.type !== "blob" ||
+        file.mode !== "100644" ||
+        typeof file.path !== "string" ||
+        !/^reviewed\/t3\/[\w.-]+\.json$/.test(file.path) ||
+        !Number.isSafeInteger(file.size) ||
+        file.size < 1 ||
+        file.size > maxFile
+      )
+        continue;
+      const id = objectId(file.sha);
+      if (blobs.has(id)) continue;
+      if (file.size > remaining || blobs.size >= maxItems)
+        throw new Error("Team catalog exceeds the refresh limit.");
+      remaining -= file.size;
+      blobs.set(id, file.size);
+    }
+
+    const mods = new Map<string, SourceMod>();
+    const entries = [...blobs];
+    for (let i = 0; i < entries.length; i += 4) {
+      const batch = await Promise.allSettled(
+        entries.slice(i, i + 4).map(async ([id, size]) => {
+          const blob = await api(`/git/blobs/${id}`);
+          if (
+            blob?.sha !== id ||
+            blob.size !== size ||
+            blob.encoding !== "base64" ||
+            typeof blob.content !== "string"
+          )
+            throw new Error("Incomplete team catalog download.");
+          const encoded = blob.content.replace(/[\r\n]/g, "");
+          if (encoded.length !== 4 * Math.ceil(size / 3))
+            throw new Error("Incomplete team catalog download.");
+          const bytes = Buffer.from(encoded, "base64");
+          if (bytes.length !== size || blobId(bytes) !== id)
+            throw new Error("Invalid team catalog download.");
+          try {
+            return validate(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+          } catch {
+            // One malformed reviewed file must not hide unrelated mods.
+            return undefined;
+          }
+        }),
+      );
+      for (const item of batch) {
+        if (item.status === "rejected") throw item.reason;
+        const mod = item.value;
+        if (mod && !mods.has(key(mod))) mods.set(key(mod), mod);
+      }
+    }
+    const reviewed = [...mods.values()];
+    await persist(reviewed);
+    return reviewed;
+  }
+
+  let pending: Promise<SourceMod[]> | undefined;
+  function list() {
+    pending ??= refresh().finally(() => {
+      pending = undefined;
+    });
+    return pending;
+  }
+
+  return { submit, list, cached };
+}

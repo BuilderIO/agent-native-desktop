@@ -1,0 +1,323 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { expect, it, vi } from "vite-plus/test";
+import { createSourceEditions } from "./SourceEditions.ts";
+
+// Only the remote URL is substituted. Fetch, checkout, merge and index operations use real Git.
+const fixture = vi.hoisted(() => ({ origin: "" }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:child_process")>();
+  const remote = "https://github.com/pingdotgg/t3code.git";
+  return {
+    ...real,
+    execFile(
+      command: string,
+      args: string[],
+      options: NodeChildProcess.ExecFileOptionsWithStringEncoding,
+      callback: (
+        error: NodeChildProcess.ExecFileException | null,
+        stdout: string,
+        stderr: string,
+      ) => void,
+    ) {
+      const translated =
+        command !== "git" ? args : args.map((arg) => (arg === remote ? fixture.origin : arg));
+      return real.execFile(command, translated, options, callback);
+    },
+  };
+});
+
+const file = "apps/web/src/Example.ts";
+const addition = (path = file) => `diff --git a/${path} b/${path}
+new file mode 100644
+--- /dev/null
++++ b/${path}
+@@ -0,0 +1 @@
++export const title = "First";
+`;
+
+const builder = '#!/bin/sh\nset -eu\nmkdir "$3"\ncat src/index.css > "$3/index.html"\n';
+
+async function setup(root: string, initial = "body {}\n") {
+  const origin = NodePath.join(root, "upstream");
+  fixture.origin = origin;
+  const git = (cwd: string, ...args: string[]) =>
+    NodeChildProcess.execFileSync(
+      "git",
+      [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@localhost",
+        ...args,
+      ],
+      { cwd, encoding: "utf8" },
+    ).trim();
+  const web = NodePath.join(origin, "apps/web");
+  const bin = NodePath.join(web, "node_modules/.bin");
+  await NodeFSP.mkdir(NodePath.join(web, "src"), { recursive: true });
+  await NodeFSP.mkdir(bin, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(web, "vite.config.ts"), "// pinned\n");
+  git(origin, "init", "--quiet");
+  git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
+  async function update(css: string, script = builder) {
+    await NodeFSP.writeFile(NodePath.join(web, "src/index.css"), css);
+    await NodeFSP.writeFile(NodePath.join(bin, "vp"), script, { mode: 0o755 });
+    git(origin, "add", "--force", "apps");
+    git(origin, "commit", "--quiet", "--no-gpg-sign", "-m", "fixture");
+    return git(origin, "rev-parse", "HEAD");
+  }
+  const pin = await update(initial);
+  const engine = createSourceEditions(root, pin);
+  const cwd = await engine.prepare();
+  expect(cwd).toBe(NodePath.join(root, "workspace"));
+  const css = NodePath.join(cwd, "apps/web/src/index.css");
+  const localGit = (...args: string[]) => git(cwd, ...args);
+  return { engine, cwd, css, pin, update, localGit };
+}
+
+it("retains the reviewed build and replays added and edited files through discard and rollback", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "t3 editions "),
+  );
+  const fresh = createSourceEditions(root.path);
+  expect(await fresh.diff()).toBe("");
+  expect(await fresh.latestDiff()).toBe("");
+  expect((await fresh.status()).prepared).toBe(false);
+  const { engine, cwd, css, pin } = await setup(root.path);
+  expect(await engine.diff()).toBe("");
+  await engine.apply(addition());
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  const patch = await engine.diff();
+  expect(patch).toContain("Example.ts");
+  expect(patch).toContain("color: red");
+  await expect(engine.discard("stale")).rejects.toThrow("Review it again");
+  await expect(engine.apply(addition("apps/web/src/Other.ts"), true)).rejects.toThrow("draft");
+  expect(await engine.diff()).toBe(patch);
+  await engine.discard(patch);
+  expect(await engine.diff()).toBe("");
+  await engine.apply(patch);
+  await expect(engine.preview("outdated")).rejects.toThrow("Review it again");
+  const first = await engine.preview(patch);
+  await NodeFSP.appendFile(css, "/* more */\n");
+  await expect(engine.save()).rejects.toThrow("changed");
+  await expect(engine.current()).resolves.toBeUndefined();
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  expect(await engine.save()).toBe(first);
+  const reopened = createSourceEditions(root.path, pin);
+  expect(await reopened.current()).toBe(first);
+  expect(await reopened.latestDiff()).toBe(patch);
+  expect(await reopened.diff()).toBe("");
+  await NodeFSP.appendFile(css, "/* new */\n");
+  await expect(reopened.rollback()).rejects.toThrow("Discard");
+  const second = await reopened.preview();
+  await NodeFSP.appendFile(NodePath.join(second, "index.html"), "changed");
+  await expect(reopened.save()).rejects.toThrow("changed");
+  expect(await reopened.current()).toBe(first);
+  const next = await reopened.preview();
+  expect(await reopened.save()).toBe(next);
+  expect(await reopened.rollback()).toBe(first);
+  expect(await reopened.diff()).toBe("");
+  expect(await reopened.rollback()).toBeUndefined();
+  expect(await reopened.status()).toEqual({
+    prepared: true,
+    preview: false,
+    saved: false,
+    canRollback: false,
+  });
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+  await expect(NodeFSP.stat(NodePath.join(cwd, file))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("rejects mixed, out-of-scope and link edits before writing files or executing the builder", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "t3 editions "),
+  );
+  const { engine, cwd, css } = await setup(root.path);
+  for (const patch of [
+    "",
+    "echo ignored\n" + addition(),
+    addition() + "extra command\n",
+    addition() + addition("apps/web/build.ts"),
+    addition("apps/web/src/branding.logic.ts"),
+    addition("apps/web/src/package.json"),
+    addition().replace("100644", "120000"),
+    addition().replace("100644", "100755"),
+  ]) {
+    await expect(engine.apply(patch)).rejects.toThrow();
+    expect(await engine.diff()).toBe("");
+  }
+  await NodeFSP.symlink(css, NodePath.join(cwd, file));
+  await expect(engine.preview()).rejects.toThrow("regular web source");
+  await NodeFSP.unlink(NodePath.join(cwd, file));
+  await NodeFSP.writeFile(NodePath.join(cwd, "apps/web/.env.local"), "VITE_MODE=test");
+  await expect(engine.preview()).rejects.toThrow("outside");
+  await NodeFSP.unlink(NodePath.join(cwd, "apps/web/.env.local"));
+  await NodeFSP.writeFile(NodePath.join(cwd, "apps/web/vite.config.ts"), "// not pinned");
+  await expect(engine.preview()).rejects.toThrow("outside");
+  await expect(engine.save()).rejects.toThrow("Preview");
+});
+
+it("replays the entire saved tree with a three-way merge and rolls back across restarts", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 replay "));
+  const initial = "body {}\nmain {}\nfooter {}\n";
+  const { engine, cwd, css, update } = await setup(root.path, initial);
+  await engine.apply(addition(), true);
+  await engine.preview();
+  await engine.save();
+  const custom = initial.replace("body {}", "body { color: red; }");
+  await NodeFSP.writeFile(css, custom);
+  const latest = await engine.diff();
+  await engine.preview(latest);
+  const original = await engine.save();
+  const complete = await engine.latestDiff();
+  expect(complete).toContain("Example.ts");
+  expect(await engine.shareDiff()).toBe(latest);
+  expect(
+    await engine.installedPatches([addition(), latest, addition("apps/web/src/Other.ts")]),
+  ).toEqual([addition(), latest]);
+
+  // Upstream edits the same hunk's context, so a two-way patch cannot apply.
+  const upstream = initial.replace("footer {}", "footer { display: flex; }");
+  const pin = await update(upstream);
+  await update("unreviewed head\n");
+  const next = createSourceEditions(root.path, pin);
+  expect((await next.status()).updatePending).toBe(true);
+  expect(await next.shareDiff()).toBe("");
+  await next.upgrade();
+  const reopened = createSourceEditions(root.path, pin);
+  const merged = custom.replace("footer {}", "footer { display: flex; }");
+  const current = await reopened.current();
+  expect(current).not.toBe(original);
+  expect(await NodeFSP.readFile(NodePath.join(current!, "index.html"), "utf8")).toBe(merged);
+  const upgraded = await reopened.prepare();
+  expect(upgraded).not.toBe(cwd);
+  expect(await NodeFSP.readFile(NodePath.join(upgraded, file), "utf8")).toContain("First");
+  expect(await reopened.diff()).toBe("");
+  expect(await reopened.latestDiff()).toContain("Example.ts");
+  expect(await reopened.latestDiff()).toContain("color: red");
+  expect(await reopened.shareDiff()).toBe("");
+  expect(await reopened.installedPatches([addition()])).toEqual([addition()]);
+  expect((await reopened.status()).updatePending).toBeFalsy();
+  await reopened.upgrade();
+  expect(await reopened.current()).toBe(current);
+  await NodeFSP.appendFile(css, "/* old editor */\n");
+  await expect(reopened.rollback()).rejects.toThrow("draft");
+  expect(await reopened.current()).toBe(current);
+  await NodeFSP.writeFile(css, custom);
+  expect(await reopened.rollback()).toBe(original);
+  const restored = createSourceEditions(root.path, pin);
+  expect(await restored.prepare()).toBe(cwd);
+  expect(await restored.latestDiff()).toBe(complete);
+  expect(await restored.diff()).toBe("");
+  expect(await restored.current()).toBe(original);
+  expect((await restored.status()).updatePending).toBe(true);
+});
+
+it("keeps the saved checkout, build and patch intact on a conflict or build failure", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "t3 conflict "),
+  );
+  const { engine, css, cwd, update } = await setup(root.path);
+  const custom = "body { color: red; }\n";
+  await NodeFSP.writeFile(css, custom);
+  await engine.preview();
+  const saved = await engine.save();
+  const patch = await engine.latestDiff();
+  const before = (await NodeFSP.readdir(root.path)).sort();
+  const conflict = await update("body { color: blue; }\n");
+  await expect(createSourceEditions(root.path, conflict).upgrade()).rejects.toThrow("conflict");
+  const failure = await update("body {}\n", "#!/bin/sh\nexit 1\n");
+  const next = createSourceEditions(root.path, failure);
+  await expect(next.upgrade()).rejects.toThrow("vp failed");
+  expect((await NodeFSP.readdir(root.path)).sort()).toEqual(before);
+  expect(await next.prepare()).toBe(cwd);
+  expect(await next.current()).toBe(saved);
+  expect(await next.latestDiff()).toBe(patch);
+  expect(await NodeFSP.readFile(css, "utf8")).toBe(custom);
+  expect(await NodeFSP.readFile(NodePath.join(saved, "index.html"), "utf8")).toBe(custom);
+  expect(await next.diff()).toBe("");
+});
+
+it("preserves drafts and staged files, including edits made during a candidate build", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 stale "));
+  const { engine, css, update, localGit } = await setup(root.path);
+  await engine.apply(addition());
+  await engine.preview();
+  const saved = await engine.save();
+  const pin = await update(
+    "body { display: flex; }\n",
+    builder + 'echo "/* racing edit */" >> ../../../workspace/apps/web/src/index.css\n',
+  );
+  const next = createSourceEditions(root.path, pin);
+  await NodeFSP.appendFile(css, "/* draft */\n");
+  await expect(next.upgrade()).rejects.toThrow("draft");
+  expect(await next.diff()).toContain("draft");
+  localGit("add", "apps/web/src/index.css");
+  await NodeFSP.writeFile(css, "body {}\n");
+  await expect(next.upgrade()).rejects.toThrow("staged");
+  expect(localGit("diff", "--cached")).toContain("draft");
+  localGit("restore", "--staged", "apps/web/src/index.css");
+  await expect(next.upgrade()).rejects.toThrow("draft");
+  expect(await next.diff()).toContain("racing edit");
+  expect(await next.current()).toBe(saved);
+  expect((await next.status()).updatePending).toBe(true);
+});
+
+it("does not publish dependent edits or report installations from a tampered edition", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 share "));
+  const { engine, cwd, update } = await setup(root.path);
+  await engine.apply(addition(), true);
+  await engine.preview();
+  const first = await engine.save();
+  expect(await engine.shareDiff()).toBe(await engine.latestDiff());
+  await engine.apply(addition("apps/web/src/Other.ts"), true);
+  expect(await engine.diff()).toContain("Other.ts");
+  await engine.discard();
+  await NodeFSP.appendFile(NodePath.join(cwd, file), "export const another = 1;\n");
+  await engine.preview();
+  const saved = await engine.save();
+  expect(await engine.shareDiff()).toBe("");
+  const patch = await engine.latestDiff();
+  expect(await engine.installedPatches([patch])).toEqual([patch]);
+  await NodeFSP.appendFile(NodePath.join(saved, "index.html"), "tampered");
+  expect(await engine.installedPatches([patch])).toEqual([]);
+  expect(await engine.shareDiff()).toBe("");
+  const pin = await update("main {}\n");
+  await expect(createSourceEditions(root.path, pin).upgrade()).rejects.toThrow("changed");
+  expect(await engine.current()).toBe(first);
+  const reopened = createSourceEditions(root.path, pin);
+  await NodeFSP.rm(NodePath.join(saved, "index.html"));
+  expect(await reopened.current()).toBe(first);
+  await NodeFSP.appendFile(NodePath.join(cwd, file), "// in progress\n");
+  await expect(reopened.rollback()).rejects.toThrow("draft");
+  await NodeFSP.writeFile(
+    NodePath.join(cwd, file),
+    'export const title = "First";\nexport const another = 1;\n',
+  );
+  expect(await reopened.rollback()).toBe(first);
+  expect(await reopened.diff()).toBe("");
+  await NodeFSP.rm(NodePath.join(first, "index.html"));
+  expect(await reopened.current()).toBeUndefined();
+  await reopened.rollback();
+  expect((await reopened.status()).saved).toBe(false);
+});
+
+it("leaves unprepared profiles alone and updates a clean stock workspace without saving a mod", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 stock "));
+  await createSourceEditions(root.path).upgrade();
+  expect(await NodeFSP.readdir(root.path)).toEqual([]);
+  const { update, cwd } = await setup(root.path);
+  const pin = await update("main {}\n");
+  const next = createSourceEditions(root.path, pin);
+  await next.upgrade();
+  expect(await next.prepare()).not.toBe(cwd);
+  expect(await next.current()).toBeUndefined();
+  expect(await next.diff()).toBe("");
+  expect((await next.status()).updatePending).toBeFalsy();
+});

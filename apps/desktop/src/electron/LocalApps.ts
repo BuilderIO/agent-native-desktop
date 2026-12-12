@@ -1,0 +1,415 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Local apps use no-follow file reads and atomic edition publication.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as Mime from "effect/http/Mime";
+import * as Option from "effect/Option";
+
+const guide = `# Local app
+
+Build and edit the user's app in this workspace. Set the launcher name in app.json
+as {"name":"Your app name"}. Write the finished static site to public/index.html
+and keep all its assets under public/. Use root-relative URLs for client-side routes.
+You can use Agent Native with static output. See https://agent-native.com/docs/getting-started.
+The launcher serves these files directly. It runs no build scripts, dev server or backend.
+Bundle dependencies locally.
+
+Keep the app local and private. Use browser storage for data. The preview and saved
+app have separate storage. Do not deploy, publish or push. Leave Preview and Save to
+the launcher. Only app.json and public/ are included in previews and version history.
+`;
+
+interface Edition {
+  id: string;
+  digest: string;
+  name: string;
+}
+
+interface State {
+  saved?: Edition | undefined;
+  previous?: Edition | undefined;
+  preview?: Edition | undefined;
+  updatedAt: number;
+  removed?: boolean;
+}
+
+const starterMetadata = '{"name":"Untitled app"}\n';
+const appId = /^app-[a-f0-9]{24}$/;
+const token = () => NodeCrypto.randomBytes(12).toString("hex");
+const maxFile = 64 * 1024 * 1024;
+const join = NodePath.join;
+
+async function stat(path: string) {
+  return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+}
+
+async function directory(path: string) {
+  if (!(await stat(path))?.isDirectory()) throw new Error("Missing or invalid app directory.");
+  return path;
+}
+
+async function readFile(path: string, limit = maxFile) {
+  const info = await NodeFSP.lstat(path);
+  if (!info.isFile() || info.nlink !== 1) throw new Error("Use regular files without links.");
+  if (info.size > limit) throw new Error("App file too large.");
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFSP.constants;
+  await using file = await NodeFSP.open(path, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  const opened = await file.stat();
+  if (opened.ino !== info.ino || opened.dev !== info.dev || opened.size !== info.size)
+    throw new Error("App files changed while opening. Preview again.");
+  const data = Buffer.alloc(info.size + 1);
+  if ((await file.read(data)).bytesRead !== info.size)
+    throw new Error("App files changed while reading. Preview again.");
+  return data.subarray(0, info.size);
+}
+
+function appName(value: unknown) {
+  if (typeof value !== "string" || !value.trim() || value.length > 100 || /\p{Cc}/u.test(value))
+    throw new Error("Set a name of 1 to 100 characters in app.json.");
+  return value.trim();
+}
+
+async function snapshot(source: string, destination?: string) {
+  await directory(source);
+  const hash = NodeCrypto.createHash("sha256");
+  let remaining = 256 * 1024 * 1024;
+  let entries = 0;
+  let hasIndex = false;
+  async function capture(path: string, limit: number) {
+    const data = await readFile(join(source, path), Math.min(limit, remaining));
+    remaining -= data.length;
+    hash.update(path).update("\0").update(NodeCrypto.hash("sha256", data));
+    if (destination) await NodeFSP.writeFile(join(destination, path), data, { flag: "wx" });
+    return data;
+  }
+  async function visit(path: string) {
+    const dir = await directory(join(source, path));
+    if (destination) await NodeFSP.mkdir(join(destination, path));
+    for (const name of (await NodeFSP.readdir(dir)).sort()) {
+      if (name === ".DS_Store") continue;
+      if (++entries > 10_000) throw new Error("Too many files in public/.");
+      if (name.startsWith(".") || /[\\:]/.test(name))
+        throw new Error("Keep hidden files and reserved filenames out of public/.");
+      const child = join(path, name);
+      const info = await stat(join(source, child));
+      if (info?.isDirectory()) await visit(child);
+      else if (info?.isFile()) {
+        const data = await capture(child, maxFile);
+        if (child === join("public", "index.html")) hasIndex = data.length > 0;
+      } else throw new Error("Use regular files without links in public/.");
+    }
+  }
+
+  const metadata = await capture("app.json", 16 * 1024);
+  const parsed = Option.getOrNull(Option.liftThrowable(() => JSON.parse(metadata.toString()))());
+  const name = appName(parsed?.name);
+  await visit("public");
+  if (!hasIndex) throw new Error("Create public/index.html to preview this app.");
+  return { name, digest: hash.digest("hex") };
+}
+
+async function readState(dir: string): Promise<State> {
+  const data = await readFile(join(dir, "editions.json"), 16 * 1024);
+  const state: State = JSON.parse(data.toString());
+  if (!Number.isSafeInteger(state.updatedAt)) throw new Error("Invalid local app state.");
+  for (const edition of [state.saved, state.previous, state.preview]) {
+    if (!edition) continue;
+    if (
+      typeof edition.id !== "string" ||
+      !/^v[a-f0-9]{24}$/.test(edition.id) ||
+      !/^[a-f0-9]{64}$/.test(edition.digest)
+    )
+      throw new Error("Invalid local app edition.");
+    appName(edition.name);
+  }
+  return state;
+}
+
+async function publish(dir: string, old: State, next: State) {
+  const temp = join(dir, token());
+  await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", flush: true });
+  await NodeFSP.rename(temp, join(dir, "editions.json"));
+  for (const edition of [old.preview, old.saved, old.previous]) {
+    if (edition && ![next.preview, next.saved, next.previous].some((e) => e?.id === edition.id)) {
+      await NodeFSP.rm(join(dir, edition.id), { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+// Swap only the two managed paths so the agent's checkout and other source files stay intact.
+async function restore(dir: string, state: State, target: Edition, next: State) {
+  const workspace = await directory(join(dir, "workspace"));
+  const stage = await NodeFSP.mkdtemp(join(dir, "restore-"));
+  const undo: (() => Promise<void>)[] = [];
+  async function move(from: string, to: string) {
+    await NodeFSP.rename(from, to);
+    undo.push(() => NodeFSP.rename(to, from));
+  }
+  try {
+    const copy = await snapshot(join(dir, target.id), stage);
+    if (copy.digest !== target.digest) throw new Error("Stored app files changed.");
+    if (
+      target.id === state.previous?.id &&
+      (await snapshot(workspace)).digest !== state.saved?.digest
+    )
+      throw new Error("Discard or save your changes before rolling back.");
+    const displaced = join(stage, "old");
+    await NodeFSP.mkdir(displaced);
+    for (const name of ["app.json", "public"]) {
+      const path = join(workspace, name);
+      if (await stat(path)) await move(path, join(displaced, name));
+      await move(join(stage, name), path);
+    }
+    // The agent can still be writing while the launcher swaps the two paths.
+    if (
+      target.id === state.previous?.id &&
+      (await snapshot(displaced)).digest !== state.saved?.digest
+    )
+      throw new Error("Discard or save your changes before rolling back.");
+    await publish(dir, state, next);
+  } catch (error) {
+    for (const revert of undo.reverse()) await revert();
+    await NodeFSP.rm(stage, { recursive: true, force: true });
+    throw error;
+  }
+  await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => {});
+}
+
+async function draftName(dir: string, state: State) {
+  const workspace = await directory(join(dir, "workspace"));
+  const metadata = await readFile(join(workspace, "app.json"), 16 * 1024)
+    .then((data) => data.toString())
+    .catch(() => "");
+  if (!state.preview && metadata === starterMetadata) {
+    const files = await NodeFSP.readdir(workspace);
+    const site = await directory(join(workspace, "public")).catch(() => undefined);
+    if (
+      site &&
+      !(await NodeFSP.readdir(site)).length &&
+      files.every((name) => ["AGENTS.md", "CLAUDE.md", "public", "app.json"].includes(name))
+    )
+      return undefined;
+  }
+  return (
+    Option.getOrUndefined(Option.liftThrowable(() => appName(JSON.parse(metadata)?.name))()) ??
+    state.preview?.name ??
+    "Untitled app"
+  );
+}
+
+export function createLocalApps(root: string, origin = "t3code://app", now = Date.now) {
+  const base = NodePath.resolve(root);
+  const scheme = new URL(origin).protocol;
+  const url = (id: string, version: string) => `${scheme}//${id}-${version}.localapp.invalid/`;
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "connect-src 'self' blob:",
+    "img-src 'self' blob: data:",
+    "worker-src 'self' blob:",
+    "media-src 'self' blob: data:",
+    "font-src 'self' data:",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${origin}`,
+    "sandbox allow-scripts allow-same-origin allow-forms",
+  ].join("; ");
+
+  async function project(id: string) {
+    if (!appId.test(id)) throw new Error("Unknown local app.");
+    const dir = await directory(join(await directory(base), id));
+    const state = await readState(dir);
+    if (state.removed) throw new Error("This app has been removed.");
+    return { dir, state };
+  }
+
+  const pending = new Map<string, Promise<unknown>>();
+  function change<T, Args extends unknown[]>(
+    work: (dir: string, state: State, id: string, ...args: Args) => Promise<T>,
+  ) {
+    return async (id: string, ...args: Args) => {
+      const task = (pending.get(id) ?? Promise.resolve())
+        .catch(() => {})
+        .then(async () => {
+          const { dir, state } = await project(id);
+          return work(dir, state, id, ...args);
+        });
+      pending.set(id, task);
+      try {
+        return await task;
+      } finally {
+        if (pending.get(id) === task) pending.delete(id);
+      }
+    };
+  }
+
+  return {
+    async create() {
+      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      const id = "app-" + token();
+      const dir = join(await directory(base), id);
+      const workspace = join(dir, "workspace");
+      await NodeFSP.mkdir(dir, { mode: 0o700 });
+      try {
+        await NodeFSP.mkdir(join(workspace, "public"), { recursive: true });
+        await NodeFSP.writeFile(join(workspace, "app.json"), starterMetadata);
+        await NodeFSP.writeFile(join(workspace, "AGENTS.md"), guide);
+        await NodeFSP.writeFile(join(workspace, "CLAUDE.md"), "@AGENTS.md\n");
+        await NodeFSP.writeFile(join(dir, "editions.json"), '{"updatedAt":0}');
+        return { id, workspace };
+      } catch (error) {
+        await NodeFSP.rm(dir, { recursive: true, force: true });
+        throw error;
+      }
+    },
+
+    async list() {
+      const apps = [];
+      if (!(await stat(base))) return [];
+      for (const id of await NodeFSP.readdir(await directory(base))) {
+        if (!appId.test(id)) continue;
+        const item = await project(id).catch(() => undefined);
+        if (item?.state.saved) {
+          const { saved, updatedAt, previous } = item.state;
+          apps.push({ id, name: saved.name, updatedAt, canRollback: !!previous });
+        } else if (item) {
+          const name = await draftName(item.dir, item.state).catch(() => undefined);
+          if (name)
+            apps.push({
+              id,
+              name,
+              updatedAt: item.state.updatedAt,
+              canRollback: false,
+              draft: true,
+            });
+        }
+      }
+      return apps.sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+
+    async workspace(id: string) {
+      const { dir } = await project(id);
+      return directory(join(dir, "workspace"));
+    },
+
+    preview: change(async (dir, state, id) => {
+      const version = "v" + token();
+      const stage = join(dir, version);
+      await NodeFSP.mkdir(stage);
+      try {
+        const workspace = join(dir, "workspace");
+        const preview = { id: version, ...(await snapshot(workspace, stage)) };
+        if ((await snapshot(workspace)).digest !== preview.digest)
+          throw new Error("App files changed. Preview again.");
+        await publish(dir, state, { ...state, preview });
+        return url(id, version);
+      } catch (error) {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+        throw error;
+      }
+    }),
+
+    save: change(async (dir, state, id, reviewedUrl: string) => {
+      const { preview, saved } = state;
+      if (!preview || reviewedUrl !== url(id, preview.id))
+        throw new Error("Preview the app again before saving.");
+      for (const folder of [preview.id, "workspace"]) {
+        if ((await snapshot(join(dir, folder))).digest !== preview.digest)
+          throw new Error("App or preview changed. Preview again before saving.");
+      }
+      await publish(dir, state, {
+        saved: preview,
+        previous: saved?.digest === preview.digest ? state.previous : saved,
+        updatedAt: now(),
+      });
+    }),
+
+    async open(id: string) {
+      const { dir, state } = await project(id);
+      if (!state.saved) throw new Error("Save this app before opening it.");
+      const edition = await directory(join(dir, state.saved.id));
+      const site = await directory(join(edition, "public"));
+      if (!(await stat(join(site, "index.html")))?.isFile())
+        throw new Error("Missing saved app. Preview and save the workspace again.");
+      return url(id, "saved");
+    },
+
+    discard: change(async (dir, state) => {
+      const next = { ...state, preview: undefined };
+      if (state.saved) await restore(dir, state, state.saved, next);
+      else await publish(dir, state, next);
+    }),
+
+    rollback: change(async (dir, state) => {
+      const { saved, previous } = state;
+      if (!saved || !previous) throw new Error("There is no previous version.");
+      await restore(dir, state, previous, { saved: previous, updatedAt: now() });
+    }),
+
+    remove: change((dir, state) =>
+      publish(dir, state, { ...state, removed: true, preview: undefined }),
+    ),
+
+    async serve(request: Request) {
+      const target = new URL(request.url);
+      const host = /^(app-[a-f0-9]{24})-(saved|v[a-f0-9]{24})\.localapp\.invalid$/.exec(
+        target.host,
+      );
+      const missing = () => new Response(null, { status: 404 });
+      if (!host || target.protocol !== scheme || target.username || target.password)
+        return missing();
+      if (request.method !== "GET" && request.method !== "HEAD")
+        return new Response(null, { status: 405 });
+      const path = Option.getOrNull(Option.liftThrowable(decodeURIComponent)(target.pathname));
+      if (path === null || path.includes("\0")) return new Response(null, { status: 400 });
+      const parts = path.slice(1).split("/");
+      if (parts.at(-1) === "") parts.pop();
+      if (parts.some((name) => !name || name.startsWith(".") || /[\\:]/.test(name)))
+        return missing();
+
+      try {
+        const { dir, state } = await project(host[1]!);
+        const edition = host[2] === "saved" ? state.saved : state.preview;
+        if (!edition || (host[2] !== "saved" && edition.id !== host[2])) return missing();
+        const site = await directory(join(await directory(join(dir, edition.id)), "public"));
+        let file = site;
+        let info = await stat(site);
+        for (const part of parts) {
+          if (!info) break;
+          if (!info.isDirectory()) return missing();
+          file = join(file, part);
+          info = await stat(file);
+        }
+        if (info?.isDirectory()) {
+          file = join(file, "index.html");
+          info = await stat(file);
+        }
+        if (info && !info.isFile()) return missing();
+        if (!info) {
+          if (NodePath.extname(path) && !request.headers.get("accept")?.includes("text/html"))
+            return missing();
+          file = join(site, "index.html");
+        }
+        const data = await readFile(file);
+        return new Response(request.method === "HEAD" ? null : new Uint8Array(data), {
+          headers: {
+            "Content-Type": Option.getOrElse(Mime.getType(file), () => "application/octet-stream"),
+            "Content-Security-Policy": policy,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+            "Permissions-Policy":
+              "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
+          },
+        });
+      } catch {
+        return missing();
+      }
+    },
+  };
+}

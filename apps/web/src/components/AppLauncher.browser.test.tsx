@@ -1,0 +1,208 @@
+import { MessageId } from "@t3tools/contracts";
+import { DraftId } from "../composerDraftStore";
+import { EditorSuggestions } from "./launcher/overlays/EditorSuggestions";
+import { use } from "react";
+import { GTProvider } from "gt-react";
+import { page } from "vite-plus/test/browser";
+import { expect, it, vi } from "vite-plus/test";
+
+import { act, render } from "../../test/render";
+import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
+import { dispatchMenuAction, registerMenuAction } from "../shortcuts/dispatcher";
+import { AppSidebarLayout } from "./AppSidebarLayout";
+import { LauncherSurface } from "./launcher/LauncherSurface";
+import { TooltipProvider } from "./ui/tooltip";
+import "~/index.css";
+import { acquire, closeEditor, removeEditor, setEditor, useLibrary } from "./launcher/library";
+
+import { LauncherSideChatContext, setLauncherPreview } from "../lib/appLauncher";
+
+function enableLauncher() {
+  const key = "agent-native:launcher-preview";
+  const previous = localStorage.getItem(key);
+  setLauncherPreview(true);
+  return {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    },
+  };
+}
+vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
+
+function PaneProbe() {
+  return <output>{use(LauncherSideChatContext) ? "Docked" : "Full"}</output>;
+}
+function Shell() {
+  const home = useNavigateToLauncher();
+  const { active } = useLibrary();
+  return (
+    <AppSidebarLayout>
+      <button type="button" onClick={() => void home()}>
+        Return home
+      </button>
+      <output>{active ?? "No editor"}</output>
+    </AppSidebarLayout>
+  );
+}
+
+it("switches the home sidebar live without reopening the client", async () => {
+  await page.viewport(1280, 800);
+  using _launcher = enableLauncher();
+  await using screen = await render(<Shell />, { router: "/" });
+  const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
+  expect(sidebar()).toBeNull();
+  await act(() => setLauncherPreview(false));
+  expect(sidebar()).not.toBeNull();
+  await act(() => setLauncherPreview(true));
+  expect(sidebar()).toBeNull();
+});
+
+it("returns from a split chat to Apps, restores the sidebar in chat, and opens Providers from Home", async () => {
+  using _launcher = enableLauncher();
+  await page.viewport(1280, 800);
+  await using screen = await render(<Shell />, { router: "/?newThread=true" });
+  const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
+  expect(sidebar()).not.toBeNull();
+  await act(() => setEditor("excalidraw", true));
+  expect(sidebar()).toBeNull();
+  await screen.getByRole("button", { name: "Return home" }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.href).toBe("/"));
+  expect(sidebar()).toBeNull();
+  await expect.element(screen.getByText("No editor")).toBeVisible();
+  await act(async () => {
+    await screen.router!.navigate({ to: "/", search: { newThread: true } });
+  });
+  expect(sidebar()).not.toBeNull();
+  await screen.getByRole("button", { name: "Return home" }).click();
+  await vi.waitFor(() => expect(sidebar()).toBeNull());
+  dispatchMenuAction("open-settings");
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location.pathname).toBe("/settings/providers"),
+  );
+});
+
+it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reopen", async () => {
+  using _launcher = enableLauncher();
+  const app = {
+    id: "test-sketch",
+    name: "Sketch fixture",
+    category: "Drawing",
+    summary: "",
+    source: "",
+    url: "about:blank",
+  };
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <TooltipProvider>
+        <AppSidebarLayout>
+          <LauncherSurface>
+            <PaneProbe />
+            <button type="button" className="fixed top-0 right-0 z-50 h-12 w-36">
+              Thread controls
+            </button>
+            <button type="button" onClick={() => void acquire(app, "open")}>
+              Open sketch
+            </button>
+          </LauncherSurface>
+        </AppSidebarLayout>
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const unregister = registerMenuAction("chat.new", () => {
+    void screen.router!.navigate({ to: "/", search: { newThread: true } });
+  });
+  try {
+    const open = screen.getByRole("button", { name: "Open sketch" });
+    await open.click();
+    const frame = screen.container.querySelector("iframe");
+    const document = frame!.contentDocument!;
+    const draft = document.createElement("input");
+    draft.value = "Unsaved sketch";
+    document.body.append(draft);
+
+    await screen.getByRole("button", { name: "Mods" }).click();
+    await screen.getByRole("switch", { name: "Alignment grid" }).click();
+    const tools = screen.getByRole("group", { name: "Design tools" });
+    await expect.element(tools).toBeVisible();
+    await act(() => setLauncherPreview(false));
+    await expect.element(open).toBeVisible();
+    await act(() => setLauncherPreview(true));
+    await expect.element(tools).toBeVisible();
+    await screen.getByRole("button", { name: "Chat", exact: true }).click();
+    await vi.waitFor(() => expect(screen.router?.state.location.search.newThread).toBe(true));
+    const hide = screen.getByRole("button", { name: "Hide chat" });
+    await expect.element(hide).toBeVisible();
+    await expect.element(screen.getByText("Docked")).toBeVisible();
+    const controls = screen.getByRole("button", { name: "Thread controls" });
+    expect(controls.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      frame!.getBoundingClientRect().left,
+    );
+    await hide.click();
+    await screen.getByRole("button", { name: "Chat", exact: true }).click();
+    await screen.getByRole("button", { name: "Home", exact: true }).click();
+    await expect.element(open).toBeVisible();
+    await expect.element(screen.getByText("Full")).toBeVisible();
+    const second = { ...app, id: "second", name: "Sketch two" };
+    await act(async () => {
+      await acquire(second, "open");
+    });
+    await screen.getByRole("button", { name: "Sketch fixture", exact: true }).click();
+    await act(async () => {
+      closeEditor(second.id);
+      await removeEditor(second);
+    });
+    await expect.element(frame!).toBeVisible();
+    await expect.element(tools).toBeVisible();
+    expect(
+      screen.container.querySelector("iframe")?.contentDocument?.querySelector("input")?.value,
+    ).toBe("Unsaved sketch");
+  } finally {
+    unregister();
+    await act(async () => {
+      closeEditor(app.id);
+      await removeEditor(app);
+    });
+  }
+});
+
+it("applies a completed chat recipe only after the user chooses Apply", async () => {
+  const app = {
+    id: "recipe-test",
+    name: "Editor",
+    summary: "",
+    category: "Drawing",
+    source: "",
+    url: "about:blank",
+  };
+  const target = DraftId.make("test-recipe-draft");
+  const reply = {
+    id: MessageId.make("grid-reply"),
+    role: "assistant" as const,
+    text: JSON.stringify({ version: 1, name: "Baseline", mod: "alignment-grid", spacing: 12 }),
+    streaming: false,
+    runId: null,
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+  };
+  const key = "launcher:design:v1:" + app.id;
+  await acquire(app, "open");
+  try {
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <EditorSuggestions target={target} last={reply} onPick={() => {}} />
+      </GTProvider>,
+    );
+    expect(localStorage.getItem(key)).toBeNull();
+    await screen.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect.element(screen.getByRole("status")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(key) ?? "null")?.spacing).toBe(12),
+    );
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    localStorage.removeItem(key);
+  }
+});

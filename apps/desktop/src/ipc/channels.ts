@@ -200,3 +200,6 @@ export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
 export const HOSTED_WORKSPACES_PROBE_CHANNEL = "desktop:hosted-workspaces-probe";
 export const HOSTED_WORKSPACES_SYNC_CHANNEL = "desktop:hosted-workspaces-sync";
+export const LAUNCHER_ENSURE_CHANNEL = "desktop:launcher-ensure";
+export const LAUNCHER_REMOVE_CHANNEL = "desktop:launcher-remove";
+export const LAUNCHER_SOURCE_CHANNEL = "desktop:launcher-source";

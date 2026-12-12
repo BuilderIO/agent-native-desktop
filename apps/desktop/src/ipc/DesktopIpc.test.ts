@@ -8,6 +8,8 @@ vi.mock("electron", () => ({}));
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
+import { LAUNCHER_ENSURE_CHANNEL, LAUNCHER_REMOVE_CHANNEL } from "./channels.ts";
+import { installLauncherPackages } from "./methods/launcherPackages.ts";
 
 it.effect("answers only the main window's top frame", () =>
   Effect.gen(function* () {
@@ -77,5 +79,50 @@ it.effect("answers only the main window's top frame", () =>
       appSubframe: ["rejected", undefined, "handler decides"],
       previewGuest: ["rejected", undefined, "handler decides"],
     });
+  }),
+);
+
+it.effect("keeps package operations bound to the trusted desktop document", () =>
+  Effect.gen(function* () {
+    const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+    const ipc = DesktopIpc.make(
+      {
+        removeHandler: (channel) => void handlers.delete(channel),
+        handle: (channel, listener) => void handlers.set(channel, listener),
+        removeAllListeners: () => {},
+        on: () => {},
+      },
+      () => Effect.succeed(true),
+    );
+    yield* installLauncherPackages("/unused", "t3code-dev://app").pipe(
+      Effect.provideService(DesktopIpc.DesktopIpc, ipc),
+    );
+    const invoke = (channel: string, url: string, payload: unknown) =>
+      Effect.promise(async () => {
+        try {
+          await handlers.get(channel)!({ sender: { id: 1 }, senderFrame: { url } }, payload);
+          return "accepted";
+        } catch (error) {
+          return String(error);
+        }
+      });
+    for (const url of [
+      "t3code-dev://app.example/",
+      "t3code-dev://figcraft.artcraft.invalid/",
+      "https://app/",
+    ]) {
+      assert.include(
+        yield* invoke(LAUNCHER_REMOVE_CHANNEL, url, "unknown"),
+        "Untrusted launcher origin",
+      );
+      assert.include(
+        yield* invoke(LAUNCHER_ENSURE_CHANNEL, url, { id: "unknown", frequency: "manual" }),
+        "Untrusted launcher origin",
+      );
+    }
+    assert.include(
+      yield* invoke(LAUNCHER_REMOVE_CHANNEL, "t3code-dev://app/settings", "unknown"),
+      "Unknown launcher package",
+    );
   }),
 );

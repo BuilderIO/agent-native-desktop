@@ -1,0 +1,195 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise snapshots against real, disposable user workspaces.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { expect, it } from "vite-plus/test";
+import { createLocalApps } from "./LocalApps.ts";
+
+const join = NodePath.join;
+const temp = () => NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "launcher apps "));
+const origin = "t3code-dev://app";
+const launcher = (root: string) => createLocalApps(join(root, "projects"), origin);
+
+async function setup(root: string) {
+  const apps = launcher(root);
+  const { id, workspace } = await apps.create();
+  const index = join(workspace, "public/index.html");
+  const metadata = join(workspace, "app.json");
+  await NodeFSP.writeFile(index, "first");
+  await NodeFSP.writeFile(metadata, '{"name":"Planner"}');
+  return { apps, id, workspace, index, metadata };
+}
+
+it("promotes only reviewed bytes and keeps the saved app independent of ongoing edits", async () => {
+  await using root = await temp();
+  const { apps, id, workspace, index, metadata } = await setup(root.path);
+  const script = join(workspace, "public/app.js");
+  await NodeFSP.writeFile(script, "first()");
+  const preview = await apps.preview(id);
+  expect(await apps.list()).toMatchObject([
+    { id, name: "Planner", draft: true, canRollback: false },
+  ]);
+  await expect(apps.open(id)).rejects.toThrow("Save");
+  await NodeFSP.writeFile(script, "other()");
+  await expect(apps.save(id, preview)).rejects.toThrow("changed");
+  expect(await (await apps.serve(new Request(preview + "app.js"))).text()).toBe("first()");
+  await NodeFSP.writeFile(script, "first()");
+  await NodeFSP.writeFile(metadata, '{"name":"Another app"}');
+  await expect(apps.save(id, preview)).rejects.toThrow("changed");
+  await NodeFSP.writeFile(metadata, '{"name":"Planner"}');
+  await apps.save(id, preview);
+  expect((await apps.serve(new Request(preview))).status).toBe(404);
+  const reopened = launcher(root.path);
+  expect(await reopened.workspace(id)).toBe(workspace);
+  expect(await reopened.list()).toEqual([
+    { id, name: "Planner", updatedAt: expect.any(Number), canRollback: false },
+  ]);
+  const production = await reopened.open(id);
+  expect(new URL(production).host).not.toBe(new URL(preview).host);
+  await NodeFSP.writeFile(index, "second");
+  const edit = await reopened.preview(id);
+  const read = async (url: string) => (await reopened.serve(new Request(url))).text();
+  expect(await read(production)).toBe("first");
+  expect(await read(edit)).toBe("second");
+  await reopened.save(id, edit);
+  expect(await reopened.open(id)).toBe(production);
+  expect(await read(production)).toBe("second");
+  await NodeFSP.writeFile(index, "unfinished");
+  await reopened.remove(id);
+  expect(await launcher(root.path).list()).toEqual([]);
+  expect((await reopened.serve(new Request(production))).status).toBe(404);
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("unfinished");
+});
+
+it("rejects a previous preview even when another window has previewed the latest draft", async () => {
+  await using root = await temp();
+  const { apps, id, index } = await setup(root.path);
+  const first = await apps.preview(id);
+  await NodeFSP.writeFile(index, "second");
+  const second = await apps.preview(id);
+  await expect(apps.save(id, first)).rejects.toThrow("Preview");
+  expect(await apps.list()).toMatchObject([
+    { id, name: "Planner", draft: true, canRollback: false },
+  ]);
+  await apps.save(id, second);
+  expect(await (await apps.serve(new Request(await apps.open(id)))).text()).toBe("second");
+});
+
+it("recovers unfinished work after a failed first save, without reviving removed drafts", async () => {
+  await using root = await temp();
+  const { apps, id, index, workspace } = await setup(root.path);
+  await apps.create();
+  expect(await apps.list()).toMatchObject([{ id, draft: true }]);
+  const preview = await apps.preview(id);
+  await NodeFSP.writeFile(index, "new work");
+  await expect(apps.save(id, preview)).rejects.toThrow("changed");
+  const reopened = launcher(root.path);
+  expect(await reopened.list()).toMatchObject([{ id, draft: true }]);
+  expect(await reopened.workspace(id)).toBe(workspace);
+  await reopened.save(id, await reopened.preview(id));
+  expect(await (await reopened.serve(new Request(await reopened.open(id)))).text()).toBe(
+    "new work",
+  );
+  const other = await setup(root.path);
+  await other.apps.remove(other.id);
+  expect(await launcher(root.path).list()).toMatchObject([{ id }]);
+  expect(await NodeFSP.readFile(other.index, "utf8")).toBe("first");
+});
+
+it("lists saved apps by most recent save even when a neighboring project is damaged", async () => {
+  await using root = await temp();
+  let time = 1;
+  const apps = createLocalApps(join(root.path, "projects"), origin, () => time++);
+  const first = await apps.create();
+  const second = await apps.create();
+  const broken = await apps.create();
+  await NodeFSP.writeFile(join(broken.workspace, "..", "editions.json"), "incomplete");
+  for (const app of [first, second]) {
+    await NodeFSP.writeFile(join(app.workspace, "public/index.html"), app.id);
+    await apps.save(app.id, await apps.preview(app.id));
+  }
+  expect((await apps.list()).map((item) => item.id)).toEqual([second.id, first.id]);
+  await NodeFSP.writeFile(join(first.workspace, "public/index.html"), "updated");
+  await apps.save(first.id, await apps.preview(first.id));
+  expect((await apps.list()).map((item) => item.id)).toEqual([first.id, second.id]);
+  const url = await apps.open(second.id);
+  expect(await (await apps.serve(new Request(url))).text()).toBe(second.id);
+});
+
+it("discards drafts, restores metadata and assets, and protects newer edits on rollback", async () => {
+  await using root = await temp();
+  const { apps, id, workspace, index, metadata } = await setup(root.path);
+  const notes = join(workspace, "notes.txt");
+  const asset = join(workspace, "public/added.css");
+  await NodeFSP.writeFile(notes, "private");
+  const draft = await apps.preview(id);
+  await apps.discard(id);
+  expect((await apps.serve(new Request(draft))).status).toBe(404);
+  await expect(apps.save(id, draft)).rejects.toThrow("Preview");
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("first");
+  await apps.save(id, await apps.preview(id));
+  await NodeFSP.writeFile(index, "second");
+  await NodeFSP.writeFile(metadata, '{"name":"Revised"}');
+  await NodeFSP.writeFile(asset, "body {}");
+  await apps.save(id, await apps.preview(id));
+  const reopened = launcher(root.path);
+  expect(await reopened.list()).toMatchObject([{ name: "Revised", canRollback: true }]);
+  await NodeFSP.writeFile(index, "third");
+  await expect(reopened.rollback(id)).rejects.toThrow("Discard");
+  await NodeFSP.unlink(asset);
+  await reopened.discard(id);
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("second");
+  expect(await NodeFSP.readFile(asset, "utf8")).toBe("body {}");
+  await reopened.rollback(id);
+  expect(await launcher(root.path).list()).toMatchObject([{ name: "Planner", canRollback: false }]);
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("first");
+  expect(await NodeFSP.readFile(metadata, "utf8")).toBe('{"name":"Planner"}');
+  await expect(NodeFSP.stat(asset)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await NodeFSP.readFile(notes, "utf8")).toBe("private");
+});
+
+it("serves isolated static assets and client routes with no access to the workspace", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  await NodeFSP.mkdir(join(workspace, "public/assets"));
+  const bytes = new Uint8Array([0, 127, 255]);
+  await NodeFSP.writeFile(join(workspace, "public/assets/icon 1.png"), bytes);
+  const [first, second] = await Promise.all([apps.preview(id), apps.preview(id)]);
+  expect((await apps.serve(new Request(first))).status).toBe(404);
+  const get = (path: string, init?: RequestInit) => apps.serve(new Request(second + path, init));
+  expect(new URL(second).protocol).toBe("t3code-dev:");
+  const asset = await get("assets/icon%201.png?size=2");
+  expect(asset.headers.get("Content-Type")).toBe("image/png");
+  expect(new Uint8Array(await asset.arrayBuffer())).toEqual(bytes);
+  const route = await get("projects/123/edit");
+  expect(route.headers.get("Content-Security-Policy")).toContain("frame-ancestors " + origin);
+  const policy = route.headers.get("Content-Security-Policy");
+  expect(policy).toContain("allow-forms");
+  expect(policy).toContain("form-action 'none'");
+  expect(await route.text()).toBe("first");
+  expect((await get("", { method: "HEAD" })).body).toBeNull();
+  expect((await get("", { method: "POST" })).status).toBe(405);
+  expect((await get("%zz")).status).toBe(400);
+  for (const path of ["app.json", "AGENTS.md", "assets/missing.js", "%2e%2e%2fapp.json", ".env"])
+    expect((await get(path)).status).toBe(404);
+  expect((await apps.serve(new Request(second.replace("t3code-dev:", "https:")))).status).toBe(404);
+  await expect(apps.workspace("../other")).rejects.toThrow();
+});
+
+it("rejects invalid projects and changes to the candidate itself without affecting saved files", async () => {
+  await using root = await temp();
+  const { apps, id, workspace, index, metadata } = await setup(root.path);
+  await apps.save(id, await apps.preview(id));
+  await NodeFSP.unlink(index);
+  await expect(apps.preview(id)).rejects.toThrow("public/index.html");
+  await NodeFSP.symlink(metadata, index);
+  await expect(apps.preview(id)).rejects.toThrow("links");
+  await NodeFSP.unlink(index);
+  await NodeFSP.writeFile(index, "second");
+  const preview = await apps.preview(id);
+  const version = new URL(preview).hostname.split(".")[0]!.slice(id.length + 1);
+  await NodeFSP.writeFile(join(workspace, "..", version, "public/index.html"), "changed");
+  await expect(apps.save(id, preview)).rejects.toThrow("changed");
+  const response = await apps.serve(new Request(await apps.open(id)));
+  expect(await response.text()).toBe("first");
+});

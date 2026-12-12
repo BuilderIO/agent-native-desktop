@@ -73,6 +73,7 @@ const reactTests = [
   "src/features/voice-input/useVoiceInputController.test.tsx",
   "src/features/bottom-row/AgentNativeBottomRow.test.tsx",
   "src/features/workspace-apps/ChatDrawerOverlay.test.tsx",
+  "src/features/workspace-apps/LauncherCatalog.test.tsx",
   "src/features/workspace-apps/LandscapeSplitLayout.test.tsx",
   "src/features/agent-native-chat/AgentNativeChatApprovals.test.tsx",
 ];

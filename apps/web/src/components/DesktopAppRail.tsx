@@ -11,12 +11,15 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import { IconApps } from "@tabler/icons-react";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import type { ReactElement } from "react";
 
 import { openAppWithChat } from "../appChatStore";
 import { AlwaysOnRailButton } from "./alwaysOn/AlwaysOnShell";
+import { useLauncherPreview } from "../lib/appLauncher";
+import { prepareLauncherHome } from "../hooks/useNavigateToLauncher";
+import { HouseIcon } from "lucide-react";
 import { ModsNavigation } from "./mods/ModsNavigation";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
@@ -131,6 +134,8 @@ const afterExpand = (run: () => void) => requestAnimationFrame(() => requestAnim
 export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) {
   const gt = useGT();
   const router = useRouter();
+  const launcherPreview = useLauncherPreview();
+  const home = gt("Home", { $context: "the home screen" });
   const context = useHandleNewThread();
   const chatsDot = useChatsDot();
   const setChatsSectionCollapsed = useUiStateStore((state) => state.setChatsSectionCollapsed);
@@ -167,6 +172,20 @@ export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) 
       chatsDot={chatsDot}
       extraActions={
         <>
+          {launcherPreview
+            ? renderTooltip(
+                home,
+                <Link
+                  to="/"
+                  search={{}}
+                  aria-label={home}
+                  className={RAIL_BUTTON_CLASS}
+                  onClick={prepareLauncherHome}
+                >
+                  <HouseIcon aria-hidden="true" className="size-[17px]" />
+                </Link>,
+              )
+            : null}
           <AlwaysOnRailButton renderTooltip={renderTooltip} className={RAIL_BUTTON_CLASS} />
           <ModsNavigation renderTooltip={renderTooltip} className={RAIL_BUTTON_CLASS} />
         </>

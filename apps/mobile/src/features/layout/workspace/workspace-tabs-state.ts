@@ -1,3 +1,4 @@
+import { launcherEnabled } from "../../workspace-apps/launcherEnabled";
 import {
   NAVIGATION_TAB_ORDER,
   navigationCustomizationAvailable,
@@ -47,7 +48,11 @@ function emptyTab(): WorkspaceTabState {
 }
 
 /** The list a workspace page belongs to. */
-export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
+export function workspaceTabOf(
+  routeName: string | undefined,
+  launcher = launcherEnabled,
+): WorkspaceTab {
+  if (launcher && (routeName === undefined || routeName === "Home")) return "apps";
   if (routeName === "Issue") return "issues";
   return routeName === "PullRequest" ? "pullRequests" : "threads";
 }

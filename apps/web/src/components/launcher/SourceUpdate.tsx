@@ -1,0 +1,72 @@
+import { useEffect, useState } from "react";
+import { useGT } from "gt-react";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { Button } from "../ui/button";
+import { source, type SourceStatus } from "./sourceClient";
+
+export function SourceUpdate() {
+  const gt = useGT();
+  const [status, setStatus] = useState<Partial<SourceStatus>>({});
+  const [issue, setIssue] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh only while the desktop is replaying an update.
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function read(refresh: boolean) {
+      try {
+        const next = await source({ action: "status" });
+        if (!live) return;
+        setStatus(next);
+        if (next.updating) timer = setTimeout(() => void read(true), 2000);
+        else if (refresh) window.dispatchEvent(new Event("launcher-source-updated"));
+      } catch {
+        if (live) setIssue(true);
+      }
+    }
+    void read(false);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, []);
+  async function update() {
+    if (
+      !(await requestConfirmDialog(
+        gt("Update T3 and replay your mods? This restarts the open app."),
+      ))
+    )
+      return;
+    setBusy(true);
+    setIssue(false);
+    try {
+      const next = await source({ action: "upgrade" });
+      setStatus(next);
+      window.dispatchEvent(new Event("launcher-source-updated"));
+    } catch {
+      setIssue(true);
+    }
+    setBusy(false);
+  }
+  if (!status.updatePending && !issue) return null;
+  if (busy || status.updating)
+    return (
+      <p className="w-full text-xs text-muted-foreground" role="status">
+        {gt("Replaying your mods…")}
+      </p>
+    );
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2">
+      <p className="min-w-40 flex-1 text-xs text-muted-foreground" role="status">
+        {issue || status.updateError
+          ? gt(
+              "Could not update. Check your draft or resolve conflicting edits before trying again.",
+            )
+          : gt("A reviewed version is ready. Your mods will be applied to it.")}
+      </p>
+      <Button size="sm" variant="outline" onClick={() => void update()}>
+        {gt("Update with mods")}
+      </Button>
+    </div>
+  );
+}
