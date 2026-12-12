@@ -41,8 +41,12 @@ export function SourceUpdate() {
     setIssue(false);
     try {
       const next = await source({ action: "upgrade" });
-      setStatus(next);
-      window.dispatchEvent(new Event("launcher-source-updated"));
+      if (next.setupIssue) {
+        setIssue(next.setupIssue === "failed");
+      } else {
+        setStatus(next);
+        window.dispatchEvent(new Event("launcher-source-updated"));
+      }
     } catch {
       setIssue(true);
     }

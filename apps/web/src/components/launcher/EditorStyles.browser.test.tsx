@@ -150,6 +150,53 @@ it("restores a rejected draft after confirming the exact file", async () => {
   expect(mocks.confirm).toHaveBeenCalledOnce();
   expect(screen.container.querySelector("iframe")).not.toBeNull();
 });
+it("reverts a superseded preview and asks again after cancellation or an intervening edit", async () => {
+  setup();
+  await using screen = await render(<Surface visible={false} mount={false} />);
+  using app = guest(screen.container);
+  await screen.rerender(<Surface visible />);
+  await (
+    await app.handshake(saved)
+  )("ack");
+  await button("Preview").click();
+  await (
+    await app.handshake(draft)
+  )("ack");
+  await expect.element(button("Keep")).toBeVisible();
+  mocks.source.mockRejectedValueOnce(new Error("incomplete CSS"));
+  await button("Preview").click();
+  await (
+    await app.handshake(saved)
+  )("ack");
+  await expect.element(button("Keep")).not.toBeInTheDocument();
+  await expect.element(button("Discard")).toBeVisible();
+  mocks.source.mockResolvedValueOnce({ draftDigest: "invalid-1" });
+  mocks.confirm.mockResolvedValueOnce(false);
+  await button("Discard").click();
+  await expect.element(button("Discard")).toBeVisible();
+  expect(mocks.source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "styleDiscard" }),
+  );
+  mocks.source
+    .mockResolvedValueOnce({ draftDigest: "invalid-2" })
+    .mockRejectedValueOnce(new Error("changed"));
+  await button("Discard").click();
+  await expect.element(page.getByRole("alert")).toBeVisible();
+  mocks.source.mockResolvedValueOnce({ draftDigest: "invalid-3" });
+  await button("Discard").click();
+  await (
+    await app.handshake(saved)
+  )("ack");
+  await expect.element(button("Discard")).not.toBeInTheDocument();
+  expect(mocks.source).toHaveBeenLastCalledWith({
+    ...scope,
+    action: "styleDiscard",
+    reviewedDigest: "invalid-3",
+  });
+  expect(mocks.confirm).toHaveBeenCalledTimes(3);
+  expect(screen.container.querySelector("iframe")).toBe(app.frame);
+});
+
 it("requires a fresh acknowledged preview for a new release and binds Keep to that exact CSS", async () => {
   setup(true);
   await using screen = await render(<Surface visible={false} mount={false} />);

@@ -5,11 +5,48 @@ import * as NodePath from "node:path";
 import { createT3Updates } from "./T3Updates.ts";
 import { createT3Host, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
-import { createSourceEditions } from "./SourceEditions.ts";
+import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
+import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
-import { installT3Shortcut, listenForT3Shortcut } from "./T3Shortcut.ts";
+import { installT3Shortcut, listenForT3Shortcut, setT3ShortcutPreference } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
+
+async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
+  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
+    import("electron"),
+    import("../i18n/messages.ts"),
+  ]);
+  if (owner?.isDestroyed()) return false;
+  const parent = owner && BrowserWindow.fromWebContents(owner);
+  const tools = plan.tools.length
+    ? m(msg("Download {tools} ({size} MB) for this app only."), {
+        tools: plan.tools.join(", "),
+        size: String(Math.ceil(plan.downloadBytes / 1_000_000)),
+      })
+    : "";
+  const options: Electron.MessageBoxOptions = {
+    type: "question",
+    message: m(msg("Set up T3 for editing?")),
+    detail: [
+      tools,
+      plan.dependencies
+        ? m(msg("The source and build files need about 6 GB of free space during setup."))
+        : "",
+      m(msg("Your current version stays available if setup fails.")),
+    ]
+      .filter(Boolean)
+      .join(" "),
+    buttons: [m(msg("Set up")), m(msg("Cancel"))],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  const result = await (parent
+    ? dialog.showMessageBox(parent, options)
+    : dialog.showMessageBox(options));
+  return result.response === 0 && !owner?.isDestroyed();
+}
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
@@ -48,10 +85,12 @@ export const sourceRequest = Schema.Struct({
     "import",
     "pop",
     "shortcut",
+    "shortcutPreference",
     "catalog",
     "bounds",
   ]),
   frequency: Schema.optional(Schema.Literals(["weekly", "daily", "manual", "now"])),
+  page: Schema.optional(Schema.Literals(["next", "previous"])),
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
@@ -90,6 +129,7 @@ export function createSourceLauncher(
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   const host = createT3Host(NodePath.join(root, "t3-host"));
+  const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const store = createSourceModStore();
   const team = createModCatalog(undefined, NodePath.join(root, "team-catalog"));
@@ -108,11 +148,11 @@ export function createSourceLauncher(
     view?.dispose();
     view = undefined;
     previewing = false;
-    await host.stop();
+    await Promise.all([host.stop(), appearance.drain()]);
   }
   async function load(path?: string) {
     if (closeRequested) return;
-    view ??= createT3View();
+    view ??= createT3View(appearance);
     loaded = false;
     try {
       const url = await host.open(path);
@@ -141,8 +181,11 @@ export function createSourceLauncher(
     if (updating) return { updating, updatePending: true, previewing };
     return { ...(await editions.status()), previewing, updating, updateError };
   }
-  async function catalog() {
-    reviewed ??= await team.cached();
+  async function catalog(selected?: SourceMod) {
+    if (!reviewed) {
+      const cached = await team.cached();
+      reviewed ??= cached;
+    }
     const mods = store.list();
     const seen = new Set(mods.map((item) => item.patch));
     for (const item of reviewed) {
@@ -151,28 +194,31 @@ export function createSourceLauncher(
         seen.add(item.patch);
       }
     }
-    const installedPatches = updating
-      ? []
-      : await editions.installedPatches(mods.map((item) => item.patch));
-    return { mods, installedPatches };
+    // A private import may never appear on a reviewed page. Check the saved edition without
+    // adding the imported recipe to the catalog or its offline cache.
+    if (selected?.base === base) seen.add(validate(selected).patch);
+    const installedPatches = updating ? [] : await editions.installedPatches([...seen]);
+    return { mods, installedPatches, base, ...team.navigation() };
   }
   function requireMod(mod: SourceMod | undefined) {
     if (!mod || mod.base !== base) throw new Error("This mod targets another version of T3.");
     return validate(mod);
   }
   async function upgrade(automatic: boolean) {
-    if (disposed || previewing || updating || (automatic && busy)) return;
+    if (disposed || previewing || updating || (automatic && busy)) return false;
     updating = true;
     updateError = undefined;
     try {
-      if ((await editions.status()).updatePending) {
-        await editions.upgrade();
+      if (!automatic || (await editions.status()).updatePending) {
+        await editions.upgrade(automatic);
         // The running guest may have a live agent turn. Only an explicit request may restart it.
         if (!automatic && loaded && !disposed) await production();
       }
+      return true;
     } catch (error) {
       updateError = "Could not update the saved edition.";
       if (!automatic) throw error;
+      return false;
     } finally {
       updating = false;
     }
@@ -182,6 +228,7 @@ export function createSourceLauncher(
       action,
       rect,
       mod,
+      page,
       reviewedPatch,
       reviewedUrl,
       frequency,
@@ -194,6 +241,10 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    if (action === "shortcutPreference") {
+      if (owner && t3Supported) setT3ShortcutPreference(owner, enabled === true);
+      return {};
+    }
     if (action === "create") return apps.create();
     if (action === "localList") return { apps: await apps.list() };
     if (action.startsWith("local")) {
@@ -268,7 +319,7 @@ export function createSourceLauncher(
       return { ...result, version };
     }
     if (action === "status") return details();
-    if (action === "catalog") return catalog();
+    if (action === "catalog") return catalog(mod);
     if (busy && action === "close") {
       closeRequested = true;
       view?.dispose();
@@ -278,38 +329,73 @@ export function createSourceLauncher(
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
       throw new Error("Another T3 operation is in progress.");
     busy = true;
+    async function setup(): Promise<"cancelled" | "failed" | undefined> {
+      let cancelled = false;
+      try {
+        await editions.ensureTools(async (plan) => {
+          const approved = !closeRequested && !disposed && (await confirmSetup(plan, owner));
+          cancelled = !approved || closeRequested || disposed;
+          return !cancelled;
+        });
+        return closeRequested || disposed ? "cancelled" : undefined;
+      } catch {
+        return cancelled ? "cancelled" : "failed";
+      }
+    }
+    async function prepareEditor() {
+      const setupIssue = await setup();
+      if (setupIssue) return { setupIssue };
+      try {
+        const workspace = await editions.prepare();
+        return closeRequested || disposed ? { setupIssue: "cancelled" as const } : { workspace };
+      } catch {
+        // A connection or space failure can happen during checkout or installation, too.
+        return { setupIssue: "failed" as const };
+      }
+    }
     try {
       switch (action) {
-        case "upgrade":
+        case "upgrade": {
           if (previewing) throw new Error("Keep or discard the preview before updating.");
+          if (!(await editions.status()).updatePending) break;
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
           await upgrade(false);
           break;
+        }
         case "open":
           await production();
-          updates.onOpen(() => {
-            void upgrade(true);
-          });
+          void updates.onOpen(() => upgrade(true));
           return { version };
         case "close":
           await close();
           return {};
         case "prepare":
-          return { workspace: await editions.prepare() };
-        case "review":
+          return await prepareEditor();
+        case "review": {
+          if (await editions.reviewNeedsTools()) {
+            const ready = await prepareEditor();
+            if (ready.setupIssue) return ready;
+          }
           return { patch: await editions.diff(), savedPatch: await editions.shareDiff(), base };
+        }
         case "apply": {
           const item = requireMod(mod);
           if (previewing || (await editions.status()).updatePending)
             throw new Error("Finish your current changes before applying another mod.");
-          await editions.prepare();
+          const ready = await prepareEditor();
+          if (ready.setupIssue) return ready;
           if (await editions.diff()) throw new Error("Save or discard your existing draft first.");
           if ((await editions.installedPatches([item.patch])).length)
             throw new Error("This mod is already installed.");
-          await editions.apply(item.patch, true);
-          return { patch: await editions.diff() };
+          const expected = await editions.apply(item.patch, true);
+          const patch = await editions.diff();
+          return { patch, matchesMod: patch === expected };
         }
         case "preview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
           if (previewing) await production();
           const candidate = await editions.preview(reviewedPatch);
           try {
@@ -341,7 +427,7 @@ export function createSourceLauncher(
         case "shortcut":
           return { path: await installT3Shortcut() };
         case "sync":
-          reviewed = await team.list();
+          reviewed = await team.list(page);
           return catalog();
         case "export":
         case "submit": {
@@ -357,8 +443,10 @@ export function createSourceLauncher(
           }
           return { location: await team.submit(item) };
         }
-        case "import":
-          return { item: await store.importFile() };
+        case "import": {
+          const item = await store.importFile();
+          return item ? { item, ...(await catalog(item)) } : {};
+        }
       }
       return details();
     } finally {

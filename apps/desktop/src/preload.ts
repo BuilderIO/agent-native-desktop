@@ -38,6 +38,36 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
   // Check on each call so a Labs change takes effect without restarting.
   // Closing and detaching must still work after the user switches it off.
   const preview = process.argv.includes("--launcher-mode=preview");
+  const t3ShortcutSupported = process.argv.includes("--launcher-t3-shortcut");
+  function launcherOptIn() {
+    try {
+      const value = window.localStorage.getItem("agent-native:launcher-preview");
+      return value === "1" || (value === null && preview);
+    } catch {
+      return false;
+    }
+  }
+  if (t3ShortcutSupported) {
+    let last: boolean | undefined;
+    function report(force: boolean) {
+      const enabled = launcherOptIn();
+      if (!force && enabled === last) return;
+      last = enabled;
+      void ipcRenderer
+        .invoke(IpcChannels.LAUNCHER_SOURCE_CHANNEL, {
+          action: "shortcutPreference",
+          enabled,
+        })
+        .catch(() => {
+          last = undefined;
+        });
+    }
+    // Read after legacy local storage has migrated. Never trust preference values from DOM events.
+    window.addEventListener("DOMContentLoaded", () => report(true), { once: true });
+    window.addEventListener("storage", () => report(false));
+    window.addEventListener("t3code:local_storage_change", () => report(false));
+    ipcRenderer.on(IpcChannels.LAUNCHER_SOURCE_CHANNEL, () => report(true));
+  }
   function invokeLauncher(channel: string, payload: unknown) {
     const operation =
       channel === IpcChannels.LAUNCHER_SOURCE_CHANNEL
@@ -45,19 +75,16 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
         : undefined;
     const cleanup =
       operation?.action === "close" || (operation?.action === "bounds" && operation.rect === null);
-    if (!cleanup) {
-      let enabled = preview;
-      try {
-        const value = window.localStorage.getItem("agent-native:launcher-preview");
-        enabled = value === "1" || (value === null && preview);
-      } catch {
-        enabled = false;
-      }
-      if (!enabled) return Promise.reject(new Error("Enable App launcher in Labs."));
-    }
+    if (
+      operation?.action === "shortcutPreference" ||
+      (operation?.action === "shortcut" && !t3ShortcutSupported) ||
+      (!cleanup && !launcherOptIn())
+    )
+      return Promise.reject(new Error("Enable App launcher in Labs."));
     return ipcRenderer.invoke(channel, payload);
   }
   contextBridge.exposeInMainWorld("launcherPackages", {
+    t3ShortcutSupported,
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.
     t3Supported: process.platform === "darwin" && process.arch === "arm64",
     source: (request: unknown) => invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request),

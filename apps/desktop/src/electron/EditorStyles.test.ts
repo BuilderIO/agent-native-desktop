@@ -111,6 +111,25 @@ it("can discard malformed CSS after a restart without overwriting a new agent ed
   expect(await NodeFSP.readFile(file, "utf8")).toBe(css);
 });
 
+it("lets a confirmed reset recover an unreadable draft without undoing a concurrent change", async () => {
+  await using tmp = await temp();
+  const store = createEditorStyles(tmp.path);
+  const dir = await store.workspace(id, "1");
+  const file = NodePath.join(dir, "mod.css");
+  await NodeFSP.writeFile(file, css);
+  await store.save(id, "1", await store.preview(id, "1"));
+  for (const bytes of [Buffer.from([0xff, 0xfe, 0x7b]), Buffer.alloc(70_000, "x")]) {
+    await NodeFSP.writeFile(file, bytes);
+    await expect(store.preview(id, "1")).rejects.toThrow();
+    expect(await store.workspace(id, "1")).toBe(dir);
+    const digest = await store.draftDigest(id, "1");
+    await NodeFSP.writeFile(file, Buffer.from(bytes).fill(0x61));
+    await expect(store.discard(id, "1", undefined, digest)).rejects.toThrow("changed");
+    await store.discard(id, "1", undefined, await store.draftDigest(id, "1"));
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(css);
+  }
+});
+
 it("rejects resource loads, incomplete rules, non-text and oversized drafts", async () => {
   await using tmp = await temp();
   const store = createEditorStyles(tmp.path);

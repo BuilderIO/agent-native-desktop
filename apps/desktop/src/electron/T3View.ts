@@ -1,9 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Resolve the sandboxed guest preload alongside the desktop main bundle.
+import * as NodePath from "node:path";
 import * as Option from "effect/Option";
 import * as Electron from "electron";
 
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
 import { parseWebExternalUrl } from "./ElectronShell.ts";
 import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts";
+import type { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 
 const webPreferences = {
   sandbox: true,
@@ -31,7 +34,13 @@ function createGuest(origin: string) {
     });
   });
 
-  const view = new Electron.WebContentsView({ webPreferences: { ...webPreferences, session } });
+  const view = new Electron.WebContentsView({
+    webPreferences: {
+      ...webPreferences,
+      session,
+      preload: NodePath.join(__dirname, "t3-appearance-preload.cjs"),
+    },
+  });
   const contents = view.webContents;
   contents.on("will-navigate", (event) => {
     if (localAppOrigin(event.url) !== origin) event.preventDefault();
@@ -79,7 +88,7 @@ function embeddedBounds(window: Electron.BrowserWindow, rect: Electron.Rectangle
   };
 }
 
-export function createT3View() {
+export function createT3View(appearance: Pick<ReturnType<typeof createT3AppearanceStore>, "bind">) {
   let guest: { url: string; view: Electron.WebContentsView; ready: Promise<void> } | undefined;
   let embedded: { window: Electron.BrowserWindow; rect: Electron.Rectangle } | undefined;
   let attached: Electron.BrowserWindow | undefined;
@@ -131,10 +140,16 @@ export function createT3View() {
       const view = createGuest(origin);
       // Chromium resets the guest's zoom when the first document commits.
       view.webContents.on("did-finish-load", layout);
-      const ready = pair(view.webContents, origin, credential).catch(() => {
-        if (guest?.view === view) closeGuest();
-        throw new Error("Unable to open local T3.");
-      });
+      const ready = appearance
+        .bind(view.webContents, origin)
+        .then(() => {
+          if (view.webContents.isDestroyed()) return;
+          return pair(view.webContents, origin, credential);
+        })
+        .catch(() => {
+          if (guest?.view === view) closeGuest();
+          throw new Error("Unable to open local T3.");
+        });
       guest = { url, view, ready };
       layout();
       await ready;

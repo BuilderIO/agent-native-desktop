@@ -69,7 +69,7 @@ const popup = () => mocks.electron.BrowserWindow.popup;
 
 function setup() {
   mocks.fetch.mockReset().mockImplementation(async () => Response.json({ authenticated: true }));
-  const t3 = createT3View();
+  const t3 = createT3View({ bind: async () => {} });
   return { ...t3, [Symbol.dispose]: t3.dispose };
 }
 

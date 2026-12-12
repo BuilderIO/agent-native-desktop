@@ -289,7 +289,10 @@ export function toggleMod(id: string, mod: string, enabled: boolean) {
 export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check", modId?: string) {
   if (session.busy || !canLaunch(app)) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
-  if ((action === "open" || app.id === t3App.id) && current) {
+  // A package update replaces the files behind a stable origin. Keep its open document intact.
+  if (current) {
+    if (modId) toggleMod(app.id, modId, true);
+    if (action !== "open" && app.id !== t3App.id) return;
     recordLaunch(app.id);
     setEditor(app.id);
     if (app.id === t3App.id) toggleDrawer();

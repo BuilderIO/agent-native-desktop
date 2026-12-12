@@ -5,11 +5,51 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { LAUNCHER_SOURCE_CHANNEL } from "../ipc/channels.ts";
 
 vi.mock("node:os", { spy: true });
 
 const flag = "--launcher-open-t3";
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+function mainWindow(onRefresh = vi.fn()) {
+  const frame = { detached: false, send: onRefresh };
+  const close = vi.fn();
+  const owner = {
+    mainFrame: frame,
+    isDestroyed: () => false,
+    isCrashed: () => false,
+    once: (_name: string, onClose: () => void) => close.mockImplementation(onClose),
+  } as unknown as Electron.WebContents;
+  return { owner, frame, close };
+}
+
+async function installed(
+  home: string,
+  args: readonly string[] = [],
+  location = "/Applications",
+  arch = "arm64",
+) {
+  const execPath = NodePath.join(location, "Agent-Native.app/Contents/MacOS/Agent-Native");
+  vi.spyOn(NodeOS, "userInfo").mockReturnValue({ ...NodeOS.userInfo(), homedir: home });
+  vi.stubGlobal(
+    "process",
+    Object.create(process, {
+      execPath: { value: execPath },
+      platform: { value: "darwin" },
+      arch: { value: arch },
+      argv: { value: [execPath, ...args] },
+      isMainFrame: { value: true },
+    }),
+  );
+  vi.stubEnv("AGENT_NATIVE_PROOF_MODE", "1");
+  vi.stubEnv("AGENT_NATIVE_PROFILE_ROOT", undefined);
+  vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+  vi.stubEnv("AGENT_NATIVE_LAUNCHER", undefined);
+  vi.stubEnv("VITE_AGENT_NATIVE_LAUNCHER", undefined);
+  vi.resetModules();
+  return import("./T3Shortcut.ts");
+}
 
 async function preview(home: string, args: string[] = []) {
   const launcher = NodePath.join(home, 'Steve\'s "Mods"', "Agent Native Launcher.app");
@@ -21,6 +61,7 @@ async function preview(home: string, args: string[] = []) {
     Object.create(process, {
       execPath: { value: execPath },
       platform: { value: "darwin" },
+      arch: { value: "arm64" },
       argv: { value: [execPath, ...args] },
     }),
   );
@@ -30,16 +71,246 @@ async function preview(home: string, args: string[] = []) {
   vi.stubEnv("AGENT_NATIVE_ISOLATED", "1");
   vi.stubEnv("AGENT_NATIVE_PROOF_MODE", "1");
   vi.resetModules();
-  return import("./T3Shortcut.ts");
+  const shortcut = await import("./T3Shortcut.ts");
+  const { owner } = mainWindow(vi.fn(() => shortcut.setT3ShortcutPreference(owner, true)));
+  shortcut.registerT3ShortcutWindow(owner);
+  shortcut.setT3ShortcutPreference(owner, true);
+  return shortcut;
 }
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.doUnmock("electron");
+  vi.doUnmock("@clerk/electron/preload");
 });
 
 const tempHome = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-shortcut-"));
+
+it("takes consent only from the main preload and rechecks it on every shortcut request", async () => {
+  await using home = await tempHome();
+  const origin = "agent-native-proof://app";
+  const app = await installed(home.path, [
+    flag,
+    "--launcher-mode=labs",
+    "--launcher-t3-shortcut",
+    `--launcher-url=${origin}/`,
+  ]);
+  const open = vi.fn();
+  let recheck: (() => void) | undefined;
+  const { owner } = mainWindow(vi.fn(() => recheck?.()));
+  app.registerT3ShortcutWindow(owner);
+  app.listenForT3Shortcut(open);
+  let saved: string | null = null;
+  const events = Object.assign(new EventTarget(), {
+    localStorage: {
+      getItem(key: string) {
+        if (key !== "agent-native:launcher-preview") return null;
+        if (saved === "blocked") throw new Error("Storage unavailable");
+        return saved;
+      },
+    },
+  });
+  vi.stubGlobal("location", { origin });
+  vi.stubGlobal("window", events);
+  vi.stubGlobal(
+    "document",
+    Object.assign(new EventTarget(), {
+      documentElement: { style: { setProperty: vi.fn() } },
+      fullscreenElement: null,
+    }),
+  );
+  type Bridge = {
+    t3ShortcutSupported: boolean;
+    source(request: { action: string; enabled?: boolean }): Promise<unknown>;
+  };
+  const exposed = new Map<string, Bridge>();
+  const preferences: boolean[] = [];
+  vi.doMock("@clerk/electron/preload", () => ({ exposeClerkBridge: vi.fn() }));
+  vi.doMock("electron", () => ({
+    contextBridge: {
+      exposeInMainWorld: (name: string, bridge: Bridge) => exposed.set(name, bridge),
+    },
+    webFrame: { getZoomFactor: () => 1 },
+    ipcRenderer: {
+      sendSync: () => undefined,
+      on: (channel: string, callback: () => void) => {
+        if (channel === LAUNCHER_SOURCE_CHANNEL) recheck = callback;
+      },
+      invoke: async (channel: string, data: { action?: string; enabled?: boolean }) => {
+        if (channel === LAUNCHER_SOURCE_CHANNEL && data.action === "shortcutPreference") {
+          preferences.push(data.enabled === true);
+          app.setT3ShortcutPreference(owner, data.enabled === true);
+        }
+      },
+    },
+  }));
+  await import("../preload.ts");
+  const bridge = exposed.get("launcherPackages")!;
+  expect(bridge.t3ShortcutSupported).toBe(true);
+  events.dispatchEvent(new Event("DOMContentLoaded"));
+  expect(preferences).toEqual([false]);
+  expect(open).not.toHaveBeenCalled();
+  await expect(bridge.source({ action: "shortcut" })).rejects.toThrow("Labs");
+  saved = "1";
+  events.dispatchEvent(new Event("t3code:local_storage_change"));
+  await expect(bridge.source({ action: "shortcutPreference", enabled: true })).rejects.toThrow(
+    "Labs",
+  );
+  expect(preferences).toEqual([false, true]);
+  expect(open).not.toHaveBeenCalled();
+  expect(app.dispatchT3Shortcut([flag])).toBe(true);
+  expect(open).toHaveBeenCalledTimes(1);
+  saved = "0";
+  // Simulate an interrupted change notification. The stored value still wins.
+  app.dispatchT3Shortcut([flag]);
+  expect(preferences).toEqual([false, true, true, false]);
+  expect(open).toHaveBeenCalledTimes(1);
+  saved = "1";
+  events.dispatchEvent(new Event("storage"));
+  app.dispatchT3Shortcut([flag]);
+  expect(open).toHaveBeenCalledTimes(2);
+  saved = "blocked";
+  app.dispatchT3Shortcut([flag]);
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(preferences.at(-1)).toBe(false);
+  expect(await NodeFSP.readdir(home.path)).toEqual([]);
+});
+
+it.each(["cold", "early"] as const)(
+  "requires a fresh window opt-in on %s launch, including after classic mode",
+  async (entry) => {
+    await using home = await tempHome();
+    const app = await installed(home.path, entry === "cold" ? [flag] : []);
+    const open = vi.fn();
+    if (entry === "early") expect(app.dispatchT3Shortcut([flag])).toBe(true);
+    app.listenForT3Shortcut(open);
+    const { owner, frame, close } = mainWindow();
+    app.registerT3ShortcutWindow(owner);
+    app.setT3ShortcutPreference(mainWindow().owner, true);
+    expect(open).not.toHaveBeenCalled();
+    await expect(app.installT3Shortcut()).rejects.toThrow();
+    app.setT3ShortcutPreference(owner, true);
+    app.setT3ShortcutPreference(owner, true);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(app.dispatchT3Shortcut([flag])).toBe(true);
+    expect(frame.send).toHaveBeenCalledWith(LAUNCHER_SOURCE_CHANNEL);
+    expect(open).toHaveBeenCalledTimes(1);
+    app.setT3ShortcutPreference(owner, false);
+    expect(app.dispatchT3Shortcut([flag])).toBe(false);
+    await expect(app.installT3Shortcut()).rejects.toThrow();
+    app.setT3ShortcutPreference(owner, true);
+    expect(open).toHaveBeenCalledTimes(1);
+    app.dispatchT3Shortcut([flag]);
+    app.setT3ShortcutPreference(owner, true);
+    expect(open).toHaveBeenCalledTimes(2);
+    close();
+    app.setT3ShortcutPreference(owner, true);
+    await expect(app.installT3Shortcut()).rejects.toThrow();
+    expect(await NodeFSP.readdir(home.path)).toEqual([]);
+  },
+);
+
+it("retries a lost IPC request only on a new launch and waits for consent again", async () => {
+  await using home = await tempHome();
+  const app = await installed(home.path);
+  const { owner, frame } = mainWindow();
+  const open = vi.fn();
+  app.registerT3ShortcutWindow(owner);
+  app.listenForT3Shortcut(open);
+  app.setT3ShortcutPreference(owner, true);
+  frame.send.mockImplementationOnce(() => {
+    throw new Error("Window is reloading");
+  });
+  expect(app.dispatchT3Shortcut([flag])).toBe(false);
+  app.setT3ShortcutPreference(owner, true);
+  expect(open).not.toHaveBeenCalled();
+  expect(app.dispatchT3Shortcut([flag])).toBe(true);
+  // The first refresh response gets lost. Another user click retries it.
+  expect(app.dispatchT3Shortcut([flag])).toBe(true);
+  expect(frame.send).toHaveBeenCalledTimes(3);
+  expect(open).not.toHaveBeenCalled();
+  app.setT3ShortcutPreference(owner, true);
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("drops pending requests when the first window is classic and ignores a detached frame", async () => {
+  await using home = await tempHome();
+  const app = await installed(home.path, [flag]);
+  const { owner, frame } = mainWindow();
+  const open = vi.fn();
+  app.registerT3ShortcutWindow(owner);
+  app.setT3ShortcutPreference(owner, false);
+  app.listenForT3Shortcut(open);
+  app.setT3ShortcutPreference(owner, true);
+  expect(open).not.toHaveBeenCalled();
+  frame.detached = true;
+  await expect(app.installT3Shortcut()).rejects.toThrow();
+  app.dispatchT3Shortcut([flag]);
+  app.setT3ShortcutPreference(owner, true);
+  expect(frame.send).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+});
+
+it.each(["moved", "intel", "isolated", "unbranded", "alternate profile", "smoke", "preview flags"])(
+  "refuses an ineligible release (%s)",
+  async (reason) => {
+    await using home = await tempHome();
+    const app = await installed(
+      home.path,
+      reason === "smoke" ? [flag, "--agent-native-desktop-smoke"] : [flag],
+      reason === "moved" ? NodePath.join(home.path, "Downloads") : "/Applications",
+      reason === "intel" ? "x64" : "arm64",
+    );
+    if (reason === "isolated") vi.stubEnv("AGENT_NATIVE_ISOLATED", "1");
+    if (reason === "unbranded") vi.stubEnv("AGENT_NATIVE_PROOF_MODE", undefined);
+    if (reason === "alternate profile") vi.stubEnv("AGENT_NATIVE_PROFILE_ROOT", home.path);
+    if (reason === "preview flags") vi.stubEnv("VITE_AGENT_NATIVE_LAUNCHER", "1");
+    const open = vi.fn();
+    app.listenForT3Shortcut(open);
+    expect(app.supportsT3Shortcut()).toBe(false);
+    expect(app.dispatchT3Shortcut([flag])).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+    await expect(app.installT3Shortcut()).rejects.toThrow();
+    expect(await NodeFSP.readdir(home.path)).toEqual([]);
+  },
+);
+
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Native tools only compile and inspect a temporary macOS applet.
+it.runIf(process.platform === "darwin")(
+  "creates an installed release shortcut and preserves a conflicting target after relocation",
+  async () => {
+    await using home = await tempHome();
+    const root = await NodeFSP.realpath(home.path);
+    const local = NodePath.join(root, "Applications");
+    const first = await installed(root, [], local);
+    const { owner } = mainWindow();
+    first.registerT3ShortcutWindow(owner);
+    first.setT3ShortcutPreference(owner, true);
+    const cancelled = first.installT3Shortcut();
+    first.setT3ShortcutPreference(owner, false);
+    await expect(cancelled).rejects.toThrow("no longer enabled");
+    expect(await NodeFSP.readdir(local)).toEqual([]);
+    first.setT3ShortcutPreference(owner, true);
+    const target = await first.installT3Shortcut();
+    expect(target).toBe(NodePath.join(local, "T3 (Agent Native).app"));
+    const script = await execFile("/usr/bin/osadecompile", [target]);
+    expect(script.stdout).toContain(JSON.stringify(NodePath.join(local, "Agent-Native.app")));
+    expect(await first.installT3Shortcut()).toBe(target);
+    const second = await installed(root, [flag]);
+    const moved = mainWindow();
+    const open = vi.fn();
+    second.registerT3ShortcutWindow(moved.owner);
+    second.listenForT3Shortcut(open);
+    second.setT3ShortcutPreference(moved.owner, false);
+    expect(open).not.toHaveBeenCalled();
+    second.setT3ShortcutPreference(moved.owner, true);
+    await expect(second.installT3Shortcut()).rejects.toThrow("different item");
+    expect((await execFile("/usr/bin/osadecompile", [target])).stdout).toBe(script.stdout);
+    expect(open).not.toHaveBeenCalled();
+  },
+);
 
 it("delivers a cold request only once and routes early and subsequent requests until disposal", async () => {
   await using home = await tempHome();

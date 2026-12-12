@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real cache files in disposable profiles.
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -9,7 +10,7 @@ import type { SourceMod } from "./SourceModStore.ts";
 
 const repo = "repos/BuilderIO/mod-anything";
 const privateRepo = { full_name: "BuilderIO/mod-anything", private: true };
-const sha = "a".repeat(40);
+const sha = t3Guest.revision;
 const mod: SourceMod = {
   version: 1,
   app: "t3",
@@ -28,7 +29,7 @@ const mod: SourceMod = {
 const temp = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "team-mod-"));
 const id = NodeCrypto.createHash("sha256").update(mod.base).update(mod.patch).digest("hex");
 const branch = `mods/t3-${id}`;
-const path = `reviewed/t3/${id}.t3mod.json`;
+const path = `reviewed/t3/${mod.base}/${id}.t3mod.json`;
 const head = "b".repeat(40);
 const main = { ref: "refs/heads/main", object: { type: "commit", sha } };
 const base = { sha: "c".repeat(40), truncated: false, tree: [] };
@@ -225,6 +226,22 @@ it("reads pinned main blobs and skips links, invalid files and duplicate patches
   ]);
 });
 
+it("can refresh before the first app is installed without following a linked package folder", async () => {
+  await using tmp = await temp();
+  const root = NodePath.join(tmp.path, "launcher-packages", "team-catalog");
+  const gh = fake(privateRepo, { ...base, tree: [file] }, blob);
+  await expect(createModCatalog(gh, root).list()).resolves.toEqual([mod]);
+  await expect(createModCatalog(fake(), root).cached()).resolves.toEqual([mod]);
+  const linked = NodePath.join(tmp.path, "linked");
+  await NodeFSP.symlink(tmp.path, linked);
+  await expect(
+    createModCatalog(fake(privateRepo, base), NodePath.join(linked, "team-catalog")).list(),
+  ).rejects.toThrow();
+  await expect(NodeFSP.stat(NodePath.join(tmp.path, "team-catalog"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+});
+
 it("shares refreshes and preserves the last complete sync across launches", async () => {
   await using tmp = await temp();
   const root = NodePath.join(tmp.path, "team");
@@ -258,21 +275,106 @@ it("shares refreshes and preserves the last complete sync across launches", asyn
   expect(await NodeFSP.readdir(root)).toEqual([filename]);
 });
 
-it("bounds refresh count and aggregate size before fetching any blobs", async () => {
-  for (const [count, size] of [
-    [33, 512],
-    [5, 4 * 1024 * 1024],
-  ] as const) {
-    const tree = Array.from({ length: count }, (_, i) => ({
-      ...file,
-      path: `reviewed/t3/${i}.json`,
-      sha: i.toString(16).padStart(40, "0"),
-      size,
-    }));
-    const gh = fake(privateRepo, { ...base, tree });
-    await expect(createModCatalog(gh).list()).rejects.toThrow("limit");
-    expect(gh).toHaveBeenCalledTimes(2);
-  }
+it("keeps old reviews and published files valid after partitioning by revision", async () => {
+  const legacy = `reviewed/t3/${id}.t3mod.json`;
+  const prior = fake(privateRepo, [pr], {
+    ...change,
+    files: [{ ...change.files[0], filename: legacy }],
+  });
+  await expect(createModCatalog(prior).submit(mod)).resolves.toBe(pr.html_url);
+  const duplicate = fake(privateRepo, [], main, { ...base, tree: [{ ...file, path: legacy }] });
+  await expect(createModCatalog(duplicate).submit(mod)).rejects.toThrow("already");
+  expect(duplicate.mock.calls.every(([args]) => args[4] === "GET")).toBe(true);
+});
+
+it("filters old revisions before fetching blobs and still reads reviewed flat files", async () => {
+  const old = "0".repeat(40);
+  const obsolete = Array.from({ length: 32 }, (_, index) => ({
+    ...file,
+    path: `reviewed/t3/${old}/${index}.json`,
+    sha: index.toString(16).padStart(40, "0"),
+  }));
+  const legacy = fixture({ ...mod, base: old });
+  const snapshot = {
+    ...base,
+    tree: [...obsolete, { ...legacy.file, path: "reviewed/t3/old.json" }, file],
+  };
+  const gh = fake(privateRepo, snapshot, blob, legacy.blob);
+  const catalog = createModCatalog(gh);
+  await expect(catalog.list()).resolves.toEqual([mod]);
+  expect(catalog.navigation()).toEqual({});
+  expect(gh).toHaveBeenCalledTimes(4);
+});
+
+it("browses more than 32 valid mods from one verified tree and retains the last complete page on failure", async () => {
+  await using tmp = await temp();
+  const entries = Array.from({ length: 33 }, (_, index) => {
+    const item = {
+      ...mod,
+      name: "Sidebar " + index,
+      patch: mod.patch.replace("4px", String(100 + index) + "px"),
+    };
+    const value = fixture(item);
+    return { ...value, item, file: { ...value.file, path: `reviewed/t3/${index}.json` } };
+  });
+  const first = entries.slice(0, 32);
+  const last = entries[32]!;
+  const gh = fake(
+    privateRepo,
+    { ...base, tree: entries.map((entry) => entry.file) },
+    ...first.map((entry) => entry.blob),
+    privateRepo,
+    offline,
+    privateRepo,
+    last.blob,
+    privateRepo,
+    ...first.map((entry) => entry.blob),
+  );
+  const catalog = createModCatalog(gh, tmp.path);
+  const expected = first.map((entry) => entry.item);
+  await expect(catalog.list()).resolves.toEqual(expected);
+  expect(catalog.navigation()).toEqual({ nextPage: true });
+  await expect(catalog.list("next")).rejects.toThrow("Connection lost");
+  expect(catalog.navigation()).toEqual({ nextPage: true });
+  await expect(createModCatalog(fake(), tmp.path).cached()).resolves.toEqual(expected);
+  await expect(catalog.list("next")).resolves.toEqual([last.item]);
+  expect(catalog.navigation()).toEqual({ previousPage: true });
+  await expect(createModCatalog(fake(), tmp.path).cached()).resolves.toEqual([last.item]);
+  await expect(catalog.list("previous")).resolves.toEqual(expected);
+  expect(gh.mock.calls.filter(([args]) => args[5]?.includes("/git/trees/"))).toHaveLength(1);
+});
+
+it("can reach a current flat mod after 32 obsolete flat files", async () => {
+  const legacy = Array.from({ length: 32 }, (_, index) =>
+    fixture({ ...mod, name: "Old " + index, base: "0".repeat(40) }),
+  );
+  const tree = [
+    ...legacy.map((entry, index) => ({ ...entry.file, path: `reviewed/t3/${index}.json` })),
+    { ...file, path: "reviewed/t3/z.json" },
+  ];
+  const gh = fake(
+    privateRepo,
+    { ...base, tree },
+    ...legacy.map((entry) => entry.blob),
+    privateRepo,
+    blob,
+  );
+  const catalog = createModCatalog(gh);
+  await expect(catalog.list()).resolves.toEqual([]);
+  expect(catalog.navigation()).toEqual({ nextPage: true });
+  await expect(catalog.list("next")).resolves.toEqual([mod]);
+});
+
+it("stops at the aggregate page budget before requesting any excess blobs", async () => {
+  const tree = Array.from({ length: 5 }, (_, i) => ({
+    ...file,
+    path: `reviewed/t3/${i}.json`,
+    sha: i.toString(16).padStart(40, "0"),
+    size: 4 * 1024 * 1024,
+  }));
+  const gh = fake(privateRepo, { ...base, tree }, offline, offline, offline, offline);
+  await expect(createModCatalog(gh).list()).rejects.toThrow("Connection lost");
+  expect(gh).toHaveBeenCalledTimes(6);
 });
 
 it("rejects corrupt, oversized and linked cache files without contacting GitHub", async () => {

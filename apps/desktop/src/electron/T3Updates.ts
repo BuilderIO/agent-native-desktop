@@ -40,16 +40,24 @@ async function upstream() {
 
 export function createT3Updates(root: string, clock = Date.now) {
   const file = NodePath.join(root, "t3-updates.json");
-  type State = Status & { retryAt: number };
+  type State = Status & { retryAt: number; replayAfter: number };
   async function load(): Promise<State> {
-    const empty: State = { checkedAt: 0, available: null, schedule: "weekly", retryAt: 0 };
+    const empty: State = {
+      checkedAt: 0,
+      available: null,
+      schedule: "weekly",
+      retryAt: 0,
+      replayAfter: 0,
+    };
     try {
-      const { schedule, checkedAt, retryAt, available, pin } = JSON.parse(
+      const { schedule, checkedAt, retryAt, replayAfter, available, pin } = JSON.parse(
         await NodeFSP.readFile(file, "utf8"),
       );
       if (schedule === "manual" || schedule === "daily" || schedule === "weekly")
         empty.schedule = schedule;
       if (pin !== version) return empty;
+      if (Number.isSafeInteger(replayAfter) && replayAfter > 0 && replayAfter <= clock() + day)
+        empty.replayAfter = replayAfter;
       if (
         Number.isSafeInteger(checkedAt) &&
         checkedAt >= 0 &&
@@ -70,6 +78,7 @@ export function createT3Updates(root: string, clock = Date.now) {
 
   let state = load();
   let pending: Promise<Status> | undefined;
+  let replaying = false;
   const snapshot = ({ checkedAt, available, schedule }: State): Status => ({
     checkedAt,
     available,
@@ -106,18 +115,28 @@ export function createT3Updates(root: string, clock = Date.now) {
     return pending;
   }
 
+  async function replay(run: () => boolean | void | Promise<boolean | void>) {
+    replaying = true;
+    try {
+      // Persist before the build. Quitting midway must not postpone it until the next weekly check.
+      await update({ replayAfter: clock() + 3_600_000 });
+      if ((await run()) !== false) await update({ replayAfter: 0 });
+    } finally {
+      replaying = false;
+    }
+  }
+
   return {
-    onOpen(onDue?: () => void) {
-      void state
-        .then(({ schedule, checkedAt, retryAt }) => {
-          const now = clock();
-          if (schedule === "manual" || now < retryAt) return;
-          if (!checkedAt || now - checkedAt >= intervals[schedule]) {
-            if (!pending) onDue?.();
-            return check();
-          }
-        })
-        .catch(() => undefined);
+    async onOpen(onDue?: () => boolean | void | Promise<boolean | void>) {
+      const { schedule, checkedAt, retryAt, replayAfter } = await state;
+      if (schedule === "manual") return;
+      const now = clock();
+      const due = now >= retryAt && (!checkedAt || now - checkedAt >= intervals[schedule]);
+      const replayDue = replayAfter ? now >= replayAfter : due;
+      await Promise.allSettled([
+        onDue && replayDue && !replaying ? replay(onDue) : undefined,
+        due ? check() : undefined,
+      ]);
     },
     status: () => state.then(snapshot),
     check,

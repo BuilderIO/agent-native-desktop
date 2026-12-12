@@ -42,6 +42,7 @@ import {
 } from "../electron/ElectronProtocol.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
+import { registerT3ShortcutWindow, supportsT3Shortcut } from "../electron/T3Shortcut.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   MENU_ACTION_CHANNEL,
@@ -479,6 +480,11 @@ export const make = Effect.gen(function* () {
     const openedAtLogin = yield* wasOpenedAtLogin;
     yield* previewManager.getBrowserSession();
     const applicationUrl = getDesktopUrl(environment.isDevelopment);
+    const shortcut =
+      launcherEnabled &&
+      environment.isPackaged &&
+      !environment.isDevelopment &&
+      supportsT3Shortcut();
     const iconPaths = yield* assets.iconPaths;
     const iconOption = getIconOption(iconPaths, environment.platform);
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
@@ -524,6 +530,7 @@ export const make = Effect.gen(function* () {
               additionalArguments: [
                 `--launcher-url=${applicationUrl}`,
                 `--launcher-mode=${launcherRuntime}`,
+                ...(shortcut ? ["--launcher-t3-shortcut"] : []),
               ],
             }
           : {}),
@@ -543,6 +550,7 @@ export const make = Effect.gen(function* () {
       return Option.none();
     }
 
+    if (shortcut) registerT3ShortcutWindow(window.webContents);
     const startHidden = openedAtLogin && !hasCreatedMainWindow;
     hasCreatedMainWindow = true;
     let revealOnReady = !startHidden;

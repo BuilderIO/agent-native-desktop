@@ -59,7 +59,7 @@ export function SourceMods({ query }: { readonly query: string }) {
   const loading = catalog === null;
   const [syncing, setSyncing] = useState(false);
   const [offline, setOffline] = useState(false);
-  function refresh() {
+  function refresh(page?: "next" | "previous") {
     if (syncing || busy || loading) return;
     if (catalog === "error") {
       setCatalog(null);
@@ -67,7 +67,7 @@ export function SourceMods({ query }: { readonly query: string }) {
     }
     setSyncing(true);
     setOffline(false);
-    void source({ action: "sync" }).then(
+    void source({ action: "sync", ...(page && { page }) }).then(
       (result) => {
         setCatalog(result);
         setSyncing(false);
@@ -114,7 +114,14 @@ export function SourceMods({ query }: { readonly query: string }) {
           [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
         )
       : [];
-  if (catalog !== "error" && query && !results.length && !title.toLowerCase().includes(query))
+  const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
+  if (
+    !paged &&
+    catalog !== "error" &&
+    query &&
+    !results.length &&
+    !title.toLowerCase().includes(query)
+  )
     return null;
   return (
     <section className="space-y-4">
@@ -127,7 +134,7 @@ export function SourceMods({ query }: { readonly query: string }) {
           disabled={loading || syncing || !!busy}
           aria-label={gt("Refresh T3 mods")}
           title={gt("Refresh T3 mods")}
-          onClick={refresh}
+          onClick={() => refresh()}
         >
           <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
         </Button>
@@ -156,6 +163,26 @@ export function SourceMods({ query }: { readonly query: string }) {
           ))}
         </fieldset>
       )}
+      {catalog && catalog !== "error" && paged ? (
+        <div className="flex justify-end gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!catalog.previousPage || syncing || !!busy}
+            onClick={() => refresh("previous")}
+          >
+            {gt("Previous page")}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!catalog.nextPage || syncing || !!busy}
+            onClick={() => refresh("next")}
+          >
+            {gt("Next page")}
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

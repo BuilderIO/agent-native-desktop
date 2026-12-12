@@ -69,34 +69,38 @@ type Mounted = Awaited<ReturnType<typeof mount>> & {
   checkedAt: number;
 };
 
-async function cached(directory: string): Promise<Mounted | undefined> {
+async function fromDisk(directory: string, sha256: string) {
+  return mount(NodePath.join(directory, sha256 + ".zip"), sha256).catch(() => undefined);
+}
+
+async function cached(directory: string, release: Release): Promise<Mounted | undefined> {
   try {
     const { sha256, version, checkedAt } = JSON.parse(
       await NodeFSP.readFile(NodePath.join(directory, "installed.json"), "utf8"),
     );
     if (
-      typeof sha256 !== "string" ||
-      !digest.test(sha256) ||
-      typeof version !== "string" ||
-      !Number.isSafeInteger(checkedAt)
-    )
-      return;
-    return {
-      ...(await mount(NodePath.join(directory, sha256 + ".zip"), sha256)),
-      sha256,
-      version,
-      checkedAt,
-    };
+      typeof sha256 === "string" &&
+      digest.test(sha256) &&
+      typeof version === "string" &&
+      Number.isSafeInteger(checkedAt)
+    ) {
+      const archive = await fromDisk(directory, sha256);
+      if (archive) return { ...archive, sha256, version, checkedAt };
+    }
   } catch {
-    return;
+    // A quit between writing the ZIP and publishing the index can leave only the verified ZIP.
   }
+  const pinned = await fromDisk(directory, release.sha256);
+  if (pinned) return { ...pinned, version: release.version, sha256: release.sha256, checkedAt: 0 };
 }
 
-async function download(directory: string, release: Release) {
+async function download(directory: string, release: Release, cancel?: AbortSignal) {
+  const timeout = AbortSignal.timeout(120_000);
+  const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
   // @effect-diagnostics-next-line globalFetch:off -- Stream the public release without Electron session cookies.
   const response = await fetch(release.url, {
     credentials: "omit",
-    signal: AbortSignal.timeout(120_000),
+    signal,
   });
   if (!response.ok || !response.body)
     throw new Error(`Package download failed (${response.status})`);
@@ -113,9 +117,11 @@ async function download(directory: string, release: Release) {
         }
       },
       NodeFS.createWriteStream(temp, { flags: "wx", mode: 0o600 }),
+      { signal },
     );
     const archive = await mount(temp, release.sha256);
     try {
+      signal.throwIfAborted();
       await NodeFSP.rename(temp, NodePath.join(directory, release.sha256 + ".zip"));
       return archive;
     } catch (error) {
@@ -135,6 +141,7 @@ export function createLauncherPackages(
 ) {
   const mounted = new Map<string, Mounted>();
   const pending = new Map<string, Promise<unknown>>();
+  const staging = new Map<string, { controller: AbortController; done: Promise<void> }>();
   const scheme = new URL(origin).protocol;
   const policy = [
     "default-src 'self'",
@@ -183,39 +190,60 @@ export function createLauncherPackages(
     ensure(id: string, frequency: Frequency) {
       return serialize(id, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
-        const current = mounted.get(id) ?? (await cached(directory));
+        const current = mounted.get(id) ?? (await cached(directory, release));
         if (current) mounted.set(id, current);
         const checkedAt = now();
+        const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
+        const stagingJob = staging.get(id);
         if (
-          current &&
+          existing &&
           frequency !== "now" &&
-          checkedAt - current.checkedAt < intervals[frequency]
-        ) {
-          return { url, version: current.version, checkedAt: current.checkedAt };
-        }
+          (frequency === "manual" ||
+            stagingJob ||
+            (checkedAt >= existing.checkedAt &&
+              checkedAt - existing.checkedAt < intervals[frequency]))
+        )
+          return existing;
+        if (stagingJob) await stagingJob.done;
 
         // The bundled catalog is authoritative. Never follow an unpinned "latest" release.
         const { version, sha256 } = release;
-        await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
-        let next;
-        try {
-          next = current?.sha256 === sha256 ? current : await download(directory, release);
-        } catch (error) {
-          if (!current || frequency === "now") throw error;
-          return { url, version: current.version, checkedAt: current.checkedAt };
+        const staged =
+          current?.sha256 === sha256 ? current : current && (await fromDisk(directory, sha256));
+        if (!staged && existing && frequency !== "now") {
+          // Keep the mounted release serving every request for this session. A later open
+          // verifies and promotes the staged bytes, without reloading a live canvas.
+          const controller = new AbortController();
+          const done = download(directory, release, controller.signal)
+            .then((archive) => archive.zip.close())
+            .catch(() => {
+              // A failed automatic check leaves the working edition and timestamp untouched.
+            })
+            .finally(() => staging.delete(id));
+          staging.set(id, { controller, done });
+          return existing;
         }
+        if (!current) await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+        const next = staged ?? (await download(directory, release));
+        const temp = NodePath.join(directory, NodeCrypto.randomUUID() + ".tmp");
         try {
-          const temp = NodePath.join(directory, "installing.json");
-          await NodeFSP.writeFile(temp, JSON.stringify({ version, sha256, checkedAt }));
+          await NodeFSP.writeFile(temp, JSON.stringify({ version, sha256, checkedAt }), {
+            flag: "wx",
+            mode: 0o600,
+          });
           await NodeFSP.rename(temp, NodePath.join(directory, "installed.json"));
         } catch (error) {
           if (next !== current) next.zip.close();
+          await NodeFSP.rm(temp, { force: true }).catch(() => {});
+          if (existing && frequency !== "now") return existing;
           throw error;
         }
         mounted.set(id, { ...next, version, sha256, checkedAt });
         if (current && current !== next) {
           current.zip.close();
-          await NodeFSP.rm(NodePath.join(directory, current.sha256 + ".zip"), { force: true });
+          await NodeFSP.rm(NodePath.join(directory, current.sha256 + ".zip"), {
+            force: true,
+          }).catch(() => {});
         }
         return { url, version, checkedAt };
       });
@@ -223,6 +251,9 @@ export function createLauncherPackages(
 
     remove(id: string) {
       return serialize(id, async (directory) => {
+        const job = staging.get(id);
+        job?.controller.abort();
+        await job?.done;
         mounted.get(id)?.zip.close();
         mounted.delete(id);
         await NodeFSP.rm(directory, { recursive: true, force: true });
@@ -272,6 +303,7 @@ export function createLauncherPackages(
     },
 
     close() {
+      for (const job of staging.values()) job.controller.abort();
       for (const app of mounted.values()) app.zip.close();
       mounted.clear();
     },
