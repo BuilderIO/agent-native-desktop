@@ -15,28 +15,41 @@ import {
   SquareArrowOutUpRightIcon,
   XIcon,
 } from "lucide-react";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { source, type SourceMod, type SourceStatus } from "./sourceClient";
 import { selectSourceMod, setEditor, toggleDrawer, useLibrary } from "./library";
-import { ModCode, T3ModArtwork, T3ModCard } from "./T3ModCard";
+import { InstalledMod, ModCode, T3ModArtwork, T3ModCard } from "./T3ModCard";
+import { SourceUpdate } from "./SourceUpdate";
 import { useSourceChat } from "./useSourceChat";
 
 export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolean }) {
   const gt = useGT();
   const slot = useRef<HTMLDivElement>(null);
-  const { requestedMod } = useLibrary();
+  const { requestedMod: selected, sideChat } = useLibrary();
   const chat = useSourceChat();
   const [status, setStatus] = useState<Partial<SourceStatus>>({});
-  const [mods, setMods] = useState<SourceMod[]>([]);
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
+  const request = useRef(0);
+  const [previewPatch, setPreviewPatch] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [description, setDescription] = useState("");
   const [name, setName] = useState("");
-  const [review, setReview] = useState<{ patch: string; saved: boolean } | null>(null);
+  const [review, setReview] = useState<
+    { patch: string; saved: false } | { patch: string; saved: true; base: string } | null
+  >(null);
+  const requestedMod = status.previewing ? null : selected;
+  const installed =
+    requestedMod &&
+    catalog &&
+    catalog !== "error" &&
+    catalog.installedPatches?.includes(requestedMod.patch);
+  const canShare = !status.updatePending && !!name.trim() && !!description.trim();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A native child view has to follow the renderer slot and yield to shell dialogs.
   useLayoutEffect(() => {
@@ -54,9 +67,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
       const key = JSON.stringify(rect);
       if (key === previous) return;
       previous = key;
-      void source({ action: "bounds", rect }).catch(() =>
-        setError(gt("Could not display T3 Code.")),
-      );
+      void source({ action: "bounds", rect }).catch(() => setError(gt("Could not display T3.")));
     };
     const stopResize = observeResize(node, layout);
     const overlays = new MutationObserver(layout);
@@ -73,25 +84,43 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
       void source({ action: "bounds", rect: null }).catch(() => {});
     };
   }, [visible, gt]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh the native edition and catalog when the drawer opens.
+  const refresh = useStableCallback(() => {
+    setCatalog(null);
+    const current = ++request.current;
+    void Promise.all([source({ action: "status" }), source({ action: "catalog" })]).then(
+      ([state, result]) => {
+        if (current !== request.current) return;
+        setStatus(state);
+        setCatalog(result);
+      },
+      () => {
+        if (current === request.current) setCatalog("error");
+      },
+    );
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Updates can replace the managed checkout from the launcher while this tab is hidden.
+  useEffect(() => {
+    function updated() {
+      setReview(null);
+      setName("");
+      setDescription("");
+      setNote("");
+      setError("");
+      refresh();
+    }
+    window.addEventListener("launcher-source-updated", updated);
+    return () => window.removeEventListener("launcher-source-updated", updated);
+  }, [refresh]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read saved mods and the active native preview together when opening or refreshing the drawer.
   useEffect(() => {
     if (!visible || !drawer) return;
-    let active = true;
-    void Promise.all([source({ action: "status" }), source({ action: "catalog" })])
-      .then(([state, catalog]) => {
-        if (active) {
-          setStatus(state);
-          setMods(catalog.mods ?? []);
-        }
-      })
-      .catch(() => {
-        if (active) setError(gt("Could not load T3 Code mods. Refresh to try again."));
-      });
+    refresh();
     return () => {
-      active = false;
+      request.current++;
     };
-  }, [visible, drawer, gt]);
+  }, [visible, drawer, refresh]);
   async function run(label: string, work: () => Promise<void>, failure?: string) {
+    if (busy) return;
     setError("");
     setNote("");
     setBusy(label);
@@ -100,61 +129,105 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
     } catch {
       // Native errors can include machine-specific paths and process output.
       setError(failure ?? gt("Couldn’t finish this step. Try again or review your changes."));
-      await source({ action: "status" }).then(setStatus, () => {});
+      refresh();
     }
     setBusy("");
   }
+  function matchesDraft(patch: string, expected: string) {
+    if (patch === expected) return true;
+    if (selected) selectSourceMod(null);
+    setReview(patch ? { patch, saved: false } : null);
+    setNote(
+      !patch
+        ? gt("No changes found.")
+        : expected
+          ? gt("Your edits changed. Review them again before continuing.")
+          : gt("You have unsaved changes. Review them before trying another mod."),
+    );
+    return false;
+  }
+  async function checkDraft(expected = "") {
+    const { patch = "" } = await source({ action: "review" });
+    return matchesDraft(patch, expected);
+  }
   function edit(mod?: SourceMod) {
-    return run(gt("Preparing T3 Code…"), async () => {
-      const { workspace } = await source({ action: "prepare" });
-      if (!workspace) {
-        setError(gt("Could not prepare T3 Code. Try again."));
-        return;
-      }
-      if (mod) {
-        await chat(workspace, mod.instructions);
-      } else {
-        await chat(workspace, "");
-      }
-      setName(mod?.name ?? "");
-      setDescription("");
-      setReview(null);
-      setStatus((prev) => ({ ...prev, prepared: true }));
-      setEditor("t3", true);
-    });
+    return run(
+      gt("Preparing T3…"),
+      async () => {
+        if (mod && !(await checkDraft())) return;
+        const { workspace } = await source({ action: "prepare" });
+        if (!workspace) {
+          setError(gt("Could not prepare T3. Try again."));
+          return;
+        }
+        await chat(workspace, mod?.instructions ?? "");
+        setName(mod?.name ?? "");
+        setDescription("");
+        setReview(null);
+        setStatus((prev) => ({ ...prev, prepared: true }));
+        setEditor("t3", true);
+      },
+      gt("Could not open the mod chat. Check your local server and try again."),
+    );
   }
   function inspect(saved: boolean) {
-    return run(gt("Reading changes…"), async () => {
-      const result = await source({ action: "review" });
-      const patch = (saved ? result.savedPatch : result.patch) ?? "";
-      setReview(patch ? { patch, saved } : null);
-      if (!patch) setNote(gt("No changes found."));
-    });
+    return run(
+      gt("Reading changes…"),
+      async () => {
+        const { patch, savedPatch, base } = await source({ action: "review" });
+        if (saved) {
+          if (savedPatch && base) setReview({ patch: savedPatch, saved: true, base });
+          else setNote(gt("The last change you kept cannot be shared on its own."));
+        } else {
+          if (selected) selectSourceMod(null);
+          setReview(patch ? { patch, saved: false } : null);
+          if (!patch) setNote(gt("No changes found."));
+        }
+      },
+      gt("Could not read changes. Check that your edits are limited to apps/web/src."),
+    );
   }
   function change(action: "save" | "discard" | "rollback") {
-    return run(gt("Updating T3 Code…"), async () => {
-      if (
-        action === "discard" &&
-        !(await requestConfirmDialog(gt("Discard all unsaved changes to T3 Code?")))
-      )
-        return;
-      if (
-        action === "rollback" &&
-        !(await requestConfirmDialog(gt("Restore the previous version of T3 Code?")))
-      )
-        return;
-      setStatus(await source({ action }));
-      setReview(null);
-      if (action !== "save") {
-        setName("");
-        setDescription("");
-      }
-      if (action === "save") setNote(gt("Saved version"));
-    });
+    return run(
+      gt("Updating T3…"),
+      async () => {
+        let reviewedPatch = review?.patch ?? previewPatch;
+        if (action === "discard") {
+          if (
+            !(await requestConfirmDialog(gt("Discard all unsaved changes to T3?"), {
+              variant: "destructive",
+            }))
+          )
+            return;
+          const { patch = "" } = await source({ action: "review" });
+          if (!patch && status.previewing) reviewedPatch = "";
+          if (!matchesDraft(patch, reviewedPatch)) return;
+        }
+        if (action === "rollback") {
+          if (!(await checkDraft())) return;
+          if (!(await requestConfirmDialog(gt("Restore the previous version of T3?")))) return;
+        }
+        setStatus(await source(action === "discard" ? { action, reviewedPatch } : { action }));
+        setReview(null);
+        setPreviewPatch("");
+        if (action !== "save") {
+          setName("");
+          setDescription("");
+        }
+        if (action === "save") setNote(gt("Saved version"));
+        if (action !== "discard") {
+          refresh();
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+        }
+      },
+      action === "save"
+        ? gt("Could not keep this preview. Review changes and build again.")
+        : undefined,
+    );
   }
   function share(action: "submit" | "export") {
-    if (!review?.saved || !review.patch) return;
-    const { patch } = review;
+    if (!review?.saved || !canShare) return;
+    const { patch, base } = review;
     const failure = gt("Could not submit. Check your GitHub connection and team access.");
     return run(
       action === "submit" ? gt("Submitting…") : gt("Saving mod…"),
@@ -166,7 +239,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
             instructions: description.trim(),
             patch,
             version: 1,
-            base: "38bf07b48706076ac2138b0cb508312acc2feb15",
+            base,
             app: "t3",
           },
         });
@@ -183,40 +256,41 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
     );
   }
   function build(mod?: SourceMod) {
-    return run(mod ? gt("Applying mod…") : gt("Building preview…"), async () => {
-      let patch = review?.patch;
-      if (mod) {
-        const draft = await source({ action: "review" });
-        if (draft.patch) {
+    if (mod && (installed || status.updatePending)) return;
+    return run(
+      mod ? gt("Applying mod…") : gt("Building preview…"),
+      async () => {
+        let patch = review?.patch;
+        if (mod) {
+          if (!(await checkDraft())) return;
+          const applied = await source({ action: "apply", mod });
           selectSourceMod(null);
-          setReview({ patch: draft.patch, saved: false });
-          setNote(gt("You have unsaved changes. Review them before trying another mod."));
+          setName(mod.name);
+          setDescription("");
+          setStatus((prev) => ({ ...prev, prepared: true }));
+          patch = applied.patch;
+          setReview(patch ? { patch, saved: false } : null);
+          // Git regenerates index hashes and hunk positions when a saved mod is present.
+          const content = (diff: string) =>
+            diff.replace(/^index [0-9a-f]+\.\.[0-9a-f]+/gm, "index").replace(/^@@ .*? @@/gm, "@@");
+          if (patch && content(patch) !== content(mod.patch)) {
+            setNote(gt("The changes differ from this mod. Review them before building."));
+            return;
+          }
+        } else if (!(await checkDraft(patch))) return;
+        if (!patch) {
+          setNote(gt("No changes found."));
           return;
         }
-        const applied = await source({ action: "apply", mod });
-        selectSourceMod(null);
-        setName(mod.name);
-        setDescription("");
-        setStatus((prev) => ({ ...prev, prepared: true }));
-        patch = applied.patch;
-        if (patch) setReview({ patch, saved: false });
-        // Git regenerates index hashes and hunk positions when a saved mod is present.
-        // Anything beyond those differences needs a fresh confirmation.
-        const content = (diff: string) =>
-          diff.replace(/^index [0-9a-f]+\.\.[0-9a-f]+/gm, "index").replace(/^@@ .*? @@/gm, "@@");
-        if (patch && content(patch) !== content(mod.patch)) {
-          setNote(gt("The changes differ from this mod. Review them before building."));
-          return;
-        }
-      }
-      if (!patch) {
-        setNote(gt("No changes found."));
-        return;
-      }
-      setBusy(gt("Building preview…"));
-      setStatus(await source({ action: "preview", reviewedPatch: patch }));
-      setReview(null);
-    });
+        setBusy(gt("Building preview…"));
+        setStatus(await source({ action: "preview", reviewedPatch: patch }));
+        setPreviewPatch(patch);
+        setReview(null);
+      },
+      mod
+        ? gt("Could not preview this mod. Review your changes or try editing with your agent.")
+        : gt("Could not build this preview. Check your changes with your agent and try again."),
+    );
   }
   function choose(mod: SourceMod | null) {
     selectSourceMod(mod);
@@ -229,7 +303,6 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
       {gt("Preview runs this code locally. Only build changes you trust.")}
     </p>
   );
-  const canShare = !!name.trim() && !!description.trim();
   return (
     <div className="absolute inset-0 flex">
       <div ref={slot} data-t3-slot="" className="min-w-0 flex-1" />
@@ -252,7 +325,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
                 ? gt("Share mod")
                 : review && !requestedMod
                   ? gt("Review changes")
-                  : gt("T3 Code mods")}
+                  : gt("T3 mods")}
             </h2>
             <Button
               variant="ghost"
@@ -283,215 +356,256 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
                 {note}
               </p>
             ) : null}
-            <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
-              {requestedMod ? (
-                <>
-                  <div className="flex items-center gap-3">
-                    <T3ModArtwork mod={requestedMod} />
-                    <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
-                      {requestedMod.name}
-                    </h3>
-                  </div>
-                  <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
-                    {requestedMod.instructions}
-                  </p>
-                  <ModCode patch={requestedMod.patch} />
-                  {warning}
-                  <div className="space-y-2">
-                    <Button className="w-full" onClick={() => void build(requestedMod)}>
-                      {gt("Build preview")}
-                    </Button>
+            {catalog === "error" ? (
+              <div role="alert" className="space-y-2 text-xs text-muted-foreground">
+                <p>{gt("Could not load T3 mods. Refresh to try again.")}</p>
+                <Button variant="outline" size="sm" onClick={refresh}>
+                  {gt("Retry")}
+                </Button>
+              </div>
+            ) : !catalog ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {gt("Loading mods…")}
+              </p>
+            ) : (
+              <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
+                {status.updatePending && !status.previewing && (!review || requestedMod) ? (
+                  <SourceUpdate />
+                ) : null}
+                {requestedMod ? (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <T3ModArtwork mod={requestedMod} />
+                      <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
+                        {requestedMod.name}
+                      </h3>
+                    </div>
+                    <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+                      {requestedMod.instructions}
+                    </p>
+                    <ModCode patch={requestedMod.patch} />
+                    {installed ? <InstalledMod /> : warning}
+                    <div className="space-y-2">
+                      {!installed ? (
+                        <Button
+                          className="w-full"
+                          disabled={status.updatePending}
+                          onClick={() => void build(requestedMod)}
+                        >
+                          {gt("Build preview")}
+                        </Button>
+                      ) : null}
+                      <Button
+                        className="w-full"
+                        variant="outline"
+                        onClick={() => void edit(requestedMod)}
+                      >
+                        <MessageSquareIcon />
+                        {gt("Adapt with agent")}
+                      </Button>
+                    </div>
+                  </>
+                ) : review?.saved ? (
+                  <>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium">{gt("Name")}</span>
+                      <Input
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder={gt("Compact rows")}
+                        maxLength={100}
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium">{gt("Description")}</span>
+                      <Textarea
+                        value={description}
+                        onChange={(event) => setDescription(event.target.value)}
+                        rows={3}
+                        maxLength={180}
+                        placeholder={gt("What does your mod do?")}
+                      />
+                    </label>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {gt(
+                        "Only the last change you kept goes to the team for review. Approved mods appear in the Mod Store.",
+                      )}
+                    </p>
+                    <ModCode patch={review.patch} />
                     <Button
                       className="w-full"
-                      variant="outline"
-                      onClick={() => void edit(requestedMod)}
-                    >
-                      <MessageSquareIcon />
-                      {gt("Adapt with agent")}
-                    </Button>
-                  </div>
-                </>
-              ) : review?.saved ? (
-                <>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium">{gt("Name")}</span>
-                    <Input
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                      placeholder={gt("Compact rows")}
-                      maxLength={100}
-                    />
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium">{gt("Description")}</span>
-                    <Textarea
-                      value={description}
-                      onChange={(event) => setDescription(event.target.value)}
-                      rows={3}
-                      maxLength={180}
-                      placeholder={gt("What does your mod do?")}
-                    />
-                  </label>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {gt(
-                      "Your mod and its code go to the team for review. Approved mods appear in the Mod Store.",
-                    )}
-                  </p>
-                  <Button
-                    className="w-full"
-                    disabled={!canShare}
-                    onClick={() => void share("submit")}
-                  >
-                    {gt("Submit for review")}
-                  </Button>
-                  <details className="group/advanced border-t pt-3">
-                    <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
-                      <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
-                      {gt("Advanced")}
-                    </summary>
-                    <div className="mt-3">
-                      <ModCode patch={review.patch} />
-                    </div>
-                    <Button
-                      className="mt-2"
-                      size="sm"
-                      variant="ghost"
                       disabled={!canShare}
-                      onClick={() => void share("export")}
+                      onClick={() => void share("submit")}
                     >
-                      <FileDownIcon />
-                      {gt("Export file")}
+                      {gt("Submit for review")}
                     </Button>
-                  </details>
-                </>
-              ) : review ? (
-                <>
-                  <ModCode patch={review.patch} />
-                  {warning}
-                  <div className="flex gap-2">
-                    <Button className="flex-1" onClick={() => void build()}>
-                      {gt("Build preview")}
-                    </Button>
-                    <Button variant="outline" onClick={() => void change("discard")}>
-                      {gt("Discard")}
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  {status.previewing ? (
-                    <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
-                      <p className="font-medium">{gt("Preview")}</p>
-                      <div className="flex gap-2">
-                        <Button className="flex-1" onClick={() => void change("save")}>
-                          <CheckIcon />
-                          {gt("Keep")}
-                        </Button>
-                        <Button
-                          className="flex-1"
-                          variant="outline"
-                          onClick={() => void change("discard")}
-                        >
-                          {gt("Discard")}
-                        </Button>
-                      </div>
+                    <details className="group/advanced border-t pt-3">
+                      <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
+                        <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
+                        {gt("Advanced")}
+                      </summary>
+                      <Button
+                        className="mt-2"
+                        size="sm"
+                        variant="ghost"
+                        disabled={!canShare}
+                        onClick={() => void share("export")}
+                      >
+                        <FileDownIcon />
+                        {gt("Export file")}
+                      </Button>
+                    </details>
+                  </>
+                ) : review ? (
+                  <>
+                    <ModCode patch={review.patch} expanded />
+                    {warning}
+                    <div className="flex flex-wrap gap-2">
+                      <Button className="flex-1" onClick={() => void build()}>
+                        {gt("Build preview")}
+                      </Button>
+                      <Button variant="outline" onClick={() => void change("discard")}>
+                        {gt("Discard")}
+                      </Button>
                     </div>
-                  ) : (
-                    <>
-                      {status.saved ? (
-                        <div className="flex items-center justify-between gap-2">
-                          <Button size="sm" variant="outline" onClick={() => void inspect(true)}>
-                            <ShareIcon />
-                            {gt("Share mod")}
+                    {error ? (
+                      <Button variant="outline" className="w-full" onClick={() => void edit()}>
+                        <MessageSquareIcon />
+                        {gt("Edit with agent")}
+                      </Button>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    {status.previewing ? (
+                      <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <p className="font-medium">{gt("Preview")}</p>
+                          <Button
+                            size="compact"
+                            variant="ghost-muted"
+                            onClick={() => void inspect(false)}
+                          >
+                            {gt("Review changes")}
                           </Button>
-                          {status.canRollback ? (
-                            <Button
-                              size="sm"
-                              variant="ghost-muted"
-                              onClick={() => void change("rollback")}
-                            >
-                              <RotateCcwIcon />
-                              {gt("Roll back")}
-                            </Button>
-                          ) : null}
                         </div>
-                      ) : null}
-                      <div className="divide-y divide-border/70">
-                        {mods.map((mod) => (
-                          <T3ModCard
-                            key={mod.name + mod.patch}
-                            mod={mod}
-                            onSelect={() => choose(mod)}
-                          />
-                        ))}
+                        <div className="flex flex-wrap gap-2">
+                          <Button className="flex-1" onClick={() => void change("save")}>
+                            <CheckIcon />
+                            {gt("Keep")}
+                          </Button>
+                          <Button
+                            className="flex-1"
+                            variant="outline"
+                            onClick={() => void change("discard")}
+                          >
+                            {gt("Discard")}
+                          </Button>
+                        </div>
                       </div>
-                      <div className="space-y-2">
-                        <Button variant="outline" className="w-full" onClick={() => void edit()}>
-                          <PlusIcon />
-                          {gt("Make your own mod")}
-                        </Button>
+                    ) : (
+                      <>
                         {status.prepared ? (
                           <Button
-                            variant="ghost"
+                            variant={sideChat || status.preview ? "default" : "outline"}
                             className="w-full"
                             onClick={() => void inspect(false)}
                           >
                             {gt("Review changes")}
                           </Button>
                         ) : null}
-                      </div>
-                    </>
-                  )}
-                  <details className="group/advanced border-t pt-3">
-                    <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
-                      <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
-                      {gt("Advanced")}
-                    </summary>
-                    <div className="mt-2 flex flex-col items-start gap-1">
-                      {!status.previewing ? (
+                        {status.saved ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={status.updatePending}
+                              onClick={() => void inspect(true)}
+                            >
+                              <ShareIcon />
+                              {gt("Share mod")}
+                            </Button>
+                            {status.canRollback ? (
+                              <Button
+                                size="sm"
+                                variant="ghost-muted"
+                                onClick={() => void change("rollback")}
+                              >
+                                <RotateCcwIcon />
+                                {gt("Roll back")}
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        <div className="divide-y divide-border/70">
+                          {catalog.mods?.map((mod) => (
+                            <T3ModCard
+                              key={mod.name + mod.patch}
+                              mod={mod}
+                              installed={catalog.installedPatches?.includes(mod.patch) ?? false}
+                              onSelect={() => choose(mod)}
+                            />
+                          ))}
+                        </div>
+                        <Button variant="outline" className="w-full" onClick={() => void edit()}>
+                          <PlusIcon />
+                          {gt("Make your own mod")}
+                        </Button>
+                      </>
+                    )}
+                    <details className="group/advanced border-t pt-3">
+                      <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
+                        <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
+                        {gt("Advanced")}
+                      </summary>
+                      <div className="mt-2 flex flex-col items-start gap-1">
+                        {!status.previewing ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              void run(gt("Opening mod…"), async () => {
+                                const { item } = await source({ action: "import" });
+                                if (item) choose(item);
+                              })
+                            }
+                          >
+                            <FileUpIcon />
+                            {gt("Import file")}
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="ghost"
                           onClick={() =>
-                            void run(gt("Opening mod…"), async () => {
-                              const { item } = await source({ action: "import" });
-                              if (item) choose(item);
+                            void run(gt("Opening window…"), async () => {
+                              await source({ action: "pop" });
                             })
                           }
                         >
-                          <FileUpIcon />
-                          {gt("Import file")}
+                          <SquareArrowOutUpRightIcon />
+                          {gt("Open in separate window")}
                         </Button>
-                      ) : null}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          void run(gt("Opening window…"), async () => {
-                            await source({ action: "pop" });
-                          })
-                        }
-                      >
-                        <SquareArrowOutUpRightIcon />
-                        {gt("Open in separate window")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          void run(gt("Creating shortcut…"), async () => {
-                            const { path } = await source({ action: "shortcut" });
-                            if (path) setNote(gt("Mac app shortcut added."));
-                          })
-                        }
-                      >
-                        {gt("Add Mac app shortcut")}
-                      </Button>
-                    </div>
-                  </details>
-                </>
-              )}
-            </fieldset>
+                        {import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              void run(gt("Creating shortcut…"), async () => {
+                                const { path } = await source({ action: "shortcut" });
+                                if (path) setNote(gt("Mac app shortcut added."));
+                              })
+                            }
+                          >
+                            {gt("Add Mac app shortcut")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </details>
+                  </>
+                )}
+              </fieldset>
+            )}
           </div>
         </aside>
       ) : null}

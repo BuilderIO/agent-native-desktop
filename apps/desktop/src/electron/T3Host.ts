@@ -140,7 +140,7 @@ async function offerAgents() {
     type: "question",
     message: "Use Claude and Codex on this Mac?",
     detail:
-      "T3 Code can use your installed agents, sign-ins and tools. Your chats stay in a separate T3 profile. You can change this in T3 Code Settings under Providers.",
+      "T3 can use your installed agents, sign-ins and tools. Your chats stay in a separate T3 profile. You can change this in T3 Settings under Providers.",
     buttons: ["Use Mac agents", "Set up later"],
     cancelId: 1,
     defaultId: 0,
@@ -161,7 +161,8 @@ async function launch(
     [profile, workspace, temp].map((dir) => NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 })),
   );
   if (
-    process.env.AGENT_NATIVE_LAUNCHER === "1" &&
+    (process.env.AGENT_NATIVE_LAUNCHER === "1" ||
+      (process.env.AGENT_NATIVE_PROOF_MODE === "1" && process.env.AGENT_NATIVE_ISOLATED !== "1")) &&
     !process.argv.includes("--agent-native-desktop-smoke")
   ) {
     await configureFirstLaunch(profile, offerAgents, () => NodeOS.userInfo());

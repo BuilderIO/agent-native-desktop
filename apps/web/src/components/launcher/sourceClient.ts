@@ -12,10 +12,29 @@ export type SourceStatus = {
   canRollback: boolean;
   preview: boolean;
   previewing: boolean;
+  updatePending?: boolean;
+  updating?: boolean;
+  updateError?: string;
 };
 type Request = {
   action:
     | "updates"
+    | "localList"
+    | "localWorkspace"
+    | "localPreview"
+    | "localOpen"
+    | "localSave"
+    | "localDiscard"
+    | "localRollback"
+    | "localRemove"
+    | "styleStatus"
+    | "styleDraftDigest"
+    | "styleWorkspace"
+    | "stylePreview"
+    | "styleSave"
+    | "styleDiscard"
+    | "styleEnable"
+    | "upgrade"
     | "create"
     | "open"
     | "close"
@@ -37,6 +56,12 @@ type Request = {
     | "bounds";
   frequency?: "daily" | "manual" | "weekly" | "now";
   reviewedPatch?: string;
+  reviewedUrl?: string;
+  id?: string;
+  version?: string;
+  enabled?: boolean;
+  reviewedCss?: string;
+  reviewedDigest?: string;
   mod?: SourceMod;
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
@@ -46,6 +71,21 @@ type Reply = Partial<SourceStatus> & {
   schedule?: "daily" | "manual" | "weekly";
   checkedAt?: number;
   workspace?: string;
+  base?: string;
+  installedPatches?: string[];
+  id?: string;
+  apps?: Array<{
+    id: string;
+    name: string;
+    updatedAt: number;
+    canRollback: boolean;
+    draft?: boolean;
+  }>;
+  url?: string;
+  css?: string;
+  draftDigest?: string;
+  enabled?: boolean;
+  needsReview?: boolean;
   patch?: string;
   savedPatch?: string;
   mods?: SourceMod[];
@@ -55,10 +95,11 @@ type Reply = Partial<SourceStatus> & {
 };
 const bridge = (
   globalThis as typeof globalThis & {
-    launcherPackages?: { source?: (request: Request) => Promise<Reply> };
+    launcherPackages?: { t3Supported?: boolean; source?: (request: Request) => Promise<Reply> };
   }
 ).launcherPackages;
 export const hasSource = !!bridge?.source;
+export const hasT3 = hasSource && bridge?.t3Supported !== false;
 export function source(request: Request) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
   return bridge.source(request);

@@ -8,6 +8,7 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
+import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
 
 interface Release {
@@ -176,6 +177,9 @@ export function createLauncherPackages(
   }
 
   return {
+    version(id: string) {
+      return mounted.get(id)?.version;
+    },
     ensure(id: string, frequency: Frequency) {
       return serialize(id, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
@@ -248,9 +252,12 @@ export function createLauncherPackages(
           : (NodeStream.Readable.toWeb(
               await app.zip.openReadStreamPromise(entry),
             ) as ReadableStream<Uint8Array>);
-      const script = body && figcraftTabsScript(url, app, origin);
+      const script =
+        body &&
+        name === "index.html" &&
+        editorStylesScript(origin) + (figcraftTabsScript(url, app, origin) ?? "");
       const content = script
-        ? (await new Response(body).text()).replace("</body>", () => script + "</body>")
+        ? (await new Response(body).text()).replace(/<\/body>/i, () => script + "</body>")
         : body;
       return new Response(content, {
         headers: {

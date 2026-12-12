@@ -149,7 +149,7 @@ export function createT3View() {
       if (!guest || disposed) return;
       if (!popup) {
         popup = new Electron.BrowserWindow({
-          title: "T3 Code",
+          title: "T3",
           width: 1200,
           height: 800,
           show: false,

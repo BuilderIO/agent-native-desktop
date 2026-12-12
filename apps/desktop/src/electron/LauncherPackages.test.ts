@@ -96,6 +96,32 @@ it("serializes installs, respects update cadence across restarts and keeps a ver
   }
 });
 
+it("binds the custom style adapter to the installed root and forgets it on removal", async () => {
+  await using cache = await tempCache();
+  const archive = zip({
+    "index.html": "<body>Art</body>",
+    "nested/index.html": "<body>nested</body>",
+  });
+  const packages = createLauncherPackages(cache.path, origin, [
+    { id: "editor", web: pin(archive, "1") },
+  ]);
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(archive));
+  try {
+    expect(packages.version("editor")).toBeUndefined();
+    const { url } = await packages.ensure("editor", "manual");
+    expect(download).toHaveBeenCalledOnce();
+    expect(packages.version("editor")).toBe("1");
+    expect(await (await packages.serve(new Request(url))).text()).toContain("<script>");
+    expect(await (await packages.serve(new Request(url + "nested/index.html"))).text()).toBe(
+      "<body>nested</body>",
+    );
+    await packages.remove("editor");
+    expect(packages.version("editor")).toBeUndefined();
+  } finally {
+    packages.close();
+  }
+});
+
 it("limits package hosts to the catalog and serves PhotoCraft's split files without rewriting them", async () => {
   await using cache = await tempCache();
   const archive = zip({

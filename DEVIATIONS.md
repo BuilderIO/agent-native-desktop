@@ -2,7 +2,7 @@
 
 The preview opens My Apps on a fresh profile. Account setup remains available from chat and Settings. The standard client keeps its chat landing page. Direct thread and workspace app links keep their routes.
 
-- Desktop uses `VITE_AGENT_NATIVE_LAUNCHER=1` at build time and `AGENT_NATIVE_LAUNCHER=1` in Electron. The Apple silicon preview builder sets both and gives the app its own identity and profile. Settings > Labs > App launcher overrides the landing page on this device. Turning it off restores chat navigation and keeps installed apps and editor settings. The preview still supports opening account setup manually.
+- In the standard desktop app, Settings > Labs > App launcher enables the App Store, Mod Store, My Apps and launcher chat appearance on this device. The switch starts off. Turning it off restores chat navigation and keeps installed apps and editor settings. The separate Apple silicon preview starts enabled and also offers a local Mac shortcut. The standard app supports opening T3 in its own window.
 - The desktop launcher puts Home, Chats and live app tabs in the title bar. Back to apps leaves the chat drawer. Side chat uses a bottom composer. The original sidebar app list returns when the Labs switch is off.
 - Settings > Labs > Sidebar chat style defaults to Automatic. Claude and ChatGPT change the sidebar styling without changing the provider. Agent Native restores the original look. Full New chat keeps its normal layout.
 - Create new app starts a local project with a draft agent request. The user chooses when to send it.

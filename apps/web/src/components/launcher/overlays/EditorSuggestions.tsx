@@ -18,7 +18,7 @@ import {
 } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import type { ChatMessage } from "~/types";
-import { toggleMod, useLibrary } from "../library";
+import { isLocalApp, toggleMod, useLibrary } from "../library";
 import { usePreferences } from "./DesignMods";
 import { applyRecipe, recipeFromReply, type Recipe } from "./designRecipes";
 
@@ -74,19 +74,26 @@ export function EditorSuggestions({
     composerDraftHasUserContent(store.getComposerDraft(target)),
   );
   if (hasDraft) return null;
-  if (!app || app.id === "t3") {
+  if (!app || app.id === "t3" || isLocalApp(app)) {
     if (last) return null;
-    const prompts = app
+    const editing = app && isLocalApp(app) && app.saved;
+    const prompts = editing
       ? [
-          { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
-          { Icon: PinIcon, label: gt("Pin favorite projects") },
-          { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
+          { Icon: PaletteIcon, label: gt("Add a dark theme") },
+          { Icon: Rows3Icon, label: gt("Make the layout more compact") },
+          { Icon: LightbulbIcon, label: gt("Improve keyboard navigation") },
         ]
-      : [
-          { Icon: BookOpenIcon, label: gt("Build a reading list") },
-          { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
-          { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
-        ];
+      : app?.id === "t3"
+        ? [
+            { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
+            { Icon: PinIcon, label: gt("Pin favorite projects") },
+            { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
+          ]
+        : [
+            { Icon: BookOpenIcon, label: gt("Build a reading list") },
+            { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
+            { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
+          ];
     return (
       <div
         className="mb-3 flex flex-col items-start gap-2"
@@ -95,7 +102,11 @@ export function EditorSuggestions({
         aria-label={gt("Suggested prompts")}
       >
         <p className="mb-1 text-sm font-medium">
-          {app ? gt("What would you change in T3 Code?") : gt("What would you like to build?")}
+          {editing
+            ? gt("What would you change in {name}?", { name: app.name })
+            : app?.id === "t3"
+              ? gt("What would you change in T3?")
+              : gt("What would you like to build?")}
         </p>
         {prompts.map(({ Icon, label }) => (
           <Button

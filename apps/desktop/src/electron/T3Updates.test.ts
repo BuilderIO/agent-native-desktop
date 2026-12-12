@@ -104,3 +104,22 @@ it("persists failures separately and permits immediate manual retry", async () =
   await expect(reopened.check()).rejects.toThrow("No valid");
   expect(await reopened.status()).toEqual(last);
 });
+
+it("only requests one replay on a due open and never while idle or manual", async () => {
+  await using test = await fixture();
+  const replay = vi.fn();
+  await test.updates.setSchedule("manual");
+  test.updates.onOpen(replay);
+  await test.updates.status();
+  expect(replay).not.toHaveBeenCalled();
+  test.request.mockResolvedValueOnce(Response.json([release("0.1.17")]));
+  await test.updates.setSchedule("weekly");
+  test.updates.onOpen(replay);
+  test.updates.onOpen(replay);
+  await test.updates.status();
+  await test.updates.check();
+  expect(replay).toHaveBeenCalledOnce();
+  test.updates.onOpen(replay);
+  await test.updates.status();
+  expect(replay).toHaveBeenCalledOnce();
+});

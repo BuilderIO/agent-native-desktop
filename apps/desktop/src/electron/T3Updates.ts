@@ -107,12 +107,15 @@ export function createT3Updates(root: string, clock = Date.now) {
   }
 
   return {
-    onOpen() {
+    onOpen(onDue?: () => void) {
       void state
         .then(({ schedule, checkedAt, retryAt }) => {
           const now = clock();
           if (schedule === "manual" || now < retryAt) return;
-          if (!checkedAt || now - checkedAt >= intervals[schedule]) return check();
+          if (!checkedAt || now - checkedAt >= intervals[schedule]) {
+            if (!pending) onDue?.();
+            return check();
+          }
         })
         .catch(() => undefined);
     },

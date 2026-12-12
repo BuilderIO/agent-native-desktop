@@ -6,18 +6,32 @@ import { isAbsolutePath } from "@t3tools/shared/path";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 
-import { useComposerDraftStore } from "~/composerDraftStore";
+import { useLocation, useRouter } from "@tanstack/react-router";
+import { activeEditor, useLibrary } from "./library";
+import type { DraftId } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOpenLocalWorkspace } from "~/hooks/useOpenLocalWorkspace";
 import { randomUUID } from "~/lib/utils";
 
+let latestRequest = 0;
+function beginRequest() {
+  latestRequest += 1;
+  return latestRequest;
+}
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
 
 export function useSourceChat() {
   const gt = useGT();
   const workspace = useOpenLocalWorkspace();
   const newThread = useNewThreadHandler();
-  return async (workspacePath: string, prompt: string): Promise<void> => {
+  const router = useRouter();
+  const location = useLocation({ select: (l) => l.href });
+  const { active } = useLibrary();
+  return async (workspacePath: string, prompt: string): Promise<DraftId> => {
+    const current = () => activeEditor() === active && router.state.location.href === location;
+    if (!current()) throw new Error("The active chat changed.");
+    const request = beginRequest();
+    let opened: DraftId | undefined;
     const platform = window.desktopBridge?.getClientPlatform();
     if (!workspace.ready || !isPlatform(platform)) {
       throw new Error(gt("This computer's server is not connected yet"));
@@ -34,26 +48,26 @@ export function useSourceChat() {
         platform,
       },
       async (projectRef) => {
+        if (request !== latestRequest || !current()) return null;
         const draft = await newThread(projectRef, {
           fresh: true,
+          localSource: true,
           envMode: "local",
           startFromOrigin: false,
           prompt,
         });
-        if (draft) {
-          const store = useComposerDraftStore.getState();
-          // The managed checkout exists only on this computer, even if another project shares its repository.
-          store.setDraftThreadContext(draft.draftId, {
-            projectRef,
-            environmentSelection: "manual",
-            loadBalancedEnvironmentId: null,
-            runtimeMode: "approval-required",
-          });
-          store.setRuntimeMode(draft.draftId, "approval-required");
-        }
+        opened = draft?.draftId;
         return draft;
       },
     );
     if (!response.ok) throw new Error(response.message);
+    if (
+      !opened ||
+      activeEditor() !== active ||
+      request !== latestRequest ||
+      router.state.location.pathname !== "/draft/" + opened
+    )
+      throw new Error("The active chat changed.");
+    return opened;
   };
 }

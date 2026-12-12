@@ -24,7 +24,7 @@ import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
-import { closeEditor, setEditor, toggleDrawer, useLibrary } from "./library";
+import { closeEditor, isLocalApp, setEditor, toggleDrawer, useLibrary } from "./library";
 import { AppTile } from "./StoreArt";
 
 const brand = "Agent Native";
@@ -40,8 +40,7 @@ export function LauncherTabs() {
   const current =
     !selected && (index || sideChat) ? tabs.find((t) => t.app.id === active)?.app : undefined;
   const atHome = index && !current && !selected;
-  const creating = sideChat && !active;
-  const atChats = !index && !current && !selected && !creating;
+  const atChats = !index && !current && !selected;
   const selectedKey = selected ? shellAppKey(selected) : current?.id;
   const figcraft = useFigcraftTabs();
   const activeDocument =
@@ -189,20 +188,6 @@ export function LauncherTabs() {
         ref={strip}
         className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none]"
       >
-        {creating ? (
-          <div className="flex h-8 items-center gap-2 rounded-lg border bg-background px-2 text-ui font-medium shadow-xs">
-            <PlusIcon className="size-4" />
-            {gt("New app")}
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Close")}
-              onClick={() => void home()}
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </div>
-        ) : null}
         {apps.map((app) => tab(app))}
         {tabs.map(({ app }) =>
           app.id === "figcraft" && figcraft
@@ -222,7 +207,7 @@ export function LauncherTabs() {
         </Button>
       )}
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
-      {current ? (
+      {current && !isLocalApp(current) ? (
         <>
           <Button
             size="sm"

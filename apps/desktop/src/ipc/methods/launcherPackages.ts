@@ -57,15 +57,16 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       handler: (id, event) => invoke(event, () => packages.remove(id)),
     }),
   );
-  if (
-    process.versions.electron &&
-    (yield* HostProcess.Platform) === "darwin" &&
-    (yield* HostProcess.Architecture) === "arm64"
-  ) {
+  if (process.versions.electron) {
     const { createSourceLauncher, sourceRequest } = yield* Effect.promise(
       () => import("../../electron/SourceLauncher.ts"),
     );
-    const launcher = createSourceLauncher(directory);
+    const launcher = createSourceLauncher(
+      directory,
+      origin,
+      packages.version,
+      (yield* HostProcess.Platform) === "darwin" && (yield* HostProcess.Architecture) === "arm64",
+    );
     yield* Effect.addFinalizer(() => Effect.promise(() => launcher.dispose()));
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({
@@ -78,6 +79,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
           ),
       }),
     );
+    return (request: Request) =>
+      new URL(request.url).hostname.endsWith(".localapp.invalid")
+        ? launcher.serve(request)
+        : packages.serve(request);
   }
   return packages.serve;
 });

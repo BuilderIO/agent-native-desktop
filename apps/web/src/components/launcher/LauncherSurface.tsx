@@ -6,12 +6,12 @@ import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
-import { designMods, toggleDrawer, toggleMod, useLibrary } from "./library";
+import { designMods, isLocalApp, toggleDrawer, toggleMod, useLibrary } from "./library";
+import { EditorStyles } from "./EditorStyles";
+import { hasSource } from "./sourceClient";
+import { LocalAppEditor } from "./LocalAppEditor";
 import { FigcraftFrame } from "./FigcraftTabs";
 import { T3Editor } from "./T3Editor";
-const LauncherLanding = lazy(async () => ({
-  default: (await import("./LauncherLanding")).LauncherLanding,
-}));
 const DesignMods = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).DesignMods,
 }));
@@ -26,9 +26,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const m = useMessages();
   const tab = tabs.find((t) => t.app.id === active);
   // Keep open editor frames mounted when switching layouts in Labs.
-  const creating = enabled && sideChat && !active;
-  if (tabs.length === 0 && !creating) return children;
-  const show = creating || (enabled && !!tab && (home || sideChat));
+  if (tabs.length === 0) return children;
+  const show = enabled && !!tab && (home || sideChat);
   return (
     <div className="flex size-full min-h-0 min-w-0 flex-col overflow-hidden md:flex-row">
       <div
@@ -51,20 +50,18 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       >
         <div className="relative flex min-h-0 flex-1">
           <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-            {creating ? (
-              <Suspense fallback={null}>
-                <LauncherLanding alongside />
-              </Suspense>
-            ) : null}
-            {tabs.map(({ app, url }) => (
+            {tabs.map(({ app, url, version }) => (
               <div
                 key={app.id}
+                data-style-tab={app.id}
                 className={cn(
                   "absolute inset-0 has-[[data-figcraft-tabs=unified]]:[--figcraft-top:0px]",
                   active !== app.id && "hidden",
                 )}
               >
-                {app.id === "t3" ? (
+                {isLocalApp(app) ? (
+                  <LocalAppEditor app={app} url={url} chatVisible={active === app.id && sideChat} />
+                ) : app.id === "t3" ? (
                   <T3Editor visible={show && active === app.id} drawer={drawer} />
                 ) : (
                   <>
@@ -88,10 +85,17 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     </Suspense>
                   </>
                 )}
+                {app.web && hasSource ? (
+                  <EditorStyles
+                    appId={app.id}
+                    version={version}
+                    visible={show && active === app.id && drawer}
+                  />
+                ) : null}
               </div>
             ))}
           </div>
-          {drawer && show && tab && tab.app.id !== "t3" ? (
+          {drawer && show && tab && !isLocalApp(tab.app) && tab.app.id !== "t3" ? (
             <aside className="absolute inset-y-0 right-0 z-40 w-72 max-w-full space-y-5 overflow-y-auto border-l bg-background p-4 shadow-md lg:static lg:shadow-none">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold">{gt("{name} mods", { name: tab.app.name })}</h2>
@@ -131,6 +135,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   />
                 </label>
               ))}
+              <div data-style-controls={tab.app.id} />
               <Suspense fallback={null}>
                 <RecipeTools
                   appId={tab.app.id}

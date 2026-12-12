@@ -8,6 +8,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { useSourceChat } from "./useSourceChat";
 
 const fixtures = vi.hoisted(() => ({
+  pending: undefined as Promise<void> | undefined,
   projects: [] as EnvironmentProject[],
   create: vi.fn(
     async ({
@@ -17,6 +18,7 @@ const fixtures = vi.hoisted(() => ({
       environmentId: EnvironmentId;
       input: { projectId: ProjectId; title: string; workspaceRoot: string };
     }) => {
+      if (input.workspaceRoot === "/work/slow") await fixtures.pending;
       fixtures.projects.push({
         environmentId,
         id: input.projectId,
@@ -60,9 +62,14 @@ function OpenSource() {
         Open source
       </button>
       <button onClick={() => void open("/work/managed/figcraft", "")}>Blank chat</button>
+      <button onClick={() => void open("/work/slow", "").catch(stale)}>Slow workspace</button>
+      <button onClick={() => void open("/work/second", "").then(chosen)}>Second workspace</button>
     </>
   );
 }
+
+const stale = vi.fn();
+const chosen = vi.fn();
 
 it("creates the managed project once, reuses it for fresh unsent local drafts and leaves other drafts intact", async () => {
   using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
@@ -120,4 +127,36 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   cleanup.defer(() => store.clearDraftThread(blank));
   expect(store.getComposerDraft(blank)?.prompt ?? "").toBe("");
   expect(store.getComposerDraft(next)?.prompt).toBe("Make the tabs compact");
+});
+
+it("keeps the newest project when workspace creation finishes out of order", async () => {
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
+  const slow = Promise.withResolvers<void>();
+  fixtures.pending = slow.promise;
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <OpenSource />
+    </GTProvider>,
+  );
+  try {
+    await screen.getByRole("button", { name: "Slow workspace" }).click();
+    await screen.getByRole("button", { name: "Second workspace" }).click();
+    await vi.waitFor(() => expect(chosen).toHaveBeenCalledOnce());
+    const draftId = chosen.mock.calls[0]![0];
+    const path = "/draft/" + draftId;
+    expect(screen.router?.state.location.pathname).toBe(path);
+    slow.resolve();
+    await vi.waitFor(() => expect(stale).toHaveBeenCalledOnce());
+    expect(screen.router?.state.location.pathname).toBe(path);
+    const store = useComposerDraftStore.getState();
+    expect(store.getDraftSession(draftId)).toMatchObject({
+      projectId: fixtures.projects.find((item) => item.workspaceRoot === "/work/second")?.id,
+      environmentSelection: "manual",
+      runtimeMode: "approval-required",
+    });
+    store.clearDraftThread(draftId);
+  } finally {
+    slow.resolve();
+    fixtures.pending = undefined;
+  }
 });

@@ -35,17 +35,35 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
 exposeClerkBridge({ passkeys: true });
 
 if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.origin}/`)) {
+  // Check on each call so a Labs change takes effect without restarting.
+  // Closing and detaching must still work after the user switches it off.
+  const preview = process.argv.includes("--launcher-mode=preview");
+  function invokeLauncher(channel: string, payload: unknown) {
+    const operation =
+      channel === IpcChannels.LAUNCHER_SOURCE_CHANNEL
+        ? (payload as { action?: string; rect?: unknown })
+        : undefined;
+    const cleanup =
+      operation?.action === "close" || (operation?.action === "bounds" && operation.rect === null);
+    if (!cleanup) {
+      let enabled = preview;
+      try {
+        const value = window.localStorage.getItem("agent-native:launcher-preview");
+        enabled = value === "1" || (value === null && preview);
+      } catch {
+        enabled = false;
+      }
+      if (!enabled) return Promise.reject(new Error("Enable App launcher in Labs."));
+    }
+    return ipcRenderer.invoke(channel, payload);
+  }
   contextBridge.exposeInMainWorld("launcherPackages", {
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.
-    ...(process.platform === "darwin" && process.arch === "arm64"
-      ? {
-          source: (request: unknown) =>
-            ipcRenderer.invoke(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request),
-        }
-      : {}),
+    t3Supported: process.platform === "darwin" && process.arch === "arm64",
+    source: (request: unknown) => invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request),
     ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
-      ipcRenderer.invoke(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
-    remove: (id: string) => ipcRenderer.invoke(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
+      invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
+    remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
   });
 }
 

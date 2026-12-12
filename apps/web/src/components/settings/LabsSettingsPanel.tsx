@@ -52,11 +52,12 @@ import { AlwaysOnSettingsRows } from "../alwaysOn/AlwaysOnSettingsRows";
 /** Features still settling in. */
 export function LabsSettingsPanel() {
   const gt = useGT();
+  const launcher = useLauncherPreview();
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         {IS_AGENT_NATIVE ? <AppLauncherRow /> : null}
-        {IS_AGENT_NATIVE ? <LauncherChatStyleRow /> : null}
+        {IS_AGENT_NATIVE && launcher ? <LauncherChatStyleRow /> : null}
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
         {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}

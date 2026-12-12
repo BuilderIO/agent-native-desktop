@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
-import * as NodeFSP from "node:fs/promises";
+import { createLocalApps } from "./LocalApps.ts";
+import { createEditorStyles } from "./EditorStyles.ts";
 import * as NodePath from "node:path";
 import { createT3Updates } from "./T3Updates.ts";
 import { createT3Host, version } from "./T3Host.ts";
@@ -10,21 +11,26 @@ import { createSourceModStore, validate, type SourceMod } from "./SourceModStore
 import { installT3Shortcut, listenForT3Shortcut } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
 
-const appGuide = `# Local app
-
-Build the user's app locally with Agent Native by default. For a new project, create a
-standalone app in a subfolder here using https://agent-native.com/docs/getting-started.
-Reuse the existing project on later requests. Implement the main workflow as reusable
-actions that the UI and agent can both call.
-
-Run the app locally, verify the main workflow and show the user the local preview.
-Keep the project private. Do not publish, push or deploy it.
-`;
-
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
   action: Schema.Literals([
     "updates",
+    "localList",
+    "localWorkspace",
+    "localPreview",
+    "localOpen",
+    "localSave",
+    "localDiscard",
+    "localRollback",
+    "localRemove",
+    "styleStatus",
+    "styleDraftDigest",
+    "styleWorkspace",
+    "stylePreview",
+    "styleSave",
+    "styleDiscard",
+    "styleEnable",
+    "upgrade",
     "create",
     "open",
     "close",
@@ -47,6 +53,12 @@ export const sourceRequest = Schema.Struct({
   ]),
   frequency: Schema.optional(Schema.Literals(["weekly", "daily", "manual", "now"])),
   reviewedPatch: Schema.optional(text),
+  reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  enabled: Schema.optional(Schema.Boolean),
+  reviewedCss: Schema.optional(text),
+  reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   rect: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -68,13 +80,24 @@ export const sourceRequest = Schema.Struct({
     }),
   ),
 });
-export function createSourceLauncher(root: string) {
+export function createSourceLauncher(
+  root: string,
+  origin = "t3code://app",
+  installedVersion: (id: string) => string | undefined = () => undefined,
+  t3Supported = true,
+) {
+  const apps = createLocalApps(NodePath.join(root, "projects"), origin);
+  const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   const host = createT3Host(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const store = createSourceModStore();
-  const team = createModCatalog();
-  let reviewed: SourceMod[] = [];
+  const team = createModCatalog(undefined, NodePath.join(root, "team-catalog"));
+  const base = store.list()[0]!.base;
+  let reviewed: SourceMod[] | undefined;
+  let updating = false;
+  let updateError: string | undefined;
+  let disposed = false;
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
   let loaded = false;
@@ -102,13 +125,24 @@ export function createSourceLauncher(root: string) {
     }
   }
   async function production() {
-    await load(await editions.current());
+    const path = await editions.current();
     previewing = false;
+    try {
+      await load(path);
+    } catch (error) {
+      if (!path || closeRequested || disposed) throw error;
+      // Only an unmodified replay with a verified predecessor may move the pointer back.
+      const previous = await editions.rollback(path).catch(() => undefined);
+      await load(previous);
+      updateError = "Could not open the saved edition.";
+    }
   }
   async function details() {
-    return { ...(await editions.status()), previewing };
+    if (updating) return { updating, updatePending: true, previewing };
+    return { ...(await editions.status()), previewing, updating, updateError };
   }
-  function catalog() {
+  async function catalog() {
+    reviewed ??= await team.cached();
     const mods = store.list();
     const seen = new Set(mods.map((item) => item.patch));
     for (const item of reviewed) {
@@ -117,17 +151,109 @@ export function createSourceLauncher(root: string) {
         seen.add(item.patch);
       }
     }
-    return { mods };
+    const installedPatches = updating
+      ? []
+      : await editions.installedPatches(mods.map((item) => item.patch));
+    return { mods, installedPatches };
   }
   function requireMod(mod: SourceMod | undefined) {
-    if (!mod || mod.base !== "38bf07b48706076ac2138b0cb508312acc2feb15")
-      throw new Error("This mod targets another version of T3 Code.");
+    if (!mod || mod.base !== base) throw new Error("This mod targets another version of T3 Code.");
     return validate(mod);
   }
+  async function upgrade(automatic: boolean) {
+    if (disposed || previewing || updating || (automatic && busy)) return;
+    updating = true;
+    updateError = undefined;
+    try {
+      if ((await editions.status()).updatePending) {
+        await editions.upgrade();
+        // The running guest may have a live agent turn. Only an explicit request may restart it.
+        if (!automatic && loaded && !disposed) await production();
+      }
+    } catch (error) {
+      updateError = "Could not update the saved edition.";
+      if (!automatic) throw error;
+    } finally {
+      updating = false;
+    }
+  }
   async function handle(
-    { action, rect, mod, reviewedPatch, frequency }: typeof sourceRequest.Type,
+    {
+      action,
+      rect,
+      mod,
+      reviewedPatch,
+      reviewedUrl,
+      frequency,
+      id,
+      version: release,
+      enabled,
+      reviewedCss,
+      reviewedDigest,
+    }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
   ) {
+    if (disposed) throw new Error("Launcher closed.");
+    if (action === "create") return apps.create();
+    if (action === "localList") return { apps: await apps.list() };
+    if (action.startsWith("local")) {
+      if (!id) throw new Error("Choose a local app.");
+      switch (action) {
+        case "localWorkspace":
+          return { workspace: await apps.workspace(id) };
+        case "localOpen":
+          return { url: await apps.open(id) };
+        case "localPreview":
+          return { url: await apps.preview(id) };
+        case "localSave":
+          if (!reviewedUrl) throw new Error("Preview the app before saving.");
+          await apps.save(id, reviewedUrl);
+          break;
+        case "localDiscard":
+          await apps.discard(id);
+          break;
+        case "localRollback":
+          await apps.rollback(id);
+          break;
+        case "localRemove":
+          await apps.remove(id);
+          break;
+        default:
+          throw new Error("Unknown app action.");
+      }
+      return {};
+    }
+    if (action.startsWith("style")) {
+      if (!id || !release || installedVersion(id) !== release)
+        throw new Error("Reopen the installed editor.");
+      switch (action) {
+        case "styleWorkspace":
+          return { workspace: await styles.workspace(id, release) };
+        case "stylePreview":
+          return { css: await styles.preview(id, release) };
+        case "styleSave":
+          if (reviewedCss === undefined) throw new Error("Preview styles before saving.");
+          await styles.save(id, release, reviewedCss);
+          break;
+        case "styleDraftDigest":
+          return { draftDigest: await styles.draftDigest(id, release) };
+        case "styleDiscard":
+          if (reviewedCss === undefined && !reviewedDigest)
+            throw new Error("Check the draft before discarding.");
+          await styles.discard(id, release, reviewedCss, reviewedDigest);
+          break;
+        case "styleEnable":
+          if (enabled === undefined) throw new Error("Choose a style setting.");
+          await styles.enable(id, release, enabled);
+          break;
+        case "styleStatus":
+          break;
+        default:
+          throw new Error("Unknown style action.");
+      }
+      return styles.status(id, release);
+    }
+    if (!t3Supported) throw new Error("T3 Code requires an Apple silicon Mac.");
     if (action === "bounds") {
       if (owner) view?.bounds(owner, rect ?? null);
       return {};
@@ -149,23 +275,20 @@ export function createSourceLauncher(root: string) {
       view = undefined;
       return {};
     }
-    if (busy) throw new Error("Another T3 Code operation is in progress.");
+    if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
+      throw new Error("Another T3 Code operation is in progress.");
     busy = true;
     try {
       switch (action) {
-        case "create": {
-          const apps = NodePath.join(root, "projects");
-          await NodeFSP.mkdir(apps, { recursive: true, mode: 0o700 });
-          const workspace = await NodeFSP.mkdtemp(NodePath.join(apps, "app-"));
-          await NodeFSP.writeFile(NodePath.join(workspace, "AGENTS.md"), appGuide, { flag: "wx" });
-          await NodeFSP.writeFile(NodePath.join(workspace, "CLAUDE.md"), "@AGENTS.md\n", {
-            flag: "wx",
-          });
-          return { workspace };
-        }
+        case "upgrade":
+          if (previewing) throw new Error("Keep or discard the preview before updating.");
+          await upgrade(false);
+          break;
         case "open":
           await production();
-          updates.onOpen();
+          updates.onOpen(() => {
+            void upgrade(true);
+          });
           return { version };
         case "close":
           await close();
@@ -173,12 +296,16 @@ export function createSourceLauncher(root: string) {
         case "prepare":
           return { workspace: await editions.prepare() };
         case "review":
-          return { patch: await editions.diff(), savedPatch: await editions.latestDiff() };
+          return { patch: await editions.diff(), savedPatch: await editions.shareDiff(), base };
         case "apply": {
           const item = requireMod(mod);
+          if (previewing || (await editions.status()).updatePending)
+            throw new Error("Finish your current changes before applying another mod.");
           await editions.prepare();
-          if (previewing) await production();
-          await editions.apply(item.patch);
+          if (await editions.diff()) throw new Error("Save or discard your existing draft first.");
+          if ((await editions.installedPatches([item.patch])).length)
+            throw new Error("This mod is already installed.");
+          await editions.apply(item.patch, true);
           return { patch: await editions.diff() };
         }
         case "preview": {
@@ -197,14 +324,15 @@ export function createSourceLauncher(root: string) {
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
           await editions.save();
-          await production();
+          // Keep promotes the running preview in place. Preserve its live thread and scroll position.
+          previewing = false;
           break;
         case "rollback":
           await editions.rollback();
           await production();
           break;
         case "discard":
-          await editions.discard();
+          await editions.discard(reviewedPatch);
           if (previewing) await production();
           break;
         case "pop":
@@ -215,15 +343,20 @@ export function createSourceLauncher(root: string) {
         case "sync":
           reviewed = await team.list();
           return catalog();
+        case "export":
         case "submit": {
           const item = requireMod(mod);
-          if (item.patch !== (await editions.latestDiff()))
+          if (
+            (await editions.status()).updatePending ||
+            item.patch !== (await editions.shareDiff())
+          )
             throw new Error("The saved mod changed. Open Share mod again.");
+          if (action === "export") {
+            await store.exportFile(item);
+            return {};
+          }
           return { location: await team.submit(item) };
         }
-        case "export":
-          await store.exportFile(requireMod(mod));
-          return {};
         case "import":
           return { item: await store.importFile() };
       }
@@ -253,7 +386,9 @@ export function createSourceLauncher(root: string) {
   });
   return {
     handle,
+    serve: (request: Request) => apps.serve(request),
     async dispose() {
+      disposed = true;
       unsubscribe();
       closeRequested = true;
       await close();

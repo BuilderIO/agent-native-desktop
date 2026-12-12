@@ -166,7 +166,11 @@ import {
 import { lazy, Suspense } from "react";
 import { SidebarBrand } from "./launcher/SidebarBrand";
 import { sidebarAppearance } from "./launcher/sidebarAppearance";
-import { LauncherSideChatContext, useLauncherChatStyle } from "../lib/appLauncher";
+import {
+  LauncherSideChatContext,
+  useLauncherChatStyle,
+  useLauncherPreview,
+} from "../lib/appLauncher";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -1295,6 +1299,16 @@ export default function ChatView(props: ChatViewProps) {
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
   const handleNewThreadInActiveProject = () => {
+    if (launcherChat) {
+      if (activeProjectRef)
+        void handleNewThread(activeProjectRef, {
+          fresh: true,
+          localSource: true,
+          envMode: "local",
+          startFromOrigin: false,
+        });
+      return;
+    }
     if (IS_AGENT_NATIVE) {
       dispatchMenuAction("chat.new");
       return;
@@ -1516,8 +1530,11 @@ export default function ChatView(props: ChatViewProps) {
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const stylePreference = useLauncherChatStyle();
+  const launcherPreview = useLauncherPreview();
   const { appearance, showAcp, override } = sidebarAppearance(
-    launcherChat || (workspaceCompact && !embedded && IS_AGENT_NATIVE) ? stylePreference : "native",
+    launcherChat || (launcherPreview && workspaceCompact && !embedded && IS_AGENT_NATIVE)
+      ? stylePreference
+      : "native",
     selectedProvider,
     selectedProviderEntry?.acpRegistryAgentId,
   );

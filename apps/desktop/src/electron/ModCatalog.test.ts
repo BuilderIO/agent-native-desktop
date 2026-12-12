@@ -1,3 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise real cache files in disposable profiles.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { createModCatalog } from "./ModCatalog.ts";
 import type { SourceMod } from "./SourceModStore.ts";
@@ -20,85 +25,296 @@ const mod: SourceMod = {
 `,
 };
 
+const temp = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "team-mod-"));
+const id = NodeCrypto.createHash("sha256").update(mod.base).update(mod.patch).digest("hex");
+const branch = `mods/t3-${id}`;
+const path = `reviewed/t3/${id}.t3mod.json`;
+const head = "b".repeat(40);
+const main = { ref: "refs/heads/main", object: { type: "commit", sha } };
+const base = { sha: "c".repeat(40), truncated: false, tree: [] };
+const next = { sha: "d".repeat(40) };
+const created = { sha: head };
+const ref = { ref: `refs/heads/${branch}`, object: { type: "commit", sha: head } };
+const pr = {
+  number: 23,
+  html_url: "https://github.com/BuilderIO/mod-anything/pull/23",
+  state: "open",
+  merged_at: null,
+  base: { ref: "main", repo: privateRepo },
+  head: { ref: branch, repo: privateRepo, sha: head },
+};
+
+function fixture(item: object) {
+  const bytes = Buffer.from(JSON.stringify(item));
+  const digest = NodeCrypto.createHash("sha1")
+    .update(`blob ${bytes.length}\0`)
+    .update(bytes)
+    .digest("hex");
+  const file = { path, type: "blob", mode: "100644", size: bytes.length, sha: digest };
+  const blob = {
+    sha: digest,
+    size: bytes.length,
+    encoding: "base64",
+    content: bytes.toString("base64").replace(/.{60}/g, "$&\n"),
+  };
+  return { file, blob };
+}
+
+const { file, blob } = fixture(mod);
+const change = {
+  ahead_by: 1,
+  files: [{ filename: path, status: "added", sha: file.sha }],
+};
+const offline = new Error("Connection lost");
+
 function fake(...responses: unknown[]) {
   return vi.fn(async (_args: string[], _input?: string) => {
     const value = responses.shift();
     if (value === undefined) throw new Error("Unexpected request");
+    if (value instanceof Error) throw value;
     return JSON.stringify(value);
   });
 }
 
-it("sends only validated mod data over stdin to a fresh branch and requests review", async () => {
-  const gh = fake(privateRepo, { object: { type: "commit", sha } }, {}, {}, { number: 23 });
+it("publishes a complete commit with a create-only ref and sends mod data on stdin", async () => {
+  const gh = fake(privateRepo, [], main, base, next, created, ref, pr);
   const catalog = createModCatalog(gh);
   await expect(catalog.submit({ ...mod, patch: "bad" })).rejects.toThrow();
   expect(gh).not.toHaveBeenCalled();
-  await expect(catalog.submit(mod)).resolves.toBe(
-    "https://github.com/BuilderIO/mod-anything/pull/23",
-  );
+  await expect(catalog.submit(mod)).resolves.toBe(pr.html_url);
   const calls = gh.mock.calls.map(([args, input]) => {
     expect(args.slice(0, 4)).toEqual(["api", "--hostname", "github.com", "--method"]);
     expect(args.join(" ")).not.toContain(mod.name);
     if (input) expect(args.slice(-2)).toEqual(["--input", "-"]);
     return { method: args[4], path: args[5], body: input ? JSON.parse(input) : undefined };
   });
-  expect(calls.map(({ method, path }) => [method, path])).toEqual([
+  expect(calls.map((call) => [call.method, call.path])).toEqual([
     ["GET", repo],
-    ["GET", repo + "/git/ref/heads/main"],
-    ["POST", repo + "/git/refs"],
     [
-      "PUT",
-      expect.stringMatching(
-        /^repos\/BuilderIO\/mod-anything\/contents\/reviewed\/t3\/[a-f0-9]{64}\.t3mod\.json$/,
-      ),
+      "GET",
+      repo +
+        "/pulls?head=" +
+        encodeURIComponent("BuilderIO:" + branch) +
+        "&base=main&state=all&per_page=1",
     ],
+    ["GET", repo + "/git/ref/heads/main"],
+    ["GET", repo + "/git/trees/" + sha + "?recursive=1"],
+    ["POST", repo + "/git/trees"],
+    ["POST", repo + "/git/commits"],
+    ["POST", repo + "/git/refs"],
     ["POST", repo + "/pulls"],
   ]);
-  const branch = calls[3]!.body.branch;
-  expect(branch).toMatch(/^mods\/t3-[a-f0-9-]+$/);
-  expect(calls[2]!.body).toEqual({ ref: "refs/heads/" + branch, sha });
-  expect(JSON.parse(Buffer.from(calls[3]!.body.content, "base64").toString("utf8"))).toEqual(mod);
-  expect(calls[4]!.body).toMatchObject({ head: branch, base: "main" });
-});
-
-it("fails closed on a public repository, a missing CLI or an unconfirmed PR", async () => {
-  const gh = fake({ ...privateRepo, private: false });
-  await expect(createModCatalog(gh).submit(mod)).rejects.toThrow("private");
-  expect(gh).toHaveBeenCalledTimes(1);
-  const unavailable = createModCatalog(async () => {
-    throw new Error("Install GitHub CLI");
+  expect(calls[4]!.body).toEqual({
+    base_tree: base.sha,
+    tree: [{ path, mode: "100644", type: "blob", content: JSON.stringify(mod) }],
   });
-  await expect(unavailable.submit(mod)).rejects.toThrow("Install GitHub CLI");
-  const partial = fake(privateRepo, { object: { type: "commit", sha } }, {}, {}, {});
-  await expect(createModCatalog(partial).submit(mod)).rejects.toThrow("Check branch");
+  expect(calls[5]!.body).toMatchObject({ parents: [sha], tree: next.sha });
+  expect(calls[6]!.body).toEqual({ ref: ref.ref, sha: head });
+  expect(calls[7]!.body).toMatchObject({ head: branch, base: "main" });
 });
 
-it("reads reviewed main blobs and skips links, invalid items and duplicate patches", async () => {
-  const file = { path: "reviewed/t3/a.json", type: "blob", mode: "100644", size: 512, sha };
+it("recovers lost ref and PR responses and reuses the review after restart", async () => {
+  const gh = fake(privateRepo, [], main, base, next, created, offline, ref, change, offline, [pr]);
+  await expect(createModCatalog(gh).submit(mod)).resolves.toBe(pr.html_url);
+  const retry = fake(privateRepo, [pr], change);
+  await expect(createModCatalog(retry).submit(mod)).resolves.toBe(pr.html_url);
+  expect(retry.mock.calls.every(([args]) => args[4] === "GET")).toBe(true);
+  const merged = fake(
+    privateRepo,
+    [{ ...pr, state: "closed", merged_at: "2026-01-01T12:00:00Z" }],
+    { sha: head, files: change.files },
+  );
+  await expect(createModCatalog(merged).submit(mod)).resolves.toBe(pr.html_url);
+});
+
+it("preserves existing files and racing branch changes after timeouts", async () => {
+  const reviewed = fake(privateRepo, [], main, { ...base, tree: [file] });
+  await expect(createModCatalog(reviewed).submit(mod)).rejects.toThrow("already");
+  expect(reviewed.mock.calls.every(([args]) => args[4] === "GET")).toBe(true);
+  const blocked = fake(privateRepo, [], main, { ...base, tree: [{ ...file, path: "reviewed" }] });
+  await expect(createModCatalog(blocked).submit(mod)).rejects.toThrow("folder");
+  expect(blocked.mock.calls.every(([args]) => args[4] === "GET")).toBe(true);
+  for (const conflict of [
+    { ...change, ahead_by: 2 },
+    { ...change, files: [...change.files, { filename: "README.md" }] },
+    { ...change, files: [{ ...change.files[0], sha }] },
+  ]) {
+    const gh = fake(privateRepo, [], main, base, next, created, offline, ref, conflict);
+    await expect(createModCatalog(gh).submit(mod)).rejects.toThrow("Check branch");
+    const writes = gh.mock.calls.filter(([args]) => args[4] !== "GET");
+    expect(writes.map(([args]) => args.slice(4, 6))).toEqual([
+      ["POST", repo + "/git/trees"],
+      ["POST", repo + "/git/commits"],
+      ["POST", repo + "/git/refs"],
+    ]);
+  }
+});
+
+it("rejects public or renamed repos, missing CLI and mismatched review receipts", async () => {
+  for (const info of [
+    { ...privateRepo, private: false },
+    { ...privateRepo, full_name: "other/mod-anything" },
+  ]) {
+    const gh = fake(info);
+    await expect(createModCatalog(gh).submit(mod)).rejects.toThrow("private");
+    expect(gh).toHaveBeenCalledTimes(1);
+  }
+  const unavailable = createModCatalog(fake(new Error("Install GitHub CLI")));
+  await expect(unavailable.submit(mod)).rejects.toThrow("Install GitHub CLI");
+  const fork = { ...privateRepo, full_name: "someone/mod-anything" };
+  for (const wrong of [
+    { number: 23 },
+    { ...pr, number: 22 },
+    { ...pr, html_url: "https://github.com/other/mod-anything/pull/23" },
+    { ...pr, head: { ...pr.head, repo: fork } },
+    { ...pr, head: { ...pr.head, ref: "another" } },
+    { ...pr, head: { ...pr.head, sha } },
+    { ...pr, base: { ...pr.base, ref: "other" } },
+    { ...pr, base: { ...pr.base, repo: fork } },
+    { ...pr, state: "closed" },
+  ]) {
+    const gh = fake(privateRepo, [], main, base, next, created, ref, wrong, [wrong]);
+    await expect(createModCatalog(gh).submit(mod)).rejects.toThrow("Check branch");
+  }
+});
+
+it("concurrent submissions converge on the winner's verified commit and PR", async () => {
+  const other = { sha: "e".repeat(40) };
+  const first = fake(privateRepo, [], main, base, next, created, ref, pr);
+  const second = fake(
+    privateRepo,
+    [],
+    main,
+    base,
+    next,
+    other,
+    new Error("Ref already exists"),
+    ref,
+    change,
+    new Error("PR already exists"),
+    [pr],
+  );
+  const results = await Promise.all([
+    createModCatalog(first).submit(mod),
+    createModCatalog(second).submit(mod),
+  ]);
+  expect(results).toEqual([pr.html_url, pr.html_url]);
+  expect(second.mock.calls[8]![0][5]).toBe(repo + "/compare/main..." + head);
+});
+
+it("reads pinned main blobs and skips links, invalid files and duplicate patches", async () => {
+  const invalid = fixture({ ...mod, patch: "bad" });
+  const duplicate = fixture({ ...mod, name: "Alternate" });
   const tree = [
     file,
     { ...file, path: "reviewed/t3/b.json" },
-    { ...file, path: "reviewed/t3/c.json", sha: "b".repeat(40) },
-    { ...file, path: "reviewed/t3/d.json", sha: "c".repeat(40) },
-    { ...file, path: "pending/t3/d.json", sha: "d".repeat(40) },
-    { ...file, mode: "120000", sha: "e".repeat(40) },
-    { ...file, size: 8 * 1024 * 1024, sha: "f".repeat(40) },
+    { ...invalid.file, path: "reviewed/t3/c.json" },
+    { ...duplicate.file, path: "reviewed/t3/d.json" },
+    { ...file, path: "pending/t3/d.json", sha },
+    { ...file, mode: "120000", sha },
+    { ...file, size: 8 * 1024 * 1024, sha },
   ];
-  const blob = (data: object) => ({
-    encoding: "base64",
-    content: Buffer.from(JSON.stringify(data)).toString("base64"),
-  });
-  const gh = fake(
-    privateRepo,
-    { tree, truncated: false },
-    blob(mod),
-    blob({ ...mod, patch: "invalid" }),
-    blob(mod),
-  );
-  await expect(createModCatalog(gh).list()).resolves.toEqual([mod]);
+  const gh = fake(privateRepo, { tree, truncated: false }, blob, invalid.blob, duplicate.blob);
+  const catalog = createModCatalog(gh);
+  await expect(catalog.list()).resolves.toEqual([mod]);
+  await expect(catalog.cached()).resolves.toEqual([]);
   expect(gh.mock.calls.map(([args]) => args.slice(4))).toEqual([
     ["GET", repo],
     ["GET", repo + "/git/trees/main?recursive=1"],
-    ...["a", "b", "c"].map((id) => ["GET", repo + "/git/blobs/" + id.repeat(40)]),
+    ...[file, invalid.file, duplicate.file].map((item) => ["GET", repo + "/git/blobs/" + item.sha]),
   ]);
+});
+
+it("shares refreshes and preserves the last complete sync across launches", async () => {
+  await using tmp = await temp();
+  const root = NodePath.join(tmp.path, "team");
+  const snapshot = { ...base, tree: [file] };
+  const gh = fake(privateRepo, snapshot, blob);
+  const catalog = createModCatalog(gh, root);
+  await expect(catalog.cached()).resolves.toEqual([]);
+  await expect(Promise.all([catalog.list(), catalog.list()])).resolves.toEqual([[mod], [mod]]);
+  expect(gh).toHaveBeenCalledTimes(3);
+  const noNetwork = fake();
+  const reopened = createModCatalog(noNetwork, root);
+  const [filename] = await NodeFSP.readdir(root);
+  const cache = NodePath.join(root, filename!);
+  expect((await NodeFSP.stat(cache)).mode & 0o077).toBe(0);
+  for (const failure of [
+    [offline],
+    [{ ...privateRepo, private: false }],
+    [privateRepo, { ...snapshot, truncated: true }],
+    [privateRepo, snapshot, offline],
+    [privateRepo, snapshot, { ...blob, content: "AA==" }],
+    [privateRepo, snapshot, { ...blob, content: "AAAA" + blob.content.slice(4) }],
+    [privateRepo, snapshot, { ...blob, sha }],
+    [privateRepo, snapshot, { ...blob, size: file.size + 1 }],
+  ]) {
+    await expect(createModCatalog(fake(...failure), root).list()).rejects.toThrow();
+    await expect(reopened.cached()).resolves.toEqual([mod]);
+  }
+  await expect(createModCatalog(fake(privateRepo, base), root).list()).resolves.toEqual([]);
+  await expect(reopened.cached()).resolves.toEqual([]);
+  expect(noNetwork).not.toHaveBeenCalled();
+  expect(await NodeFSP.readdir(root)).toEqual([filename]);
+});
+
+it("bounds refresh count and aggregate size before fetching any blobs", async () => {
+  for (const [count, size] of [
+    [33, 512],
+    [5, 4 * 1024 * 1024],
+  ] as const) {
+    const tree = Array.from({ length: count }, (_, i) => ({
+      ...file,
+      path: `reviewed/t3/${i}.json`,
+      sha: i.toString(16).padStart(40, "0"),
+      size,
+    }));
+    const gh = fake(privateRepo, { ...base, tree });
+    await expect(createModCatalog(gh).list()).rejects.toThrow("limit");
+    expect(gh).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("rejects corrupt, oversized and linked cache files without contacting GitHub", async () => {
+  await using tmp = await temp();
+  const gh = fake(privateRepo, base);
+  const catalog = createModCatalog(gh, tmp.path);
+  await catalog.list();
+  const [filename] = await NodeFSP.readdir(tmp.path);
+  const cache = NodePath.join(tmp.path, filename!);
+  for (const data of [
+    "[",
+    "{}",
+    JSON.stringify([mod, mod]),
+    JSON.stringify([{ ...mod, patch: "bad" }]),
+  ]) {
+    await NodeFSP.writeFile(cache, data);
+    await expect(catalog.cached()).resolves.toEqual([]);
+  }
+  await NodeFSP.truncate(cache, 17 * 1024 * 1024);
+  await expect(catalog.cached()).resolves.toEqual([]);
+  const outside = NodePath.join(tmp.path, "outside");
+  await NodeFSP.writeFile(outside, JSON.stringify([mod]));
+  await NodeFSP.unlink(cache);
+  await NodeFSP.symlink(outside, cache);
+  await expect(catalog.cached()).resolves.toEqual([]);
+  const linked = NodePath.join(tmp.path, "linked");
+  await NodeFSP.symlink(tmp.path, linked);
+  await expect(createModCatalog(fake(privateRepo, base), linked).list()).rejects.toThrow();
+  expect(await NodeFSP.readFile(outside, "utf8")).toBe(JSON.stringify([mod]));
+  expect(gh).toHaveBeenCalledTimes(2);
+});
+
+it("cleans up a failed atomic replacement without touching the destination", async () => {
+  await using tmp = await temp();
+  const gh = fake(privateRepo, base, privateRepo, { ...base, tree: [file] }, blob);
+  const catalog = createModCatalog(gh, tmp.path);
+  await catalog.list();
+  const [filename] = await NodeFSP.readdir(tmp.path);
+  const target = NodePath.join(tmp.path, filename!);
+  await NodeFSP.unlink(target);
+  await NodeFSP.mkdir(target);
+  await expect(catalog.list()).rejects.toThrow();
+  expect((await NodeFSP.stat(target)).isDirectory()).toBe(true);
+  expect(await NodeFSP.readdir(tmp.path)).toEqual([filename]);
 });

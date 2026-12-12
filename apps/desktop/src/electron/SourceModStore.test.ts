@@ -21,10 +21,14 @@ const mod: SourceMod = {
 `,
 };
 
-it("round-trips both starter diffs via chosen files without publishing or replacing files", async () => {
+it("round-trips all starter diffs via chosen files without publishing or replacing files", async () => {
   await using tmp = await temp();
   const starters = createSourceModStore().list();
-  expect(starters).toHaveLength(2);
+  expect(starters.map((item) => item.name)).toEqual([
+    "Compact rows",
+    "Duplicate titles",
+    "Stay put",
+  ]);
   for (const starter of starters) {
     expect(starter.base).toEqual(mod.base);
     const file = NodePath.join(tmp.path, starter.name + ".json");

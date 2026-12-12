@@ -2,7 +2,7 @@ import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftC
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
-import { hasSource, source, type SourceMod } from "./sourceClient";
+import { hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
@@ -26,7 +26,7 @@ const excalidraw: ArtcraftApp = {
 };
 export const t3App: ArtcraftApp = {
   id: "t3",
-  name: "T3 Code",
+  name: "T3",
   get summary() {
     return m(msg("Customize the code editor and agent workspace."));
   },
@@ -62,7 +62,7 @@ export const designMods = [
   },
 ] as const;
 export function canLaunch(app: ArtcraftApp) {
-  if (app.id === t3App.id) return hasSource;
+  if (app.id === t3App.id) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -70,6 +70,38 @@ export function localPackage(app: ArtcraftApp) {
 }
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = { installed: Record<string, Install>; recent: string[]; pins: string[] };
+export type LocalApp = ArtcraftApp & {
+  localId: string;
+  saved: boolean;
+  canRollback: boolean;
+};
+
+export function isLocalApp(app: ArtcraftApp): app is LocalApp {
+  return "localId" in app;
+}
+
+function localApp(id: string, name: string, saved: boolean, canRollback = false): LocalApp {
+  return {
+    id: `local:${id}`,
+    localId: id,
+    name,
+    saved,
+    canRollback,
+    get category() {
+      return m(msg("Local app"));
+    },
+    summary: "",
+    source: "",
+    url: "",
+  };
+}
+
+export async function readLocalApps() {
+  const { apps } = await source({ action: "localList" });
+  if (!apps) throw new Error("Missing local app list");
+  return apps.map((app) => localApp(app.id, app.name, !app.draft, app.canRollback));
+}
+
 type Tab = { app: ArtcraftApp; url: string; version: string };
 type Session = {
   library: Library;
@@ -127,6 +159,9 @@ function subscribe(fn: () => void) {
 function snapshot() {
   return session;
 }
+export function activeEditor() {
+  return session.active;
+}
 export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
@@ -156,13 +191,71 @@ export function toggleDrawer() {
 export function clearError() {
   patch({ error: "" });
 }
-export function closeEditor(id: string) {
+export function closeEditor(id: string, error = "") {
   if (id === t3App.id) void source({ action: "close" }).catch(() => {});
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
-    ...(session.active === id ? { active: null, sideChat: false, drawer: false } : {}),
+    ...(session.active === id ? { active: null, sideChat: false, drawer: false, error } : {}),
   });
 }
+export function startLocalApp(id: string) {
+  const app = localApp(id, m(msg("New app")), false);
+  patch({
+    tabs: [...session.tabs, { app, url: "", version: "" }],
+    active: app.id,
+    sideChat: true,
+    requestedMod: null,
+    drawer: false,
+    error: "",
+  });
+}
+
+export async function localAppUrl(action: "localOpen" | "localPreview", id: string) {
+  const { url } = await source({ action, id });
+  if (!url) throw new Error("Missing local app URL");
+  return url;
+}
+
+export async function openLocalApp(app: LocalApp) {
+  if (session.busy) return;
+  if (!session.tabs.some((t) => t.app.id === app.id)) {
+    patch({ busy: app.id, error: "" });
+    try {
+      const url = app.saved
+        ? await localAppUrl("localOpen", app.localId).catch(async (error) => {
+            const { workspace } = await source({ action: "localWorkspace", id: app.localId });
+            if (!workspace) throw error;
+            return "";
+          })
+        : "";
+      patch({ busy: null, tabs: [...session.tabs, { app, url, version: "" }] });
+    } catch {
+      patch({ busy: null, error: m(msg("Could not open this app. Try again.")) });
+      return;
+    }
+  }
+  recordLaunch(app.id);
+  setEditor(app.id);
+}
+
+export function updateLocalApp(app: LocalApp, url: string) {
+  patch({ tabs: session.tabs.map((t) => (t.app.id === app.id ? { ...t, app, url } : t)) });
+}
+
+export function forgetLocalApp(app: LocalApp) {
+  const wasEditing = session.active === app.id && session.sideChat;
+  closeEditor(app.id);
+  const library = session.library;
+  patch({
+    library: {
+      ...library,
+      recent: library.recent.filter((id) => id !== app.id),
+      pins: library.pins.filter((id) => id !== app.id),
+    },
+  });
+  return wasEditing;
+}
+
 export function recordLaunch(id: string) {
   const library = session.library;
   patch({

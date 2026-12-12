@@ -116,7 +116,7 @@ export function validate(value: unknown): SourceMod {
   return mod;
 }
 
-async function directory(path: string) {
+export async function directory(path: string) {
   if (!NodePath.isAbsolute(path) || path.includes("\0")) throw new Error("Invalid mod folder");
   // macOS exposes its system temporary directories through these aliases.
   const folder =
@@ -132,7 +132,7 @@ async function directory(path: string) {
   return current;
 }
 
-async function readJson(file: string, limit = maxBytes): Promise<unknown> {
+export async function readJson(file: string, limit = maxBytes): Promise<unknown> {
   const info = await NodeFSP.lstat(file);
   if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw new Error("Invalid mod file");
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFSP.constants;
@@ -354,6 +354,29 @@ index 0deb918..83ffc06 100644
              {isRegeneratingTitle ? (
                <span role="status" className="sr-only">
                  <T>Regenerating title</T>
+`,
+  },
+  {
+    version: 1,
+    app: "t3",
+    base,
+    name: "Stay put",
+    instructions:
+      "Keep threads in the main list while agents work or wait for approval. Leave pins, folders and status indicators alone.",
+    patch: `diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -497,9 +497,7 @@
+     keepEmptyFolders: keepEmpty,
+   } = input;
+   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
+-  // Folders already separate the work, so boring mode has no Working shelf.
+-  const workingShelfEnabled =
+-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
++  const workingShelfEnabled = false;
+   const inboxReturnsVersion = useSyncExternalStore(
+     inboxReturns.subscribe,
+     inboxReturns.getSnapshot,
 `,
   },
 ];

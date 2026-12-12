@@ -16,8 +16,8 @@ import { ensureLocalApi } from "~/localApi";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { NoProjectsHero } from "../NoProjectsHero";
 import { LauncherHome } from "./LauncherHome";
-import { setEditor } from "./library";
-export function LauncherLanding({ alongside = false }: { alongside?: boolean }) {
+
+export function LauncherLanding() {
   const entries = useWorkspaceAppEntries();
   const activeApp = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
@@ -27,7 +27,6 @@ export function LauncherLanding({ alongside = false }: { alongside?: boolean }) 
   if (activeApp && mode === "panel") return <NoProjectsHero />;
 
   const open = (entry: ShellAppEntry) => {
-    if (alongside) setEditor(null);
     const launch = isElectron
       ? openWorkspaceApp(entry, "fullPage", { persist: false })
       : ensureLocalApi().shell.openExternal(entry.url);
@@ -43,7 +42,6 @@ export function LauncherLanding({ alongside = false }: { alongside?: boolean }) 
     >
       <div className="min-h-0 min-w-0 flex-1">
         <LauncherHome
-          alongside={alongside}
           entries={entries}
           onOpenApp={open}
           onChats={() => {

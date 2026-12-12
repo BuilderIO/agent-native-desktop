@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { ChevronRightIcon, PuzzleIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import type { SourceMod } from "./sourceClient";
 
@@ -73,11 +73,23 @@ export function T3ModArtwork({ mod }: { readonly mod: SourceMod }) {
   );
 }
 
+export function InstalledMod() {
+  const gt = useGT();
+  return (
+    <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+      <CheckIcon className="size-3.5" />
+      {gt("Installed")}
+    </span>
+  );
+}
+
 export function T3ModCard({
   mod,
+  installed,
   onSelect,
 }: {
   readonly mod: SourceMod;
+  readonly installed: boolean;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
@@ -106,23 +118,32 @@ export function T3ModCard({
           </span>
         </span>
       </button>
-      <Button
-        size="sm-pill"
-        variant="secondary"
-
-        aria-label={gt("Get {name}", { name: mod.name })}
-        onClick={onSelect}
-      >
-        {gt("Get")}
-      </Button>
+      {installed ? (
+        <InstalledMod />
+      ) : (
+        <Button
+          size="sm-pill"
+          variant="secondary"
+          aria-label={gt("Get {name}", { name: mod.name })}
+          onClick={onSelect}
+        >
+          {gt("Get")}
+        </Button>
+      )}
     </article>
   );
 }
 
-export function ModCode({ patch }: { readonly patch: string }) {
+export function ModCode({
+  patch,
+  expanded = false,
+}: {
+  readonly patch: string;
+  readonly expanded?: boolean;
+}) {
   const gt = useGT();
   return (
-    <details className="group/code">
+    <details className="group/code" open={expanded}>
       <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
         <ChevronRightIcon className="size-3.5 group-open/code:rotate-90" />
         {gt("View code")}

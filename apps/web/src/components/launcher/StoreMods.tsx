@@ -18,7 +18,7 @@ import {
   toggleMod,
   useLibrary,
 } from "./library";
-import { hasSource, source, type SourceMod } from "./sourceClient";
+import { hasT3, source } from "./sourceClient";
 import { T3ModCard } from "./T3ModCard";
 import { ModArt, AppTile } from "./StoreArt";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -55,17 +55,21 @@ export function EditorMods({ app }: { readonly app: ArtcraftApp }) {
 export function SourceMods({ query }: { readonly query: string }) {
   const gt = useGT();
   const { busy } = useLibrary();
-  const [catalog, setCatalog] = useState<SourceMod[] | "error" | null>(null);
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
   const loading = catalog === null;
   const [syncing, setSyncing] = useState(false);
   const [offline, setOffline] = useState(false);
   function refresh() {
     if (syncing || busy || loading) return;
+    if (catalog === "error") {
+      setCatalog(null);
+      return;
+    }
     setSyncing(true);
     setOffline(false);
     void source({ action: "sync" }).then(
-      ({ mods }) => {
-        setCatalog(mods ?? []);
+      (result) => {
+        setCatalog(result);
         setSyncing(false);
       },
       () => {
@@ -74,13 +78,25 @@ export function SourceMods({ query }: { readonly query: string }) {
       },
     );
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load built-in and previously synced mods without contacting GitHub on mount.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The store can stay mounted behind the native editor while saved mods change.
+  useEffect(() => {
+    function invalidate() {
+      setCatalog(null);
+    }
+    window.addEventListener("launcher-mods-changed", invalidate);
+    window.addEventListener("launcher-source-updated", invalidate);
+    return () => {
+      window.removeEventListener("launcher-mods-changed", invalidate);
+      window.removeEventListener("launcher-source-updated", invalidate);
+    };
+  }, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Local catalog reads never sync over the network.
   useEffect(() => {
     if (!loading) return;
     let current = true;
     void source({ action: "catalog" }).then(
-      ({ mods }) => {
-        if (current) setCatalog(mods ?? []);
+      (result) => {
+        if (current) setCatalog(result);
       },
       () => {
         if (current) setCatalog("error");
@@ -92,12 +108,14 @@ export function SourceMods({ query }: { readonly query: string }) {
   }, [loading]);
 
   const title = gt("Mods for {name}", { name: t3App.name });
-  const results = Array.isArray(catalog)
-    ? catalog.filter((mod) =>
-        [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
-      )
-    : [];
-  if (query && !results.length && !title.toLowerCase().includes(query)) return null;
+  const results =
+    catalog && catalog !== "error"
+      ? (catalog.mods ?? []).filter((mod) =>
+          [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
+        )
+      : [];
+  if (catalog !== "error" && query && !results.length && !title.toLowerCase().includes(query))
+    return null;
   return (
     <section className="space-y-4">
       <div className="flex items-center gap-2">
@@ -107,8 +125,8 @@ export function SourceMods({ query }: { readonly query: string }) {
           size="icon-sm"
           variant="ghost-muted"
           disabled={loading || syncing || !!busy}
-          aria-label={gt("Refresh T3 Code mods")}
-          title={gt("Refresh T3 Code mods")}
+          aria-label={gt("Refresh T3 mods")}
+          title={gt("Refresh T3 mods")}
           onClick={refresh}
         >
           <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
@@ -121,7 +139,7 @@ export function SourceMods({ query }: { readonly query: string }) {
       ) : null}
       {catalog === "error" ? (
         <p role="status" className="text-sm text-muted-foreground">
-          <T>Could not load T3 Code mods. Refresh to try again.</T>
+          <T>Could not load T3 mods. Refresh to try again.</T>
         </p>
       ) : (
         <fieldset
@@ -132,6 +150,7 @@ export function SourceMods({ query }: { readonly query: string }) {
             <T3ModCard
               key={mod.name + mod.patch}
               mod={mod}
+              installed={catalog?.installedPatches?.includes(mod.patch) ?? false}
               onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
             />
           ))}
@@ -223,7 +242,7 @@ export function StoreMods({
   const m = useMessages();
   return (
     <div className="space-y-9">
-      {hasSource ? <SourceMods query={query} /> : null}
+      {hasT3 ? <SourceMods query={query} /> : null}
       {!query ||
       designMods.some((mod) =>
         [m(mod.name), m(mod.summary), app.name].join(" ").toLowerCase().includes(query),
