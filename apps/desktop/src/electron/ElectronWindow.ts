@@ -136,6 +136,8 @@ export class ElectronWindow extends Context.Service<
 // Set by boot.ts for proof launches before any window opens.
 const isIsolatedLaunch = () => process.env.AGENT_NATIVE_ISOLATED === "1";
 
+export const isBackgroundProof = () => process.env.AGENT_NATIVE_BACKGROUND_PROOF === "1";
+
 const auxiliaryWindows = new WeakSet<Electron.BrowserWindow>();
 export function registerAuxiliaryWindow(window: Electron.BrowserWindow) {
   auxiliaryWindows.add(window);
@@ -283,7 +285,7 @@ export const make = Effect.gen(function* () {
     }),
     prepareReveal: Effect.fn("ElectronWindow.prepareReveal")(function (window) {
       return Effect.promise(async () => {
-        if (platform !== "win32" || window.isDestroyed()) {
+        if (platform !== "win32" || isBackgroundProof() || window.isDestroyed()) {
           return false;
         }
         captureRevealWindows.add(window.id);
@@ -299,6 +301,7 @@ export const make = Effect.gen(function* () {
             return;
           }
 
+          if (isBackgroundProof()) return;
           if (isIsolatedLaunch()) {
             window.showInactive();
             return;

@@ -101,10 +101,8 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const currentWindow = () => Option.getOrNull(runSync(windows.main));
-  const backgroundProof =
-    // @effect-diagnostics-next-line processEnvInEffect:off - reads the launcher-provided environment at registration.
-    process.env.AGENT_NATIVE_ISOLATED === "1" &&
-    process.argv.includes("--agent-native-background-proof");
+  const backgroundProof = ElectronWindow.isBackgroundProof();
+  let proofVisibilityPrepared = false;
   let proofFrontmost = false;
   let focusRequests = 0;
   let readyOwner: Electron.BrowserWindow | null = null;
@@ -217,7 +215,9 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
         open: (appKey) => open(appKey),
         reveal: async () => {
           const owner = await ensureWindow();
-          await runPromise(windows.reveal(owner));
+          // Only the explicit shortcut fixture exercises real visibility in background proofs.
+          if (proofVisibilityPrepared) owner.showInactive();
+          else await runPromise(windows.reveal(owner));
           if (backgroundProof) {
             proofFrontmost = true;
             focusRequests++;
@@ -377,6 +377,7 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
       prepare: async (input) => {
         if (!(await open(input.appKey))) throw new Error("Unable to prepare real app selection");
         const owner = await ensureWindow();
+        proofVisibilityPrepared = true;
         if (input.visible) owner.showInactive();
         else owner.hide();
         proofFrontmost = input.frontmost;

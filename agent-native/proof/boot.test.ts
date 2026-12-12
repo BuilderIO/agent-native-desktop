@@ -31,6 +31,8 @@ async function boot(
   if (existingHome !== undefined) env.HOME = existingHome;
   Object.assign(env, options?.env);
   let harness = false;
+  let activationPolicy: string | undefined;
+  let focusable = true;
   let inspectorCloseCount = 0;
   const switches = new Map<string, string>();
   for (const argument of argv) {
@@ -68,6 +70,20 @@ async function boot(
           app: {
             commandLine,
             setPath() {},
+            setActivationPolicy(policy: string) {
+              activationPolicy = policy;
+            },
+            on(event: string, listener: (event: unknown, window: unknown) => void) {
+              if (event === "browser-window-created")
+                listener(
+                  {},
+                  {
+                    setFocusable: (value: boolean) => {
+                      focusable = value;
+                    },
+                  },
+                );
+            },
             exit(code: number) {
               throw new Error(`electron.app.exit(${code})`);
             },
@@ -126,7 +142,7 @@ async function boot(
       return {};
     },
   });
-  return { env, harness, switches, inspectorCloseCount };
+  return { env, harness, switches, inspectorCloseCount, activationPolicy, focusable };
 }
 
 NodeTest.test(
@@ -173,6 +189,19 @@ NodeTest.test("normal launch removes Chromium debug switches supplied on argv", 
   NodeAssert.equal(harness, false);
 });
 
+NodeTest.test("only isolated launches can opt into hidden background windows", async () => {
+  const flag = "--agent-native-background-proof";
+  const normal = await boot([flag], undefined, { env: { AGENT_NATIVE_BACKGROUND_PROOF: "1" } });
+  NodeAssert.equal(normal.env.AGENT_NATIVE_BACKGROUND_PROOF, undefined);
+  NodeAssert.equal(normal.activationPolicy, undefined);
+  NodeAssert.equal(normal.focusable, true);
+  const proof = await boot(["--agent-native-verify", flag]);
+  NodeAssert.equal(proof.harness, true);
+  NodeAssert.equal(proof.activationPolicy, "accessory");
+  NodeAssert.equal(proof.focusable, false);
+  NodeAssert.equal(proof.env.AGENT_NATIVE_BACKGROUND_PROOF, "1");
+});
+
 NodeTest.test("boot closes an inherited Node inspector before installing proof hooks", async () => {
   const { inspectorCloseCount, harness } = await boot(["--agent-native-verify"]);
   NodeAssert.equal(inspectorCloseCount, 1);
@@ -203,13 +232,25 @@ NodeTest.test(
       "--agent-native-proof-profile=desktop-smoke",
       "--remote-debugging-port=0",
     ];
-    const { env, inspectorCloseCount, switches, harness } = await boot(args, undefined, {
+    const options = {
       tmpdir: () => "/private/tmp",
       inspectorUrl: "ws://127.0.0.1:41237/abc123",
       env: {
         AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,mail=http://[::1]:4321",
       },
-    });
+    };
+    const hidden = await boot([...args, "--agent-native-background-proof"], undefined, options);
+    NodeAssert.equal(hidden.activationPolicy, "accessory");
+    NodeAssert.equal(hidden.focusable, false);
+    NodeAssert.equal(hidden.harness, false);
+    NodeAssert.equal(hidden.env.AGENT_NATIVE_BACKGROUND_PROOF, "1");
+    NodeAssert.equal(hidden.inspectorCloseCount, 0);
+    const { env, inspectorCloseCount, switches, harness, focusable } = await boot(
+      args,
+      undefined,
+      options,
+    );
+    NodeAssert.equal(focusable, true);
     NodeAssert.equal(inspectorCloseCount, 0);
     NodeAssert.equal(switches.get("remote-debugging-port"), "0");
     NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");

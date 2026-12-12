@@ -995,7 +995,8 @@ export const make = Effect.gen(function* () {
                   popup = undefined;
                 });
                 child.once("ready-to-show", () => {
-                  if (!child.isDestroyed()) child.showInactive();
+                  if (!ElectronWindow.isBackgroundProof() && !child.isDestroyed())
+                    child.showInactive();
                 });
                 return child.webContents;
               },
@@ -1277,6 +1278,7 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
+      if (ElectronWindow.isBackgroundProof()) return;
       window.webContents.setBackgroundThrottling(true);
       if (persistedSettings.mainWindowMaximized && !isProofMode()) {
         window.maximize();
@@ -1366,6 +1368,7 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("desktop.window.createMainIfBackendReady"));
 
   const showConnectingSplash = Effect.gen(function* () {
+    if (ElectronWindow.isBackgroundProof()) return;
     if (yield* Ref.get(desktopState.quitting)) return;
     if (!hasCreatedMainWindow && (yield* wasOpenedAtLogin)) return;
     const existingSplash = yield* Ref.get(splashWindowRef);
@@ -1432,7 +1435,11 @@ export const make = Effect.gen(function* () {
     const targetWindow = window.value;
     const send = Effect.sync(() => {
       if (targetWindow.isDestroyed()) return;
-      if (channel === MENU_ACTION_CHANNEL && payload === "chat.new")
+      if (
+        channel === MENU_ACTION_CHANNEL &&
+        payload === "chat.new" &&
+        !ElectronWindow.isBackgroundProof()
+      )
         targetWindow.webContents.focus();
       targetWindow.webContents.send(channel, payload);
     });
