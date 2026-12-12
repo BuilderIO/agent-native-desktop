@@ -111,6 +111,31 @@ describe("ElectronWindow", () => {
     windowsForegroundCloseMock.mockReset();
   });
 
+  it.effect(
+    "keeps repeated background reveals hidden while other isolated windows show inactive",
+    () =>
+      Effect.gen(function* () {
+        const windows = yield* ElectronWindow.ElectronWindow;
+        const fake = { ...makeWindowsRevealWindow(), showInactive: vi.fn() };
+        fake.isVisible.mockReturnValue(false);
+        const window = fake as unknown as Electron.BrowserWindow;
+        try {
+          vi.stubEnv("AGENT_NATIVE_ISOLATED", "1");
+          vi.stubEnv("AGENT_NATIVE_BACKGROUND_PROOF", "1");
+          yield* windows.reveal(window);
+          yield* windows.reveal(window);
+          assert.lengthOf(fake.showInactive.mock.calls, 0);
+          vi.stubEnv("AGENT_NATIVE_BACKGROUND_PROOF", undefined);
+          yield* windows.reveal(window);
+          assert.lengthOf(fake.showInactive.mock.calls, 1);
+          for (const action of [fake.show, fake.restore, fake.focus, fake.moveTop, appFocusMock])
+            assert.lengthOf(action.mock.calls, 0);
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      }).pipe(Effect.provide(layerTestFor("darwin"))),
+  );
+
   it.effect("cancels native focus when destroyed during the foreground query", () =>
     Effect.gen(function* () {
       const window = makeWindowsRevealWindow();

@@ -693,6 +693,39 @@ describe("DesktopWindow", () => {
       }),
   );
 
+  it.effect("background proofs open a paintable shell without a splash or chat focus", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
+      try {
+        vi.stubEnv("AGENT_NATIVE_BACKGROUND_PROOF", "1");
+        yield* Effect.gen(function* () {
+          const windows = yield* DesktopWindow.DesktopWindow;
+          yield* windows.showConnectingSplash;
+          assert.equal(yield* Ref.get(createCount), 0);
+          yield* windows.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fake.windowListeners.get("ready-to-show")?.();
+          yield* windows.dispatchMenuAction("chat.new");
+          yield* windows.activate;
+          assert.equal(yield* Ref.get(createCount), 1);
+          assert.equal(createdWindowOptions[0]?.show, false);
+          assert.equal(createdWindowOptions[0]?.webPreferences?.backgroundThrottling, false);
+          assert.lengthOf(fake.setBackgroundThrottling.mock.calls, 0);
+          assert.lengthOf(fake.focusContents.mock.calls, 0);
+          assert.isTrue(fake.send.mock.calls.some(([, payload]) => payload === "chat.new"));
+        }).pipe(
+          Effect.provide(
+            layerTest({ window: fake.window, createCount, mainWindow, createdWindowOptions }),
+          ),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
+  );
+
   it.effect("a login launch keeps the main window and splash hidden until activated", () =>
     Effect.gen(function* () {
       const fake = makeFakeBrowserWindow();

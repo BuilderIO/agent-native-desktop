@@ -324,7 +324,7 @@ export const listen: Effect.Effect<
         if (action !== undefined) runFork(runAction(action));
       });
       window.once("ready-to-show", () => {
-        if (!window.isDestroyed()) {
+        if (!ElectronWindow.isBackgroundProof() && !window.isDestroyed()) {
           if (process.env.AGENT_NATIVE_ISOLATED === "1") window.showInactive();
           else window.show();
         }

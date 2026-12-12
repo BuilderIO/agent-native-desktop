@@ -1147,7 +1147,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, target);
-    main.showInactive();
+    if (!ElectronWindow.isBackgroundProof()) main.showInactive();
   };
   const captureStatuses = () =>
     fixture?.statuses() ?? {

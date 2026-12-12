@@ -95,10 +95,6 @@ export function installMainHarness(): void {
   if (installed) throw new Error("Proof harness already installed");
   if (app.isReady()) throw new Error("Proof harness must install before app ready");
   installed = true;
-  if (process.argv.includes("--agent-native-background-proof")) {
-    app.setActivationPolicy("accessory");
-    app.on("browser-window-created", (_event, window) => window.setFocusable(false));
-  }
   if (!process.argv.includes("--agent-native-verify"))
     app.commandLine.appendSwitch("use-mock-keychain");
   app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
