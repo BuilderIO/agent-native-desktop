@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { createContext, use, type ReactNode } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import {
   AppActionApprovalId,
@@ -10,16 +10,19 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import type { TimelineEntry } from "../../session-logic";
 import { PendingAppApprovals, ThreadAppApprovals } from "./PendingAppApprovals";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import "~/index.css";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 import type { WorkspaceAppReviewRead } from "@agent-native/shell";
 import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
 import { appActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
-import { toastManager } from "../ui/toast";
+import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
+import { ToastProvider, toastManager } from "../ui/toast";
 import { WorkspaceAppLauncherProvider } from "./workspaceAppLauncher";
 import reviews from "./appReviews.fixture.json";
+
+vi.mock("../../hooks/useThreadRouteTarget", { spy: true });
 
 const listApprovals = vi.hoisted(() =>
   vi.fn<(_target: unknown) => ReadonlyArray<PendingAppActionApproval>>(() => []),
@@ -109,6 +112,7 @@ const other = {
   environmentId: EnvironmentId.make("other-environment"),
   threadId: ThreadId.make("other-thread"),
 };
+const ActiveThread = createContext(original);
 const gate: PendingAppActionApproval = {
   id: AppActionApprovalId.make("gate"),
   kind: "desktop_action",
@@ -686,6 +690,71 @@ describe("server-owned approval cards", () => {
         expect.objectContaining({ input: expect.objectContaining({ reviewOutcome: outcome }) }),
       );
       expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["reject", "resolve"])(
+    "reports a failed continuation only in the original thread after card removal (%s)",
+    async (outcome) => {
+      using context = setup([gate]);
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      using toast = vi.spyOn(toastManager, "add");
+      const continuation = Promise.withResolvers<void>();
+      onTestFinished(() => {
+        vi.mocked(useThreadRouteTarget).mockReset();
+      });
+      const send = vi.fn(() => continuation.promise);
+      serverDecision.mockImplementation(async () => {
+        listApprovals.mockReturnValue([]);
+        return AsyncResult.success(undefined);
+      });
+      vi.mocked(useThreadRouteTarget).mockImplementation(() => ({
+        kind: "server",
+        threadRef: use(ActiveThread),
+      }));
+      const route = (threadRef: typeof original) => {
+        return wrap(
+          context,
+          <ActiveThread value={threadRef}>
+            <ToastProvider>
+              <ThreadAppApprovals
+                threadRef={threadRef}
+                refreshKey="timeline"
+                onSendAppMessage={send}
+              />
+            </ToastProvider>
+          </ActiveThread>,
+        );
+      };
+      await using screen = await render(route(original));
+      const approve = page.getByRole("button", { name: "Approve", exact: true });
+      await userEvent.click(approve);
+      await expect.element(approve).not.toBeInTheDocument();
+      expect(send).toHaveBeenCalledOnce();
+      await screen.rerender(route({ ...original, threadId: other.threadId }));
+      await act(async () => {
+        if (outcome === "reject") continuation.reject(new Error("offline"));
+        else continuation.resolve();
+      });
+      const error = page.getByText("Could not tell the agent. Send it a message to continue.");
+      await expect.element(error).not.toBeInTheDocument();
+      await screen.rerender(route({ ...original, environmentId: other.environmentId }));
+      await expect.element(error).not.toBeInTheDocument();
+      await screen.rerender(route(original));
+      if (outcome === "reject") {
+        expect(toast).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ type: "error", timeout: 0, data: { threadRef: original } }),
+        );
+        await expect.element(error).toBeVisible();
+      } else {
+        expect(toast).not.toHaveBeenCalled();
+        await expect.element(error).not.toBeInTheDocument();
+      }
+      expect(serverDecision).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        appActionApprovalMessage("approve", gate),
+        original,
+      );
     },
   );
 
