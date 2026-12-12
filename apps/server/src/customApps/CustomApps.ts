@@ -24,6 +24,7 @@ import {
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -173,6 +174,7 @@ const make = Effect.gen(function* () {
   const paths = yield* Path.Path;
   const { join } = paths;
   const digest = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const fs = yield* FileSystem.FileSystem;
   const runner = yield* ProcessRunner.ProcessRunner;
   const scope = yield* Effect.scope;
@@ -370,16 +372,11 @@ const make = Effect.gen(function* () {
       path,
       "read installed mods",
       [0, 128],
-    ).pipe(
-      Effect.orElseSucceed(() => ({
-        code: 128,
-        stdout: "",
-        stderr: "",
-        timedOut: false,
-      })),
-    );
-    if (result.code === 0) {
-      installedModsByApp.set(appId, parseInstalledModsFromGitLog(result.stdout));
+    ).pipe(Effect.orElseSucceed(() => undefined));
+    if (result?.code === 0 && !result.stdoutTruncated && !result.stdoutInvalidUtf8) {
+      const mods = parseInstalledModsFromGitLog(result.stdout);
+      installedModsByApp.set(appId, mods);
+      return mods;
     }
   });
   const refreshUnlocked = Effect.fnUntraced(function* (appId: string | undefined) {
@@ -785,6 +782,23 @@ const make = Effect.gen(function* () {
     yield* save({ ...state.apps, [appId]: next });
     return snapshot(state).apps[appId]!;
   });
+  const removal = Effect.fn("CustomApps.removal")(function* (appId: string, sha: string) {
+    const mods = yield* refreshInstalledMods(appId);
+    const matches = mods?.filter((entry) => entry.commitSha.startsWith(sha));
+    const mod = matches?.length === 1 ? matches[0] : undefined;
+    if (!mod)
+      return yield* new CustomAppError({ operation: "revert mod", reason: "invalid_input" });
+    const instance = (yield* git(
+      ["log", "-1", "--format=%(trailers:key=Mod-Instance,valueonly)", mod.commitSha],
+      worktree(appId),
+      "read mod instance",
+    )).stdout.trim();
+    const body = `This reverts commit ${mod.commitSha}.`;
+    return {
+      sha: mod.commitSha,
+      body: instance ? `${body}\n\nReverted-Mod-Instance: ${instance}` : body,
+    };
+  });
   const publish = Effect.fn("CustomApps.publish")(function* (
     appId: string,
     summary: string,
@@ -817,6 +831,12 @@ const make = Effect.gen(function* () {
       path,
       "read worktree status",
     )).stdout.trim();
+    if (modTrailer && !dirty) {
+      // A retry of an existing save is harmless. A recipe alone isn't an installation.
+      const mods = yield* refreshInstalledMods(appId);
+      if (!mods?.some((mod) => mod.id === modTrailer))
+        return yield* new CustomAppError({ operation: "publish", reason: "invalid_input" });
+    }
     const merging = yield* git(
       ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
       path,
@@ -833,10 +853,11 @@ const make = Effect.gen(function* () {
       const message = buildCustomCommitMessage(appId, summary, modTrailer);
       const commitMessage =
         reverting.code === 0
-          ? `${message}\n\nThis reverts commit ${reverting.stdout.trim()}.`
+          ? `${message}\n\n${(yield* removal(appId, reverting.stdout.trim())).body}`
           : message;
+      const trailers = modTrailer ? ["--trailer", `Mod-Instance: ${yield* random.uuidV4()}`] : [];
       yield* git(["add", "--all"], path, "stage changes");
-      yield* git(["commit", "-m", commitMessage], path, "commit changes");
+      yield* git(["commit", "-m", commitMessage, ...trailers], path, "commit changes");
     }
     if ((yield* git(["status", "--porcelain"], path, "verify clean worktree")).stdout.trim())
       return yield* new CustomAppError({
@@ -948,8 +969,9 @@ const make = Effect.gen(function* () {
         operation: "revert mod",
         reason: "dirty",
       });
+    const target = yield* removal(appId, commitSha);
     const reverted = yield* git(
-      ["revert", "--no-edit", commitSha],
+      ["revert", "--no-commit", target.sha],
       path,
       "revert mod commit",
       [0, 1],
@@ -969,6 +991,7 @@ const make = Effect.gen(function* () {
         cause: reverted,
       });
     }
+    yield* git(["commit", "-m", `Remove mod\n\n${target.body}`], path, "commit mod removal");
     yield* refreshInstalledMods(appId);
     return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);

@@ -27,11 +27,15 @@ export function parseInstalledModsFromGitLog(stdout: string): readonly Installed
 
   // `git log` returns newest first; track reverted commit SHAs seen so far.
   const revertedShas = new Set<string>();
+  // Rebase rewrites SHAs. Two saves of the same recipe still have distinct instance IDs.
+  const revertedInstances = new Set<string>();
   const installed: InstalledMod[] = [];
 
   for (const commit of commits) {
     const lines = commit.body.split(/\r?\n/);
     for (const line of lines) {
+      const removed = /^Reverted-Mod-Instance: ([a-f0-9-]+)$/i.exec(line.trim())?.[1];
+      if (removed) revertedInstances.add(removed);
       const revertMatch = REVERT_LINE.exec(line.trim());
       if (revertMatch?.[1]) {
         revertedShas.add(revertMatch[1].toLowerCase());
@@ -42,7 +46,8 @@ export function parseInstalledModsFromGitLog(stdout: string): readonly Installed
         commit.commitSha.toLowerCase().startsWith(sha) ||
         sha.startsWith(commit.commitSha.toLowerCase()),
     );
-    if (isReverted) continue;
+    const instance = /^Mod-Instance: ([a-f0-9-]+)$/im.exec(commit.body)?.[1];
+    if (isReverted || (instance && revertedInstances.has(instance))) continue;
 
     for (const line of lines) {
       const modMatch = MOD_TRAILER_LINE.exec(line.trim());
