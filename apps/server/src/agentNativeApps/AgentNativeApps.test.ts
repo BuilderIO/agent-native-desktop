@@ -215,6 +215,78 @@ describe("Labs app catalog", () => {
 });
 
 describe("injected app schemas", () => {
+  it.effect("binds a Calendar list review to the live connection, exact inputs and one use", () =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const app = { ...entry, url: entry.url + "/calendar-2" };
+      const sent: unknown[] = [];
+      using _outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)).params.arguments);
+        return response(success);
+      });
+      const input = { from: "2026-12-13T23:00:00Z", to: "2026-12-13T23:01:00Z", format: "summary" };
+      let active = "selected";
+      const scoped = {
+        ...caller,
+        resolveCalendarContext: Effect.sync(() =>
+          active
+            ? { calendarId: "primary", accountEmail: "qa@example.test", connectionId: active }
+            : undefined,
+        ),
+      };
+      const read = (args: Record<string, unknown> = input) =>
+        apps.call(app, connection, "list-events", args, scoped);
+      const first = (yield* read()).actionApproval;
+      expect(first).toBeDefined();
+      expect(sent).toEqual([]);
+      const pending = yield* apps.listActionApprovals(
+        { threadId: caller.threadId },
+        caller.environmentId,
+      );
+      expect(pending).toMatchObject([
+        { id: first!.id, accountEmail: "qa@example.test", tool: "list-events", arguments: input },
+      ]);
+      const decision = {
+        id: first!.id,
+        app: app.app,
+        tool: "list-events",
+        threadId: caller.threadId,
+        decision: "approve" as const,
+        arguments: input,
+      };
+      expect(
+        (yield* apps
+          .decideActionApproval({ ...decision, tool: "manage-event" }, caller.environmentId)
+          .pipe(Effect.flip)).reason,
+      ).toBe("call_mismatch");
+      yield* apps.decideActionApproval(decision, caller.environmentId);
+      active = "";
+      expect((yield* read().pipe(Effect.flip)).kind).toBe("unavailable");
+      active = "*";
+      expect((yield* read().pipe(Effect.flip)).kind).toBe("unavailable");
+      active = "other";
+      const changed = (yield* read()).actionApproval;
+      expect(changed).toBeDefined();
+      expect(changed!.id).not.toBe(first!.id);
+      expect((yield* read({ ...input, connectionId: "selected" }).pipe(Effect.flip)).kind).toBe(
+        "unavailable",
+      );
+      active = "selected";
+      for (const invalid of [{ to: input.from }, { from: "invalid" }, { cursor: "next" }]) {
+        expect((yield* read({ ...input, ...invalid }).pipe(Effect.flip)).kind).toBe("unavailable");
+      }
+      expect(
+        (yield* apps.call(app, connection, "list-events", input, caller).pipe(Effect.flip)).kind,
+      ).toBe("unavailable");
+      expect((yield* read({ ...input, to: "2026-12-13T23:02:00Z" })).actionApproval).toBeDefined();
+      expect(sent).toEqual([]);
+      yield* read();
+      expect(sent).toEqual([{ ...input, connectionId: "selected" }]);
+      expect((yield* read()).actionApproval).toBeDefined();
+      expect(sent).toHaveLength(1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "resolves the own-calendar handle across threads without changing explicit targets",
     () =>

@@ -260,6 +260,43 @@ const pending = (rows: ReadonlyArray<TimelineEntry> = entries(), updatedAt?: str
 );
 
 describe("server-owned approval cards", () => {
+  it("shows the resolved Calendar account and interval before deciding the one call", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const request: PendingAppActionApproval = {
+      ...gate,
+      tool: "list-events",
+      accountEmail: "qa@example.test",
+      arguments: { from: "2026-12-13T23:00:00Z", to: "2026-12-13T23:01:00Z", format: "summary" },
+    };
+    await using _screen = await render(
+      wrap(
+        context,
+        <TimelineAppApprovalCard request={request} threadRef={original} onRefresh={() => {}} />,
+      ),
+    );
+    const card = page.getByRole("group", { name: "List Calendar events" });
+    await expect.element(card).toBeVisible();
+    expect(Array.from(card.element().querySelectorAll("dd"), (row) => row.textContent)).toEqual([
+      "qa@example.test",
+      "2026-12-13T23:00:00Z",
+      "2026-12-13T23:01:00Z",
+      "summary",
+    ]);
+    expect(serverDecision).not.toHaveBeenCalled();
+    await userEvent.click(card.getByRole("button", { name: "Approve", exact: true }));
+    await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(1));
+    expect(serverDecision.mock.calls[0]?.[0]).toMatchObject({
+      input: {
+        id: request.id,
+        app: request.app,
+        tool: request.tool,
+        arguments: request.arguments,
+        decision: "approve",
+      },
+    });
+  });
+
   it("shows both Team Chat replies and decides the exact batch once", async () => {
     using context = setup();
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
