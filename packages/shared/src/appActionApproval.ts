@@ -637,7 +637,14 @@ export function describeAppTool(
   } else {
     const tool = appToolText(appToolField(input, "tool"));
     const words = approvalWords(tool);
-    const past = appToolReadVerbs.get(words[0] ?? "");
+    const result = appToolField(output, "structuredContent") ?? output;
+    const resultStatus = appToolField(result, "status");
+    const completed =
+      (status === undefined || status === "completed") &&
+      resultStatus !== "needs_approval" &&
+      resultStatus !== "held" &&
+      appToolOutcome(output, status) !== "App action failed";
+    const past = completed && appToolReadVerbs.get(words[0] ?? "");
     const args = appToolField(input, "arguments");
     const headline = past
       ? [past, ...words.slice(1)].join(" ")
@@ -654,14 +661,9 @@ export function describeAppTool(
     const noun = words
       .filter((word) => !["manage", "create", "update", "delete", "trash"].includes(word))
       .join(" ");
-    const result = appToolField(output, "structuredContent") ?? output;
-    const resultStatus = appToolField(result, "status");
     const wrote =
-      resultStatus === "ok" ||
-      (resultStatus == null &&
-        output != null &&
-        status === "completed" &&
-        appToolOutcome(output, status) !== "App action failed");
+      completed &&
+      (resultStatus === "ok" || (resultStatus == null && output != null && status === "completed"));
     const action =
       pastWrite && wrote
         ? `${pastWrite} ${noun || "item"}`

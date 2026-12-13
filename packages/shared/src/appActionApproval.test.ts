@@ -11,6 +11,35 @@ import {
   visibleText,
 } from "./appActionApproval.ts";
 
+describe("app activity", () => {
+  const input = { app: "calendar", tool: "list-events" };
+  it.each([
+    "pending",
+    "running",
+    "inProgress",
+    "waiting",
+    "failed",
+    "declined",
+    "cancelled",
+    "interrupted",
+    "stopped",
+  ])("does not report completed reads while %s", (status) => {
+    expect(describeAppTool("agent_native_app_call", input, undefined, status)?.title).toBe(
+      "Calendar · List events",
+    );
+  });
+  it("honors a held or failed result even after the provider finishes", () => {
+    for (const status of ["needs_approval", "held", "error"]) {
+      expect(describeAppTool("agent_native_app_call", input, { status }, "completed")?.title).toBe(
+        "Calendar · List events",
+      );
+    }
+    expect(
+      describeAppTool("agent_native_app_call", input, { status: "ok" }, "completed")?.title,
+    ).toBe("Calendar · Listed events");
+  });
+});
+
 describe("Team Chat draft approvals", () => {
   const first = { to: "Ari, Jr. in #support", text: "Ready?", answering: "Which day?" };
   const second = { to: "#ops", text: "A".repeat(230) + "\nFinal line.", answering: null };

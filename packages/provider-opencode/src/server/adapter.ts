@@ -87,7 +87,13 @@ import {
   makeSubagentChildThread,
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
-import { openCodeCommandFailed, openCodeToolOutput, openCodeToolTurnItem } from "./toolItems.ts";
+import {
+  appCallSummary,
+  openCodePermissionPrompt,
+  openCodeCommandFailed,
+  openCodeToolOutput,
+  openCodeToolTurnItem,
+} from "./toolItems.ts";
 
 export const OPENCODE_PROVIDER = ProviderDriverKind.make("opencode");
 export const OPENCODE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(OPENCODE_PROVIDER);
@@ -308,7 +314,10 @@ interface ActiveOpenCodeTurn {
   readonly itemOrdinals: Map<string, number>;
   readonly parts: Map<string, Exclude<OpenCodePart, ToolPart>>;
   readonly partIdsByMessage: Map<string, Set<string>>;
-  readonly toolNamesByCallId: Map<string, string>;
+  readonly toolsByCallId: Map<
+    string,
+    { name: string; messageId: string; summary: string | undefined }
+  >;
   mcpServerNames?: ReadonlyArray<string>;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   nextItemOrdinal: number;
@@ -470,6 +479,7 @@ interface PendingOpenCodeRequest {
   readonly requestKind: OpenCodePermissionRequestKind | "user_input";
   readonly createdAt: DateTime.Utc;
   readonly permission?: PermissionRequest;
+  permissionSummary?: string | undefined;
   readonly question?: QuestionRequest;
 }
 
@@ -2050,10 +2060,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             type: "approval_request",
             requestId: pending.requestId,
             requestKind: pending.requestKind === "user_input" ? "command" : pending.requestKind,
-            prompt:
-              permission.patterns.length === 0
-                ? permission.permission
-                : permission.patterns.join("\n"),
+            prompt: openCodePermissionPrompt(
+              permission.permission,
+              permission.patterns,
+              pending.permissionSummary,
+            ),
           };
         };
 
@@ -2074,15 +2085,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           });
           const nodeId = idAllocator.derive.approvalNode({ requestId });
           const turnItemId = idAllocator.derive.approvalTurnItem({ requestId });
-          const permissionToolName =
+          const permissionTool =
             request.type === "permission" && request.value.tool !== undefined
               ? threads
                   .get(request.value.sessionID)
-                  ?.activeTurn?.toolNamesByCallId.get(request.value.tool.callID)
+                  ?.activeTurn?.toolsByCallId.get(request.value.tool.callID)
               : undefined;
           const permissionRequestKind =
             request.type === "permission"
-              ? openCodePermissionRequestKind(request.value.permission, permissionToolName)
+              ? openCodePermissionRequestKind(request.value.permission, permissionTool?.name)
               : undefined;
           const requestKind: OrchestrationV2RuntimeRequest["kind"] =
             permissionRequestKind ?? "user_input";
@@ -2098,7 +2109,14 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             requestKind,
             createdAt: now,
             ...(request.type === "permission"
-              ? { permission: request.value }
+              ? {
+                  permission: request.value,
+                  permissionSummary:
+                    permissionTool?.name === request.value.permission &&
+                    permissionTool.messageId === request.value.tool?.messageID
+                      ? permissionTool.summary
+                      : undefined,
+                }
               : { question: request.value }),
           };
           pendingRequests.set(String(requestId), pending);
@@ -2537,7 +2555,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             usage: makeOpenCodeTurnTokenUsageAccumulator(),
             parts: new Map(),
             partIdsByMessage: new Map(),
-            toolNamesByCallId: new Map(),
+            toolsByCallId: new Map(),
             providerTurn,
             nextItemOrdinal: 1,
             nativeUserMessageId: message.id,
@@ -2769,7 +2787,34 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             return;
           }
           if (part.type === "tool") {
-            turn.toolNamesByCallId.set(part.callID, part.tool);
+            const summary = appCallSummary(part.tool, toolInput(part));
+            turn.toolsByCallId.set(part.callID, {
+              name: part.tool,
+              messageId: part.messageID,
+              summary,
+            });
+            // OpenCode can ask between the empty pending part and the running part with arguments.
+            if (summary && part.state.status === "running") {
+              for (const pending of pendingRequests.values()) {
+                const permission = pending.permission;
+                if (
+                  pending.nativeSessionId !== part.sessionID ||
+                  permission?.tool?.messageID !== part.messageID ||
+                  permission.tool.callID !== part.callID ||
+                  permission.permission !== part.tool ||
+                  permission.patterns.length !== 1 ||
+                  permission.patterns[0] !== "*" ||
+                  pending.permissionSummary === summary
+                )
+                  continue;
+                pending.permissionSummary = summary;
+                yield* emitProviderEvent({
+                  type: "turn_item.updated",
+                  driver: OPENCODE_PROVIDER,
+                  turnItem: runtimeRequestTurnItem(pending, "waiting", null, yield* DateTime.now),
+                });
+              }
+            }
           } else {
             turn.parts.set(part.id, part);
             const ids = turn.partIdsByMessage.get(part.messageID) ?? new Set<string>();
@@ -3815,7 +3860,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 usage: makeOpenCodeTurnTokenUsageAccumulator(),
                 parts: new Map(),
                 partIdsByMessage: new Map(),
-                toolNamesByCallId: new Map(),
+                toolsByCallId: new Map(),
                 providerTurn,
                 nextItemOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
                 nativeUserMessageId: null,

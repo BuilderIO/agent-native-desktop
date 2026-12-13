@@ -1424,6 +1424,74 @@ describe("OpenCodeAdapterV2", () => {
           Stream.runCollect,
           Effect.forkScoped,
         );
+        const appCall = "t3-code_agent_native_app_call";
+        yield* Effect.promise(() =>
+          nativeEvents.push({
+            type: "message.part.updated",
+            properties: {
+              sessionID: nativeSessionId,
+              part: {
+                id: "calendar-call",
+                sessionID: nativeSessionId,
+                messageID: "calendar-message",
+                type: "tool",
+                callID: "calendar-call",
+                tool: appCall,
+                state: { status: "pending", input: {}, raw: "" },
+              },
+            },
+          }),
+        );
+        for (const messageID of ["calendar-message", "other-message"]) {
+          yield* Effect.promise(() =>
+            nativeEvents.push({
+              type: "permission.asked",
+              properties: {
+                id: messageID,
+                sessionID: nativeSessionId,
+                permission: appCall,
+                patterns: ["*"],
+                always: ["*"],
+                metadata: {},
+                tool: { messageID, callID: "calendar-call" },
+              },
+            }),
+          );
+        }
+        for (const [callID, tool] of [
+          ["calendar-call", "list-events"],
+          ["other-call", "delete-event"],
+        ] as const) {
+          yield* Effect.promise(() =>
+            nativeEvents.push({
+              type: "message.part.updated",
+              properties: {
+                sessionID: nativeSessionId,
+                part: {
+                  id: callID,
+                  sessionID: nativeSessionId,
+                  messageID: "calendar-message",
+                  type: "tool",
+                  callID,
+                  tool: appCall,
+                  state: {
+                    status: "running",
+                    time: { start: 1 },
+                    input: {
+                      app: "Calendar",
+                      tool,
+                      arguments: {
+                        from: "2026-12-13T23:00:00Z",
+                        to: "2026-12-14T00:00:00Z",
+                        privateNote: "not for display",
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+          );
+        }
         const states = [
           { status: "pending", input: { command: "pwd" }, raw: "" },
           {
@@ -1605,6 +1673,16 @@ describe("OpenCodeAdapterV2", () => {
         const items = events.flatMap((event) =>
           event.type === "turn_item.updated" ? [event.turnItem] : [],
         );
+        const prompts = items.flatMap((item) =>
+          item.type === "approval_request" ? [item.prompt] : [],
+        );
+        const unavailable = "App call details unavailable\nOpenCode permission pattern: *";
+        assert.deepEqual(prompts, [
+          unavailable,
+          unavailable,
+          "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified\nOpenCode permission pattern: *",
+          "/outside/*",
+        ]);
         const commands = items.filter((item) => item.type === "command_execution");
         assert.deepEqual(
           commands.map((item) => item.status),

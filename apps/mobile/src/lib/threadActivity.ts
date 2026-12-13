@@ -687,7 +687,12 @@ function itemSummary(
   resolve: MessageResolver,
 ): string {
   if (item.type === "dynamic_tool") {
-    const appTool = describeAppTool(item.toolName ?? item.title, item.input);
+    const appTool = describeAppTool(
+      item.toolName ?? item.title,
+      item.input,
+      item.output,
+      item.status,
+    );
     if (appTool) return appTool.title;
   }
   if (item.type === "notification") return item.summary;
