@@ -123,6 +123,38 @@ describe("preview IPC methods", () => {
     expect(first.scope).not.toBe(second.scope);
   });
 
+  effectIt.effect(
+    "recognizes the account signed in to Dispatch even if the site root is signed out",
+    () =>
+      Effect.gen(function* () {
+        const origin = "https://labs.example.com";
+        const session = {
+          fetch: async (url: string) =>
+            Response.json(
+              url === origin + "/dispatch/_agent-native/auth/session"
+                ? { email: "qa@example.com" }
+                : null,
+            ),
+        };
+        const manager: Partial<PreviewManager.PreviewManager["Service"]> = {
+          getBrowserSession: () => Effect.succeed(session as Electron.Session),
+        };
+        const account = yield* PreviewIpc.readAgentNativeAccount
+          .handler({
+            environmentId: "local",
+            profileId: "anapp-4-labs-8-dispatch",
+            url: origin + "/dispatch",
+          })
+          .pipe(
+            Effect.provideService(
+              PreviewManager.PreviewManager,
+              manager as PreviewManager.PreviewManager["Service"],
+            ),
+          );
+        expect(account).toEqual({ status: "signed-in", email: "qa@example.com" });
+      }),
+  );
+
   it("tells a signed-out Agent-Native session apart from one it could not read", () => {
     const classify = PreviewIpc.classifyAgentNativeSession;
     expect(classify(200, '{"email":"qa@example.com"}')).toEqual({

@@ -268,11 +268,6 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
                 <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
                   <AgentNativeMark className="h-4.5 w-auto" />
                 </div>
-              ) : null}
-              {stage === "account" ? (
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                  <T>Create or log in to your Agent-Native account</T>
-                </h1>
               ) : stage === "computer-use" ? (
                 <>
                   <h1 className="text-2xl font-semibold tracking-tight text-foreground">

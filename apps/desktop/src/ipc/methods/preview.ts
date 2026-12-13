@@ -1,4 +1,5 @@
 import {
+  resolveWorkspaceAppPath,
   DesktopPreviewAnnotationSendEnabledInputSchema,
   DesktopPreviewAnnotationThemeInputSchema,
   DesktopPreviewAnnotationVoiceStateSchema,
@@ -402,7 +403,7 @@ export function classifyAgentNativeSession(status: number, body: string): Deskto
   return { status: "unavailable" };
 }
 
-const readAgentNativeAccount = DesktopIpc.makeIpcMethod({
+export const readAgentNativeAccount = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL,
   payload: DesktopPreviewAccountInputSchema,
   result: DesktopPreviewAccountSchema,
@@ -422,7 +423,7 @@ const readAgentNativeAccount = DesktopIpc.makeIpcMethod({
     return yield* Effect.promise(async (): Promise<DesktopPreviewAccount> => {
       try {
         const response = await session.fetch(
-          new URL("/_agent-native/auth/session", origin.origin).href,
+          resolveWorkspaceAppPath(origin.href, "/_agent-native/auth/session"),
           {
             credentials: "include",
             redirect: "error",
