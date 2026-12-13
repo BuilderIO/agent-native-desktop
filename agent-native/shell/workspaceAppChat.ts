@@ -8,6 +8,7 @@ export interface WorkspaceAppChatRequest {
 }
 
 export type WorkspaceAppAssistantMention = ReturnType<typeof decodeAlwaysOnDiscussionMention> & {
+  readonly response?: { signal: AbortSignal; send: (text: string) => void };
   readonly prompt: string;
 };
 
@@ -18,6 +19,7 @@ type AssistantAddress = {
 
 interface AssistantMentionTarget {
   readonly environmentId: EnvironmentId;
+  readonly editorsOnly?: boolean;
   readonly assistants: readonly AssistantAddress[];
   readonly deliver: (
     appId: string,
@@ -39,7 +41,8 @@ export function registerWorkspaceAppAssistantMentions(target: AssistantMentionTa
   };
 }
 
-export function workspaceAppAssistantMentions(environmentId: EnvironmentId | null) {
+export function workspaceAppAssistantMentions(environmentId: EnvironmentId | null, editor = false) {
+  if (assistantMentionTarget?.editorsOnly && !editor) return null;
   return assistantMentionTarget?.environmentId === environmentId ? assistantMentionTarget : null;
 }
 
@@ -92,6 +95,7 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
   if (host[slot]?.token === token) return;
   host[slot]?.dispose();
   const queue: string[] = [];
+  let selection: string | null = null;
   const seen = new Set<string>();
   const reply = (result: object, running: object | null) => {
     if (running)
@@ -101,6 +105,18 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
   };
   const receive = (event: MessageEvent) => {
     if (event.source !== window || event.origin !== origin || location.origin !== origin) return;
+    if (event.data?.type === "agentNative.selection") {
+      let json = "null";
+      try {
+        json = JSON.stringify(event.data.data ?? null) ?? "null";
+      } catch {
+        json = "null";
+      }
+      const wake = selection === null;
+      selection = "selection:" + (json.length <= 8192 ? json : "null");
+      if (wake) console.info(token);
+      return;
+    }
     if (event.data?.type !== "agentNative.submitChat") return;
     const data = event.data.data;
     const id =
@@ -141,7 +157,12 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
   };
   host[slot] = {
     token,
-    take: () => queue.splice(0),
+    take: () => {
+      const batch = queue.splice(0);
+      if (selection !== null) batch.unshift(selection);
+      selection = null;
+      return batch;
+    },
     reply,
     setAssistantRoster: (roster) =>
       window.document.documentElement.setAttribute(
@@ -158,6 +179,7 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
   // Tells the app's shared chat UI that this pane's chat is the desktop's, so it renders none of its own.
   window.document.documentElement.setAttribute("data-agent-native-host-chat", "desktop");
   window.dispatchEvent(new Event("agentNative.hostChatChange"));
+  window.dispatchEvent(new Event("agentNative.selectionRequest"));
 }
 
 function readRequest(raw: Record<string, unknown>): WorkspaceAppChatRequest {
@@ -197,6 +219,7 @@ export function attachWorkspaceAppChatBridge(
   guest: ChatGuest,
   options: {
     readonly baseUrl: string;
+    readonly selection?: (value: unknown) => void;
     readonly deliver: (request: WorkspaceAppChatRequest) => Promise<boolean>;
     readonly subscribeRunning?: (listener: (running: boolean) => void) => () => void;
     readonly assistantMentions?:
@@ -245,6 +268,7 @@ export function attachWorkspaceAppChatBridge(
   };
   const stopAssistantRoster = options.assistantMentions?.subscribe(publishAssistantRoster);
   const ready = () => {
+    options.selection?.(null);
     stopRunning();
     token = `agentNative.chatBridge:${crypto.randomUUID()}`;
     if (!current(token)) return;
@@ -275,6 +299,10 @@ export function attachWorkspaceAppChatBridge(
             new TextEncoder().encode(json).length > MAX_BYTES
           )
             continue;
+          if (json.startsWith("selection:")) {
+            options.selection?.(JSON.parse(json.slice(10)));
+            continue;
+          }
           const raw: unknown = JSON.parse(json);
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
           const data = raw as Record<string, unknown>;
@@ -339,6 +367,7 @@ export function attachWorkspaceAppChatBridge(
   const navigate = (event: Event) => {
     const details = event as Event & { isMainFrame?: boolean; isInPlace?: boolean };
     if (!details.isMainFrame || details.isInPlace) return;
+    options.selection?.(null);
     token = "";
     stopRunning();
   };
@@ -348,6 +377,7 @@ export function attachWorkspaceAppChatBridge(
   ready();
   return () => {
     void execute(token, "bridge.dispose()").catch(() => {});
+    options.selection?.(null);
     disposed = true;
     stopAssistantRoster?.();
     stopRunning();

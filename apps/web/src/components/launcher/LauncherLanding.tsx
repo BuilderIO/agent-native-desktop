@@ -9,11 +9,9 @@ import {
 
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { getLastChatHref } from "../sidebar/mainAppLocation";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { ensureLocalApi } from "~/localApi";
-import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { NoProjectsHero } from "../NoProjectsHero";
 import { LauncherHome } from "./LauncherHome";
 
@@ -44,17 +42,10 @@ export function LauncherLanding() {
       <div className="min-h-0 min-w-0 flex-1">
         <LauncherHome
           key={hash}
-          initialPage={hash === "store" || hash === "mods" ? hash : "home"}
+          {...(hash === "store" || hash === "mods" ? { initialPage: hash } : {})}
           entries={entries}
           onOpenApp={open}
-          onChats={() => {
-            const href = getLastChatHref();
-            if (href) void router.navigate({ href });
-            else dispatchMenuAction("chat.new");
-          }}
-          onNewChat={() => dispatchMenuAction("chat.new")}
           onOpenMods={() => void router.navigate({ to: "/mods" })}
-          onOpenSettings={() => dispatchMenuAction("open-settings")}
         />
       </div>
     </div>

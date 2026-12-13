@@ -134,7 +134,7 @@ describe("preview IPC methods", () => {
     profileId: "anapp-4-beta-8-dispatch",
     url: "https://labs.agent-native.com/dispatch",
   };
-  const loadAccount = (input = dispatch) => {
+  const loadAccount = (input = dispatch, logout = false) => {
     // A main-process fetch sees the guest as signed out even after a successful page login.
     const session = { fetch: vi.fn(async () => Response.json(null)) };
     const manager: Partial<PreviewManager.PreviewManager["Service"]> = {
@@ -146,14 +146,16 @@ describe("preview IPC methods", () => {
       }),
       getURL: () => dispatch.url + "/_agent-native/auth/session",
       setWindowOpenHandler: vi.fn(),
-      executeJavaScriptInIsolatedWorld: vi.fn(async () => '{"email":"qa@example.com"}'),
+      executeJavaScriptInIsolatedWorld: vi.fn(
+        async (): Promise<unknown> => '{"email":"qa@example.com"}',
+      ),
       isDestroyed: () => false,
       close: vi.fn(),
     });
     WebContentsView.mockImplementation(function () {
       return { webContents: contents };
     });
-    const read = PreviewIpc.readAgentNativeAccount
+    const read = (logout ? PreviewIpc.signOutAgentNativeAccount : PreviewIpc.readAgentNativeAccount)
       .handler(input)
       .pipe(
         Effect.provideService(
@@ -185,6 +187,36 @@ describe("preview IPC methods", () => {
     }),
   );
 
+  it("returns the display name and only trusted profile images", () => {
+    const user = {
+      email: "qa@example.com",
+      name: "Sky",
+      image: "https://lh3.googleusercontent.com/a/qa",
+    };
+    expect(PreviewIpc.classifyAgentNativeSession(200, JSON.stringify(user))).toEqual({
+      status: "signed-in",
+      ...user,
+    });
+    expect(
+      PreviewIpc.classifyAgentNativeSession(
+        200,
+        JSON.stringify({ ...user, image: "https://invalid.test/user" }),
+      ),
+    ).not.toHaveProperty("image");
+  });
+  effectIt.effect("ends only the Dispatch session after a successful logout response", () =>
+    Effect.gen(function* () {
+      for (const ok of [true, false]) {
+        const { read, contents } = loadAccount(dispatch, true);
+        contents.executeJavaScriptInIsolatedWorld
+          .mockResolvedValueOnce('{"email":"qa@example.com"}')
+          .mockResolvedValueOnce(ok);
+        expect(yield* read).toEqual({ status: ok ? "signed-out" : "unavailable" });
+        expect(contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2);
+        expect(contents.close).toHaveBeenCalledOnce();
+      }
+    }),
+  );
   effectIt.effect("does not open an account check outside Dispatch", () =>
     Effect.gen(function* () {
       for (const input of [

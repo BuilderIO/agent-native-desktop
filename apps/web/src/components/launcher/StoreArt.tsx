@@ -7,6 +7,7 @@ import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
 import markmapPreview from "./previews/markmap.png";
 import opencutPreview from "./previews/opencut.png";
+import photoArt from "./featured-photocraft.webp";
 import featuredArt from "./featured.svg";
 import gridArt from "./grid.svg";
 import guidesArt from "./guides.svg";
@@ -52,12 +53,12 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
   return src ? <img alt="" src={src} className="w-full max-w-2xl rounded-xl border" /> : null;
 }
 
-export function FeatureArt() {
+export function FeatureArt({ photo }: { readonly photo: boolean }) {
   return (
     <img
       alt=""
-      src={featuredArt}
-      className="absolute inset-y-0 right-0 hidden h-full w-[56%] object-cover @xl:block"
+      src={photo ? photoArt : featuredArt}
+      className="absolute inset-0 size-full object-cover object-left"
     />
   );
 }

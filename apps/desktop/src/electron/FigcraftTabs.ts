@@ -1,4 +1,3 @@
-import { installReview } from "./FigcraftReview.ts";
 type DocumentTab = {
   id: number;
   index: number;
@@ -149,5 +148,5 @@ export function figcraftTabsScript(
     app.sha256 !== "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8"
   )
     return;
-  return `<script>(${installReview.toString()})(${JSON.stringify(origin)});(${installTabs.toString()})(${JSON.stringify(origin)});</script>`;
+  return `<script>(${installTabs.toString()})(${JSON.stringify(origin)});</script>`;
 }

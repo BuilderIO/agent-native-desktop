@@ -1,0 +1,122 @@
+import type { DesktopPreviewAccount } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { CircleUserRoundIcon, LogOutIcon, SettingsIcon, ChartNoAxesColumnIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { DISPATCH_ENTRY } from "../onboarding/OnboardingAccountStep";
+import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
+import { SidebarMenuButton } from "../ui/sidebar";
+
+export function LauncherAccount({
+  settings,
+  usage,
+}: {
+  readonly settings: () => void;
+  readonly usage: () => void;
+}) {
+  const gt = useGT();
+  const id = usePrimaryEnvironmentId();
+  const bridge = window.desktopBridge?.preview;
+  const [account, setAccount] = useState<DesktopPreviewAccount>({ status: "unavailable" });
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [broken, setBroken] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The hosted session may change while another app owns focus.
+  useEffect(() => {
+    if (!bridge || !id || !DISPATCH_ENTRY || busy) return;
+    const entry = DISPATCH_ENTRY;
+    let version = 0;
+    const check = () => {
+      version += 1;
+      const request = version;
+      void bridge.readAgentNativeAccount(id, entry.profileId, entry.url).then(
+        (next) => {
+          if (version === request) {
+            setAccount(next);
+            setBroken(false);
+          }
+        },
+        () => {
+          if (version === request) setAccount({ status: "unavailable" });
+        },
+      );
+    };
+    check();
+    window.addEventListener("focus", check);
+    return () => {
+      version += 1;
+      window.removeEventListener("focus", check);
+    };
+  }, [bridge, id, busy]);
+  const user = account.status === "signed-in" ? account : null;
+  const label = user?.name || user?.email || gt("Agent-Native");
+  async function logout() {
+    if (!id || !bridge?.signOutAgentNativeAccount || !DISPATCH_ENTRY || busy) return;
+    setBusy(true);
+    try {
+      const result = await bridge.signOutAgentNativeAccount(
+        id,
+        DISPATCH_ENTRY.profileId,
+        DISPATCH_ENTRY.url,
+      );
+      setFailed(result.status !== "signed-out");
+      if (result.status === "signed-out") setAccount(result);
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="min-w-0 flex-1">
+      <Menu>
+        <MenuTrigger render={<SidebarMenuButton aria-label={label} disabled={busy} />}>
+          {user?.image && !broken ? (
+            <img
+              className="size-6 rounded-full"
+              referrerPolicy="no-referrer"
+              onError={() => setBroken(true)}
+              alt=""
+              src={user.image}
+            />
+          ) : user ? (
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-foreground text-xs font-medium text-background">
+              {label.slice(0, 1).toUpperCase()}
+            </span>
+          ) : (
+            <CircleUserRoundIcon />
+          )}
+          <span className="truncate">{label}</span>
+        </MenuTrigger>
+        <MenuPopup side="top" align="start" className="min-w-52">
+          {user ? (
+            <div className="max-w-64 truncate px-2 py-1.5 text-xs text-muted-foreground">
+              {user.email}
+            </div>
+          ) : null}
+          <MenuItem onClick={settings}>
+            <SettingsIcon />
+            {gt("Settings")}
+          </MenuItem>
+          <MenuItem onClick={usage}>
+            <ChartNoAxesColumnIcon />
+            {gt("Usage")}
+          </MenuItem>
+          {user && bridge?.signOutAgentNativeAccount ? (
+            <>
+              <MenuSeparator />
+              <MenuItem onClick={() => void logout()}>
+                <LogOutIcon />
+                {gt("Log out")}
+              </MenuItem>
+            </>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+      {failed ? (
+        <p role="alert" className="text-xs text-destructive">
+          {gt("Could not log out. Try again.")}
+        </p>
+      ) : null}
+    </div>
+  );
+}

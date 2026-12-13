@@ -4,7 +4,13 @@ import { useGT } from "gt-react";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { canMatchTheme, isLocalApp, isNativeApp, useLibrary } from "./library";
+import {
+  supportsCanvasRecipes,
+  canMatchTheme,
+  isLocalApp,
+  isNativeApp,
+  useLibrary,
+} from "./library";
 import { BlenderSurface } from "./BlenderSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -88,7 +94,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : (
                   <>
                     <EditorFrame
-                      edition={editions[app.id] ?? 0}
+                      key={editions[app.id] ?? 0}
+                      editorId={app.id}
                       photo={photo}
                       name={app.name}
                       url={url}
@@ -105,9 +112,14 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                           : undefined
                       }
                     />
-                    <Suspense fallback={null}>
-                      <DesignMods appId={app.id} enabled={library.installed[app.id]?.mods ?? []} />
-                    </Suspense>
+                    {supportsCanvasRecipes(app.id) && (
+                      <Suspense fallback={null}>
+                        <DesignMods
+                          appId={app.id}
+                          enabled={library.installed[app.id]?.mods ?? []}
+                        />
+                      </Suspense>
+                    )}
                   </>
                 )}
                 {!photo && app.web && hasSource ? (

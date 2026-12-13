@@ -1,58 +1,16 @@
 import { useGT, useMessages, T } from "gt-react";
 import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { Button } from "../ui/button";
 import { ModAction } from "./ModListing";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
 import { modStatus } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
-import {
-  acquire,
-  canLaunch,
-  designMods,
-  editors,
-  isNativeApp,
-  selectSourceMod,
-  t3App,
-  toggleMod,
-  useLibrary,
-} from "./library";
+import { acquire, selectSourceMod, t3App, useLibrary } from "./library";
 import { hasT3, source } from "./sourceClient";
 import { T3ModCard } from "./T3ModCard";
-import { ModArt, AppTile } from "./StoreArt";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-export function EditorMods({ app }: { readonly app: ArtcraftApp }) {
-  const { library, busy } = useLibrary();
-  const install = library.installed[app.id];
-  const m = useMessages();
-  return (
-    <div className="grid gap-5 @md:grid-cols-2 @3xl:grid-cols-3">
-      {designMods.map((mod) => {
-        const installed = install?.mods.includes(mod.id) ?? false;
-        return (
-          <article key={mod.id} className="space-y-2">
-            <ModArt id={mod.id} />
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-semibold">{m(mod.name)}</h3>
-              <ModAction
-                name={m(mod.name)}
-                disabled={!!busy || !canLaunch(app)}
-                installed={installed}
-                onChange={(v) => {
-                  if (!install) void acquire(app, "get", mod.id);
-                  else toggleMod(app.id, mod.id, v);
-                }}
-              />
-            </div>
-            <p className="text-sm text-muted-foreground">{m(mod.summary)}</p>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
+import { AppTile } from "./StoreArt";
 export function SourceMods({ query }: { readonly query: string }) {
   const gt = useGT();
   const { busy } = useLibrary();
@@ -260,65 +218,9 @@ export function StoreMods({
   readonly onManage: () => void;
   readonly query: string;
 }) {
-  const gt = useGT();
-  const { library, busy } = useLibrary();
-  const available = editors.filter(
-    (app) => app.id !== t3App.id && !isNativeApp(app) && canLaunch(app),
-  );
-  const [choice, setChoice] = useState(
-    () => available.find((app) => library.installed[app.id])?.id ?? available[0]!.id,
-  );
-  const app = available.find((item) => item.id === choice) ?? available[0]!;
-  const installed = library.installed[app.id];
-  const m = useMessages();
   return (
     <div className="space-y-9">
       {hasT3 ? <SourceMods query={query} /> : null}
-      {!query ||
-      designMods.some((mod) =>
-        [m(mod.name), m(mod.summary), app.name].join(" ").toLowerCase().includes(query),
-      ) ? (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-auto text-lg font-semibold tracking-tight">
-              <T>Canvas tools</T>
-            </h2>
-            <Select
-              value={app.id}
-              onValueChange={(id) => {
-                if (id) setChoice(id);
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt("Choose editor")}>
-                <SelectValue>
-                  <span className="flex items-center gap-2">
-                    <AppTile app={app} small />
-                    {app.name}
-                  </span>
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {available.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            {installed ? (
-              <Button disabled={!!busy} size="sm" onClick={() => void acquire(app, "open")}>
-                <T>Open app</T>
-              </Button>
-            ) : null}
-          </div>
-          {!installed ? (
-            <p className="text-sm text-muted-foreground">
-              {gt("Installing a mod also adds {name} to My Apps.", { name: app.name })}
-            </p>
-          ) : null}
-          <EditorMods app={app} />
-        </section>
-      ) : null}
       <BuiltInMods onManage={onManage} query={query} />
     </div>
   );

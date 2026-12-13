@@ -462,11 +462,12 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const launcherPreview = useLauncherPreview();
-  const launcherHome = useLocation({ select: isLauncherIndex });
   const selectedApp = useWorkspaceApp();
-  const { sideChat } = useLibrary();
+  const { sideChat, active } = useLibrary();
+  const launcherHome = useLocation({ select: isLauncherIndex });
   const showSidebar =
-    sidebarAllowed && !(launcherPreview && (selectedApp !== null || launcherHome || sideChat));
+    sidebarAllowed &&
+    !(launcherPreview && (selectedApp !== null || (launcherHome && active !== null) || sideChat));
   const withTabs = sidebarAllowed && launcherPreview;
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({

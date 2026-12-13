@@ -30,14 +30,7 @@ function Content() {
   return use(LauncherSideChatContext) ? (
     <output>Compact chat</output>
   ) : (
-    <LauncherHome
-      entries={[]}
-      onOpenApp={() => {}}
-      onOpenMods={() => {}}
-      onChats={() => {}}
-      onNewChat={() => {}}
-      onOpenSettings={() => {}}
-    />
+    <LauncherHome entries={[]} onOpenApp={() => {}} onOpenMods={() => {}} />
   );
 }
 

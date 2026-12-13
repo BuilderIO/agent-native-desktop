@@ -73,6 +73,11 @@ export const editors = [
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
+// Old custom surfaces can still open saved recipes. A catalog install never inherits
+// host-drawn grids, guides or device frames from the legacy overlay gallery.
+export function supportsCanvasRecipes(id: string) {
+  return !id.startsWith("photo-copy-") && !editors.some((editor) => editor.id === id);
+}
 export const designMods = [
   {
     id: "alignment-grid",
@@ -139,7 +144,10 @@ export function canMatchTheme({ app, version, url }: Tab) {
     url === `${window.location.protocol}//${app.id}.artcraft.invalid/`
   );
 }
+export type LauncherPage = "home" | "store" | "mods" | "updates";
 type Session = {
+  page: LauncherPage;
+  visit: number;
   library: Library;
   tabs: Tab[];
   active: string | null;
@@ -179,6 +187,8 @@ function loadLibrary(): Library {
   }
 }
 let session: Session = {
+  page: "home",
+  visit: 0,
   library: loadLibrary(),
   tabs: [],
   active: null,
@@ -248,6 +258,9 @@ export function toggleDrawer() {
 }
 export function toggleEditorChat() {
   if (session.sideChat) patch({ panel: session.panel === "chat" ? null : "chat" });
+}
+export function selectLauncherPage(page: LauncherPage) {
+  patch({ page, visit: session.visit + 1, error: "" });
 }
 export function clearError() {
   patch({ error: "" });

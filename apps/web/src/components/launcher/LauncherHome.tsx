@@ -5,16 +5,9 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
-  CompassIcon,
   ExternalLinkIcon,
-  LayoutGridIcon,
-  MessagesSquareIcon,
-  MessageSquarePlusIcon,
   PinIcon,
   PlusIcon,
-  PuzzleIcon,
-  RefreshCwIcon,
-  SettingsIcon,
   StarIcon,
   XIcon,
 } from "lucide-react";
@@ -30,11 +23,12 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { SourceUpdate } from "./SourceUpdate";
-import { EditorMods, SourceMods, StoreMods } from "./StoreMods";
+import { SourceMods, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
   clearError,
+  selectLauncherPage,
   editors,
   isLocalApp,
   isNativeApp,
@@ -90,15 +84,11 @@ function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
 }
 
 type Props = {
-  readonly initialPage?: Page;
+  readonly initialPage?: import("./library").LauncherPage;
   readonly entries: readonly ShellAppEntry[];
   readonly onOpenApp: (app: ShellAppEntry) => void;
   readonly onOpenMods: () => void;
-  readonly onChats: () => void;
-  readonly onNewChat: () => void;
-  readonly onOpenSettings: () => void;
 };
-type Page = "home" | "store" | "mods" | "updates";
 type App = ArtcraftApp | ShellAppEntry;
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
 const label = (app: App) => ("appId" in app ? app.displayName : app.name);
@@ -128,13 +118,7 @@ function Title({
     </div>
   );
 }
-function AppAction({
-  app,
-  featured = false,
-}: {
-  readonly app: ArtcraftApp;
-  readonly featured?: boolean;
-}) {
+function AppAction({ app }: { readonly app: ArtcraftApp }) {
   const { library, busy } = useLibrary();
   const installed = library.installed[app.id];
   const gt = useGT();
@@ -154,8 +138,8 @@ function AppAction({
   const action = open ? gt("Open") : gt("Get");
   return (
     <Button
-      size={featured ? "lg" : "sm-pill"}
-      variant={featured ? "secondary" : installed ? "outline" : "default"}
+      size="sm-pill"
+      variant={installed ? "outline" : "default"}
       disabled={!!busy}
       aria-label={gt("{action} {name}", { action, name: app.name })}
       onClick={() => void acquire(app, open ? "open" : "get")}
@@ -463,16 +447,6 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
         <SourceMods query="" />
       ) : nativeApp && canLaunch(app) ? (
         <BlenderDetailMods />
-      ) : canLaunch(app) ? (
-        <section className="space-y-4">
-          <Title>{gt("Mods for {name}", { name: app.name })}</Title>
-          {!installed ? (
-            <p className="text-sm text-muted-foreground">
-              <T>Choose a mod to install the app with it enabled.</T>
-            </p>
-          ) : null}
-          <EditorMods app={app} />
-        </section>
       ) : null}
       {installed && !sourceApp ? (
         running ? (
@@ -493,15 +467,11 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
     </div>
   );
 }
-export function LauncherHome({
-  initialPage = "home",
-  entries,
-  onOpenApp,
-  onOpenMods,
-  onChats,
-  onNewChat,
-  onOpenSettings,
-}: Props) {
+export function LauncherHome(props: Props) {
+  const { visit } = useLibrary();
+  return <LauncherPageContent key={visit} {...props} />;
+}
+function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
   const { library, busy, error, active, retry } = useLibrary();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
@@ -544,7 +514,8 @@ export function LauncherHome({
     setCreating(false);
   }
   const preparing = [...editors, ...localApps].find((app) => app.id === busy);
-  const [page, setPage] = useState<Page>(initialPage);
+  const { page: chosenPage } = useLibrary();
+  const page = initialPage ?? chosenPage;
   const [detail, setDetail] = useState<ArtcraftApp | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
@@ -560,20 +531,13 @@ export function LauncherHome({
   const installed = editors.filter((a) => library.installed[a.id]);
   const mine: App[] = [...localApps, ...installed, ...builtin];
   const pinned = library.pins.flatMap((id) => mine.filter((a) => key(a) === id));
-  const recent = library.recent.flatMap((id) => mine.filter((a) => key(a) === id));
-  const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))].slice(0, 8);
+  const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))];
   const pages = {
     home: gt("My Apps"),
     store: gt("App Store"),
     mods: gt("Mod Store"),
     updates: gt("Updates"),
   };
-  function go(next: Page) {
-    setPage(next);
-    setSearch("");
-    setDetail(null);
-    clearError();
-  }
   function open(app: App) {
     if ("appId" in app) {
       recordLaunch(key(app));
@@ -583,32 +547,6 @@ export function LauncherHome({
     } else if (library.installed[app.id]) {
       void acquire(app, "open");
     } else setDetail(app);
-  }
-  function nav(id: Page, icon: ReactNode) {
-    return navItem(pages[id], icon, () => go(id), id === page && !detail);
-  }
-  function navItem(title: string, icon: ReactNode, action: () => void, selected = false) {
-    return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              aria-current={selected ? "page" : undefined}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-hover max-sm:justify-center [&_svg]:size-4",
-                selected && styles.navActive,
-              )}
-              aria-label={title}
-              onClick={action}
-            />
-          }
-        >
-          {icon}
-          <span className="max-sm:hidden">{title}</span>
-        </TooltipTrigger>
-        <TooltipPopup side="right">{title}</TooltipPopup>
-      </Tooltip>
-    );
   }
   function row(app: App, position?: number) {
     return (
@@ -683,34 +621,45 @@ export function LauncherHome({
       <AppAction app={t3App} />
     </section>
   ) : null;
-  const feature = editors.find((app) => app.id === "figcraft")!;
-  const hero = (
-    <div
-      className={cn(
-        "relative isolate flex min-h-52 items-center overflow-hidden rounded-2xl p-7 text-white @xl:min-h-60 @xl:p-9",
-        styles.hero,
-      )}
-    >
-      <FeatureArt />
-      <div className="relative max-w-72 space-y-3 @xl:w-[45%]">
-        <span className={cn("text-2xs font-semibold uppercase", styles.kicker)}>
-          <T>Featured</T> · {publisher}
-        </span>
-        <h2 className="text-4xl leading-tight font-bold tracking-tighter @xl:text-5xl">FigCraft</h2>
-        <p className={cn("max-w-64 text-sm leading-relaxed", styles.heroDescription)}>
-          {feature.summary}
-        </p>
-        <div className="flex flex-wrap items-center gap-3 pt-1">
-          {canLaunch(feature) ? <AppAction app={feature} featured /> : null}
-          <button
-            className="flex items-center gap-1 text-sm font-medium hover:underline"
-            onClick={() => setDetail(feature)}
-          >
-            <T>View app</T>
-            <ChevronRightIcon className="size-4" />
-          </button>
-        </div>
-      </div>
+  const featured = (
+    <div className="grid gap-4 @3xl:grid-cols-2">
+      {artcraftCatalog
+        .filter((app) => app.id === "figcraft" || app.id === "photocraft")
+        .map((app) => {
+          const photo = app.id === "photocraft";
+          return (
+            <article key={app.id} className="@container">
+              <button
+                type="button"
+                onClick={() => setDetail(app)}
+                className={cn(
+                  "group/feature relative isolate flex aspect-video w-full flex-col items-start justify-center overflow-hidden rounded-2xl text-left",
+                  photo ? styles.photo : styles.design,
+                )}
+              >
+                <FeatureArt photo={photo} />
+                <span className="relative ml-[6%] text-2xs @md:text-xs font-semibold uppercase tracking-widest">
+                  {app.category}
+                </span>
+                <span className="relative ml-[6%] text-2xl @sm:text-3xl @md:text-4xl @xl:text-5xl font-bold tracking-tighter">
+                  {app.name}
+                </span>
+                <span className="relative mt-[3%] ml-[6%] flex items-center gap-1 text-xs @md:text-sm font-medium group-hover/feature:underline">
+                  <T>View app</T>
+                  <ChevronRightIcon className="size-4" />
+                </span>
+              </button>
+              <div className="flex items-center gap-3 px-1 pt-3">
+                <AppTile app={app} />
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-medium">{app.name}</h3>
+                  <p className="truncate text-xs text-muted-foreground">{app.summary}</p>
+                </div>
+                <AppAction app={app} />
+              </div>
+            </article>
+          );
+        })}
     </div>
   );
   return (
@@ -718,40 +667,6 @@ export function LauncherHome({
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
       data-testid="launcher-home"
     >
-      <aside className="flex w-14 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar/80 px-1.5 py-5 sm:w-48 sm:px-3 lg:w-56">
-        {navItem(gt("New chat"), <MessageSquarePlusIcon />, onNewChat)}
-        {navItem(gt("Chats"), <MessagesSquareIcon />, onChats)}
-        <div className="mx-2 my-2 border-t" />
-        {nav("home", <LayoutGridIcon />)}
-        {nav("store", <CompassIcon />)}
-        {nav("mods", <PuzzleIcon />)}
-        {nav("updates", <RefreshCwIcon />)}
-        {hasSource
-          ? navItem(
-              creating ? gt("Creating…") : gt("Create new app"),
-              <PlusIcon />,
-              () => void createApp(),
-            )
-          : null}
-        {creationError ? (
-          <p role="alert" className="px-3 text-xs text-destructive">
-            {gt("Could not start a new app. Try again.")}
-          </p>
-        ) : null}
-        <div className="mt-auto flex flex-col gap-1 pt-5">
-          <Button
-            variant="ghost"
-            className="sm:justify-start"
-            onClick={onOpenSettings}
-            aria-label={gt("Settings")}
-          >
-            <SettingsIcon />
-            <span className="max-sm:hidden">
-              <T>Settings</T>
-            </span>
-          </Button>
-        </div>
-      </aside>
       <main
         key={detail?.id ?? page}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
@@ -760,19 +675,36 @@ export function LauncherHome({
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className={cn("font-bold", styles.title)}>{pages[page]}</h1>
-              {page !== "updates" ? (
-                <div className="w-52 max-w-full">
-                  <Input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.currentTarget.value)}
-                    placeholder={page === "mods" ? gt("Search mods") : gt("Search apps")}
-                    aria-label={gt("Search")}
-                  />
-                </div>
-              ) : null}
+              <div className="flex items-center gap-3">
+                {hasSource && page === "home" ? (
+                  <Button
+                    variant="outline"
+                    disabled={creating || !!busy}
+                    onClick={() => void createApp()}
+                  >
+                    <PlusIcon />
+                    {creating ? gt("Creating…") : gt("Create new app")}
+                  </Button>
+                ) : null}
+                {page !== "updates" ? (
+                  <div className="w-52 max-w-full">
+                    <Input
+                      type="search"
+                      value={search}
+                      onChange={(e) => setSearch(e.currentTarget.value)}
+                      placeholder={page === "mods" ? gt("Search mods") : gt("Search apps")}
+                      aria-label={gt("Search")}
+                    />
+                  </div>
+                ) : null}
+              </div>
             </div>
           )}
+          {creationError ? (
+            <p role="alert" className="text-sm text-destructive">
+              <T>Could not start a new app. Try again.</T>
+            </p>
+          ) : null}
           {localIssue && page === "home" ? (
             <p role="alert" className="text-sm text-destructive">
               {gt("Could not load local apps.")}
@@ -845,66 +777,38 @@ export function LauncherHome({
           ) : page === "home" ? (
             <>
               {mainApps.length ? (
-                <div className="grid grid-cols-2 gap-3 @lg:grid-cols-4">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
                   {mainApps.map((app) => (
                     <button
                       key={key(app)}
-                      className={cn(
-                        "flex min-w-0 flex-col items-center gap-3 rounded-2xl border border-border/70 bg-card px-3 py-5 shadow-xs transition-colors hover:bg-accent/40",
-                        styles.appCard,
-                      )}
+                      className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                       onClick={() => open(app)}
                     >
-                      <AppTile app={app} />
-                      <span className="flex max-w-full items-center gap-1 truncate text-sm font-medium">
-                        {library.pins.includes(key(app)) ? <PinIcon className="size-3" /> : null}
+                      <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
+                        <AppTile app={app} />
+                      </span>
+                      <span className="max-w-full truncate text-center text-sm leading-5">
                         {label(app)}
                       </span>
                     </button>
                   ))}
                 </div>
-              ) : null}
-              {!library.installed[t3App.id] ? sourceCard : null}
-              {recent.length ? (
-                <section>
-                  <Title>
-                    <T>Recently opened</T>
-                  </Title>
-                  {list(recent.slice(0, 6))}
-                </section>
-              ) : null}
-              {mine.length > mainApps.length ? (
-                <section>
-                  <Title>
-                    <T>More apps</T>
-                  </Title>
-                  {list(mine.filter((a) => !mainApps.includes(a)))}
-                </section>
-              ) : null}
-              {!library.installed.figcraft ? hero : null}
-              <section>
-                <Title
-                  action={
-                    <Button variant="link" size="sm" onClick={() => go("store")}>
-                      <T>See all</T>
-                      <ChevronRightIcon />
-                    </Button>
-                  }
-                >
-                  <T>Explore apps</T>
-                </Title>
-                {list(
-                  available
-                    .filter(
-                      (a) => !library.installed[a.id] && a.id !== t3App.id && a.id !== "figcraft",
-                    )
-                    .slice(0, 6),
-                )}
+              ) : (
+                <div className="flex justify-center py-12">
+                  <Button variant="outline" onClick={() => selectLauncherPage("store")}>
+                    {pages.store}
+                    <ChevronRightIcon />
+                  </Button>
+                </div>
+              )}
+              <section className="space-y-4 pt-5">
+                <Title>{gt("Featured")}</Title>
+                {featured}
               </section>
             </>
           ) : (
             <>
-              {hero}
+              {featured}
               {sourceCard}
               <section>
                 <Title

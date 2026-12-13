@@ -405,81 +405,114 @@ export function classifyAgentNativeSession(status: number, body: string): Deskto
   if (value === null) return { status: "signed-out" };
   if (typeof value !== "object" || Array.isArray(value)) return { status: "unavailable" };
   const email = "email" in value ? value.email : undefined;
-  if (typeof email === "string" && email.trim() !== "") return { status: "signed-in", email };
+  if (typeof email === "string" && email.trim() !== "") {
+    const name =
+      "name" in value && typeof value.name === "string" ? value.name.trim().slice(0, 100) : "";
+    const image =
+      "image" in value &&
+      typeof value.image === "string" &&
+      value.image.length < 2048 &&
+      /^https:\/\/lh[0-9]+\.googleusercontent\.com\//.test(value.image)
+        ? value.image
+        : "";
+    return { status: "signed-in", email, ...(name ? { name } : {}), ...(image ? { image } : {}) };
+  }
   if (email === undefined && "error" in value) return { status: "signed-out" };
   return { status: "unavailable" };
 }
 
-export const readAgentNativeAccount = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL,
-  payload: DesktopPreviewAccountInputSchema,
-  result: DesktopPreviewAccountSchema,
-  handler: Effect.fn("desktop.ipc.preview.readAgentNativeAccount")(function* ({
-    environmentId,
-    profileId,
-    url,
-  }) {
-    // Only the built-in Dispatch pane can answer onboarding's account question.
-    if (
-      profileId !== encodeAppProfileId(LABS_WORKSPACE_ID, "dispatch") ||
-      url !== `${LABS_ORIGIN}/dispatch` ||
-      appOriginForProfile(profileId) !== LABS_ORIGIN
-    ) {
-      return { status: "unavailable" } satisfies DesktopPreviewAccount;
-    }
-    const manager = yield* PreviewManager.PreviewManager;
-    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
-    const session = yield* manager.getBrowserSession(scope, persistent, namespace);
-    const endpoint = resolveWorkspaceAppPath(url, "/_agent-native/auth/session");
-    // A main-process fetch has no top-level site, so Chromium omits partitioned app state.
-    // Load the read-only JSON endpoint as a first-party page, even after the sign-in pane closes.
-    return yield* Effect.acquireUseRelease(
-      Effect.try({
-        try: () =>
-          new WebContentsView({
-            webPreferences: {
-              session,
-              sandbox: true,
-              contextIsolation: true,
-              nodeIntegration: false,
-              javascript: false,
-            },
-          }),
-        catch: () => "account-view-unavailable" as const,
-      }),
-      ({ webContents }) =>
-        Effect.tryPromise({
-          try: async (): Promise<DesktopPreviewAccount> => {
-            webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-            webContents.on("will-redirect", (event) => event.preventDefault());
-            webContents.on("will-navigate", (event) => event.preventDefault());
-            let status = 0;
-            webContents.on("did-navigate", (_event, target, code) => {
-              status = target === endpoint ? code : 0;
-            });
-            await webContents.loadURL(endpoint);
-            if (webContents.getURL() !== endpoint) return { status: "unavailable" };
-            if (status !== 200) return classifyAgentNativeSession(status, "");
-            const body: unknown = await webContents.executeJavaScriptInIsolatedWorld(1002, [
-              {
-                code: 'document.contentType === "application/json" ? document.body.innerText.slice(0, 65537) : ""',
+function accountMethod<
+  const C extends
+    | typeof IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL
+    | typeof IpcChannels.PREVIEW_LOGOUT_ACCOUNT_CHANNEL,
+>(channel: C) {
+  return DesktopIpc.makeIpcMethod({
+    channel,
+    payload: DesktopPreviewAccountInputSchema,
+    result: DesktopPreviewAccountSchema,
+    handler: Effect.fn("desktop.ipc.preview.readAgentNativeAccount")(function* ({
+      environmentId,
+      profileId,
+      url,
+    }) {
+      // Only the built-in Dispatch partition can read or end its own session.
+      if (
+        profileId !== encodeAppProfileId(LABS_WORKSPACE_ID, "dispatch") ||
+        url !== `${LABS_ORIGIN}/dispatch` ||
+        appOriginForProfile(profileId) !== LABS_ORIGIN
+      ) {
+        return { status: "unavailable" } satisfies DesktopPreviewAccount;
+      }
+      const manager = yield* PreviewManager.PreviewManager;
+      const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
+      const session = yield* manager.getBrowserSession(scope, persistent, namespace);
+      const endpoint = resolveWorkspaceAppPath(url, "/_agent-native/auth/session");
+      // A main-process fetch has no top-level site, so Chromium omits partitioned app state.
+      // Load the read-only JSON endpoint as a first-party page, even after the sign-in pane closes.
+      return yield* Effect.acquireUseRelease(
+        Effect.try({
+          try: () =>
+            new WebContentsView({
+              webPreferences: {
+                session,
+                sandbox: true,
+                contextIsolation: true,
+                nodeIntegration: false,
+                javascript: false,
               },
-            ]);
-            return classifyAgentNativeSession(status, typeof body === "string" ? body : "");
-          },
-          catch: () => "account-read-unavailable" as const,
+            }),
+          catch: () => "account-view-unavailable" as const,
         }),
-      ({ webContents }) =>
-        Effect.sync(() => {
-          if (!webContents.isDestroyed()) webContents.close();
-        }),
-    ).pipe(
-      Effect.timeout("5 seconds"),
-      Effect.orElseSucceed(() => ({ status: "unavailable" }) satisfies DesktopPreviewAccount),
-    );
-  }),
-});
-
+        ({ webContents }) =>
+          Effect.tryPromise({
+            try: async (): Promise<DesktopPreviewAccount> => {
+              webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+              webContents.on("will-redirect", (event) => event.preventDefault());
+              webContents.on("will-navigate", (event) => event.preventDefault());
+              let status = 0;
+              webContents.on("did-navigate", (_event, target, code) => {
+                status = target === endpoint ? code : 0;
+              });
+              await webContents.loadURL(endpoint);
+              if (webContents.getURL() !== endpoint) return { status: "unavailable" };
+              if (status !== 200) return classifyAgentNativeSession(status, "");
+              const body: unknown = await webContents.executeJavaScriptInIsolatedWorld(1002, [
+                {
+                  code: 'document.contentType === "application/json" ? document.body.innerText.slice(0, 65537) : ""',
+                },
+              ]);
+              const account = classifyAgentNativeSession(
+                status,
+                typeof body === "string" ? body : "",
+              );
+              if (
+                channel !== IpcChannels.PREVIEW_LOGOUT_ACCOUNT_CHANNEL ||
+                account.status !== "signed-in"
+              )
+                return account;
+              // Keep Chromium's first-party cookie partition. Never run code supplied by the renderer.
+              const ok: unknown = await webContents.executeJavaScriptInIsolatedWorld(1002, [
+                {
+                  code: 'fetch("./logout",{method:"POST",credentials:"same-origin",redirect:"error"}).then(response=>response.ok)',
+                },
+              ]);
+              return ok === true ? { status: "signed-out" } : { status: "unavailable" };
+            },
+            catch: () => "account-read-unavailable" as const,
+          }),
+        ({ webContents }) =>
+          Effect.sync(() => {
+            if (!webContents.isDestroyed()) webContents.close();
+          }),
+      ).pipe(
+        Effect.timeout("5 seconds"),
+        Effect.orElseSucceed(() => ({ status: "unavailable" }) satisfies DesktopPreviewAccount),
+      );
+    }),
+  });
+}
+export const readAgentNativeAccount = accountMethod(IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL);
+export const signOutAgentNativeAccount = accountMethod(IpcChannels.PREVIEW_LOGOUT_ACCOUNT_CHANNEL);
 const resolveTunnelAccess = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_TUNNEL_ACCESS_RESOLVE_CHANNEL,
   payload: DesktopPreviewTunnelAccessResolutionInputSchema,
@@ -674,6 +707,7 @@ export const methods = [
   clearCache,
   getPreviewConfig,
   readAgentNativeAccount,
+  signOutAgentNativeAccount,
   resolveTunnelAccess,
   forwardPort,
   stopPortForward,

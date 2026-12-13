@@ -4,6 +4,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
+import { SidebarProvider } from "../ui/sidebar";
+import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { acquire, closeEditor, editors, preferences, removeEditor } from "./library";
 
@@ -20,14 +22,10 @@ function renderLauncher() {
   return render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
-        <LauncherHome
-          entries={[]}
-          onOpenApp={vi.fn()}
-          onOpenMods={vi.fn()}
-          onChats={vi.fn()}
-          onNewChat={vi.fn()}
-          onOpenSettings={vi.fn()}
-        />
+        <SidebarProvider>
+          <LauncherNavigation onNew={vi.fn()} />
+          <LauncherHome entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </SidebarProvider>
         <ConfirmDialogHost />
       </TooltipProvider>
     </GTProvider>,

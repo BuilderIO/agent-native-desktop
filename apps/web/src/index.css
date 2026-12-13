@@ -2912,6 +2912,11 @@ html[data-theme-id="agent-native"] {
 /* Keep the shell's live guests and fixed chat controls below the desktop tab bar. */
 [data-launcher-tabs] {
   --launcher-bar: var(--workspace-topbar-height);
+  /* The native window buttons keep their physical size when the web UI zooms. */
+  --launcher-controls-left: max(
+    var(--workspace-controls-left),
+    var(--desktop-window-controls-inset, 0px)
+  );
   padding-top: var(--launcher-bar);
 }
 [data-launcher-tabs] .workspace-app-layout {
