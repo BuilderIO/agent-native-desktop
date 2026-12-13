@@ -428,9 +428,12 @@ function publicCatalog(files: Record<string, Buffer | number>, tree = [file]) {
   const fetcher = vi.fn(async (url: string | URL | Request) => {
     const target = String(url);
     const reply = (body: unknown, status = 200) =>
-      new Response(typeof body === "string" || body instanceof Buffer ? body : JSON.stringify(body), {
-        status,
-      });
+      new Response(
+        typeof body === "string" || body instanceof Buffer ? body : JSON.stringify(body),
+        {
+          status,
+        },
+      );
     if (target.endsWith("/repos/BuilderIO/agent-native"))
       return reply({ full_name: "BuilderIO/agent-native", private: false });
     // Only the scoped directory is read, with tree paths relative to it.
@@ -489,13 +492,20 @@ it("skips public files whose bytes do not match the verified tree and treats a m
     undefined,
     undefined,
     publicCatalog(
-      { [path]: Buffer.from(JSON.stringify(mod)), "reviewed/t3/other.json": Buffer.from(JSON.stringify({ ...mod, patch: "bad" })) },
+      {
+        [path]: Buffer.from(JSON.stringify(mod)),
+        "reviewed/t3/other.json": Buffer.from(JSON.stringify({ ...mod, patch: "bad" })),
+      },
       [file, { ...invalid.file, path: "reviewed/t3/other.json" }],
     ).fetch,
   );
   await expect(mixed.list()).resolves.toEqual([mod]);
-  const missing = createModCatalog(undefined, undefined, undefined, (async () =>
-    new Response("", { status: 404 })) as unknown as typeof fetch);
+  const missing = createModCatalog(
+    undefined,
+    undefined,
+    undefined,
+    (async () => new Response("", { status: 404 })) as unknown as typeof fetch,
+  );
   await expect(missing.list()).rejects.toThrow("not published yet");
 });
 
@@ -511,14 +521,19 @@ it("keeps public and private cached listings apart in both directions, including
   vi.stubEnv("AGENT_NATIVE_PRIVATE_MOD_CATALOG", "");
   try {
     // A listing cached by the private flow is never shown to public users, before or after a 404 refresh.
-    await createModCatalog(fake(privateRepo, { ...base, tree: [privateFixture.file] }, privateFixture.blob), root).list();
+    await createModCatalog(
+      fake(privateRepo, { ...base, tree: [privateFixture.file] }, privateFixture.blob),
+      root,
+    ).list();
     await expect(createModCatalog(fake(), root).cached()).resolves.toEqual([privateMod]);
     await expect(publicAt(missing).cached()).resolves.toEqual([]);
     await expect(publicAt(missing).list()).rejects.toThrow("not published yet");
     await expect(publicAt(missing).cached()).resolves.toEqual([]);
 
     // A successful public refresh neither shows nor overwrites the private listing.
-    const published = publicCatalog({ [path]: Buffer.from(JSON.stringify(publicMod)) }, [fixture(publicMod).file]);
+    const published = publicCatalog({ [path]: Buffer.from(JSON.stringify(publicMod)) }, [
+      fixture(publicMod).file,
+    ]);
     await expect(publicAt(published.fetch).list()).resolves.toEqual([publicMod]);
     await expect(publicAt(missing).cached()).resolves.toEqual([publicMod]);
     await expect(createModCatalog(fake(), root).cached()).resolves.toEqual([privateMod]);
@@ -531,7 +546,12 @@ it("uses the private GitHub CLI catalog only when a reviewer opts in", async () 
   vi.stubEnv("AGENT_NATIVE_PRIVATE_MOD_CATALOG", "1");
   try {
     const fetcher = vi.fn();
-    const catalog = createModCatalog(undefined, undefined, undefined, fetcher as unknown as typeof fetch);
+    const catalog = createModCatalog(
+      undefined,
+      undefined,
+      undefined,
+      fetcher as unknown as typeof fetch,
+    );
     expect(catalog.proposalOnly).toBe(false);
     expect(fetcher).not.toHaveBeenCalled();
   } finally {

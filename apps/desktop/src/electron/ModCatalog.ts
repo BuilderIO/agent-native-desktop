@@ -151,7 +151,9 @@ export function createModCatalog(
   async function requireCatalog() {
     const info = await api("");
     if (info?.private !== !proposalOnly || info.full_name !== repo)
-      throw new Error(`The ${proposalOnly ? "public" : "private"} team catalog could not be verified.`);
+      throw new Error(
+        `The ${proposalOnly ? "public" : "private"} team catalog could not be verified.`,
+      );
   }
 
   async function head(branch: string) {
@@ -346,8 +348,10 @@ export function createModCatalog(
       )
         continue;
       const full = proposalOnly ? `${root}/${file.path}` : file.path;
-      const match = /^(?:reviewed\/t3|community-mods\/t3)\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(full);
-      if (!match || !full.startsWith(`${root}/`) || (match[1] && match[1] !== t3Guest.revision)) continue;
+      const match =
+        /^(?:reviewed\/t3|community-mods\/t3)\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(full);
+      if (!match || !full.startsWith(`${root}/`) || (match[1] && match[1] !== t3Guest.revision))
+        continue;
       (match[1] ? current : legacy).set(objectId(file.sha), file.size);
       paths.set(file.sha, full);
     }

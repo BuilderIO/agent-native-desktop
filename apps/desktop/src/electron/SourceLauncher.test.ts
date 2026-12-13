@@ -59,7 +59,13 @@ beforeEach(() => {
 });
 async function fixture(openExternal?: (url: string) => Promise<void>) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
-  const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, true, openExternal);
+  const launcher = createSourceLauncher(
+    root.path,
+    "t3code://app",
+    () => undefined,
+    true,
+    openExternal,
+  );
   return {
     root: root.path,
     handle: launcher.handle,
