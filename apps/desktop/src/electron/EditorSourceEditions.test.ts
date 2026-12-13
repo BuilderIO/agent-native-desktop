@@ -170,6 +170,11 @@ it("validates allowed editor paths and rejects build scripts or Cargo manifests"
     "",
   ].join("\n");
   expect(validEditorPatch(spec, good)).toBe(true);
+  const context = good.replace("@@ -1 +1 @@", "@@ -1,2 +1,2 @@");
+  expect(validEditorPatch(spec, context + "\n")).toBe(true);
+  expect(validEditorPatch(spec, context + " \n")).toBe(true);
+  expect(validEditorPatch(spec, context)).toBe(false);
+  expect(validEditorPatch(spec, good + "\n")).toBe(false);
 
   for (const badPath of [
     "Cargo.toml",
