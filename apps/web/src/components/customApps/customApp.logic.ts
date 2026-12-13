@@ -56,3 +56,22 @@ export function customAppMenuState(record: CustomAppRecord | undefined) {
     changesDisabledReason: !record ? missingReason : null,
   };
 }
+
+export function editWithAgentAvailable(
+  appId: string | undefined,
+  record: CustomAppRecord | undefined,
+  hasLabsAccess: boolean,
+): boolean {
+  return Boolean(appId && hasLabsAccess && record?.localPreview);
+}
+
+// No `originApp`: that scopes the chat to the app's data, and this chat edits its source.
+export function editWithAgentDraft(appName: string, appPath: string) {
+  return {
+    fresh: true,
+    localSource: true,
+    envMode: "local",
+    startFromOrigin: false,
+    prompt: `I want to change the source code of my ${appName} app (not its data). Its code is at ${appPath}. `,
+  } as const;
+}
