@@ -30,18 +30,40 @@ it("asks new apps to restore saved data before rendering defaults", async () => 
   expect(await NodeFSP.readFile(join(workspace, "CLAUDE.md"), "utf8")).toContain("@AGENTS.md");
 });
 
-it("renders the saved value before any interaction in the new app example", async () => {
+it("restores a counter before the first click and continues from the saved value after an edit", async () => {
   await using root = await temp();
   const { workspace } = await launcher(root.path).create();
   const guide = await NodeFSP.readFile(join(workspace, "AGENTS.md"), "utf8");
   const example = guide.match(/(?:^ {4}.+\n)+/m)?.[0] ?? "";
-  for (const saved of [null, "0", "2", "saved note"]) {
+  const stored = new Map<string, string>();
+  function open() {
     const output = { textContent: "placeholder" };
-    NodeVM.runInNewContext(example, {
+    const context = NodeVM.createContext({
       document: { querySelector: (selector: string) => (selector === "output" ? output : null) },
-      localStorage: { getItem: () => saved },
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+      },
     });
-    expect(output.textContent).toBe(saved ?? "");
+    NodeVM.runInContext(example, context);
+    return {
+      output,
+      change: (delta: number) => NodeVM.runInContext(`change(${delta})`, context),
+    };
+  }
+  const first = open();
+  expect(first.output.textContent).toBe("0");
+  first.change(1);
+  first.change(1);
+  const reopened = open();
+  expect(reopened.output.textContent).toBe("2");
+  reopened.change(-1);
+  expect(reopened.output.textContent).toBe("1");
+  expect(open().output.textContent).toBe("1");
+  const key = [...stored.keys()][0]!;
+  for (const value of ["0", "saved note"]) {
+    stored.set(key, value);
+    expect(open().output.textContent).toBe(value);
   }
 });
 

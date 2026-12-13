@@ -17,17 +17,24 @@ Follow the launcher's light and dark themes with color-scheme: light dark and
 @media (prefers-color-scheme: dark). Update live without losing work or changing artwork.
 
 Keep the app local and private. Preview and saved apps have separate storage.
-Restore saved data from localStorage before the first render. Use defaults only
-when no value is stored. Call render() once on startup, outside event handlers,
-to replace HTML placeholders with the restored values. For an existing <output>:
+If data persists, initialize the display outside every event handler. A click-only
+storage read makes a saved counter show 0 until the first click. Put the script
+after the markup. Restore saved data from localStorage before the first render.
+For example, wire an existing <output> and buttons calling change(1) and change(-1):
 
     const output = document.querySelector("output");
-    let value = localStorage.getItem("value") ?? "";
-    function render() { output.textContent = value; }
+    let count = localStorage.getItem("count") ?? "0";
+    function render() { output.textContent = count; }
+    function change(delta) {
+      count = String(Number(count) + delta);
+      localStorage.setItem("count", count);
+      render();
+    }
     render();
 
-On each edit, save the new state and render again. Check that reopening shows
-the last saved value before the first click.
+Adapt this to the requested data. Preserve keys and stored values on later edits.
+Before finishing, trace a reload with a non-default saved value. The page must
+display it immediately, and the first edit must start from that value.
 Do not deploy, publish or push. Leave Preview and Save to the launcher.
 Only app.json and public/ are included in previews and version history.
 `;
