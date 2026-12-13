@@ -190,6 +190,39 @@ it.effect(
         assert.strictEqual(shared.status, "delivered");
         assert.lengthOf(yield* Ref.get(sends), 4);
         assert.deepStrictEqual((yield* alwaysOn.state).autoHandlePatterns, []);
+
+        if (shared.status !== "delivered") return;
+        const notes =
+          "First line\n\nSecond line\n## Preferences\n- Keep this\n- Dismissed a concern";
+        const tasks = "## Tasks\n- Follow up Friday\n- Check the release\n";
+        const dismissal = "- Dismissed calendar_glance: ";
+        yield* alwaysOn.manageMemory({
+          threadId: THREAD,
+          target: "memory",
+          action: "update",
+          text: [
+            notes,
+            ...["Old", "Monday", "Tuesday", "Wednesday", "Prepare your next meeting"].map(
+              (day) => dismissal + day,
+            ),
+            tasks,
+          ].join("\n"),
+        });
+        yield* alwaysOn.feedAction({ action: "dismiss", itemId: shared.itemId });
+        const memory = yield* alwaysOn.memoryRead;
+        assert.strictEqual(memory.state, "available");
+        if (memory.state === "available") {
+          assert.strictEqual(
+            memory.documents.find((doc) => doc.target === "memory")?.text,
+            [
+              notes,
+              ...["Monday", "Tuesday", "Wednesday", "Prepare your next meeting"].map(
+                (day) => dismissal + day,
+              ),
+              tasks,
+            ].join("\n"),
+          );
+        }
       }).pipe(
         Effect.provide(
           layer.pipe(

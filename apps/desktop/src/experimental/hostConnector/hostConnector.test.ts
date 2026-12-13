@@ -1,0 +1,199 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Tests exercise temp directories, stdio streams, and loopback HTTP.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { parseHostConnectorArgs } from "./cli.ts";
+import { buildHostConnectorManifests } from "./hostManifests.ts";
+import {
+  MCP_APP_EXTENSION_ID,
+  MCP_APP_MIME_TYPE,
+  createHostConnectorCore,
+} from "./mcpAppsServer.ts";
+
+const cleanupDirs: string[] = [];
+
+async function makeTempDir() {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "host-connector-test-"));
+  cleanupDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (cleanupDirs.length > 0) {
+    const dir = cleanupDirs.pop()!;
+    await NodeFSP.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+describe("Experimental unified host MCP Apps connector", () => {
+  it("routes installed apps through one connector and enforces scoped consent (default-deny -> grant -> revoke)", async () => {
+    const dir = await makeTempDir();
+    const launcherRoot = NodePath.join(dir, "launcher");
+    await NodeFSP.mkdir(NodePath.join(launcherRoot, "figcraft"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(launcherRoot, "figcraft", "installed.json"),
+      JSON.stringify({ version: "0.20.0", sha256: "a".repeat(64), checkedAt: 1 }),
+    );
+
+    const parsedArgs = parseHostConnectorArgs([
+      "node",
+      "cli.ts",
+      "--host",
+      "claude-desktop",
+      "--transport",
+      "stdio",
+      "--launcher-root",
+      launcherRoot,
+    ]);
+    expect(parsedArgs.hostId).toBe("claude-desktop");
+
+    const core = createHostConnectorCore({
+      hostId: "claude-desktop",
+      launcherRoot,
+      consentFilePath: NodePath.join(dir, "consent.json"),
+      blenderSupported: false,
+    });
+
+    const initReply = await core.handleMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        clientInfo: { name: "claude-desktop", version: "19.9903.1" },
+        capabilities: {
+          extensions: { [MCP_APP_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME_TYPE] } },
+        },
+      },
+    });
+    expect(initReply).not.toBeNull();
+    const initResult = initReply!.result as {
+      capabilities?: { extensions?: Record<string, unknown> };
+    };
+    expect(initResult.capabilities?.extensions?.[MCP_APP_EXTENSION_ID]).toBeDefined();
+
+    const listReply = await core.handleMessage({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "list_installed_apps", arguments: {} },
+    });
+    expect(listReply).not.toBeNull();
+    const listData = (
+      listReply!.result as {
+        structuredContent: {
+          apps: Array<{ id: string; hostSupport: { mode: string } }>;
+          hostCapabilities: { embeddedMcpAppsUi: boolean };
+        };
+      }
+    ).structuredContent;
+    expect(listData.hostCapabilities.embeddedMcpAppsUi).toBe(true);
+    expect(listData.apps.find((a) => a.id === "blender")?.hostSupport.mode).toBe(
+      "native_launch_with_companion",
+    );
+    expect(listData.apps.find((a) => a.id === "figcraft")?.hostSupport.mode).toBe(
+      "embedded_mcp_app",
+    );
+
+    const deniedReply = await core.handleMessage({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "open_app", arguments: { appId: "figcraft" } },
+    });
+    expect(deniedReply).not.toBeNull();
+    const deniedStructured = (
+      deniedReply!.result as { structuredContent: { status: string; requiredScope: string } }
+    ).structuredContent;
+    expect(deniedStructured).toMatchObject({ status: "needs_consent", requiredScope: "read" });
+
+    await core.consent.grant({ hostId: "claude-desktop", appId: "figcraft", scopes: ["read"] });
+    const allowedReply = await core.handleMessage({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "open_app", arguments: { appId: "figcraft" } },
+    });
+    expect(allowedReply).not.toBeNull();
+    const allowedStructured = (
+      allowedReply!.result as {
+        structuredContent: { status: string; resourceUri: string; renderMode: string };
+      }
+    ).structuredContent;
+    expect(allowedStructured).toMatchObject({
+      status: "ok",
+      resourceUri: "ui://agent-native/app/figcraft",
+      renderMode: "embedded_mcp_app",
+    });
+
+    const uiRes = await core.handleMessage({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "resources/read",
+      params: { uri: "ui://agent-native/app/blender" },
+    });
+    expect(uiRes).not.toBeNull();
+    const contents = (uiRes!.result as { contents: Array<{ mimeType: string; text: string }> })
+      .contents;
+    expect(contents[0]?.mimeType).toBe(MCP_APP_MIME_TYPE);
+    expect(contents[0]?.text).toContain("ui/initialize");
+    expect(contents[0]?.text).toContain("Focus Native Blender");
+
+    await core.consent.revoke("claude-desktop", "figcraft");
+    const revokedReply = await core.handleMessage({
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: { name: "open_app", arguments: { appId: "figcraft" } },
+    });
+    expect(revokedReply).not.toBeNull();
+    const revokedStructured = (revokedReply!.result as { structuredContent: { status: string } })
+      .structuredContent;
+    expect(revokedStructured.status).toBe("needs_consent");
+  });
+
+  it("serves Streamable HTTP for ChatGPT Desktop and degrades gracefully for non-UI CLI hosts", async () => {
+    const dir = await makeTempDir();
+    const core = createHostConnectorCore({
+      hostId: "chatgpt-desktop",
+      launcherRoot: NodePath.join(dir, "launcher"),
+      consentFilePath: NodePath.join(dir, "consent.json"),
+      blenderSupported: false,
+    });
+    const httpServer = await core.startHttp(0);
+    try {
+      // @effect-diagnostics-next-line globalFetch:off -- Loopback HTTP connector test.
+      const res = await fetch(httpServer.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "http-1",
+          method: "tools/list",
+        }),
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        result: { tools: Array<{ name: string; _meta?: Record<string, unknown> }> };
+      };
+      const openTool = body.result.tools.find((t) => t.name === "open_app");
+      expect(openTool?._meta?.["openai/outputTemplate"]).toBe("ui://agent-native/app/blender");
+
+      const manifests = buildHostConnectorManifests({
+        cliScriptPath: "/tmp/cli.ts",
+        launcherRoot: dir,
+        consentFilePath: NodePath.join(dir, "consent.json"),
+        httpEndpointUrl: httpServer.url,
+      });
+      expect(manifests.map((m) => m.hostId)).toEqual([
+        "claude-desktop",
+        "claude-code",
+        "codex",
+        "chatgpt-desktop",
+      ]);
+    } finally {
+      await httpServer.close();
+    }
+  });
+});

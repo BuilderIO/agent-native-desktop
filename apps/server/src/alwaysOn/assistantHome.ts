@@ -4,6 +4,8 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   AlwaysOnError,
+  ProactiveCardKind,
+  type ProactiveCard,
   type AlwaysOnErrorCode,
   type AlwaysOnMemoryDocument,
   type AlwaysOnMemoryEditInput,
@@ -23,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 
 const MEMORY_FILES: Record<AlwaysOnMemoryTarget, string> = {
   memory: "MEMORY.md",
@@ -168,30 +171,69 @@ export const makeAssistantHome = Effect.fn("assistantHome.make")(function* (assi
     }),
   );
 
-  const memoryEditFor = Effect.fn("assistantHome.memoryEditFor")(function* (
+  const memoryWriter = yield* Semaphore.make(1);
+  const memoryEditFor = Effect.fn("assistantHome.memoryEditFor")(
+    function* (assistantId: string, input: AlwaysOnMemoryEditInput) {
+      const current = yield* memoryDocument(input.target, assistantId);
+      if (current.revision !== input.revision) {
+        return yield* failure(
+          `${MEMORY_FILES[input.target]} changed since you opened it. Reopen it and edit again.`,
+          "conflict",
+        );
+      }
+      if (input.text.length > current.charLimit) {
+        return yield* failure(
+          `${MEMORY_FILES[input.target]} holds at most ${current.charLimit} characters.`,
+          "refused",
+        );
+      }
+      yield* writeAtomic(
+        path.join(memoriesDirectory(assistantId), MEMORY_FILES[input.target]),
+        input.text,
+        MEMORY_FILES[input.target],
+      );
+      return { ...current, text: input.text, revision: revisionOf(input.text) };
+    },
+    (effect) => memoryWriter.withPermit(effect),
+  );
+
+  const rememberDismissal = Effect.fn("assistantHome.rememberDismissal")(function* (
     assistantId: string,
-    input: AlwaysOnMemoryEditInput,
+    card: ProactiveCard,
   ) {
-    const current = yield* memoryDocument(input.target, assistantId);
-    if (current.revision !== input.revision) {
-      return yield* failure(
-        `${MEMORY_FILES[input.target]} changed since you opened it. Reopen it and edit again.`,
-        "conflict",
-      );
+    const current = yield* memoryDocument("memory", assistantId);
+    const newline = current.text.includes("\r\n") ? "\r\n" : "\n";
+    const lines = current.text === "" ? [] : current.text.split(newline);
+    const heading = "## Preferences";
+    if (!lines.includes(heading)) lines.push(heading);
+    const start = lines.indexOf(heading) + 1;
+    const nextHeading = lines.findIndex((line, i) => i >= start && /^#+\s/.test(line));
+    const end = nextHeading < 0 ? lines.length : nextHeading;
+    const title = card.title.replace(/\s+/g, " ").trim();
+    const note = `- Dismissed ${card.kind}: ${title}`;
+    const history = [note];
+    const preferences = lines.slice(start, end);
+    for (let i = preferences.length - 1; i >= 0; i--) {
+      const line = preferences[i]!;
+      if (ProactiveCardKind.literals.some((kind) => line.startsWith(`- Dismissed ${kind}: `))) {
+        preferences.splice(i, 1);
+        if (history.length < 4 && !history.includes(line)) history.unshift(line);
+      }
     }
-    if (input.text.length > current.charLimit) {
-      return yield* failure(
-        `${MEMORY_FILES[input.target]} holds at most ${current.charLimit} characters.`,
-        "refused",
+    while (history.length > 0) {
+      const text = [...lines.slice(0, start), ...preferences, ...history, ...lines.slice(end)].join(
+        newline,
       );
+      if (text.length <= current.charLimit) {
+        if (text !== current.text) {
+          yield* memoryEditFor(assistantId, { target: "memory", revision: current.revision, text });
+        }
+        return;
+      }
+      history.shift();
     }
-    yield* writeAtomic(
-      path.join(memoriesDirectory(assistantId), MEMORY_FILES[input.target]),
-      input.text,
-      MEMORY_FILES[input.target],
-    );
-    return { ...current, text: input.text, revision: revisionOf(input.text) };
   });
+
   const memoryEdit = (input: AlwaysOnMemoryEditInput) => memoryEditFor("assistant", input);
   const memoryReadFor = Effect.fn("assistantHome.memoryReadFor")(function* (assistantId: string) {
     const documents = yield* Effect.all([
@@ -385,6 +427,7 @@ export const makeAssistantHome = Effect.fn("assistantHome.make")(function* (assi
     memoryRead,
     memoryEdit,
     memoryReadFor,
+    rememberDismissal,
     memoryEditFor,
     skillList,
     skillRead,

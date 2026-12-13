@@ -14,6 +14,7 @@ const t3Repository = "pingdotgg/t3code";
 const projects = [
   t3Repository,
   "excalidraw/excalidraw",
+  "blender/blender",
   "jgraph/drawio",
   "mermaid-js/mermaid-live-editor",
   "SVG-Edit/svgedit",

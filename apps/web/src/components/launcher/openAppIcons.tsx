@@ -1,5 +1,6 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import artcraft from "./icons/hosted/artcraft.svg";
+import blender from "./icons/hosted/blender.svg";
 import craftAnything from "./icons/hosted/craft-anything.svg";
 import craftLauncher from "./icons/hosted/craft-launcher.svg";
 import excalidraw from "./icons/hosted/excalidraw.png";
@@ -17,6 +18,7 @@ import svgedit from "./icons/hosted/svgedit.svg";
 
 const artwork = new Map([
   ["artcraft", artcraft],
+  ["blender", blender],
   ["craft-anything", craftAnything],
   ["craft-launcher", craftLauncher],
   ["excalidraw", excalidraw],

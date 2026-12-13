@@ -13,7 +13,12 @@ import {
   validate,
 } from "./SourceModStore.ts";
 
-const repo = "BuilderIO/mod-anything";
+// Public by default: contributors never need access to the private review queue.
+const publicRepo = "BuilderIO/agent-native";
+// Scoped to one directory of the existing public repo, so merges go through its normal review.
+const publicDirectory = "community-mods/t3";
+const privateRepo = "BuilderIO/mod-anything";
+const privateOptIn = "AGENT_NATIVE_PRIVATE_MOD_CATALOG";
 const directory = "reviewed/t3";
 const maxFile = 4 * 1024 * 1024;
 const maxTotal = 16 * 1024 * 1024;
@@ -21,8 +26,11 @@ const maxItems = 32;
 type Direction = "next" | "previous";
 type Page = Array<[id: string, size: number]>;
 const cacheName = "reviewed-t3-v1.json";
+// Public listings never share the private catalog cache, so an older private cache is never listed to public users.
+const publicCacheName = "community-t3-v1.json";
 const sha = /^[a-f0-9]{40}$/;
 const access = "Sign in with gh auth login and check your access to the private team catalog.";
+const unpublished = "The public mod catalog is not published yet.";
 
 async function executable() {
   if (process.argv.includes("--agent-native-desktop-smoke"))
@@ -56,7 +64,8 @@ async function run(args: string[], input?: string) {
         encoding: "utf8",
         timeout: 15_000,
         maxBuffer: 6 * 1024 * 1024,
-        // Only explicit Refresh and Submit actions run the installed CLI. Smoke tests never reach this point.
+        // Only the opt-in private catalog runs the installed CLI, and only for explicit Refresh and Submit.
+        // It deliberately uses the signed-in OS account because it is a reviewer-only path.
         env: {
           PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
           HOME: NodeOS.userInfo().homedir,
@@ -91,23 +100,60 @@ function blobId(content: string | Buffer) {
     .digest("hex");
 }
 
-export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) {
+export function createModCatalog(
+  gh?: typeof run,
+  cacheRoot?: string,
+  gitDir?: string,
+  fetcher: typeof fetch = fetch,
+) {
   const local = gitDir === undefined ? undefined : localModCatalog(gitDir);
+  // The installed GitHub CLI is used only when a reviewer opts in. Everyone else reads the public repo anonymously.
+  const privateMode = gh !== undefined || process.env[privateOptIn] === "1";
+  const repo = privateMode ? privateRepo : publicRepo;
+  const proposalOnly = !local && !privateMode;
+  const root = proposalOnly ? publicDirectory : directory;
+  const runGh = gh ?? run;
+  const paths = new Map<string, string>();
   const cacheFile =
     gitDir === undefined
-      ? cacheName
+      ? proposalOnly
+        ? publicCacheName
+        : cacheName
       : "reviewed-t3-" + NodeCrypto.createHash("sha256").update(gitDir).digest("hex") + ".json";
+  async function fetchPublic(url: string, size = 2 * maxFile) {
+    if (process.argv.includes("--agent-native-desktop-smoke"))
+      throw new Error("The public mod catalog is disabled during desktop smoke tests.");
+    const response = await fetcher(url, {
+      headers: { accept: "application/vnd.github+json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => {
+      throw new Error("Could not reach the public mod catalog.");
+    });
+    if (response.status === 404) throw new Error(unpublished);
+    if (!response.ok || Number(response.headers.get("content-length") ?? 0) > size)
+      throw new Error("Could not read the public mod catalog.");
+    return Buffer.from(await response.arrayBuffer());
+  }
+
   async function api(path: string, method = "GET", body?: object) {
+    if (proposalOnly) {
+      if (method !== "GET") throw new Error("The public mod catalog is read-only.");
+      const bytes = await fetchPublic(`https://api.github.com/repos/${repo}${path}`, 8 * maxFile);
+      return JSON.parse(bytes.toString("utf8"));
+    }
     const args = ["api", "--hostname", "github.com", "--method", method, `repos/${repo}${path}`];
     if (body) args.push("--input", "-");
-    const response = await gh(args, body ? JSON.stringify(body) : undefined);
+    const response = await runGh(args, body ? JSON.stringify(body) : undefined);
     return JSON.parse(response);
   }
 
-  async function requirePrivate() {
+  async function requireCatalog() {
     const info = await api("");
-    if (info?.private !== true || info.full_name !== repo)
-      throw new Error("The private team catalog could not be verified.");
+    if (info?.private !== !proposalOnly || info.full_name !== repo)
+      throw new Error(
+        `The ${proposalOnly ? "public" : "private"} team catalog could not be verified.`,
+      );
   }
 
   async function head(branch: string) {
@@ -118,7 +164,10 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
   }
 
   async function tree(revision: string) {
-    const result = await api(`/git/trees/${revision}?recursive=1`);
+    // The public repo is large: read only the mod directory, with paths relative to it.
+    const result = await api(
+      `/git/trees/${proposalOnly ? `${revision}:${encodeURIComponent(publicDirectory)}` : revision}?recursive=1`,
+    );
     if (!Array.isArray(result?.tree) || result.truncated !== false)
       throw new Error("Could not read the complete team catalog.");
     return result;
@@ -132,7 +181,10 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
     const path = `${directory}/${mod.base}/${id}.t3mod.json`;
     const content = JSON.stringify(mod);
     if (local) return local.submit(branch, path, content);
-    await requirePrivate();
+    // The contributor sends the exported file from their own GitHub account as a pull request.
+    // Nothing is published from here: the mod is listed only if a reviewer merges that pull request.
+    if (proposalOnly) return `https://github.com/${repo}/upload/main/${root}/${mod.base}`;
+    await requireCatalog();
     const unconfirmed = new Error(
       `Could not confirm a pull request. Check branch ${branch} and existing submissions in ${repo}.`,
     );
@@ -295,9 +347,13 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
         file.size > maxFile
       )
         continue;
-      const match = /^reviewed\/t3\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(file.path);
-      if (!match || (match[1] && match[1] !== t3Guest.revision)) continue;
+      const full = proposalOnly ? `${root}/${file.path}` : file.path;
+      const match =
+        /^(?:reviewed\/t3|community-mods\/t3)\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(full);
+      if (!match || !full.startsWith(`${root}/`) || (match[1] && match[1] !== t3Guest.revision))
+        continue;
       (match[1] ? current : legacy).set(objectId(file.sha), file.size);
+      paths.set(file.sha, full);
     }
 
     // Prefer versioned entries. A large archive of unversioned mods must not hide new ones.
@@ -334,7 +390,14 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
     for (let i = 0; i < entries.length; i += 4) {
       const batch = await Promise.allSettled(
         entries.slice(i, i + 4).map(async ([id, size]) => {
-          const bytes = local ? await local.blob(id) : await githubBlob(id, size);
+          const bytes = local
+            ? await local.blob(id)
+            : proposalOnly
+              ? await fetchPublic(
+                  `https://raw.githubusercontent.com/${repo}/main/${paths.get(id)}`,
+                  size,
+                )
+              : await githubBlob(id, size);
           if (bytes.length !== size || blobId(bytes) !== id)
             throw new Error("Invalid team catalog download.");
           try {
@@ -365,7 +428,7 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
 
   async function refresh(direction?: Direction) {
     if (local) await local.verify();
-    else await requirePrivate();
+    else await requireCatalog();
     // A page change must follow the same verified tree, even if main moved in the meantime.
     const next = direction ? snapshot : await pages();
     const position = direction ? index + (direction === "next" ? 1 : -1) : 0;
@@ -430,6 +493,7 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
 
   return {
     submit,
+    proposalOnly,
     list,
     cached,
     navigation,
