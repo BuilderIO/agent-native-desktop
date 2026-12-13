@@ -5,7 +5,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { T3ModCard, T3ModComparison } from "./T3ModCard";
 
-it("lets the drawer compare the same threads with the keyboard and shows both at Store width", async () => {
+it("lets the drawer compare the same threads with the keyboard and shows both at wider widths", async () => {
   const comparison = (width: number) => (
     <GTProvider translations={{ en: {} }} locale="en">
       <div style={{ width }}>
@@ -14,6 +14,9 @@ it("lets the drawer compare the same threads with the keyboard and shows both at
     </GTProvider>
   );
   await using screen = await render(comparison(320));
+  await expect
+    .element(screen.getByText("The single-line layout hides project and computer names."))
+    .toBeVisible();
   const before = screen.getByRole("button", { name: "Before" });
   const after = screen.getByRole("button", { name: "After" });
   await expect.element(after).toHaveAttribute("aria-pressed", "true");

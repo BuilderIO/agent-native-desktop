@@ -31,7 +31,15 @@ export function modArtwork(mod: SourceMod) {
 }
 
 export function T3ModComparison({ name }: { name: string }) {
-  return <ModComparison name={name} before={before} after={after} viewBox="0 108 510 408" />;
+  const gt = useGT();
+  return (
+    <div className="space-y-2">
+      <ModComparison name={name} before={before} after={after} viewBox="0 108 510 408" />
+      <p className="text-xs text-muted-foreground">
+        {gt("The single-line layout hides project and computer names.")}
+      </p>
+    </div>
+  );
 }
 
 export function T3ModArtwork({ kind }: { kind: Artwork }) {
@@ -116,12 +124,10 @@ export function InstalledMod() {
 export function T3ModCard({
   mod,
   installed,
-  showPreview = true,
   onSelect,
 }: {
   readonly mod: SourceMod;
   readonly installed: boolean;
-  readonly showPreview?: boolean;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
@@ -132,7 +138,7 @@ export function T3ModCard({
       : kind === "titles"
         ? gt("Tell matching threads apart by project.")
         : mod.instructions;
-  const listing = (
+  return (
     <ModListing
       name={mod.name}
       summary={summary}
@@ -154,13 +160,6 @@ export function T3ModCard({
         )
       }
     />
-  );
-  if (kind !== "rows" || !showPreview) return listing;
-  return (
-    <div className="col-span-full min-w-0 pb-3">
-      {listing}
-      <T3ModComparison name={mod.name} />
-    </div>
   );
 }
 
