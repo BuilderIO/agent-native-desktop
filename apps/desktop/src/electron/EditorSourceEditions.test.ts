@@ -89,6 +89,7 @@ async function createTestHarness(basePath: string) {
     ].join("\n"),
   );
 
+  let currentSource = upstreamDir;
   let currentRev = rev1;
   let currentVersion = "0.20.0";
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
@@ -96,7 +97,7 @@ async function createTestHarness(basePath: string) {
       ? {
           id: "figcraft",
           name: "FigCraft",
-          source: upstreamDir,
+          source: currentSource,
           version: currentVersion,
           revision: currentRev,
           webDir: "apps/figcraft-web",
@@ -128,7 +129,8 @@ async function createTestHarness(basePath: string) {
 
   return {
     upstreamDir,
-    setRelease(rev: string, version: string) {
+    setRelease(rev: string, version: string, source = upstreamDir) {
+      currentSource = source;
       currentRev = rev;
       currentVersion = version;
     },
@@ -300,5 +302,182 @@ it("reports non-blocking mid-build status and replays saved edits onto newer ups
   const upgraded = await mgr.activeDist("figcraft");
   expect(await NodeFSP.readFile(NodePath.join(upgraded!.dir, "figcraft-web.js"), "utf8")).toContain(
     "Custom V1",
+  );
+});
+
+it("merges contextual saved edits across separate repos with base patches and rolls back cleanly", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-3way-"));
+  const harness = await createTestHarness(tmp.path);
+  const webSourceV1 = [
+    "//! The browser shell.",
+    "",
+    "use figcraft_engine::Session;",
+    "use figcraft_engine::cmd::file::FileSnapshot;",
+    "use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services};",
+    "use wasm_bindgen::JsCast as _;",
+    "",
+  ].join("\n");
+  const webSourceV2 = [
+    "//! The browser shell.",
+    "",
+    "use figcraft_engine::Session;",
+    "use figcraft_engine::cmd::file::FileSnapshot;",
+    "use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, Theme};",
+    "use wasm_bindgen::JsCast as _;",
+    "",
+  ].join("\n");
+
+  const repoV1 = NodePath.join(tmp.path, "upstream-019");
+  const revV1 = await makeFixtureRepo(repoV1, {
+    "Cargo.toml": "[workspace]\n",
+    "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+    "apps/figcraft-web/src/web.rs": webSourceV1,
+    "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
+  });
+  const repoV2 = NodePath.join(tmp.path, "upstream-020");
+  const revV2 = await makeFixtureRepo(repoV2, {
+    "Cargo.toml": "[workspace]\n",
+    "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+    "apps/figcraft-web/src/web.rs": webSourceV2,
+    "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
+  });
+
+  harness.setRelease(revV1, "0.19.0", repoV1);
+  const mgr = harness.makeManager(async ({ workspace, distDir }) => {
+    await NodeFSP.mkdir(distDir, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(distDir, "index.html"),
+      await NodeFSP.readFile(NodePath.join(workspace, "apps/figcraft-web/index.html"), "utf8"),
+    );
+    const web = await NodeFSP.readFile(
+      NodePath.join(workspace, "apps/figcraft-web/src/web.rs"),
+      "utf8",
+    );
+    const menus = await NodeFSP.readFile(
+      NodePath.join(workspace, "crates/ui-egui/src/menus.rs"),
+      "utf8",
+    );
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web.js"), `${web}\n${menus}`);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+  });
+
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "apps/figcraft-web/src/web.rs"),
+    webSourceV1.replace(
+      "use figcraft_engine::Session;",
+      "use figcraft_engine::Session; // QA session",
+    ),
+  );
+  const diff = await mgr.diff("figcraft");
+  await mgr.preview("figcraft", diff);
+  await mgr.save("figcraft");
+
+  harness.setRelease(revV2, "0.20.0", repoV2);
+  expect((await mgr.status("figcraft")).updatePending).toBe(true);
+  await mgr.upgrade("figcraft", false);
+
+  expect((await mgr.status("figcraft")).updatePending).toBeUndefined();
+  const upgraded = await mgr.activeDist("figcraft");
+  const upgradedJs = await NodeFSP.readFile(
+    NodePath.join(upgraded!.dir, "figcraft-web.js"),
+    "utf8",
+  );
+  expect(upgradedJs).toContain("use figcraft_engine::Session; // QA session");
+  expect(upgradedJs).toContain(
+    "use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, Theme};",
+  );
+  expect(upgradedJs).toContain("Edit copy in PhotoCraft");
+
+  await mgr.rollback("figcraft");
+  const restored = await mgr.activeDist("figcraft");
+  const restoredJs = await NodeFSP.readFile(
+    NodePath.join(restored!.dir, "figcraft-web.js"),
+    "utf8",
+  );
+  expect(restoredJs).toContain("use figcraft_engine::Session; // QA session");
+  expect(restoredJs).not.toContain("Theme");
+});
+
+it("reports a clean merge conflict across separate repos and preserves the saved edition", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-conf-"));
+  const harness = await createTestHarness(tmp.path);
+  const webSourceV1 = [
+    "//! The browser shell.",
+    "",
+    "use figcraft_engine::Session;",
+    "use figcraft_engine::cmd::file::FileSnapshot;",
+    "use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services};",
+    "use wasm_bindgen::JsCast as _;",
+    "",
+  ].join("\n");
+  const webSourceV2 = [
+    "//! The browser shell.",
+    "",
+    "use figcraft_engine::Session;",
+    "use figcraft_engine::cmd::file::FileSnapshot;",
+    "use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, Theme};",
+    "use wasm_bindgen::JsCast as _;",
+    "",
+  ].join("\n");
+
+  const repoV1 = NodePath.join(tmp.path, "upstream-019");
+  const revV1 = await makeFixtureRepo(repoV1, {
+    "Cargo.toml": "[workspace]\n",
+    "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+    "apps/figcraft-web/src/web.rs": webSourceV1,
+    "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
+  });
+  const repoV2 = NodePath.join(tmp.path, "upstream-020");
+  const revV2 = await makeFixtureRepo(repoV2, {
+    "Cargo.toml": "[workspace]\n",
+    "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+    "apps/figcraft-web/src/web.rs": webSourceV2,
+    "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
+  });
+
+  harness.setRelease(revV1, "0.19.0", repoV1);
+  const mgr = harness.makeManager(async ({ workspace, distDir }) => {
+    await NodeFSP.mkdir(distDir, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(distDir, "index.html"),
+      await NodeFSP.readFile(NodePath.join(workspace, "apps/figcraft-web/index.html"), "utf8"),
+    );
+    const web = await NodeFSP.readFile(
+      NodePath.join(workspace, "apps/figcraft-web/src/web.rs"),
+      "utf8",
+    );
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web.js"), web);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+  });
+
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  const webPath = NodePath.join(workspace, "apps/figcraft-web/src/web.rs");
+  await NodeFSP.writeFile(
+    webPath,
+    webSourceV1.replace(
+      "use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services};",
+      "use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services}; // Compatibility with the first editor host",
+    ),
+  );
+  const diff = await mgr.diff("figcraft");
+  await mgr.preview("figcraft", diff);
+  await mgr.save("figcraft");
+  const beforeDist = await mgr.activeDist("figcraft");
+
+  harness.setRelease(revV2, "0.20.0", repoV2);
+  await expect(mgr.upgrade("figcraft", false)).rejects.toThrow(
+    "Could not merge saved FigCraft changes with the update. Check for conflicts.",
+  );
+
+  const afterStatus = await mgr.status("figcraft");
+  expect(afterStatus.saved).toBe(true);
+  expect(afterStatus.updatePending).toBe(true);
+  const afterDist = await mgr.activeDist("figcraft");
+  expect(afterDist?.id).toBe(beforeDist?.id);
+  expect(await NodeFSP.readFile(webPath, "utf8")).toContain(
+    "// Compatibility with the first editor host",
   );
 });
