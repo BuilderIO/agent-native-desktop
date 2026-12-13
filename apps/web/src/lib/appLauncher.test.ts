@@ -67,3 +67,20 @@ describe("launcher startup", () => {
     expect((await import("./appLauncher")).isLauncherHome(home)).toBe(false);
   });
 });
+
+it("opens the desktop store after setup while preserving opt-outs and non-desktop defaults", async () => {
+  const localStorage = { getItem: vi.fn(() => null as string | null), setItem: vi.fn() };
+  vi.stubGlobal("localStorage", localStorage);
+  vi.stubGlobal("window", { localStorage, dispatchEvent: vi.fn() });
+  const launcher = await import("./appLauncher");
+  expect(launcher.finishStoreOnboarding()).toBe(false);
+  vi.stubGlobal("launcherPackages", { ensure: vi.fn() });
+  localStorage.getItem.mockReturnValue("0");
+  expect(launcher.finishStoreOnboarding()).toBe(false);
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  const data = new Map<string, string>();
+  localStorage.getItem.mockImplementation((key?: string) => data.get(key ?? "") ?? null);
+  localStorage.setItem.mockImplementation((key: string, value: string) => data.set(key, value));
+  expect(launcher.finishStoreOnboarding()).toBe(true);
+  expect(data.get("agent-native:launcher-preview")).toBe("1");
+});

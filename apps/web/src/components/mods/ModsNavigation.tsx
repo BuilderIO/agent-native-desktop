@@ -1,3 +1,5 @@
+import { hasDesktopStore, setLauncherPreview } from "../../lib/appLauncher";
+import { prepareLauncherHome } from "../../hooks/useNavigateToLauncher";
 import { hideWorkspaceApp } from "@agent-native/shell";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -17,15 +19,22 @@ export function ModsNavigation({
   const gt = useGT();
   const active = useLocation({ select: (location) => location.pathname === "/mods" });
   const label = gt("Mod Store");
+  const store = hasDesktopStore();
+  function open() {
+    if (!store) return hideWorkspaceApp();
+    setLauncherPreview(true);
+    prepareLauncherHome();
+  }
+  const target = store ? { to: "/" as const, hash: "mods", search: {} } : { to: "/mods" as const };
 
   if (renderTooltip) {
     return renderTooltip(
       label,
       <Link
-        to="/mods"
+        {...target}
         aria-label={label}
         aria-current={active ? "page" : undefined}
-        onClick={() => hideWorkspaceApp()}
+        onClick={open}
         className={className}
       >
         <PuzzleIcon aria-hidden="true" className="size-[17px]" />
@@ -38,10 +47,10 @@ export function ModsNavigation({
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
-            render={<Link to="/mods" />}
+            render={<Link {...target} />}
             isActive={active}
             aria-current={active ? "page" : undefined}
-            onClick={() => hideWorkspaceApp()}
+            onClick={open}
           >
             <PuzzleIcon aria-hidden="true" />
             <span>{label}</span>

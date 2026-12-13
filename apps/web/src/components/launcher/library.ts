@@ -117,6 +117,7 @@ type Session = {
   active: string | null;
   busy: string | null;
   error: string;
+  retry?: (() => void) | undefined;
   // The draft route stays attached when both panels are closed or Mods is open.
   sideChat: boolean;
   styleWorkspace: string | null;
@@ -179,6 +180,7 @@ export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
 function patch(next: Partial<Session>) {
+  if ("error" in next && !next.error) next.retry = undefined;
   if ("active" in next) {
     selection++;
     next.styleWorkspace ??= null;
@@ -313,6 +315,13 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
     });
 }
 export function toggleMod(id: string, mod: string, enabled: boolean) {
+  if (
+    enabled &&
+    designMods.some((item) => item.id === mod) &&
+    !session.tabs.some((tab) => tab.app.id === id && tab.app.web && !tab.photo) &&
+    !editors.some((editor) => editor.id === id && localPackage(editor))
+  )
+    return;
   const mods = session.library.installed[id]?.mods ?? [];
   preferences(id, { mods: enabled ? [...new Set([...mods, mod])] : mods.filter((v) => v !== mod) });
 }
@@ -366,6 +375,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     patch({
       busy: null,
       error: error instanceof Error ? error.message : m(msg("Could not open this app. Try again.")),
+      retry: () => void acquire(app, action, modId),
     });
   }
 }

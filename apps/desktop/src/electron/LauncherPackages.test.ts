@@ -206,7 +206,7 @@ it("recovers verified bytes offline after an interrupted index write and checks 
 it("binds the custom style adapter to the installed root and forgets it on removal", async () => {
   await using cache = await tempCache();
   const archive = zip({
-    "index.html": "<body>Art</body>",
+    "index.html": '<body><canvas id="photocraft_canvas"></canvas></body>',
     "nested/index.html": "<body>nested</body>",
   });
   const packages = createLauncherPackages(cache.path, origin, [
@@ -218,7 +218,14 @@ it("binds the custom style adapter to the installed root and forgets it on remov
     const { url } = await packages.ensure("editor", "manual");
     expect(download).toHaveBeenCalledOnce();
     expect(packages.version("editor")).toBe("1");
-    expect(await (await packages.serve(new Request(url))).text()).toContain("<script>");
+    const html = await (await packages.serve(new Request(url))).text();
+    expect(html).toContain(
+      '<canvas id="photocraft_canvas"></canvas><div data-canvas-tools hidden>',
+    );
+    expect(html).toContain("artcraft:canvas");
+    expect(html).toContain("artcraft:styles");
+    expect(await (await packages.serve(new Request(url + "?control"))).text()).toBe(html);
+    expect(await (await packages.serve(new Request(url, { method: "HEAD" }))).text()).toBe("");
     expect(await (await packages.serve(new Request(url + "nested/index.html"))).text()).toBe(
       "<body>nested</body>",
     );

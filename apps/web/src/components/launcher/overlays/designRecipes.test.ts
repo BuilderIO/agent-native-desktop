@@ -6,7 +6,6 @@ import {
   maxFileSize,
   maxGuides,
   readRecipe,
-  recipeFromReply,
   toolIds,
 } from "./designRecipes";
 
@@ -62,18 +61,4 @@ describe("design recipes", () => {
       await readRecipe(new File([" ".repeat(maxFileSize), JSON.stringify(grid)], "large.json")),
     ).toBeNull();
   });
-});
-
-it("only offers complete, data-only chat recipes", () => {
-  const recipe = makeRecipe("Grid", "alignment-grid", defaults);
-  const json = JSON.stringify(recipe);
-  expect(recipeFromReply(json)).toEqual(recipe);
-  expect(recipeFromReply("\x60\x60\x60json\n" + json + "\n\x60\x60\x60")).toEqual(recipe);
-  for (const invalid of [
-    "Try " + json,
-    json + json,
-    JSON.stringify({ ...recipe, script: "extra" }),
-    " ".repeat(maxFileSize) + json,
-  ])
-    expect(recipeFromReply(invalid)).toBeNull();
 });

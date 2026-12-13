@@ -10,7 +10,7 @@ import { modStatus } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import {
   acquire,
-  canLaunch,
+  localPackage,
   designMods,
   editors,
   selectSourceMod,
@@ -37,7 +37,7 @@ export function EditorMods({ app }: { readonly app: ArtcraftApp }) {
               <h3 className="font-semibold">{m(mod.name)}</h3>
               <ModAction
                 name={m(mod.name)}
-                disabled={!!busy || !canLaunch(app)}
+                disabled={!!busy || !localPackage(app)}
                 installed={installed}
                 onChange={(v) => {
                   if (!install) void acquire(app, "get", mod.id);
@@ -261,20 +261,21 @@ export function StoreMods({
 }) {
   const gt = useGT();
   const { library, busy } = useLibrary();
-  const available = editors.filter((app) => app.id !== t3App.id && canLaunch(app));
+  const available = editors.filter(localPackage);
   const [choice, setChoice] = useState(
-    () => available.find((app) => library.installed[app.id])?.id ?? available[0]!.id,
+    () => available.find((app) => library.installed[app.id])?.id ?? available[0]?.id,
   );
-  const app = available.find((item) => item.id === choice) ?? available[0]!;
-  const installed = library.installed[app.id];
+  const app = available.find((item) => item.id === choice) ?? available[0];
+  const installed = app && library.installed[app.id];
   const m = useMessages();
   return (
     <div className="space-y-9">
       {hasT3 ? <SourceMods query={query} /> : null}
-      {!query ||
-      designMods.some((mod) =>
-        [m(mod.name), m(mod.summary), app.name].join(" ").toLowerCase().includes(query),
-      ) ? (
+      {app &&
+      (!query ||
+        designMods.some((mod) =>
+          [m(mod.name), m(mod.summary), app.name].join(" ").toLowerCase().includes(query),
+        )) ? (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="mr-auto text-lg font-semibold tracking-tight">
