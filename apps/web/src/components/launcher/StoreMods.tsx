@@ -13,6 +13,7 @@ import {
   canLaunch,
   designMods,
   editors,
+  isNativeApp,
   selectSourceMod,
   t3App,
   toggleMod,
@@ -261,7 +262,9 @@ export function StoreMods({
 }) {
   const gt = useGT();
   const { library, busy } = useLibrary();
-  const available = editors.filter((app) => app.id !== t3App.id && canLaunch(app));
+  const available = editors.filter(
+    (app) => app.id !== t3App.id && !isNativeApp(app) && canLaunch(app),
+  );
   const [choice, setChoice] = useState(
     () => available.find((app) => library.installed[app.id])?.id ?? available[0]!.id,
   );

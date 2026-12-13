@@ -1,0 +1,81 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Experimental host connector discovers installed apps from the launcher profile.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import { createBlenderApp, type BlenderStatus } from "../../electron/BlenderApp.ts";
+
+export type HostDisplayMode = "embedded_mcp_app" | "native_launch_with_companion";
+
+export interface RoutableApp {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly installed: boolean;
+  readonly version: string | null;
+  readonly runtimeKind: "native-desktop" | "packaged-web" | "local-web";
+  readonly hostSupport: {
+    readonly embeddedMcpApp: boolean;
+    readonly nativeLaunch: boolean;
+    readonly mode: HostDisplayMode;
+    readonly note: string;
+  };
+  readonly resourceUri: string;
+}
+
+export async function discoverInstalledApps(
+  launcherRoot: string,
+  options?: { readonly blenderSupported?: boolean | undefined },
+): Promise<{ readonly apps: RoutableApp[]; readonly blender: BlenderStatus }> {
+  const apps: RoutableApp[] = [];
+  const blenderManager = createBlenderApp(
+    NodePath.join(launcherRoot, "blender"),
+    options?.blenderSupported ?? true,
+  );
+  const blender = await blenderManager.status();
+  apps.push({
+    id: "blender",
+    name: "Blender",
+    category: "3D",
+    installed: blender.installed,
+    version: blender.version,
+    runtimeKind: "native-desktop",
+    hostSupport: {
+      embeddedMcpApp: true,
+      nativeLaunch: true,
+      mode: "native_launch_with_companion",
+      note: "Native macOS Metal/OpenGL binary launches outside the host; ui:// renders an interactive companion panel with live viewport renders, selection, @agent comments, and reversible actions.",
+    },
+    resourceUri: "ui://agent-native/app/blender",
+  });
+
+  // Discover installed packaged web editors (e.g. FigCraft, PhotoCraft) under launcherRoot/<id>/installed.json
+  const entries = await NodeFSP.readdir(launcherRoot, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name === "blender" || entry.name === "projects") continue;
+    const manifestPath = NodePath.join(launcherRoot, entry.name, "installed.json");
+    const raw = await NodeFSP.readFile(manifestPath, "utf8").catch(() => null);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as { version?: string };
+      if (typeof parsed.version !== "string") continue;
+      apps.push({
+        id: entry.name,
+        name: entry.name.charAt(0).toUpperCase() + entry.name.slice(1),
+        category: "Editor",
+        installed: true,
+        version: parsed.version,
+        runtimeKind: "packaged-web",
+        hostSupport: {
+          embeddedMcpApp: true,
+          nativeLaunch: true,
+          mode: "embedded_mcp_app",
+          note: "Web/WASM editor can render embedded in MCP Apps hosts supporting ui:// HTML or launch inside Agent Native Desktop.",
+        },
+        resourceUri: `ui://agent-native/app/${entry.name}`,
+      });
+    } catch {
+      // Ignore malformed manifests.
+    }
+  }
+
+  return { apps, blender };
+}
