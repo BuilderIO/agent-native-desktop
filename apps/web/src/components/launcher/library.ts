@@ -104,6 +104,13 @@ export async function readLocalApps() {
 }
 
 type Tab = { app: ArtcraftApp; url: string; version: string };
+export function canMatchTheme({ app, version, url }: Tab) {
+  return (
+    !!app.web?.matchTheme &&
+    version === app.web.version &&
+    url === `${window.location.protocol}//${app.id}.artcraft.invalid/`
+  );
+}
 type Session = {
   library: Library;
   tabs: Tab[];
@@ -111,6 +118,7 @@ type Session = {
   busy: string | null;
   error: string;
   sideChat: boolean;
+  styleWorkspace: string | null;
   drawer: boolean;
   requestedMod: SourceMod | null;
 };
@@ -147,9 +155,12 @@ let session: Session = {
   busy: null,
   error: "",
   sideChat: false,
+  styleWorkspace: null,
   drawer: false,
   requestedMod: null,
 };
+// A download may finish after the user switches tabs or goes back to their chats.
+let selection = 0;
 const subscribers = new Set<() => void>();
 function subscribe(fn: () => void) {
   subscribers.add(fn);
@@ -167,6 +178,10 @@ export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
 function patch(next: Partial<Session>) {
+  if ("active" in next) {
+    selection++;
+    next.styleWorkspace ??= null;
+  }
   session = { ...session, ...next };
   if (next.library) {
     try {
@@ -183,8 +198,12 @@ function patch(next: Partial<Session>) {
 export function selectSourceMod(mod: SourceMod | null) {
   if (session.active === t3App.id) patch({ requestedMod: mod, drawer: true });
 }
-export function setEditor(id: string | null, sideChat = false) {
-  patch({ active: id, requestedMod: null, sideChat, drawer: false, error: "" });
+export function setEditor(
+  id: string | null,
+  sideChat = false,
+  styleWorkspace: string | null = null,
+) {
+  patch({ active: id, requestedMod: null, sideChat, styleWorkspace, drawer: false, error: "" });
 }
 export function toggleDrawer() {
   patch({ drawer: !session.drawer });
@@ -298,6 +317,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     if (app.id === t3App.id) toggleDrawer();
     return;
   }
+  const requestedFrom = selection;
   patch({ busy: app.id, error: "" });
   try {
     const old = session.library.installed[app.id];
@@ -320,7 +340,8 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       busy: null,
     });
     if (modId) toggleMod(app.id, modId, true);
-    if (action === "open" || app.id === t3App.id) {
+    const openAfterGet = action === "get" && localPackage(app);
+    if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
       recordLaunch(app.id);
       patch({
         tabs: [...session.tabs, { app, url: result.url, version: result.version }],

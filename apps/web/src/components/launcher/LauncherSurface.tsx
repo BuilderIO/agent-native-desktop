@@ -1,46 +1,32 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
-import { XIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
-import { designMods, isLocalApp, toggleDrawer, toggleMod, useLibrary } from "./library";
+import { canMatchTheme, isLocalApp, useLibrary } from "./library";
+import { EditorModStore } from "./EditorModStore";
 import { EditorStyles } from "./EditorStyles";
 import { hasSource } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
-import { FigcraftFrame } from "./FigcraftTabs";
+import { EditorFrame } from "./FigcraftTabs";
 import { T3Editor } from "./T3Editor";
 const DesignMods = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).DesignMods,
 }));
-const RecipeTools = lazy(async () => ({
-  default: (await import("./overlays/DesignMods")).RecipeTools,
-}));
+
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
   const { tabs, active, sideChat, library, drawer } = useLibrary();
   const enabled = useLauncherPreview();
+  const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
   const gt = useGT();
-  const m = useMessages();
   const tab = tabs.find((t) => t.app.id === active);
   // Keep open editor frames mounted when switching layouts in Labs.
   if (tabs.length === 0) return children;
   const show = enabled && !!tab && (home || sideChat);
   return (
-    <div className="flex size-full min-h-0 min-w-0 flex-col overflow-hidden md:flex-row">
-      <div
-        className={cn(
-          "min-h-0 min-w-0 flex-1",
-          show && !sideChat && "hidden",
-          // Keep fixed thread controls inside the chat pane.
-          show && sideChat && "[contain:layout] md:max-w-[clamp(288px,25%,368px)] md:border-r",
-        )}
-        data-app-split-chat={show && sideChat ? "true" : undefined}
-      >
-        <LauncherSideChatContext value={show && sideChat}>{children}</LauncherSideChatContext>
-      </div>
+    <div className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)] md:flex-row">
       <section
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
@@ -54,32 +40,46 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
               <div
                 key={app.id}
                 data-style-tab={app.id}
+                style={{ colorScheme: appearance }}
                 className={cn(
                   "absolute inset-0 has-[[data-figcraft-tabs=unified]]:[--figcraft-top:0px]",
                   active !== app.id && "hidden",
                 )}
               >
                 {isLocalApp(app) ? (
-                  <LocalAppEditor app={app} url={url} chatVisible={active === app.id && sideChat} />
+                  <LocalAppEditor
+                    app={app}
+                    url={url}
+                    chatVisible={active === app.id && sideChat && !drawer}
+                  />
                 ) : app.id === "t3" ? (
-                  <T3Editor visible={show && active === app.id} drawer={drawer} />
+                  <T3Editor
+                    visible={show && active === app.id}
+                    drawer={drawer}
+                    appearance={
+                      enabled && !library.installed.t3?.mods.includes("independent-theme")
+                        ? appearance
+                        : null
+                    }
+                  />
                 ) : (
                   <>
-                    {app.id === "figcraft" ? (
-                      <FigcraftFrame
-                        url={url}
-                        unified={!library.installed.figcraft?.mods.includes("original-tabs")}
-                      />
-                    ) : (
-                      <iframe
-                        title={app.name}
-                        className="size-full border-0"
-                        // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
-                        sandbox="allow-scripts allow-same-origin allow-downloads"
-                        referrerPolicy="no-referrer"
-                        src={url}
-                      />
-                    )}
+                    <EditorFrame
+                      name={app.name}
+                      url={url}
+                      unified={
+                        app.id === "figcraft" &&
+                        !library.installed.figcraft?.mods.includes("original-tabs")
+                      }
+                      appearance={
+                        canMatchTheme({ app, url, version })
+                          ? enabled &&
+                            !library.installed[app.id]?.mods.includes("independent-theme")
+                            ? appearance
+                            : null
+                          : undefined
+                      }
+                    />
                     <Suspense fallback={null}>
                       <DesignMods appId={app.id} enabled={library.installed[app.id]?.mods ?? []} />
                     </Suspense>
@@ -96,56 +96,23 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
             ))}
           </div>
           {drawer && show && tab && !isLocalApp(tab.app) && tab.app.id !== "t3" ? (
-            <aside className="absolute inset-y-0 right-0 z-40 w-72 max-w-full space-y-5 overflow-y-auto border-l bg-background p-4 shadow-md lg:static lg:shadow-none">
-              <div className="flex items-center justify-between">
-                <h2 className="font-semibold">{gt("{name} mods", { name: tab.app.name })}</h2>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={gt("Close mods")}
-                  onClick={toggleDrawer}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-              {tab.app.id === "figcraft" &&
-              tab.app.web &&
-              tab.url.endsWith("//figcraft.artcraft.invalid/") ? (
-                <label className="flex items-center justify-between gap-2 text-sm font-medium">
-                  {gt("Use Agent Native tabs")}
-                  <Switch
-                    aria-label={gt("Use Agent Native tabs")}
-                    checked={!library.installed.figcraft?.mods.includes("original-tabs")}
-                    onCheckedChange={(v) => toggleMod("figcraft", "original-tabs", !v)}
-                  />
-                </label>
-              ) : null}
-              {designMods.map((mod) => (
-                <label key={mod.id} className="flex items-center gap-2 text-sm">
-                  <span className="flex-1 font-medium">
-                    {m(mod.name)}
-                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                      {m(mod.summary)}
-                    </span>
-                  </span>
-                  <Switch
-                    aria-label={m(mod.name)}
-                    checked={library.installed[tab.app.id]?.mods.includes(mod.id) ?? false}
-                    onCheckedChange={(v) => toggleMod(tab.app.id, mod.id, v)}
-                  />
-                </label>
-              ))}
-              <div data-style-controls={tab.app.id} />
-              <Suspense fallback={null}>
-                <RecipeTools
-                  appId={tab.app.id}
-                  onEnable={(id: string) => toggleMod(tab.app.id, id, true)}
-                />
-              </Suspense>
-            </aside>
+            <EditorModStore key={tab.app.id} tab={tab} />
           ) : null}
         </div>
       </section>
+      <div
+        className={cn(
+          "min-h-0 min-w-0 flex-1",
+          show && (!sideChat || drawer) && "hidden",
+          // Keep fixed thread controls inside the chat pane.
+          show &&
+            sideChat &&
+            "max-w-full border-l bg-background [contain:layout] md:w-(--launcher-pane) md:flex-none",
+        )}
+        data-app-split-chat={show && sideChat ? "true" : undefined}
+      >
+        <LauncherSideChatContext value={show && sideChat}>{children}</LauncherSideChatContext>
+      </div>
     </div>
   );
 }

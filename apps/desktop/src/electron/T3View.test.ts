@@ -1,6 +1,7 @@
 import * as Electron from "electron";
 import { expect, it, vi } from "vite-plus/test";
 import { createT3View } from "./T3View.ts";
+import { hostAppearance } from "./T3Appearance.ts";
 
 const mocks = vi.hoisted(() => {
   class Window {
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => {
     }
     webContents = {
       on: vi.fn(),
+      send: vi.fn(),
       setWindowOpenHandler: vi.fn<Electron.WebContents["setWindowOpenHandler"]>(),
       session: { fetch },
       getZoomFactor: () => 1.25,
@@ -72,6 +74,29 @@ function setup() {
   const t3 = createT3View({ bind: async () => {} });
   return { ...t3, [Symbol.dispose]: t3.dispose };
 }
+
+it("scopes the appearance override to the docked guest and uses the latest theme on return", async () => {
+  using t3 = setup();
+  await t3.load(url);
+  t3.bounds(owner, rect, "dark");
+  const [view] = mocks.owner.contentView.children;
+  const send = view!.webContents.send;
+  expect(send).toHaveBeenLastCalledWith(hostAppearance, "dark");
+  t3.bounds(owner, rect, "dark");
+  t3.bounds(owner, null);
+  t3.bounds(owner, rect, "dark");
+  expect(send).toHaveBeenCalledTimes(1);
+  t3.popOut();
+  expect(send).toHaveBeenLastCalledWith(hostAppearance, null);
+  t3.bounds(owner, rect, "light");
+  expect(send).toHaveBeenCalledTimes(2);
+  popup().destroy();
+  expect(send).toHaveBeenLastCalledWith(hostAppearance, "light");
+  t3.bounds(owner, rect, null);
+  expect(send).toHaveBeenLastCalledWith(hostAppearance, null);
+  expect([...mocks.owner.contentView.children]).toEqual([view]);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+});
 
 it("keeps one live guest across standalone activation, zoomed embedding and modal changes", async () => {
   using t3 = setup();

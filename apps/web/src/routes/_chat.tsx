@@ -39,7 +39,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { m } from "~/i18n/messages";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
-import { isLauncherHome } from "~/lib/appLauncher";
+import { isLauncherHome, useLauncherPreview } from "~/lib/appLauncher";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 
 import {
@@ -157,6 +157,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
 }
 
 function ChatRouteLayout() {
+  const launcher = useLauncherPreview();
   const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((settings) => settings.pausedStarterMods);
   const starterMods = activeStarterModsByApp({
@@ -436,7 +437,9 @@ function ChatRouteLayout() {
         ) : null}
         {/* One host keeps every opened guest mounted; only visibility toggles. */}
         <LauncherSurface>
-          <WorkspaceAppLayout>
+          <WorkspaceAppLayout
+            chatOnRight={launcher && !!visibleWorkspaceApp && !modalOpen && appMode === "panel"}
+          >
             <div
               // The chat pane beside an app keys its composer gaps to its own width (index.css), so
               // a narrow side pane never inherits the wide-window padding.
@@ -469,7 +472,9 @@ function ChatRouteLayout() {
               className={
                 visibleWorkspaceApp && !modalOpen
                   ? appMode === "panel"
-                    ? "relative h-full min-w-[770px] flex-1 border-l border-border"
+                    ? launcher
+                      ? "relative h-full min-w-0 flex-1 border-r border-border"
+                      : "relative h-full min-w-[770px] flex-1 border-l border-border"
                     : "relative h-full min-w-0 flex-1"
                   : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"
               }

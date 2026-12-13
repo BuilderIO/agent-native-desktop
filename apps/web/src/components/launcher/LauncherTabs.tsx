@@ -11,7 +11,7 @@ import {
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { MessagesSquareIcon, PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import { MessagesSquareIcon, PanelRightIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -64,8 +64,13 @@ export function LauncherTabs() {
     if (href) void router.navigate({ href });
     else dispatchMenuAction("chat.new");
   }
+  const chatVisible = sideChat && !drawer;
   function toggleChat() {
     if (!current) return;
+    if (sideChat && drawer) {
+      toggleDrawer();
+      return;
+    }
     setEditor(current.id, !sideChat);
     if (sideChat) void router.navigate({ to: "/", search: {} });
     else dispatchMenuAction("chat.new");
@@ -227,14 +232,17 @@ export function LauncherTabs() {
                 render={
                   <Button
                     size="sm"
-                    variant={sideChat ? "secondary" : "outline"}
-                    aria-label={sideChat ? gt("Hide chat") : gt("Chat")}
+                    variant={chatVisible ? "secondary" : "outline"}
+                    aria-expanded={chatVisible}
+                    aria-label={chatVisible ? gt("Hide chat") : gt("Chat")}
                     onClick={toggleChat}
                   />
                 }
               >
-                <PanelLeftIcon />
-                <span className="max-sm:hidden">{sideChat ? <T>Hide chat</T> : <T>Chat</T>}</span>
+                <PanelRightIcon />
+                <span className="max-sm:hidden">
+                  {chatVisible ? <T>Hide chat</T> : <T>Chat</T>}
+                </span>
               </TooltipTrigger>
               <TooltipPopup>
                 {gt("Chat alongside the editor. Canvas contents are not shared.")}

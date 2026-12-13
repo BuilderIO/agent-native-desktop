@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  <defs>
+    <linearGradient id="tile" x1=".15" y1="0" x2=".77" y2="1">
+      <stop stop-color="#c7a7ff"/>
+      <stop offset=".54" stop-color="#8a66d4"/>
+      <stop offset="1" stop-color="#594595"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".3" y2="1">
+      <stop stop-color="#fff" stop-opacity=".49"/>
+      <stop offset=".58" stop-color="#fff" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".14"/>
+    </linearGradient>
+    <linearGradient id="slide" x2=".25" y2="1">
+      <stop stop-color="#faf1ff"/>
+      <stop offset="1" stop-color="#d8c3ff"/>
+    </linearGradient>
+  </defs>
+  <path d="M13.2 1h17.6C39 1 43 5 43 13.2v17.6C43 39 39 43 30.8 43H13.2C5 43 1 39 1 30.8V13.2C1 5 5 1 13.2 1Z" fill="url(#tile)"/>
+  <path d="M13.2 1.5h17.6c7.7 0 11.7 4 11.7 11.7v17.6c0 7.7-4 11.7-11.7 11.7H13.2c-7.7 0-11.7-4-11.7-11.7V13.2c0-7.7 4-11.7 11.7-11.7Z" fill="none" stroke="url(#rim)"/>
+  <rect x="9" y="12.5" width="27" height="21" rx="4.5" fill="#422e79" transform="rotate(12 22.5 23)"/>
+  <rect x="7" y="10" width="27" height="21" rx="4.5" fill="url(#slide)" transform="rotate(-9 20.5 20.5)"/>
+  <g transform="rotate(-9 20.5 20.5)">
+    <path d="M10.5 25v-2a6.8 6.8 0 0 1 13.6 0v4.5H13A2.5 2.5 0 0 1 10.5 25Z" fill="#6647c7"/>
+    <path d="M20 27.5l6.8-11.7a1.25 1.25 0 0 1 2.33.62V25a2.5 2.5 0 0 1-2.5 2.5Z" fill="#ae78eb"/>
+    <circle cx="25.5" cy="15.7" r="2.5" fill="#ff9f87"/>
+  </g>
+</svg>

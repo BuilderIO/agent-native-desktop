@@ -4,8 +4,47 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
-import { flushAppearance, readAppearance, saveAppearance, t3Appearance } from "./T3Appearance.ts";
+import {
+  createGuestTheme,
+  flushAppearance,
+  readAppearance,
+  saveAppearance,
+  t3Appearance,
+} from "./T3Appearance.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
+
+it("restores the independent guest theme on pop-out, including a change made while docked", () => {
+  const values = new Map([
+    ["t3code:theme-appearance-mode", "light"],
+    ["t3code:theme", "palette"],
+    ["t3code:theme-halves:v1", "custom mix"],
+  ]);
+  const storage = {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => values.set(k, v),
+    removeItem: (k: string) => values.delete(k),
+  };
+  const emit = vi.fn();
+  const theme = createGuestTheme(storage, emit);
+  theme.match("dark");
+  expect(values.get("t3code:theme-appearance-mode")).toBe("dark");
+  expect(theme.choice()).toBe("light");
+  theme.match(null);
+  expect(values.get("t3code:theme-appearance-mode")).toBe("light");
+  theme.match("dark");
+  storage.setItem("t3code:theme-appearance-mode", "system");
+  expect(theme.choice()).toBe("system");
+  theme.match(null);
+  expect(values.get("t3code:theme-appearance-mode")).toBe("system");
+  expect(values.get("t3code:theme")).toBe("palette");
+  expect(values.get("t3code:theme-halves:v1")).toBe("custom mix");
+  storage.removeItem("t3code:theme-appearance-mode");
+  theme.match("light");
+  theme.match(null);
+  expect(values.has("t3code:theme-appearance-mode")).toBe(false);
+  expect(t3Appearance({ guestMode: "system" })).toBe('{"guestMode":"system"}');
+  expect(t3Appearance({ guestMode: "unknown" })).toBeNull();
+});
 
 const sample = {
   onboardingCompletedAt: "2026-12-12T10:20:30.000Z",

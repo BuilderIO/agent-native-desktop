@@ -98,6 +98,7 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -227,6 +228,7 @@ export function createSourceLauncher(
     {
       action,
       rect,
+      theme,
       mod,
       page,
       reviewedPatch,
@@ -306,7 +308,7 @@ export function createSourceLauncher(
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
-      if (owner) view?.bounds(owner, rect ?? null);
+      if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};
     }
     if (action === "updates") {

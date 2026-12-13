@@ -23,6 +23,60 @@ function setup() {
   return { ensure, remove, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
+it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {
+  const { saved } = setup();
+  vi.stubGlobal("window", { location: { protocol: "t3code:" } });
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const grid = library.editors.find((app) => app.id === "gridcraft")!;
+  const tab = { app: fig, version: fig.web!.version, url: "t3code://figcraft.artcraft.invalid/" };
+  expect(library.canMatchTheme(tab)).toBe(true);
+  expect(library.canMatchTheme({ ...tab, url: "https://example.org/" })).toBe(false);
+  expect(library.canMatchTheme({ ...tab, url: "t3code://gridcraft.artcraft.invalid/" })).toBe(
+    false,
+  );
+  expect(library.canMatchTheme({ ...tab, version: "old" })).toBe(false);
+  await library.acquire(fig, "get");
+  await library.acquire(grid, "get");
+  library.toggleMod(fig.id, "independent-theme", true);
+  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(saved().installed.gridcraft.mods).toEqual([]);
+  library.toggleMod(fig.id, "independent-theme", false);
+  expect(saved().installed.figcraft.mods).toEqual([]);
+});
+
+it("opens a downloaded editor immediately, including when its first mod triggered installation", async () => {
+  const { ensure, saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const photo = library.editors.find((app) => app.id === "photocraft")!;
+  await library.acquire(fig, "get");
+  expect(library.activeEditor()).toBe("figcraft");
+  library.setEditor(null);
+  await library.acquire(photo, "get", "alignment-grid");
+  expect(library.activeEditor()).toBe("photocraft");
+  expect(saved().installed.photocraft.mods).toEqual(["alignment-grid"]);
+  expect(ensure).toHaveBeenCalledTimes(2);
+});
+
+it("does not pull the user back after leaving a download or launch a website on Get", async () => {
+  const { ensure, saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const hosted = library.editors.find((app) => app.id === "excalidraw")!;
+  const pending = Promise.withResolvers<{ url: string; version: string; checkedAt: number }>();
+  ensure.mockReturnValueOnce(pending.promise);
+  const download = library.acquire(fig, "get");
+  library.setEditor(null);
+  pending.resolve({ url: "t3code://figcraft.artcraft.invalid/", version: "1", checkedAt: 1000 });
+  await download;
+  expect(saved().installed.figcraft.version).toBe("1");
+  expect(library.activeEditor()).toBeNull();
+  await library.acquire(hosted, "get");
+  expect(library.activeEditor()).toBeNull();
+  expect(ensure).toHaveBeenCalledOnce();
+});
+
 it("keeps open documents on one release until close, including manual checks and mod installs", async () => {
   const { ensure, remove, saved } = setup();
   const library = await import("./library");

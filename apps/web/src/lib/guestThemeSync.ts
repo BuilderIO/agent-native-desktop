@@ -81,7 +81,9 @@ export function createGuestThemeSync(host: Document, onChoice: (choice: GuestThe
       attach(event.target);
     }
   };
+  // A workspace can mount its appearance provider after the first DOM event.
   host.addEventListener("dom-ready", onReady, true);
+  host.addEventListener("did-stop-loading", onReady, true);
   return {
     sync(next: GuestAppearance) {
       appearance = next;
@@ -92,6 +94,7 @@ export function createGuestThemeSync(host: Document, onChoice: (choice: GuestThe
     dispose() {
       disposed = true;
       host.removeEventListener("dom-ready", onReady, true);
+      host.removeEventListener("did-stop-loading", onReady, true);
       for (const guest of host.querySelectorAll<ThemeGuest>("[data-workspace-app] webview")) {
         const listener = guests.get(guest);
         if (listener) guest.removeEventListener("console-message", listener);

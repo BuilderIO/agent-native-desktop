@@ -24,6 +24,13 @@
 .workspace-app-layout:has(> :is([data-app-split-chat="true"], .w-1\/2)) > .workspace-chat-resizer {
   display: block;
 }
+.workspace-app-layout[data-chat-right] {
+  flex-direction: row-reverse;
+}
+.workspace-app-layout[data-chat-right] > .workspace-chat-resizer {
+  left: auto;
+  right: calc(var(--workspace-chat-width) - 4px);
+}
 .workspace-chat-resizer::after {
   content: "";
   position: absolute;

@@ -6,6 +6,7 @@ import * as Electron from "electron";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
 import { parseWebExternalUrl } from "./ElectronShell.ts";
 import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts";
+import { hostAppearance, type GuestTheme } from "./T3Appearance.ts";
 import type { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 
 const webPreferences = {
@@ -89,8 +90,18 @@ function embeddedBounds(window: Electron.BrowserWindow, rect: Electron.Rectangle
 }
 
 export function createT3View(appearance: Pick<ReturnType<typeof createT3AppearanceStore>, "bind">) {
-  let guest: { url: string; view: Electron.WebContentsView; ready: Promise<void> } | undefined;
-  let embedded: { window: Electron.BrowserWindow; rect: Electron.Rectangle } | undefined;
+  let guest:
+    | {
+        url: string;
+        view: Electron.WebContentsView;
+        ready: Promise<void>;
+        loaded: boolean;
+        theme: GuestTheme;
+      }
+    | undefined;
+  let embedded:
+    | { window: Electron.BrowserWindow; rect: Electron.Rectangle; theme: GuestTheme }
+    | undefined;
   let attached: Electron.BrowserWindow | undefined;
   let popup: Electron.BrowserWindow | undefined;
   let disposed = false;
@@ -116,6 +127,11 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       attached = window;
     }
     guest.view.setBounds(rect);
+    const mode = popup ? null : (embedded?.theme ?? null);
+    if (guest.loaded && guest.theme !== mode) {
+      guest.view.webContents.send(hostAppearance, mode);
+      guest.theme = mode;
+    }
     const zoom = window.webContents.getZoomFactor();
     if (guest.view.webContents.getZoomFactor() !== zoom) guest.view.webContents.setZoomFactor(zoom);
   }
@@ -139,7 +155,13 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       closeGuest();
       const view = createGuest(origin);
       // Chromium resets the guest's zoom when the first document commits.
-      view.webContents.on("did-finish-load", layout);
+      function loaded() {
+        if (guest?.view !== view) return;
+        guest.loaded = true;
+        guest.theme = null;
+        layout();
+      }
+      view.webContents.on("did-finish-load", loaded);
       const ready = appearance
         .bind(view.webContents, origin)
         .then(() => {
@@ -150,14 +172,19 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
           if (guest?.view === view) closeGuest();
           throw new Error("Unable to open local T3.");
         });
-      guest = { url, view, ready };
+      guest = { url, view, ready, loaded: false, theme: null };
       layout();
       await ready;
+      if (guest?.view === view && !guest.loaded) loaded();
     },
-    bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null): void {
+    bounds(
+      owner: Electron.WebContents,
+      rect: Electron.Rectangle | null,
+      theme: GuestTheme = null,
+    ): void {
       if (disposed) return;
       const window = !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
-      embedded = window && rect ? { window, rect } : undefined;
+      embedded = window && rect ? { window, rect, theme } : undefined;
       if (!popup) layout();
     },
     popOut(): void {

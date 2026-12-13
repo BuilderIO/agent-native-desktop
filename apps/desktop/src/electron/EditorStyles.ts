@@ -200,11 +200,22 @@ export function createEditorStyles(root: string) {
     },
 
     status(id: string, version: string) {
-      return run(id, version, async (_, state) => {
+      return run(id, version, async (dir, state) => {
         const saved = await approved(state);
         const needsReview = !!saved && saved.version !== version;
         const enabled = saved !== undefined && saved.enabled && !needsReview;
-        return { css: enabled ? saved.css : "", enabled, needsReview, saved: !!saved };
+        // A draft may be invalid or over the preview limit. Only inspect its presence here.
+        const styleDraft =
+          !saved &&
+          !!(await NodeFSP.lstat(dir).catch(() => null))?.isDirectory() &&
+          !!(await inspect(NodePath.join(dir, "mod.css")))?.size;
+        return {
+          css: enabled ? saved.css : "",
+          enabled,
+          needsReview,
+          saved: !!saved,
+          ...(styleDraft && { styleDraft }),
+        };
       });
     },
 

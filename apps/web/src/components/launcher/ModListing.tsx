@@ -1,0 +1,95 @@
+import { useGT } from "gt-react";
+import type { ReactNode } from "react";
+import { Button } from "../ui/button";
+import grid from "./icons/mods/alignment-grid.svg";
+import guides from "./icons/mods/layout-guides.svg";
+import frame from "./icons/mods/device-frame.svg";
+import theme from "./icons/mods/independent-theme.svg";
+import tabs from "./icons/mods/original-tabs.svg";
+import custom from "./icons/mods/custom.svg";
+import stay from "./icons/mods/stay.svg";
+
+const icons = {
+  "alignment-grid": grid,
+  "layout-guides": guides,
+  "device-frame": frame,
+  "independent-theme": theme,
+  "original-tabs": tabs,
+  custom,
+  stay,
+};
+
+export function ModIcon({ id }: { id: keyof typeof icons }) {
+  return <img alt="" className="size-11 shrink-0 rounded-xl shadow-xs" src={icons[id]} />;
+}
+
+export function ModAction({
+  name,
+  installed,
+  disabled,
+  onChange,
+  pause = false,
+}: {
+  name: string;
+  installed: boolean;
+  disabled?: boolean;
+  onChange: (enable: boolean) => void;
+  pause?: boolean;
+}) {
+  const gt = useGT();
+  const label = installed
+    ? pause
+      ? gt("Pause {name}", { name })
+      : gt("Remove {name}", { name })
+    : pause
+      ? gt("Resume {name}", { name })
+      : gt("Get {name}", { name });
+  return (
+    <Button
+      size="sm-pill"
+      variant={installed ? "outline" : "secondary"}
+      className="min-w-14 shrink-0"
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!installed)}
+    >
+      {installed ? (pause ? gt("Pause") : gt("Remove")) : pause ? gt("Resume") : gt("Get")}
+    </Button>
+  );
+}
+
+export function ModListing({
+  name,
+  summary,
+  icon,
+  action,
+  onSelect,
+}: {
+  name: string;
+  summary: string;
+  icon: ReactNode;
+  action: ReactNode;
+  onSelect: () => void;
+}) {
+  return (
+    <article className="flex min-w-0 items-center gap-2 py-3.5">
+      <button
+        type="button"
+        aria-label={name}
+        onClick={onSelect}
+        className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+      >
+        {icon}
+        <span className="min-w-0">
+          <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere group-hover:underline">
+            {name}
+          </span>
+          <span className="mt-1 line-clamp-2 text-xs leading-4 wrap-anywhere text-muted-foreground">
+            {summary}
+          </span>
+        </span>
+      </button>
+      {action}
+    </article>
+  );
+}

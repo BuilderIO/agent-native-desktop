@@ -43,7 +43,12 @@ import {
   workspaceCatalogReadScript,
   type ShellAppEntry,
 } from "./appProfile";
-import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
+import {
+  chatPaneWidth,
+  chatPaneWidthKey,
+  CHAT_PANE_DEFAULT_WIDTH,
+  CHAT_PANE_MIN_WIDTH,
+} from "./chatPaneWidth";
 import { appPinKey, getPinnedAppKeys } from "./connectedWorkspaces";
 import { FIRST_PAINT_SCRIPT } from "./firstPaint";
 import {
@@ -3724,7 +3729,13 @@ export function WorkspaceAppHost({
   );
 }
 
-export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
+export function WorkspaceAppLayout({
+  children,
+  chatOnRight = false,
+}: {
+  children: ReactNode;
+  chatOnRight?: boolean;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const storageKey = chatPaneWidthKey(typeof window === "undefined" ? "" : window.name);
   const [preferredWidth, setPreferredWidth] = useState<number | null>(() => {
@@ -3747,7 +3758,9 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const width = chatPaneWidth(preferredWidth, available);
+  const defaultWidth = chatOnRight ? CHAT_PANE_MIN_WIDTH : CHAT_PANE_DEFAULT_WIDTH;
+  const direction = chatOnRight ? -1 : 1;
+  const width = chatPaneWidth(preferredWidth ?? defaultWidth, available);
   const save = (next: number | null) => {
     setPreferredWidth(next);
     try {
@@ -3764,6 +3777,7 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
       className="workspace-app-layout relative flex h-dvh min-h-0 min-w-0 flex-1"
       style={{ "--workspace-chat-width": `${width}px` } as CSSProperties}
       data-chat-resizing={dragging || undefined}
+      data-chat-right={chatOnRight || undefined}
     >
       {parts[0]}
       <div
@@ -3787,7 +3801,10 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
         onPointerMove={(event) => {
           if (!drag.current) return;
           save(
-            chatPaneWidth(drag.current.startWidth + event.clientX - drag.current.startX, available),
+            chatPaneWidth(
+              drag.current.startWidth + direction * (event.clientX - drag.current.startX),
+              available,
+            ),
           );
         }}
         onPointerUp={(event) => {
@@ -3801,7 +3818,7 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
         }}
         onDoubleClick={() => save(null)}
         onKeyDown={(event) => {
-          const step = event.shiftKey ? 40 : 10;
+          const step = direction * (event.shiftKey ? 40 : 10);
           const next =
             event.key === "ArrowLeft"
               ? width - step
@@ -3812,7 +3829,7 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
                   : event.key === "End"
                     ? Number.MAX_SAFE_INTEGER
                     : event.key === "Enter"
-                      ? CHAT_PANE_DEFAULT_WIDTH
+                      ? defaultWidth
                       : null;
           if (next === null) return;
           event.preventDefault();
