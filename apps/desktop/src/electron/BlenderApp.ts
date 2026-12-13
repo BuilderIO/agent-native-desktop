@@ -101,7 +101,7 @@ export interface BlenderRunner {
   ) => { readonly pid?: number | undefined };
   readonly fetchImpl: typeof fetch;
   readonly systemSearchPaths: readonly string[];
-  /** Production stays disabled (false) until independent signed QA approves the v1.0.2 mod. */
+  /** Production stays disabled (false) until independent signed QA approves the v1.0.3 mod. */
   readonly allowRepairedMod?: boolean | undefined;
 }
 
@@ -338,7 +338,7 @@ export function createBlenderApp(
       });
       if (!response.ok) return null;
       const json = (await response.json()) as Record<string, unknown>;
-      // Reject any response whose runtime modVersion does not match the current safe v1.0.2 add-on.
+      // Reject any response whose runtime modVersion does not match the current safe v1.0.3 add-on.
       if (path === "/health" && json.modVersion !== BLENDER_MOD.version) {
         return null;
       }

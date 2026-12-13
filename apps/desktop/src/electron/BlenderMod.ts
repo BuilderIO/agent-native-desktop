@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 export const BLENDER_MOD = {
   id: "agent-native-studio",
   name: "Agent Native Bridge & Scene Comments",
-  version: "1.0.2",
+  version: "1.0.3",
   summary:
     "Adds a native Agent Native panel inside Blender with live selection sharing, @agent 3D scene comments, non-destructive studio lighting staging, and safe Undo/Revert.",
 } as const;
@@ -16,7 +16,7 @@ const BLENDER_BRIDGE_SCRIPT_NAME = "agent_native_bridge.py";
 const BLENDER_ADDON_PYTHON = `bl_info = {
     "name": "Agent Native Bridge & Scene Comments",
     "author": "Agent Native",
-    "version": (1, 0, 2),
+    "version": (1, 0, 3),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > Agent Native",
     "description": "Native Agent Native viewport panel, @agent 3D comments, non-destructive studio staging, and authenticated local bridge.",
@@ -240,7 +240,7 @@ def _scene_context(scene=None):
         "ok": True,
         "blenderVersion": ".".join(str(v) for v in bpy.app.version),
         "modId": "agent-native-studio",
-        "modVersion": "1.0.2",
+        "modVersion": "1.0.3",
         "scene": scene.name,
         "renderEngine": scene.render.engine,
         "activeObject": active.name if active else None,
@@ -301,7 +301,9 @@ def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied non-destru
     scene = scene or bpy.context.scene
     existing = _read_state(scene)
     if existing and existing.get("studioApplied"):
-        revert_agent_changes(scene=scene)
+        prev = revert_agent_changes(scene=scene)
+        if not prev.get("ok"):
+            return prev
 
     col, scene_uid = _get_or_create_studio_collection(scene)
     tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
@@ -413,10 +415,48 @@ def revert_agent_changes(scene=None):
 
     tracked_col_ptrs = {c.as_pointer() for c in tracked_cols}
     tracked_obj_ptrs = {o.as_pointer() for o in tracked_objs}
+
+    # Preflight: fail closed BEFORE mutating any collection, object, or scene state if safe unlink is impossible
+    # (for example, when a tracked studio collection is nested inside a parent collection shared with another scene).
+    col_plans = []
+    for col in tracked_cols:
+        if getattr(col, "library", None) is not None:
+            return {
+                "ok": False,
+                "reverted": False,
+                "noop": True,
+                "blockedReason": "library_collection",
+                "error": f"Cannot safely revert linked library collection {col.name}.",
+                "context": _scene_context(scene),
+            }
+        parents = _find_parent_collections_in_scene(scene, col)
+        for parent in parents:
+            if getattr(parent, "library", None) is not None:
+                return {
+                    "ok": False,
+                    "reverted": False,
+                    "noop": True,
+                    "blockedReason": "library_parent_collection",
+                    "error": f"Cannot safely revert {col.name} inside linked library collection {parent.name}.",
+                    "context": _scene_context(scene),
+                }
+            if parent.as_pointer() != scene.collection.as_pointer() and _collection_used_in_other_scene(parent, scene):
+                return {
+                    "ok": False,
+                    "reverted": False,
+                    "noop": True,
+                    "blockedReason": "shared_parent_collection",
+                    "error": (
+                        f"Cannot safely revert {col.name} in {scene.name} because parent collection "
+                        f"{parent.name} is shared with another scene."
+                    ),
+                    "context": _scene_context(scene),
+                }
+        col_plans.append((col, parents))
+
     removed_any = bool(state or comments or tracked_cols or tracked_objs)
 
-    for col in tracked_cols:
-        parents = _find_parent_collections_in_scene(scene, col)
+    for col, parents in col_plans:
         rescue_parent = parents[0] if parents else scene.collection
         shared_externally = _collection_used_in_other_scene(col, scene)
 
@@ -681,7 +721,7 @@ def _write_bridge_file(port):
         "token": token,
         "blenderVersion": ".".join(str(v) for v in bpy.app.version),
         "modId": "agent-native-studio",
-        "modVersion": "1.0.2",
+        "modVersion": "1.0.3",
         "startedAt": _now_ms(),
     }
     tmp = f"{path}.{os.getpid()}.tmp"
@@ -740,7 +780,10 @@ class AGENT_NATIVE_OT_apply_studio(bpy.types.Operator):
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        apply_studio_showcase()
+        res = apply_studio_showcase()
+        if not res.get("ok"):
+            self.report({"WARNING"}, res.get("error", "Cannot safely apply Studio Showcase."))
+            return {"CANCELLED"}
         self.report({"INFO"}, "Agent Native: Studio Showcase applied (reversible).")
         return {"FINISHED"}
 
@@ -766,6 +809,9 @@ class AGENT_NATIVE_OT_revert(bpy.types.Operator):
 
     def execute(self, context):
         res = revert_agent_changes()
+        if not res.get("ok"):
+            self.report({"WARNING"}, res.get("error", "Cannot safely revert Agent Native changes."))
+            return {"CANCELLED"}
         if res.get("noop"):
             self.report({"INFO"}, "No Agent Native changes to revert.")
         else:
