@@ -101,7 +101,7 @@ export interface BlenderRunner {
   ) => { readonly pid?: number | undefined };
   readonly fetchImpl: typeof fetch;
   readonly systemSearchPaths: readonly string[];
-  /** Production stays disabled (false) until independent signed QA approves the v1.0.1 mod. */
+  /** Production stays disabled (false) until independent signed QA approves the v1.0.2 mod. */
   readonly allowRepairedMod?: boolean | undefined;
 }
 
@@ -338,7 +338,7 @@ export function createBlenderApp(
       });
       if (!response.ok) return null;
       const json = (await response.json()) as Record<string, unknown>;
-      // Reject any response whose runtime modVersion does not match the current safe v1.0.1 add-on.
+      // Reject any response whose runtime modVersion does not match the current safe v1.0.2 add-on.
       if (path === "/health" && json.modVersion !== BLENDER_MOD.version) {
         return null;
       }
@@ -592,7 +592,7 @@ export function createBlenderApp(
     const health = await queryVerifiedBridge("GET", "/health", undefined, 1500);
     if (!health) {
       throw new Error(
-        "Blender bridge is not connected to the verified v1.0.1 add-on. Relaunch Blender with the mod enabled.",
+        `Blender bridge is not connected to the verified v${BLENDER_MOD.version} add-on. Relaunch Blender with the mod enabled.`,
       );
     }
     const reply = await queryVerifiedBridge("POST", "/action", { action: name, ...params }, 45_000);
