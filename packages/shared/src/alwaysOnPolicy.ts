@@ -66,11 +66,12 @@ export function isAlwaysOnWelcomePrompt(text: string): boolean {
 
 export function alwaysOnConnectionDestination(label: string) {
   switch (label.trim().toLowerCase()) {
+    case "mail":
     case "gmail":
-      return { appId: "mail", path: "/" };
+      return { appId: "mail", path: "/home?addAccounts=1" };
     case "calendar":
     case "google calendar":
-      return { appId: "calendar", path: "/settings/app/calendars#google-calendar" };
+      return { appId: "calendar", path: "/add-calendar-account" };
     default:
       return null;
   }
