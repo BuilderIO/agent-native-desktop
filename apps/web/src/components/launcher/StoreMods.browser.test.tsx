@@ -1,0 +1,40 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { StoreMods } from "./StoreMods";
+
+const source = vi.hoisted(() => vi.fn());
+vi.mock("./sourceClient", () => ({ hasT3: true, source }));
+
+it("keeps refresh available when a search misses a newly reviewed mod", async () => {
+  source
+    .mockResolvedValueOnce({ mods: [] })
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({
+      mods: [
+        { name: "Welcome question", instructions: "Change the welcome heading.", patch: "diff" },
+      ],
+    });
+  const store = (query: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query={query} onManage={vi.fn()} />
+    </GTProvider>
+  );
+  await using screen = await render(store("alignment grid"));
+  await expect.element(screen.getByText("Canvas tools")).toBeVisible();
+  const empty = screen.getByText("No results found.");
+  await expect.element(empty).not.toBeVisible();
+  await screen.rerender(store("welcome question"));
+  await expect.element(empty).toBeVisible();
+  expect(source.mock.calls).toEqual([[{ action: "catalog" }]]);
+
+  const refresh = screen.getByRole("button", { name: "Refresh T3 mods" });
+  await refresh.click();
+  await expect.element(screen.getByText(/Could not refresh team mods/)).toBeVisible();
+  await expect.element(empty).not.toBeInTheDocument();
+  await refresh.click();
+  await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
+  await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  expect(source).toHaveBeenLastCalledWith({ action: "sync" });
+});
