@@ -108,6 +108,7 @@ type Reply = Partial<SourceStatus> & {
   savedPatch?: string;
   mods?: SourceMod[];
   location?: string;
+  proposal?: boolean;
   path?: string;
   item?: SourceMod;
   blender?: BlenderStatus;

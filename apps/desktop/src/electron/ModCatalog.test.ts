@@ -423,6 +423,143 @@ it("cleans up a failed atomic replacement without touching the destination", asy
   expect(await NodeFSP.readdir(tmp.path)).toEqual([filename]);
 });
 
+// Contributors have no GitHub CLI session or private access: they read the public repo anonymously.
+function publicCatalog(files: Record<string, Buffer | number>, tree = [file]) {
+  const fetcher = vi.fn(async (url: string | URL | Request) => {
+    const target = String(url);
+    const reply = (body: unknown, status = 200) =>
+      new Response(
+        typeof body === "string" || body instanceof Buffer ? body : JSON.stringify(body),
+        {
+          status,
+        },
+      );
+    if (target.endsWith("/repos/BuilderIO/agent-native"))
+      return reply({ full_name: "BuilderIO/agent-native", private: false });
+    // Only the scoped directory is read, with tree paths relative to it.
+    if (target.includes("/git/trees/main:community-mods%2Ft3"))
+      return reply({
+        ...base,
+        tree: tree.map((entry) => ({ ...entry, path: entry.path.replace("reviewed/t3/", "") })),
+      });
+    const raw =
+      files[
+        target
+          .replace("https://raw.githubusercontent.com/BuilderIO/agent-native/main/", "")
+          .replace("community-mods/t3/", "reviewed/t3/")
+      ];
+    return typeof raw === "number" ? reply("", raw) : reply(raw ?? "", raw ? 200 : 404);
+  });
+  return { fetcher, fetch: fetcher as unknown as typeof fetch };
+}
+
+it("lists public reviewed mods anonymously and sends the contributor to their own GitHub upload", async () => {
+  vi.stubEnv("AGENT_NATIVE_PRIVATE_MOD_CATALOG", "");
+  try {
+    const { fetcher, fetch } = publicCatalog({ [path]: Buffer.from(JSON.stringify(mod)) });
+    const catalog = createModCatalog(undefined, undefined, undefined, fetch);
+    expect(catalog.proposalOnly).toBe(true);
+    await expect(catalog.list()).resolves.toEqual([mod]);
+    for (const [url, init] of fetcher.mock.calls as unknown as [string, RequestInit][]) {
+      expect(url).toMatch(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//);
+      expect(init.method).toBeUndefined();
+      expect(init.redirect).toBe("error");
+      expect(init.headers).not.toHaveProperty("authorization");
+    }
+    // The contributor sends the file from their own account. The page lands in the reviewed path of the public repo.
+    await expect(catalog.submit(mod)).resolves.toBe(
+      `https://github.com/BuilderIO/agent-native/upload/main/community-mods/t3/${mod.base}`,
+    );
+    await expect(catalog.submit({ ...mod, patch: "bad" })).rejects.toThrow();
+    expect(fetcher.mock.calls.every(([url]) => !String(url).includes("/pulls"))).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("skips public files whose bytes do not match the verified tree and treats a missing repo as unpublished", async () => {
+  const tampered = Buffer.from(JSON.stringify({ ...mod, name: "Changed" }));
+  const tamperedCatalog = createModCatalog(
+    undefined,
+    undefined,
+    undefined,
+    publicCatalog({ [path]: tampered }).fetch,
+  );
+  await expect(tamperedCatalog.list()).rejects.toThrow("Invalid team catalog download");
+  const invalid = fixture({ ...mod, patch: "bad" });
+  const mixed = createModCatalog(
+    undefined,
+    undefined,
+    undefined,
+    publicCatalog(
+      {
+        [path]: Buffer.from(JSON.stringify(mod)),
+        "reviewed/t3/other.json": Buffer.from(JSON.stringify({ ...mod, patch: "bad" })),
+      },
+      [file, { ...invalid.file, path: "reviewed/t3/other.json" }],
+    ).fetch,
+  );
+  await expect(mixed.list()).resolves.toEqual([mod]);
+  const missing = createModCatalog(
+    undefined,
+    undefined,
+    undefined,
+    (async () => new Response("", { status: 404 })) as unknown as typeof fetch,
+  );
+  await expect(missing.list()).rejects.toThrow("not published yet");
+});
+
+it("keeps public and private cached listings apart in both directions, including after a 404", async () => {
+  await using tmp = await temp();
+  const root = NodePath.join(tmp.path, "launcher-packages", "team-catalog");
+  const privateMod = { ...mod, name: "Private review" };
+  const publicMod = { ...mod, name: "Public starter" };
+  const privateFixture = fixture(privateMod);
+  const missing = (async () => new Response("", { status: 404 })) as unknown as typeof fetch;
+  const publicAt = (fetcher: typeof fetch) => createModCatalog(undefined, root, undefined, fetcher);
+
+  vi.stubEnv("AGENT_NATIVE_PRIVATE_MOD_CATALOG", "");
+  try {
+    // A listing cached by the private flow is never shown to public users, before or after a 404 refresh.
+    await createModCatalog(
+      fake(privateRepo, { ...base, tree: [privateFixture.file] }, privateFixture.blob),
+      root,
+    ).list();
+    await expect(createModCatalog(fake(), root).cached()).resolves.toEqual([privateMod]);
+    await expect(publicAt(missing).cached()).resolves.toEqual([]);
+    await expect(publicAt(missing).list()).rejects.toThrow("not published yet");
+    await expect(publicAt(missing).cached()).resolves.toEqual([]);
+
+    // A successful public refresh neither shows nor overwrites the private listing.
+    const published = publicCatalog({ [path]: Buffer.from(JSON.stringify(publicMod)) }, [
+      fixture(publicMod).file,
+    ]);
+    await expect(publicAt(published.fetch).list()).resolves.toEqual([publicMod]);
+    await expect(publicAt(missing).cached()).resolves.toEqual([publicMod]);
+    await expect(createModCatalog(fake(), root).cached()).resolves.toEqual([privateMod]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("uses the private GitHub CLI catalog only when a reviewer opts in", async () => {
+  vi.stubEnv("AGENT_NATIVE_PRIVATE_MOD_CATALOG", "1");
+  try {
+    const fetcher = vi.fn();
+    const catalog = createModCatalog(
+      undefined,
+      undefined,
+      undefined,
+      fetcher as unknown as typeof fetch,
+    );
+    expect(catalog.proposalOnly).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(createModCatalog(fake()).proposalOnly).toBe(false);
+});
+
 it("publishes only a proposal in a dedicated local Git catalog, then sees reviewer approval", async () => {
   await using tmp = await temp();
   const gitDir = NodePath.join(tmp.path, "sandbox.git");
