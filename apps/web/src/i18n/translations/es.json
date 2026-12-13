@@ -6493,6 +6493,7 @@
   "3b597411abe427ec": "No se pudo actualizar {name} con tus cambios guardados. Tu edición actual sigue activa; actualiza o revierte tus cambios en Mods e inténtalo de nuevo.",
   "d3228a42c125742c": "Custom source mod",
   "f4830a6bb8ff4577": "La compilación guardada es para {savedVersion}, mientras que {installedVersion} está instalada. Revierte aquí o actualiza en Actualizaciones.",
+  "379c0bb93091d38d": "La compilación guardada es para {savedVersion}, mientras que {installedVersion} está instalada. Actualiza en Actualizaciones para usar tu compilación guardada.",
   "d3a7074536dd8807": "Running your saved build",
   "2573c7eebcdb87a1": "First build compiles from source and typically takes 2 to 5 minutes. Later edits rebuild in about 10 to 20 seconds. You can keep working and return here anytime.",
   "7bfb39de01efe5cc": "Rebuilding from your local cache (typically 10 to 20 seconds). You can keep working and return here anytime.",

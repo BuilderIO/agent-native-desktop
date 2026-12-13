@@ -901,3 +901,81 @@ it("recovers from failure between writes and protects legacy mismatched profiles
     fetchSpy.mockRestore();
   }
 });
+
+it("gives backup advice and disables broken Mods rollback when state.previous directory is missing on disk", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-missing-prev-"),
+  );
+  const app = {
+    id: "figcraft" as const,
+    name: "FigCraft",
+    webDir: "apps/figcraft-web",
+    canvasId: "figcraft_canvas",
+    wasmBindgen: "0.2.129" as const,
+    v1: "0.19.0",
+    v2: "0.20.0",
+  };
+  const h = await createCoordinatedHarness(tmp.path, app);
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return new Response(new Uint8Array(url === h.release1.url ? h.zip1 : h.zip2));
+  });
+  const s = h.makeStack();
+  try {
+    await s.packages.ensure(app.id, "weekly");
+    await s.editions.ensureTools(app.id, async () => true);
+    const ws = await s.editions.prepare(app.id);
+    await NodeFSP.writeFile(
+      NodePath.join(ws, `${app.webDir}/src/web.rs`),
+      `pub const RELEASE: &str = "0.19.0";\n// separator\npub const LABEL: &str = "Saved 019";\n`,
+    );
+    await s.editions.preview(app.id, await s.editions.diff(app.id));
+    await s.editions.save(app.id);
+    h.setV2();
+    await s.packages.ensure(app.id, "now");
+
+    const edPath = NodePath.join(h.storeRoot, app.id, "editions.json");
+    const rawEd = JSON.parse(await NodeFSP.readFile(edPath, "utf8")) as {
+      previous?: { id: string };
+    };
+    expect(rawEd.previous?.id).toBeTruthy();
+    await NodeFSP.rm(NodePath.join(h.storeRoot, app.id, rawEd.previous!.id), {
+      recursive: true,
+      force: true,
+    });
+
+    const pkgStatus = await s.packages.status(app.id);
+    expect(pkgStatus).toMatchObject({
+      version: "0.20.0",
+      previousVersion: "0.19.0",
+      canRollback: false,
+      sourceVersion: "0.20.0",
+      rollbackBlockedReason: expect.stringContaining("restore the missing edition from backup"),
+    });
+    expect((pkgStatus as { rollbackBlockedReason?: string }).rollbackBlockedReason).not.toContain(
+      "roll back to stock in Mods",
+    );
+    await expect(s.packages.rollback(app.id)).rejects.toThrow(
+      "restore the missing edition from backup",
+    );
+
+    const modStatus = await s.editions.status(app.id);
+    expect(modStatus.saved).toBe(true);
+    expect(modStatus.canRollback).toBe(false);
+    expect(modStatus.rollbackUnavailableReason).toContain(
+      "restore the missing edition from backup",
+    );
+    await expect(s.editions.rollback(app.id)).rejects.toThrow(
+      "restore the missing edition from backup",
+    );
+
+    const wasm = await (
+      await s.packages.serve(new Request("t3code-dev://figcraft.artcraft.invalid/app.wasm"))
+    ).text();
+    expect(wasm).toContain("built:0.20.0:");
+    expect(wasm).toContain("Saved 019");
+  } finally {
+    s.packages.close();
+    fetchSpy.mockRestore();
+  }
+});
