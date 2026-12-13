@@ -218,6 +218,10 @@ it("browses without preparing source and only builds on explicit confirmation", 
   expect(screen.container.textContent).not.toContain("/private/local-mods");
   expect(mocks.call).not.toHaveBeenCalledWith({ action: "prepare" });
   await button("Get Compact rows").click();
+  // This fixture has the starter's name but a different patch.
+  await expect
+    .element(screen.getByRole("img", { name: "Compact rows · After" }))
+    .not.toBeInTheDocument();
   await expect.element(screen.getByText("View code")).toBeVisible();
   expect(screen.container.querySelector("details")?.open).toBe(false);
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
