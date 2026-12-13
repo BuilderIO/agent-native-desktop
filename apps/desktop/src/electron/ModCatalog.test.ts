@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
+import { reviewCatalog } from "./ReviewCatalog.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import type { SourceMod } from "./SourceModStore.ts";
 
@@ -464,10 +465,56 @@ it("publishes only a proposal in a dedicated local Git catalog, then sees review
   git("-C", "review", "fetch", "-q", gitDir, ref.ref);
   expect(git("-C", "review", "diff", "--name-only", "HEAD", "FETCH_HEAD")).toBe(path);
   expect(JSON.parse(git("-C", "review", "show", "FETCH_HEAD:" + path))).toEqual(mod);
-  git("-C", "review", "merge", "--ff-only", "-q", "FETCH_HEAD");
+  const review = (action: string, sha?: string) => reviewCatalog(gitDir, action, sha);
+  expect(await review("list")).toEqual([{ head: proposed, ref: ref.ref, id }]);
+  expect(await review("show", proposed)).toEqual(mod);
+  await expect(review("approve", head)).rejects.toThrow("pending");
+  const before = git("--git-dir", gitDir, "rev-parse", "main");
+  await review("reject", proposed);
+  expect(await review("list")).toEqual([]);
+  expect(git("--git-dir", gitDir, "rev-parse", "main")).toBe(before);
+  await expect(review("approve", proposed)).rejects.toThrow("pending");
+  // A real proposal plus an unrelated file must never reach main, even with a valid ID.
+  git("-C", "review", "switch", "-q", "-c", "extra", "FETCH_HEAD");
+  await NodeFSP.writeFile(NodePath.join(tmp.path, "review", "extra.txt"), "unrelated");
+  git("-C", "review", "add", "extra.txt");
+  git("-C", "review", "commit", "-qm", "Extra file");
+  const extra = git("-C", "review", "commit-tree", "HEAD^{tree}", "-p", before, "-m", "Two files");
+  git("-C", "review", "push", "-q", gitDir, extra + ":" + ref.ref);
+  await expect(review("approve", extra)).rejects.toThrow("one new mod");
+  await review("reject", extra);
+  git("-C", "review", "switch", "-q", "main");
+  expect(git("--git-dir", gitDir, "rev-parse", "main")).toBe(before);
+  await author.submit(mod);
+  const accepted = git("--git-dir", gitDir, "rev-parse", ref.ref);
+  git("-C", "review", "commit", "--allow-empty", "-qm", "Other approval");
   git("-C", "review", "push", "-q", gitDir, "main");
+  await review("approve", accepted);
+  expect(git("--git-dir", gitDir, "rev-parse", "main^")).toBe(
+    git("-C", "review", "rev-parse", "HEAD"),
+  );
+  expect(await review("list")).toEqual([]);
   await expect(recipient.list()).resolves.toEqual([mod]);
-  await expect(createModCatalog(gh, cache, gitDir).cached()).resolves.toEqual([mod]);
+  const reopened = createModCatalog(gh, cache, gitDir);
+  await expect(reopened.cached()).resolves.toEqual([mod]);
+  const stats = (download: number, install: number) =>
+    expect(review("stats")).resolves.toEqual([
+      { name: mod.name, base: sha, id, download, install },
+    ]);
+  await stats(0, 0);
+  git("--git-dir", gitDir, "config", "agentnative.modCounts", "true");
+  await recipient.list();
+  await reopened.list();
+  await stats(1, 0);
+  await recipient.installed(mod);
+  await reopened.installed(mod);
+  await stats(1, 1);
+  const teammate = createModCatalog(gh, NodePath.join(tmp.path, "second", "team-catalog"), gitDir);
+  await teammate.list();
+  await stats(2, 1);
+  await teammate.installed(mod);
+  await stats(2, 2);
+
   await expect(createModCatalog(gh, cache).cached()).resolves.toEqual([]);
   await expect(createModCatalog(gh, cache, "").list()).rejects.toThrow();
   await expect(

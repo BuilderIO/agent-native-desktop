@@ -74,7 +74,7 @@ async function run(args: string[], input?: string) {
   });
 }
 
-function key(mod: SourceMod) {
+export function key(mod: SourceMod) {
   return NodeCrypto.createHash("sha256").update(mod.base).update(mod.patch).digest("hex");
 }
 
@@ -373,6 +373,7 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
     if (!entries) throw new Error("Refresh the team catalog first.");
     const reviewed = await download(entries);
     await persist(reviewed);
+    await record("download", reviewed);
     snapshot = next;
     index = position;
     return reviewed;
@@ -386,5 +387,52 @@ export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) 
     return pending;
   }
 
-  return { submit, list, cached, navigation };
+  // A dedicated local catalog may opt in to counts. Never send activity to GitHub.
+  async function record(event: "download" | "install", items: SourceMod[]) {
+    if (!local || !cacheRoot || !items.length) return;
+    try {
+      await local.verify();
+      if (
+        (
+          await local.git([
+            "config",
+            "--bool",
+            "--default",
+            "false",
+            "--local",
+            "agentnative.modCounts",
+          ])
+        )
+          .toString()
+          .trim() !== "true"
+      )
+        return;
+      const file = NodePath.join(await checkedDirectory(cacheRoot), cacheFile + ".profile");
+      await NodeFSP.writeFile(file, JSON.stringify(NodeCrypto.randomUUID()), {
+        flag: "wx",
+        mode: 0o600,
+      }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+      const profile = await readJson(file, 64);
+      if (typeof profile !== "string" || !/^[a-f0-9-]{36}$/.test(profile)) return;
+      // Repeated refreshes, cold opens and reinstalls cannot increment the same counter.
+      const updates = items.map((item) => {
+        const id = key(item);
+        const receipt = NodeCrypto.createHash("sha256").update(profile).update(id).digest("hex");
+        return `update refs/mod-counts/${id}/${event}/${receipt} refs/heads/main\n`;
+      });
+      await local.git(["update-ref", "--stdin"], updates.join(""));
+    } catch {
+      // A missing or read-only catalog must never invalidate a successful save or refresh.
+    }
+  }
+
+  return {
+    submit,
+    list,
+    cached,
+    navigation,
+    installed: (mod: SourceMod) => record("install", [mod]),
+  };
 }
