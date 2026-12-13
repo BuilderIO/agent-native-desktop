@@ -51,7 +51,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       >
         <div className="relative flex min-h-0 flex-1">
           <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-            {tabs.map(({ app, url, version }) => (
+            {tabs.map(({ app, url, version, photo }) => (
               <div
                 key={app.id}
                 data-style-tab={app.id}
@@ -80,6 +80,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : (
                   <>
                     <EditorFrame
+                      photo={photo}
                       name={app.name}
                       url={url}
                       unified={
@@ -100,7 +101,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     </Suspense>
                   </>
                 )}
-                {app.web && hasSource ? (
+                {!photo && app.web && hasSource ? (
                   <EditorStyles
                     appId={app.id}
                     version={version}

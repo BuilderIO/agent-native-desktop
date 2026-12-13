@@ -88,13 +88,14 @@ function declined() {
 }
 
 type FrameProps = {
+  photo?: File | undefined;
   name: string;
   url: string;
   unified: boolean;
   appearance: "light" | "dark" | null | undefined;
 };
 
-export function EditorFrame({ name, url, unified, appearance }: FrameProps) {
+export function EditorFrame({ photo, name, url, unified, appearance }: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [load, setLoad] = useState(0);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
@@ -130,8 +131,17 @@ export function EditorFrame({ name, url, unified, appearance }: FrameProps) {
         // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
         sandbox="allow-scripts allow-same-origin allow-downloads"
         referrerPolicy="no-referrer"
-        src={local || appearance !== undefined ? url + "?control" : url}
-        onLoad={() => setLoad((n) => n + 1)}
+        src={
+          photo ? url + "?photoCopy" : local || appearance !== undefined ? url + "?control" : url
+        }
+        onLoad={() => {
+          if (photo)
+            frame.current?.contentWindow?.postMessage(
+              { channel: "photocraft:import", file: photo },
+              window.location.protocol + "//photocraft.artcraft.invalid",
+            );
+          setLoad((n) => n + 1);
+        }}
       />
     </div>
   );

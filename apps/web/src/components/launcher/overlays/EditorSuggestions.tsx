@@ -1,3 +1,4 @@
+import { FigcraftReview } from "./FigcraftReview";
 import { useGT } from "gt-react";
 import {
   Grid2X2Icon,
@@ -21,7 +22,7 @@ import {
 } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import type { ChatMessage } from "~/types";
-import { isLocalApp, toggleDrawer, toggleMod, useLibrary } from "../library";
+import { setEditor, isLocalApp, toggleDrawer, toggleMod, useLibrary } from "../library";
 import { usePreferences } from "./DesignMods";
 import { applyRecipe, recipeFromReply, type Recipe } from "./designRecipes";
 
@@ -79,6 +80,21 @@ export function EditorSuggestions({
     composerDraftHasUserContent(store.getComposerDraft(target)),
   );
   if (hasDraft) return null;
+  if (
+    tabs.some((tab) => tab.app.id === active && tab.photo) &&
+    tabs.some((tab) => tab.app.id === "figcraft")
+  ) {
+    return (
+      <Button
+        size="sm-pill"
+        variant="outline"
+        className="mb-2"
+        onClick={() => setEditor("figcraft", true)}
+      >
+        {gt("Back to FigCraft")}
+      </Button>
+    );
+  }
   const styling = !!app && !!styleWorkspace && styleWorkspace === workspaceRoot;
   if ((styling || app?.id === "t3") && last?.role === "assistant" && !last.streaming) {
     return (
@@ -152,9 +168,28 @@ export function EditorSuggestions({
       </div>
     );
   }
+  const review =
+    app.id === "figcraft" &&
+    tabs.some(
+      (t) =>
+        t.app.id === app.id &&
+        t.version === "0.20.0" &&
+        t.url === window.location.protocol + "//figcraft.artcraft.invalid/",
+    ) ? (
+      <FigcraftReview
+        key={JSON.stringify(target)}
+        scope={JSON.stringify(target)}
+        last={last}
+        onPick={onPick}
+      />
+    ) : null;
   if (last) {
     const recipe = last.role === "assistant" && !last.streaming ? recipeFromReply(last.text) : null;
-    return recipe ? <ProposedRecipe key={app.id + last.id} appId={app.id} recipe={recipe} /> : null;
+    return recipe ? (
+      <ProposedRecipe key={app.id + last.id} appId={app.id} recipe={recipe} />
+    ) : (
+      review
+    );
   }
   const first =
     app.id === "figcraft"
@@ -194,6 +229,7 @@ export function EditorSuggestions({
       role="group"
       aria-label={gt("Suggested prompts")}
     >
+      {review}
       {ideas.map(({ Icon, label, prompt }) => (
         <Button
           key={label}
