@@ -19,6 +19,9 @@ type Runtime = {
   rollback?(id: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
+import { formatLauncherError } from "./launcherError";
+export { formatLauncherError };
+
 const runtime = (globalThis as typeof globalThis & { launcherPackages?: Runtime }).launcherPackages;
 const excalidraw: ArtcraftApp = {
   id: "excalidraw",
@@ -401,7 +404,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
   } catch (error) {
     patch({
       busy: null,
-      error: error instanceof Error ? error.message : m(msg("Could not open this app. Try again.")),
+      error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
       retry: () => void acquire(app, action, modId),
     });
   }
@@ -468,10 +471,13 @@ export async function restorePackage(app: ArtcraftApp, version: string) {
       busy: null,
       library: { ...library, installed: { ...library.installed, [id]: restored } },
     });
-  } catch {
+  } catch (error) {
     patch({
       busy: null,
-      error: m(msg("Could not restore the previous version. Your installed app is unchanged.")),
+      error: formatLauncherError(
+        error,
+        m(msg("Could not restore the previous version. Your installed app is unchanged.")),
+      ),
     });
   }
 }

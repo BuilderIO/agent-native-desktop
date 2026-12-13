@@ -140,3 +140,73 @@ it("shows both recovered versions in Updates before either editor opens", async 
     for (const app of apps) await removeEditor(app);
   }
 });
+
+it("strips launcher IPC wrappers on Updates Check now errors and keeps Retry working", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  runtime.ensure.mockResolvedValueOnce({ url, version: "0.19.0", checkedAt: 1000 });
+  runtime.status.mockResolvedValue({ version: "0.19.0", canRollback: false });
+  await acquire(app, "open");
+  closeEditor(app.id);
+
+  runtime.ensure
+    .mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'desktop:launcher-ensure': LauncherPackageError: Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+      ),
+    )
+    .mockResolvedValueOnce({ url, version: "0.20.0", checkedAt: 2000 });
+
+  try {
+    await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Check now" }).click();
+    const conflictText =
+      "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.";
+    await expect.element(screen.getByText(conflictText)).toBeVisible();
+    expect(
+      screen.getByText(/Error invoking remote method|LauncherPackageError/).query(),
+    ).toBeNull();
+    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect.element(screen.getByText("0.20.0", { exact: true })).toBeVisible();
+  } finally {
+    await removeEditor(app);
+  }
+});
+
+it("strips launcher IPC wrappers when Restore fails so blocked rollback advice is readable", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  runtime.ensure.mockResolvedValueOnce({ url, version: "0.20.0", checkedAt: 1000 });
+  runtime.status.mockResolvedValue({
+    version: "0.20.0",
+    previousVersion: "0.19.0",
+    canRollback: true,
+  });
+  runtime.rollback.mockRejectedValueOnce(
+    new Error(
+      "Error invoking remote method 'desktop:launcher-rollback': LauncherPackageError: Keep or discard your active source preview before restoring an earlier version.",
+    ),
+  );
+  await acquire(app, "open");
+  closeEditor(app.id);
+
+  try {
+    await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Restore 0.19.0" }).click();
+    await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect
+      .element(
+        screen.getByText(
+          "Keep or discard your active source preview before restoring an earlier version.",
+        ),
+      )
+      .toBeVisible();
+    expect(
+      screen.getByText(/Error invoking remote method|LauncherPackageError/).query(),
+    ).toBeNull();
+  } finally {
+    await removeEditor(app);
+  }
+});
