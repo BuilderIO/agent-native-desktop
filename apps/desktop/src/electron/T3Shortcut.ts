@@ -8,6 +8,7 @@ import { LAUNCHER_SOURCE_CHANNEL } from "../ipc/channels.ts";
 
 const flag = "--launcher-open-t3";
 const name = "T3 (Agent Native).app";
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 function launcherHome() {
   if (
@@ -46,7 +47,8 @@ export function supportsT3Shortcut() {
 }
 
 let pending = process.argv.includes(flag);
-let listener: (() => void) | undefined;
+type ShortcutListener = (stillEnabled: () => boolean) => void;
+let listener: ShortcutListener | undefined;
 let main: Electron.WebContents | undefined;
 let preference: { frame: Electron.WebFrameMain; enabled: boolean | undefined } | undefined;
 
@@ -67,9 +69,10 @@ function currentPreference() {
 }
 
 function deliver() {
-  if (!pending || !listener || !currentPreference()?.enabled) return;
+  const approval = currentPreference();
+  if (!pending || !listener || !approval?.enabled) return;
   pending = false;
-  listener();
+  listener(() => currentPreference() === approval && approval.enabled === true);
 }
 
 // A cold request can arrive before either the launcher or the Labs preference is ready.
@@ -77,7 +80,7 @@ function deliver() {
 export function setT3ShortcutPreference(owner: Electron.WebContents, enabled: boolean) {
   if (owner !== main || owner.isDestroyed() || owner.isCrashed() || owner.mainFrame.detached)
     return;
-  preference = { frame: owner.mainFrame, enabled };
+  if (currentPreference()?.enabled !== enabled) preference = { frame: owner.mainFrame, enabled };
   if (!enabled) pending = false;
   else deliver();
 }
@@ -100,7 +103,7 @@ export function dispatchT3Shortcut(argv: readonly string[]): boolean {
   return true;
 }
 
-export function listenForT3Shortcut(launch: () => void): () => void {
+export function listenForT3Shortcut(launch: ShortcutListener): () => void {
   if (!supportsT3Shortcut()) return () => {};
   listener = launch;
   deliver();
@@ -121,29 +124,75 @@ export async function installT3Shortcut(): Promise<string> {
   return installing;
 }
 
+function fixedScript(launcher: string) {
+  return `do shell script "/usr/bin/open -n " & quoted form of ${JSON.stringify(launcher)} & " --args ${flag}"`;
+}
+
+// Keep the selected installation if both exist. Only a signed release at the
+// other supported install location can take over when the original is gone.
+function installedScript(launcher: string, alternate: string) {
+  const verify = `/usr/bin/codesign --verify --strict -R='anchor apple generic and identifier "com.agentnative.app" and certificate leaf[subject.OU] = "W3PMF2T3MW"' `;
+  return [
+    `set appPath to ${JSON.stringify(launcher)}`,
+    "try",
+    '\tdo shell script "/bin/test -e " & quoted form of appPath',
+    "on error",
+    `\tset appPath to ${JSON.stringify(alternate)}`,
+    `\tdo shell script ${JSON.stringify(verify)} & quoted form of appPath`,
+    "end try",
+    `do shell script "/usr/bin/open -n " & quoted form of appPath & " --args ${flag}"`,
+  ].join("\n");
+}
+
+async function missing(path: string) {
+  return NodeFSP.lstat(path).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+  );
+}
+
+// Finder keeps a reference to this item. Use the macOS replacement operation
+// rather than unlinking it and leaving a broken shortcut if installation fails.
+const replaceApplet = `use framework "Foundation"
+on run argv
+  set src to current application's NSURL's fileURLWithPath:(item 1 of argv)
+  set dst to current application's NSURL's fileURLWithPath:(item 2 of argv)
+  set manager to current application's NSFileManager's defaultManager()
+  set {ok, changed, why} to manager's replaceItemAtURL:dst withItemAtURL:src backupItemName:(missing value) options:0 resultingItemURL:(reference) |error|:(reference)
+  if not ok then error (why's localizedDescription() as text)
+end run`;
+
 async function install(home: string) {
-  const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
   const applications = NodePath.join(home, "Applications");
   await NodeFSP.mkdir(applications, { recursive: true });
   if (!(await NodeFSP.lstat(applications)).isDirectory())
     throw new Error("Expected an Applications folder in your home directory.");
 
   const launcher = NodePath.resolve(process.execPath, "../../..");
+  const system = "/Applications/Agent-Native.app";
+  const personal = NodePath.join(applications, "Agent-Native.app");
+  const alternate = launcher === system ? personal : launcher === personal ? system : undefined;
   // -n passes argv even when Launcher is running. Its profile lock forwards the request.
-  const script = `do shell script "/usr/bin/open -n " & quoted form of ${JSON.stringify(launcher)} & " --args ${flag}"`;
+  const script = alternate ? installedScript(launcher, alternate) : fixedScript(launcher);
   const target = NodePath.join(applications, name);
+  let repair: { original: string; inode: number } | undefined;
   try {
     await NodeFSP.mkdir(target, { mode: 0o700 });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    // The complete signed script is the ownership marker. Never replace an existing bundle.
-    if ((await NodeFSP.lstat(target)).isDirectory()) {
+    const entry = await NodeFSP.lstat(target);
+    if (entry.isDirectory()) {
       const existing = await execFile("/usr/bin/codesign", ["--verify", "--strict", target])
         .then(() => execFile("/usr/bin/osadecompile", [target]))
         .catch(() => undefined);
-      if (existing?.stdout.trim() === script) return target;
+      const previous = existing?.stdout.trim();
+      if (previous === script || previous === fixedScript(launcher)) return target;
+      if (alternate && (await missing(alternate))) {
+        if (previous === installedScript(alternate, launcher)) return target;
+        if (previous === fixedScript(alternate)) repair = { original: previous, inode: entry.ino };
+      }
     }
-    throw new Error(`A different item already exists at ${target}.`, { cause: error });
+    if (!repair) throw new Error(`A different item already exists at ${target}.`, { cause: error });
   }
 
   try {
@@ -151,11 +200,27 @@ async function install(home: string) {
     const applet = NodePath.join(stage.path, name);
     await execFile("/usr/bin/osacompile", ["-o", applet, "-e", script]);
     await execFile("/usr/bin/codesign", ["--verify", "--strict", applet]);
+    if (repair && alternate) {
+      // Reproduce the old applet with the same filename. Even a signed applet
+      // can contain someone else's notes or custom icon. Preserve it on any difference.
+      const folder = NodePath.join(stage.path, "original");
+      await NodeFSP.mkdir(folder);
+      const original = NodePath.join(folder, name);
+      await execFile("/usr/bin/osacompile", ["-o", original, "-e", repair.original]);
+      await execFile("/usr/bin/diff", ["-qr", "--no-dereference", original, target]).catch(() => {
+        throw new Error(`A different item already exists at ${target}.`);
+      });
+      if (!(await missing(alternate)) || (await NodeFSP.lstat(target)).ino !== repair.inode)
+        throw new Error("The installation changed. Try again.");
+      if (!currentPreference()?.enabled) throw new Error("App launcher is no longer enabled.");
+      await execFile("/usr/bin/osascript", ["-e", replaceApplet, applet, target]);
+      return target;
+    }
     if (!currentPreference()?.enabled) throw new Error("App launcher is no longer enabled.");
     await NodeFSP.rename(NodePath.join(applet, "Contents"), NodePath.join(target, "Contents"));
     return target;
   } catch (error) {
-    await NodeFSP.rmdir(target).catch(() => {});
+    if (!repair) await NodeFSP.rmdir(target).catch(() => {});
     throw error;
   }
 }

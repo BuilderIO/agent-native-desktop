@@ -235,6 +235,30 @@ it("retries a lost IPC request only on a new launch and waits for consent again"
   expect(open).toHaveBeenCalledTimes(1);
 });
 
+it("withdraws an in-flight window request across Labs or document changes", async () => {
+  await using home = await tempHome();
+  const app = await installed(home.path, [flag]);
+  const { owner, frame } = mainWindow();
+  const open = vi.fn<Parameters<typeof app.listenForT3Shortcut>[0]>();
+  app.registerT3ShortcutWindow(owner);
+  app.listenForT3Shortcut(open);
+  app.setT3ShortcutPreference(owner, true);
+  const check = open.mock.calls[0]![0];
+  expect(check()).toBe(true);
+  // The renderer may report the same opt-in again while the guest is opening.
+  app.setT3ShortcutPreference(owner, true);
+  expect(check()).toBe(true);
+  app.setT3ShortcutPreference(owner, false);
+  app.setT3ShortcutPreference(owner, true);
+  expect(check()).toBe(false);
+  app.dispatchT3Shortcut([flag]);
+  app.setT3ShortcutPreference(owner, true);
+  const next = open.mock.calls[1]![0];
+  expect(next()).toBe(true);
+  frame.detached = true;
+  expect(next()).toBe(false);
+});
+
 it("drops pending requests when the first window is classic and ignores a detached frame", async () => {
   await using home = await tempHome();
   const app = await installed(home.path, [flag]);
@@ -279,11 +303,12 @@ it.each(["moved", "intel", "isolated", "unbranded", "alternate profile", "smoke"
 
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Native tools only compile and inspect a temporary macOS applet.
 it.runIf(process.platform === "darwin")(
-  "creates an installed release shortcut and preserves a conflicting target after relocation",
+  "keeps the selected installation when two copies exist and follows a move when the first is gone",
   async () => {
     await using home = await tempHome();
     const root = await NodeFSP.realpath(home.path);
     const local = NodePath.join(root, "Applications");
+    const original = NodePath.join(local, "Agent-Native.app");
     const first = await installed(root, [], local);
     const { owner } = mainWindow();
     first.registerT3ShortcutWindow(owner);
@@ -292,11 +317,14 @@ it.runIf(process.platform === "darwin")(
     first.setT3ShortcutPreference(owner, false);
     await expect(cancelled).rejects.toThrow("no longer enabled");
     expect(await NodeFSP.readdir(local)).toEqual([]);
+    await NodeFSP.mkdir(original);
     first.setT3ShortcutPreference(owner, true);
     const target = await first.installT3Shortcut();
     expect(target).toBe(NodePath.join(local, "T3 (Agent Native).app"));
     const script = await execFile("/usr/bin/osadecompile", [target]);
     expect(script.stdout).toContain(JSON.stringify(NodePath.join(local, "Agent-Native.app")));
+    expect(script.stdout).toContain('"/Applications/Agent-Native.app"');
+    expect(script.stdout).toContain("/usr/bin/codesign --verify --strict");
     expect(await first.installT3Shortcut()).toBe(target);
     const second = await installed(root, [flag]);
     const moved = mainWindow();
@@ -307,8 +335,44 @@ it.runIf(process.platform === "darwin")(
     expect(open).not.toHaveBeenCalled();
     second.setT3ShortcutPreference(moved.owner, true);
     await expect(second.installT3Shortcut()).rejects.toThrow("different item");
+    await NodeFSP.rmdir(original);
+    expect(await second.installT3Shortcut()).toBe(target);
     expect((await execFile("/usr/bin/osadecompile", [target])).stdout).toBe(script.stdout);
     expect(open).not.toHaveBeenCalled();
+  },
+);
+
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Only the disposable applet uses macOS tools.
+it.runIf(process.platform === "darwin")(
+  "repairs a missing legacy target only when the entire old applet still matches",
+  async () => {
+    await using home = await tempHome();
+    const root = await NodeFSP.realpath(home.path);
+    const apps = NodePath.join(root, "Applications");
+    await NodeFSP.mkdir(apps);
+    const old = NodePath.join(apps, "Agent-Native.app");
+    const target = NodePath.join(apps, "T3 (Agent Native).app");
+    const original = `do shell script "/usr/bin/open -n " & quoted form of ${JSON.stringify(old)} & " --args ${flag}"`;
+    await execFile("/usr/bin/osacompile", ["-o", target, "-e", original]);
+    const app = await installed(root);
+    const { owner } = mainWindow();
+    app.registerT3ShortcutWindow(owner);
+    app.setT3ShortcutPreference(owner, true);
+    const extra = NodePath.join(target, "Notes");
+    await NodeFSP.writeFile(extra, "Personal notes");
+    await expect(app.installT3Shortcut()).rejects.toThrow("different item");
+    expect(await NodeFSP.readFile(extra, "utf8")).toBe("Personal notes");
+    await NodeFSP.unlink(extra);
+    await NodeFSP.symlink("missing", old);
+    await expect(app.installT3Shortcut()).rejects.toThrow("different item");
+    await NodeFSP.unlink(old);
+    expect(await app.installT3Shortcut()).toBe(target);
+    await execFile("/usr/bin/codesign", ["--verify", "--strict", target]);
+    const script = (await execFile("/usr/bin/osadecompile", [target])).stdout;
+    expect(script).toContain('set appPath to "/Applications/Agent-Native.app"');
+    expect(script).toContain(JSON.stringify(old));
+    expect(await app.installT3Shortcut()).toBe(target);
+    expect(await NodeFSP.readdir(apps)).toEqual(["T3 (Agent Native).app"]);
   },
 );
 
