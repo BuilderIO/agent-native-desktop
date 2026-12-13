@@ -20,7 +20,7 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { source, type SourceMod, type SourceStatus } from "./sourceClient";
+import { hasT3Shortcut, source, type SourceMod, type SourceStatus } from "./sourceClient";
 import { selectSourceMod, setEditor, toggleDrawer, useLibrary } from "./library";
 import { InstalledMod, ModCode, T3ModArtwork, T3ModCard } from "./T3ModCard";
 import { SourceUpdate } from "./SourceUpdate";
@@ -44,7 +44,14 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
     { patch: string; saved: false } | { patch: string; saved: true; base: string } | null
   >(null);
   const requestedMod = status.previewing ? null : selected;
+  const incompatible =
+    requestedMod &&
+    catalog &&
+    catalog !== "error" &&
+    catalog.base &&
+    requestedMod.base !== catalog.base;
   const installed =
+    !incompatible &&
     requestedMod &&
     catalog &&
     catalog !== "error" &&
@@ -87,7 +94,10 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
   const refresh = useStableCallback(() => {
     setCatalog(null);
     const current = ++request.current;
-    void Promise.all([source({ action: "status" }), source({ action: "catalog" })]).then(
+    void Promise.all([
+      source({ action: "status" }),
+      source({ action: "catalog", ...(selected && { mod: selected }) }),
+    ]).then(
       ([state, result]) => {
         if (current !== request.current) return;
         setStatus(state);
@@ -146,16 +156,23 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
     );
     return false;
   }
+  function setupInterrupted(reply: Partial<SourceStatus>) {
+    if (reply.setupIssue === "failed")
+      setError(gt("Could not set up T3. Check your connection and free space, then try again."));
+    return !!reply.setupIssue;
+  }
   async function checkDraft(expected = "") {
-    const { patch = "" } = await source({ action: "review" });
-    return matchesDraft(patch, expected);
+    const reply = await source({ action: "review" });
+    return !setupInterrupted(reply) && matchesDraft(reply.patch ?? "", expected);
   }
   function edit(mod?: SourceMod) {
     return run(
       gt("Preparing T3…"),
       async () => {
         if (mod && !(await checkDraft())) return;
-        const { workspace } = await source({ action: "prepare" });
+        const reply = await source({ action: "prepare" });
+        if (setupInterrupted(reply)) return;
+        const { workspace } = reply;
         if (!workspace) {
           setError(gt("Could not prepare T3. Try again."));
           return;
@@ -174,7 +191,9 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
     return run(
       gt("Reading changes…"),
       async () => {
-        const { patch, savedPatch, base } = await source({ action: "review" });
+        const reply = await source({ action: "review" });
+        if (setupInterrupted(reply)) return;
+        const { patch, savedPatch, base } = reply;
         if (saved) {
           if (savedPatch && base) setReview({ patch: savedPatch, saved: true, base });
           else setNote(gt("The last change you kept cannot be shared on its own."));
@@ -199,7 +218,9 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
             }))
           )
             return;
-          const { patch = "" } = await source({ action: "review" });
+          const reply = await source({ action: "review" });
+          if (setupInterrupted(reply)) return;
+          const { patch = "" } = reply;
           if (!patch && status.previewing) reviewedPatch = "";
           if (!matchesDraft(patch, reviewedPatch)) return;
         }
@@ -256,7 +277,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
     );
   }
   function build(mod?: SourceMod) {
-    if (mod && (installed || status.updatePending)) return;
+    if (mod && (incompatible || installed || status.updatePending)) return;
     return run(
       mod ? gt("Applying mod…") : gt("Building preview…"),
       async () => {
@@ -264,16 +285,14 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
         if (mod) {
           if (!(await checkDraft())) return;
           const applied = await source({ action: "apply", mod });
+          if (setupInterrupted(applied)) return;
           selectSourceMod(null);
           setName(mod.name);
           setDescription("");
           setStatus((prev) => ({ ...prev, prepared: true }));
           patch = applied.patch;
           setReview(patch ? { patch, saved: false } : null);
-          // Git regenerates index hashes and hunk positions when a saved mod is present.
-          const content = (diff: string) =>
-            diff.replace(/^index [0-9a-f]+\.\.[0-9a-f]+/gm, "index").replace(/^@@ .*? @@/gm, "@@");
-          if (patch && content(patch) !== content(mod.patch)) {
+          if (patch && !applied.matchesMod) {
             setNote(gt("The changes differ from this mod. Review them before building."));
             return;
           }
@@ -283,7 +302,9 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
           return;
         }
         setBusy(gt("Building preview…"));
-        setStatus(await source({ action: "preview", reviewedPatch: patch }));
+        const result = await source({ action: "preview", reviewedPatch: patch });
+        if (setupInterrupted(result)) return;
+        setStatus(result);
         setPreviewPatch(patch);
         setReview(null);
       },
@@ -384,9 +405,17 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
                       {requestedMod.instructions}
                     </p>
                     <ModCode patch={requestedMod.patch} />
-                    {installed ? <InstalledMod /> : warning}
+                    {incompatible ? (
+                      <p role="status" className="text-xs text-muted-foreground">
+                        {gt("This mod was made for another version of T3.")}
+                      </p>
+                    ) : installed ? (
+                      <InstalledMod />
+                    ) : (
+                      warning
+                    )}
                     <div className="space-y-2">
-                      {!installed ? (
+                      {!installed && !incompatible ? (
                         <Button
                           className="w-full"
                           disabled={status.updatePending}
@@ -565,8 +594,11 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
                             variant="ghost"
                             onClick={() =>
                               void run(gt("Opening mod…"), async () => {
-                                const { item } = await source({ action: "import" });
-                                if (item) choose(item);
+                                const result = await source({ action: "import" });
+                                if (!result.item) return;
+                                request.current++;
+                                setCatalog(result);
+                                choose(result.item);
                               })
                             }
                           >
@@ -586,7 +618,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
                           <SquareArrowOutUpRightIcon />
                           {gt("Open in separate window")}
                         </Button>
-                        {import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" ? (
+                        {hasT3Shortcut ? (
                           <Button
                             size="sm"
                             variant="ghost"

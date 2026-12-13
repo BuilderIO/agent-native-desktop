@@ -7,6 +7,7 @@ export type SourceMod = {
   patch: string;
 };
 export type SourceStatus = {
+  setupIssue?: "cancelled" | "failed";
   prepared: boolean;
   saved: boolean;
   canRollback: boolean;
@@ -55,6 +56,7 @@ type Request = {
     | "catalog"
     | "bounds";
   frequency?: "daily" | "manual" | "weekly" | "now";
+  page?: "next" | "previous";
   reviewedPatch?: string;
   reviewedUrl?: string;
   id?: string;
@@ -73,6 +75,8 @@ type Reply = Partial<SourceStatus> & {
   workspace?: string;
   base?: string;
   installedPatches?: string[];
+  previousPage?: boolean;
+  nextPage?: boolean;
   id?: string;
   apps?: Array<{
     id: string;
@@ -87,6 +91,7 @@ type Reply = Partial<SourceStatus> & {
   enabled?: boolean;
   needsReview?: boolean;
   patch?: string;
+  matchesMod?: boolean;
   savedPatch?: string;
   mods?: SourceMod[];
   location?: string;
@@ -95,11 +100,16 @@ type Reply = Partial<SourceStatus> & {
 };
 const bridge = (
   globalThis as typeof globalThis & {
-    launcherPackages?: { t3Supported?: boolean; source?: (request: Request) => Promise<Reply> };
+    launcherPackages?: {
+      t3Supported?: boolean;
+      t3ShortcutSupported?: boolean;
+      source?: (request: Request) => Promise<Reply>;
+    };
   }
 ).launcherPackages;
 export const hasSource = !!bridge?.source;
 export const hasT3 = hasSource && bridge?.t3Supported !== false;
+export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
 export function source(request: Request) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
   return bridge.source(request);

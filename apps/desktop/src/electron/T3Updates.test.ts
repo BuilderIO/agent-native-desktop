@@ -123,3 +123,51 @@ it("only requests one replay on a due open and never while idle or manual", asyn
   await test.updates.status();
   expect(replay).toHaveBeenCalledOnce();
 });
+
+it("retries an interrupted replay on the next eligible open independently of release checks", async () => {
+  await using test = await fixture();
+  const hour = 3_600_000;
+  const replay = vi
+    .fn(async () => true)
+    .mockResolvedValueOnce(false)
+    .mockRejectedValueOnce(new Error("failed build"));
+  test.request.mockResolvedValueOnce(Response.json([release("0.1.17")]));
+  await Promise.all([test.updates.onOpen(replay), test.updates.onOpen(replay)]);
+  expect(replay).toHaveBeenCalledOnce();
+  test.time.mockReturnValue(now + hour - 1);
+  await test.restart().onOpen(replay);
+  expect(replay).toHaveBeenCalledOnce();
+  test.time.mockReturnValue(now + hour);
+  await test.restart().onOpen(replay);
+  expect(replay).toHaveBeenCalledTimes(2);
+  await test.restart().setSchedule("manual");
+  test.time.mockReturnValue(now + 2 * hour);
+  await test.restart().onOpen(replay);
+  expect(replay).toHaveBeenCalledTimes(2);
+  await test.restart().setSchedule("weekly");
+  await test.restart().onOpen(replay);
+  test.time.mockReturnValue(now + 3 * hour);
+  await test.restart().onOpen(replay);
+  expect(replay).toHaveBeenCalledTimes(3);
+  expect(test.request).toHaveBeenCalledOnce();
+});
+
+it("persists the replay retry before a slow build starts and clears it on success", async () => {
+  await using test = await fixture();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<boolean>();
+  test.request.mockResolvedValueOnce(Response.json([release("0.1.17")]));
+  const opening = test.updates.onOpen(() => {
+    started.resolve();
+    return finish.promise;
+  });
+  await started.promise;
+  const retry = vi.fn();
+  await test.restart().onOpen(retry);
+  expect(retry).not.toHaveBeenCalled();
+  finish.resolve(true);
+  await opening;
+  test.time.mockReturnValue(now + day);
+  await test.restart().onOpen(retry);
+  expect(retry).not.toHaveBeenCalled();
+});

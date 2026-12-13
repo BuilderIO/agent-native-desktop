@@ -4,6 +4,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 const maxCss = 64 * 1024;
+// A draft can exceed the preview limit. Hash its bytes without parsing or applying them.
+const maxRecovery = 16 * 1024 * 1024;
 type Saved = { version: string; enabled: boolean; css: string };
 
 function validate(css: string) {
@@ -32,19 +34,42 @@ async function folder(path: string) {
     throw new Error("Expected a local styles folder.");
 }
 
-async function read(path: string, limit: number) {
+async function inspect(path: string) {
   const info = await NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
     return undefined;
   });
   if (!info) return undefined;
-  if (!info.isFile() || info.nlink !== 1 || info.size > limit)
-    throw new Error("Expected a regular, unlinked style file within the size limit.");
+  if (!info.isFile() || info.nlink !== 1)
+    throw new Error("Expected a regular, unlinked style file.");
+  return info;
+}
+
+async function read(path: string, limit: number, mode: "text" | "digest" = "text") {
+  const info = await inspect(path);
+  if (!info) return;
+  if (info.size > limit) throw new Error("Style file exceeds the size limit.");
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFSP.constants;
   await using file = await NodeFSP.open(path, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
   const current = await file.stat();
-  if (!current.isFile() || current.ino !== info.ino || current.dev !== info.dev)
+  if (
+    !current.isFile() ||
+    current.nlink !== 1 ||
+    current.ino !== info.ino ||
+    current.dev !== info.dev ||
+    current.size !== info.size
+  )
     throw new Error("Style file changed while opening.");
+  if (mode === "digest") {
+    let bytes = 0;
+    const hash = NodeCrypto.createHash("sha256");
+    for await (const chunk of file.createReadStream({ autoClose: false, end: info.size })) {
+      hash.update(chunk);
+      bytes += chunk.length;
+    }
+    if (bytes !== info.size) throw new Error("Style file changed while reading.");
+    return hash.digest("hex");
+  }
   const data = Buffer.alloc(info.size + 1);
   const { bytesRead } = await file.read(data);
   if (bytesRead !== info.size) throw new Error("Style file changed while reading.");
@@ -107,11 +132,15 @@ export function createEditorStyles(root: string) {
       return run(id, version, async (dir, state) => {
         await folder(dir);
         const path = NodePath.join(dir, "mod.css");
-        if ((await read(path, maxCss)) === undefined)
+        if ((await inspect(path)) === undefined)
           await replace(path, (await approved(state))?.css ?? "");
         const instructions = [
           "# " + id + " editor styles",
           "Edit only mod.css in this folder. The launcher previews it inside the local editor.",
+          "This build draws its interface and document together on a WebAssembly canvas.",
+          "Use the canvas selector for whole-surface effects such as a color filter or outline.",
+          "CSS cannot change individual tools, buttons, text or objects drawn inside the canvas.",
+          "Explain that limitation if asked for such a change. Do not invent toolbar selectors.",
           "Preserve unrelated rules. Prefer stable selectors, clear contrast and visible focus.",
           "Use plain CSS under 64 KiB. Avoid imports, URLs, escapes and external resources.",
           "Leave installed files alone. The user reviews and saves the preview in the launcher.",
@@ -147,9 +176,9 @@ export function createEditorStyles(root: string) {
     draftDigest(id: string, version: string) {
       return run(id, version, async (dir) => {
         await folder(dir);
-        const css = await read(NodePath.join(dir, "mod.css"), maxCss);
-        if (css === undefined) throw new Error("No style draft.");
-        return NodeCrypto.hash("sha256", css);
+        const digest = await read(NodePath.join(dir, "mod.css"), maxRecovery, "digest");
+        if (digest === undefined) throw new Error("No style draft.");
+        return digest;
       });
     },
 
@@ -159,8 +188,8 @@ export function createEditorStyles(root: string) {
         const path = NodePath.join(dir, "mod.css");
         const restored = (await approved(state))?.css ?? "";
         if (reviewedDigest !== undefined) {
-          const current = await read(path, maxCss);
-          if (current === undefined || NodeCrypto.hash("sha256", current) !== reviewedDigest)
+          const current = await read(path, maxRecovery, "digest");
+          if (current !== reviewedDigest)
             throw new Error("The draft changed. Review it again before discarding.");
         }
         if (reviewedCss !== undefined && (await read(path, maxCss)) !== reviewedCss)

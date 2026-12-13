@@ -6,8 +6,25 @@ import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { createSourceEditions } from "./SourceEditions.ts";
 
-// Only the remote URL is substituted. Fetch, checkout, merge and index operations use real Git.
-const fixture = vi.hoisted(() => ({ origin: "" }));
+const fixture = vi.hoisted(() => ({
+  origin: "",
+  beforeBuild: vi.fn(async () => {}),
+  hasGit: vi.fn(async () => true),
+}));
+vi.mock("./T3BuildTools.ts", () => ({
+  createT3BuildTools: (_root: string, env: NodeJS.ProcessEnv) => ({
+    ensure: async () => {},
+    hasGit: fixture.hasGit,
+    command: async (program: string) => {
+      if (program.endsWith("/.bin/vp")) await fixture.beforeBuild();
+      return {
+        program: program === "pnpm" ? NodePath.join(fixture.origin, "fixture-pnpm") : program,
+        env,
+      };
+    },
+  }),
+}));
+// Substitute a local origin and simulate macOS without developer tools during local replay.
 vi.mock("node:child_process", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:child_process")>();
   const remote = "https://github.com/pingdotgg/t3code.git";
@@ -25,6 +42,9 @@ vi.mock("node:child_process", async (importOriginal) => {
     ) {
       const translated =
         command !== "git" ? args : args.map((arg) => (arg === remote ? fixture.origin : arg));
+      if (command === "git" && args.includes("fetch") && !args.includes(remote)) {
+        options = { ...options, env: { ...options.env, GIT_EXEC_PATH: fixture.origin } };
+      }
       return real.execFile(command, translated, options, callback);
     },
   };
@@ -62,18 +82,23 @@ async function setup(root: string, initial = "body {}\n") {
   const bin = NodePath.join(web, "node_modules/.bin");
   await NodeFSP.mkdir(NodePath.join(web, "src"), { recursive: true });
   await NodeFSP.mkdir(bin, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(origin, "git-upload-pack"), "#!/bin/sh\nexit 1\n", {
+    mode: 0o755,
+  });
   await NodeFSP.writeFile(NodePath.join(web, "vite.config.ts"), "// pinned\n");
   git(origin, "init", "--quiet");
   git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
-  async function update(css: string, script = builder) {
+  async function update(css: string, script: string | null = builder) {
     await NodeFSP.writeFile(NodePath.join(web, "src/index.css"), css);
-    await NodeFSP.writeFile(NodePath.join(bin, "vp"), script, { mode: 0o755 });
+    if (script === null) await NodeFSP.rm(NodePath.join(bin, "vp"));
+    else await NodeFSP.writeFile(NodePath.join(bin, "vp"), script, { mode: 0o755 });
     git(origin, "add", "--force", "apps");
     git(origin, "commit", "--quiet", "--no-gpg-sign", "-m", "fixture");
     return git(origin, "rev-parse", "HEAD");
   }
   const pin = await update(initial);
   const engine = createSourceEditions(root, pin);
+  await engine.ensureTools(async () => true);
   const cwd = await engine.prepare();
   expect(cwd).toBe(NodePath.join(root, "workspace"));
   const css = NodePath.join(cwd, "apps/web/src/index.css");
@@ -167,8 +192,9 @@ it("replays the entire saved tree with a three-way merge and rolls back across r
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 replay "));
   const initial = "body {}\nmain {}\nfooter {}\n";
   const { engine, cwd, css, update } = await setup(root.path, initial);
-  await engine.apply(addition(), true);
-  await engine.preview();
+  const actualChange = await engine.apply(addition(), true);
+  expect(actualChange).toEqual(await engine.diff());
+  await engine.preview(actualChange);
   await engine.save();
   const custom = initial.replace("body {}", "body { color: red; }");
   await NodeFSP.writeFile(css, custom);
@@ -189,7 +215,20 @@ it("replays the entire saved tree with a three-way merge and rolls back across r
   const next = createSourceEditions(root.path, pin);
   expect((await next.status()).updatePending).toBe(true);
   expect(await next.shareDiff()).toBe("");
-  await next.upgrade();
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  fixture.beforeBuild.mockImplementationOnce(async () => {
+    started.resolve();
+    await resume.promise;
+  });
+  const replay = next.upgrade(true);
+  await Promise.race([started.promise, replay]);
+  try {
+    expect(await next.current()).toBe(original);
+  } finally {
+    resume.resolve();
+    await replay;
+  }
   const reopened = createSourceEditions(root.path, pin);
   const merged = custom.replace("footer {}", "footer { display: flex; }");
   const current = await reopened.current();
@@ -217,6 +256,11 @@ it("replays the entire saved tree with a three-way merge and rolls back across r
   expect(await restored.diff()).toBe("");
   expect(await restored.current()).toBe(original);
   expect((await restored.status()).updatePending).toBe(true);
+  await restored.upgrade(true);
+  expect(await restored.current()).toBe(original);
+  await restored.upgrade();
+  expect((await restored.status()).updatePending).toBeFalsy();
+  expect(await restored.current()).not.toBe(original);
 });
 
 it("keeps the saved checkout, build and patch intact on a conflict or build failure", async () => {
@@ -310,7 +354,9 @@ it("does not publish dependent edits or report installations from a tampered edi
 
 it("leaves unprepared profiles alone and updates a clean stock workspace without saving a mod", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 stock "));
-  await createSourceEditions(root.path).upgrade();
+  const untouched = createSourceEditions(root.path);
+  await untouched.upgrade(true);
+  await untouched.upgrade();
   expect(await NodeFSP.readdir(root.path)).toEqual([]);
   const { update, cwd } = await setup(root.path);
   const pin = await update("main {}\n");
@@ -320,4 +366,51 @@ it("leaves unprepared profiles alone and updates a clean stock workspace without
   expect(await next.current()).toBeUndefined();
   expect(await next.diff()).toBe("");
   expect((await next.status()).updatePending).toBeFalsy();
+});
+
+it("retries an interrupted install even when pnpm left a build shim", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 retry "));
+  const { update } = await setup(root.path);
+  const bin = "apps/web/node_modules/.bin/vp";
+  const script = [
+    "#!/bin/sh",
+    "set -eu",
+    "mkdir -p apps/web/node_modules/.bin",
+    `if ! test -e ${bin}; then`,
+    `  touch ${bin}`,
+    "  echo 'interrupted setup' >&2",
+    "  exit 1",
+    "fi",
+    `cat > ${bin} <<'BUILDER'`,
+    builder.trimEnd(),
+    "BUILDER",
+    `chmod +x ${bin}`,
+  ].join("\n");
+  await NodeFSP.writeFile(NodePath.join(fixture.origin, "fixture-pnpm"), script, { mode: 0o755 });
+  const nextPin = await update("body {}\n", null);
+  const empty = NodePath.join(
+    root.path,
+    "Application Support",
+    "Agent Native ".repeat(12),
+    "T3 source",
+  );
+  const next = createSourceEditions(empty, nextPin);
+  expect(await next.reviewNeedsTools()).toBe(false);
+  await expect(next.prepare()).rejects.toThrow("Confirm");
+  await next.ensureTools(async () => true);
+  await expect(next.prepare()).rejects.toThrow("interrupted setup");
+  const resumed = createSourceEditions(empty, nextPin);
+  expect((await resumed.status()).prepared).toBe(false);
+  fixture.hasGit.mockResolvedValueOnce(false);
+  expect(await resumed.reviewNeedsTools()).toBe(true);
+  expect(await resumed.reviewNeedsTools()).toBe(false);
+  await resumed.ensureTools(async () => true);
+  const workspace = await resumed.prepare();
+  expect((await resumed.status()).prepared).toBe(true);
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "apps/web/src/index.css"),
+    "body { color: green; }\n",
+  );
+  const preview = await resumed.preview(await resumed.diff());
+  expect(await NodeFSP.readFile(NodePath.join(preview, "index.html"), "utf8")).toContain("green");
 });

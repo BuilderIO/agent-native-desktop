@@ -16,7 +16,8 @@ type Styles = {
   saved: boolean;
   enabled: boolean;
   needsReview: boolean;
-  preview?: string;
+  preview?: string | undefined;
+  rejectedDraft?: boolean;
 };
 
 function readStyles(reply: Awaited<ReturnType<typeof source>>): Styles {
@@ -182,10 +183,15 @@ function StyleSession({ appId, version, visible }: Props) {
   function tryPreview() {
     if (!styles) return;
     void run(async () => {
-      const { css } = await source({ action: "stylePreview", ...scope });
-      if (typeof css !== "string") throw new Error("Invalid style preview");
-      setStyles({ ...styles, preview: css });
-    }, gt("Check mod.css and preview again."));
+      const reply = await source({ action: "stylePreview", ...scope }).catch(() => null);
+      if (typeof reply?.css !== "string") {
+        // The agent replaced the last preview. Restore the saved appearance and
+        // require a fresh draft fingerprint before Discard can change the file.
+        setStyles({ ...styles, preview: undefined, rejectedDraft: true });
+        throw new Error("Invalid style preview");
+      }
+      setStyles({ ...styles, preview: reply.css, rejectedDraft: false });
+    }, gt("Ask your agent to fix the styles or discard these changes."));
   }
 
   return createPortal(
@@ -236,7 +242,7 @@ function StyleSession({ appId, version, visible }: Props) {
             {gt("Preview")}
           </Button>
         ) : null}
-        {preview !== undefined || (styles && error) ? (
+        {preview !== undefined || styles?.rejectedDraft ? (
           <>
             {preview !== undefined && applied && !error ? (
               <Button size="compact" disabled={busy} onClick={() => void change("styleSave")}>

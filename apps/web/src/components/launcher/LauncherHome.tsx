@@ -59,7 +59,7 @@ const compactCount = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
-const starCount = (app: ArtcraftApp) => stars[repo(app)];
+const starCount = (app: ArtcraftApp) => stars[app.id === t3App.id ? app.id : repo(app)];
 function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
   const gt = useGT();
   const count = starCount(app);

@@ -11,11 +11,20 @@ const mocks = vi.hoisted(() => ({
   chat: vi.fn(async (_path: string, _prompt: string) => {}),
   confirm: vi.fn(async (_message: string) => true),
   call: vi.fn(
-    async (_request: { action: string; reviewedPatch?: string; mod?: SourceMod }) =>
-      ({}) as Record<string, unknown>,
+    async (_request: {
+      action: string;
+      reviewedPatch?: string;
+      mod?: SourceMod;
+      page?: "next" | "previous";
+    }) => ({}) as Record<string, unknown>,
   ),
 }));
-vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source: mocks.call }));
+vi.mock("./sourceClient", () => ({
+  hasSource: true,
+  hasT3: true,
+  hasT3Shortcut: true,
+  source: mocks.call,
+}));
 vi.mock("./SourceUpdate", () => ({ SourceUpdate: () => null }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
@@ -62,34 +71,45 @@ function edition() {
   const state = {
     prepared: false,
     updatePending: false,
+    setupIssue: "",
     fail: "",
     previewing: false,
     patch: "",
     savedPatch: "",
     afterApply: applied,
     location: "",
+    item: { ...starter, name: "Imported mod" },
+    nextPage: false,
   };
-  mocks.call.mockImplementation(async ({ action }) => {
+  mocks.call.mockImplementation(async ({ action, page, mod }) => {
     if (state.fail === action) throw new Error("/private/managed/workspace");
+    if (state.setupIssue && (action === "prepare" || action === "apply" || action === "preview"))
+      return { setupIssue: state.setupIssue };
     switch (action) {
       case "prepare":
         state.prepared = true;
         return { workspace: "/managed/app" };
       case "catalog":
       case "sync":
+      case "import": {
+        const selected = action === "import" ? state.item : mod;
+        const more = action === "sync" && page === "next";
         return {
-          mods: [starter],
-          installedPatches: state.savedPatch ? [starter.patch] : [],
+          ...(action === "import" && { item: state.item }),
+          base: starter.base,
+          mods: more ? [starter, { ...starter, name: "Page two", patch: "page two" }] : [starter],
+          installedPatches: state.savedPatch ? [selected?.patch ?? starter.patch] : [],
           location: "/private/local-mods",
+          nextPage: state.nextPage && !more,
+          previousPage: more,
         };
-      case "import":
-        return { item: { ...starter, name: "Imported mod" } };
+      }
       case "review":
         return { patch: state.patch, savedPatch: state.savedPatch, base: starter.base };
       case "apply":
         state.prepared = true;
         state.patch = state.afterApply;
-        return { patch: state.patch };
+        return { patch: state.patch, matchesMod: state.patch === applied };
       case "preview":
         state.previewing = true;
         break;
@@ -129,6 +149,29 @@ function setupDrawer() {
     },
   };
 }
+
+it("keeps the chosen mod when setup is cancelled or fails and allows a clean retry", async () => {
+  const state = edition();
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await button("Get Compact rows").click();
+  mocks.call.mockResolvedValueOnce({ setupIssue: "cancelled" });
+  await button("Build preview").click();
+  await expect.element(button("Build preview")).toBeEnabled();
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+  state.setupIssue = "cancelled";
+  await button("Build preview").click();
+  await expect.element(button("Build preview")).toBeEnabled();
+  expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+  expect(state.prepared).toBe(false);
+  state.setupIssue = "failed";
+  await button("Build preview").click();
+  await expect.element(screen.getByText(/check your connection and free space/i)).toBeVisible();
+  expect(state.patch).toBe("");
+  state.setupIssue = "";
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeVisible();
+});
 
 it("browses without preparing source and only builds on explicit confirmation", async () => {
   const state = edition();
@@ -231,6 +274,53 @@ it("imports into review and passes a selected mod to the agent without applying 
   await expect.element(button("Reopen mods")).toBeVisible();
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", starter.instructions);
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+});
+
+it("checks a private import after a restart, and offers adaptation for other versions", async () => {
+  const state = edition();
+  state.savedPatch = "private";
+  state.item = { ...starter, name: "My saved import", patch: "private" };
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await screen.getByText("Advanced").click();
+  await button("Import file").click();
+  await expect.element(screen.getByText("My saved import")).toBeVisible();
+  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(button("Build preview")).not.toBeInTheDocument();
+  window.dispatchEvent(new Event("launcher-source-updated"));
+  await expect.element(screen.getByText("My saved import")).toBeVisible();
+  expect(mocks.call).toHaveBeenCalledWith({ action: "catalog", mod: state.item });
+  await expect.element(button("Build preview")).not.toBeInTheDocument();
+  await button("Back to mods").click();
+  state.item = { ...state.item, base: "0".repeat(40) };
+  await screen.getByText("Advanced").click();
+  await button("Import file").click();
+  await expect
+    .element(screen.getByText("This mod was made for another version of T3."))
+    .toBeVisible();
+  await expect.element(button("Build preview")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Installed")).not.toBeInTheDocument();
+  await button("Adapt with agent").click();
+  expect(mocks.chat).toHaveBeenCalledWith("/managed/app", starter.instructions);
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+});
+
+it("can browse to later team pages when search has no matches on this page", async () => {
+  const state = edition();
+  state.nextPage = true;
+  using _drawer = setupDrawer();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <SourceMods query="page two" />
+    </GTProvider>,
+  );
+  await button("Next page").click();
+  await expect.element(screen.getByText("Page two")).toBeVisible();
+  expect(mocks.call).toHaveBeenCalledWith({ action: "sync", page: "next" });
+  await button("Previous page").click();
+  await expect.element(button("Next page")).toBeEnabled();
+  await expect.element(screen.getByText("Page two")).not.toBeInTheDocument();
+  expect(mocks.call).toHaveBeenCalledWith({ action: "sync", page: "previous" });
 });
 
 it("shares saved changes for review only after receiving a review location", async () => {

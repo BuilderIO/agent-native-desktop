@@ -10,8 +10,9 @@ import { Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { PreviewFailure } from "./boot.ts";
 
+const t3Repository = "pingdotgg/t3code";
 const projects = [
-  "pingdotgg/t3code",
+  t3Repository,
   "excalidraw/excalidraw",
   "jgraph/drawio",
   "mermaid-js/mermaid-live-editor",
@@ -78,7 +79,7 @@ export const refreshStars = Effect.fn("launcher.refreshStars")(function* () {
     const info = data[`r${i}`];
     if (!info)
       return yield* new PreviewFailure({ message: `Missing public GitHub data for ${name}` });
-    stars[name] = info.stargazerCount;
+    stars[name === t3Repository ? "t3" : name] = info.stargazerCount;
   }
   const asOf = DateTime.formatIsoDate(yield* DateTime.now);
   yield* fs.writeFileString(

@@ -70,7 +70,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "lightcraft",
     name: "LightCraft",
-    summary: "Organize a photo library and develop raw images.",
+    summary: "Develop raw images. Export your edits before closing the tab.",
     category: "Photography",
     source: "https://github.com/storytold/lightcraft",
     url: "",
@@ -239,7 +239,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "notecraft",
     name: "NoteCraft",
-    summary: "Organize notes on canvas pages and import OneNote files.",
+    summary: "Import OneNote files. Edits last only while this tab stays open.",
     category: "Productivity",
     source: "https://github.com/AlienTechSoftware/notecraft",
     url: "",
@@ -252,7 +252,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "mailcraft",
     name: "MailCraft",
-    summary: "Manage mail, calendars and contacts.",
+    summary: "Explore a sample inbox, calendars and contacts offline.",
     category: "Productivity",
     source: "https://github.com/UCSLabs/mailcraft",
     url: "",
@@ -273,7 +273,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "craft-launcher",
     name: "ArtCraft Launcher",
-    summary: "Browse the ArtCraft suite and its releases.",
+    summary: "Browse an offline snapshot of the ArtCraft catalog.",
     category: "Utilities",
     source: "https://github.com/storytold/craft-launcher",
     url: "",
